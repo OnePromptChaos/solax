@@ -301,3 +301,92 @@ func TestScopesAndRecall(t *testing.T) {
 	_, err = service.Recall(ctx, e.human, "zzz_1")
 	is(t, err, errs.ErrNotFound)
 }
+
+// The Super Agent hears of machines and agents that changed with its next
+// waking input, and only of the last state of each.
+func TestSuperStatus(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: ir.KindClaude})
+	connect := func(m model.Machine) {
+		t.Helper()
+		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true}}}
+		if err := service.MachineConnected(ctx, m.ID, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disconnect := func(m model.Machine) {
+		t.Helper()
+		if err := service.MachineDisconnected(ctx, m.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect(mac)
+	connect(dgx)
+	// say sends a user message and returns the input of the Super Agent.
+	say := func(text string) string {
+		t.Helper()
+		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+			t.Fatal(err)
+		}
+		ds, err := service.PendingDeliveries(ctx)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("deliveries = %+v, %v", ds, err)
+		}
+		if err := service.Delivered(ctx, ds[0]); err != nil {
+			t.Fatal(err)
+		}
+		return ds[0].Input.Text
+	}
+	expect := func(text, want string) {
+		t.Helper()
+		if got := say(text); got != want {
+			t.Fatalf("Super Agent input:\n got %q\nwant %q", got, want)
+		}
+	}
+
+	// The first input only records what the Super Agent can see.
+	expect("hi", "[user] hi")
+	expect("again", "[user] again")
+
+	// Changes do not wake the Super Agent; they go with the next input.
+	disconnect(dgx)
+	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "reviewer", Runtime: ir.KindCodex}); err != nil {
+		t.Fatal(err)
+	}
+	if ds, _ := service.PendingDeliveries(ctx); len(ds) != 0 {
+		t.Fatalf("a status change woke the Super Agent: %+v", ds)
+	}
+	expect("status?", "[status] changes since your last input:\n"+
+		"- machine dgx0: offline\n"+
+		"- agent coder@dgx0 (claude): offline\n"+
+		"- agent reviewer@mac (codex): new, offline: no working codex CLI\n\n"+
+		"[user] status?")
+
+	// Only the last state counts: many flips are one line, and offline and
+	// back online before the next input is no change.
+	connect(dgx)
+	disconnect(dgx)
+	connect(dgx)
+	expect("and now?", "[status] changes since your last input:\n"+
+		"- machine dgx0: online\n"+
+		"- agent coder@dgx0 (claude): online\n\n"+
+		"[user] and now?")
+	disconnect(dgx)
+	connect(dgx)
+	expect("still?", "[user] still?")
+
+	if err := service.RevokeMachine(ctx, e.human, dgx.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteAgent(ctx, e.human, "reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	expect("bye", "[status] changes since your last input:\n"+
+		"- machine dgx0: removed\n"+
+		"- agent coder@dgx0 (claude): removed\n"+
+		"- agent reviewer@mac (codex): removed\n\n"+
+		"[user] bye")
+}

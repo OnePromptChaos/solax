@@ -137,7 +137,7 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
 		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+ack.Error)
 		return
 	}
-	if err := service.Delivered(ctx, d.SessionID, d.InputIDs); err != nil {
+	if err := service.Delivered(ctx, d); err != nil {
 		log.Warn("delivery: record failed", "err", err)
 	}
 }

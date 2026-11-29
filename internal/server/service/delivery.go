@@ -19,6 +19,8 @@ type Delivery struct {
 	Ensure    *protocol.SessionEnsure // nil when the session runs
 	Input     ir.Input
 	InputIDs  []model.ID
+
+	facts []model.Fact // the facts to save when the daemon accepts the input
 }
 
 // PendingDeliveries returns one delivery for each session that has unsent
@@ -69,6 +71,15 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		return Delivery{}, false, nil // only notes: they wait for a waking input
 	}
 	d := Delivery{MachineID: m.ID, SessionID: sid}
+	if ag.Role == model.RoleSuper {
+		var status string
+		if status, d.facts, err = superStatus(ctx, db, sid, m.OwnerID); err != nil {
+			return Delivery{}, false, err
+		}
+		if status != "" {
+			text = status + "\n\n" + text
+		}
+	}
 	for _, in := range pending {
 		d.InputIDs = append(d.InputIDs, in.ID)
 	}
@@ -116,13 +127,18 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 	return ens, nil
 }
 
-// Delivered records that the daemon accepted a batch.
-func Delivered(ctx context.Context, sessionID model.ID, inputIDs []model.ID) error {
+// Delivered records that the daemon accepted the input of d.
+func Delivered(ctx context.Context, d Delivery) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error {
-		if err := model.MarkInputsSent(ctx, tx, inputIDs); err != nil {
+		if err := model.MarkInputsSent(ctx, tx, d.InputIDs); err != nil {
 			return err
 		}
-		ses, err := model.GetSession(ctx, tx, sessionID)
+		if d.facts != nil {
+			if err := model.SaveFacts(ctx, tx, d.SessionID, d.facts); err != nil {
+				return err
+			}
+		}
+		ses, err := model.GetSession(ctx, tx, d.SessionID)
 		if err != nil {
 			return err
 		}
