@@ -27,11 +27,15 @@ func fakeCLI(t *testing.T) (bin, argsFile string) {
 	return bin, argsFile
 }
 
-func startArgs(t *testing.T, d *Runtime, argsFile string) string {
+func testSpec(dir string) agent.SessionSpec {
+	return agent.SessionSpec{SessionID: "ses_1", Dir: dir, Instructions: "be brief"}
+}
+
+func startArgs(t *testing.T, d *Runtime, spec agent.SessionSpec, argsFile string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Instructions: "be brief"})
+	s, err := d.Start(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +66,7 @@ func TestPermissionArgs(t *testing.T) {
 		if err != nil || !p.OK || p.Version != "9.9.9 (fake)" {
 			t.Fatalf("probe = %+v, %v", p, err)
 		}
-		args := startArgs(t, d, argsFile)
+		args := startArgs(t, d, testSpec(t.TempDir()), argsFile)
 		if got := strings.Contains(args, "--dangerously-skip-permissions"); got == root {
 			t.Errorf("root=%t: args %q", root, args)
 		}
@@ -161,7 +165,7 @@ func TestPromptFileOrInline(t *testing.T) {
 	for _, inline := range []bool{false, true} {
 		bin, argsFile := fakeCLI(t)
 		d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir(), InlinePrompt: inline})
-		args := startArgs(t, d, argsFile)
+		args := startArgs(t, d, testSpec(t.TempDir()), argsFile)
 		if got := strings.Contains(args, "--append-system-prompt-file "); got == inline {
 			t.Errorf("inline=%t: args %q", inline, args)
 		}
@@ -183,17 +187,10 @@ func TestKindDefaults(t *testing.T) {
 func TestPluginDir(t *testing.T) {
 	bin, argsFile := fakeCLI(t)
 	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Plugin: "/assets/plugins/claudecode"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range s.Events() {
-	}
-	b, _ := os.ReadFile(argsFile)
-	if !strings.Contains(string(b), "--plugin-dir /assets/plugins/claudecode") {
-		t.Fatalf("args %q have no --plugin-dir", b)
+	spec := testSpec(t.TempDir())
+	spec.Plugin = "/assets/plugins/claudecode"
+	if args := startArgs(t, d, spec, argsFile); !strings.Contains(args, "--plugin-dir /assets/plugins/claudecode") {
+		t.Fatalf("args %q have no --plugin-dir", args)
 	}
 }
 

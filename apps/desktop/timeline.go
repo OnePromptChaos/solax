@@ -47,11 +47,11 @@ func (tl timeline) to(s tlStep, now time.Time) time.Duration {
 }
 
 func buildTimeline(w protocol.Workflow, meta []protocol.WorkflowPhase) timeline {
-	tl := timeline{start: w.CreatedAt, end: w.UpdatedAt, state: w.State, live: workflowLive(w.State)}
+	tl := timeline{start: w.CreatedAt, end: w.UpdatedAt, state: string(w.State), live: w.State.Active()}
 	steps := make([]tlStep, 0, len(w.Steps))
 	for _, st := range w.Steps {
-		s := tlStep{WorkflowStep: st, state: st.State, round: st.Round}
-		if st.State == "pending" {
+		s := tlStep{WorkflowStep: st, state: string(st.State), round: st.Round}
+		if st.State == protocol.StepPending {
 			switch {
 			case !tl.live:
 				s.state = "stopped"
@@ -97,7 +97,7 @@ func buildTimeline(w protocol.Workflow, meta []protocol.WorkflowPhase) timeline 
 			tl.phases[i].detail = p.Detail
 			continue
 		}
-		if w.State != "done" {
+		if w.State != protocol.WorkflowDone {
 			tl.phases = append(tl.phases, tlPhase{title: p.Title, detail: p.Detail, planned: true})
 		}
 	}

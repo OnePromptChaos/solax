@@ -90,4 +90,10 @@ func TestQueueConcurrent(t *testing.T) {
 		_ = q.Seen("bat_1")
 	}
 	<-done
+	if q.Len() != 0 {
+		t.Fatalf("%d inputs left after the last drain", q.Len())
+	}
+	if !q.Seen("z") || q.Seen("bat_1") {
+		t.Fatalf("seen map is inconsistent: z=%t bat_1=%t", q.Seen("z"), q.Seen("bat_1"))
+	}
 }

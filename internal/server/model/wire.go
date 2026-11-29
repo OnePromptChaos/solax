@@ -6,10 +6,39 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+type (
+	TaskState     = protocol.TaskState
+	WorkflowState = protocol.WorkflowState
+	StepState     = protocol.StepState
+	MachineState  = protocol.MachineState
+)
+
+const (
+	TaskQueued    = protocol.TaskQueued
+	TaskRunning   = protocol.TaskRunning
+	TaskDone      = protocol.TaskDone
+	TaskFailed    = protocol.TaskFailed
+	TaskCancelled = protocol.TaskCancelled
+
+	WorkflowRunning   = protocol.WorkflowRunning
+	WorkflowWaiting   = protocol.WorkflowWaiting
+	WorkflowDone      = protocol.WorkflowDone
+	WorkflowFailed    = protocol.WorkflowFailed
+	WorkflowCancelled = protocol.WorkflowCancelled
+
+	StepPending = protocol.StepPending
+	StepDone    = protocol.StepDone
+	StepFailed  = protocol.StepFailed
+
+	MachinePending  = protocol.MachinePending
+	MachineApproved = protocol.MachineApproved
+	MachineRevoked  = protocol.MachineRevoked
+)
+
 func WireTask(j Task, agentName, projectName string) protocol.Task {
 	return protocol.Task{
 		ID: string(j.ID), Agent: agentName, AgentID: string(j.AgentID), Project: projectName, ProjectID: string(j.ProjectID), SessionID: string(j.SessionID),
-		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: string(j.WorkflowID), Title: j.Title, Prompt: j.Prompt, State: string(j.State),
+		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: string(j.WorkflowID), Title: j.Title, Prompt: j.Prompt, State: j.State,
 		Result: j.Result, Error: j.Error, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 	}
 }
@@ -24,7 +53,7 @@ func WireMessage(m Message) protocol.Message {
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
 		ID: string(w.ID), Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: string(w.ResumeFrom),
-		State: string(w.State), Error: w.Error, Logs: w.Logs, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+		State: w.State, Error: w.Error, Logs: w.Logs, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Result != "" {
 		out.Result = json.RawMessage(w.Result)
@@ -34,7 +63,7 @@ func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow
 		for _, s := range steps {
 			ws := protocol.WorkflowStep{
 				Key: s.Key, Seq: s.Seq, Kind: s.Kind, Target: s.TargetID, Phase: s.Phase, Label: s.Label,
-				Loop: s.Loop, Round: s.Round, MaxRounds: s.MaxRounds, State: string(s.State),
+				Loop: s.Loop, Round: s.Round, MaxRounds: s.MaxRounds, State: s.State,
 				CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 			}
 			if s.OutputJSON != "" {

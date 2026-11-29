@@ -9,6 +9,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
@@ -128,7 +129,7 @@ func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 		switch {
 		case ev.question != "":
 			icon, detail = questionIcon, ev.question
-			if !known || w.State == "waiting" {
+			if !known || w.State == protocol.WorkflowWaiting {
 				action = locales.WorkflowAnswer()
 			} else {
 				state = ""

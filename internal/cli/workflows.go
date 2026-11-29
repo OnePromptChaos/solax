@@ -154,7 +154,7 @@ func workflowCancelCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
-				fmt.Fprintf(w2, T("workflow %s is %s.\n"), w.ID, T(w.State))
+				fmt.Fprintf(w2, T("workflow %s is %s.\n"), w.ID, T(string(w.State)))
 			})
 		},
 	}
@@ -219,13 +219,13 @@ func printWorkflowList(w io.Writer, l protocol.WorkflowList) {
 	tw := table(w)
 	fmt.Fprintln(tw, T("ID\tSTATE\tAGE\tTITLE"))
 	for _, r := range l.Runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID, T(r.State), age(r.CreatedAt), r.Title)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID, T(string(r.State)), age(r.CreatedAt), r.Title)
 	}
 	tw.Flush()
 }
 
 func printRun(w io.Writer, r protocol.Workflow) {
-	fmt.Fprintf(w, T("workflow %s (%s): %s\n"), r.ID, r.Title, T(r.State))
+	fmt.Fprintf(w, T("workflow %s (%s): %s\n"), r.ID, r.Title, T(string(r.State)))
 	if r.ResumeFrom != "" {
 		fmt.Fprintf(w, T("resumes: %s\n"), r.ResumeFrom)
 	}
@@ -238,7 +238,7 @@ func printRun(w io.Writer, r protocol.Workflow) {
 			if s.Kind == "ask" {
 				target = ""
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", first(s.Label, s.Key), s.Kind, T(s.State), s.Phase, roundText(s), target)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", first(s.Label, s.Key), s.Kind, T(string(s.State)), s.Phase, roundText(s), target)
 		}
 		tw.Flush()
 	}
@@ -281,7 +281,7 @@ func printSaved(w io.Writer, s protocol.SavedWorkflow, runs []protocol.Workflow)
 		tw := table(w)
 		fmt.Fprintln(tw, T("ID\tSTATE\tAGE\tTITLE"))
 		for _, r := range runs {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID, T(r.State), age(r.CreatedAt), r.Title)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID, T(string(r.State)), age(r.CreatedAt), r.Title)
 		}
 		tw.Flush()
 	}

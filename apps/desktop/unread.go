@@ -44,11 +44,11 @@ func (d *desktop) taskEnded(j protocol.Task, notify bool) {
 		return
 	}
 	d.markUnread(j.ID)
-	if !notify || d.focused || j.State == "cancelled" {
+	if !notify || d.focused || j.State == protocol.TaskCancelled {
 		return
 	}
 	title, body := locales.NotifyDone(j.Agent), j.Title
-	if j.State == "failed" {
+	if j.State == protocol.TaskFailed {
 		title = locales.NotifyFailed(j.Agent)
 		if j.Error != "" {
 			body += ": " + clip(j.Error, 140)
@@ -72,19 +72,19 @@ func (d *desktop) markRead(id string) {
 }
 
 func (d *desktop) unreadChanged() {
-	d.notes.badge(d.countTasks(func(j protocol.Task) bool { return j.State == "failed" && d.unread[j.ID] }))
+	d.notes.badge(d.countTasks(func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.unread[j.ID] }))
 	d.savePrefs()
 }
 
 func (d *desktop) setTasks(tasks []protocol.Task) {
-	old := map[string]string{}
+	old := map[string]protocol.TaskState{}
 	for _, j := range d.tasks {
 		old[j.ID] = j.State
 	}
 	first := !d.loaded
 	d.tasks, d.loaded = tasks, true
 	for _, j := range tasks {
-		if taskLive(j.State) {
+		if j.State.Active() {
 			continue
 		}
 		if first {
@@ -93,7 +93,7 @@ func (d *desktop) setTasks(tasks []protocol.Task) {
 			}
 			continue
 		}
-		if prev, ok := old[j.ID]; !ok || taskLive(prev) {
+		if prev, ok := old[j.ID]; !ok || prev.Active() {
 			d.taskEnded(j, true)
 		}
 	}

@@ -5,18 +5,6 @@ import (
 	"time"
 )
 
-type WorkflowState string
-
-const (
-	WorkflowRunning   WorkflowState = "running"
-	WorkflowWaiting   WorkflowState = "waiting"
-	WorkflowDone      WorkflowState = "done"
-	WorkflowFailed    WorkflowState = "failed"
-	WorkflowCancelled WorkflowState = "cancelled"
-)
-
-func (s WorkflowState) Active() bool { return s == WorkflowRunning || s == WorkflowWaiting }
-
 type Workflow struct {
 	ID          ID
 	OwnerID     ID
@@ -72,14 +60,6 @@ func scanWorkflow(s scanner) (Workflow, error) {
 	w.RequestedBy, w.State, w.CreatedAt, w.UpdatedAt = AuthorKind(by), WorkflowState(state), tm(created), tm(updated)
 	return w, nil
 }
-
-type StepState string
-
-const (
-	StepPending StepState = "pending"
-	StepDone    StepState = "done"
-	StepFailed  StepState = "failed"
-)
 
 type WorkflowStep struct {
 	WorkflowID  ID

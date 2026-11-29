@@ -17,14 +17,14 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 		ui.Row(c).Dividers(1, pal.divider).Children(func() {
 			col := pal.text
 			switch w.State {
-			case "failed":
+			case protocol.WorkflowFailed:
 				col = pal.danger
-			case "waiting":
+			case protocol.WorkflowWaiting:
 				col = pal.attention
 			}
 			summaryCell(c, pal, locales.FieldStatus(), statusSub(w, tl), func() {
-				statusIcon(c, pal, w.State, false, 15)
-				ui.Text(c, capital(stateWord(w.State))).FontSize(16).FontWeight(600).TextColor(col).SingleLine()
+				statusIcon(c, pal, string(w.State), false, 15)
+				ui.Text(c, capital(stateWord(string(w.State)))).FontSize(16).FontWeight(600).TextColor(col).SingleLine()
 			})
 
 			when := clock(w.CreatedAt) + " → " + clock(w.UpdatedAt)
@@ -97,7 +97,7 @@ func statusSub(w protocol.Workflow, tl timeline) string {
 			}
 		}
 	}
-	if w.State == "waiting" {
+	if w.State == protocol.WorkflowWaiting {
 		return locales.WorkflowWaitsForAnswer()
 	}
 	if n := len(tl.phases); n > 0 && tl.phases[0].title != "" {
@@ -113,9 +113,9 @@ func stepsSub(w protocol.Workflow, tl timeline) string {
 			tasks++
 		}
 		switch {
-		case s.State == "failed":
+		case s.State == protocol.StepFailed:
 			failed++
-		case s.State == "pending" && (s.Kind == "task" || s.Kind == "reply"):
+		case s.State == protocol.StepPending && (s.Kind == "task" || s.Kind == "reply"):
 			working++
 		}
 	}

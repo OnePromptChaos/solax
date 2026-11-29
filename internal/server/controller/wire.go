@@ -13,12 +13,12 @@ func wireMachine(m model.Machine) protocol.Machine {
 	if runtimes == nil {
 		runtimes = []protocol.RuntimeProbe{}
 	}
-	return protocol.Machine{ID: string(m.ID), Name: m.Name, State: protocol.MachineState(m.State),
+	return protocol.Machine{ID: string(m.ID), Name: m.Name, State: m.State,
 		Online: m.Online, LastSeen: m.LastSeen, Runtimes: runtimes}
 }
 
 func wireEnrolled(m model.Machine) protocol.MachineEnrolled {
-	return protocol.MachineEnrolled{MachineID: string(m.ID), State: protocol.MachineState(m.State),
+	return protocol.MachineEnrolled{MachineID: string(m.ID), State: m.State,
 		PairCode: m.PairCode, PairUntil: m.PairUntil}
 }
 

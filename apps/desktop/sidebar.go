@@ -51,7 +51,7 @@ func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
 				statusIcon(c, pal, "running", false, 12)
 			}
 		case pageTasks:
-			if n := d.countTasks(func(j protocol.Task) bool { return taskLive(j.State) }); n > 0 {
+			if n := d.countTasks(func(j protocol.Task) bool { return j.State.Active() }); n > 0 {
 				ui.Textf(c, "%d", n).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum")
 			}
 		case pageWorkflows:
@@ -147,8 +147,8 @@ func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup 
 		if unread {
 			name.FontWeight(600)
 		}
-		if taskLive(j.State) || j.State == "failed" || unread {
-			ui.Box(c).Width(24).Shrink(0).AlignItems(ui.End).Children(func() { statusIcon(c, pal, j.State, unread, 12) })
+		if j.State.Active() || j.State == protocol.TaskFailed || unread {
+			ui.Box(c).Width(24).Shrink(0).AlignItems(ui.End).Children(func() { statusIcon(c, pal, string(j.State), unread, 12) })
 		} else {
 			ui.Text(c, since(j.CreatedAt)).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Shrink(0)
 		}
@@ -183,9 +183,9 @@ func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
 			d.connNote(c, pal)
 			return
 		}
-		d.footerChip(c, pal, "running", false, locales.FooterLive, func(j protocol.Task) bool { return taskLive(j.State) })
-		d.footerChip(c, pal, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == "failed" && d.unread[j.ID] })
-		d.footerChip(c, pal, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == "done" && d.unread[j.ID] })
+		d.footerChip(c, pal, "running", false, locales.FooterLive, func(j protocol.Task) bool { return j.State.Active() })
+		d.footerChip(c, pal, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.unread[j.ID] })
+		d.footerChip(c, pal, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == protocol.TaskDone && d.unread[j.ID] })
 	})
 }
 
@@ -224,7 +224,7 @@ func (d *desktop) connNote(c *ui.Context, pal *palette) {
 	}
 	note.Children(func() {
 		ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0)
-		ui.Text(c, stateWord(d.conn.State)).FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
+		ui.Text(c, stateWord(string(d.conn.State))).FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
 	})
 }
 

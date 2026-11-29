@@ -144,7 +144,7 @@ func TestRailItems(t *testing.T) {
 }
 
 func TestLinkLoops(t *testing.T) {
-	st := func(phase string, round int, state string) protocol.WorkflowStep {
+	st := func(phase string, round int, state protocol.StepState) protocol.WorkflowStep {
 		s := protocol.WorkflowStep{Kind: "task", Phase: phase, State: state, Round: round}
 		if round > 0 {
 			s.Loop, s.MaxRounds = "fix", 3

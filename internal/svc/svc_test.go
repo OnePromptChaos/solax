@@ -15,7 +15,7 @@ import (
 
 const helperEnv = "SVC_TEST_HELPER"
 
-func TestHelper(t *testing.T) {
+func TestHelperProcess(t *testing.T) {
 	mode := os.Getenv(helperEnv)
 	if mode == "" {
 		t.Skip("helper process only")
@@ -45,7 +45,7 @@ func helper(t *testing.T, mode string) Service {
 		PIDFile: filepath.Join(dir, "run", "helper.pid"),
 		LogFile: filepath.Join(dir, "helper.log"),
 		Exe:     os.Args[0],
-		Args:    []string{"-test.run=^TestHelper$"},
+		Args:    []string{"-test.run=^TestHelperProcess$"},
 		Wait:    10 * time.Second,
 	}
 	t.Setenv(helperEnv, mode)

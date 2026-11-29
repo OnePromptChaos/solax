@@ -24,7 +24,7 @@ func (d *desktop) tasksPage(c *ui.Context) {
 		return
 	}
 	pal := paletteFor(c)
-	live := d.countTasks(func(j protocol.Task) bool { return taskLive(j.State) })
+	live := d.countTasks(func(j protocol.Task) bool { return j.State.Active() })
 	spec := pageSpec{icon: tasksIcon, title: locales.NavTasks()}
 	if len(d.tasks) > 0 {
 		spec.sub = locales.TasksCount(len(d.tasks), live)
@@ -50,7 +50,7 @@ func (d *desktop) tasksPage(c *ui.Context) {
 
 func (d *desktop) taskListRow(c *ui.Context, pal *palette, j protocol.Task) {
 	row := listItem(c, j.ID, false, j.Title, func() {
-		statusIcon(c, pal, j.State, d.unread[j.ID], 15)
+		statusIcon(c, pal, string(j.State), d.unread[j.ID], 15)
 		t := ui.Text(c, j.Title).FontSize(13.5).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if d.unread[j.ID] {
 			t.FontWeight(650)
@@ -65,8 +65,8 @@ func (d *desktop) taskListRow(c *ui.Context, pal *palette, j protocol.Task) {
 
 func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 	pal := paletteFor(c)
-	d.header(c, pageSpec{title: j.Title, sub: j.Agent + " · " + stateWord(j.State), actions: func() {
-		if taskLive(j.State) && button(c, "cancel", locales.TaskCancel(), plainButton, false) {
+	d.header(c, pageSpec{title: j.Title, sub: j.Agent + " · " + stateWord(string(j.State)), actions: func() {
+		if j.State.Active() && button(c, "cancel", locales.TaskCancel(), plainButton, false) {
 			id := j.ID
 			d.ask(locales.TaskCancelQuestion(), locales.TaskCancelDetail(j.Agent, j.Title), locales.TaskCancel(), true, func() {
 				d.do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -76,10 +76,10 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 			}).keep = locales.TaskKeep()
 		}
 	}})
-	blocks := withWorking(taskBlocks(j, d.events[j.SessionID], d.live[j.SessionID]), taskLive(j.State))
+	blocks := withWorking(taskBlocks(j, d.events[j.SessionID], d.live[j.SessionID]), j.State.Active())
 	d.transcriptView(c, pal, &d.taskList, blocks, nil)
-	closed := j.State == "cancelled"
-	steer := j.State == "running"
+	closed := j.State == protocol.TaskCancelled
+	steer := j.State == protocol.TaskRunning
 	placeholder := locales.TaskFollowUp(j.Agent)
 	switch {
 	case closed:

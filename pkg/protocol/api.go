@@ -74,6 +74,19 @@ type UpdateAgentRequest struct {
 	Super        *bool          `json:"super,omitempty"`
 }
 
+type TaskState string
+
+const (
+	TaskQueued    TaskState = "queued"
+	TaskRunning   TaskState = "running"
+	TaskDone      TaskState = "done"
+	TaskFailed    TaskState = "failed"
+	TaskCancelled TaskState = "cancelled"
+)
+
+func (s TaskState) Active() bool   { return s == TaskQueued || s == TaskRunning }
+func (s TaskState) Terminal() bool { return s == TaskDone || s == TaskFailed || s == TaskCancelled }
+
 type Task struct {
 	ID          string    `json:"id"`
 	Agent       string    `json:"agent"`
@@ -86,7 +99,7 @@ type Task struct {
 	WorkflowID  string    `json:"workflow_id,omitempty"`
 	Title       string    `json:"title"`
 	Prompt      string    `json:"prompt"`
-	State       string    `json:"state"`
+	State       TaskState `json:"state"`
 	Result      string    `json:"result,omitempty"`
 	Error       string    `json:"error,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -188,13 +201,28 @@ type WorkflowPhase struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+type WorkflowState string
+
+const (
+	WorkflowRunning   WorkflowState = "running"
+	WorkflowWaiting   WorkflowState = "waiting"
+	WorkflowDone      WorkflowState = "done"
+	WorkflowFailed    WorkflowState = "failed"
+	WorkflowCancelled WorkflowState = "cancelled"
+)
+
+func (s WorkflowState) Active() bool { return s == WorkflowRunning || s == WorkflowWaiting }
+func (s WorkflowState) Terminal() bool {
+	return s == WorkflowDone || s == WorkflowFailed || s == WorkflowCancelled
+}
+
 type Workflow struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name,omitempty"`
 	Title       string          `json:"title"`
 	RequestedBy string          `json:"requested_by"`
 	ResumeFrom  string          `json:"resume_from,omitempty"`
-	State       string          `json:"state"`
+	State       WorkflowState   `json:"state"`
 	Result      json.RawMessage `json:"result,omitempty"`
 	Error       string          `json:"error,omitempty"`
 	Logs        string          `json:"logs,omitempty"`
@@ -203,6 +231,14 @@ type Workflow struct {
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
+
+type StepState string
+
+const (
+	StepPending StepState = "pending"
+	StepDone    StepState = "done"
+	StepFailed  StepState = "failed"
+)
 
 type WorkflowStep struct {
 	Key       string          `json:"key"`
@@ -214,7 +250,7 @@ type WorkflowStep struct {
 	Loop      string          `json:"loop,omitempty"`
 	Round     int             `json:"round,omitempty"`
 	MaxRounds int             `json:"max_rounds,omitempty"`
-	State     string          `json:"state"`
+	State     StepState       `json:"state"`
 	Output    json.RawMessage `json:"output,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`

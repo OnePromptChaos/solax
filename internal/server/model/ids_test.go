@@ -38,7 +38,7 @@ func TestNewIDAtFixedWidth(t *testing.T) {
 
 func TestPrefixesAreDistinct(t *testing.T) {
 	seen := map[Prefix]bool{}
-	for _, p := range []Prefix{PrefixOwner, PrefixClient, PrefixMachine, PrefixAgent, PrefixMessage, PrefixSession, PrefixTask, PrefixInput} {
+	for _, p := range []Prefix{PrefixOwner, PrefixClient, PrefixMachine, PrefixAgent, PrefixMessage, PrefixSession, PrefixTask, PrefixInput, PrefixWorkflow, PrefixProject} {
 		if p == "" || seen[p] {
 			t.Fatalf("prefix %q is empty or repeated", p)
 		}

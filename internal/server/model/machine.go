@@ -41,14 +41,6 @@ func (m Machine) Reports(k ir.Kind) bool {
 	return false
 }
 
-type MachineState string
-
-const (
-	MachinePending  MachineState = "pending"
-	MachineApproved MachineState = "approved"
-	MachineRevoked  MachineState = "revoked"
-)
-
 const PairTTL = 24 * time.Hour
 
 const machineCols = `id, owner_id, name, state, token_hash, pair_code, pair_until, last_seen, online, slots, runtimes`

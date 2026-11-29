@@ -38,7 +38,7 @@ func taskCmd(g *globals) *cobra.Command {
 					tw := table(w)
 					fmt.Fprintln(tw, T("ID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE"))
 					for _, j := range js {
-						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", j.ID, j.Agent, orDash(j.Project), T(j.State), age(j.CreatedAt), j.Title)
+						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", j.ID, j.Agent, orDash(j.Project), T(string(j.State)), age(j.CreatedAt), j.Title)
 					}
 					tw.Flush()
 				})
@@ -74,7 +74,7 @@ func taskCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return g.print(cmd.OutOrStdout(), j, func(w io.Writer) { fmt.Fprintf(w, T("task %s: %s\n"), j.ID, T(j.State)) })
+				return g.print(cmd.OutOrStdout(), j, func(w io.Writer) { fmt.Fprintf(w, T("task %s: %s\n"), j.ID, T(string(j.State))) })
 			},
 		},
 		taskEventsCmd(g),
@@ -110,7 +110,7 @@ func taskEventsCmd(g *globals) *cobra.Command {
 }
 
 func printTask(w io.Writer, j protocol.Task) {
-	fmt.Fprintf(w, T("task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n"), j.ID, j.Agent, T(j.State), j.CreatedAt.Local().Format(time.DateTime))
+	fmt.Fprintf(w, T("task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n"), j.ID, j.Agent, T(string(j.State)), j.CreatedAt.Local().Format(time.DateTime))
 	if j.Error != "" {
 		fmt.Fprintf(w, T("error:   %s\n"), j.Error)
 	}
@@ -235,7 +235,7 @@ func chatCmd(g *globals) *cobra.Command {
 					case "task":
 						var j protocol.Task
 						if json.Unmarshal(p.Payload, &j) == nil {
-							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), j.ID, j.Agent, T(j.State))
+							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), j.ID, j.Agent, T(string(j.State)))
 						}
 					}
 				})

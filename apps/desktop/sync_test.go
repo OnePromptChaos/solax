@@ -24,7 +24,7 @@ func TestReloadKeepsPushes(t *testing.T) {
 		tasks:    []protocol.Task{{ID: "t1", State: "running", UpdatedAt: now.Add(time.Second)}},
 		messages: []protocol.Message{{ID: "m1", Seq: 1}, {ID: "m2", Seq: 2}},
 	}, nil)
-	if j, _ := d.task("t1"); j.State != "done" {
+	if j, _ := d.task("t1"); j.State != protocol.TaskDone {
 		t.Fatalf("task after reload = %q, want done", j.State)
 	}
 	if len(d.messages) != 3 || d.messages[2].ID != "m3" {
@@ -52,7 +52,7 @@ func TestOlderTaskPushIgnored(t *testing.T) {
 	now := time.Now()
 	d.apply(push(t, "task", protocol.Task{ID: "t1", State: "done", UpdatedAt: now}))
 	d.apply(push(t, "task", protocol.Task{ID: "t1", State: "running", UpdatedAt: now.Add(-time.Second)}))
-	if j, _ := d.task("t1"); j.State != "done" {
+	if j, _ := d.task("t1"); j.State != protocol.TaskDone {
 		t.Fatalf("task = %q, want done", j.State)
 	}
 }

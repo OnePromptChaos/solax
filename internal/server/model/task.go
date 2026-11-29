@@ -5,18 +5,6 @@ import (
 	"time"
 )
 
-type TaskState string
-
-const (
-	TaskQueued    TaskState = "queued"
-	TaskRunning   TaskState = "running"
-	TaskDone      TaskState = "done"
-	TaskFailed    TaskState = "failed"
-	TaskCancelled TaskState = "cancelled"
-)
-
-func (s TaskState) Terminal() bool { return s == TaskDone || s == TaskFailed || s == TaskCancelled }
-
 type Task struct {
 	ID          ID
 	OwnerID     ID

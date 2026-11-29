@@ -69,10 +69,10 @@ export async function run(wf: any, args: Args) {
 }
 `
 
-func waitWorkflow(t *testing.T, r *rig, id string, state string) protocol.Workflow {
+func waitWorkflow(t *testing.T, r *rig, id string, state protocol.WorkflowState) protocol.Workflow {
 	t.Helper()
 	var w protocol.Workflow
-	waitFor(t, "workflow "+id+" "+state, func() bool {
+	waitFor(t, "workflow "+id+" "+string(state), func() bool {
 		item, err := r.client.Workflow(context.Background(), id)
 		if err != nil || item.Run == nil {
 			return false

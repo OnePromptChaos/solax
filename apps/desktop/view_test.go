@@ -36,19 +36,6 @@ func push(t *testing.T, event string, v any) protocol.Push {
 	return protocol.Push{Event: event, Payload: b}
 }
 
-func TestPagesRender(t *testing.T) {
-	for _, page := range []string{pageChat, pageTasks, pageWorkflows, pageAgents, pageMachines, pageSettings} {
-		t.Run(page, func(t *testing.T) {
-			d := testDesktop(t)
-			d.page = page
-			tt := ui.NewTester(d.view, 1240, 820)
-			if !tt.HasText("Solax") || !tt.HasText("Machines") {
-				t.Fatalf("page did not render: %q", tt.Texts())
-			}
-		})
-	}
-}
-
 func TestStreamPushes(t *testing.T) {
 	d := testDesktop(t)
 	now := time.Now()
@@ -96,7 +83,7 @@ func TestStreamPushes(t *testing.T) {
 
 	task.State, task.Result = "done", "All tests pass."
 	d.apply(push(t, "task", task))
-	if d.countTasks(func(j protocol.Task) bool { return taskLive(j.State) }) != 0 || len(d.tasks) != 1 {
+	if d.countTasks(func(j protocol.Task) bool { return j.State.Active() }) != 0 || len(d.tasks) != 1 {
 		t.Fatalf("tasks = %+v", d.tasks)
 	}
 }

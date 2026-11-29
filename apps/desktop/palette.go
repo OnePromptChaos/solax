@@ -45,7 +45,7 @@ func (d *desktop) taskItems() []paletteItem {
 	for i := range d.tasks {
 		j := &d.tasks[i]
 		id := j.ID
-		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + stateWord(j.State) + " · " + ago(j.CreatedAt),
+		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + stateWord(string(j.State)) + " · " + ago(j.CreatedAt),
 			task: j, run: func() { d.openTask(id) }})
 	}
 	return out
@@ -199,7 +199,7 @@ func (d *desktop) paletteView(c *ui.Context, pal *palette) {
 				}
 				row.Children(func() {
 					if it.task != nil {
-						statusIcon(c, pal, it.task.State, d.unread[it.task.ID], 14)
+						statusIcon(c, pal, string(it.task.State), d.unread[it.task.ID], 14)
 					} else {
 						ui.Icon(c, it.icon).Size(14, 14).TextColor(pal.textFaint)
 					}

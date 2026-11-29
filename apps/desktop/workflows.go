@@ -30,8 +30,6 @@ type wfState struct {
 	focus    string
 }
 
-func workflowLive(state string) bool { return state == "running" || state == "waiting" }
-
 func (d *desktop) reloadWorkflows() {
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
 		l, err := c.Workflows(ctx)
@@ -50,7 +48,7 @@ func (d *desktop) loadWorkflow(ref string) {
 		return func() {
 			if d.wf.sel == ref {
 				d.wf.item = it
-				if it.Run != nil && workflowLive(it.Run.State) {
+				if it.Run != nil && it.Run.State.Active() {
 					d.followTasks(*it.Run)
 				}
 			}
@@ -156,9 +154,9 @@ func (d *desktop) closeWorkflow(c *ui.Context) func() {
 
 func (d *desktop) runItem(c *ui.Context, pal *palette, w protocol.Workflow) {
 	it := listItem(c, w.ID, false, w.Title, func() {
-		statusIcon(c, pal, w.State, false, 15)
+		statusIcon(c, pal, string(w.State), false, 15)
 		ui.Text(c, w.Title).FontSize(13.5).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if w.State == "waiting" {
+		if w.State == protocol.WorkflowWaiting {
 			chip(c, locales.WorkflowAsks(), markWarn)
 		}
 		if w.Name != "" && w.Name != w.Title {
@@ -183,7 +181,7 @@ func (d *desktop) savedItem(c *ui.Context, pal *palette, s protocol.SavedWorkflo
 
 func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 	tl := buildTimeline(w, d.phasesOf(w))
-	sub := stateWord(w.State)
+	sub := stateWord(string(w.State))
 	if w.Name != "" && w.Name != w.Title {
 		sub = w.Name + " · " + sub
 	}
@@ -191,10 +189,10 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 		sub += " · " + r
 	}
 	d.showPage(c, pageSpec{icon: workflowIcon, title: w.Title, sub: sub, wide: true, actions: func() {
-		if w.State == "cancelled" && button(c, "resume", locales.WorkflowResumeRun(), plainButton, d.wf.busy) {
+		if w.State == protocol.WorkflowCancelled && button(c, "resume", locales.WorkflowResumeRun(), plainButton, d.wf.busy) {
 			d.resumeWorkflow(w)
 		}
-		if workflowLive(w.State) && button(c, "cancel", locales.WorkflowCancel(), plainButton, false) {
+		if w.State.Active() && button(c, "cancel", locales.WorkflowCancel(), plainButton, false) {
 			id := w.ID
 			d.ask(locales.WorkflowCancelQuestion(), locales.WorkflowCancelDetail(), locales.WorkflowCancel(), true, func() {
 				d.do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -205,10 +203,10 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 		}
 		d.closeWorkflow(c)()
 	}}, func() {
-		if q, ok := openQuestion(w); ok && w.State == "waiting" {
+		if q, ok := openQuestion(w); ok && w.State == protocol.WorkflowWaiting {
 			d.questionView(c, w.ID, q)
 		}
-		if w.State == "failed" {
+		if w.State == protocol.WorkflowFailed {
 			d.failureCallout(c, w, tl)
 		}
 		d.runSummary(c, w, tl)
@@ -322,7 +320,7 @@ type question struct {
 
 func openQuestion(w protocol.Workflow) (question, bool) {
 	for _, st := range w.Steps {
-		if st.Kind != "ask" || st.State != "pending" {
+		if st.Kind != "ask" || st.State != protocol.StepPending {
 			continue
 		}
 		var q question
@@ -403,7 +401,7 @@ func (d *desktop) stepText(st protocol.WorkflowStep) (text, agent string) {
 
 func (d *desktop) activity(taskID string) string {
 	j, ok := d.task(taskID)
-	if !ok || !taskLive(j.State) || len(d.events[j.SessionID]) == 0 {
+	if !ok || !j.State.Active() || len(d.events[j.SessionID]) == 0 {
 		return ""
 	}
 	bs := eventBlocks(d.events[j.SessionID], d.live[j.SessionID], true)
@@ -415,7 +413,7 @@ func (d *desktop) activity(taskID string) string {
 
 func (d *desktop) followTasks(w protocol.Workflow) {
 	for _, st := range w.Steps {
-		if st.State != "pending" || (st.Kind != "task" && st.Kind != "reply") {
+		if st.State != protocol.StepPending || (st.Kind != "task" && st.Kind != "reply") {
 			continue
 		}
 		j, ok := d.task(st.Target)
@@ -520,10 +518,10 @@ func monoText(c *ui.Context, text string) ui.Element {
 func (d *desktop) workflowCount(c *ui.Context, pal *palette) {
 	live, asks := 0, false
 	for _, w := range d.wf.list.Runs {
-		if workflowLive(w.State) {
+		if w.State.Active() {
 			live++
 		}
-		asks = asks || w.State == "waiting"
+		asks = asks || w.State == protocol.WorkflowWaiting
 	}
 	switch {
 	case asks:

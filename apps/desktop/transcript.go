@@ -328,7 +328,7 @@ func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 
 }
 
 func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]*liveText) []block {
-	blocks := eventBlocks(evs, live, taskLive(j.State))
+	blocks := eventBlocks(evs, live, j.State.Active())
 	prompt := strings.TrimSpace(j.Prompt)
 	if prompt != "" && !slices.ContainsFunc(blocks, func(b block) bool { return b.kind == blockUser && b.text == prompt }) {
 		blocks = slices.Insert(blocks, 0, block{kind: blockUser, key: "prompt-" + j.ID, text: prompt})

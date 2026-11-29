@@ -117,8 +117,6 @@ func selectField(c *ui.Context, key string, value *string, options []string) ui.
 	return tr
 }
 
-func taskLive(state string) bool { return state == "queued" || state == "running" }
-
 func statusIcon(c *ui.Context, pal *palette, state string, unread bool, size float32) ui.Element {
 	box := ui.Box(c).Size(size, size).Shrink(0).Label(stateWord(state))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {

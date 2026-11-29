@@ -447,7 +447,7 @@ func (d *desktop) upsertTask(j protocol.Task) {
 			if d.tasks[i].UpdatedAt.After(j.UpdatedAt) {
 				return
 			}
-			ended := taskLive(d.tasks[i].State) && !taskLive(j.State)
+			ended := d.tasks[i].State.Active() && !j.State.Active()
 			d.tasks[i] = j
 			if ended {
 				d.taskEnded(j, true)
