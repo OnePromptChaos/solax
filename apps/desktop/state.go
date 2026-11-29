@@ -21,7 +21,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Pages of the sidebar.
 const (
 	pageChat      = "chat"
 	pageTasks     = "tasks"
@@ -32,9 +31,6 @@ const (
 	pageSettings  = "settings"
 )
 
-// navPage is one page of the sidebar: the action that opens it and the
-// icon of its row. A new page is one entry here, one action in
-// internal/actions, and its view in pageView.
 type navPage struct {
 	id, action string
 	icon       *ui.SVG
@@ -53,116 +49,93 @@ func validPage(id string) bool {
 	return id == pageSettings || slices.ContainsFunc(navPages, func(p navPage) bool { return p.id == id })
 }
 
-// connState is the state of the server stream.
 type connState struct {
-	State  string // connecting | connected | disconnected
+	State  string
 	Server string
 	Error  string
 }
 
-// desktop is the whole state of the window. The view reads it on the UI
-// thread; background work changes it only through update.
 type desktop struct {
 	profiles  *profile.Store
 	win       *mygo.Window
 	prefs     prefs
-	prefsPath string  // "" in tests: nothing is saved
-	sideDrag  float32 // the sidebar width when a drag of its edge began
-	shown     float32 // how far the sidebar shows, 0 to 1, as last drawn
-	focused   bool    // the window is in front
+	prefsPath string
+	sideDrag  float32
+	shown     float32
+	focused   bool
 	notes     notifier
-	loaded    bool // the tasks of this server came at least once
+	loaded    bool
 
-	// Over the page: the command palette and a pending question.
 	pal     paletteState
 	confirm *confirmation
 
-	// client and the stream are replaced when the profile changes.
 	mu       sync.Mutex
 	client   *client.Client
 	stopFeed context.CancelFunc
 
 	page   string
 	conn   connState
-	status string // the last error, shown until the next action
+	status string
 	md     markdown.Options
 
-	// A reload holds the pushes that come while it reads, and applies
-	// them after its snapshot (reloadAll). syncGen counts the reloads.
 	syncGen int
 	syncing bool
 	held    []protocol.Push
 
-	// Chat with the Super Agent.
-	messages  []protocol.Message
-	draft     string
-	sending   bool
-	stopping  bool // an interrupt of a turn is on its way
-	chatList  ui.ListState
-	superBusy bool // its session runs a turn
-	// superWaiting is true from a send until the turn after it ends, so
-	// the chat shows "Working…" while the session starts.
+	messages     []protocol.Message
+	draft        string
+	sending      bool
+	stopping     bool
+	chatList     ui.ListState
+	superBusy    bool
 	superWaiting bool
-	superSes     string // its session: its events fill the chat with steps
+	superSes     string
 
-	// Tasks.
 	tasks       []protocol.Task
 	taskSel     string
-	unread      map[string]bool                 // tasks that ended while the user was not on them
-	events      map[string][]ir.Event           // session ID → stored and live events
-	live        map[string]map[string]*liveText // session ID → item ID → streamed text
-	folds       map[string]*fold                // block or step key → open or closed (transcript_view.go)
+	unread      map[string]bool
+	events      map[string][]ir.Event
+	live        map[string]map[string]*liveText
+	folds       map[string]*fold
 	followDraft string
 	taskList    ui.ListState
 
-	// Workflows (workflows.go).
 	wf wfState
 
-	// Agents, projects and machines.
 	agents     []protocol.Agent
 	projects   []protocol.Project
 	machines   []protocol.Machine
-	agentSel   string // the agent the Agents page shows, by name
-	projectSel string // the project the Projects page shows, by ID
-	machineSel string // the machine the Machines page shows, by ID
+	agentSel   string
+	projectSel string
+	machineSel string
 	form       agentForm
 	pform      projectForm
 	instr      instrDraft
 	pairCode   string
 
-	// Settings.
 	setName, setServer, setToken string
-	lang                         string // the language MyGo keeps, "" for the system's
+	lang                         string
 
-	// queue takes the updates of background work in tests (update).
 	queue chan func()
 
-	// The server that the solax CLI of this Mac uses ("solax setup
-	// local"). readLocal reads it; nil (in tests) means none.
 	readLocal func() (profile.Local, error)
 	local     profile.Local
 	localErr  error
 }
 
-// agentForm is the "new agent" form.
 type agentForm struct {
 	Name, Machine, Runtime, Model, Desc, Instructions string
 	Super                                             bool
-	open                                              bool // it shows in place of the chosen agent
+	open                                              bool
 	busy                                              bool
 }
 
-// instrDraft edits the instructions of the agent that the Agents page
-// shows. base is the text of the agent when the edit started: the draft
-// is changed when text is not base.
 type instrDraft struct {
-	agent      string // agent ID
+	agent      string
 	base, text string
 	busy       bool
 }
 
-// newDesktop makes the state. prefsPath is where the window prefs live;
-// "" keeps them in memory only.
 func newDesktop(profiles *profile.Store, prefsPath string) *desktop {
 	p := loadPrefs(prefsPath)
 	unread := map[string]bool{}
@@ -174,11 +147,10 @@ func newDesktop(profiles *profile.Store, prefsPath string) *desktop {
 		page: p.Page, taskSel: p.Task,
 		conn: connState{State: "disconnected"}, focused: true, unread: unread,
 		events: map[string][]ir.Event{}, live: map[string]map[string]*liveText{}, folds: map[string]*fold{},
-		localErr: profile.ErrNoLocal, // until checkLocal runs
+		localErr: profile.ErrNoLocal,
 	}
 }
 
-// savePrefs writes the prefs with the page and task in view.
 func (d *desktop) savePrefs() {
 	d.prefs.Page, d.prefs.Task = d.page, d.taskSel
 	d.prefs.Unread, d.prefs.SeenAt = d.unreadIDs(), d.seenNow()
@@ -187,9 +159,6 @@ func (d *desktop) savePrefs() {
 	}
 }
 
-// update runs fn on the UI thread. Without a window (in tests) it runs
-// fn at once, or hands it to queue when the test set one, to run it on
-// the test's goroutine.
 func (d *desktop) update(fn func()) {
 	if d.win == nil {
 		if d.queue != nil {
@@ -202,7 +171,6 @@ func (d *desktop) update(fn func()) {
 	d.win.Update(fn)
 }
 
-// api returns the client of the profile in use.
 func (d *desktop) api() (*client.Client, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -212,8 +180,6 @@ func (d *desktop) api() (*client.Client, error) {
 	return d.client, nil
 }
 
-// do runs work off the UI thread and applies its result on it. An error
-// goes to the status line.
 func (d *desktop) do(work func(ctx context.Context, c *client.Client) (func(), error)) {
 	c, err := d.api()
 	if err != nil {
@@ -237,16 +203,12 @@ func (d *desktop) do(work func(ctx context.Context, c *client.Client) (func(), e
 	}()
 }
 
-// connect uses the current profile: a new client, a new stream, and a
-// full reload. It is safe to call again after the profile changed.
 func (d *desktop) connect() {
 	local, lerr := d.checkLocal()
 	if lerr == nil {
-		// With no profile yet, a local setup is the answer: no form.
 		if _, err := d.profiles.AdoptLocal(local); err != nil {
 			log.Printf("solax: use local setup: %v", err)
 		}
-		// "solax setup local" may have made a new token since.
 		if _, err := d.profiles.SyncLocal(local); err != nil {
 			log.Printf("solax: sync local token: %v", err)
 		}
@@ -268,19 +230,14 @@ func (d *desktop) connect() {
 		d.setName, d.setServer = p.Name, p.Server
 		d.messages, d.tasks, d.agents, d.projects, d.machines = nil, nil, nil, nil, nil
 		d.wf.list, d.wf.item = protocol.WorkflowList{}, protocol.WorkflowItem{}
-		d.loaded = false // the first load of this server marks what ended since SeenAt
-		// taskSel stays: after a restart it names the task last open, and
-		// reloadAll loads its events. A task of another server shows as
-		// "Choose a task".
+		d.loaded = false
 		d.events, d.live, d.superSes = map[string][]ir.Event{}, map[string]map[string]*liveText{}, ""
-		d.syncGen++ // a reload of the old server is stale
+		d.syncGen++
 		d.syncing, d.held = false, nil
 	})
 	go d.feed(ctx, c, p.Server)
 }
 
-// checkLocal reads the local setup again and shows the result in
-// Settings.
 func (d *desktop) checkLocal() (profile.Local, error) {
 	l, err := profile.Local{}, profile.ErrNoLocal
 	if d.readLocal != nil {
@@ -290,7 +247,6 @@ func (d *desktop) checkLocal() (profile.Local, error) {
 	return l, err
 }
 
-// useLocal switches to the local setup.
 func (d *desktop) useLocal() {
 	l, err := d.checkLocal()
 	if err == nil {
@@ -304,7 +260,6 @@ func (d *desktop) useLocal() {
 	d.connect()
 }
 
-// stop closes the stream.
 func (d *desktop) stop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -313,8 +268,6 @@ func (d *desktop) stop() {
 	}
 }
 
-// feed keeps the stream open and reconnects with backoff. After each
-// connect it reloads everything, so nothing missed while away is lost.
 func (d *desktop) feed(ctx context.Context, c *client.Client, server string) {
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -327,7 +280,7 @@ func (d *desktop) feed(ctx context.Context, c *client.Client, server string) {
 			})
 		}, func(p protocol.Push) {
 			d.update(func() {
-				if ctx.Err() == nil { // not a push of a profile left behind
+				if ctx.Err() == nil {
 					d.push(p)
 				}
 			})
@@ -349,7 +302,6 @@ func (d *desktop) feed(ctx context.Context, c *client.Client, server string) {
 	}
 }
 
-// snapshot is the state that reloadAll reads.
 type snapshot struct {
 	messages  []protocol.Message
 	tasks     []protocol.Task
@@ -359,11 +311,6 @@ type snapshot struct {
 	workflows protocol.WorkflowList
 }
 
-// reloadAll reads the conversation, tasks, workflows, agents, projects and
-// machines.
-// It runs on the UI thread. Pushes that come while it reads are held and
-// applied after the snapshot: a push can be newer than the snapshot, and
-// the snapshot must not hide it.
 func (d *desktop) reloadAll() {
 	c, err := d.api()
 	if err != nil {
@@ -405,9 +352,6 @@ func readSnapshot(ctx context.Context, c *client.Client) (snapshot, error) {
 	return s, err
 }
 
-// synced applies the snapshot of reload gen, then the pushes held while
-// it read. The snapshot of an older reload is stale: a newer reload holds
-// the pushes now.
 func (d *desktop) synced(gen int, s snapshot, err error) {
 	if gen != d.syncGen {
 		return
@@ -436,8 +380,6 @@ func (d *desktop) synced(gen int, s snapshot, err error) {
 	}
 }
 
-// push takes a push from the stream. During a reload it waits for the
-// snapshot.
 func (d *desktop) push(p protocol.Push) {
 	if d.syncing {
 		d.held = append(d.held, p)
@@ -446,8 +388,6 @@ func (d *desktop) push(p protocol.Push) {
 	d.apply(p)
 }
 
-// reloadSetup reads the agents, projects and machines. They change
-// together: a project and an agent are online when their machine is.
 func (d *desktop) reloadSetup() {
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
 		agents, err := c.Agents(ctx)
@@ -463,7 +403,6 @@ func (d *desktop) reloadSetup() {
 	})
 }
 
-// apply merges one push into the state. It runs on the UI thread.
 func (d *desktop) apply(p protocol.Push) {
 	switch p.Event {
 	case "super.message":
@@ -502,9 +441,6 @@ func (d *desktop) addMessage(m protocol.Message) {
 	sort.SliceStable(d.messages, func(i, j int) bool { return d.messages[i].Seq < d.messages[j].Seq })
 }
 
-// upsertTask adds or replaces a task. A push older than the task in hand
-// does not replace it. A task that comes to an end goes to taskEnded
-// (unread.go).
 func (d *desktop) upsertTask(j protocol.Task) {
 	for i := range d.tasks {
 		if d.tasks[i].ID == j.ID {
@@ -522,7 +458,6 @@ func (d *desktop) upsertTask(j protocol.Task) {
 	d.tasks = append([]protocol.Task{j}, d.tasks...)
 }
 
-// watching tells whether the user sees a task now.
 func (d *desktop) watching(id string) bool {
 	return d.focused && d.page == pageTasks && d.taskSel == id
 }
@@ -536,14 +471,10 @@ func (d *desktop) task(id string) (protocol.Task, bool) {
 	return protocol.Task{}, false
 }
 
-// sessionEvent keeps the events of the sessions in view: the Super
-// Agent's, for the chat, and those of tasks. Deltas stream text in until
-// their item completes.
 func (d *desktop) sessionEvent(n protocol.SessionEventNote) {
 	e := n.Event
 	if n.Super {
 		if n.SessionID != "" && d.superSes != n.SessionID {
-			// The first event of a new session: read what came before it.
 			d.superSes = n.SessionID
 			d.loadSession(n.SessionID)
 		}
@@ -573,20 +504,17 @@ func (d *desktop) sessionEvent(n protocol.SessionEventNote) {
 	}
 	evs := d.events[n.SessionID]
 	if len(evs) > 0 && evs[len(evs)-1].Seq >= e.Seq {
-		return // already loaded
+		return
 	}
 	d.events[n.SessionID] = append(evs, e)
 }
 
-// loadEvents reads the stored events of the session of a task.
 func (d *desktop) loadEvents(taskID string) {
 	if j, ok := d.task(taskID); ok {
 		d.loadSession(j.SessionID)
 	}
 }
 
-// loadSession reads the stored events of a session, and keeps the live
-// events that came after them.
 func (d *desktop) loadSession(id string) {
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
 		evs, err := c.SessionEvents(ctx, id, 0)

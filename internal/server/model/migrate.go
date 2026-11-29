@@ -21,8 +21,6 @@ type migration struct {
 	sql     string
 }
 
-// migrations returns the embedded migrations, sorted by version. A file is
-// named NNNN_name.sql; versions start at 1 and have no gaps.
 func migrations() ([]migration, error) {
 	files, err := fs.Glob(migrationFS, "migrations/*.sql")
 	if err != nil {
@@ -54,8 +52,6 @@ func migrations() ([]migration, error) {
 	return out, nil
 }
 
-// migrate applies the migrations that are not applied yet, each in its own
-// transaction. A database from a newer server is refused.
 func migrate(ctx context.Context, w *sql.DB) error {
 	ms, err := migrations()
 	if err != nil {

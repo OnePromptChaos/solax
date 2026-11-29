@@ -27,13 +27,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// rig is one server and one daemon in a test process. The daemon runs a
-// fake agent runtime; everything else is the real code.
 type rig struct {
 	url    string
 	client *client.Client
 	fake   *agenttest.FakeRuntime
-	home   string // the SOLAX_HOME of the daemon: its projects and super folders
+	home   string
 
 	mu     sync.Mutex
 	pushes []protocol.Push
@@ -52,8 +50,6 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	t.Cleanup(func() { model.Close() })
 	app := server.New([]byte("test-secret"), log)
 	srv := httptest.NewServer(app.Handler)
-	// Cleanups run last first: stop the daemon, the HTTP server and the
-	// daemon handlers, then close the database.
 	t.Cleanup(func() {
 		srv.Close()
 		app.Close()
@@ -70,13 +66,11 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	}
 	r := &rig{url: srv.URL, client: client.New(srv.URL, token), home: t.TempDir()}
 
-	// The machine, as "solax daemon start" sets it up.
 	mtoken, _ := auth.NewToken(auth.PrefixMachine)
 	if _, err := r.client.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "mac", TokenHash: auth.Hash(mtoken)}); err != nil {
 		t.Fatal(err)
 	}
 
-	// The daemon: real supervisor and connection, fake agent.
 	r.fake = &agenttest.FakeRuntime{KindV: ir.KindClaude, TurnDelay: 20 * time.Millisecond}
 	r.fake.Reply = func(spec agent.SessionSpec, text string) string { return reply(r, spec, text) }
 	for _, o := range opts {
@@ -149,9 +143,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// A person dispatches a task: the call returns at once, the daemon starts
-// a session, the agent answers, and the task is done with the answer. A
-// follow-up runs the same session again.
 func TestTaskRoundTrip(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "echo: " + text })
 	r.addAgent(t, "coder", false)
@@ -177,7 +168,6 @@ func TestTaskRoundTrip(t *testing.T) {
 		t.Fatalf("session spec = %+v", starts)
 	}
 
-	// Follow-up: same session, new result.
 	if _, err := r.client.FollowUp(ctx, j.ID, "and add a test"); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +179,6 @@ func TestTaskRoundTrip(t *testing.T) {
 		t.Fatalf("follow-up started %d sessions, want the same one", n)
 	}
 
-	// The stored events replay the session; the stream pushed them live.
 	evs, err := r.client.SessionEvents(ctx, j.SessionID, 0)
 	if err != nil || len(evs) < 8 {
 		t.Fatalf("stored events = %d, %v", len(evs), err)
@@ -197,15 +186,11 @@ func TestTaskRoundTrip(t *testing.T) {
 	waitFor(t, "stream pushes", func() bool { return r.pushCount("session.event") >= 8 && r.pushCount("task") >= 2 })
 }
 
-// The Super Agent routes asynchronously: the user message wakes it, it
-// dispatches a task with its own agent token and ends its turn at once.
-// The task result wakes it again, and its summary reaches the user.
 func TestSuperAgentRoutesAsync(t *testing.T) {
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
 		if spec.Env["SOLAX_TASK"] != "" {
-			return "worker did: " + text // a worker
+			return "worker did: " + text
 		}
-		// The Super Agent, acting with its own token, as the solax CLI would.
 		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
 		switch {
 		case strings.HasPrefix(text, "[user]"):
@@ -236,7 +221,6 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 		}
 		return false
 	})
-	// you → super (dispatched) → system note (task done) → super (summary).
 	kinds := []string{}
 	for _, m := range msgs {
 		kinds = append(kinds, m.Author.Kind)
@@ -248,8 +232,6 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].RequestedBy != "super" || tasks[0].State != "done" {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	// The Super Agent has no project: it works in a folder of its own. Its
-	// task named no project, so Solax launched one.
 	for _, s := range r.fake.Starts() {
 		if s.Env["SOLAX_TASK"] == "" && s.Dir != filepath.Join(r.home, "super") {
 			t.Fatalf("the Super Agent works in %q", s.Dir)
@@ -260,8 +242,6 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 	}
 }
 
-// The user stops the Super Agent: the interrupt reaches its live session.
-// Before the session runs, there is nothing to stop.
 func TestInterruptSuper(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
 	r.addAgent(t, "router", true)
@@ -285,8 +265,6 @@ func TestInterruptSuper(t *testing.T) {
 	}
 }
 
-// The user stops the running turn of a task: the interrupt reaches its
-// session. A task that does not run has nothing to stop.
 func TestInterruptTask(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" },
 		func(f *agenttest.FakeRuntime) { f.TurnDelay = 2 * time.Second })
@@ -316,9 +294,6 @@ func TestInterruptTask(t *testing.T) {
 	}
 }
 
-// A task works in the folder of its project. A task that names no project
-// gets a new managed project, in the projects folder of the daemon. Several agents share a project; a local project needs an agent
-// on its machine.
 func TestTaskWorksInItsProject(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
 	r.addAgent(t, "coder", false)
@@ -337,7 +312,7 @@ func TestTaskWorksInItsProject(t *testing.T) {
 		t.Fatal("a relative folder: no error")
 	}
 
-	dirOf := map[string]string{} // task ID -> work folder of its session
+	dirOf := map[string]string{}
 	run := func(req protocol.DispatchRequest) protocol.Task {
 		t.Helper()
 		j, err := r.client.Dispatch(ctx, req)
@@ -364,8 +339,6 @@ func TestTaskWorksInItsProject(t *testing.T) {
 	if c.Project != "draft-a-note" || c.ProjectID == "" || dirOf[c.ID] != filepath.Join(r.home, "projects", "draft-a-note") {
 		t.Fatalf("task without a project: %+v in %q", c, dirOf[c.ID])
 	}
-	// The next task with the same title gets a project of its own; a task
-	// that names the managed project works in its folder.
 	d := run(protocol.DispatchRequest{Agent: "coder", Prompt: "draft a note"})
 	e := run(protocol.DispatchRequest{Agent: "reviewer", Project: c.Project, Prompt: "review the note"})
 	if d.Project != "draft-a-note-2" || dirOf[e.ID] != dirOf[c.ID] {
@@ -386,7 +359,6 @@ func TestTaskWorksInItsProject(t *testing.T) {
 		t.Fatal("moved the folder of a managed project: no error")
 	}
 
-	// A folder on another machine needs an agent there.
 	mtoken, _ := auth.NewToken(auth.PrefixMachine)
 	if _, err := r.client.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "dev", TokenHash: auth.Hash(mtoken)}); err != nil {
 		t.Fatal(err)
@@ -399,7 +371,6 @@ func TestTaskWorksInItsProject(t *testing.T) {
 		t.Fatalf("dispatch to a project on another machine: err = %v", err)
 	}
 
-	// A removed project leaves the list; its tasks still name it.
 	if err := r.client.DeleteProject(ctx, "app"); err != nil {
 		t.Fatal(err)
 	}
@@ -416,8 +387,6 @@ func TestTaskWorksInItsProject(t *testing.T) {
 	}
 }
 
-// The instructions of an agent reach the system prompt of its sessions.
-// An edit applies to the next session that starts.
 func TestAgentInstructionsReachSession(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
 	ctx := context.Background()
@@ -448,16 +417,11 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 		got, _ := r.client.Task(ctx, j.ID)
 		return got.State == "done"
 	})
-	// The rig has no role prompt, so the system prompt is the instructions.
 	if starts := r.fake.Starts(); len(starts) != 1 || starts[0].Instructions != edited {
 		t.Fatalf("session spec = %+v", starts)
 	}
 }
 
-// Fast Path and Slow Path (system.md §4): the user steers and follows up a
-// task that the Super Agent started, without a turn of the Super Agent. The
-// Super Agent gets what the user did as [context] with its next waking
-// input.
 func TestFastPathNotesReachSuperAgent(t *testing.T) {
 	var mu sync.Mutex
 	var superGot []string
@@ -489,7 +453,6 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 	r.addAgent(t, "coder", false)
 	ctx := context.Background()
 
-	// Slow Path: the user asks the Super Agent, which starts a task.
 	if _, err := r.client.SendToSuper(ctx, "fix auth"); err != nil {
 		t.Fatal(err)
 	}
@@ -506,8 +469,6 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 		t.Fatalf("task = %+v, want requested and owned by super", task)
 	}
 
-	// Fast Path 1: the user steers the running turn. The turn stays the
-	// Super Agent's, and it gets the steer and the result in one turn.
 	steered, err := r.client.Steer(ctx, task.ID, "use a 30s leeway")
 	if err != nil {
 		t.Fatal(err)
@@ -523,8 +484,6 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 		}
 	}
 
-	// Fast Path 2: the user follows up the finished task directly. The
-	// worker answers the user; the Super Agent does not wake.
 	followed, err := r.client.FollowUp(ctx, task.ID, "add a benchmark")
 	if err != nil {
 		t.Fatal(err)
@@ -536,13 +495,11 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 		j, _ := r.client.Task(ctx, task.ID)
 		return j.State == "done" && strings.Contains(j.Result, "add a benchmark")
 	})
-	time.Sleep(300 * time.Millisecond) // a wrong wake would show by now
+	time.Sleep(300 * time.Millisecond)
 	if n := len(superTurns()); n != 2 {
 		t.Fatalf("Super Agent turns = %d after the direct follow-up, want 2:\n%v", n, superTurns())
 	}
 
-	// The user talks to the Super Agent again: it gets the follow-up and
-	// its result as context first.
 	if _, err := r.client.SendToSuper(ctx, "status?"); err != nil {
 		t.Fatal(err)
 	}

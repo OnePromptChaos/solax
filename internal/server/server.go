@@ -1,5 +1,3 @@
-// Package server builds the server process ("solax server run"): database,
-// service functions, hub, delivery loop, client stream and the gin router.
 package server
 
 import (
@@ -23,15 +21,12 @@ import (
 	"github.com/austiecodes/solax/internal/server/workflow"
 )
 
-// Config configures the server.
 type Config struct {
-	Addr   string // for example ":8740"
+	Addr   string
 	DBPath string
-	Secret []byte // signs agent tokens
+	Secret []byte
 }
 
-// Init creates the owner and the first client token in a new database. It
-// prints the token once. "solax server init" calls it.
 func Init(ctx context.Context, cfg Config, clientName string) (token string, err error) {
 	if err := model.Open(ctx, cfg.DBPath); err != nil {
 		return "", err
@@ -45,8 +40,6 @@ func Init(ctx context.Context, cfg Config, clientName string) (token string, err
 	return token, err
 }
 
-// App is the assembled server: the HTTP handler and its delivery loop.
-// Serve serves it; tests serve its Handler with httptest.
 type App struct {
 	Handler http.Handler
 	hub     *hub.Hub
@@ -55,8 +48,6 @@ type App struct {
 	log     *slog.Logger
 }
 
-// New assembles the server and sets the service functions. The model
-// database must be open.
 func New(secret []byte, log *slog.Logger) *App {
 	auth.SetSecret(secret)
 	h := hub.New(log)
@@ -81,16 +72,11 @@ func New(secret []byte, log *slog.Logger) *App {
 	}
 }
 
-// Close closes the daemon connections and waits for their handlers, then
-// stops the workflow runs. Call it after the HTTP server stops and before
-// the database closes.
 func (a *App) Close() {
 	a.hub.Close()
 	a.runner.Close()
 }
 
-// Start runs the delivery loop until ctx ends, and resumes the workflows
-// that were active when the server stopped. The loop's error goes to errc.
 func (a *App) Start(ctx context.Context, errc chan<- error) {
 	go func() { errc <- a.loop.Run(ctx) }()
 	if err := a.runner.Resume(ctx); err != nil {
@@ -98,9 +84,6 @@ func (a *App) Start(ctx context.Context, errc chan<- error) {
 	}
 }
 
-// Serve starts the server on ln and blocks until ctx ends. It closes ln.
-// The caller can listen first, so a busy port fails before the database
-// opens. cfg.Addr is not used.
 func Serve(ctx context.Context, cfg Config, ln net.Listener, log *slog.Logger) error {
 	if err := model.Open(ctx, cfg.DBPath); err != nil {
 		ln.Close()
@@ -130,9 +113,6 @@ func Serve(ctx context.Context, cfg Config, ln net.Listener, log *slog.Logger) e
 	return err
 }
 
-// LoadSecret returns the secret that signs agent tokens: the value of env
-// if set, else the content of file, which is created with a random secret
-// on first use. Agent tokens stay valid across restarts.
 func LoadSecret(env, file string) ([]byte, error) {
 	if env != "" {
 		return []byte(env), nil

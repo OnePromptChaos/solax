@@ -12,19 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// The Super Agent conversation.
-//
-// The user talks only to the Super Agent. Its session has an inbox like
-// every session: user messages and the results of the tasks that it
-// dispatched go there, and the delivery loop sends them as input. The
-// Super Agent never waits for a task: it dispatches, ends its turn, and the
-// result wakes it later.
-//
-// Every agent message of the Super Agent session becomes a reply in the
-// conversation, so the user sees its progress notes too.
-
-// SendToSuper appends a user message to the Super Agent conversation and
-// puts it into the Super Agent inbox.
 func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Message{}, err
@@ -56,8 +43,6 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 	return m, nil
 }
 
-// SuperReply appends a reply of the Super Agent. Plain agent messages of
-// its session become replies too; this is for an explicit reply command.
 func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message, error) {
 	if a.Kind != model.AuthorSuper {
 		return model.Message{}, errs.ErrForbidden
@@ -74,8 +59,6 @@ func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message,
 	return m, err
 }
 
-// superSession returns the session of the Super Agent, and creates it on
-// first use. It has no task.
 func superSession(ctx context.Context, tx *sql.Tx) (model.Session, error) {
 	ag, err := superAgent(ctx, tx)
 	if err != nil {
@@ -100,7 +83,6 @@ func appendSuper(ctx context.Context, tx *sql.Tx, owner model.ID, author model.A
 	})
 }
 
-// superEvent turns agent messages of the Super Agent session into replies.
 func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event, post *afterCommit) error {
 	if ev.Type != ir.ItemCompleted || ev.Item == nil || ev.Item.Kind != ir.ItemAgentMessage {
 		return nil
@@ -125,10 +107,6 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event,
 	return nil
 }
 
-// taskFinished reports a finished turn to the Super Agent when it has a
-// stake in the task (finishMode): a system line in the conversation, and an
-// input in its inbox that wakes it when it owns the turn, or waits as a
-// note when it only created the task.
 func taskFinished(ctx context.Context, tx *sql.Tx, j model.Task, ag model.Agent, post *afterCommit) error {
 	if j.WorkflowID != "" {
 		post.add(func() { WakeWorkflow(j.WorkflowID) })
@@ -155,8 +133,6 @@ func taskFinished(ctx context.Context, tx *sql.Tx, j model.Task, ag model.Agent,
 	return toSuper(ctx, tx, j.OwnerID, head, text, mode, post)
 }
 
-// toSuper writes head as a system line in the conversation, and text (or
-// head, when text is empty) as an input of mode in the Super Agent inbox.
 func toSuper(ctx context.Context, tx *sql.Tx, owner model.ID, head, text string, mode ir.InputMode, post *afterCommit) error {
 	if text == "" {
 		text = head
@@ -172,8 +148,6 @@ func toSuper(ctx context.Context, tx *sql.Tx, owner model.ID, head, text string,
 	return nil
 }
 
-// superInput adds an input to the Super Agent inbox. Without a Super Agent
-// it does nothing: the task keeps its result.
 func superInput(ctx context.Context, tx *sql.Tx, mode ir.InputMode, text string) error {
 	ses, err := superSession(ctx, tx)
 	if errors.Is(err, errs.ErrNotFound) {
@@ -186,9 +160,6 @@ func superInput(ctx context.Context, tx *sql.Tx, mode ir.InputMode, text string)
 	return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: mode, Text: text, CreatedAt: now})
 }
 
-// afterCommit collects actions that must run only after the transaction
-// commits, such as client pushes. A transaction may retry; it is reset
-// at the start of each attempt.
 type afterCommit []func()
 
 func (p *afterCommit) add(fn func()) { *p = append(*p, fn) }
@@ -199,8 +170,6 @@ func (p *afterCommit) run() {
 	}
 }
 
-// SuperMessages returns the conversation of the user with the Super
-// Agent, with seq > since.
 func SuperMessages(ctx context.Context, a model.Actor, since int64, limit int) ([]model.Message, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err

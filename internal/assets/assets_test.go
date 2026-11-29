@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The release must leave the role prompts that a fresh machine needs.
 func TestRelease(t *testing.T) {
 	dir := t.TempDir()
 	if err := Release(dir); err != nil {
@@ -24,7 +23,6 @@ func TestRelease(t *testing.T) {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
-	// A second release (an upgrade) overwrites instead of failing.
 	if err := Release(dir); err != nil {
 		t.Fatalf("second Release: %v", err)
 	}
@@ -47,7 +45,6 @@ func TestPrompt(t *testing.T) {
 			t.Errorf("%s prompt does not mention %q:\n%s", role, want, got)
 		}
 	}
-	// An unknown role gets the worker prompt, which is the safe default.
 	got, err := Prompt(dir, "bogus")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +54,6 @@ func TestPrompt(t *testing.T) {
 	}
 }
 
-// Each runtime gets a whole plugin: its manifest and the shared skills.
 func TestReleasePlugins(t *testing.T) {
 	dir := t.TempDir()
 	stale := filepath.Join(dir, PluginsDir, "pi", "skills", "old", "SKILL.md")

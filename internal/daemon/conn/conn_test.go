@@ -19,9 +19,6 @@ func short(t *testing.T) {
 	t.Cleanup(func() { heartbeatEvery, readTimeout = hb, rt })
 }
 
-// server upgrades daemon connections. A live server keeps reading, which
-// answers pings; a dead one reads the hello and then hangs, as a
-// half-open link does. closed gets the close code of each connection.
 func server(t *testing.T, live bool, closed chan<- int) string {
 	t.Helper()
 	up := websocket.Upgrader{}
@@ -57,8 +54,6 @@ func newConn(url string) *Conn {
 	return New(url, "tok", hello, hb, func(context.Context, protocol.Envelope) protocol.Ack { return protocol.Ack{OK: true} }, nil)
 }
 
-// A link where the server is gone without a close ends after readTimeout,
-// so the daemon reconnects.
 func TestDeadLinkEnds(t *testing.T) {
 	short(t)
 	c := newConn(server(t, false, nil))
@@ -74,8 +69,6 @@ func TestDeadLinkEnds(t *testing.T) {
 	}
 }
 
-// A link where the server answers pings stays up past readTimeout, and
-// the daemon closes it with "going away" when it stops.
 func TestLiveLinkStays(t *testing.T) {
 	short(t)
 	closed := make(chan int, 1)
@@ -100,5 +93,5 @@ func TestLiveLinkStays(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("server saw no close")
 	}
-	<-errc // the session reads the timeouts until it ends
+	<-errc
 }

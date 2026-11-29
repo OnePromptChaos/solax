@@ -14,19 +14,17 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// AgentSpec is what a person sets up for an agent.
 type AgentSpec struct {
-	Machine      string // machine ID or name
+	Machine      string
 	Name         string
 	Description  string
-	Instructions string // system prompt after the Solax role prompt
+	Instructions string
 	Runtime      ir.Kind
 	Model        string
 	Options      map[string]any
-	Super        bool // the Super Agent: the router that talks to the user
+	Super        bool
 }
 
-// AgentPatch changes some fields of an agent. Nil fields stay as they are.
 type AgentPatch struct {
 	Description  *string
 	Instructions *string
@@ -35,14 +33,8 @@ type AgentPatch struct {
 	Super        *bool
 }
 
-// agentName is a name that a prompt and a shell can carry without quotes.
 var agentName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-// CreateAgent sets up an agent on a machine. A built-in runtime does not
-// have to be detected yet: a machine may be offline while a person sets it
-// up. Any other runtime (a fork of Claude Code from the config of a daemon)
-// must be one that the machine reported.
-// There is at most one Super Agent; a new one replaces the role of the old.
 func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agent, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Agent{}, err
@@ -88,8 +80,6 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 	return ag, err
 }
 
-// UpdateAgent changes an agent. Running sessions keep their settings
-// until they restart.
 func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (model.Agent, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Agent{}, err
@@ -130,7 +120,6 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 	return ag, err
 }
 
-// DeleteAgent removes an agent. Its tasks and session history stay.
 func DeleteAgent(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
@@ -149,7 +138,6 @@ func DeleteAgent(ctx context.Context, a model.Actor, ref string) error {
 	return err
 }
 
-// kindList is "pi, codex or claude".
 func kindList() string {
 	names := make([]string, len(ir.BuiltinKinds))
 	for i, k := range ir.BuiltinKinds {
@@ -174,7 +162,6 @@ func clearSuper(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// resolveMachine finds a machine of the actor by ID or by name.
 func resolveMachine(ctx context.Context, db model.Querier, a model.Actor, ref string) (model.Machine, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -206,7 +193,6 @@ func resolveMachine(ctx context.Context, db model.Querier, a model.Actor, ref st
 	return model.Machine{}, fmt.Errorf("%w: machine name %q is not unique; use its ID", errs.ErrInvalid, ref)
 }
 
-// resolveAgentRef finds a live agent by ID or by name.
 func resolveAgentRef(ctx context.Context, db model.Querier, a model.Actor, ref string) (model.Agent, error) {
 	ref = strings.TrimPrefix(strings.TrimSpace(ref), "@")
 	var (
@@ -234,7 +220,6 @@ func resolveAgentRef(ctx context.Context, db model.Querier, a model.Actor, ref s
 	return ag, nil
 }
 
-// superAgent returns the Super Agent, or ErrNotFound.
 func superAgent(ctx context.Context, db model.Querier) (model.Agent, error) {
 	all, err := model.ListAgents(ctx, db)
 	if err != nil {
@@ -248,20 +233,13 @@ func superAgent(ctx context.Context, db model.Querier) (model.Agent, error) {
 	return model.Agent{}, fmt.Errorf("no Super Agent is set up: %w", errs.ErrNotFound)
 }
 
-// AgentView is an agent with the state of its machine.
 type AgentView struct {
 	model.Agent
 	MachineName string
-	// Online is true when the machine is connected and its daemon detected
-	// a working runtime for the agent.
-	Online bool
-	// SessionID is the conversation session of the Super Agent, once it
-	// has one. It is empty for other agents: their sessions are per task.
-	SessionID model.ID
+	Online      bool
+	SessionID   model.ID
 }
 
-// Agents lists the live agents of the owner. The Super Agent uses it to
-// choose where a task goes.
 func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
 	var out []AgentView
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {

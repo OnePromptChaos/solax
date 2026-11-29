@@ -1,6 +1,3 @@
-// Package proc holds the process plumbing that all runtimes share: spawn an
-// agent CLI in its own process group, stop it in steps, probe its version,
-// and stamp IR events onto an unbounded event channel.
 package proc
 
 import (
@@ -17,16 +14,14 @@ import (
 	"time"
 )
 
-// Config describes a process to start.
 type Config struct {
 	Binary string
 	Args   []string
 	Dir    string
-	Env    map[string]string // added to the parent environment
-	Stderr io.Writer         // nil: kept only as a short tail
+	Env    map[string]string
+	Stderr io.Writer
 }
 
-// Proc is one running agent process.
 type Proc struct {
 	cmd    *exec.Cmd
 	Stdin  io.WriteCloser
@@ -39,9 +34,6 @@ type Proc struct {
 	waitErr  error
 }
 
-// Start starts the process in a new process group. The binary is found
-// as Find finds it, and the PATH of the process gets what it may need
-// (childEnv).
 func Start(cfg Config) (*Proc, error) {
 	bin, err := Find(cfg.Binary)
 	if err != nil {
@@ -75,8 +67,6 @@ func Start(cfg Config) (*Proc, error) {
 	return &Proc{cmd: cmd, Stdin: stdin, Stdout: stdout, tail: tail, done: make(chan struct{}), exitCode: -1}, nil
 }
 
-// Wait reaps the process. Call it once stdout returned EOF; os/exec closes
-// the pipes in Wait. It is safe to call more than once.
 func (p *Proc) Wait() (exitCode int, err error) {
 	p.waitOnce.Do(func() {
 		p.waitErr = p.cmd.Wait()
@@ -88,23 +78,16 @@ func (p *Proc) Wait() (exitCode int, err error) {
 	return p.exitCode, p.waitErr
 }
 
-// Done is closed after Wait returned.
 func (p *Proc) Done() <-chan struct{} { return p.done }
 
-// Pid returns the process ID.
 func (p *Proc) Pid() int { return p.cmd.Process.Pid }
 
-// StderrTail returns the last part of stderr, for error reports.
 func (p *Proc) StderrTail() string { return strings.TrimSpace(p.tail.String()) }
 
-// Signal sends sig to the whole process group.
 func (p *Proc) Signal(sig syscall.Signal) {
 	_ = syscall.Kill(-p.cmd.Process.Pid, sig)
 }
 
-// Stop closes stdin and waits up to grace for the process to exit. Then it
-// sends SIGTERM to the group, and SIGKILL after another grace. The reader
-// of stdout must keep running, or Done is never closed.
 func (p *Proc) Stop(ctx context.Context, grace time.Duration) error {
 	_ = p.Stdin.Close()
 	for _, sig := range []syscall.Signal{0, syscall.SIGTERM, syscall.SIGKILL} {
@@ -126,7 +109,6 @@ func (p *Proc) Stop(ctx context.Context, grace time.Duration) error {
 	return errors.New("proc: process did not exit after SIGKILL")
 }
 
-// Version runs "<binary> <args>" and returns the first line of its output.
 func Version(ctx context.Context, binary string, args ...string) (string, error) {
 	if args == nil {
 		args = []string{"--version"}
@@ -145,8 +127,6 @@ func Version(ctx context.Context, binary string, args ...string) (string, error)
 	return line, nil
 }
 
-// Output runs "<binary> <args>", found as Start finds it, and returns its
-// stdout and stderr.
 func Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	bin, err := Find(binary)
 	if err != nil {
@@ -157,7 +137,6 @@ func Output(ctx context.Context, binary string, args ...string) ([]byte, error) 
 	return cmd.CombinedOutput()
 }
 
-// tailBuffer keeps the last max bytes written to it.
 type tailBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

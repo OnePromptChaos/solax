@@ -15,8 +15,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Agents.
-
 func (c *Client) CreateAgent(ctx context.Context, r protocol.CreateAgentRequest) (protocol.Agent, error) {
 	var out protocol.Agent
 	return out, c.do(ctx, http.MethodPost, "/v1/agents", nil, r, &out)
@@ -30,8 +28,6 @@ func (c *Client) UpdateAgent(ctx context.Context, agent string, r protocol.Updat
 func (c *Client) DeleteAgent(ctx context.Context, agent string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/agents/"+esc(agent), nil, nil, nil)
 }
-
-// Projects.
 
 func (c *Client) Projects(ctx context.Context) ([]protocol.Project, error) {
 	var out []protocol.Project
@@ -52,9 +48,6 @@ func (c *Client) DeleteProject(ctx context.Context, project string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/projects/"+esc(project), nil, nil, nil)
 }
 
-// Tasks.
-
-// Dispatch gives a task to an agent. It returns at once with the queued task.
 func (c *Client) Dispatch(ctx context.Context, r protocol.DispatchRequest) (protocol.Task, error) {
 	var out protocol.Task
 	return out, c.do(ctx, http.MethodPost, "/v1/tasks", nil, r, &out)
@@ -74,15 +67,10 @@ func (c *Client) Task(ctx context.Context, id string) (protocol.Task, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/tasks/"+esc(id), nil, nil, &out)
 }
 
-// FollowUp sends more input to the session of a task. It starts a new
-// turn after the current one, and the result of that turn comes back to
-// the caller.
 func (c *Client) FollowUp(ctx context.Context, id, text string) (protocol.Task, error) {
 	return c.sendTask(ctx, id, protocol.FollowUpRequest{Text: text, Mode: "follow_up"})
 }
 
-// Steer adds input to the running turn of a task. The turn keeps its
-// owner. A task that does not run gets the input as a follow-up.
 func (c *Client) Steer(ctx context.Context, id, text string) (protocol.Task, error) {
 	return c.sendTask(ctx, id, protocol.FollowUpRequest{Text: text, Mode: "steer"})
 }
@@ -97,14 +85,11 @@ func (c *Client) CancelTask(ctx context.Context, id string) (protocol.Task, erro
 	return out, c.do(ctx, http.MethodPost, "/v1/tasks/"+esc(id)+"/cancel", nil, nil, &out)
 }
 
-// InterruptTask stops the running turn of a task. The task fails as
-// interrupted; more input starts it again.
 func (c *Client) InterruptTask(ctx context.Context, id string) (protocol.Task, error) {
 	var out protocol.Task
 	return out, c.do(ctx, http.MethodPost, "/v1/tasks/"+esc(id)+"/interrupt", nil, nil, &out)
 }
 
-// SessionEvents returns the stored IR events of a session with seq > after.
 func (c *Client) SessionEvents(ctx context.Context, session string, after int64) ([]ir.Event, error) {
 	v := url.Values{}
 	if after > 0 {
@@ -114,14 +99,10 @@ func (c *Client) SessionEvents(ctx context.Context, session string, after int64)
 	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+esc(session)+"/events", v, nil, &out)
 }
 
-// Stream connects to the client stream and calls fn for each push until
-// ctx ends or the connection fails. It does not reconnect.
 func (c *Client) Stream(ctx context.Context, fn func(protocol.Push)) error {
 	return c.StreamReady(ctx, nil, fn)
 }
 
-// StreamReady is Stream that calls ready once the connection is up, so a
-// client can reload its state knowing that no later push is missed.
 func (c *Client) StreamReady(ctx context.Context, ready func(), fn func(protocol.Push)) error {
 	u := strings.TrimRight(c.BaseURL, "/") + "/v1/stream"
 	u = "ws" + strings.TrimPrefix(u, "http")
@@ -131,14 +112,12 @@ func (c *Client) StreamReady(ctx context.Context, ready func(), fn func(protocol
 	}
 	defer ws.Close()
 	ws.SetReadLimit(16 << 20)
-	// Closing the connection is the only way to stop a blocked read.
 	stop := context.AfterFunc(ctx, func() { ws.Close() })
 	defer stop()
 	if ready != nil {
 		ready()
 	}
 	for {
-		// The server pings every 30 seconds; gorilla answers during reads.
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		_, b, err := ws.ReadMessage()
 		if err != nil {

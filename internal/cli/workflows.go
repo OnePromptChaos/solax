@@ -185,7 +185,6 @@ func workflowAnswerCmd(g *globals) *cobra.Command {
 	}
 }
 
-// readSource reads a script file; "-" is stdin.
 func readSource(cmd *cobra.Command, path string) (string, error) {
 	var (
 		b   []byte
@@ -261,8 +260,6 @@ func printRun(w io.Writer, r protocol.Workflow) {
 	}
 }
 
-// resultText shows a JSON string result as plain text, and other JSON as
-// it is.
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -293,7 +290,6 @@ func printSaved(w io.Writer, s protocol.SavedWorkflow, runs []protocol.Workflow)
 	fmt.Fprintln(w, s.Source)
 }
 
-// roundText is the loop round of a step, as "fix 2/5"; "" outside a loop.
 func roundText(s protocol.WorkflowStep) string {
 	switch {
 	case s.Loop == "":

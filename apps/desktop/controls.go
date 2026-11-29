@@ -6,35 +6,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The app's own controls, after the Codex app's: flat buttons with a
-// hairline edge, the main one filled in the ink; a field with a hairline
-// that darkens on focus; and the task status icon. Pages use these, not
-// ui.Button or ui.TextInput, so the look changes in one place.
-
 const controlH = 28
 
-// face fills a control flat, with a hairline edge.
 func face(e ui.Element, pal *palette, bg ui.Color) ui.Element {
 	return e.Background(bg).InsetShadow(0, 0, 0, 1, pal.text.Alpha(0.1))
 }
 
-// buttonKind is the look of a button.
 type buttonKind int
 
 const (
-	plainButton   buttonKind = iota // flat, in the control color
-	primaryButton                   // filled in the ink: the main action of a view
-	dangerButton                    // red: an action that cannot be undone
-	removeButton                    // flat, red text: asks before it removes
+	plainButton buttonKind = iota
+	primaryButton
+	dangerButton
+	removeButton
 )
 
-// button is a button of a kind. A disabled one fades and takes no click.
-// It reports a click.
 func button(c *ui.Context, key, label string, kind buttonKind, disabled bool) bool {
 	return buttonBase(c, key, label, kind, disabled).Clicked() && !disabled
 }
 
-// buttonBase is button, returning the element, as for AutoFocus.
 func buttonBase(c *ui.Context, key, label string, kind buttonKind, disabled bool) ui.Element {
 	pal := paletteFor(c)
 	b := ui.ButtonBase(c.Key(key)).Height(controlH).Padding(0, 12).Radius(8).AlignItems(ui.Center).Shrink(0).
@@ -71,8 +61,6 @@ func buttonBase(c *ui.Context, key, label string, kind buttonKind, disabled bool
 	return b
 }
 
-// textField edits *value in a rounded field. It returns the input, for
-// Submitted and Password.
 func textField(c *ui.Context, key string, value *string, placeholder string) ui.Element {
 	var in ui.Element
 	frame := ui.Row(c.Key(key)).Grow(1).MinWidth(0).Height(controlH + 2).AlignItems(ui.Center)
@@ -83,8 +71,6 @@ func textField(c *ui.Context, key string, value *string, placeholder string) ui.
 	return fieldFace(c, frame, in)
 }
 
-// textArea edits *value on a few lines, h tall, in the look of
-// textField.
 func textArea(c *ui.Context, key string, value *string, placeholder string, h float32) ui.Element {
 	var in ui.Element
 	frame := ui.Column(c.Key(key)).Grow(1).MinWidth(0)
@@ -95,8 +81,6 @@ func textArea(c *ui.Context, key string, value *string, placeholder string, h fl
 	return fieldFace(c, frame, in)
 }
 
-// fieldFace gives the frame of a text control a hairline edge, which
-// darkens while in has the focus. It returns in.
 func fieldFace(c *ui.Context, frame, in ui.Element) ui.Element {
 	pal := paletteFor(c)
 	focus := frame.Animate("focus", b2f(in.Focused()), 120*time.Millisecond)
@@ -104,9 +88,6 @@ func fieldFace(c *ui.Context, frame, in ui.Element) ui.Element {
 	return in
 }
 
-// selectField chooses one of options into *value: a raised button with
-// the choice and an arrow, which opens a list of the options. It returns
-// the button, for Changed.
 func selectField(c *ui.Context, key string, value *string, options []string) ui.Element {
 	pal := paletteFor(c)
 	sel := ui.SelectBase(c.Key(key), value)
@@ -136,13 +117,8 @@ func selectField(c *ui.Context, key string, value *string, options []string) ui.
 	return tr
 }
 
-// taskLive tells whether a task state still changes.
 func taskLive(state string) bool { return state == "queued" || state == "running" }
 
-// statusIcon draws a task state, as the sidebar shows it: a faint ring
-// while queued, a turning ring while it runs, a ring with a dot while a
-// workflow waits for an answer, a check when done (filled while unread),
-// a red disc when failed, a crossed ring when cancelled.
 func statusIcon(c *ui.Context, pal *palette, state string, unread bool, size float32) ui.Element {
 	box := ui.Box(c).Size(size, size).Shrink(0).Label(stateWord(state))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -161,7 +137,7 @@ func statusIcon(c *ui.Context, pal *palette, state string, unread bool, size flo
 		switch state {
 		case "queued":
 			ring(1.5, pal.textFaint)
-		case "waiting": // a workflow waits for an answer
+		case "waiting":
 			ring(1.5, pal.attention)
 			var dot ui.Path
 			dot.Circle(cx, cy, rad*0.32)
@@ -190,7 +166,7 @@ func statusIcon(c *ui.Context, pal *palette, state string, unread bool, size flo
 			k := rad * 0.38
 			p.Line(cx-k, cy-k, cx+k, cy+k, 1.5, pal.textFaint)
 			p.Line(cx+k, cy-k, cx-k, cy+k, 1.5, pal.textFaint)
-		default: // done
+		default:
 			if unread {
 				disc(pal.done)
 				check := (&ui.Path{}).MoveTo(cx-rad*0.42, cy+0.2).LineTo(cx-rad*0.08, cy+rad*0.36).LineTo(cx+rad*0.46, cy-rad*0.34)
@@ -204,12 +180,8 @@ func statusIcon(c *ui.Context, pal *palette, state string, unread bool, size flo
 	return box
 }
 
-// segment is one choice of a segmented control.
 type segment struct{ value, label string }
 
-// segmented is a row of choices in a pill, as the Codex app's: the chosen
-// one is a raised chip. It returns the value chosen in this frame, and
-// whether the user changed it.
 func segmented(c *ui.Context, key, value string, segs []segment) (string, bool) {
 	pal := paletteFor(c)
 	chosen, changed := value, false

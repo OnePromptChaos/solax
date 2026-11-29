@@ -9,23 +9,20 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Machine is a host that runs "solax daemon".
 type Machine struct {
 	ID        ID
 	OwnerID   ID
 	Name      string
 	State     MachineState
-	TokenHash string    // SHA-256 of the token that the machine generated
-	PairCode  string    // pending only: the code that a client approves
-	PairUntil time.Time // pending only: the code expires
+	TokenHash string
+	PairCode  string
+	PairUntil time.Time
 	LastSeen  time.Time
 	Online    bool
-	Slots     int // free session slots from the last heartbeat
-	// Runtimes are the coding agent CLIs that the daemon detected.
-	Runtimes []protocol.RuntimeProbe
+	Slots     int
+	Runtimes  []protocol.RuntimeProbe
 }
 
-// HasRuntime reports whether the daemon detected a working runtime of kind k.
 func (m Machine) HasRuntime(k ir.Kind) bool {
 	for _, d := range m.Runtimes {
 		if d.Kind == k && d.OK {
@@ -35,8 +32,6 @@ func (m Machine) HasRuntime(k ir.Kind) bool {
 	return false
 }
 
-// Reports tells whether the daemon reported a runtime of kind k, working
-// or not.
 func (m Machine) Reports(k ir.Kind) bool {
 	for _, d := range m.Runtimes {
 		if d.Kind == k {
@@ -46,36 +41,30 @@ func (m Machine) Reports(k ir.Kind) bool {
 	return false
 }
 
-// MachineState is the approval state of a machine.
 type MachineState string
 
 const (
-	MachinePending  MachineState = "pending"  // enrolled, waits for a client to approve
-	MachineApproved MachineState = "approved" // its token is valid
+	MachinePending  MachineState = "pending"
+	MachineApproved MachineState = "approved"
 	MachineRevoked  MachineState = "revoked"
 )
 
-// PairTTL is how long a pairing code is valid.
 const PairTTL = 24 * time.Hour
 
 const machineCols = `id, owner_id, name, state, token_hash, pair_code, pair_until, last_seen, online, slots, runtimes`
 
-// GetMachine returns the machine with this ID.
 func GetMachine(ctx context.Context, db Querier, id ID) (Machine, error) {
 	return scanMachine(db.QueryRowContext(ctx, `SELECT `+machineCols+` FROM machines WHERE id = ?`, id))
 }
 
-// GetMachineByPairCode returns the pending machine with this pairing code.
 func GetMachineByPairCode(ctx context.Context, db Querier, code string) (Machine, error) {
 	return scanMachine(db.QueryRowContext(ctx, `SELECT `+machineCols+` FROM machines WHERE pair_code = ? AND pair_code <> ''`, code))
 }
 
-// GetMachineByTokenHash returns the machine whose token has this hash.
 func GetMachineByTokenHash(ctx context.Context, db Querier, hash string) (Machine, error) {
 	return scanMachine(db.QueryRowContext(ctx, `SELECT `+machineCols+` FROM machines WHERE token_hash = ?`, hash))
 }
 
-// SaveMachine inserts or updates a machine by ID.
 func SaveMachine(ctx context.Context, db Executor, m Machine) error {
 	runtimes, err := jsonText(nonNil(m.Runtimes))
 	if err != nil {
@@ -89,7 +78,6 @@ func SaveMachine(ctx context.Context, db Executor, m Machine) error {
 	return err
 }
 
-// ListMachines returns the machines of an owner, by name.
 func ListMachines(ctx context.Context, db Querier, ownerID ID) ([]Machine, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+machineCols+` FROM machines WHERE owner_id = ? ORDER BY name, id`, ownerID)
 	return collect(rows, err, scanMachine)

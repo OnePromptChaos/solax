@@ -1,14 +1,3 @@
-// Package cli is the "solax" command. One binary has three roles:
-//
-//   - Client commands talk only to the server (REST).
-//   - "solax daemon ..." commands control the local daemon through its
-//     control socket. "solax daemon run" is the daemon itself.
-//   - "solax server ..." commands run and manage a server. "solax server
-//     run" is the server itself. The server and the daemon are separate
-//     processes, also when they run on the same machine.
-//
-// Agents in sessions use the client commands. The daemon sets SOLAX_*
-// environment values for them.
 package cli
 
 import (
@@ -25,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 )
 
-// Environment values that the daemon sets for each agent session.
 const (
 	EnvServer = "SOLAX_SERVER"
 	EnvToken  = "SOLAX_TOKEN"
@@ -37,8 +25,6 @@ type globals struct {
 	json   bool
 }
 
-// NewRoot returns the root command, in the language in use (package
-// locale): Execute chooses it before it builds the commands.
 func NewRoot() *cobra.Command {
 	g := &globals{}
 	root := &cobra.Command{
@@ -72,7 +58,6 @@ func NewRoot() *cobra.Command {
 	return root
 }
 
-// Execute runs the root command and exits on error.
 func Execute() {
 	locale.Set(locale.Detect(configuredLang()))
 	if err := NewRoot().Execute(); err != nil {
@@ -83,8 +68,6 @@ func Execute() {
 	}
 }
 
-// configuredLang is lang of config.yaml, or "" when it cannot be read: a
-// broken config must not stop "solax --help".
 func configuredLang() string {
 	p, err := paths()
 	if err != nil {
@@ -97,21 +80,16 @@ func configuredLang() string {
 	return cfg.Lang
 }
 
-// T and Tf say a message in the language in use.
 var (
 	T  = locale.T
 	Tf = locale.Tf
 )
 
-// paths returns the local state paths.
 func paths() (localconfig.Paths, error) {
 	dir, err := localconfig.Home()
 	return localconfig.Paths{Dir: dir}, err
 }
 
-// client resolves the server and the token: flag, then environment, then
-// the local files. In an agent session the environment holds the agent
-// token, so it wins over the client token of the machine.
 func (g *globals) client() (*client.Client, error) {
 	server := first(g.server, os.Getenv(EnvServer))
 	token := first(g.token, os.Getenv(EnvToken))
@@ -137,7 +115,6 @@ func (g *globals) client() (*client.Client, error) {
 	return client.New(server, token), nil
 }
 
-// print writes v as JSON with --json, or with the text function.
 func (g *globals) print(w io.Writer, v any, text func(io.Writer)) error {
 	if g.json {
 		enc := json.NewEncoder(w)

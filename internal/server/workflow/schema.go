@@ -8,24 +8,16 @@ import (
 	"strings"
 )
 
-// Structured answers (dynamic-workflow.md §5.2). A task with opts.schema
-// asks its agent to end the answer with one JSON object; Go takes the last
-// one and checks it against the schema.
-
-// schemaPrompt is added to the prompt of a task with a schema.
 func schemaPrompt(schema json.RawMessage) string {
 	return "\n\nEnd your answer with one JSON object in a ```json code block. It must match this JSON Schema:\n```json\n" +
 		string(schema) + "\n```"
 }
 
-// schemaRetry is the follow-up for an answer that did not match.
 func schemaRetry(err error) string {
 	return "Your answer did not match the JSON Schema: " + err.Error() +
 		"\nAnswer again. End with one JSON object in a ```json code block that matches the schema."
 }
 
-// lastJSON returns the last JSON object in text: the last ```json block
-// that holds one, or else the last {...} that parses.
 func lastJSON(text string) (json.RawMessage, bool) {
 	for rest := text; ; {
 		i := strings.LastIndex(rest, "```json")
@@ -41,8 +33,6 @@ func lastJSON(text string) (json.RawMessage, bool) {
 		}
 		rest = rest[:i]
 	}
-	// Top-level objects in order: after an object, go on past its end, so
-	// an object inside it is not taken for the last one.
 	var last json.RawMessage
 	for i := 0; i < len(text); {
 		j := strings.IndexByte(text[i:], '{')
@@ -76,8 +66,6 @@ func object(s string) (json.RawMessage, bool) {
 	return buf.Bytes(), true
 }
 
-// checkSchemaRoot reports whether schema can be used: a JSON object with
-// type "object".
 func checkSchemaRoot(schema json.RawMessage) error {
 	var s map[string]any
 	if err := json.Unmarshal(schema, &s); err != nil {
@@ -89,9 +77,6 @@ func checkSchemaRoot(schema json.RawMessage) error {
 	return nil
 }
 
-// validate checks v against schema. It knows the JSON Schema keywords type,
-// properties, required, items, enum and additionalProperties; others are
-// ignored.
 func validate(schema json.RawMessage, v json.RawMessage) error {
 	var s, val any
 	if err := json.Unmarshal(schema, &s); err != nil {
@@ -108,7 +93,7 @@ func validate(schema json.RawMessage, v json.RawMessage) error {
 func check(path string, schema, v any) error {
 	s, ok := schema.(map[string]any)
 	if !ok {
-		return nil // true, or a form we do not know: accept
+		return nil
 	}
 	if enum, ok := s["enum"].([]any); ok && !slices.ContainsFunc(enum, func(e any) bool { return same(e, v) }) {
 		return fmt.Errorf("%s: %s is not one of the enum values", path, show(v))

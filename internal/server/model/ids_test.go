@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// IDs of one prefix sort by creation time across distinct milliseconds,
-// including at the Unix epoch, where the base-36 timestamp is short. (IDs
-// minted in the same millisecond carry a random suffix and need not sort.)
 func TestNewIDAtSorts(t *testing.T) {
 	times := []time.Time{
 		time.Unix(0, 0),
@@ -31,7 +28,6 @@ func TestNewIDAtSorts(t *testing.T) {
 }
 
 func TestNewIDAtFixedWidth(t *testing.T) {
-	// prefix + "_" + 9 base-36 digits + 16 hex digits, whatever the clock.
 	want := len("ses_") + idTimeWidth + 16
 	for _, ts := range []time.Time{time.Unix(0, 0), time.Now()} {
 		if got := len(NewIDAt(PrefixSession, ts)); got != want {

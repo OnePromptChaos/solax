@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/service"
 )
 
-// Recall returns any object by ID with the IDs of related objects.
 func Recall(c *gin.Context) {
 	obj, err := service.Recall(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("id")))
 	reply(c, http.StatusOK, obj, err)

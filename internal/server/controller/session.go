@@ -11,7 +11,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// ListSessionEvents returns the stored events of a session.
 func ListSessionEvents(c *gin.Context) {
 	var q struct {
 		After int64 `form:"after"`

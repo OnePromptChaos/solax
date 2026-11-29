@@ -2,7 +2,6 @@ package codex
 
 import "github.com/austiecodes/solax/pkg/ir"
 
-// itemClass maps Codex ThreadItem types to IR tool classes.
 var itemClass = map[string]ir.ToolClass{
 	"commandExecution": ir.ToolShell,
 	"fileChange":       ir.ToolFileChange,

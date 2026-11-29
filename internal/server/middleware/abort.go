@@ -10,9 +10,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Abort ends the request with the HTTP status of err. A 500 hides the
-// error text, which may hold storage details; the error is attached to the
-// gin context for the access log. Middleware and controllers use it.
 func Abort(c *gin.Context, err error) {
 	code := status(err)
 	msg := err.Error()
@@ -23,7 +20,6 @@ func Abort(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(code, protocol.ErrorResponse{Error: msg})
 }
 
-// status maps the error kinds of package errs to HTTP statuses.
 func status(err error) int {
 	switch {
 	case errors.Is(err, errs.ErrNotFound):

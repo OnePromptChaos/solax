@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 )
 
-// RPCError is a JSON-RPC 2.0 error object.
 type RPCError struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
@@ -20,23 +19,13 @@ type RPCError struct {
 
 func (e *RPCError) Error() string { return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message) }
 
-// ErrClosed is returned by Call after the peer stopped reading.
 var ErrClosed = errors.New("framing: rpc peer closed")
 
-// Handler handles requests and notifications from the peer. Codex
-// app-server sends requests to the client (approvals), so the connection is
-// bidirectional. Run calls the handler on its own goroutine, in record
-// order; a handler must not block on Call.
 type Handler interface {
-	// HandleRequest answers a request from the peer.
 	HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error)
-	// HandleNotification handles a notification from the peer. raw is the
-	// whole record, for decoders and transcripts.
 	HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte)
 }
 
-// Peer is one JSON-RPC 2.0 connection over JSONL. Codex omits the
-// "jsonrpc" member; the peer neither sends nor requires it.
 type Peer struct {
 	r *Reader
 	w *Writer
@@ -56,13 +45,10 @@ type rpcMessage struct {
 	Error  *RPCError       `json:"error,omitempty"`
 }
 
-// NewPeer returns a Peer. Call Run to start reading.
 func NewPeer(r io.Reader, w io.Writer, h Handler) *Peer {
 	return &Peer{r: NewReader(r), w: NewWriter(w), h: h, pending: map[string]chan rpcMessage{}}
 }
 
-// Run reads records until the reader fails. It fails all open calls when
-// it returns. A record that is not valid JSON is skipped.
 func (p *Peer) Run(ctx context.Context) error {
 	defer p.closeAll()
 	for {
@@ -109,8 +95,6 @@ func (p *Peer) answer(ctx context.Context, m rpcMessage) {
 	_ = p.w.Write(out)
 }
 
-// Call sends a request and waits for its response. It decodes the result
-// into out when out is not nil.
 func (p *Peer) Call(ctx context.Context, method string, params, out any) error {
 	id := strconv.FormatInt(p.next.Add(1), 10)
 	ch := make(chan rpcMessage, 1)
@@ -145,7 +129,6 @@ func (p *Peer) Call(ctx context.Context, method string, params, out any) error {
 	}
 }
 
-// Notify sends a notification.
 func (p *Peer) Notify(ctx context.Context, method string, params any) error {
 	return p.w.Write(map[string]any{"method": method, "params": params})
 }
@@ -166,7 +149,6 @@ func (p *Peer) closeAll() {
 	}
 }
 
-// idKey normalizes an ID: 7 and "7" are the same call.
 func idKey(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {

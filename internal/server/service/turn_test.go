@@ -34,7 +34,6 @@ func TestInputMode(t *testing.T) {
 	}
 }
 
-// All (RequestedBy, TurnBy, State, Actor, Mode) cases of system.md §4.1.
 func TestTurnAfterInput(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -45,7 +44,6 @@ func TestTurnAfterInput(t *testing.T) {
 		wantTurn      model.AuthorKind
 		wantNote      bool
 	}{
-		// The Super Agent started the task.
 		{"super task, user steers its running turn", super, super, model.TaskRunning, human, ir.ModeSteer, super, true},
 		{"super task, user queues a follow-up while it runs", super, super, model.TaskRunning, human, ir.ModeFollowUp, human, true},
 		{"super task, user follows up after the end", super, super, model.TaskDone, human, ir.ModeFollowUp, human, true},
@@ -55,7 +53,6 @@ func TestTurnAfterInput(t *testing.T) {
 		{"super task now owned by user, user follows up", super, human, model.TaskDone, human, ir.ModeFollowUp, human, true},
 		{"super task now owned by user, user steers", super, human, model.TaskRunning, human, ir.ModeSteer, human, true},
 		{"super task now owned by user, super takes it back", super, human, model.TaskDone, super, ir.ModeFollowUp, super, false},
-		// The user started the task.
 		{"user task, user follows up", human, human, model.TaskDone, human, ir.ModeFollowUp, human, false},
 		{"user task, user steers", human, human, model.TaskRunning, human, ir.ModeSteer, human, false},
 		{"user task, super follows up", human, human, model.TaskDone, super, ir.ModeFollowUp, super, false},

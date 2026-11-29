@@ -1,5 +1,3 @@
-// Package session holds the runtime-agnostic parts of a session: the state
-// machine and the input queue for emulated modes.
 package session
 
 import (
@@ -9,35 +7,23 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Machine derives the session state from IR events only.
-//
-//	starting → idle ⇄ busy → exited
-//	busy → waiting → busy   (a request is open)
-//
-// The event pump and the delivery path both read it, so every method takes
-// the lock.
 type Machine struct {
 	mu    sync.Mutex
 	state ir.SessionState
-	turn  string // ID of the open turn
+	turn  string
 	open  map[string]struct{}
 }
 
-// NewMachine returns a machine in the starting state.
 func NewMachine() *Machine {
 	return &Machine{state: ir.SessionStarting, open: map[string]struct{}{}}
 }
 
-// State returns the current state.
 func (m *Machine) State() ir.SessionState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
 }
 
-// Apply moves the machine with one event. It returns an error when the
-// event is not valid in the current state, for example a second
-// turn.started before turn.completed.
 func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -60,7 +46,6 @@ func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
 		if m.state != ir.SessionBusy && m.state != ir.SessionWaiting {
 			return m.state, errs.ErrConflict
 		}
-		// An unanswered request dies with the turn.
 		m.state, m.turn, m.open = ir.SessionIdle, "", map[string]struct{}{}
 	case ir.RequestOpened:
 		if m.state != ir.SessionBusy || e.Request == nil || e.Request.ID == "" {

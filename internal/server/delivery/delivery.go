@@ -1,10 +1,3 @@
-// Package delivery runs the delivery loop of the server: it takes the
-// pending inputs of each session from the service, starts the session on
-// its machine when needed, and sends the inputs. It is the only caller of
-// session.ensure and session.deliver.
-//
-// The loop is level-triggered: each pass asks the service for all due work,
-// so a lost wake-up or a failed send is repaired by the next pass.
 package delivery
 
 import (
@@ -22,36 +15,26 @@ import (
 )
 
 const (
-	// tick is the period of a pass without a wake-up. It retries failed
-	// sends.
-	tick = 5 * time.Second
-	// ensureTimeout bounds a session start. A Codex handshake can take
-	// most of a minute on a cold machine.
+	tick           = 5 * time.Second
 	ensureTimeout  = 2 * time.Minute
 	deliverTimeout = 30 * time.Second
 )
 
-// unknownSession is the ack error of a daemon that does not run the
-// session (supervisor.ErrUnknownSession). The server is not imported by
-// the daemon, so the text is the contract.
 const unknownSession = "unknown session"
 
-// Loop delivers inputs.
 type Loop struct {
 	hub  *hub.Hub
 	log  *slog.Logger
 	wake chan struct{}
 
 	mu       sync.Mutex
-	inFlight map[model.ID]bool // sessions with a delivery under way
+	inFlight map[model.ID]bool
 }
 
-// New returns a Loop.
 func New(h *hub.Hub, log *slog.Logger) *Loop {
 	return &Loop{hub: h, log: log, wake: make(chan struct{}, 1), inFlight: map[model.ID]bool{}}
 }
 
-// Kick asks for a pass soon. It never blocks.
 func (l *Loop) Kick() {
 	select {
 	case l.wake <- struct{}{}:
@@ -59,7 +42,6 @@ func (l *Loop) Kick() {
 	}
 }
 
-// Run makes passes until ctx ends.
 func (l *Loop) Run(ctx context.Context) error {
 	t := time.NewTicker(tick)
 	defer t.Stop()
@@ -74,9 +56,6 @@ func (l *Loop) Run(ctx context.Context) error {
 	}
 }
 
-// pass starts one goroutine for each session with due work that has no
-// delivery under way. Sessions do not wait for each other: one slow
-// session start must not hold up the inbox of the Super Agent.
 func (l *Loop) pass(ctx context.Context) {
 	ds, err := service.PendingDeliveries(ctx)
 	if err != nil {
@@ -96,7 +75,6 @@ func (l *Loop) pass(ctx context.Context) {
 			l.mu.Lock()
 			delete(l.inFlight, d.SessionID)
 			l.mu.Unlock()
-			// Inputs may have arrived during the delivery.
 			l.Kick()
 		}()
 	}
@@ -110,7 +88,7 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
 		cancel()
 		if err != nil {
 			log.Warn("delivery: ensure not sent", "err", err)
-			return // the machine went away; the next pass retries
+			return
 		}
 		if !ack.OK {
 			log.Warn("delivery: session did not start", "err", ack.Error)

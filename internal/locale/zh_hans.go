@@ -1,9 +1,5 @@
-// The Simplified Chinese translations of the solax CLI. Add a message
-// here when you add one to the CLI; locale_test checks the verbs.
-
 package locale
 
-// zhHans holds the Simplified Chinese messages, by their English text.
 var zhHans = map[string]string{
 	"Coding agents on your machines: set up, list, change":    "你机器上的编码 Agent：添加、列出、修改",
 	"Remove an agent (its tasks stay)":                        "删除一个 Agent（它的任务会保留）",
@@ -275,7 +271,6 @@ does not run gets a steer as a normal reply.`: `向任务的 Agent 发送更多�
 	"flag needs an argument: %s": "选项需要参数：%s",
 	"invalid argument %s":        "无效参数 %s",
 
-	// Projects.
 	"Projects where agents work: set up, list, change":            "Agent 工作的项目：添加、列出、修改",
 	"Remove a project (its tasks and files stay)":                 "删除一个项目（它的任务和文件会保留）",
 	"List projects with their machine, folder and description":    "列出项目及其机器、目录和描述",

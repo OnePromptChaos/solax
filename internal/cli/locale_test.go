@@ -15,8 +15,6 @@ func inChinese(t *testing.T) {
 	t.Cleanup(func() { locale.Set(locale.English) })
 }
 
-// In Chinese, the help says cobra's headings, the commands and the flags
-// in Chinese; the names of commands and flags stay.
 func TestHelpInChinese(t *testing.T) {
 	inChinese(t)
 	out, err := run(t, "--help")
@@ -64,8 +62,6 @@ func TestCobraErrorInChinese(t *testing.T) {
 	}
 }
 
-// The table lines up columns of Chinese text by the columns a terminal
-// draws.
 func TestTableWideText(t *testing.T) {
 	var b bytes.Buffer
 	tw := table(&b)

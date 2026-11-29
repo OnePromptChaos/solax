@@ -16,37 +16,22 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Workflows (dynamic-workflow.md). A workflow is a TypeScript script that
-// the server runs. The runner (package workflow) runs scripts; this file
-// holds the rules and is the only writer of workflow state. The runner
-// calls the Step functions below for each wait of a script.
-
-// The service reaches the runner through these functions. The server sets
-// them at start; the defaults act as if no runner exists.
 var (
-	// CheckWorkflow compiles a script and reads its meta.
 	CheckWorkflow = func(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
 		return protocol.WorkflowMeta{}, errs.ErrUnavailable
 	}
-	// RunWorkflow starts the runner of a workflow.
-	RunWorkflow = func(id model.ID) {}
-	// StopWorkflow stops the runner of a workflow.
+	RunWorkflow  = func(id model.ID) {}
 	StopWorkflow = func(id model.ID) {}
-	// WakeWorkflow tells the runner of a workflow that one of its waits
-	// may be over: a task ended a turn, or a question has an answer.
 	WakeWorkflow = func(id model.ID) {}
 )
 
 const (
-	logLines   = 200      // wf.log lines kept for each workflow
-	resultClip = 16 << 10 // bytes of a workflow result in a Super Agent input
+	logLines   = 200
+	resultClip = 16 << 10
 )
 
 var savedName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// StartWorkflow starts a run of a script, or of a saved workflow, and
-// returns at once. With r.Resume, the run reuses the finished steps of an
-// earlier run while the script makes the same calls.
 func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowRequest) (model.Workflow, error) {
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, err
@@ -103,8 +88,6 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	return w, nil
 }
 
-// SaveWorkflowScript keeps a script under meta.name. The same name
-// replaces the old script.
 func SaveWorkflowScript(ctx context.Context, a model.Actor, source string) (model.SavedWorkflow, error) {
 	if err := requireCaller(a); err != nil {
 		return model.SavedWorkflow{}, err
@@ -132,7 +115,6 @@ func SaveWorkflowScript(ctx context.Context, a model.Actor, source string) (mode
 	return sw, err
 }
 
-// Workflows returns the recent runs, newest first, and the saved workflows.
 func Workflows(ctx context.Context, a model.Actor, limit int) ([]model.Workflow, []model.SavedWorkflow, error) {
 	if err := requireCaller(a); err != nil {
 		return nil, nil, err
@@ -145,7 +127,6 @@ func Workflows(ctx context.Context, a model.Actor, limit int) ([]model.Workflow,
 	return runs, saved, err
 }
 
-// WorkflowRun returns one run with its steps.
 func WorkflowRun(ctx context.Context, a model.Actor, id model.ID) (model.Workflow, []model.WorkflowStep, error) {
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, nil, err
@@ -158,7 +139,6 @@ func WorkflowRun(ctx context.Context, a model.Actor, id model.ID) (model.Workflo
 	return w, steps, err
 }
 
-// SavedWorkflow returns a saved workflow and its recent runs.
 func SavedWorkflow(ctx context.Context, a model.Actor, name string) (model.SavedWorkflow, []model.Workflow, error) {
 	if err := requireCaller(a); err != nil {
 		return model.SavedWorkflow{}, nil, err
@@ -177,7 +157,6 @@ func SavedWorkflow(ctx context.Context, a model.Actor, name string) (model.Saved
 	return sw, runs, err
 }
 
-// CancelWorkflow stops a workflow and cancels its active tasks.
 func CancelWorkflow(ctx context.Context, a model.Actor, id model.ID) (model.Workflow, error) {
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, err
@@ -221,14 +200,11 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id model.ID) (model.Work
 	return w, nil
 }
 
-// askTarget is what a pending ask step keeps in TargetID.
 type askTarget struct {
 	Prompt  string   `json:"prompt"`
 	Options []string `json:"options,omitempty"`
 }
 
-// AnswerWorkflow answers the oldest open question (wf.ask) of a workflow.
-// With options, choice must be one of them.
 func AnswerWorkflow(ctx context.Context, a model.Actor, id model.ID, choice, text string) (model.Workflow, error) {
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, err
@@ -284,22 +260,14 @@ func AnswerWorkflow(ctx context.Context, a model.Actor, id model.ID, choice, tex
 	return w, nil
 }
 
-// The runner side.
-
-// WorkflowActor is the identity of a workflow when it acts on tasks.
 func WorkflowActor(w model.Workflow) model.Actor {
 	return model.Actor{Kind: model.AuthorWorkflow, ID: w.ID, OwnerID: w.OwnerID}
 }
 
-// ActiveWorkflows returns the workflows that run or wait, to resume when
-// the server starts.
 func ActiveWorkflows(ctx context.Context) ([]model.Workflow, error) {
 	return model.ListActiveWorkflows(ctx, model.ReadDB)
 }
 
-// StepTask starts a task for a step of w and saves the step as pending
-// with the task as its target, in one transaction: a crash cannot start a
-// task that the step does not know.
 func StepTask(ctx context.Context, w model.Workflow, st model.WorkflowStep, agent, project, prompt string) (model.Task, error) {
 	var (
 		j        model.Task
@@ -319,9 +287,6 @@ func StepTask(ctx context.Context, w model.Workflow, st model.WorkflowStep, agen
 	return j, nil
 }
 
-// StepReply sends text as a follow-up to the task st.TargetID and saves st,
-// in one transaction. It serves a new reply step and the retry of a step
-// whose answer did not match its schema.
 func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, text string) (model.Task, error) {
 	var j model.Task
 	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
@@ -339,9 +304,6 @@ func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, tex
 	return j, nil
 }
 
-// StepAsk saves a question of w as a pending step, sets w waiting, and asks
-// whoever started w: the Super Agent wakes, a person sees it in the
-// conversation.
 func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, prompt string, options []string) error {
 	var post afterCommit
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -382,8 +344,6 @@ func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, promp
 	return err
 }
 
-// RecordStep saves a step as the runner sets it: done or failed with its
-// output, or a copy from the run that w resumes.
 func RecordStep(ctx context.Context, st model.WorkflowStep) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error { return saveStep(ctx, tx, st) })
 }
@@ -397,8 +357,6 @@ func saveStep(ctx context.Context, tx *sql.Tx, st model.WorkflowStep) error {
 	return model.SaveStep(ctx, tx, st)
 }
 
-// WorkflowLog adds a wf.log line. seq is the order of the line in the
-// script; a replayed script sends old lines again, and they are dropped.
 func WorkflowLog(ctx context.Context, id model.ID, seq int, line string) error {
 	var w model.Workflow
 	changed := false
@@ -428,10 +386,6 @@ func WorkflowLog(ctx context.Context, id model.ID, seq int, line string) error {
 	return err
 }
 
-// FinishWorkflow ends a workflow: done with its result (JSON), or failed
-// with failure. A workflow that is no longer active keeps its state. The
-// one who started it hears once: the Super Agent wakes, a person sees it in
-// the conversation.
 func FinishWorkflow(ctx context.Context, id model.ID, result json.RawMessage, failure error) error {
 	var (
 		w    model.Workflow
@@ -473,8 +427,6 @@ func FinishWorkflow(ctx context.Context, id model.ID, result json.RawMessage, fa
 	return err
 }
 
-// tellRequester wakes the Super Agent with text when it started w. For a
-// person, head goes to the conversation as a system line.
 func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, text string, post *afterCommit) error {
 	if w.RequestedBy == model.AuthorSuper {
 		return toSuper(ctx, tx, w.OwnerID, head, text, ir.ModeFollowUp, post)
@@ -506,7 +458,6 @@ func publishWorkflow(ctx context.Context, w model.Workflow) {
 	Publish(ctx, w.OwnerID, PushWorkflow, model.WireWorkflow(w, nil, false))
 }
 
-// requireCaller lets a person and the Super Agent use workflows.
 func requireCaller(a model.Actor) error {
 	if a.Kind != model.AuthorHuman && a.Kind != model.AuthorSuper {
 		return errs.ErrForbidden
@@ -514,8 +465,6 @@ func requireCaller(a model.Actor) error {
 	return nil
 }
 
-// scriptError makes a script error an invalid request; its text says where
-// the script is wrong.
 func scriptError(err error) error {
 	if errors.Is(err, errs.ErrUnavailable) {
 		return err

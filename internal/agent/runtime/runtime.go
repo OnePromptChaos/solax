@@ -1,5 +1,3 @@
-// Package runtime lists all built-in coding agent runtimes.
-// Adding a runtime means one line here plus its own package.
 package runtime
 
 import (
@@ -15,13 +13,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// All returns all built-in runtimes in a fixed order, so the Runtimes list of
-// a hello is stable from connect to connect, then one Claude Code runtime
-// for each fork in claudeLike: a binary name or path, whose base name is
-// the kind. A path named claude is the binary of the built-in, as when the
-// one on the PATH is a wrapper that does not stream. Each runtime keeps its
-// per-session state under <stateDir>/<kind>. An empty stateDir keeps
-// nothing on disk.
 func All(stateDir string, claudeLike ...string) ([]agent.Runtime, error) {
 	sub := func(k ir.Kind) string {
 		if stateDir == "" {
@@ -29,7 +20,7 @@ func All(stateDir string, claudeLike ...string) ([]agent.Runtime, error) {
 		}
 		return filepath.Join(stateDir, string(k))
 	}
-	claudeBin := "" // the binary of the built-in, "" for the default
+	claudeBin := ""
 	var forks []agent.Runtime
 	seen := map[ir.Kind]bool{}
 	for _, bin := range claudeLike {
@@ -60,5 +51,4 @@ func All(stateDir string, claudeLike ...string) ([]agent.Runtime, error) {
 	return append(ds, forks...), nil
 }
 
-// kindName is a runtime kind: the same rule as an agent name.
 var kindName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)

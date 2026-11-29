@@ -36,34 +36,28 @@ func TestPrepare(t *testing.T) {
 		protocol.WorkspaceSuper:   Fixed{Dir: filepath.Join(root, "super")},
 	}
 
-	// A local project is its folder, with "~" resolved.
 	if dir, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "~/app"}); err != nil || dir != proj {
 		t.Fatalf("local = %q, %v; want %q", dir, err, proj)
 	}
-	// Solax does not create the folder of a project.
 	for _, p := range []string{"~/missing", "~/notes.txt", ""} {
 		if _, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: p}); err == nil {
 			t.Errorf("local %q: no error", p)
 		}
 	}
-	// The folder of a managed project is made on first use, and kept.
 	want := filepath.Join(root, "projects", "notes")
 	for range 2 {
 		if dir, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: "notes"}); err != nil || dir != want {
 			t.Fatalf("managed = %q, %v; want %q", dir, err, want)
 		}
 	}
-	// The name of a managed folder cannot leave the projects folder.
 	for _, n := range []string{"", "..", "a/b", "../x"} {
 		if _, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: n}); !errors.Is(err, errs.ErrInvalid) {
 			t.Errorf("managed %q: err = %v, want ErrInvalid", n, err)
 		}
 	}
-	// The Super Agent has one folder.
 	if dir, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceSuper}); err != nil || dir != filepath.Join(root, "super") {
 		t.Fatalf("super = %q, %v", dir, err)
 	}
-	// A kind this machine does not know fails clearly.
 	if _, err := ws.Prepare(ctx, protocol.Workspace{Kind: "github"}); !errors.Is(err, errs.ErrInvalid) {
 		t.Errorf("unknown kind: err = %v", err)
 	}

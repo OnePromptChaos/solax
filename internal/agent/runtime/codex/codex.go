@@ -1,5 +1,3 @@
-// Package codex is the runtime for Codex app-server (JSON-RPC 2.0 over
-// stdio). See https://learn.chatgpt.com/docs/app-server.
 package codex
 
 import (
@@ -18,36 +16,30 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Caps is the capability set of Codex app-server.
 var Caps = ir.Caps{
 	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,  // turn/start
-		ir.ModeSteer:     true,  // turn/steer
-		ir.ModeFollowUp:  false, // emulated: turn/start after turn/completed
-		ir.ModeNote:      false, // emulated; thread/inject_items takes raw Responses items
-		ir.ModeInterrupt: true,  // turn/interrupt
+		ir.ModePrompt:    true,
+		ir.ModeSteer:     true,
+		ir.ModeFollowUp:  false,
+		ir.ModeNote:      false,
+		ir.ModeInterrupt: true,
 	},
-	Requests: false, // the session approves each approval request
+	Requests: false,
 	Deltas:   true,
 	Subagent: false,
 }
 
-// startTimeout bounds initialize + thread/start.
 const startTimeout = 60 * time.Second
 
-// Config configures the runtime.
 type Config struct {
-	Binary   string // default "codex"
-	StateDir string // per-session folders: logs
+	Binary   string
+	StateDir string
 }
 
-// Runtime starts Codex sessions. It runs one app-server process per
-// session, for isolation and simple crash handling.
 type Runtime struct {
 	cfg Config
 }
 
-// New returns a Codex runtime.
 func New(cfg Config) *Runtime {
 	if cfg.Binary == "" {
 		cfg.Binary = "codex"
@@ -57,10 +49,8 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() ir.Kind { return ir.KindCodex }
 
-// Fingerprint changes when the binary is installed, updated or removed.
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
-// Probe runs "codex --version".
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
@@ -69,9 +59,6 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
 }
 
-// Start runs "codex app-server", sends initialize + initialized, then
-// thread/start (or thread/resume) with cwd, model and full access (see
-// fullAccess).
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
 	dir, err := proc.NewSessionDir(d.cfg.StateDir, spec.SessionID)
 	if err != nil {
@@ -151,15 +138,6 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 	return res.Thread, nil
 }
 
-// fullAccess returns thread params that run without a sandbox and send
-// every approval prompt to the session, which approves it. This is the
-// access of --dangerously-bypass-approvals-and-sandbox, which app-server
-// does not take. Approval policy "never" is not used: it rejects MCP
-// elicitations, such as an MCP tool call approval, before the session
-// sees them. A granular field set to false also rejects its prompts.
-//
-// A resumed thread needs the params too: without them it takes the
-// policy of the user's config.toml. Granular needs Codex 0.115 or later.
 func fullAccess() map[string]any {
 	return map[string]any{
 		"approvalPolicy": map[string]any{"granular": map[string]bool{
@@ -179,12 +157,12 @@ type session struct {
 	em   *proc.Emitter
 	log  io.Writer
 
-	send sync.Mutex // serializes Send
+	send sync.Mutex
 
-	mu     sync.Mutex // guards the fields below
+	mu     sync.Mutex
 	ref    ir.SessionRef
 	thread string
-	turn   string // open turn
+	turn   string
 	dec    *Decoder
 	seen   map[string]bool
 	n      int
@@ -204,7 +182,6 @@ func (s *session) state() (threadID, turnID string) {
 	return s.thread, s.turn
 }
 
-// Send maps an input mode to turn/start, turn/steer or turn/interrupt.
 func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -251,9 +228,6 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	return agent.Accepted{}, nil
 }
 
-// remind adds the reminders of in to the thread as developer messages,
-// and returns the text for the turn. When Codex rejects
-// thread/inject_items (an older version), the reminders go in the text.
 func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, error) {
 	if len(in.Reminders) == 0 {
 		return in.Text, nil
@@ -280,12 +254,10 @@ func input(text string, images []ir.Image) []map[string]any {
 	return out
 }
 
-// Resolve is not supported: the thread runs with approvalPolicy "never".
 func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
 	return fmt.Errorf("codex: no open requests: %w", errs.ErrInvalid)
 }
 
-// Close interrupts a running turn, then stops the process.
 func (s *session) Close(ctx context.Context) error {
 	if _, turn := s.state(); turn != "" {
 		ictx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -295,7 +267,6 @@ func (s *session) Close(ctx context.Context) error {
 	return s.p.Stop(ctx, 3*time.Second)
 }
 
-// HandleNotification decodes a notification and tracks the open turn.
 func (s *session) HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte) {
 	s.mu.Lock()
 	evs, err := s.dec.Notification(method, params)
@@ -315,10 +286,6 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.em.Emit(evs...)
 }
 
-// HandleRequest approves every approval request for the rest of the
-// session: a worker runs without a person, and a declined request fails
-// the tool call. An MCP elicitation is accepted when the session can fill
-// its form; else it is cancelled, with a warning.
 func (s *session) HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if method == "mcpServer/elicitation/request" {
 		res, why := answerElicitation(params)
@@ -336,16 +303,13 @@ func (s *session) HandleRequest(ctx context.Context, method string, params json.
 	return res, nil
 }
 
-// approve returns the answer that approves an approval request, and
-// false when method is not one.
 func approve(method string, params json.RawMessage) (any, bool) {
 	switch method {
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
 		return map[string]any{"decision": "acceptForSession"}, true
-	case "execCommandApproval", "applyPatchApproval": // v1 protocol
+	case "execCommandApproval", "applyPatchApproval":
 		return map[string]any{"decision": "approved_for_session"}, true
 	case "item/permissions/requestApproval":
-		// Grant all that the request asks for.
 		var p struct {
 			Permissions json.RawMessage `json:"permissions"`
 		}

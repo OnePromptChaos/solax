@@ -8,27 +8,20 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Agent is a coding agent that a person set up on one machine. The server
-// defines it; the daemon of the machine runs its sessions. The name is
-// unique: the Super Agent routes tasks by name, with the description as the
-// hint for what the agent is good at.
 type Agent struct {
-	ID          ID
-	MachineID   ID
-	Name        string
-	Description string
-	// Instructions are the system prompt of the sessions of the agent,
-	// after the Solax role prompt. Empty: the role prompt only.
+	ID           ID
+	MachineID    ID
+	Name         string
+	Description  string
 	Instructions string
 	Runtime      ir.Kind
 	Role         AgentRole
 	Model        string
-	Options      map[string]any // runtime-specific, for example pi "thinking"
+	Options      map[string]any
 	Deleted      bool
 	CreatedAt    time.Time
 }
 
-// AgentRole is the system role of an agent.
 type AgentRole string
 
 const (
@@ -38,18 +31,14 @@ const (
 
 const agentCols = `id, machine_id, name, description, instructions, runtime, role, model, options, deleted, created_at`
 
-// GetAgent returns the agent with this ID, deleted or not.
 func GetAgent(ctx context.Context, db Querier, id ID) (Agent, error) {
 	return scanAgent(db.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE id = ?`, id))
 }
 
-// GetAgentByName returns the live (not deleted) agent with this name.
 func GetAgentByName(ctx context.Context, db Querier, name string) (Agent, error) {
 	return scanAgent(db.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE name = ? AND deleted = 0`, name))
 }
 
-// SaveAgent inserts or updates an agent by ID. It fails with
-// errs.ErrConflict when another live agent has the same name.
 func SaveAgent(ctx context.Context, db Executor, a Agent) error {
 	opts, err := jsonText(a.Options)
 	if err != nil {
@@ -66,7 +55,6 @@ func SaveAgent(ctx context.Context, db Executor, a Agent) error {
 	return err
 }
 
-// ListAgents returns the live agents, by name.
 func ListAgents(ctx context.Context, db Querier) ([]Agent, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+agentCols+` FROM agents WHERE deleted = 0 ORDER BY name`)
 	return collect(rows, err, scanAgent)

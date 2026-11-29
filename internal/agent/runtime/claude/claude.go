@@ -1,6 +1,3 @@
-// Package claude is the runtime for Claude Code in stream-json mode
-// (claude -p --input-format stream-json --output-format stream-json), and
-// for forks of it that speak the same protocol.
 package claude
 
 import (
@@ -22,42 +19,30 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Caps is the capability set of Claude Code. A user message written while
-// a turn runs is queued by Claude Code and answered after the turn, so
-// follow_up is native. Steer and note are emulated by the daemon.
 var Caps = ir.Caps{
 	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,  // user message
-		ir.ModeSteer:     false, // emulated as follow_up
-		ir.ModeFollowUp:  true,  // user message, queued by Claude Code
-		ir.ModeNote:      false, // emulated: prepend to the next input
-		ir.ModeInterrupt: true,  // control_request subtype "interrupt"
+		ir.ModePrompt:    true,
+		ir.ModeSteer:     false,
+		ir.ModeFollowUp:  true,
+		ir.ModeNote:      false,
+		ir.ModeInterrupt: true,
 	},
-	Requests: false, // bypass, and the session approves what Claude Code still asks
-	Deltas:   true,  // --include-partial-messages
-	Subagent: true,  // parent_tool_use_id
+	Requests: false,
+	Deltas:   true,
+	Subagent: true,
 }
 
-// Config configures the runtime.
 type Config struct {
-	// Kind names the runtime. A fork of Claude Code that speaks the same
-	// stream-json is its own kind with its own binary.
-	Kind     ir.Kind // default ir.KindClaude
-	Binary   string  // default the kind
-	StateDir string  // prompt files and session logs
-	// InlinePrompt passes the instructions with --append-system-prompt,
-	// never in a file. A fork that adds its own --append-system-prompt
-	// fails on --append-system-prompt-file: Claude Code takes only one of
-	// the two.
+	Kind         ir.Kind
+	Binary       string
+	StateDir     string
 	InlinePrompt bool
 }
 
-// Runtime starts Claude Code sessions.
 type Runtime struct {
 	cfg Config
 }
 
-// New returns a Claude Code runtime.
 func New(cfg Config) *Runtime {
 	if cfg.Kind == "" {
 		cfg.Kind = ir.KindClaude
@@ -70,10 +55,8 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() ir.Kind { return d.cfg.Kind }
 
-// Fingerprint changes when the binary is installed, updated or removed.
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
-// Probe runs "claude --version".
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
@@ -82,23 +65,6 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
 }
 
-// Start runs:
-//
-//	claude -p --input-format stream-json --output-format stream-json
-//	   --verbose --include-partial-messages --replay-user-messages
-//	   [--dangerously-skip-permissions] --permission-mode default
-//	   --permission-prompt-tool stdio
-//	   [--model M] [--allowedTools ...] [--append-system-prompt-file F]
-//	   --session-id <uuid> | --resume <id>
-//
-// The session has no person to approve tool calls, so it runs with full
-// access. Claude Code takes the first mode it allows: bypassPermissions,
-// then default. Settings can turn bypass off, and as root it is left out.
-// In default mode Claude Code sends each permission request on stdout
-// (can_use_tool), and the session approves it.
-//
-// Solax picks the session ID, so the session ref is known before the first
-// prompt. Claude Code prints system/init only after the first input.
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
 	native := newUUID()
 	args := []string{
@@ -111,8 +77,6 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		args = append(args, "--dangerously-skip-permissions")
 		mode = "bypassPermissions"
 	}
-	// An explicit default keeps a settings defaultMode such as dontAsk,
-	// which denies without asking, from taking over when bypass is off.
 	args = append(args, "--permission-mode", "default", "--permission-prompt-tool", "stdio")
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
 		native = spec.Resume.NativeID
@@ -176,7 +140,7 @@ type session struct {
 	em  *proc.Emitter
 	log io.Writer
 
-	mu   sync.Mutex // guards dec, seen, inputs
+	mu   sync.Mutex
 	dec  *Decoder
 	seen map[string]bool
 	n    int
@@ -186,7 +150,6 @@ func (s *session) Ref() ir.SessionRef      { return s.ref }
 func (s *session) Caps() ir.Caps           { return Caps }
 func (s *session) Events() <-chan ir.Event { return s.em.Events() }
 
-// Send writes a user message, or an interrupt control request.
 func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,7 +180,6 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	if err := s.w.Write(userMessage(in)); err != nil {
 		return agent.Accepted{}, err
 	}
-	// The replay of the input gives its user message item (Decoder).
 	s.dec.NoteInput(id, in.Text)
 	if in.Ref != "" {
 		s.seen[in.Ref] = true
@@ -240,19 +202,15 @@ func userMessage(in ir.Input) map[string]any {
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }
 
-// Resolve is not supported: the session approves each request itself.
 func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
 	return fmt.Errorf("claude: no open requests: %w", errs.ErrInvalid)
 }
 
-// Close interrupts a running turn, then closes stdin and stops the process.
 func (s *session) Close(ctx context.Context) error {
 	_, _ = s.Send(ctx, ir.Input{Mode: ir.ModeInterrupt})
 	return s.p.Stop(ctx, 3*time.Second)
 }
 
-// pump reads stdout until EOF, decodes each record and emits the events.
-// It closes the event channel after session.exited.
 func (s *session) pump() {
 	r := framing.NewReader(s.p.Stdout)
 	for {
@@ -269,8 +227,6 @@ func (s *session) pump() {
 		turn := s.dec.TurnID()
 		s.mu.Unlock()
 		if derr != nil {
-			// The record is lost. Show it in the transcript, not only in
-			// stderr.log: a lost tool result leaves the tool spinning.
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
 			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
 			continue
@@ -292,20 +248,13 @@ func (s *session) pump() {
 	s.em.Close()
 }
 
-// rootRefusal is what Claude Code prints on stderr before it exits when
-// it gets --dangerously-skip-permissions as root.
 const rootRefusal = "--dangerously-skip-permissions cannot be used with root/sudo privileges"
 
-// geteuid is os.Geteuid; tests replace it.
 var geteuid = os.Geteuid
 
-// bypassAllowed reports whether Claude Code accepts
-// --dangerously-skip-permissions. It refuses it as root, unless
-// IS_SANDBOX is 1 or CLAUDE_CODE_BUBBLEWRAP is set. env adds to the
-// environment of the solax process, as for the child.
 func bypassAllowed(env map[string]string) bool {
 	if geteuid() != 0 {
-		return true // also Windows, where geteuid is -1
+		return true
 	}
 	get := func(k string) string {
 		if v, ok := env[k]; ok {
@@ -320,7 +269,6 @@ func bypassAllowed(env map[string]string) bool {
 	return get("IS_SANDBOX") == "1"
 }
 
-// control is a control_request record from Claude Code.
 type control struct {
 	Type      string `json:"type"`
 	RequestID string `json:"request_id"`
@@ -331,7 +279,6 @@ type control struct {
 	} `json:"request"`
 }
 
-// controlRequest decodes rec when it is a control_request.
 func controlRequest(rec []byte) (control, bool) {
 	var c control
 	if !bytes.Contains(rec, []byte(`"control_request"`)) || json.Unmarshal(rec, &c) != nil {
@@ -340,9 +287,6 @@ func controlRequest(rec []byte) (control, bool) {
 	return c, c.Type == "control_request"
 }
 
-// answer approves a permission request (can_use_tool) with its input
-// unchanged. Other control requests get an error, so Claude Code does not
-// wait for an answer that never comes.
 func (s *session) answer(c control) {
 	res := map[string]any{"subtype": "success", "request_id": c.RequestID}
 	switch c.Request.Subtype {

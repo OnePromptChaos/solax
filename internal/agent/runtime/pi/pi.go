@@ -1,4 +1,3 @@
-// Package pi is the runtime for pi in RPC mode (pi --mode rpc).
 package pi
 
 import (
@@ -19,36 +18,30 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Caps is the capability set of pi. Note has no native form; the session
-// queue emulates it.
 var Caps = ir.Caps{
 	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,  // prompt
-		ir.ModeSteer:     true,  // steer
-		ir.ModeFollowUp:  true,  // follow_up
-		ir.ModeNote:      false, // emulated: prepend to the next input
-		ir.ModeInterrupt: true,  // abort
+		ir.ModePrompt:    true,
+		ir.ModeSteer:     true,
+		ir.ModeFollowUp:  true,
+		ir.ModeNote:      false,
+		ir.ModeInterrupt: true,
 	},
-	Requests: false, // extension dialogs are cancelled: nobody is there to answer
+	Requests: false,
 	Deltas:   true,
 	Subagent: false,
 }
 
-// startTimeout bounds the get_state handshake after spawn.
 const startTimeout = 30 * time.Second
 
-// Config configures the runtime.
 type Config struct {
-	Binary   string // default "pi"
-	StateDir string // per-session folders: pi session files, prompt, logs
+	Binary   string
+	StateDir string
 }
 
-// Runtime starts pi sessions.
 type Runtime struct {
 	cfg Config
 }
 
-// New returns a pi runtime.
 func New(cfg Config) *Runtime {
 	if cfg.Binary == "" {
 		cfg.Binary = "pi"
@@ -58,10 +51,8 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() ir.Kind { return ir.KindPi }
 
-// Fingerprint changes when the binary is installed, updated or removed.
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
-// Probe runs "pi --version".
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
@@ -70,12 +61,6 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
 }
 
-// Start runs:
-//
-//	pi --mode rpc [--session-dir <dir> | --session <file>] [--model M]
-//	   [--tools <list>] [--append-system-prompt <file>] [-e <ext>...]
-//
-// then reads the session ID and file with get_state.
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
 	dir, err := proc.NewSessionDir(d.cfg.StateDir, spec.SessionID)
 	if err != nil {
@@ -103,7 +88,6 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		args = append(args, "--exclude-tools", strings.Join(spec.Tools.Deny, ","))
 	}
 	if spec.Instructions != "" {
-		// --append-system-prompt takes text or a file path.
 		f, ok, err := dir.WriteFile("prompt.md", spec.Instructions)
 		if err != nil {
 			return nil, err
@@ -117,7 +101,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		args = append(args, "-e", e)
 	}
 	if spec.Plugin != "" {
-		args = append(args, "-e", spec.Plugin) // a local package folder
+		args = append(args, "-e", spec.Plugin)
 	}
 
 	logw := dir.Log()
@@ -171,9 +155,9 @@ type session struct {
 	em  *proc.Emitter
 	log io.Writer
 
-	send sync.Mutex // serializes Send
+	send sync.Mutex
 
-	mu      sync.Mutex // guards dec, waiting, seen, n
+	mu      sync.Mutex
 	dec     *Decoder
 	waiting map[string]chan response
 	seen    map[string]bool
@@ -189,7 +173,6 @@ func (s *session) Ref() ir.SessionRef {
 func (s *session) Caps() ir.Caps           { return Caps }
 func (s *session) Events() <-chan ir.Event { return s.em.Events() }
 
-// command writes a command with a fresh ID and waits for its response.
 func (s *session) command(ctx context.Context, cmd map[string]any, out any) error {
 	s.mu.Lock()
 	if s.exited {
@@ -231,7 +214,6 @@ func (s *session) forget(id string) {
 	s.mu.Unlock()
 }
 
-// Send maps an input mode to a pi command and waits for its response.
 func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -263,8 +245,6 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		cmd["images"] = imgs
 	}
 
-	// pi may start the run before it answers the command, so the decoder
-	// learns about a prompt first, and the user message goes out first.
 	s.mu.Lock()
 	s.n++
 	id := in.Ref
@@ -297,12 +277,10 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	return agent.Accepted{}, nil
 }
 
-// Resolve is not supported: pi has no approval requests.
 func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
 	return fmt.Errorf("pi: no open requests: %w", errs.ErrInvalid)
 }
 
-// Close aborts a running turn, then closes stdin; pi shuts down in order.
 func (s *session) Close(ctx context.Context) error {
 	s.mu.Lock()
 	busy := s.dec.Busy()
@@ -315,7 +293,6 @@ func (s *session) Close(ctx context.Context) error {
 	return s.p.Stop(ctx, 5*time.Second)
 }
 
-// dialogs are the extension UI methods that wait for an answer.
 var dialogs = map[string]bool{"select": true, "confirm": true, "input": true, "editor": true}
 
 func (s *session) pump() {
@@ -360,8 +337,6 @@ func (s *session) pump() {
 		turn := s.dec.TurnID()
 		s.mu.Unlock()
 		if derr != nil {
-			// The record is lost. Show it in the transcript, not only in
-			// stderr.log: a lost tool result leaves the tool spinning.
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
 			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
 			continue

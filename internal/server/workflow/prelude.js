@@ -1,16 +1,6 @@
-// The prelude builds the wf object of a workflow script from the host
-// functions that Go gives. It adds phase, round, parallel and pipeline,
-// which need no Go code.
-//
-// Each step call passes an ident (the JSON of the arguments that name the
-// step) and n (how many earlier calls had the same kind and ident). Go keys
-// the step by them, so a step keeps its key however the order of the calls
-// changes between runs: replay settles the saved steps in another order
-// than the live run did.
-
 export function makeWf(host) {
   let phase = undefined;
-  let round = undefined; // { loop, round, maxRounds } from wf.round
+  let round = undefined;
   const counts = new Map();
 
   const occurrence = (kind, ident) => {
@@ -20,8 +10,6 @@ export function makeWf(host) {
     return n;
   };
 
-  // scoped adds the current phase and loop round to the opts of a step,
-  // where the script did not set them.
   const scoped = (opts) => {
     const out = Object.assign({}, opts || {});
     if (out.phase === undefined && phase !== undefined) out.phase = phase;

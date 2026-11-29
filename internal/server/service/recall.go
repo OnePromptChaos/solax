@@ -10,8 +10,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Recall returns any object by ID with the IDs of related objects. The
-// summary is short on purpose: the caller follows links for more.
 func Recall(ctx context.Context, a model.Actor, id model.ID) (protocol.Object, error) {
 	var obj protocol.Object
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {

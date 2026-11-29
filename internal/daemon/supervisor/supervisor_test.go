@@ -15,7 +15,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// sink collects the records for the server.
 type sink struct {
 	mu  sync.Mutex
 	evs []ir.Event
@@ -59,9 +58,6 @@ func wait(t *testing.T, ok func() bool) {
 	}
 }
 
-// Input to an idle session is a prompt. Input to a busy session of a
-// runtime without native follow_up waits in the queue and goes out as one
-// prompt when the turn ends. A redelivered ref is dropped.
 func TestDeliverModes(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, TurnDelay: 100 * time.Millisecond,
 		Reply: func(_ agent.SessionSpec, text string) string { return "re: " + text }}
@@ -73,7 +69,6 @@ func TestDeliverModes(t *testing.T) {
 	if ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, ens)); !ack.OK {
 		t.Fatal(ack.Error)
 	}
-	// Ensure is idempotent and does not take a second slot.
 	if ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, ens)); !ack.OK {
 		t.Fatal(ack.Error)
 	}
@@ -86,7 +81,6 @@ func TestDeliverModes(t *testing.T) {
 	if ack := deliver("in_1", "one"); !ack.OK {
 		t.Fatal(ack.Error)
 	}
-	// Busy now: these two wait and go out together.
 	for _, in := range [][2]string{{"in_2", "two"}, {"in_3", "three"}, {"in_2", "two"}} {
 		if ack := deliver(in[0], in[1]); !ack.OK {
 			t.Fatal(ack.Error)
@@ -97,7 +91,6 @@ func TestDeliverModes(t *testing.T) {
 	if got[0] != "re: one" || !strings.Contains(got[1], "two") || !strings.Contains(got[1], "three") || strings.Count(got[1], "two") != 1 {
 		t.Fatalf("agent messages = %q", got)
 	}
-	// A redelivery of a sent batch is dropped.
 	if ack := deliver("in_1", "one"); !ack.OK {
 		t.Fatal(ack.Error)
 	}
@@ -106,7 +99,6 @@ func TestDeliverModes(t *testing.T) {
 		t.Fatalf("redelivery ran another turn: %d messages", n)
 	}
 
-	// A deliver for a session that does not run asks the server to start it.
 	ack := s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: "ses_9"}))
 	if ack.OK || !strings.Contains(ack.Error, ErrUnknownSession.Error()) {
 		t.Fatalf("unknown session ack = %+v", ack)
@@ -116,8 +108,6 @@ func TestDeliverModes(t *testing.T) {
 	}
 }
 
-// When all slots are full, a new session evicts the idle worker session
-// that waited longest. The Super Agent session and busy sessions stay.
 func TestEvictIdle(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, TurnDelay: time.Second}
 	ctx := context.Background()
@@ -139,17 +129,12 @@ func TestEvictIdle(t *testing.T) {
 	if _, ok := st["super"]; !ok {
 		t.Fatal("the Super Agent session was evicted")
 	}
-	// w2 is busy and super is protected: no slot for w3.
 	_ = s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: "w2", Input: ir.Input{Mode: ir.ModeFollowUp, Text: "x"}}))
 	if ack := ensure("w3", protocol.RoleWorker); ack.OK {
 		t.Fatal("w3 started although no session was idle")
 	}
 }
 
-// A runtime counts event seqs from 1 in each process. The supervisor
-// numbers them after the seq the server holds, and after the seqs it sent
-// itself, so a resumed session never reuses a seq (the server drops a
-// stored seq as a resend).
 func TestEventSeqContinues(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, Reply: func(_ agent.SessionSpec, text string) string { return "re: " + text }}
 	ctx := context.Background()
@@ -185,16 +170,12 @@ func TestEventSeqContinues(t *testing.T) {
 		}
 	}
 
-	// A new daemon process resumes a session whose events the server
-	// holds up to seq 50.
 	sk := &sink{}
 	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 1, Send: sk.Send})
 	run(s, sk, 50, "one")
 	first := seqs(sk)
 	increasing(first, 50)
 
-	// The session stops and starts again in the same process before the
-	// server stored its last events: the server's seq lags behind.
 	if err := s.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
@@ -203,8 +184,6 @@ func TestEventSeqContinues(t *testing.T) {
 	increasing(seqs(sk), 50)
 }
 
-// The role prompt comes first, then the instructions of the agent under
-// their own heading. Either one can be empty.
 func TestSystemPrompt(t *testing.T) {
 	for _, tc := range []struct{ role, instr, want string }{
 		{"# Role: Solax agent\n\nDo the task.\n", "  Review Go code.\n", "# Role: Solax agent\n\nDo the task.\n\n# Instructions\n\nReview Go code."},
@@ -218,7 +197,6 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
-// Only the Super Agent session gets the Solax plugin.
 func TestPluginOnlyForSuper(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude}
 	ctx := context.Background()

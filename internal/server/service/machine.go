@@ -13,9 +13,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// RegisterMachine adds an approved machine with the hash of the token that
-// the machine generated. A client calls it from the machine itself. A retry
-// with the same hash returns the same machine.
 func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Machine{}, err
@@ -31,7 +28,6 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 			if existing.OwnerID != a.OwnerID || existing.State == model.MachineRevoked {
 				return fmt.Errorf("%w: token already used", errs.ErrConflict)
 			}
-			// A retry, or a pending machine that its owner registers directly.
 			existing.State, existing.PairCode, existing.PairUntil = model.MachineApproved, "", zeroTime
 			existing.Name = name
 			m = existing
@@ -46,9 +42,6 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 	return m, err
 }
 
-// EnrollMachine creates a pending machine with a pairing code that is
-// valid for PairTTL. The same token hash enrolls once; a retry returns the
-// same machine and code.
 func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, error) {
 	if err := validMachine(name, tokenHash); err != nil {
 		return model.Machine{}, err
@@ -66,7 +59,7 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 		switch {
 		case err == nil:
 			if existing.State != model.MachinePending {
-				m = existing // approved: nothing to do; revoked: stays revoked
+				m = existing
 				return nil
 			}
 			if clock().Before(existing.PairUntil) {
@@ -86,7 +79,6 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 	return m, err
 }
 
-// ApproveMachine approves a pending machine by its pairing code.
 func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Machine{}, err
@@ -114,8 +106,6 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 	return m, err
 }
 
-// RevokeMachine makes the token of a machine invalid and closes its
-// connection. Its sessions end with the connection.
 func RevokeMachine(ctx context.Context, a model.Actor, machineID model.ID) error {
 	if err := requireHuman(a); err != nil {
 		return err
@@ -148,10 +138,8 @@ func validMachine(name, tokenHash string) error {
 	return nil
 }
 
-// pairAlphabet has no 0/O, 1/I/L, so a code is easy to read aloud.
 const pairAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-// newPairCode returns a code such as "K7QM-2XRP" (40 bits).
 func newPairCode() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
@@ -165,7 +153,6 @@ func newPairCode() string {
 	return string(out)
 }
 
-// normPairCode accepts lower case and a missing dash.
 func normPairCode(code string) string {
 	c := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
 	if len(c) != 8 {
@@ -174,13 +161,6 @@ func normPairCode(code string) string {
 	return c[:4] + "-" + c[4:]
 }
 
-// What the daemon of a machine reports through the hub. The names are in
-// the past tense.
-
-// MachineConnected records that the machine is online with the runtimes
-// that its daemon detected. Sessions that the daemon still runs stay live;
-// all other sessions of the machine are stopped, and the delivery loop
-// starts them again when they have input.
 func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello) error {
 	var owner model.ID
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -224,7 +204,6 @@ func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello)
 	return err
 }
 
-// MachineDisconnected records that the machine is offline.
 func MachineDisconnected(ctx context.Context, machineID model.ID) error {
 	var owner model.ID
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -242,8 +221,6 @@ func MachineDisconnected(ctx context.Context, machineID model.ID) error {
 	return err
 }
 
-// Heartbeat records the free slots of a machine. Session states in the
-// heartbeat are reconciled by the delivery loop.
 func Heartbeat(ctx context.Context, machineID model.ID, hb protocol.Heartbeat) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error {
 		m, err := model.GetMachine(ctx, tx, machineID)
@@ -255,7 +232,6 @@ func Heartbeat(ctx context.Context, machineID model.ID, hb protocol.Heartbeat) e
 	})
 }
 
-// Machines returns the machines of the owner.
 func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err

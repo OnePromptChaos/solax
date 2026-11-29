@@ -12,23 +12,13 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// FakeCaps has only prompt and interrupt, so the daemon emulates
-// follow_up with its queue.
 var FakeCaps = ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeInterrupt: true}}
 
-// FakeRuntime is an in-process agent for tests. Each prompt runs one turn
-// that answers with Reply(spec, text).
 type FakeRuntime struct {
-	KindV ir.Kind
-	// Reply returns the agent message for a prompt, with the reminders of
-	// the input inline, as pi gets them. It runs on the turn goroutine, so
-	// it may call the server (as a Super Agent would).
-	Reply func(spec agent.SessionSpec, text string) string
-	// TurnDelay is the time a turn takes.
+	KindV     ir.Kind
+	Reply     func(spec agent.SessionSpec, text string) string
 	TurnDelay time.Duration
-	// Steer makes steer native: a steer during a turn joins the text that
-	// the turn answers, after a blank line.
-	Steer bool
+	Steer     bool
 
 	mu         sync.Mutex
 	starts     []agent.SessionSpec
@@ -41,7 +31,6 @@ func (d *FakeRuntime) Probe(context.Context) (agent.Probe, error) {
 	return agent.Probe{OK: true, Version: "fake", Caps: d.Caps()}, nil
 }
 
-// Caps returns FakeCaps, with steer when Steer is set.
 func (d *FakeRuntime) Caps() ir.Caps {
 	if !d.Steer {
 		return FakeCaps
@@ -53,14 +42,12 @@ func (d *FakeRuntime) Caps() ir.Caps {
 	return ir.Caps{Native: native}
 }
 
-// Starts returns the specs of all started sessions.
 func (d *FakeRuntime) Starts() []agent.SessionSpec {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]agent.SessionSpec(nil), d.starts...)
 }
 
-// Interrupts returns the number of interrupts that the sessions got.
 func (d *FakeRuntime) Interrupts() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -85,7 +72,7 @@ type fakeSession struct {
 	mu      sync.Mutex
 	turns   int
 	busy    bool
-	steered []string // steers of the running turn
+	steered []string
 	closed  bool
 }
 

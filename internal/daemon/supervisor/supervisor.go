@@ -1,6 +1,3 @@
-// Package supervisor owns the agent sessions of one machine: start,
-// resume, deliver, stop and the concurrency limit. It turns IR events into
-// session.state and session.event records for the server.
 package supervisor
 
 import (
@@ -21,63 +18,42 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// ErrUnknownSession is the ack error for a command to a session that does
-// not run here. The server then starts the session again.
 var ErrUnknownSession = errors.New("unknown session")
 
-// Config is what the supervisor needs from the daemon.
 type Config struct {
-	Runtimes []agent.Runtime
-	// Prompt returns the role prompt of a session.
-	Prompt func(role protocol.SessionRole) (string, error)
-	// Plugin returns the folder of the Solax plugin for a runtime, or "".
-	// Only the Super Agent loads it.
-	Plugin func(kind ir.Kind) string
-	// Env returns the environment of a session: SOLAX_* values and PATH.
-	Env func(e protocol.SessionEnsure) map[string]string
-	// Workspace prepares the work folder of a session. Nil uses the path
-	// of a local workspace as it is (tests).
+	Runtimes  []agent.Runtime
+	Prompt    func(role protocol.SessionRole) (string, error)
+	Plugin    func(kind ir.Kind) string
+	Env       func(e protocol.SessionEnsure) map[string]string
 	Workspace func(ctx context.Context, w protocol.Workspace) (string, error)
 	MaxSlots  int
-	// Send sends a record to the server.
-	Send func(ctx context.Context, env protocol.Envelope) error
-	Log  *slog.Logger
+	Send      func(ctx context.Context, env protocol.Envelope) error
+	Log       *slog.Logger
 }
 
-// Supervisor runs sessions.
 type Supervisor struct {
-	cfg Config
-	// base is the context of the session processes. A command context
-	// ends with its ack; a session lives until it stops.
+	cfg  Config
 	base context.Context
 
 	mu       sync.Mutex
 	sessions map[string]*running
-	starting map[string]chan struct{} // ensure under way, by session ID
-	// seqs is the last event seq of each session. The supervisor numbers
-	// events itself: a runtime counts from 1 in each process, but the
-	// server keeps one seq space for each session across restarts.
-	seqs map[string]uint64
+	starting map[string]chan struct{}
+	seqs     map[string]uint64
 }
 
-// running is one live session with its state machine and input queue.
 type running struct {
 	id    string
 	sess  agent.Session
 	caps  ir.Caps
-	super bool // the Super Agent session is never evicted
+	super bool
 
-	// mu makes "check the state, then send or queue" and "apply an event,
-	// then flush the queue" atomic. Without it, an input can pass the idle
-	// check just as the turn ends, and wait until unrelated input arrives.
 	mu       sync.Mutex
 	state    *session.Machine
 	queue    *session.Queue
-	prompted bool      // a prompt was sent and its turn has not started yet
-	active   time.Time // last input or event
+	prompted bool
+	active   time.Time
 }
 
-// New returns a Supervisor. Sessions run under base.
 func New(base context.Context, cfg Config) *Supervisor {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
@@ -88,14 +64,12 @@ func New(base context.Context, cfg Config) *Supervisor {
 	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]chan struct{}{}, seqs: map[string]uint64{}}
 }
 
-// SetMaxSlots changes the session limit. Running sessions are kept.
 func (s *Supervisor) SetMaxSlots(n int) {
 	s.mu.Lock()
 	s.cfg.MaxSlots = n
 	s.mu.Unlock()
 }
 
-// Handle dispatches one command from the server.
 func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol.Ack {
 	var err error
 	switch env.Type {
@@ -116,14 +90,12 @@ func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol
 	return protocol.Ack{OK: true}
 }
 
-// FreeSlots returns the number of sessions that can still start.
 func (s *Supervisor) FreeSlots() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cfg.MaxSlots - len(s.sessions) - len(s.starting)
 }
 
-// States returns the state of each running session.
 func (s *Supervisor) States() map[string]ir.SessionState {
 	s.mu.Lock()
 	all := maps.Clone(s.sessions)
@@ -135,7 +107,6 @@ func (s *Supervisor) States() map[string]ir.SessionState {
 	return out
 }
 
-// Shutdown interrupts and stops all sessions.
 func (s *Supervisor) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	all := make([]*running, 0, len(s.sessions))
@@ -152,8 +123,6 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 	return errors.Join(out...)
 }
 
-// ensure starts or resumes a session. A session that runs, or that is
-// starting, is not started twice.
 func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error {
 	var e protocol.SessionEnsure
 	if err := json.Unmarshal(payload, &e); err != nil || e.SessionID == "" {
@@ -182,8 +151,6 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 		if victim == nil {
 			return fmt.Errorf("%w: no free session slot (max %d)", errs.ErrUnavailable, s.cfg.MaxSlots)
 		}
-		// Free the slot of the worker session that waited longest. A later
-		// input resumes it from its native ref.
 		s.cfg.Log.Info("evicting idle session", "session", victim.id)
 		_ = victim.sess.Close(ctx)
 		s.mu.Lock()
@@ -230,8 +197,6 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	}
 	sess, err := drv.Start(ctx, spec)
 	if err != nil && e.Resume != nil {
-		// A native session that cannot resume (deleted, other version)
-		// starts fresh; the inbox brings the new input.
 		s.cfg.Log.Warn("resume failed; starting a new session", "session", e.SessionID, "err", err)
 		spec.Resume = nil
 		sess, err = drv.Start(ctx, spec)
@@ -251,9 +216,6 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	return nil
 }
 
-// deliver sends input as soon as possible: a prompt when the session is
-// idle, a native follow_up when it is busy, or the queue when the runtime
-// has no follow_up. Steer and interrupt pass through.
 func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error {
 	var d protocol.SessionDeliver
 	if err := json.Unmarshal(payload, &d); err != nil {
@@ -273,18 +235,11 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	mode, queue := r.route(in.Mode)
 	in.Mode = mode
 	if queue {
-		// Starting, or no native mode: flush sends it as the next prompt
-		// when the session turns idle.
 		return r.queue.Push(in)
 	}
 	return r.send(ctx, in)
 }
 
-// route picks how an input of mode reaches the session now. An idle
-// session takes a prompt. A busy one takes a follow-up or a steer when the
-// runtime has it natively; else the input waits in the queue (queue is
-// true) and runs as the next prompt. Other modes go as they are. The
-// caller holds mu.
 func (r *running) route(mode ir.InputMode) (_ ir.InputMode, queue bool) {
 	if mode != ir.ModeFollowUp && mode != ir.ModePrompt && mode != ir.ModeSteer {
 		return mode, false
@@ -301,12 +256,10 @@ func (r *running) route(mode ir.InputMode) (_ ir.InputMode, queue bool) {
 	return ir.ModeFollowUp, true
 }
 
-// idle reports whether a prompt can start a turn now. The caller holds mu.
 func (r *running) idle() bool {
 	return r.state.State() == ir.SessionIdle && !r.prompted
 }
 
-// send writes one input. The caller holds mu.
 func (r *running) send(ctx context.Context, in ir.Input) error {
 	if !r.caps.Native[in.Mode] {
 		return fmt.Errorf("%w: runtime has no mode %q", errs.ErrInvalid, in.Mode)
@@ -321,8 +274,6 @@ func (r *running) send(ctx context.Context, in ir.Input) error {
 	return nil
 }
 
-// pump forwards the events of a session and flushes queued input when the
-// session turns idle.
 func (s *Supervisor) pump(r *running) {
 	for e := range r.sess.Events() {
 		r.mu.Lock()
@@ -359,7 +310,6 @@ func (s *Supervisor) pump(r *running) {
 	s.cfg.Log.Info("session ended", "session", r.id)
 }
 
-// flush sends the queued inputs as one prompt. The caller holds r.mu.
 func (s *Supervisor) flush(r *running) {
 	queued, _ := r.queue.Drain(ir.SessionIdle)
 	if len(queued) == 0 {
@@ -403,8 +353,6 @@ func (s *Supervisor) resolve(ctx context.Context, payload json.RawMessage) error
 	return r.sess.Resolve(ctx, rs.RequestID, rs.Decision)
 }
 
-// idlest returns the idle worker session with the oldest activity, or
-// nil. The caller holds s.mu.
 func (s *Supervisor) idlest() *running {
 	var best *running
 	var bestAt time.Time
@@ -437,9 +385,6 @@ func envelope(t protocol.MessageType, v any) protocol.Envelope {
 	return protocol.Envelope{Type: t, Payload: b}
 }
 
-// systemPrompt is the role prompt of Solax, then the instructions of the
-// agent under their own heading. The role prompt comes first: it has the
-// rules of Solax that each agent must keep.
 func systemPrompt(role, instructions string) string {
 	role, instructions = strings.TrimSpace(role), strings.TrimSpace(instructions)
 	switch {

@@ -16,13 +16,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// fakeClock is a settable test clock.
 type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) now() time.Time      { return c.t }
 func (c *fakeClock) add(d time.Duration) { c.t = c.t.Add(d) }
 
-// stub replaces a service function for one test.
 func stub[T any](t *testing.T, v *T, fn T) {
 	old := *v
 	*v = fn
@@ -31,7 +29,7 @@ func stub[T any](t *testing.T, v *T, fn T) {
 
 type env struct {
 	clock        *fakeClock
-	disconnected []model.ID // machines that service.Disconnect closed
+	disconnected []model.ID
 	owner        model.Owner
 	human        model.Actor
 }
@@ -56,8 +54,6 @@ func newEnv(t *testing.T) *env {
 
 func hash(c byte) string { return strings.Repeat(string(c), 64) }
 
-// machine registers an approved machine with agents.
-// agentDef is an agent to set up on a test machine.
 type agentDef struct {
 	Name    string
 	Runtime ir.Kind
@@ -109,13 +105,11 @@ func TestEnrollApproveRevoke(t *testing.T) {
 	if m.State != model.MachinePending || len(m.PairCode) != 9 || m.OwnerID != e.owner.ID {
 		t.Fatalf("enrolled = %+v", m)
 	}
-	// A retry keeps the identity and the code.
 	again, err := service.EnrollMachine(ctx, "pi5", hash('a'))
 	if err != nil || again.ID != m.ID || again.PairCode != m.PairCode {
 		t.Fatalf("retry = %+v, %v", again, err)
 	}
 
-	// Only a person approves; codes are case- and dash-insensitive.
 	agent := model.Actor{Kind: model.AuthorSuper, ID: "agt_s", OwnerID: e.owner.ID}
 	_, err = service.ApproveMachine(ctx, agent, m.PairCode)
 	is(t, err, errs.ErrForbidden)
@@ -125,9 +119,8 @@ func TestEnrollApproveRevoke(t *testing.T) {
 		t.Fatalf("approve = %+v, %v", approved, err)
 	}
 	_, err = service.ApproveMachine(ctx, e.human, m.PairCode)
-	is(t, err, errs.ErrNotFound) // the code is used up
+	is(t, err, errs.ErrNotFound)
 
-	// Another owner cannot see it.
 	stranger := model.Actor{Kind: model.AuthorHuman, ID: "cli_x", OwnerID: "own_other"}
 	is(t, service.RevokeMachine(ctx, stranger, m.ID), errs.ErrNotFound)
 
@@ -137,7 +130,6 @@ func TestEnrollApproveRevoke(t *testing.T) {
 	if len(e.disconnected) != 1 || e.disconnected[0] != m.ID {
 		t.Fatalf("disconnected = %v", e.disconnected)
 	}
-	// A revoked machine stays revoked, even when it enrolls again.
 	back, err := service.EnrollMachine(ctx, "pi5", hash('a'))
 	if err != nil || back.State != model.MachineRevoked {
 		t.Fatalf("re-enroll after revoke = %+v, %v", back, err)
@@ -155,7 +147,6 @@ func TestPairCodeExpires(t *testing.T) {
 	e.clock.add(model.PairTTL + time.Second)
 	_, err = service.ApproveMachine(ctx, e.human, m.PairCode)
 	is(t, err, errs.ErrNotFound)
-	// Enrolling again issues a fresh code.
 	fresh, err := service.EnrollMachine(ctx, "pi5", hash('a'))
 	if err != nil || fresh.PairCode == m.PairCode || fresh.ID != m.ID {
 		t.Fatalf("fresh code = %+v, %v", fresh, err)
@@ -174,9 +165,6 @@ func TestEnrollBeforeInit(t *testing.T) {
 	is(t, err, errs.ErrUnavailable)
 }
 
-// A hello stores the detected runtimes. An agent is online only when its
-// machine is connected and has a working CLI for its runtime. Agents stay
-// across hellos: the server defines them, not the daemon.
 func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -199,7 +187,6 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	if !online["backend"] || online["super"] {
 		t.Fatalf("online = %v, want backend only", online)
 	}
-	// Names are unique across machines.
 	other, err := service.RegisterMachine(ctx, e.human, "linux", hash('b'))
 	if err != nil {
 		t.Fatal(err)
@@ -222,8 +209,6 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	}
 }
 
-// A built-in runtime needs no report; a fork of Claude Code from the
-// config of a daemon must be one that the machine reported.
 func TestCreateAgentRuntimes(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -265,7 +250,6 @@ func TestScopesAndRecall(t *testing.T) {
 		}
 	}
 
-	// A worker agent cannot manage or dispatch.
 	worker := model.Actor{Kind: model.AuthorAgent, ID: backend.ID, OwnerID: e.owner.ID}
 	_, err = service.Machines(ctx, worker)
 	is(t, err, errs.ErrForbidden)
@@ -282,7 +266,6 @@ func TestScopesAndRecall(t *testing.T) {
 	if err != nil || obj.Type != "message" || !strings.Contains(obj.Summary, "hello") {
 		t.Fatalf("recall message = %+v, %v", obj, err)
 	}
-	// The conversation is hidden from workers and other owners.
 	_, err = service.Recall(ctx, worker, msg.ID)
 	is(t, err, errs.ErrNotFound)
 	stranger := model.Actor{Kind: model.AuthorHuman, OwnerID: "own_other"}
@@ -303,8 +286,6 @@ func TestScopesAndRecall(t *testing.T) {
 	is(t, err, errs.ErrNotFound)
 }
 
-// The Super Agent hears of machines and agents that changed with its next
-// waking input, and only of the last state of each.
 func TestSuperStatus(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -326,7 +307,6 @@ func TestSuperStatus(t *testing.T) {
 	}
 	connect(mac)
 	connect(dgx)
-	// say sends a user message and returns the input of the Super Agent.
 	say := func(text string) ir.Input {
 		t.Helper()
 		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
@@ -341,8 +321,6 @@ func TestSuperStatus(t *testing.T) {
 		}
 		return ds[0].Input
 	}
-	// expect checks the status reminder of the input of a message: none
-	// when status is "".
 	expect := func(text, status string) {
 		t.Helper()
 		in := say(text)
@@ -355,11 +333,9 @@ func TestSuperStatus(t *testing.T) {
 		}
 	}
 
-	// The first input only records what the Super Agent can see.
 	expect("hi", "")
 	expect("again", "")
 
-	// Changes do not wake the Super Agent; they go with the next input.
 	disconnect(dgx)
 	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "reviewer", Runtime: ir.KindCodex}); err != nil {
 		t.Fatal(err)
@@ -372,8 +348,6 @@ func TestSuperStatus(t *testing.T) {
 		"- agent coder@dgx0 (claude): offline\n"+
 		"- agent reviewer@mac (codex): new, offline: no working codex CLI")
 
-	// Only the last state counts: many flips are one line, and offline and
-	// back online before the next input is no change.
 	connect(dgx)
 	disconnect(dgx)
 	connect(dgx)

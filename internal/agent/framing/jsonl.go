@@ -1,10 +1,3 @@
-// Package framing reads and writes the native wire formats of the agents:
-// strict JSONL (pi, Claude Code) and JSON-RPC 2.0 over JSONL (Codex).
-//
-// Rules:
-//   - Split records only on '\n'. Accept an optional '\r' before it.
-//   - Do not split on U+2028 or U+2029. They are valid inside JSON strings.
-//   - Read stdout without pause. A full pipe stalls pi and Claude Code.
 package framing
 
 import (
@@ -17,23 +10,16 @@ import (
 	"sync"
 )
 
-// MaxRecord is the largest record that the reader accepts.
 const MaxRecord = 64 << 20
 
-// ErrTooLarge is returned for a record longer than MaxRecord.
 var ErrTooLarge = errors.New("framing: record too large")
 
-// Reader reads JSONL records.
 type Reader struct {
 	r *bufio.Reader
 }
 
-// NewReader returns a Reader on r.
 func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 64<<10)} }
 
-// Next returns the next non-empty record without the line terminator. It
-// returns io.EOF after the last record. A last record without '\n' is
-// still returned.
 func (r *Reader) Next() ([]byte, error) {
 	for {
 		var buf []byte
@@ -65,17 +51,13 @@ func trimEOL(b []byte) []byte {
 	return bytes.TrimSuffix(b, []byte{'\r'})
 }
 
-// Writer writes JSONL records. The delivery path and the event pump both
-// send, so it is safe for concurrent use.
 type Writer struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-// NewWriter returns a Writer on w.
 func NewWriter(w io.Writer) *Writer { return &Writer{w: w} }
 
-// Write encodes v as one JSON record and a '\n'. It is safe for concurrent use.
 func (w *Writer) Write(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {

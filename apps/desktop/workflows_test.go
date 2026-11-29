@@ -18,8 +18,6 @@ export async function run(wf, args) {
   return review.data;
 }`
 
-// sampleWorkflows are a run that asks, a run that is done, and a saved
-// script.
 func sampleWorkflows(at time.Time) protocol.WorkflowList {
 	return protocol.WorkflowList{
 		Saved: []protocol.SavedWorkflow{{
@@ -56,7 +54,6 @@ func sampleRun(at time.Time) protocol.WorkflowItem {
 	return protocol.WorkflowItem{Run: &w}
 }
 
-// sampleLiveRun is a run in round 1 of a loop, with two tasks at work.
 func sampleLiveRun(at time.Time) protocol.WorkflowItem {
 	w := protocol.Workflow{ID: "wfl_3", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "human", State: "running",
 		Source: sampleSource, CreatedAt: at.Add(-3 * time.Minute)}
@@ -74,8 +71,6 @@ func sampleLiveRun(at time.Time) protocol.WorkflowItem {
 	return protocol.WorkflowItem{Run: &w}
 }
 
-// sampleFailedRun is a run whose script does not call wf.round: its
-// replies are its rounds. A review reply failed.
 func sampleFailedRun(at time.Time) protocol.WorkflowItem {
 	w := protocol.Workflow{ID: "wfl_4", Title: "update-and-review", RequestedBy: "human", State: "failed",
 		Error: "task tsk_2 (agent reviewer) failed: go test: 3 failures", Source: sampleSource,
@@ -102,9 +97,6 @@ func sampleDoneRun(at time.Time) protocol.WorkflowItem {
 	return protocol.WorkflowItem{Run: &w}
 }
 
-// The list shows the runs and the saved scripts; a run shows its question,
-// its steps by phase, its log and its script; the sidebar row says that a
-// run asks.
 func TestWorkflowsPage(t *testing.T) {
 	d := sampleDesktop(t)
 	d.page = pageWorkflows
@@ -139,8 +131,6 @@ func TestWorkflowsPage(t *testing.T) {
 	}
 }
 
-// A push adds or replaces a run; a pushed task of the run in view, and
-// the run itself, load it again.
 func TestWorkflowPushes(t *testing.T) {
 	d := testDesktop(t)
 	d.apply(push(t, "workflow", protocol.Workflow{ID: "wfl_1", Title: "a", State: "running"}))
@@ -151,7 +141,6 @@ func TestWorkflowPushes(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 
-	// Without a client, a load sets the status: that shows that it ran.
 	d.page, d.wf.sel = pageWorkflows, "wfl_1"
 	d.apply(push(t, "task", protocol.Task{ID: "tsk_9", WorkflowID: "wfl_2", State: "done"}))
 	if d.status != "" {
@@ -182,7 +171,6 @@ func TestOpenQuestionAndResult(t *testing.T) {
 	}
 }
 
-// A saved script shows how to run it, and refuses args that are not JSON.
 func TestSavedWorkflow(t *testing.T) {
 	d := sampleDesktop(t)
 	s := d.wf.list.Saved[0]
@@ -200,8 +188,6 @@ func TestSavedWorkflow(t *testing.T) {
 	}
 }
 
-// A run shows its facts in a strip; a failed run says what failed and
-// offers to run again from it.
 func TestRunSummary(t *testing.T) {
 	d := sampleDesktop(t)
 	d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_2", sampleDoneRun(time.Now())

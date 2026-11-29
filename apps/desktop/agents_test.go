@@ -6,8 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The detail of an agent shows its instructions in a text area. Save and
-// Cancel show only when the text changed; Cancel puts the text back.
 func TestInstructionsEdit(t *testing.T) {
 	d := sampleDesktop(t)
 	d.page, d.agentSel = pageAgents, "reviewer"
@@ -29,7 +27,6 @@ func TestInstructionsEdit(t *testing.T) {
 		t.Fatalf("after Cancel: draft = %q, Save shown = %v", d.instr.text, tt.HasText("Save"))
 	}
 
-	// Another agent starts its own draft.
 	d.agentSel = "coder"
 	tt.Frame()
 	if d.instr.agent != "a1" || d.instr.text != "" {

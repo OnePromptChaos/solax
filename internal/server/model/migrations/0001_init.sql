@@ -1,9 +1,6 @@
--- Solax schema v1. Times are INTEGER Unix milliseconds (UTC); 0 means unset.
--- JSON columns hold TEXT. Booleans are INTEGER 0/1.
-
 CREATE TABLE owners (
   id          TEXT PRIMARY KEY,
-  super_seq   INTEGER NOT NULL DEFAULT 0,  -- last seq of the Super Agent conversation
+  super_seq   INTEGER NOT NULL DEFAULT 0,
   created_at  INTEGER NOT NULL
 );
 
@@ -48,7 +45,7 @@ CREATE TABLE workspaces (
   name          TEXT NOT NULL,
   leader_id     TEXT NOT NULL DEFAULT '',
   orchestrator  TEXT NOT NULL DEFAULT '',
-  next_seq      INTEGER NOT NULL DEFAULT 0,  -- last message seq of the workspace
+  next_seq      INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL,
   UNIQUE (owner_id, name)
 );
@@ -92,7 +89,7 @@ CREATE UNIQUE INDEX tasks_general ON tasks(workspace_id) WHERE general = 1;
 CREATE TABLE messages (
   id            TEXT PRIMARY KEY,
   owner_id      TEXT NOT NULL,
-  workspace_id  TEXT NOT NULL DEFAULT '',  -- '' for the Super Agent conversation
+  workspace_id  TEXT NOT NULL DEFAULT '',
   task_id       TEXT NOT NULL DEFAULT '',
   seq           INTEGER NOT NULL,
   author_kind   TEXT NOT NULL,
@@ -119,9 +116,9 @@ CREATE TABLE task_events (
 CREATE TABLE sessions (
   id          TEXT PRIMARY KEY,
   agent_id    TEXT NOT NULL REFERENCES agents(id),
-  task_id     TEXT NOT NULL DEFAULT '',  -- '' for the Super Agent session
+  task_id     TEXT NOT NULL DEFAULT '',
   state       TEXT NOT NULL,
-  ref         TEXT NOT NULL DEFAULT '',  -- JSON ir.SessionRef
+  ref         TEXT NOT NULL DEFAULT '',
   updated_at  INTEGER NOT NULL,
   UNIQUE (agent_id, task_id)
 );

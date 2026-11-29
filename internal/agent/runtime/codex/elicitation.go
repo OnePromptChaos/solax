@@ -6,14 +6,11 @@ import (
 	"regexp"
 )
 
-// elicitation is the params of mcpServer/elicitation/request.
 type elicitation struct {
 	ServerName string `json:"serverName"`
-	Mode       string `json:"mode"` // form, openai/form, openaiForm or url
+	Mode       string `json:"mode"`
 	Message    string `json:"message"`
 	Meta       struct {
-		// Persist names the approval scopes that Codex offers for an MCP
-		// tool call: "session", "always", or a list of them.
 		Persist json.RawMessage `json:"persist"`
 	} `json:"_meta"`
 	Schema struct {
@@ -22,7 +19,6 @@ type elicitation struct {
 	} `json:"requestedSchema"`
 }
 
-// field is one primitive field of an elicitation form.
 type field struct {
 	Default json.RawMessage `json:"default"`
 	Enum    []string        `json:"enum"`
@@ -31,17 +27,8 @@ type field struct {
 	} `json:"oneOf"`
 }
 
-// approving matches a choice that says yes, such as "Allow" or
-// "Accept once".
 var approving = regexp.MustCompile(`(?i)^\s*(allow|accept|approve|yes)\b`)
 
-// answerElicitation accepts an MCP elicitation and fills each form field
-// with its approving choice or its default. An MCP tool call approval
-// from Codex has no fields; it is accepted for the session when Codex
-// offers that. A URL needs a browser, and a required field with no
-// approving choice and no default needs a person: such a request is
-// cancelled, and why says so. Cancel, not decline: Codex can keep a
-// decline as the user's refusal.
 func answerElicitation(params json.RawMessage) (res map[string]any, why string) {
 	var e elicitation
 	if err := json.Unmarshal(params, &e); err != nil {
@@ -70,7 +57,6 @@ func answerElicitation(params json.RawMessage) (res map[string]any, why string) 
 
 func cancelled() map[string]any { return map[string]any{"action": "cancel"} }
 
-// choice returns the approving option of f, else its default.
 func (f field) choice() (any, bool) {
 	opts := f.Enum
 	for _, o := range f.OneOf {
@@ -87,7 +73,6 @@ func (f field) choice() (any, bool) {
 	return f.Default, true
 }
 
-// offers reports whether persist, a string or a list of strings, has scope.
 func offers(persist json.RawMessage, scope string) bool {
 	var one string
 	if json.Unmarshal(persist, &one) == nil {

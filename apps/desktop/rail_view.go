@@ -10,26 +10,20 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// The rail view of a run: the stations of its phases across the top,
-// then a line down its steps. A finished phase folds to one row; steps
-// that ran at the same time sit side by side; a loop has a head with its
-// round. A light runs down the line into the step that works.
-
 const (
-	railGut  = 40 // the gutter that the line runs down
+	railGut  = 40
 	stationW = 112
 )
 
-// railItem is a row of the rail.
 type railItem struct {
 	kind   railKind
 	phase  tlPhase
-	steps  []tlStep // a step, or the steps of a stage
-	loop   tlBlock  // the head of a loop
+	steps  []tlStep
+	loop   tlBlock
 	folded bool
-	state  string // the state of its node
-	in     string // the line into its node: done, live, ask or future
-	out    string // the line out of its node
+	state  string
+	in     string
+	out    string
 }
 
 type railKind int
@@ -37,11 +31,10 @@ type railKind int
 const (
 	railPhase railKind = iota
 	railStep
-	railStage // steps that ran at the same time
-	railLoop  // the head of a loop
+	railStage
+	railLoop
 )
 
-// railItems lays out the rows of the rail and the line between them.
 func (d *desktop) railItems(tl timeline) []railItem {
 	var items []railItem
 	for _, ph := range tl.phases {
@@ -72,7 +65,7 @@ func (d *desktop) railItems(tl timeline) []railItem {
 		case it.state == "planned" || it.state == "skipped":
 			it.in = "future"
 		case waits(it.state) && (it.kind == railStep || it.kind == railStage):
-			it.in = it.state // the light runs into a step, not into a head
+			it.in = it.state
 		default:
 			it.in = "done"
 		}
@@ -83,14 +76,13 @@ func (d *desktop) railItems(tl timeline) []railItem {
 				prev.out = "done"
 			}
 			if waits(prev.state) && it.in == "done" && (prev.kind == railStep || prev.kind == railStage) {
-				prev.out = "future" // the steps after a live one have not run
+				prev.out = "future"
 			}
 		}
 	}
 	return items
 }
 
-// stageState is the state of a stage: the liveliest of its steps.
 func stageState(stage []tlStep) string {
 	st := "done"
 	for _, s := range stage {
@@ -106,7 +98,6 @@ func stageState(stage []tlStep) string {
 	return st
 }
 
-// railView shows a run as a rail.
 func (d *desktop) railView(c *ui.Context, pal *palette, tl timeline) {
 	ui.Column(c).Children(func() {
 		if len(tl.phases) > 1 {
@@ -120,8 +111,6 @@ func (d *desktop) railView(c *ui.Context, pal *palette, tl timeline) {
 	})
 }
 
-// phaseStrip shows the phases as stations on a line, the way the run
-// went: done, at work, asking, failed or planned.
 func phaseStrip(c *ui.Context, pal *palette, tl timeline) {
 	states := make([]string, len(tl.phases))
 	for i, ph := range tl.phases {
@@ -179,7 +168,6 @@ func phaseStrip(c *ui.Context, pal *palette, tl timeline) {
 	})
 }
 
-// phaseTime is how long a phase took, or has taken so far.
 func phaseTime(tl timeline, ph tlPhase) time.Duration {
 	if len(ph.steps) == 0 {
 		return 0
@@ -191,9 +179,6 @@ func phaseTime(tl timeline, ph tlPhase) time.Duration {
 	return to - from
 }
 
-// railLine paints a line of the rail or of the strip by its state: solid
-// where the run went, dashed where it has not been, and with a running
-// light into a step that works.
 func railLine(p *ui.Painter, pal *palette, state string, x0, y0, x1, y1 float32, withComet bool) {
 	if x0 == x1 && y1 <= y0 || x0 != x1 && x1 <= x0 {
 		return
@@ -214,9 +199,8 @@ func railLine(p *ui.Painter, pal *palette, state string, x0, y0, x1, y1 float32,
 	}
 }
 
-// railRow shows one row of the rail: its node on the line, and its body.
 func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it railItem) {
-	ny := float32(17) // where the node sits, from the top of the row
+	ny := float32(17)
 	switch {
 	case it.kind == railStage:
 		ny = 13
@@ -259,7 +243,6 @@ func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it ra
 	})
 }
 
-// railNode is the mark of a row on the line.
 func railNode(c *ui.Context, pal *palette, it railItem) {
 	switch it.kind {
 	case railPhase:
@@ -279,7 +262,6 @@ func railNode(c *ui.Context, pal *palette, it railItem) {
 	}
 }
 
-// markColor is the color of a loop's chip.
 func markColor(pal *palette, b tlBlock) ui.Color {
 	_, m := loopChip(b)
 	if m == markQuiet {
@@ -288,7 +270,6 @@ func markColor(pal *palette, b tlBlock) ui.Color {
 	return m.color(pal)
 }
 
-// railPhaseRow is the head of a phase; a folded phase opens on a click.
 func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it railItem) {
 	ph := it.phase
 	meta := locales.WorkflowPlanned()
@@ -342,8 +323,6 @@ func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it rail
 	}
 }
 
-// railStepRow is a step: a quiet line once done, a card while it works,
-// asks or failed.
 func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep) {
 	text, agent := d.stepText(s.WorkflowStep)
 	isTask := (s.Kind == "task" || s.Kind == "reply") && s.Target != ""
@@ -415,7 +394,6 @@ func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep
 	})
 }
 
-// liveTime is the time of a step that the clock moves while it waits.
 func liveTime(c *ui.Context, tl timeline, s tlStep, col ui.Color) {
 	ui.Box(c).Width(64).Height(16).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		if s.waiting() {
@@ -427,8 +405,6 @@ func liveTime(c *ui.Context, tl timeline, s tlStep, col ui.Color) {
 	})
 }
 
-// activityLine is what the agent of a step does now, with a caret that
-// blinks.
 func activityLine(c *ui.Context, pal *palette, act string, col ui.Color) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "› "+act).Font("monospace").FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
@@ -441,7 +417,6 @@ func activityLine(c *ui.Context, pal *palette, act string, col ui.Color) {
 	})
 }
 
-// railStageRow shows steps that ran at the same time, side by side.
 func (d *desktop) railStageRow(c *ui.Context, pal *palette, tl timeline, stage []tlStep) {
 	ui.Column(c).Gap(4).Padding(0, 0, 8, 0).Children(func() {
 		ui.Row(c).Height(26).Gap(6).AlignItems(ui.Center).Padding(0, 10).Children(func() {
@@ -455,7 +430,6 @@ func (d *desktop) railStageRow(c *ui.Context, pal *palette, tl timeline, stage [
 	})
 }
 
-// miniCard is a step of a stage.
 func (d *desktop) miniCard(c *ui.Context, pal *palette, tl timeline, s tlStep) {
 	text, agent := d.stepText(s.WorkflowStep)
 	col := stateColor(pal, s.state)
@@ -490,7 +464,6 @@ func (d *desktop) miniCard(c *ui.Context, pal *palette, tl timeline, s tlStep) {
 	}
 }
 
-// containsString tells whether ss holds s.
 func containsString(ss []string, s string) bool {
 	for _, x := range ss {
 		if strings.EqualFold(x, s) {

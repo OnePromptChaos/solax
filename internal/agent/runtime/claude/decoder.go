@@ -8,73 +8,34 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Decoder maps stream-json records to IR events.
-//
-//	system/init                       → notice when the permission mode is not Mode
-//	                                    (else dropped: the session emits session.started)
-//	first output after input          → turn.started (synthesized)
-//	output with no input              → turn.started, cause auto
-//	stream_event content_block_start  → item.started (text, thinking)
-//	stream_event content_block_delta  → item.delta (text, reasoning)
-//	assistant (text, thinking blocks) → item.completed
-//	assistant (tool_use block)        → item.started (tool_call)
-//	user (tool_result block)          → item.completed (by tool_use_id)
-//	user (isReplay)                   → item.completed (user_message), when
-//	                                    the agent reads the input
-//	system/compact_boundary           → item.completed (compaction)
-//	system/api_retry                  → notice
-//	system/permission_denied          → dropped (the tool_result carries the denial)
-//	result                            → usage.updated, turn.completed
-//
-// Item IDs of text and thinking blocks are "<message.id>:<block index>".
-// Tool items use the tool_use ID.
-//
-// With --replay-user-messages, Claude Code echoes each input when the agent
-// reads it: before the first output of an idle session, or between two
-// model calls of a running turn (a steer). The user message item comes at
-// that point, so the transcript shows where the agent took the input.
-//
-// The decoder is not safe for concurrent use. The session calls NoteInput
-// and Interrupted under its own lock.
 type Decoder struct {
-	// Mode is the permission mode the session asked for. When system/init
-	// reports another one, the decoder gives one warning: settings, the
-	// account or the model made Claude Code fall back. "" skips the check.
 	Mode string
 
 	modeSeen    bool
 	turns       int
-	turn        string  // open turn, "" when idle
-	inputs      []input // inputs written and not yet read, oldest first
-	read        bool    // an input was read while no turn was open
+	turn        string
+	inputs      []input
+	read        bool
 	interrupted bool
 
-	block map[string]int          // message ID → index of the open block
-	seen  map[string]int          // message ID → blocks completed, when no stream events
-	tools map[string]*ir.ToolCall // tool_use ID → call, until its result
-	paren map[string]string       // tool_use ID → parent tool_use ID
+	block map[string]int
+	seen  map[string]int
+	tools map[string]*ir.ToolCall
+	paren map[string]string
 }
 
-// NewDecoder returns a decoder for one session.
 func NewDecoder() *Decoder {
 	return &Decoder{block: map[string]int{}, seen: map[string]int{}, tools: map[string]*ir.ToolCall{}, paren: map[string]string{}}
 }
 
-// input is an input written to Claude Code: the ID and the text of its
-// user message item.
 type input struct{ id, text string }
 
-// NoteInput tells the decoder that an input was written. Its replay gives
-// the user message item, and opens the next turn with cause "input".
 func (d *Decoder) NoteInput(id, text string) { d.inputs = append(d.inputs, input{id, text}) }
 
-// Interrupted marks the open turn as interrupted by the user.
 func (d *Decoder) Interrupted() { d.interrupted = true }
 
-// Busy reports whether a turn is open.
 func (d *Decoder) Busy() bool { return d.turn != "" }
 
-// TurnID returns the open turn, or "" when idle.
 func (d *Decoder) TurnID() string { return d.turn }
 
 type record struct {
@@ -83,7 +44,7 @@ type record struct {
 	SessionID       string          `json:"session_id"`
 	ParentToolUseID string          `json:"parent_tool_use_id"`
 	Event           *streamEvent    `json:"event"`
-	Message         json.RawMessage `json:"message"` // object in assistant and user, string in system/permission_denied
+	Message         json.RawMessage `json:"message"`
 	StopReason      string          `json:"stop_reason"`
 	Result          string          `json:"result"`
 	IsError         bool            `json:"is_error"`
@@ -137,7 +98,6 @@ type usage struct {
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 }
 
-// Decode maps one record. Unknown records give no events.
 func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	var r record
 	if err := json.Unmarshal(rec, &r); err != nil {
@@ -158,7 +118,6 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	return nil, nil
 }
 
-// open returns the turn.started event when no turn is open.
 func (d *Decoder) open() []ir.Event {
 	if d.turn != "" {
 		return nil
@@ -210,9 +169,6 @@ func (d *Decoder) stream(r record) []ir.Event {
 	return out
 }
 
-// assistant handles a complete assistant message. With partial messages,
-// Claude Code sends one record per content block, before its
-// content_block_stop, so the open block index names the item.
 func (d *Decoder) assistant(r record) []ir.Event {
 	msgID, blocks, ok := content(r)
 	if !ok {
@@ -243,8 +199,6 @@ func (d *Decoder) assistant(r record) []ir.Event {
 	return out
 }
 
-// content decodes the message of an assistant or user record. Echoed user
-// text has a string content, which gives ok false.
 func content(r record) (id string, blocks []block, ok bool) {
 	var m message
 	if json.Unmarshal(r.Message, &m) != nil || json.Unmarshal(m.Content, &blocks) != nil {
@@ -258,7 +212,6 @@ func (d *Decoder) hasStream(msgID string) bool {
 	return ok
 }
 
-// user handles tool results, and the replay of an input.
 func (d *Decoder) user(r record) []ir.Event {
 	if r.IsReplay {
 		return d.replay()
@@ -315,7 +268,6 @@ func (d *Decoder) result(r record) []ir.Event {
 			msg = r.Subtype
 		}
 	}
-	// Tools without a result die with the turn.
 	for id, call := range d.tools {
 		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: d.paren[id], Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call}))
 	}
@@ -331,8 +283,6 @@ func (d *Decoder) result(r record) []ir.Event {
 	return out
 }
 
-// replay gives the user message item of the oldest input not yet read.
-// Claude Code reads the inputs in the order they were written.
 func (d *Decoder) replay() []ir.Event {
 	if len(d.inputs) == 0 {
 		return nil

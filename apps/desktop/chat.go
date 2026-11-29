@@ -11,8 +11,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// chatPage is the conversation with the Super Agent: its messages, with
-// what it did in between folded into groups, and the composer.
 func (d *desktop) chatPage(c *ui.Context) {
 	pal := paletteFor(c)
 	sa := d.superAgent()
@@ -51,8 +49,6 @@ func (d *desktop) chatPage(c *ui.Context) {
 	cm.view(c, pal)
 }
 
-// suggestion is a prompt that starts an empty chat, in the language
-// shown.
 type suggestion struct {
 	icon *ui.SVG
 	text func() string
@@ -64,9 +60,6 @@ var suggestions = []suggestion{
 	{tasksIcon, locales.ChatSuggestionFailed},
 }
 
-// chatEmpty fills the chat before the first message, as the Codex app's
-// new thread: a large question in the middle, and the suggestions in a
-// row of cards just over the composer.
 func (d *desktop) chatEmpty(c *ui.Context, pal *palette, ready bool) {
 	if !ready {
 		emptyState(c, pal, emptySpec{
@@ -93,8 +86,6 @@ func (d *desktop) chatEmpty(c *ui.Context, pal *palette, ready bool) {
 	})
 }
 
-// suggestionCard is a prompt to start with. A click puts it in the
-// composer, to change before it goes.
 func (d *desktop) suggestionCard(c *ui.Context, pal *palette, i int, s suggestion) {
 	text := s.text()
 	b := ui.ButtonBase(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Start).Justify(ui.Start).Padding(12, 14).Gap(8).Radius(14).Label(text).
@@ -111,8 +102,6 @@ func (d *desktop) suggestionCard(c *ui.Context, pal *palette, i int, s suggestio
 	}
 }
 
-// send posts text to the Super Agent. The draft stays until the server
-// has it; the reply comes on the stream.
 func (d *desktop) send(text string) {
 	d.sending, d.superWaiting = true, true
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -132,8 +121,6 @@ func (d *desktop) send(text string) {
 	}
 }
 
-// interruptSuper stops the turn of the Super Agent. The turn ends on the
-// stream. With no turn to stop, the chat stops waiting for one.
 func (d *desktop) interruptSuper() {
 	if d.stopping {
 		return
@@ -160,22 +147,14 @@ func (d *desktop) superAgent() *protocol.Agent {
 	return nil
 }
 
-// chatEvent is a system line of the chat about a task or a workflow,
-// which the server writes as one of:
-//
-//	[task <id>] agent <name>: <state>
-//	[workflow <id>] <title>: <state>
-//	[workflow <id>] <title>: asks: <question>
 type chatEvent struct {
-	kind     string // "task" or "workflow"
+	kind     string
 	id       string
-	name     string // the agent of a task, the title of a workflow
-	state    string // done, failed, cancelled; "waiting" when a workflow asks
-	question string // what a workflow asks
+	name     string
+	state    string
+	question string
 }
 
-// parseEvent reads a system line of the chat, and reports false when it
-// does not tell of a task or a workflow.
 func parseEvent(text string) (chatEvent, bool) {
 	var ev chatEvent
 	rest, ok := strings.CutPrefix(text, "[")
@@ -204,7 +183,7 @@ func parseEvent(text string) (chatEvent, bool) {
 		return ev, false
 	}
 	ev.name, ev.state = rest[:i], rest[i+2:]
-	if strings.HasPrefix(ev.state, "cancelled") { // "cancelled by the user"
+	if strings.HasPrefix(ev.state, "cancelled") {
 		ev.state = "cancelled"
 	}
 	return ev, true

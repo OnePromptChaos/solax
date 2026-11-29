@@ -31,7 +31,6 @@ func TestGoldenToolAndText(t *testing.T) {
 	}
 }
 
-// A provider failure after all retries fails the turn with the error.
 func TestGoldenErrorRetry(t *testing.T) {
 	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "error_retry.jsonl"))
 	agenttest.CheckTurns(t, evs)
@@ -53,9 +52,6 @@ func TestGoldenErrorRetry(t *testing.T) {
 	}
 }
 
-// structuredContent has a different shape per tool. The read tool sends a
-// string; that once failed the whole tool_execution_end record, and the
-// read call never completed.
 func TestToolEndAnyStructuredContent(t *testing.T) {
 	d := NewDecoder()
 	recs := []string{

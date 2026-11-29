@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// The test binary is also the service. With helperEnv set, TestHelper acts
-// as "solax ... run": "serve" holds the lock until SIGTERM; "fail" exits at
-// once with a message.
 const helperEnv = "SVC_TEST_HELPER"
 
 func TestHelper(t *testing.T) {
@@ -71,8 +68,6 @@ func TestAcquire(t *testing.T) {
 		t.Fatalf("Running = %d, %t, %v; want %d, true", pid, ok, err, os.Getpid())
 	}
 
-	// flock is per open file, so a second Acquire conflicts also in the
-	// same process.
 	var re *RunningError
 	if _, err := Acquire("x", pidFile); !errors.As(err, &re) || re.PID != os.Getpid() {
 		t.Fatalf("second Acquire = %v; want RunningError with pid %d", err, os.Getpid())
@@ -86,7 +81,6 @@ func TestAcquire(t *testing.T) {
 	}
 }
 
-// A pid file that no process locks is stale, whatever pid it holds.
 func TestStalePIDFile(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "x.pid")
 	if err := os.WriteFile(pidFile, fmt.Appendf(nil, "%d\n", os.Getpid()), 0o600); err != nil {
@@ -151,7 +145,6 @@ func TestStartReady(t *testing.T) {
 
 func TestStartReportsEarlyExit(t *testing.T) {
 	s := helper(t, "fail")
-	// An older run left text in the log; only the new text is reported.
 	if err := os.WriteFile(s.LogFile, []byte("old run\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

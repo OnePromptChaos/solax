@@ -6,9 +6,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Tasks group by their project, or by agent, in the order of their newest
-// task; a task without a project goes to "No project". A removed project
-// still names its group.
 func TestGroupTasks(t *testing.T) {
 	agents := []protocol.Agent{
 		{ID: "a1", Name: "coder", Machine: "mac"},
@@ -23,9 +20,9 @@ func TestGroupTasks(t *testing.T) {
 		{ID: "j1", Agent: "reviewer", AgentID: "a3", Project: "app", ProjectID: "p2"},
 		{ID: "j2", Agent: "coder", AgentID: "a1", Project: "codes", ProjectID: "p1"},
 		{ID: "j3", Agent: "gone"},
-		{ID: "j4", Agent: "helper", Project: "codes", ProjectID: "p1"}, // by name: no agent ID
+		{ID: "j4", Agent: "helper", Project: "codes", ProjectID: "p1"},
 		{ID: "j5", Agent: "reviewer", AgentID: "a3", Project: "app", ProjectID: "p2"},
-		{ID: "j6", Agent: "coder", AgentID: "a1", Project: "old", ProjectID: "p9"}, // removed
+		{ID: "j6", Agent: "coder", AgentID: "a1", Project: "old", ProjectID: "p9"},
 	}
 	type want struct {
 		title string

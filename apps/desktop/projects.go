@@ -11,19 +11,14 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// projectForm adds a project, or edits the project editing. The machine of
-// a project does not change, nor the folder of a managed project: an edit
-// shows them, but does not send them.
 type projectForm struct {
 	Name, Machine, Path, Desc string
-	editing                   string // the ID of the project in edit; "" adds one
-	managed                   bool   // the project in edit is a folder that Solax made
-	open                      bool   // it shows in place of the chosen project
+	editing                   string
+	managed                   bool
+	open                      bool
 	busy                      bool
 }
 
-// projectsPage lists the projects, as the Agents page lists the agents:
-// the list, and under it the chosen project, or the form.
 func (d *desktop) projectsPage(c *ui.Context) {
 	pal := paletteFor(c)
 	d.showPage(c, pageSpec{icon: folderIcon, title: locales.NavProjects(), sub: locales.ProjectsSubtitle()}, func() {
@@ -50,8 +45,6 @@ func (d *desktop) projectsPage(c *ui.Context) {
 	})
 }
 
-// chosenProject is the project the page shows: the one the user chose,
-// else the first.
 func (d *desktop) chosenProject() (protocol.Project, bool) {
 	for _, p := range d.projects {
 		if p.ID == d.projectSel {
@@ -64,8 +57,6 @@ func (d *desktop) chosenProject() (protocol.Project, bool) {
 	return protocol.Project{}, false
 }
 
-// projectItem is a project in the list, on one line: whether its machine
-// is online, its name, its description and its machine.
 func (d *desktop) projectItem(c *ui.Context, pal *palette, p protocol.Project) {
 	cur, _ := d.chosenProject()
 	m, _ := onOff(p.Online)
@@ -80,7 +71,6 @@ func (d *desktop) projectItem(c *ui.Context, pal *palette, p protocol.Project) {
 	}
 }
 
-// projectDetail shows the chosen project, with its actions.
 func (d *desktop) projectDetail(c *ui.Context, p protocol.Project) {
 	m, word := onOff(p.Online)
 	desc := p.Description
@@ -118,8 +108,6 @@ func (d *desktop) projectDetail(c *ui.Context, p protocol.Project) {
 	})
 }
 
-// projectFormView is the form for a new project, or for the project in
-// edit.
 func (d *desktop) projectFormView(c *ui.Context) {
 	f := &d.pform
 	editing := f.editing != ""
@@ -128,7 +116,6 @@ func (d *desktop) projectFormView(c *ui.Context) {
 		f.Machine = machines[0]
 	}
 	ready := !f.busy && strings.TrimSpace(f.Name) != "" && f.Machine != "" && strings.TrimSpace(f.Path) != ""
-	// With no project, the form is the page: there is nothing to go back to.
 	closable := editing || len(d.projects) > 0
 	icon, title, help, submit := plusIcon, locales.NewProject(), locales.NewProjectHelp(), locales.ProjectAdd()
 	if editing {
@@ -178,8 +165,6 @@ func (d *desktop) projectFormView(c *ui.Context) {
 	})
 }
 
-// saveProject sends the form to the server: a new project, or the changed
-// fields of the project in edit. On success the page shows the project.
 func (d *desktop) saveProject() {
 	f := &d.pform
 	name, path, desc := strings.TrimSpace(f.Name), strings.TrimSpace(f.Path), strings.TrimSpace(f.Desc)
@@ -216,9 +201,6 @@ func (d *desktop) saveProject() {
 	}
 }
 
-// projectPatch is the change from project old to the form values: only
-// the fields that changed, so an edit does not check the other fields
-// again.
 func projectPatch(old protocol.Project, name, path, desc string) protocol.UpdateProjectRequest {
 	var r protocol.UpdateProjectRequest
 	if name != old.Name {

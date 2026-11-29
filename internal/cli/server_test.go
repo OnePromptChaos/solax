@@ -11,7 +11,6 @@ import (
 	"github.com/austiecodes/solax/internal/localconfig"
 )
 
-// run runs the root command with args and returns its stdout.
 func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out, errOut bytes.Buffer

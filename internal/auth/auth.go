@@ -1,12 +1,3 @@
-// Package auth verifies the three token kinds of Solax.
-//
-//	Kind     Created by                      Server keeps        Used by
-//	client   solax server token create       SHA-256 hash        CLI client commands, desktop app
-//	machine  the machine (solax daemon)      SHA-256 hash        solax daemon run
-//	agent    the server, per session         nothing (signed)    agent sessions (SOLAX_TOKEN)
-//
-// The server never stores a client or machine token, only its hash. A
-// machine token is valid only after a client approved the machine.
 package auth
 
 import (
@@ -26,7 +17,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 )
 
-// Kind is the kind of a token.
 type Kind string
 
 const (
@@ -35,16 +25,12 @@ const (
 	KindAgent   Kind = "agent"
 )
 
-// Token prefixes. They make a leaked token easy to identify and let the
-// verifier select the check without a lookup.
 const (
 	PrefixClient  = "sxc_"
 	PrefixMachine = "sxm_"
 	PrefixAgent   = "sxa_"
 )
 
-// NewToken returns a new random token with a prefix: 32 random bytes in
-// base64url.
 func NewToken(prefix string) (string, error) {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -53,14 +39,11 @@ func NewToken(prefix string) (string, error) {
 	return prefix + base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
-// Hash returns the hex SHA-256 of a token. The server stores only this
-// value. Tokens have 256 bits of entropy, so a fast hash is sufficient.
 func Hash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// KindOf returns the kind of a token from its prefix.
 func KindOf(token string) (Kind, bool) {
 	switch {
 	case strings.HasPrefix(token, PrefixClient):
@@ -73,18 +56,16 @@ func KindOf(token string) (Kind, bool) {
 	return "", false
 }
 
-// Claims are the verified contents of a token.
 type Claims struct {
 	Kind      Kind
-	Subject   model.ID // client token ID, machine ID or agent ID
+	Subject   model.ID
 	OwnerID   model.ID
-	Super     bool     // agent token of the Super Agent
-	Task      model.ID // agent tokens of a task session only
-	SessionID model.ID // agent tokens only
+	Super     bool
+	Task      model.ID
+	SessionID model.ID
 	Expires   time.Time
 }
 
-// Actor converts the claims to the identity that the service uses.
 func (c Claims) Actor() model.Actor {
 	a := model.Actor{ID: c.Subject, OwnerID: c.OwnerID}
 	switch {
@@ -98,16 +79,10 @@ func (c Claims) Actor() model.Actor {
 	return a
 }
 
-// secret signs agent tokens. Without it, agent tokens are unavailable.
 var secret []byte
 
-// SetSecret sets the secret that signs agent tokens. The server calls it
-// once at start, before it serves. Client and machine tokens need no
-// secret: they are looked up by hash in the model database.
 func SetSecret(s []byte) { secret = s }
 
-// Verify returns the claims of a token. A machine that is not approved
-// gives errs.ErrForbidden.
 func Verify(ctx context.Context, token string) (Claims, error) {
 	kind, ok := KindOf(token)
 	if !ok {
@@ -123,9 +98,6 @@ func Verify(ctx context.Context, token string) (Claims, error) {
 	}
 }
 
-// CreateClient creates a client token. It returns the token once; the
-// server keeps only its hash. "solax server token create" calls it.
-// An empty ownerID means the default owner.
 func CreateClient(ctx context.Context, ownerID model.ID, name string) (string, model.ClientToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -154,7 +126,6 @@ func CreateClient(ctx context.Context, ownerID model.ID, name string) (string, m
 	return token, ct, nil
 }
 
-// RevokeClient makes a client token invalid.
 func RevokeClient(ctx context.Context, id model.ID) error {
 	ct, err := model.GetClient(ctx, model.ReadDB, id)
 	if err != nil {
@@ -167,8 +138,6 @@ func RevokeClient(ctx context.Context, id model.ID) error {
 	return model.SaveClient(ctx, model.WriteDB, ct)
 }
 
-// ListClients lists the client tokens of an owner. An empty ownerID means the
-// default owner.
 func ListClients(ctx context.Context, ownerID model.ID) ([]model.ClientToken, error) {
 	if ownerID == "" {
 		var err error
@@ -179,12 +148,8 @@ func ListClients(ctx context.Context, ownerID model.ID) ([]model.ClientToken, er
 	return model.ListClients(ctx, model.ReadDB, ownerID)
 }
 
-// sessionTTL is the default lifetime of an agent token. A session that
-// lives longer gets a fresh token with its next ensure.
 const sessionTTL = 6 * time.Hour
 
-// IssueToken issues the agent token of one session. The service reaches it
-// through service.IssueToken.
 func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
 	ttl := r.TTL
 	if ttl <= 0 {
@@ -201,8 +166,6 @@ func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
 	})
 }
 
-// agentClaims is the wire form of an agent token. The JSON is compact, so
-// a token stays short on the command line.
 type agentClaims struct {
 	AgentID   model.ID  `json:"a"`
 	OwnerID   model.ID  `json:"o"`
@@ -212,8 +175,6 @@ type agentClaims struct {
 	Expires   time.Time `json:"x"`
 }
 
-// signAgent returns "sxa_<claims>.<hmac>", both parts base64url without
-// padding. The HMAC covers the claims part as it appears in the token.
 func signAgent(c Claims) (string, error) {
 	if len(secret) == 0 {
 		return "", errs.ErrUnavailable
@@ -235,11 +196,8 @@ func mac(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// lastUsedEvery bounds how often a client token's last use is written, so
-// reads do not turn into a write per request.
 const lastUsedEvery = time.Minute
 
-// verifyClient looks up the hash and rejects revoked tokens.
 func verifyClient(ctx context.Context, token string) (Claims, error) {
 	ct, err := model.GetClientByHash(ctx, model.ReadDB, Hash(token))
 	if errors.Is(err, errs.ErrNotFound) || (err == nil && ct.Revoked) {
@@ -250,13 +208,11 @@ func verifyClient(ctx context.Context, token string) (Claims, error) {
 	}
 	if now := time.Now().UTC(); now.Sub(ct.LastUsed) > lastUsedEvery {
 		ct.LastUsed = now.Truncate(time.Millisecond)
-		_ = model.SaveClient(ctx, model.WriteDB, ct) // best effort; never fails a request
+		_ = model.SaveClient(ctx, model.WriteDB, ct)
 	}
 	return Claims{Kind: KindClient, Subject: ct.ID, OwnerID: ct.OwnerID}, nil
 }
 
-// verifyMachine looks up the hash on the machine record. Pending and
-// revoked machines give errs.ErrForbidden.
 func verifyMachine(ctx context.Context, token string) (Claims, error) {
 	m, err := model.GetMachineByTokenHash(ctx, model.ReadDB, Hash(token))
 	if errors.Is(err, errs.ErrNotFound) {
@@ -275,7 +231,6 @@ func verifyMachine(ctx context.Context, token string) (Claims, error) {
 	}
 }
 
-// verifyAgent checks the HMAC and the expiry.
 func verifyAgent(token string) (Claims, error) {
 	if len(secret) == 0 {
 		return Claims{}, errs.ErrUnauthorized

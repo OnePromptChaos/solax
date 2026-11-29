@@ -12,10 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Dispatch gives a task to an agent and returns at once. The task runs in a
-// new session of the agent, in the folder of the project projectRef. When
-// projectRef is "", Solax launches a new managed project for the task. A
-// person or the Super Agent may dispatch.
 func Dispatch(ctx context.Context, a model.Actor, agentRef, projectRef, prompt string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
@@ -35,9 +31,6 @@ func Dispatch(ctx context.Context, a model.Actor, agentRef, projectRef, prompt s
 	return j, nil
 }
 
-// dispatch creates a task, its session and its first input. workflow is
-// the workflow that starts the task, or "". launched is true when the task
-// got a new managed project.
 func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectRef, prompt string, workflow model.ID) (j model.Task, launched bool, err error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
@@ -75,8 +68,6 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	return j, launched, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Text: prompt, CreatedAt: now})
 }
 
-// projectFor finds the project projectRef and checks that agent ag can
-// work in it.
 func projectFor(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agent, projectRef string) (model.Project, error) {
 	p, err := resolveProjectRef(ctx, tx, a, projectRef)
 	if err != nil {
@@ -96,8 +87,6 @@ func projectFor(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agent, 
 	return p, nil
 }
 
-// dispatched tells the clients about a new task, after its commit, and
-// wakes the delivery.
 func dispatched(ctx context.Context, j model.Task, launched bool) {
 	if launched {
 		Publish(ctx, j.OwnerID, PushProjects, nil)
@@ -106,11 +95,6 @@ func dispatched(ctx context.Context, j model.Task, launched bool) {
 	Wake()
 }
 
-// FollowUp sends more input to the session of a task. mode is
-// ir.ModeFollowUp ("" too), which starts a new turn that the sender owns,
-// or ir.ModeSteer, which guides the running turn and leaves its owner. A
-// person may send input to any task (Fast Path); when the Super Agent has a
-// stake in the task, it gets a passive note.
 func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, mode ir.InputMode) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
@@ -167,8 +151,6 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 	return j, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: mode, Text: text, CreatedAt: now})
 }
 
-// CancelTask stops a task. Pending inputs are dropped and the session is
-// stopped if it runs.
 func CancelTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
@@ -193,8 +175,6 @@ func CancelTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task
 	return j, nil
 }
 
-// cancelTask cancels j in tx. After the commit, post stops its session,
-// pushes the task, and wakes the workflow of the task.
 func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, post *afterCommit) (model.Task, error) {
 	if j.State.Terminal() && j.State != model.TaskDone {
 		return j, nil
@@ -240,7 +220,6 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 	return j, nil
 }
 
-// Tasks returns the newest tasks first.
 func Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
@@ -248,7 +227,6 @@ func Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) 
 	return model.ListTasks(ctx, model.ReadDB, a.OwnerID, limit)
 }
 
-// Task returns one task.
 func Task(ctx context.Context, a model.Actor, id model.ID) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
@@ -271,8 +249,6 @@ func publishTask(ctx context.Context, j model.Task) {
 	Publish(ctx, j.OwnerID, PushTask, wireTask(ctx, j))
 }
 
-// wireTask is the wire form of a task, with the names of its agent and
-// project.
 func wireTask(ctx context.Context, j model.Task) protocol.Task {
 	ag, _ := model.GetAgent(ctx, model.ReadDB, j.AgentID)
 	var project string
@@ -283,9 +259,6 @@ func wireTask(ctx context.Context, j model.Task) protocol.Task {
 	return model.WireTask(j, ag.Name, project)
 }
 
-// applyTaskEvent moves a task with one event of its session. It reports
-// whether the task changed. While running, Result shows a preview.
-// On success, the daemon supplies the final answer.
 func applyTaskEvent(j *model.Task, ev ir.Event) bool {
 	if j.State == model.TaskCancelled {
 		return false

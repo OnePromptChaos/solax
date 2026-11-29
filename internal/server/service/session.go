@@ -11,11 +11,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Session states and events, as daemons report them through the hub, and
-// the stored events that clients read.
-
-// SessionStateChanged records what the daemon says about a session
-// process: running (with its native ref) or gone.
 func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.SessionStateReport) error {
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		ses, err := sessionOn(ctx, tx, machineID, model.ID(r.SessionID))
@@ -38,8 +33,6 @@ func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.Ses
 	return err
 }
 
-// SessionEvent stores a reliable IR event, moves the session and its task,
-// and pushes the event to the clients. Deltas are only pushed.
 func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEvent) error {
 	ev := se.Event
 	var (
@@ -127,8 +120,6 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 	return nil
 }
 
-// sessionOn returns a session that runs on the machine. A daemon cannot
-// report events for sessions of another machine.
 func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model.ID) (model.Session, error) {
 	ses, err := model.GetSession(ctx, db, sessionID)
 	if err != nil {
@@ -144,7 +135,6 @@ func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model
 	return ses, nil
 }
 
-// SessionEvents returns the stored IR events of a session (no deltas).
 func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after int64, limit int) ([]ir.Event, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err

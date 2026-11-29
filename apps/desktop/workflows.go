@@ -14,32 +14,24 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The workflows page. A workflow is a script that the server runs; this
-// page shows its runs and the saved scripts, as the tasks page shows
-// tasks: a list, or one run or saved script that takes the whole card.
-
-// wfState is the state of the workflows page.
 type wfState struct {
 	list   protocol.WorkflowList
-	sel    string                // the run (wfl_ ID) or saved script (name) in view; "" for the list
-	item   protocol.WorkflowItem // the full form of sel: source, steps, runs
-	answer string                // the text of an answer to wf.ask
-	tab    string                // the tab of the output card: result, log or script
-	code   markdown.Options      // the highlighted code of the output card
-	args   string                // the args of a saved script to run, as JSON
+	sel    string
+	item   protocol.WorkflowItem
+	answer string
+	tab    string
+	code   markdown.Options
+	args   string
 	busy   bool
 
-	followed map[string]bool // the sessions whose stored events followTasks loaded
-	unfold   map[string]bool // the rail: the finished phases opened
-	rounds   map[string]int  // the graph: the round that each loop shows
-	focus    string          // the graph: the step it last scrolled to
+	followed map[string]bool
+	unfold   map[string]bool
+	rounds   map[string]int
+	focus    string
 }
 
-// workflowLive tells whether a run can still change.
 func workflowLive(state string) bool { return state == "running" || state == "waiting" }
 
-// reloadWorkflows reads the runs and the saved scripts, and the one in
-// view.
 func (d *desktop) reloadWorkflows() {
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
 		l, err := c.Workflows(ctx)
@@ -52,7 +44,6 @@ func (d *desktop) reloadWorkflows() {
 	})
 }
 
-// loadWorkflow reads the full form of a run or a saved script.
 func (d *desktop) loadWorkflow(ref string) {
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
 		it, err := c.Workflow(ctx, ref)
@@ -67,7 +58,6 @@ func (d *desktop) loadWorkflow(ref string) {
 	})
 }
 
-// openWorkflow shows a run or a saved script.
 func (d *desktop) openWorkflow(ref string) {
 	d.page, d.status = pageWorkflows, ""
 	if d.wf.sel != ref {
@@ -76,14 +66,12 @@ func (d *desktop) openWorkflow(ref string) {
 	d.loadWorkflow(ref)
 }
 
-// upsertWorkflow merges a pushed run into the list. A push has no steps,
-// so the run in view loads again.
 func (d *desktop) upsertWorkflow(w protocol.Workflow) {
 	found := false
 	for i := range d.wf.list.Runs {
 		if d.wf.list.Runs[i].ID == w.ID {
 			if d.wf.list.Runs[i].UpdatedAt.After(w.UpdatedAt) {
-				return // an older push
+				return
 			}
 			d.wf.list.Runs[i], found = w, true
 		}
@@ -96,7 +84,6 @@ func (d *desktop) upsertWorkflow(w protocol.Workflow) {
 	}
 }
 
-// workflowRun finds a run in the list.
 func (d *desktop) workflowRun(id string) (protocol.Workflow, bool) {
 	for _, w := range d.wf.list.Runs {
 		if w.ID == id {
@@ -106,7 +93,6 @@ func (d *desktop) workflowRun(id string) (protocol.Workflow, bool) {
 	return protocol.Workflow{}, false
 }
 
-// workflowTask follows a task of a workflow: its steps change with it.
 func (d *desktop) workflowTask(j protocol.Task) {
 	if j.WorkflowID != "" && j.WorkflowID == d.wf.sel && d.page == pageWorkflows {
 		d.loadWorkflow(j.WorkflowID)
@@ -124,7 +110,7 @@ func (d *desktop) workflowsPage(c *ui.Context) {
 		return
 	default:
 		d.header(c, pageSpec{icon: workflowIcon, title: d.wf.sel, actions: d.closeWorkflow(c)})
-		return // it loads
+		return
 	}
 	pal := paletteFor(c)
 	runs, saved := d.wf.list.Runs, d.wf.list.Saved
@@ -162,14 +148,12 @@ func (d *desktop) workflowsPage(c *ui.Context) {
 	})
 }
 
-// closeWorkflow is the button that goes back to the list.
 func (d *desktop) closeWorkflow(c *ui.Context) func() {
 	return func() {
 		iconButton(c, "close", closeIcon, locales.Close(), paletteFor(c), func() { d.wf.sel = "" })
 	}
 }
 
-// runItem is a run in a list, on one line.
 func (d *desktop) runItem(c *ui.Context, pal *palette, w protocol.Workflow) {
 	it := listItem(c, w.ID, false, w.Title, func() {
 		statusIcon(c, pal, w.State, false, 15)
@@ -187,7 +171,6 @@ func (d *desktop) runItem(c *ui.Context, pal *palette, w protocol.Workflow) {
 	}
 }
 
-// savedItem is a saved script in the list, on one line.
 func (d *desktop) savedItem(c *ui.Context, pal *palette, s protocol.SavedWorkflow) {
 	it := listItem(c, "saved-"+s.Name, false, s.Name, func() {
 		ui.Text(c, s.Name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(0)
@@ -198,8 +181,6 @@ func (d *desktop) savedItem(c *ui.Context, pal *palette, s protocol.SavedWorkflo
 	}
 }
 
-// runDetail shows a run: its open question, its state, its steps, its
-// result, its log and its script.
 func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 	tl := buildTimeline(w, d.phasesOf(w))
 	sub := stateWord(w.State)
@@ -210,7 +191,6 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 		sub += " · " + r
 	}
 	d.showPage(c, pageSpec{icon: workflowIcon, title: w.Title, sub: sub, wide: true, actions: func() {
-		// A failed run offers this in its callout.
 		if w.State == "cancelled" && button(c, "resume", locales.WorkflowResumeRun(), plainButton, d.wf.busy) {
 			d.resumeWorkflow(w)
 		}
@@ -239,8 +219,6 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 	})
 }
 
-// outputView shows the result, the log and the script of a run in one
-// card, chosen with tabs.
 func (d *desktop) outputView(c *ui.Context, w protocol.Workflow) {
 	pal := paletteFor(c)
 	var segs []segment
@@ -296,8 +274,6 @@ func (d *desktop) outputView(c *ui.Context, w protocol.Workflow) {
 	})
 }
 
-// codeView shows code in a language, highlighted as the transcript's
-// code blocks, with no head: the card around it has the tabs.
 func (d *desktop) codeView(c *ui.Context, lang, code string) {
 	if d.wf.code.CodeBlock == nil {
 		d.wf.code.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) { b.Body(c) }
@@ -309,7 +285,6 @@ func (d *desktop) codeView(c *ui.Context, lang, code string) {
 	})
 }
 
-// longestRun is the length of the longest run of r in s.
 func longestRun(s string, r rune) int {
 	most, n := 0, 0
 	for _, x := range s {
@@ -323,8 +298,6 @@ func longestRun(s string, r rune) int {
 	return most
 }
 
-// logView shows the log of a run: the lines that wf.phase and wf.round
-// write stand out.
 func logView(c *ui.Context, pal *palette, text string) {
 	ui.Column(c).Padding(12, sectionPad).Gap(2).Selectable().Children(func() {
 		for i, line := range strings.Split(text, "\n") {
@@ -342,15 +315,11 @@ func logView(c *ui.Context, pal *palette, text string) {
 	})
 }
 
-// question is an open wf.ask, as the server keeps it in the step's
-// target.
 type question struct {
 	Prompt  string   `json:"prompt"`
 	Options []string `json:"options"`
 }
 
-// openQuestion returns the oldest open question of a run: the one that
-// an answer goes to.
 func openQuestion(w protocol.Workflow) (question, bool) {
 	for _, st := range w.Steps {
 		if st.Kind != "ask" || st.State != "pending" {
@@ -364,8 +333,6 @@ func openQuestion(w protocol.Workflow) (question, bool) {
 	return question{}, false
 }
 
-// questionView asks the user what the script asks: a button for each
-// option, or a text to send.
 func (d *desktop) questionView(c *ui.Context, id string, q question) {
 	pal := paletteFor(c)
 	send := func(choice, text string) {
@@ -409,8 +376,6 @@ func (d *desktop) questionView(c *ui.Context, id string, q question) {
 	})
 }
 
-// stepText is what a step says: its label, or the title of its task or
-// the prompt of its question, and the agent of its task.
 func (d *desktop) stepText(st protocol.WorkflowStep) (text, agent string) {
 	text = st.Label
 	switch st.Kind {
@@ -436,8 +401,6 @@ func (d *desktop) stepText(st protocol.WorkflowStep) (text, agent string) {
 	return text, agent
 }
 
-// activity says what the agent of a task does now, as its transcript
-// does: "Running go test ./...", "Thinking"; "" when that is not known.
 func (d *desktop) activity(taskID string) string {
 	j, ok := d.task(taskID)
 	if !ok || !taskLive(j.State) || len(d.events[j.SessionID]) == 0 {
@@ -450,9 +413,6 @@ func (d *desktop) activity(taskID string) string {
 	return ""
 }
 
-// followTasks loads the stored events of the tasks that a run waits for,
-// once, so that their bars show what their agents do. Later events come
-// as pushes.
 func (d *desktop) followTasks(w protocol.Workflow) {
 	for _, st := range w.Steps {
 		if st.State != "pending" || (st.Kind != "task" && st.Kind != "reply") {
@@ -470,7 +430,6 @@ func (d *desktop) followTasks(w protocol.Workflow) {
 	}
 }
 
-// phasesOf returns the phases that the saved script of w declares.
 func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
 	for _, s := range d.wf.list.Saved {
 		if w.Name != "" && s.Name == w.Name {
@@ -480,8 +439,6 @@ func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
 	return nil
 }
 
-// savedDetail shows a saved script, runs it with args, and lists its
-// runs.
 func (d *desktop) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []protocol.Workflow) {
 	pal := paletteFor(c)
 	d.showPage(c, pageSpec{icon: workflowIcon, title: s.Name, sub: s.Description, actions: d.closeWorkflow(c)}, func() {
@@ -517,8 +474,6 @@ func (d *desktop) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []pr
 	})
 }
 
-// startSaved runs a saved script with the args of the form, and shows the
-// new run.
 func (d *desktop) startSaved(name string) {
 	req := protocol.StartWorkflowRequest{Name: name}
 	if a := strings.TrimSpace(d.wf.args); a != "" {
@@ -531,7 +486,6 @@ func (d *desktop) startSaved(name string) {
 	d.startWorkflow(req)
 }
 
-// startWorkflow starts a run and shows it.
 func (d *desktop) startWorkflow(req protocol.StartWorkflowRequest) {
 	d.wf.busy = true
 	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -547,8 +501,6 @@ func (d *desktop) startWorkflow(req protocol.StartWorkflowRequest) {
 	}
 }
 
-// resultText is the result of a run as text: a JSON string as it is,
-// other JSON indented.
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -561,13 +513,10 @@ func resultText(raw json.RawMessage) string {
 	return b.String()
 }
 
-// monoText is text in the monospace font, to select and copy.
 func monoText(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).Font("monospace").FontSize(12).LineHeight(1.5).TextColor(paletteFor(c).text).Selectable()
 }
 
-// workflowCount is what the sidebar row of the page says: that a run
-// asks something, else how many runs work.
 func (d *desktop) workflowCount(c *ui.Context, pal *palette) {
 	live, asks := 0, false
 	for _, w := range d.wf.list.Runs {

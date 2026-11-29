@@ -36,8 +36,6 @@ func push(t *testing.T, event string, v any) protocol.Push {
 	return protocol.Push{Event: event, Payload: b}
 }
 
-// Every page renders without a server, and a click on an empty form
-// starts no request.
 func TestPagesRender(t *testing.T) {
 	for _, page := range []string{pageChat, pageTasks, pageWorkflows, pageAgents, pageMachines, pageSettings} {
 		t.Run(page, func(t *testing.T) {
@@ -51,8 +49,6 @@ func TestPagesRender(t *testing.T) {
 	}
 }
 
-// Pushes from the stream build the conversation, the tasks and the live
-// state of the Super Agent; the tasks page shows the events of a task.
 func TestStreamPushes(t *testing.T) {
 	d := testDesktop(t)
 	now := time.Now()
@@ -84,7 +80,6 @@ func TestStreamPushes(t *testing.T) {
 
 	d.page, d.taskSel = pageTasks, "tsk_1"
 	tt := ui.NewTester(d.view, 1240, 820)
-	// The tool call is done and text follows it, so its group is closed.
 	for _, want := range []string{"coder", "Fix the bug", "1 tool used", "Fixed"} {
 		if !tt.HasText(want) {
 			t.Fatalf("tasks page lacks %q: %q", want, tt.Texts())
@@ -128,7 +123,6 @@ func TestParseEvent(t *testing.T) {
 	}
 }
 
-// Each nav action opens its page; the sidebar toggles; settings opens.
 func TestActions(t *testing.T) {
 	d := testDesktop(t)
 	for _, p := range navPages {
@@ -145,7 +139,6 @@ func TestActions(t *testing.T) {
 	if !d.prefs.SidebarHidden {
 		t.Fatal("sidebar did not hide")
 	}
-	// Hidden, the page header offers to show it again.
 	tt := ui.NewTester(d.view, 1240, 820)
 	tt.Advance(time.Second)
 	if !tt.HasText("Server URL") {
@@ -156,7 +149,6 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// Prefs survive a restart: the page, the task, the sidebar.
 func TestPrefsRoundTrip(t *testing.T) {
 	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
 	if err != nil {
@@ -176,9 +168,6 @@ func TestPrefsRoundTrip(t *testing.T) {
 	}
 }
 
-// A task that ends while the user looks elsewhere is unread: bold in the
-// sidebar, counted in the footer. Opening it reads it; the footer chip
-// jumps to the next unread one.
 func TestUnreadTasks(t *testing.T) {
 	d := testDesktop(t)
 	d.conn.State = "connected"
@@ -187,7 +176,7 @@ func TestUnreadTasks(t *testing.T) {
 	b := protocol.Task{ID: "tsk_b", Agent: "coder", State: "running", Title: "Task B", CreatedAt: now}
 	d.apply(push(t, "task", a))
 	d.apply(push(t, "task", b))
-	d.openTask("tsk_a") // the user watches A
+	d.openTask("tsk_a")
 
 	a.State, b.State = "done", "failed"
 	d.apply(push(t, "task", a))
@@ -207,7 +196,6 @@ func TestUnreadTasks(t *testing.T) {
 	}
 }
 
-// The Tasks page without an open task lists all tasks; nav.tasks goes there.
 func TestTasksOverview(t *testing.T) {
 	d := testDesktop(t)
 	d.apply(push(t, "task", protocol.Task{ID: "tsk_1", Agent: "coder", State: "queued", Title: "Write docs", CreatedAt: time.Now()}))
@@ -222,8 +210,6 @@ func TestTasksOverview(t *testing.T) {
 	}
 }
 
-// The palette finds tasks and actions by fuzzy letters; Return runs the
-// first match, and the arrows move the highlight.
 func TestPalette(t *testing.T) {
 	d := testDesktop(t)
 	now := time.Now()
@@ -261,7 +247,6 @@ func TestPalette(t *testing.T) {
 	}
 }
 
-// Remove asks first; Cancel leaves the agent, and Escape too.
 func TestConfirm(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageAgents
@@ -290,16 +275,13 @@ func TestConfirm(t *testing.T) {
 }
 
 type fakeNotes struct {
-	shown []string // titles
-	count int      // the last badge
+	shown []string
+	count int
 }
 
 func (f *fakeNotes) notify(_, title, _ string) { f.shown = append(f.shown, title) }
 func (f *fakeNotes) badge(n int)               { f.count = n }
 
-// A task that ends while the window is in the back notifies; one that ends
-// while it is in front does not, but is unread all the same. Cancelled
-// tasks never notify. The badge counts unread failed tasks.
 func TestNotifications(t *testing.T) {
 	d := testDesktop(t)
 	notes := &fakeNotes{}
@@ -314,7 +296,7 @@ func TestNotifications(t *testing.T) {
 		d.apply(push(t, "task", j))
 	}
 
-	tasks[0].State = "done" // in front: no notification
+	tasks[0].State = "done"
 	d.apply(push(t, "task", tasks[0]))
 	d.setFocused(false)
 	tasks[1].State, tasks[1].Error = "failed", "exit 1"
@@ -337,9 +319,6 @@ func TestNotifications(t *testing.T) {
 	}
 }
 
-// Unread tasks survive a restart, and a task that ended while the app was
-// closed is unread on the first load. A reload after a reconnect marks
-// what ended while the stream was down.
 func TestUnreadAcrossRestart(t *testing.T) {
 	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
 	if err != nil {
@@ -356,7 +335,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 	d.markUnread("old")
 	d.savePrefs()
 
-	// Restart: "a" ended while the app was closed; "old" is still unread.
 	d2 := newDesktop(st, path)
 	d2.setTasks([]protocol.Task{
 		{ID: "old", State: "done", UpdatedAt: now.Add(-time.Hour)},
@@ -367,7 +345,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 		t.Fatalf("after restart unread = %v", d2.unread)
 	}
 
-	// Reconnect: "b" ended while the stream was down; "old" left the list.
 	d2.setTasks([]protocol.Task{
 		{ID: "a", State: "done"},
 		{ID: "b", State: "failed"},
@@ -377,8 +354,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 	}
 }
 
-// Every theme has a light and a dark look; an unknown theme falls back to
-// paper; themes differ.
 func TestThemes(t *testing.T) {
 	for _, name := range themeNames {
 		l, ok := looks[name]
@@ -394,9 +369,6 @@ func TestThemes(t *testing.T) {
 	}
 }
 
-// The Agents page shows the first agent until the user chooses one; the
-// + button opens the form for a new agent in its place, and the close
-// button shows the agent again.
 func TestAgentsPage(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageAgents
@@ -428,9 +400,6 @@ func TestAgentsPage(t *testing.T) {
 	}
 }
 
-// The Projects page shows the first project until the user chooses one.
-// Edit opens the form with the values of the project, and the machine of
-// a project does not change.
 func TestProjectsPage(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageProjects
@@ -469,8 +438,6 @@ func TestProjectsPage(t *testing.T) {
 		t.Fatalf("app not shown: sel %q", d.projectSel)
 	}
 
-	// The folder of a managed project does not move: its form shows it as
-	// text, with no field.
 	d.projects = append(d.projects, protocol.Project{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"})
 	d.projectSel = "prj_3"
 	tt.Frame()
@@ -482,7 +449,6 @@ func TestProjectsPage(t *testing.T) {
 	}
 }
 
-// An edit sends only the fields that changed.
 func TestProjectPatch(t *testing.T) {
 	old := protocol.Project{Name: "solax", Path: "~/codes/solax", Description: "The server"}
 	r := projectPatch(old, "solax", "~/src/solax", "The server")

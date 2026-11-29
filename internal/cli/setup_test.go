@@ -13,8 +13,6 @@ import (
 	"github.com/austiecodes/solax/internal/svc"
 )
 
-// TestSetupLocal runs the real binary: "setup local" starts background
-// processes, and they must outlive the command.
 func TestSetupLocal(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs the solax binary")
@@ -30,8 +28,6 @@ func TestSetupLocal(t *testing.T) {
 	solax := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
-		// Only SOLAX_HOME: a SOLAX_SERVER or SOLAX_TOKEN of the caller
-		// must not leak in.
 		cmd.Env = append(cleanEnv(), localconfig.EnvHome+"="+home)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -63,7 +59,6 @@ func TestSetupLocal(t *testing.T) {
 		return pid
 	}
 
-	// 1. First run: everything is new.
 	out := solax("setup", "local", "--addr", addr)
 	for _, want := range []string{"server  created", "server  started", "daemon  started"} {
 		if !strings.Contains(out, want) {
@@ -79,7 +74,6 @@ func TestSetupLocal(t *testing.T) {
 		t.Errorf("machine list:\n%s\nwant %s approved", out, first.MachineID)
 	}
 
-	// 2. Run again: nothing changes.
 	out = solax("setup", "local", "--addr", addr)
 	if strings.Contains(out, "created") || strings.Contains(out, "started") {
 		t.Errorf("second run changed something:\n%s", out)
@@ -91,7 +85,6 @@ func TestSetupLocal(t *testing.T) {
 		t.Errorf("second run: daemon pid %d, want %d", pid, pid1)
 	}
 
-	// 3. A bad saved token: a new token, the same machine and daemon.
 	bad := first
 	bad.ClientToken = "sxc_bad"
 	if err := p.SaveCredentials(bad); err != nil {
@@ -105,9 +98,8 @@ func TestSetupLocal(t *testing.T) {
 	if pid := daemonPID(); pid != pid1 {
 		t.Errorf("bad token: daemon pid %d, want %d (no restart)", pid, pid1)
 	}
-	solax("machine", "list") // the new token works
+	solax("machine", "list")
 
-	// 4. A new database: a new machine identity and a restarted daemon.
 	solax("server", "stop")
 	if err := os.RemoveAll(p.ServerDir()); err != nil {
 		t.Fatal(err)

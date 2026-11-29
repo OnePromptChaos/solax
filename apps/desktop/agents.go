@@ -14,9 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// agentsPage lists the agents, as Alma lists its crew: a roster, and
-// under it the chosen agent, or the form for a new one. Solax routes by
-// the description, so the roster shows it.
 func (d *desktop) agentsPage(c *ui.Context) {
 	pal := paletteFor(c)
 	d.showPage(c, pageSpec{icon: agentIcon, title: locales.NavAgents(), sub: locales.AgentsSubtitle()}, func() {
@@ -43,7 +40,6 @@ func (d *desktop) agentsPage(c *ui.Context) {
 	})
 }
 
-// countText is a count for a section head, or nothing for none.
 func countText(n int) string {
 	if n == 0 {
 		return ""
@@ -51,8 +47,6 @@ func countText(n int) string {
 	return fmt.Sprint(n)
 }
 
-// chosenAgent is the agent the page shows: the one the user chose, else
-// the first.
 func (d *desktop) chosenAgent() (protocol.Agent, bool) {
 	for _, a := range d.agents {
 		if a.Name == d.agentSel {
@@ -65,8 +59,6 @@ func (d *desktop) chosenAgent() (protocol.Agent, bool) {
 	return protocol.Agent{}, false
 }
 
-// agentItem is an agent in the roster, on one line: whether it is online,
-// its name, its role, its description and its runtime.
 func (d *desktop) agentItem(c *ui.Context, pal *palette, a protocol.Agent) {
 	cur, _ := d.chosenAgent()
 	selected := !d.form.open && a.Name == cur.Name
@@ -85,7 +77,6 @@ func (d *desktop) agentItem(c *ui.Context, pal *palette, a protocol.Agent) {
 	}
 }
 
-// agentDetail shows the chosen agent, with its actions.
 func (d *desktop) agentDetail(c *ui.Context, a protocol.Agent) {
 	icon, m := agentIcon, markQuiet
 	if a.Role == "super" {
@@ -134,12 +125,8 @@ func (d *desktop) agentDetail(c *ui.Context, a protocol.Agent) {
 	})
 }
 
-// instructionsView edits the instructions of agent a in place. Save and
-// Cancel show when the text changed.
 func (d *desktop) instructionsView(c *ui.Context, a protocol.Agent) {
 	ed := &d.instr
-	// Start a draft for another agent, or follow a change from elsewhere
-	// (the CLI) while the draft has no change of its own.
 	if ed.agent != a.ID || (ed.text == ed.base && ed.base != a.Instructions && !ed.busy) {
 		*ed = instrDraft{agent: a.ID, base: a.Instructions, text: a.Instructions}
 	}
@@ -159,7 +146,6 @@ func (d *desktop) instructionsView(c *ui.Context, a protocol.Agent) {
 	})
 }
 
-// saveInstructions sends the draft of agent a to the server.
 func (d *desktop) saveInstructions(a protocol.Agent) {
 	ed := &d.instr
 	name, id, text := a.Name, a.ID, strings.TrimSpace(ed.text)
@@ -171,8 +157,6 @@ func (d *desktop) saveInstructions(a protocol.Agent) {
 			return nil, err
 		}
 		return func() {
-			// Change the list now: until it loads again, the old text
-			// would come back into the draft.
 			for i := range d.agents {
 				if d.agents[i].ID == id {
 					d.agents[i].Instructions = text
@@ -189,7 +173,6 @@ func (d *desktop) saveInstructions(a protocol.Agent) {
 	}
 }
 
-// agentFormView is the form for a new agent.
 func (d *desktop) agentFormView(c *ui.Context) {
 	f := &d.form
 	machines := d.machineNames()
@@ -247,8 +230,6 @@ func (d *desktop) agentFormView(c *ui.Context) {
 	})
 }
 
-// addAgent sends the form to the server, and on success shows the new
-// agent.
 func (d *desktop) addAgent() {
 	f := &d.form
 	req := protocol.CreateAgentRequest{
@@ -274,7 +255,6 @@ func (d *desktop) addAgent() {
 	}
 }
 
-// machineNames are the approved machines, by name.
 func (d *desktop) machineNames() []string {
 	var out []string
 	for _, m := range d.machines {
@@ -285,8 +265,6 @@ func (d *desktop) machineNames() []string {
 	return out
 }
 
-// runtimesOf returns the working runtimes of a machine; the built-in ones
-// when the machine never reported any (it may be offline).
 func (d *desktop) runtimesOf(machine string) []string {
 	for _, m := range d.machines {
 		if m.Name != machine {

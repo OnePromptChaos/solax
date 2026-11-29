@@ -1,6 +1,3 @@
-// Package hub keeps the WebSocket connections of the daemons. Its Send,
-// Online and Disconnect are the service functions of the same names, and
-// it reports what daemons say to the service.
 package hub
 
 import (
@@ -30,44 +27,35 @@ import (
 const (
 	helloTimeout = 30 * time.Second
 	writeTimeout = 15 * time.Second
-	// readTimeout closes a silent connection. The daemon sends a heartbeat
-	// every 15 seconds.
-	readTimeout = 60 * time.Second
-	maxRecord   = 16 << 20
+	readTimeout  = 60 * time.Second
+	maxRecord    = 16 << 20
 )
 
-// upgrader accepts daemon connections. Daemons are not browsers, so the
-// origin check does not apply; the machine token authenticates them.
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
-// Hub holds one connection for each online machine.
 type Hub struct {
 	log *slog.Logger
 
 	mu     sync.RWMutex
-	conns  map[model.ID]*conn // the registered connection of each machine
-	live   map[*conn]struct{} // every upgraded connection, registered or not
-	closed bool               // Close ran; new connections are refused
+	conns  map[model.ID]*conn
+	live   map[*conn]struct{}
+	closed bool
 
-	// handlers counts the handlers of live connections. The HTTP server
-	// does not wait for a hijacked connection; Close does.
 	handlers sync.WaitGroup
 }
 
-// conn is one daemon connection. It correlates commands with acks by ID.
 type conn struct {
 	machineID model.ID
 	ws        *websocket.Conn
 	done      chan struct{}
 
-	wmu sync.Mutex // one writer at a time
+	wmu sync.Mutex
 
 	next    atomic.Int64
 	pmu     sync.Mutex
 	pending map[string]chan protocol.Ack
 }
 
-// New returns a Hub. It reports what daemons say to the service.
 func New(log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.Default()
@@ -75,10 +63,6 @@ func New(log *slog.Logger) *Hub {
 	return &Hub{log: log, conns: map[model.ID]*conn{}, live: map[*conn]struct{}{}}
 }
 
-// ServeHTTP verifies the machine token (the daemon generated it; the server
-// has its hash), upgrades to WebSocket, waits for Hello, then reads records
-// until the connection closes. A pending machine gets 403 with
-// "pending approval", and the daemon retries with backoff.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	claims, err := auth.Verify(r.Context(), token)
@@ -103,7 +87,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.untrack(c)
 	defer close(c.done)
-	// The request context ends with the handler; the connection lives on it.
 	ctx := r.Context()
 	if err := h.handshake(ctx, c); err != nil {
 		h.log.Warn("daemon handshake failed", "machine", c.machineID, "err", err)
@@ -119,10 +102,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ws.Close()
 }
 
-// Close closes the daemon connections and waits until their handlers
-// end, which marks the machines offline. A connection that arrives later
-// is refused. Call Close after the HTTP server stops and before the
-// database closes.
 func (h *Hub) Close() {
 	h.mu.Lock()
 	h.closed = true
@@ -134,8 +113,6 @@ func (h *Hub) Close() {
 	h.handlers.Wait()
 }
 
-// track adds a new connection to the live set. It reports false after
-// Close.
 func (h *Hub) track(c *conn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -147,7 +124,6 @@ func (h *Hub) track(c *conn) bool {
 	return true
 }
 
-// untrack removes a connection whose handler ends.
 func (h *Hub) untrack(c *conn) {
 	h.mu.Lock()
 	delete(h.live, c)
@@ -168,8 +144,6 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 	if err := json.Unmarshal(env.Payload, &hello); err != nil {
 		return err
 	}
-	// Register first, so the delivery loop that MachineConnected wakes
-	// finds the connection.
 	h.mu.Lock()
 	old := h.conns[c.machineID]
 	h.conns[c.machineID] = c
@@ -184,7 +158,6 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 	return nil
 }
 
-// drop removes c if it is still the connection of its machine.
 func (h *Hub) drop(c *conn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -251,8 +224,6 @@ func (h *Hub) report(ctx context.Context, c *conn, env protocol.Envelope) error 
 	return fmt.Errorf("%w: unknown record %q", errs.ErrInvalid, env.Type)
 }
 
-// Send sends a command to a machine and waits for its ack. A command that
-// the daemon rejects gives an Ack with OK false and no error.
 func (h *Hub) Send(ctx context.Context, machineID model.ID, env protocol.Envelope) (protocol.Ack, error) {
 	h.mu.RLock()
 	c := h.conns[machineID]
@@ -284,7 +255,6 @@ func (h *Hub) Send(ctx context.Context, machineID model.ID, env protocol.Envelop
 	}
 }
 
-// Online reports whether a machine has a live connection.
 func (h *Hub) Online(machineID model.ID) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -292,7 +262,6 @@ func (h *Hub) Online(machineID model.ID) bool {
 	return ok
 }
 
-// Disconnect closes the connection of a machine, if any.
 func (h *Hub) Disconnect(machineID model.ID) {
 	h.mu.RLock()
 	c := h.conns[machineID]
@@ -302,7 +271,6 @@ func (h *Hub) Disconnect(machineID model.ID) {
 	}
 }
 
-// write sends one record. Gorilla allows one writer at a time.
 func (c *conn) write(_ context.Context, env protocol.Envelope) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
@@ -310,8 +278,6 @@ func (c *conn) write(_ context.Context, env protocol.Envelope) error {
 	return c.ws.WriteJSON(env)
 }
 
-// close sends a close frame and closes the connection. The read loop of
-// the connection then ends.
 func (c *conn) close(code int, reason string) {
 	c.wmu.Lock()
 	_ = c.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))

@@ -7,10 +7,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Emitter stamps IR events (session ID, seq, time) and delivers them in
-// order on a channel. Emit never blocks: events wait in an unbounded queue,
-// so a slow consumer cannot stall the stdout reader of the agent, and a
-// consumer may call Session.Send while it handles an event.
 type Emitter struct {
 	sessionID string
 	now       func() time.Time
@@ -23,18 +19,14 @@ type Emitter struct {
 	out    chan ir.Event
 }
 
-// NewEmitter returns an Emitter and starts its forwarder.
 func NewEmitter(sessionID string) *Emitter {
 	e := &Emitter{sessionID: sessionID, now: time.Now, wake: make(chan struct{}, 1), out: make(chan ir.Event, 64)}
 	go e.forward()
 	return e
 }
 
-// Events returns the output channel. It is closed after Close, once all
-// queued events went out.
 func (e *Emitter) Events() <-chan ir.Event { return e.out }
 
-// Emit stamps and queues events. Events after Close are dropped.
 func (e *Emitter) Emit(evs ...ir.Event) {
 	if len(evs) == 0 {
 		return
@@ -56,8 +48,6 @@ func (e *Emitter) Emit(evs ...ir.Event) {
 	e.signal()
 }
 
-// Close flushes the queue and closes the channel. It is safe to call more
-// than once.
 func (e *Emitter) Close() {
 	e.mu.Lock()
 	e.closed = true

@@ -71,7 +71,7 @@ export async function run(host: any, args: Args): Promise<string[]> {
 			if err := json.Unmarshal(c.Args[0], &name); err != nil {
 				return nil, err
 			}
-			time.Sleep(10 * time.Millisecond) // waits off the loop
+			time.Sleep(10 * time.Millisecond)
 			mu.Lock()
 			seqs = append(seqs, name)
 			mu.Unlock()
@@ -82,7 +82,7 @@ export async function run(host: any, args: Args): Promise<string[]> {
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	want := `[{"hello":"a","seq":1},{"hello":"b","seq":2}]` // the log has its own count
+	want := `[{"hello":"a","seq":1},{"hello":"b","seq":2}]`
 	if string(got) != want {
 		t.Fatalf("result = %s, want %s", got, want)
 	}

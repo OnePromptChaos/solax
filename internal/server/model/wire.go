@@ -6,10 +6,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Wire forms of model values. The service pushes them on the client stream,
-// and the API returns them.
-
-// WireTask converts a task to its wire form.
 func WireTask(j Task, agentName, projectName string) protocol.Task {
 	return protocol.Task{
 		ID: string(j.ID), Agent: agentName, AgentID: string(j.AgentID), Project: projectName, ProjectID: string(j.ProjectID), SessionID: string(j.SessionID),
@@ -18,7 +14,6 @@ func WireTask(j Task, agentName, projectName string) protocol.Task {
 	}
 }
 
-// WireMessage converts a conversation message to its wire form.
 func WireMessage(m Message) protocol.Message {
 	return protocol.Message{
 		ID: string(m.ID), Seq: m.Seq, Author: protocol.Author{Kind: string(m.Author.Kind), ID: string(m.Author.ID)},
@@ -26,8 +21,6 @@ func WireMessage(m Message) protocol.Message {
 	}
 }
 
-// WireWorkflow converts a workflow to its wire form. full adds the source
-// and steps.
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
 		ID: string(w.ID), Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: string(w.ResumeFrom),
@@ -53,8 +46,6 @@ func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow
 	return out
 }
 
-// WireSaved converts a saved workflow to its wire form. full adds the
-// source.
 func WireSaved(s SavedWorkflow, full bool) protocol.SavedWorkflow {
 	out := protocol.SavedWorkflow{Name: s.Name, Description: s.Description, UpdatedAt: s.UpdatedAt}
 	_ = json.Unmarshal([]byte(s.MetaJSON), &out.Meta)

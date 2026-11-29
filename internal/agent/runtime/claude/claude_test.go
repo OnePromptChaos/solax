@@ -13,8 +13,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// fakeCLI writes a Claude Code stand-in that writes its arguments to
-// args.txt.
 func fakeCLI(t *testing.T) (bin, argsFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -37,7 +35,7 @@ func startArgs(t *testing.T, d *Runtime, argsFile string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range s.Events() { // until the process exits
+	for range s.Events() {
 	}
 	if s.Ref().Kind != d.Kind() {
 		t.Fatalf("ref kind = %q, want %q", s.Ref().Kind, d.Kind())
@@ -49,8 +47,6 @@ func startArgs(t *testing.T, d *Runtime, argsFile string) string {
 	return string(b)
 }
 
-// The session has no person to approve tool calls. It asks for bypass,
-// falls back to default mode, and gets each permission request on stdout.
 func TestPermissionArgs(t *testing.T) {
 	for _, root := range []bool{false, true} {
 		euid := 1000
@@ -77,8 +73,6 @@ func TestPermissionArgs(t *testing.T) {
 	geteuid = os.Geteuid
 }
 
-// Claude Code refuses bypass as root, unless IS_SANDBOX is 1 or
-// CLAUDE_CODE_BUBBLEWRAP is set.
 func TestBypassAllowed(t *testing.T) {
 	defer func() { geteuid = os.Geteuid }()
 	tests := []struct {
@@ -87,7 +81,7 @@ func TestBypassAllowed(t *testing.T) {
 		want bool
 	}{
 		{1000, nil, true},
-		{-1, nil, true}, // Windows
+		{-1, nil, true},
 		{0, nil, false},
 		{0, map[string]string{"IS_SANDBOX": "1"}, true},
 		{0, map[string]string{"IS_SANDBOX": "true"}, false},
@@ -104,8 +98,6 @@ func TestBypassAllowed(t *testing.T) {
 	}
 }
 
-// scriptCLI writes a Claude Code stand-in that runs body after it gets
-// its arguments.
 func scriptCLI(t *testing.T, body string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fakecc")
@@ -116,7 +108,6 @@ func scriptCLI(t *testing.T, body string) string {
 	return bin
 }
 
-// run starts a session on bin and returns its events, until it exits.
 func run(t *testing.T, bin string) []ir.Event {
 	t.Helper()
 	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
@@ -133,8 +124,6 @@ func run(t *testing.T, bin string) []ir.Event {
 	return evs
 }
 
-// A permission request is approved with its input unchanged; another
-// control request gets an error, so Claude Code does not wait.
 func TestAnswerControlRequests(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "answers.jsonl")
 	run(t, scriptCLI(t, ""+
@@ -160,7 +149,6 @@ func TestAnswerControlRequests(t *testing.T) {
 	}
 }
 
-// When Claude Code still refuses bypass as root, the exit says what to do.
 func TestRootRefusal(t *testing.T) {
 	evs := run(t, scriptCLI(t, "echo '"+rootRefusal+" for security reasons' >&2\nexit 1\n"))
 	last := evs[len(evs)-1]
@@ -169,8 +157,6 @@ func TestRootRefusal(t *testing.T) {
 	}
 }
 
-// The prompt goes in a file, unless the runtime passes it inline, as a
-// fork that adds its own --append-system-prompt needs.
 func TestPromptFileOrInline(t *testing.T) {
 	for _, inline := range []bool{false, true} {
 		bin, argsFile := fakeCLI(t)
@@ -194,7 +180,6 @@ func TestKindDefaults(t *testing.T) {
 	}
 }
 
-// A session with a plugin starts with --plugin-dir.
 func TestPluginDir(t *testing.T) {
 	bin, argsFile := fakeCLI(t)
 	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
@@ -212,8 +197,6 @@ func TestPluginDir(t *testing.T) {
 	}
 }
 
-// Each reminder is a text block in a <system-reminder> tag, before the
-// text of the input.
 func TestUserMessageReminders(t *testing.T) {
 	msg := userMessage(ir.Input{Text: "[user] hi", Reminders: []string{"[status] a", "[context]\n- b"}})
 	content := msg["message"].(map[string]any)["content"].([]map[string]any)

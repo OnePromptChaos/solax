@@ -7,48 +7,41 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The colors and surfaces follow Kero (github.com/egoist/kero, MIT, ©
-// EGOIST): its palettes, its themes ("washes") and its elevation. Views
-// get colors with paletteFor(c) and never read raw mygo theme colors, so a
-// theme changes one place.
-
-// palette is the colors of the app in one appearance.
 type palette struct {
 	dark bool
 
-	backdrop    ui.Color // under the sidebar where no material shows
+	backdrop    ui.Color
 	text        ui.Color
-	textMuted   ui.Color // subtitles, times
-	textFaint   ui.Color // hints, counts
+	textMuted   ui.Color
+	textFaint   ui.Color
 	rowHover    ui.Color
 	rowSelected ui.Color
 	rowShadow   ui.Color
 
-	card        ui.Color // the page's card
+	card        ui.Color
 	cardShadow  ui.Color
 	cardShadow2 ui.Color
 	floatShadow ui.Color
 	divider     ui.Color
-	chip        ui.Color // quiet fills: code blocks, empty icons
-	panel       ui.Color // a section on a page, over the card
-	composer    ui.Color // the fill of the box to write to an agent
+	chip        ui.Color
+	panel       ui.Color
+	composer    ui.Color
 
-	// Controls: flat, on a hairline edge.
 	control      ui.Color
 	controlHover ui.Color
 
 	accent    ui.Color
 	success   ui.Color
-	attention ui.Color // connecting, needs a look
+	attention ui.Color
 	danger    ui.Color
 	dangerBg  ui.Color
-	done      ui.Color // the filled check of an unread task
+	done      ui.Color
 	onDone    ui.Color
-	onAccent  ui.Color // text on accent, success and danger badges
+	onAccent  ui.Color
 
-	overlay ui.Color // behind dialogs
-	popover ui.Color // the palette and dialogs
-	kbd     ui.Color // a shortcut's key cap
+	overlay ui.Color
+	popover ui.Color
+	kbd     ui.Color
 }
 
 var lightPalette = palette{
@@ -122,9 +115,6 @@ var darkPalette = palette{
 	kbd:     ui.RGBA(255, 255, 255, 0.06),
 }
 
-// The graphite palettes are flat and neutral, as the Codex app: no tint,
-// no wash, gray ink on a white or near-black page, and a sidebar a step
-// away from the page. The ink, not a hue, marks the main action.
 var graphiteLight = palette{
 	backdrop:    ui.Hex("#f5f5f5"),
 	text:        ui.Hex("#0d0d0d"),
@@ -196,25 +186,16 @@ var graphiteDark = palette{
 	kbd:     ui.RGBA(255, 255, 255, 0.07),
 }
 
-// --- themes ---
-
-// A look is a theme in one appearance: its palette, and the wash under
-// the sidebar and around the card (a gradient from top to bottom, with a
-// glow from the top right).
 type look struct {
 	pal        *palette
 	base, glow ui.LinearGradient
-	plain      bool // the window's material under the sidebar's color
+	plain      bool
 }
 
-// defaultTheme is the flat, neutral look of the Codex app.
 const defaultTheme = "graphite"
 
-// themeNames are the themes, in the order the Settings page lists them.
 var themeNames = []string{"graphite", "paper", "mist", "meadow", "dusk", "tide", "apricot", "aurora", "dune", "petal", "plain"}
 
-// currentTheme is the theme the window draws. The view sets it from the
-// prefs; paletteFor reads it.
 var currentTheme atomic.Pointer[string]
 
 func setTheme(name string) {
@@ -224,7 +205,6 @@ func setTheme(name string) {
 	currentTheme.Store(&name)
 }
 
-// lookFor is the look of the window c draws, by its theme and appearance.
 func lookFor(c *ui.Context) *look {
 	name := defaultTheme
 	if p := currentTheme.Load(); p != nil {
@@ -237,12 +217,8 @@ func lookFor(c *ui.Context) *look {
 	return l[0]
 }
 
-// paletteFor is the palette of the window c draws.
 func paletteFor(c *ui.Context) *palette { return lookFor(c).pal }
 
-// backdrop paints the wash: the base on the root, the glow on row, which
-// holds the rest. Over the window's material (vibrancy) it lets a little
-// of the desktop show through.
 func backdrop(c *ui.Context, row ui.Element) {
 	l := lookFor(c)
 	if l.plain {
@@ -265,8 +241,6 @@ func backdrop(c *ui.Context, row ui.Element) {
 	row.LinearGradient(l.glow)
 }
 
-// tone is the hue of a theme, how much of it the card and text take, and
-// the hue of its accent.
 type tone struct{ hue, tint, accent float32 }
 
 type wash struct {
@@ -275,7 +249,6 @@ type wash struct {
 	tone                tone
 }
 
-// washes are Kero's themes. "petal" is Kero's "rex".
 var washes = map[string]wash{
 	"petal": {
 		light: []string{"#ebe0f3", "#f3e7f1", "#f7eee4", "#f6efcf"}, lightGlow: ui.RGBA(247, 220, 241, 0.75),
@@ -317,7 +290,6 @@ var washes = map[string]wash{
 		dark: []string{"#22190b", "#211a0e", "#201b12"}, darkGlow: ui.RGBA(135, 79, 0, 0.3),
 		tone: tone{80, 0.7, 80},
 	},
-	// White paper on a desk of light gray, in ink, flat and quiet.
 	"paper": {
 		light: []string{"#f6f6f7", "#f7f7f8", "#f8f8f8"}, lightGlow: ui.RGBA(255, 255, 255, 0),
 		dark: []string{"#141416", "#151517", "#161618"}, darkGlow: ui.RGBA(90, 120, 200, 0.1),
@@ -325,14 +297,11 @@ var washes = map[string]wash{
 	},
 }
 
-// solid are the themes with a palette of their own and no wash: the
-// sidebar is the palette's backdrop, flat.
 var solid = map[string][2]*palette{
 	"graphite": {&graphiteLight, &graphiteDark},
 	"plain":    {&lightPalette, &darkPalette},
 }
 
-// looks are the themes' looks, light and dark, made once.
 var looks = func() map[string][2]*look {
 	m := map[string][2]*look{}
 	for name, pals := range solid {
@@ -360,19 +329,15 @@ var looks = func() map[string][2]*look {
 	return m
 }()
 
-// toneColors are a theme's card, text and accent: the card and text
-// tinted with its hue, the accent in its accent hue.
 func toneColors(t tone, dark bool) (bg, fg, accent ui.Color) {
 	tint := func(l, c float32) ui.Color { return ui.Oklch(l, c*t.tint, t.hue) }
 	if dark {
 		return tint(0.255, 0.02), tint(0.92, 0.015), ui.Oklch(0.74, 0.13, t.accent)
 	}
-	// The less tinted, the whiter the paper: an untinted theme's card is white.
 	paper := 0.978 + 0.022*max(0, 1-t.tint/0.5)
 	return tint(paper, 0.012), tint(0.28, 0.03), ui.Oklch(0.55, 0.13, t.accent)
 }
 
-// tinted is the light or dark palette, as bg is, in a theme's colors.
 func tinted(bg, fg, accent ui.Color) *palette {
 	p := lightPalette
 	if l, _, _ := oklch(bg); l < 0.5 {
@@ -392,7 +357,6 @@ func tinted(bg, fg, accent ui.Color) *palette {
 	return &p
 }
 
-// oklch returns a color's lightness, chroma and hue, as CSS's oklch().
 func oklch(c ui.Color) (l, ch, h float32) {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
@@ -412,9 +376,6 @@ func oklch(c ui.Color) (l, ch, h float32) {
 	return float32(L), float32(math.Hypot(A, B)), float32(hue)
 }
 
-// themed is the mygo theme in the app's colors, so the stock widgets
-// (forms, selects, lists) match the palette. As Kero's, controls have no
-// outline: they stand out by their fill.
 func themed(c *ui.Context, pal *palette) *ui.Theme {
 	t := *c.Theme()
 	t.Background = pal.card
@@ -433,10 +394,6 @@ func themed(c *ui.Context, pal *palette) *ui.Theme {
 	return &t
 }
 
-// --- elevation ---
-
-// floating lifts a surface above the window: the palette, dialogs and
-// menus. As the Codex app's: a hairline edge and a wide, soft shadow.
 func floating(e ui.Element, pal *palette) ui.Element {
 	return e.Border(1, pal.text.Alpha(0.1)).Shadow(0, 1, 3, 0, pal.cardShadow).Shadow(0, 16, 48, 0, pal.floatShadow)
 }

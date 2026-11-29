@@ -1,7 +1,3 @@
-// Command desktop is the Solax desktop client for macOS: the conversation
-// with the Super Agent, the tasks it gives to agents with their live
-// events, and the setup of agents and machines. The UI is native Go
-// (mygo/ui), with no webview.
 package main
 
 import (
@@ -14,11 +10,9 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/profile"
 )
 
-// keychainService names the keychain items that hold the client tokens.
 const keychainService = "dev.austiecodes.solax"
 
 func main() {
-	// A second launch shows the window of the first.
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -37,8 +31,6 @@ func main() {
 	mygo.App.SetMenu(d.menu())
 	mygo.App.OnSecondInstance(func([]string, string) { d.showWindow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.savePrefs() })
-	// Back in the app, the notifications have done their work: the
-	// sidebar shows the same tasks as unread.
 	mygo.App.OnDidBecomeActive(mygo.ClearNotifications)
 	mygo.App.OnLocaleChanged(func(string) { d.localeChanged() })
 	mygo.App.WhenReady(func() {
@@ -57,12 +49,9 @@ func main() {
 	}
 }
 
-// framed hides the title bar and keeps the traffic lights, centered on
-// barMid, the line the sidebar buttons and page headers center on.
 func framed(o mygo.WindowOptions) mygo.WindowOptions {
 	o.TitleBarStyle = mygo.TitleBarHiddenInset
 	o.TitleBarHeight = topBar
-	// The lights are 16 tall, and mygo puts them a DIP above the position.
 	o.TrafficLightPosition = &mygo.Point{X: 18, Y: barMid - 7}
 	return o
 }
@@ -74,8 +63,6 @@ func (d *desktop) showWindow() {
 	}
 }
 
-// setFocused tracks whether the window is in front. Coming back reads the
-// task in view, which may have ended while the user was away.
 func (d *desktop) setFocused(f bool) {
 	d.focused = f
 	if f && d.page == pageTasks {

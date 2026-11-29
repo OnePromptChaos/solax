@@ -14,8 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// workflow.d.ts in the solax-workflow skill is what agents read. These
-// tests keep it equal to what the server gives.
 const dtsPath = "../../assets/plugins/shared/skills/solax-workflow/references/workflow.d.ts"
 
 func readDTS(t *testing.T) string {
@@ -27,7 +25,6 @@ func readDTS(t *testing.T) string {
 	return string(b)
 }
 
-// members returns the member names of one interface in the d.ts.
 func members(t *testing.T, dts, name string) []string {
 	t.Helper()
 	start := strings.Index(dts, "interface "+name+" {")
@@ -45,7 +42,6 @@ func members(t *testing.T, dts, name string) []string {
 	return out
 }
 
-// jsonFields returns the JSON names of the fields of a struct.
 func jsonFields(v any) []string {
 	var out []string
 	t := reflect.TypeOf(v)

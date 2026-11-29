@@ -11,7 +11,6 @@ func (m mem) Get(p string) (string, error) { return m[p], nil }
 func (m mem) Set(p, t string) error        { m[p] = t; return nil }
 func (m mem) Delete(p string) error        { delete(m, p); return nil }
 
-// Profiles survive a reopen; the token is in the secrets, not the file.
 func TestStoreRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profiles.json")
 	sec := mem{}
@@ -33,7 +32,6 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil || p.Server != "http://x" || tok != "sxc_1" {
 		t.Fatalf("current = %+v %q %v", p, tok, err)
 	}
-	// An empty token keeps the stored one.
 	if err := s2.Save(Profile{Name: "local", Server: "http://y"}, ""); err != nil {
 		t.Fatal(err)
 	}

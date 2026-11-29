@@ -15,8 +15,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// agentCmd manages the agents. A person sets them up; the Super Agent
-// reads the list to route tasks.
 func agentCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "agent", Short: T("Coding agents on your machines: set up, list, change")}
 	cmd.AddCommand(agentListCmd(g), agentAddCmd(g), agentEditCmd(g), &cobra.Command{
@@ -164,18 +162,12 @@ func agentEditCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// optionsFlags is --option KEY=VALUE: an option of the agent runtime, for
-// example --option sandbox=danger-full-access or --option thinking=high.
-// A value that is valid JSON (true, 3, {"a":1}) is stored as JSON; any
-// other value is a string. The flag can repeat. On "agent edit" it
-// replaces all the options of the agent.
 type optionsFlags struct{ m map[string]any }
 
 func (fl *optionsFlags) add(cmd *cobra.Command) {
 	cmd.Flags().Var(fl, "option", T("option of the agent runtime, KEY=VALUE (repeatable), for example sandbox=danger-full-access; on edit it replaces all the options"))
 }
 
-// get returns the options, or nil when the flag is not on the command line.
 func (fl *optionsFlags) get() map[string]any {
 	if len(fl.m) == 0 {
 		return nil
@@ -213,8 +205,6 @@ func (fl *optionsFlags) Set(s string) error {
 
 func (fl *optionsFlags) Type() string { return "KEY=VALUE" }
 
-// instructionsFlags are --instructions and --instructions-file: the system
-// prompt of an agent, which its sessions get after the Solax role prompt.
 type instructionsFlags struct{ text, file string }
 
 func (fl *instructionsFlags) add(cmd *cobra.Command) {
@@ -224,8 +214,6 @@ func (fl *instructionsFlags) add(cmd *cobra.Command) {
 	cmd.MarkFlagsMutuallyExclusive("instructions", "instructions-file")
 }
 
-// read returns the instructions that the flags give, and false when the
-// command line has neither flag.
 func (fl *instructionsFlags) read(cmd *cobra.Command) (string, bool, error) {
 	f := cmd.Flags()
 	switch {
@@ -249,7 +237,6 @@ func (fl *instructionsFlags) read(cmd *cobra.Command) (string, bool, error) {
 	return string(b), true, nil
 }
 
-// localMachine returns the machine ID of this machine, if it is set up.
 func localMachine() string {
 	p, err := paths()
 	if err != nil {
@@ -262,7 +249,6 @@ func localMachine() string {
 	return creds.MachineID
 }
 
-// expandDir makes a relative folder absolute; "~" stays for the daemon.
 func expandDir(d string) string {
 	if d == "" || strings.HasPrefix(d, "~") || filepath.IsAbs(d) {
 		return d

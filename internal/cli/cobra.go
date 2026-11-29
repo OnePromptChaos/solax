@@ -9,10 +9,6 @@ import (
 	"github.com/austiecodes/solax/internal/locale"
 )
 
-// localizeCobra says the words of cobra in the language in use: the
-// headings of the help, the help command and flags, and the completion
-// command. Cobra's own messages are English; errors go through
-// cobraError.
 func localizeCobra(root *cobra.Command) {
 	if locale.Lang() == locale.English {
 		return
@@ -49,7 +45,6 @@ func localizeCobra(root *cobra.Command) {
 	walk(root)
 }
 
-// usageTemplate is cobra's usage template with its headings translated.
 func usageTemplate() string {
 	return `{{T "Usage:"}}{{if .Runnable}}
   {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
@@ -88,11 +83,8 @@ func init() {
 	cobra.AddTemplateFunc("Tf", func(format string, args ...any) string { return locale.Tf(format, args...) })
 }
 
-// pflagDefault is what pflag writes after a flag usage: its default.
 var pflagDefault = regexp.MustCompile(`(?m) \(default (.*)\)$`)
 
-// localizeFlagUsages translates what pflag adds to a flag usage: the
-// default value.
 func localizeFlagUsages(s string) string {
 	return pflagDefault.ReplaceAllStringFunc(s, func(m string) string {
 		v := pflagDefault.FindStringSubmatch(m)[1]
@@ -100,8 +92,6 @@ func localizeFlagUsages(s string) string {
 	})
 }
 
-// cobraErrors are the messages of cobra and pflag, as regular
-// expressions, with their English format for the translation.
 var cobraErrors = []struct {
 	re     *regexp.Regexp
 	format string
@@ -117,9 +107,6 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`^invalid argument (.*)$`), `invalid argument %s`},
 }
 
-// cobraError says an error of cobra or pflag in the language in use. Any
-// other error is said as it is: its messages are translated where they
-// are made.
 func cobraError(err error) string {
 	msg := err.Error()
 	if locale.Lang() == locale.English {

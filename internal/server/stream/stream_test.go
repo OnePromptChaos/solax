@@ -34,8 +34,6 @@ func subs(s *Stream) int {
 	return len(s.subs[owner])
 }
 
-// The client is subscribed when its dial returns, so a push that follows
-// reaches it.
 func TestSubscribedOnUpgrade(t *testing.T) {
 	s := New()
 	ws := serve(t, s)
@@ -53,8 +51,6 @@ func TestSubscribedOnUpgrade(t *testing.T) {
 	}
 }
 
-// A client that cannot take a push is closed with "try again later",
-// so it reconnects and reads the state again instead of keeping a gap.
 func TestLaggingClientClosed(t *testing.T) {
 	s := New()
 	sb := newSub()
@@ -68,14 +64,13 @@ func TestLaggingClientClosed(t *testing.T) {
 	default:
 	}
 	s.Publish(context.Background(), owner, "task", nil)
-	s.Publish(context.Background(), owner, "task", nil) // a second loss is harmless
+	s.Publish(context.Background(), owner, "task", nil)
 	select {
 	case <-sb.lag:
 	default:
 		t.Fatal("no lag after a lost push")
 	}
 
-	// End to end: Serve sends the close frame and ends.
 	ws := serve(t, s)
 	s.mu.RLock()
 	var live *sub

@@ -10,13 +10,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The sidebar: the traffic lights and the hide button, the pages, the tasks
-// with their state (as kero lists its sessions), and a footer with the
-// counts that need the user and the connection.
-
 func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
-	// The top bar clears the traffic lights and moves the window.
-	// No app title: the first page is Solax, as in Alma.
 	ui.Row(c).Height(topBar).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 10, 0, max(bar.Left, 16)).DragWindow().Children(func() {
 		ui.Spacer(c)
 		iconButton(c, "hide-sidebar", sidebarIcon, tip(locales.HideSidebar(), "sidebar.toggle"), pal, func() { d.run("sidebar.toggle") })
@@ -26,7 +20,6 @@ func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
 			d.navRow(c, pal, p)
 		}
 	})
-	// The space around the rows moves the window, as the top bar does.
 	list := ui.Scroll(c.Key("tasks")).Grow(1).Padding(0, 8, 12, 8).Gap(1).DragWindow()
 	list.Children(func() {
 		if len(d.tasks) == 0 {
@@ -38,11 +31,9 @@ func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
 		}
 	})
 	d.sidebarFooter(c, pal)
-	c.After(20 * time.Second) // the "ago" times move on
+	c.After(20 * time.Second)
 }
 
-// navRow is a page in the sidebar: its icon, its title, and what it has
-// to say (a count, or that it works).
 func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
 	label := title(p.action)
 	selected := d.page == p.id && (p.id != pageTasks || d.taskSel == "") && (p.id != pageWorkflows || d.wf.sel == "")
@@ -72,8 +63,6 @@ func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
 	}
 }
 
-// tasksHead is the head of the tasks: its label, and a menu that chooses
-// how to group them, as the Codex app's "Organize" menu.
 func (d *desktop) tasksHead(c *ui.Context, pal *palette) {
 	ui.Row(c.Key("tasks-head")).Height(28).Margin(14, 0, 2, 0).Padding(0, 2, 0, 8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.RecentTasks()).FontSize(12).FontWeight(500).TextColor(pal.textFaint).Grow(1)
@@ -94,14 +83,10 @@ func (d *desktop) tasksHead(c *ui.Context, pal *palette) {
 	})
 }
 
-// taskGroups are the groups of tasks the sidebar shows.
 func (d *desktop) taskGroups() []taskGroup {
 	return groupTasks(d.tasks, d.agents, d.projects, d.prefs.TaskGroups)
 }
 
-// groupView is a group of tasks: a head that opens and closes it, as a
-// project folder in the Codex app, then its tasks. A group with no title
-// (no grouping) is its tasks only.
 func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
 	if g.title == "" {
 		for _, j := range g.tasks {
@@ -132,7 +117,6 @@ func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
 	}
 }
 
-// groupClosed tells whether the user closed the group of key.
 func (d *desktop) groupClosed(key string) bool { return slices.Contains(d.prefs.ClosedGroups, key) }
 
 func (d *desktop) setGroupClosed(key string, closed bool) {
@@ -143,7 +127,6 @@ func (d *desktop) setGroupClosed(key string, closed bool) {
 	d.savePrefs()
 }
 
-// openGroupOf opens the group of a task, so the sidebar shows it.
 func (d *desktop) openGroupOf(id string) {
 	if j, ok := d.task(id); ok && d.prefs.TaskGroups != "none" {
 		if key := groupOf(j, d.agents, d.projects, d.prefs.TaskGroups).key; d.groupClosed(key) {
@@ -152,11 +135,6 @@ func (d *desktop) openGroupOf(id string) {
 	}
 }
 
-// taskRow is a task in the sidebar, on one line, as a thread in the Codex
-// app: its title, then its age, or its state while that needs the user
-// (it runs, it failed, or it ended unread). An unread task is bold. The
-// tooltip names its agent and its prompt. In a group, its title lines up
-// with the group's.
 func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup bool) {
 	selected := d.page == pageTasks && d.taskSel == j.ID
 	unread := d.unread[j.ID]
@@ -180,8 +158,6 @@ func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup 
 	}
 }
 
-// sideRow is a row of the sidebar: flat, lit when hovered, filled when
-// selected.
 func sideRow(c *ui.Context, pal *palette, key string, selected bool) ui.Element {
 	row := ui.ButtonBase(c.Key(key)).Height(rowH).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(7).Shrink(0)
 	bg := ui.Transparent
@@ -194,9 +170,6 @@ func sideRow(c *ui.Context, pal *palette, key string, selected bool) ui.Element 
 	return row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond}))
 }
 
-// sidebarFooter has the reload and settings buttons, then what needs the
-// user: counts of running, failed and finished tasks, each a jump to the
-// next of them. Without a connection it says so instead.
 func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
 	ui.Row(c).Height(44).Shrink(0).Padding(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
 		gear := iconButton(c, "settings", gearIcon, tip(locales.Settings(), "settings.open"), pal, func() { d.run("settings.open") })
@@ -216,8 +189,6 @@ func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
 	})
 }
 
-// footerChip counts the tasks that match, with their state icon. A click
-// opens the next of them. It shows nothing while none match.
 func (d *desktop) footerChip(c *ui.Context, pal *palette, state string, unread bool, say func(int) string, is func(protocol.Task) bool) {
 	n := d.countTasks(is)
 	if n == 0 {
@@ -238,8 +209,6 @@ func (d *desktop) footerChip(c *ui.Context, pal *palette, state string, unread b
 	}
 }
 
-// connNote says how the stream to the server is, by a dot. The tooltip
-// names the server and the last error.
 func (d *desktop) connNote(c *ui.Context, pal *palette) {
 	dot := pal.danger
 	if d.conn.State == "connecting" {
@@ -259,8 +228,6 @@ func (d *desktop) connNote(c *ui.Context, pal *palette) {
 	})
 }
 
-// resizeHandle is the edge of the sidebar, which a drag moves and a double
-// click resets.
 func (d *desktop) resizeHandle(c *ui.Context) {
 	h := ui.Box(c.Key("resize")).Absolute().Left(-4).Top(0).Bottom(0).Width(9).Cursor(ui.CursorResizeColumn).KeepFocus()
 	if dx, _, ok := h.Dragged(); ok {
@@ -289,8 +256,6 @@ func (d *desktop) countTasks(is func(protocol.Task) bool) int {
 	return n
 }
 
-// jumpTo opens the next task that matches, after the one open, in sidebar
-// order, and wraps around.
 func (d *desktop) jumpTo(is func(protocol.Task) bool) {
 	tasks := sidebarTasks(d.taskGroups())
 	start := 0

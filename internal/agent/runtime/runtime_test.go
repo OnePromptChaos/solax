@@ -33,8 +33,6 @@ func TestAllClaudeCompatible(t *testing.T) {
 	}
 }
 
-// A path named claude is the binary of the built-in: All keeps its
-// kinds and their order.
 func TestAllBuiltinBinary(t *testing.T) {
 	ds, err := All("", "/opt/real/claude")
 	if err != nil {

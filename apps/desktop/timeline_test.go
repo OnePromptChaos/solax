@@ -12,9 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// A step with no phase stays in the phase before it; the phases of the
-// saved script with no steps are planned while the run is live, and left
-// out once it is done.
 func TestBuildTimelinePhases(t *testing.T) {
 	w := *sampleRun(time.Now()).Run
 	meta := sampleWorkflows(time.Now()).Saved[0].Meta.Phases
@@ -31,7 +28,7 @@ func TestBuildTimelinePhases(t *testing.T) {
 		t.Fatalf("ask = %+v", ask)
 	}
 
-	w.Steps[4].Phase = "" // a step of an older server: no phase
+	w.Steps[4].Phase = ""
 	if tl := buildTimeline(w, meta); len(tl.phases[1].steps) != 4 {
 		t.Fatalf("a step with no phase left Review: %+v", tl.phases)
 	}
@@ -42,7 +39,6 @@ func TestBuildTimelinePhases(t *testing.T) {
 	}
 }
 
-// A pending step of a run that stopped is stopped, and ends with the run.
 func TestBuildTimelineStopped(t *testing.T) {
 	w := *sampleLiveRun(time.Now()).Run
 	w.State, w.UpdatedAt = "cancelled", w.CreatedAt.Add(5*time.Minute)
@@ -56,8 +52,6 @@ func TestBuildTimelineStopped(t *testing.T) {
 	}
 }
 
-// With no wf.round, a task that gets replies is round 1, and each reply
-// one more round; the steps between keep the round before them.
 func TestRepliesAsRounds(t *testing.T) {
 	st := func(kind, target string) tlStep {
 		return tlStep{WorkflowStep: protocol.WorkflowStep{Kind: kind, Target: target}}
@@ -80,8 +74,6 @@ func TestRepliesAsRounds(t *testing.T) {
 	}
 }
 
-// The steps of a loop make one block with a band for each round; a round
-// waits while one of its steps waits.
 func TestLoopBlocks(t *testing.T) {
 	now := time.Now()
 	tl := buildTimeline(*sampleRun(now).Run, nil)
@@ -104,8 +96,6 @@ func TestLoopBlocks(t *testing.T) {
 	}
 }
 
-// Steps whose times overlap make one stage; a step that began after
-// one of a stage ended starts a new one.
 func TestStages(t *testing.T) {
 	sec := func(n int) time.Duration { return time.Duration(n) * time.Second }
 	st := func(from, to int, state string) tlStep {
@@ -124,8 +114,6 @@ func TestStages(t *testing.T) {
 	}
 }
 
-// The graph puts parallel steps in one column, and a loop's columns in
-// one loop with its rounds.
 func TestGraphCols(t *testing.T) {
 	cols, loops := graphCols(buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases))
 	if len(cols) != 4 || len(cols[2].steps) != 2 || cols[2].loop != 0 || !cols[3].plan {
@@ -140,8 +128,6 @@ func TestGraphCols(t *testing.T) {
 	}
 }
 
-// The rail's line is solid where the run went, runs into the step that
-// works, and is dashed after it.
 func TestRailItems(t *testing.T) {
 	d := sampleDesktop(t)
 	items := d.railItems(buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases))
@@ -149,7 +135,6 @@ func TestRailItems(t *testing.T) {
 	for _, it := range items {
 		kinds = append(kinds, it.kind)
 	}
-	// Code is done and folded; Review has a loop head and a stage; Ship is planned.
 	if want := []railKind{railPhase, railPhase, railLoop, railStage, railPhase}; !slices.Equal(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
@@ -158,8 +143,6 @@ func TestRailItems(t *testing.T) {
 	}
 }
 
-// A loop that goes on into the next phase has one head: the first block
-// sums up the whole loop, and the later ones go on from it.
 func TestLinkLoops(t *testing.T) {
 	st := func(phase string, round int, state string) protocol.WorkflowStep {
 		s := protocol.WorkflowStep{Kind: "task", Phase: phase, State: state, Round: round}
@@ -187,16 +170,12 @@ func TestLinkLoops(t *testing.T) {
 	}
 }
 
-// followSample gives the running task of the live sample run a session
-// in which a tool call runs.
 func followSample(d *desktop) {
 	d.tasks[0].SessionID = "ses_1"
 	d.events["ses_1"] = []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
 		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}}
 }
 
-// A working bar says what its agent does now, as the task's transcript
-// does.
 func TestActivity(t *testing.T) {
 	d := sampleDesktop(t)
 	followSample(d)

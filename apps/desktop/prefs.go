@@ -7,29 +7,18 @@ import (
 	"time"
 )
 
-// prefs are what the window remembers between runs. The data itself
-// (tasks, agents, the conversation) is the server's.
 type prefs struct {
-	Page          string  `json:"page,omitempty"`
-	Task          string  `json:"task,omitempty"` // the task open on the tasks page
-	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
-	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
-	// Appearance is "light", "dark" or "" for the system's; Theme is one
-	// of themeNames (theme.go), "" for the default.
-	Appearance string `json:"appearance,omitempty"`
-	Theme      string `json:"theme,omitempty"`
-	// TaskGroups is how the sidebar groups the tasks, one of groupings
-	// (taskgroups.go); ClosedGroups are the keys of the groups closed.
-	TaskGroups   string   `json:"taskGroups,omitempty"`
-	ClosedGroups []string `json:"closedGroups,omitempty"`
-	// Unread are the tasks that ended unseen; SeenAt is when the app last
-	// knew all tasks, so a task that ended after it, while the app was
-	// closed, is unread too (unread.go).
-	Unread []string  `json:"unread,omitempty"`
-	SeenAt time.Time `json:"seenAt,omitzero"`
-	// WorkflowView is how a run shows its steps: "graph" or "rail"
-	// (run_view.go).
-	WorkflowView string `json:"workflowView,omitempty"`
+	Page          string    `json:"page,omitempty"`
+	Task          string    `json:"task,omitempty"`
+	SidebarWidth  float32   `json:"sidebarWidth,omitempty"`
+	SidebarHidden bool      `json:"sidebarHidden,omitempty"`
+	Appearance    string    `json:"appearance,omitempty"`
+	Theme         string    `json:"theme,omitempty"`
+	TaskGroups    string    `json:"taskGroups,omitempty"`
+	ClosedGroups  []string  `json:"closedGroups,omitempty"`
+	Unread        []string  `json:"unread,omitempty"`
+	SeenAt        time.Time `json:"seenAt,omitzero"`
+	WorkflowView  string    `json:"workflowView,omitempty"`
 }
 
 const (
@@ -38,8 +27,6 @@ const (
 	maxSidebar     = 440
 )
 
-// loadPrefs reads the prefs at path. A missing or bad file gives the
-// defaults: prefs are a convenience, never a reason to fail.
 func loadPrefs(path string) prefs {
 	var p prefs
 	if path != "" {
@@ -63,8 +50,6 @@ func loadPrefs(path string) prefs {
 	return p
 }
 
-// save writes the prefs to path through a temporary file, so a crash
-// leaves the old file or the new one. An empty path saves nothing.
 func (p prefs) save(path string) error {
 	if path == "" {
 		return nil

@@ -18,8 +18,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// taskCmd gives work to agents. The Super Agent uses these commands from
-// its shell, so the text output is short and says what happens next.
 func taskCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "task", Short: T("Give work to an agent; the result comes back later")}
 	cmd.AddCommand(
@@ -135,8 +133,6 @@ func age(t time.Time) string {
 	return d.Round(time.Hour).String()
 }
 
-// watchCmd prints the live stream: agent events, tasks and the Super Agent
-// conversation.
 func watchCmd(g *globals) *cobra.Command {
 	var deltas bool
 	cmd := &cobra.Command{
@@ -157,7 +153,6 @@ func watchCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// follow reads the stream and reconnects until ctx ends.
 func follow(ctx context.Context, c *client.Client, fn func(protocol.Push)) error {
 	for {
 		err := c.Stream(ctx, fn)
@@ -217,8 +212,6 @@ func printMessage(w io.Writer, m protocol.Message) {
 	fmt.Fprintf(w, "[%s] %s\n", who, m.Text)
 }
 
-// chatCmd talks to the Super Agent from the terminal: each line is a
-// message; replies and task notes are printed as they come.
 func chatCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "chat [message]",
@@ -276,7 +269,7 @@ func chatCmd(g *globals) *cobra.Command {
 					return nil
 				case l, ok := <-lines:
 					if !ok {
-						<-ctx.Done() // keep printing replies until Ctrl-C
+						<-ctx.Done()
 						return nil
 					}
 					if err := send(l); err != nil {
@@ -360,7 +353,6 @@ the agent. The output names the project; give it to later tasks with
 	return cmd
 }
 
-// orDash is s, or "-" when s is empty.
 func orDash(s string) string {
 	if s == "" {
 		return "-"

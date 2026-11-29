@@ -10,8 +10,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// projectCmd manages the projects: where agents work. A person sets them
-// up; the Super Agent reads the list to choose where a task works.
 func projectCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "project", Short: T("Projects where agents work: set up, list, change")}
 	cmd.AddCommand(projectListCmd(g), projectAddCmd(g), projectEditCmd(g), &cobra.Command{

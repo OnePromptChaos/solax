@@ -13,9 +13,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// machinesPage lists the machines with the agent CLIs their daemons
-// found, shows the chosen one, and approves new machines by their
-// pairing code.
 func (d *desktop) machinesPage(c *ui.Context) {
 	pal := paletteFor(c)
 	d.showPage(c, pageSpec{icon: machineIcon, title: locales.NavMachines(), sub: locales.MachinesSubtitle()}, func() {
@@ -52,8 +49,6 @@ func (d *desktop) machinesPage(c *ui.Context) {
 	})
 }
 
-// chosenMachine is the machine the page shows: the one the user chose,
-// else the first.
 func (d *desktop) chosenMachine() (protocol.Machine, bool) {
 	for _, m := range d.machines {
 		if m.ID == d.machineSel {
@@ -66,9 +61,6 @@ func (d *desktop) chosenMachine() (protocol.Machine, bool) {
 	return protocol.Machine{}, false
 }
 
-// machineItem is a machine in the list, on one line: whether it is
-// online, its name, its approval if not yet, its runtimes and when it was
-// last seen.
 func (d *desktop) machineItem(c *ui.Context, pal *palette, m protocol.Machine) {
 	cur, _ := d.chosenMachine()
 	mk, _ := onOff(m.Online)
@@ -107,8 +99,6 @@ func stateMark(s protocol.MachineState) mark {
 	return markQuiet
 }
 
-// machineDetail shows the chosen machine: its state and each agent CLI
-// that its daemon looked for.
 func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
 	mk, word := onOff(m.Online)
 	section(c, "detail-"+m.ID, sectionSpec{
@@ -142,8 +132,6 @@ func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
 	})
 }
 
-// settingsPage sets the look, the server and the client token. The token
-// goes to the macOS keychain.
 func (d *desktop) settingsPage(c *ui.Context) {
 	d.showPage(c, pageSpec{icon: gearIcon, title: locales.Settings(), sub: locales.SettingsSubtitle()}, func() {
 		d.lookForm(c)
@@ -154,7 +142,6 @@ func (d *desktop) settingsPage(c *ui.Context) {
 	})
 }
 
-// serverForm sets the server and the client token, then connects.
 func (d *desktop) serverForm(c *ui.Context) {
 	ready := strings.TrimSpace(d.setName) != "" && strings.TrimSpace(d.setServer) != ""
 	section(c, "server", sectionSpec{
@@ -178,7 +165,6 @@ func (d *desktop) serverForm(c *ui.Context) {
 	})
 }
 
-// connChip says how the stream to the server is, by a dot and a word.
 func (d *desktop) connChip(c *ui.Context) {
 	m := markBad
 	switch d.conn.State {
@@ -197,8 +183,6 @@ func (d *desktop) connChip(c *ui.Context) {
 	})
 }
 
-// saveServer saves the profile and its token, uses it, and checks that
-// the server answers.
 func (d *desktop) saveServer() {
 	p, token := profile.Profile{Name: d.setName, Server: d.setServer}, d.setToken
 	go func() {
@@ -227,7 +211,6 @@ func (d *desktop) saveServer() {
 	}()
 }
 
-// profilesView lists the saved profiles; a click uses one.
 func (d *desktop) profilesView(c *ui.Context) {
 	ps := d.profiles.List()
 	if len(ps) == 0 {
@@ -251,8 +234,6 @@ func (d *desktop) profilesView(c *ui.Context) {
 	})
 }
 
-// localForm offers the server that the solax CLI of this Mac uses. After
-// "solax setup local", one click connects the app to it.
 func (d *desktop) localForm(c *ui.Context) {
 	section(c, "local", sectionSpec{title: locales.ThisMac()}, func() {
 		if d.localErr != nil {
@@ -284,11 +265,8 @@ func (d *desktop) localForm(c *ui.Context) {
 	})
 }
 
-// appearances are the Appearance prefs: the system's, light and dark.
 var appearances = []string{"", "light", "dark"}
 
-// lookForm chooses the theme, the appearance and the language. They apply
-// at once.
 func (d *desktop) lookForm(c *ui.Context) {
 	section(c, "look", sectionSpec{title: locales.Look()}, func() {
 		row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
@@ -317,7 +295,6 @@ func (d *desktop) lookForm(c *ui.Context) {
 	})
 }
 
-// sidebarForm chooses how the sidebar groups the tasks.
 func (d *desktop) sidebarForm(c *ui.Context) {
 	section(c, "sidebar", sectionSpec{title: locales.SidebarSection()}, func() {
 		row(c, "grouping", locales.GroupTasksBy(), locales.GroupTasksHelp(), func() {
@@ -331,8 +308,6 @@ func (d *desktop) sidebarForm(c *ui.Context) {
 	})
 }
 
-// choose is a select of values shown by their labels in the language
-// shown. It reports a new choice.
 func choose(c *ui.Context, key, value string, values []string, label func(string) string) (string, bool) {
 	labels := make([]string, len(values))
 	shown := ""
@@ -353,7 +328,6 @@ func choose(c *ui.Context, key, value string, values []string, label func(string
 	return value, false
 }
 
-// appearanceLabel is the Settings label of an Appearance pref.
 func appearanceLabel(a string) string {
 	switch a {
 	case "light":

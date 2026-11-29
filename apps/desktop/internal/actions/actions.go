@@ -1,6 +1,3 @@
-// Package actions names what the desktop app does. One list feeds the
-// menu bar, the shortcuts, the tooltips and, later, the command palette,
-// so an action is added in one place.
 package actions
 
 import (
@@ -8,22 +5,19 @@ import (
 	"strings"
 )
 
-// Action is one thing the app does.
 type Action struct {
 	ID    string
 	Title string
-	Menu  string // the menu bar menu that shows it
-	Keys  string // the default accelerator, as "CmdOrCtrl+Shift+L"; "" for none
+	Menu  string
+	Keys  string
 }
 
-// Menus, in the order of the menu bar.
 const (
 	MenuApp  = "Solax"
 	MenuGo   = "Go"
 	MenuView = "View"
 )
 
-// All are the actions, in menu order.
 var All = []Action{
 	{ID: "settings.open", Title: "Settings…", Menu: MenuApp, Keys: "CmdOrCtrl+,"},
 
@@ -40,7 +34,6 @@ var All = []Action{
 	{ID: "data.reload", Title: "Reload", Menu: MenuView, Keys: "CmdOrCtrl+R"},
 }
 
-// Find returns an action by its ID.
 func Find(id string) (Action, bool) {
 	for _, a := range All {
 		if a.ID == id {
@@ -50,7 +43,6 @@ func Find(id string) (Action, bool) {
 	return Action{}, false
 }
 
-// InMenu returns the actions of a menu, in order.
 func InMenu(menu string) []Action {
 	var out []Action
 	for _, a := range All {
@@ -61,8 +53,6 @@ func InMenu(menu string) []Action {
 	return out
 }
 
-// Glyphs writes an accelerator as the menus show it: "⇧⌘L" on macOS,
-// "Ctrl+Shift+L" on other systems.
 func Glyphs(accel string) string {
 	return glyphs(accel, runtime.GOOS == "darwin")
 }
@@ -73,7 +63,7 @@ func glyphs(accel string, mac bool) string {
 	}
 	parts := strings.Split(accel, "+")
 	key := parts[len(parts)-1]
-	if key == "" && len(parts) > 1 { // "CmdOrCtrl++"
+	if key == "" && len(parts) > 1 {
 		key = "+"
 	}
 	var ctrl, alt, shift, cmd bool

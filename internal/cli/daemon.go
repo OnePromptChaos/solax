@@ -48,8 +48,6 @@ func daemonRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Take the lock first: two daemons of one home would remove
-			// each other's control socket.
 			lock, err := svc.Acquire("daemon", p.PID())
 			if err != nil {
 				return err
@@ -67,8 +65,6 @@ func daemonRunCmd() *cobra.Command {
 	}
 }
 
-// daemonStartCmd sets up the machine identity on first use, then starts
-// "solax daemon run" in the background.
 func daemonStartCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "start",
@@ -96,15 +92,11 @@ func startDaemonCmd(cmd *cobra.Command, g *globals) error {
 	return nil
 }
 
-// startDaemon sets up the machine on first use, then starts the daemon in
-// the background and waits until its control socket answers.
 func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, err error) {
 	cfg, err := p.LoadEffective()
 	if err != nil {
 		return 0, err
 	}
-	// Resolve the server the same way the client commands do:
-	// flag, then environment, then config.yaml.
 	if s := first(g.server, os.Getenv(EnvServer)); s != "" {
 		cfg.Backend.URL = strings.TrimRight(s, "/")
 	}
@@ -123,7 +115,6 @@ func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, 
 	return daemonService(p).Start(cmd.Context())
 }
 
-// daemonService is "solax daemon run" as a background service.
 func daemonService(p localconfig.Paths) svc.Service {
 	ctl := control.NewClient(p.Socket())
 	return svc.Service{
@@ -173,15 +164,12 @@ func daemonRestartCmd(g *globals) *cobra.Command {
 	}
 }
 
-// setupMachine generates the machine token if there is none, then
-// registers (with a client token) or enrolls (without one) its hash.
 func setupMachine(cmd *cobra.Command, g *globals, p localconfig.Paths, cfg localconfig.Config, creds *localconfig.Credentials) error {
 	if creds.MachineToken == "" {
 		t, err := auth.NewToken(auth.PrefixMachine)
 		if err != nil {
 			return err
 		}
-		// Save first, so a retry after a network error keeps the same identity.
 		creds.MachineToken = t
 		if err := p.SaveCredentials(*creds); err != nil {
 			return err
@@ -245,8 +233,6 @@ func daemonLogsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs",
 		Short: T("Show the daemon log"),
-		// Read the file, not the control socket: the log matters most
-		// when the daemon has stopped.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := paths()
 			if err != nil {
@@ -276,8 +262,6 @@ func daemonCtlCmd(use, short string, fn func(context.Context, *control.Client, i
 	}
 }
 
-// requireDaemon returns a clear error when the daemon does not run, in
-// place of a socket error.
 func requireDaemon() error {
 	p, err := paths()
 	if err != nil {

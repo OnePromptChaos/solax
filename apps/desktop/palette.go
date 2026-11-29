@@ -12,38 +12,30 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The command palette (⌘K), in the look of the Codex app's: one field
-// that finds tasks, agents and actions as one types, and a footer with
-// its keys. Each kind of item comes from one
-// source function; a new kind is one more source in paletteItems.
-
 type paletteState struct {
 	open   bool
 	query  string
-	index  int  // the highlighted item
-	reveal bool // the highlighted item scrolls into view, once
+	index  int
+	reveal bool
 }
 
-// paletteItem is one thing the palette offers.
 type paletteItem struct {
-	group  string // the heading it shows under before the user types
+	group  string
 	title  string
 	detail string
-	keys   string  // the shortcut, as the menus show it
-	icon   *ui.SVG // nil with a task, which shows its state
+	keys   string
+	icon   *ui.SVG
 	task   *protocol.Task
 	run    func()
 	score  int
 }
 
-// recentTasks is how many tasks the palette shows before the user types.
 const recentTasks = 6
 
 func (d *desktop) openPalette() {
 	d.pal = paletteState{open: true, reveal: true}
 }
 
-// paletteItems are all the items, in the order they show unfiltered.
 func (d *desktop) paletteItems() []paletteItem {
 	return slices.Concat(d.taskItems(), d.actionItems(), d.agentItems())
 }
@@ -91,8 +83,6 @@ func (d *desktop) agentItems() []paletteItem {
 	return out
 }
 
-// matches filters and orders the items for the query. With no query it
-// keeps the order, and only the recent tasks.
 func matches(items []paletteItem, query string) []paletteItem {
 	var out []paletteItem
 	tasks := 0
@@ -108,7 +98,7 @@ func matches(items []paletteItem, query string) []paletteItem {
 		}
 		sc := fuzzy(query, it.title+" "+it.detail)
 		if t := fuzzy(query, it.title); t >= 0 {
-			sc = max(sc, t+50) // a match in the title beats one in the detail
+			sc = max(sc, t+50)
 		}
 		if sc < 0 {
 			continue
@@ -122,8 +112,6 @@ func matches(items []paletteItem, query string) []paletteItem {
 	return out
 }
 
-// fuzzy scores how well s matches query, as letters in order: more for
-// runs and word starts, less for a long s. -1 is no match.
 func fuzzy(query, s string) int {
 	if query == "" {
 		return 0
@@ -239,7 +227,6 @@ func (d *desktop) paletteView(c *ui.Context, pal *palette) {
 	}
 }
 
-// kbd shows a shortcut as a key cap.
 func kbd(c *ui.Context, pal *palette, keys string) {
 	ui.Text(c, keys).FontSize(11).TextColor(pal.textMuted).Padding(1, 5).Radius(4).Background(pal.kbd).SingleLine().Shrink(0)
 }

@@ -17,13 +17,13 @@ func TestMachineTransitions(t *testing.T) {
 	}{
 		{ir.SessionStarted, "", ir.SessionStarting, ir.SessionIdle, true},
 		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
-		{ir.TurnStarted, "", ir.SessionBusy, ir.SessionBusy, false}, // second turn
+		{ir.TurnStarted, "", ir.SessionBusy, ir.SessionBusy, false},
 		{ir.RequestOpened, "r1", ir.SessionBusy, ir.SessionWaiting, true},
 		{ir.TurnCompleted, "", ir.SessionWaiting, ir.SessionIdle, true},
 		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
 		{ir.TurnCompleted, "", ir.SessionBusy, ir.SessionIdle, true},
 		{ir.SessionExitedEvent, "", ir.SessionIdle, ir.SessionExited, true},
-		{ir.TurnStarted, "", ir.SessionExited, ir.SessionExited, false}, // dead session
+		{ir.TurnStarted, "", ir.SessionExited, ir.SessionExited, false},
 	}
 	for i, s := range steps {
 		if got := m.State(); got != s.in {
@@ -51,7 +51,6 @@ func TestQueueDrain(t *testing.T) {
 	if err := q.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"}); err != nil {
 		t.Fatal(err)
 	}
-	// A redelivered batch is ignored, not queued twice.
 	if err := q.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +76,6 @@ func TestQueueDrain(t *testing.T) {
 	}
 }
 
-// Push and Drain from several goroutines must not race. Run with -race.
 func TestQueueConcurrent(t *testing.T) {
 	q := NewQueue()
 	done := make(chan struct{})

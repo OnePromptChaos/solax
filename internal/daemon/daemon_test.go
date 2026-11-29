@@ -12,9 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// A hello reports a runtime whose binary is missing as not working, and
-// as working once it is installed. The fingerprints change with the
-// install.
 func TestHelloInstalledRuntime(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fork")

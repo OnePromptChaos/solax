@@ -19,21 +19,18 @@ import (
 	"github.com/austiecodes/solax/internal/server/service"
 )
 
-// run is one run of a workflow script.
 type run struct {
 	id     model.ID
 	r      *Runner
 	cancel context.CancelCauseFunc
-	w      model.Workflow // set when exec starts
-	tasks  chan struct{}  // a slot for each task that runs
+	w      model.Workflow
+	tasks  chan struct{}
 	steps  atomic.Int32
 
 	mu   sync.Mutex
-	wake chan struct{} // closed and replaced by notify
+	wake chan struct{}
 }
 
-// exec runs the script to its end and reports the end to the service. A
-// stop or a server shutdown leaves the workflow as it is, to resume later.
 func (rn *run) exec(ctx context.Context) {
 	defer rn.r.done(rn.id)
 	w, err := model.GetWorkflow(ctx, model.ReadDB, rn.id)
@@ -94,8 +91,6 @@ func (rn *run) notify() {
 	rn.mu.Unlock()
 }
 
-// waitFor calls done until it reports true. It checks again after each
-// notify, and each minute in case a notify was lost.
 func (rn *run) waitFor(ctx context.Context, done func() (bool, error)) error {
 	for {
 		rn.mu.Lock()
@@ -113,15 +108,10 @@ func (rn *run) waitFor(ctx context.Context, done func() (bool, error)) error {
 	}
 }
 
-// Steps.
-
-// stepSpec names a step. Without a custom key, the key is the kind, the
-// fingerprint and the occurrence n, so a step keeps its key when the order
-// of the calls changes between runs.
 type stepSpec struct {
 	kind, ident string
 	n           int
-	key         string // opts.stepKey
+	key         string
 	phase       string
 	label       string
 	loop        string
@@ -129,9 +119,6 @@ type stepSpec struct {
 	maxRounds   int
 }
 
-// step returns the output of a step: saved, copied from the run that this
-// run resumes, or made by do. do gets a new step (State "") or a pending
-// step to wait for again after a restart.
 func (rn *run) step(ctx context.Context, sp stepSpec, seq int, do func(model.WorkflowStep) (json.RawMessage, error)) (json.RawMessage, error) {
 	fp := fingerprint(sp.kind, sp.ident)
 	key := sp.key
@@ -180,7 +167,6 @@ func (rn *run) step(ctx context.Context, sp stepSpec, seq int, do func(model.Wor
 	return out, err
 }
 
-// done saves st as done with v as its output.
 func done(ctx context.Context, st model.WorkflowStep, v any) (json.RawMessage, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -190,8 +176,6 @@ func done(ctx context.Context, st model.WorkflowStep, v any) (json.RawMessage, e
 	return b, service.RecordStep(ctx, st)
 }
 
-// saved returns the output of a finished step: a done step's output, or a
-// failed step's error.
 func saved(st model.WorkflowStep) (json.RawMessage, error) {
 	if st.State == model.StepFailed {
 		var msg string
@@ -206,15 +190,9 @@ func fingerprint(kind, ident string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// The host functions. Each step call gets its arguments, then the ident
-// and n from the prelude (prelude.js).
-
-// taskOpts is TaskOpts in workflow.d.ts. The prelude fills phase, loop,
-// round and maxRounds from wf.phase and wf.round when the script does not
-// set them. The other steps get only those four, in the same type.
 type taskOpts struct {
 	Schema      json.RawMessage `json:"schema"`
-	Project     string          `json:"project"` // wf.task only
+	Project     string          `json:"project"`
 	Phase       string          `json:"phase"`
 	Label       string          `json:"label"`
 	Loop        string          `json:"loop"`
@@ -224,7 +202,6 @@ type taskOpts struct {
 	FailOnError *bool           `json:"failOnError"`
 }
 
-// spec names a step of this kind with these opts.
 func (o taskOpts) spec(kind, ident string, n int) stepSpec {
 	sp := stepSpec{kind: kind, ident: ident, n: n, key: o.StepKey, phase: o.Phase, label: o.Label}
 	if o.Loop != "" {
@@ -233,12 +210,11 @@ func (o taskOpts) spec(kind, ident string, n int) stepSpec {
 	return sp
 }
 
-// outcome is TaskOutcome in workflow.d.ts.
 type outcome struct {
 	ID        string          `json:"id"`
 	SessionID string          `json:"sessionId"`
 	Agent     string          `json:"agent"`
-	Project   string          `json:"project"` // project name
+	Project   string          `json:"project"`
 	State     string          `json:"state"`
 	Result    string          `json:"result"`
 	Data      json.RawMessage `json:"data,omitempty"`
@@ -317,8 +293,6 @@ func (rn *run) reply(ctx context.Context, c js.Call) (any, error) {
 	return result(out, err, o.FailOnError)
 }
 
-// await waits until the task of st ends its turn and saves the outcome. An
-// answer that does not match schema gets up to 2 follow-ups.
 func (rn *run) await(ctx context.Context, st model.WorkflowStep, schema json.RawMessage) (json.RawMessage, error) {
 	for {
 		var j model.Task
@@ -360,15 +334,12 @@ func answer(text string, schema json.RawMessage) (json.RawMessage, error) {
 	return data, validate(schema, data)
 }
 
-// retries is the count of schema follow-ups that a pending step made.
 func retries(st model.WorkflowStep) int {
 	var p struct{ Retries int }
 	_ = json.Unmarshal([]byte(st.OutputJSON), &p)
 	return p.Retries
 }
 
-// result rejects the outcome of a task that did not end done, unless
-// failOnError is false.
 func result(out json.RawMessage, err error, failOnError *bool) (any, error) {
 	if err != nil {
 		return nil, err
@@ -387,7 +358,6 @@ func result(out json.RawMessage, err error, failOnError *bool) (any, error) {
 	return out, nil
 }
 
-// slot takes one of the task slots of the run.
 func (rn *run) slot(ctx context.Context) (release func(), err error) {
 	select {
 	case rn.tasks <- struct{}{}:
@@ -455,7 +425,6 @@ func (rn *run) sleep(ctx context.Context, c js.Call) (any, error) {
 	})
 }
 
-// agentInfo is AgentInfo in workflow.d.ts.
 type agentInfo struct {
 	Name        string `json:"name"`
 	Machine     string `json:"machine"`
@@ -503,8 +472,6 @@ func (rn *run) recall(ctx context.Context, c js.Call) (any, error) {
 	})
 }
 
-// log is a Func: it runs on the script's goroutine and does not wait for
-// the script.
 func (rn *run) log(c js.Call) (any, error) {
 	var msg string
 	if err := args(c, &msg); err != nil {
@@ -516,8 +483,6 @@ func (rn *run) log(c js.Call) (any, error) {
 	return nil, nil
 }
 
-// args decodes the arguments of a host call into ptrs, in order. A
-// missing argument leaves its target as it is.
 func args(c js.Call, ptrs ...any) error {
 	for i, p := range ptrs {
 		if i >= len(c.Args) || string(c.Args[i]) == "null" {

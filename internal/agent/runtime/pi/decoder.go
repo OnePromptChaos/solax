@@ -9,45 +9,27 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Decoder maps pi RPC records to IR events. See pi docs/json.md.
-//
-//	agent_start (no open turn)       → turn.started
-//	message_update text/thinking     → item.started / item.delta
-//	message_end (assistant)          → item.completed (text, thinking), usage.updated
-//	tool_execution_start/update/end  → item.* (tool_call)
-//	compaction_start/end             → item.* (compaction)
-//	auto_retry_start/end             → notice
-//	agent_settled                    → turn.completed (not agent_end)
-//	turn_start/turn_end              → track the last model step for the answer
-//	response, extension_ui_request   → handled by the session
-//
-// Item IDs of text and thinking blocks are "<turn>:m<message>:<index>".
-// The decoder is not safe for concurrent use.
 type Decoder struct {
 	turns   int
 	turn    string
 	pending int
-	msgs    int    // assistant messages in the turn
-	answer  string // text of the last tool-free model step
-	lastErr string // error of the last assistant message
+	msgs    int
+	answer  string
+	lastErr string
 	usage   ir.Usage
-	partial map[string]string          // tool call ID → output seen so far
-	args    map[string]json.RawMessage // tool call ID → arguments, until the end event
+	partial map[string]string
+	args    map[string]json.RawMessage
 	compact int
 }
 
-// NewDecoder returns a decoder for one session.
 func NewDecoder() *Decoder {
 	return &Decoder{partial: map[string]string{}, args: map[string]json.RawMessage{}}
 }
 
-// NoteInput tells the decoder that a prompt was sent.
 func (d *Decoder) NoteInput() { d.pending++ }
 
-// Busy reports whether a turn is open.
 func (d *Decoder) Busy() bool { return d.turn != "" }
 
-// TurnID returns the open turn, or "".
 func (d *Decoder) TurnID() string { return d.turn }
 
 type record struct {
@@ -90,15 +72,10 @@ type message struct {
 }
 
 type toolResult struct {
-	Content json.RawMessage `json:"content"`
-	// StructuredContent has a different shape per tool: bash sends an
-	// object with exit_code, read sends a string. Keep it raw, so a shape
-	// that we do not know never drops the whole record.
+	Content           json.RawMessage `json:"content"`
 	StructuredContent json.RawMessage `json:"structuredContent"`
 }
 
-// exitCode returns structuredContent.exit_code, or nil when the tool sent
-// none.
 func (t *toolResult) exitCode() *int {
 	var sc struct {
 		ExitCode *int `json:"exit_code"`
@@ -109,7 +86,6 @@ func (t *toolResult) exitCode() *int {
 	return sc.ExitCode
 }
 
-// Decode maps one record.
 func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	var r record
 	if err := json.Unmarshal(rec, &r); err != nil {
@@ -243,8 +219,6 @@ func (d *Decoder) messageEnd(r record) []ir.Event {
 	return out
 }
 
-// toolUpdate turns the latest partial result into an append-only delta.
-// pi sends the whole output so far, so the delta is the new suffix.
 func (d *Decoder) toolUpdate(r record) []ir.Event {
 	if r.PartialResult == nil {
 		return nil
@@ -281,8 +255,6 @@ func (d *Decoder) toolEnd(r record) []ir.Event {
 	return []ir.Event{agent.ItemCompleted(d.turn, it)}
 }
 
-// stepAnswer reads one complete model response. A tool step may contain
-// both text and calls, even if a provider omits the toolUse stop reason.
 func stepAnswer(m *message) string {
 	if m == nil || m.Role != "assistant" || (m.StopReason != "stop" && m.StopReason != "length") {
 		return ""

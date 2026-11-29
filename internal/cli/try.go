@@ -18,9 +18,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// tryCmd runs one local agent session without a server or daemon and
-// prints its IR events. It is the quickest way to see how a runtime maps
-// the native stream of an agent.
 func tryCmd(g *globals) *cobra.Command {
 	var (
 		dir, model, instructions string
@@ -103,7 +100,6 @@ func send(ctx context.Context, s agent.Session, text string) error {
 	return err
 }
 
-// printEvent prints one IR event as JSON or as one short line.
 func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
 	if e.Type == ir.ItemDelta && !deltas {
 		return
@@ -153,8 +149,6 @@ func short(s string) string {
 	return s
 }
 
-// tryRuntimes are the runtimes of the daemon of this machine: the built-in
-// ones and the forks of Claude Code in config.yaml.
 func tryRuntimes() ([]agent.Runtime, error) {
 	p, err := paths()
 	if err != nil {

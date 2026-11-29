@@ -8,11 +8,6 @@ import (
 	"strings"
 )
 
-// skills returns the skills of a Solax plugin as instructions. Codex has
-// no plugins for one session, so the skill text goes into the developer
-// instructions; it names the skill folder, so Codex can read the files
-// that the skill refers to. It returns "" for no plugin, and for a plugin
-// that cannot be read: the session still starts.
 func skills(plugin string) string {
 	if plugin == "" {
 		return ""

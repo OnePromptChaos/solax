@@ -2,8 +2,6 @@ package service
 
 import "testing"
 
-// A launched project is named after its task: ASCII words in lower case,
-// with dashes, cut at a dash.
 func TestSlug(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"Add a README to the repo", "add-a-readme-to-the-repo"},

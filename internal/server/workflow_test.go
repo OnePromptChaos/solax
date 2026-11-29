@@ -18,8 +18,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// workers answers as the worker agents of the workflow tests. The
-// reviewer first answers without JSON, so the runner has to ask again.
 func workers(t *testing.T) (func(r *rig, spec agent.SessionSpec, text string) string, func() []string) {
 	var mu sync.Mutex
 	var prompts []string
@@ -85,9 +83,6 @@ func waitWorkflow(t *testing.T, r *rig, id string, state string) protocol.Workfl
 	return w
 }
 
-// A fan-out and review workflow survives a server restart in the middle:
-// the new runner replays the finished steps and starts no task twice. The
-// reviewer's answer without JSON gets one follow-up.
 func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	reply, prompts := workers(t)
 	r := newRig(t, reply, func(f *agenttest.FakeRuntime) { f.TurnDelay = 300 * time.Millisecond })
@@ -105,8 +100,6 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 		t.Fatalf("started = %+v", w)
 	}
 
-	// The coder tasks run: stop the runner, as a server stop does, and
-	// start a new one.
 	waitFor(t, "two coder tasks", func() bool {
 		ts, _ := r.client.Tasks(ctx, 10)
 		return len(ts) == 2
@@ -152,7 +145,6 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	if !strings.Contains(done.Logs, "updated 2 packages") || strings.Count(done.Logs, "phase: Code") != 1 {
 		t.Fatalf("logs = %q, want each line once", done.Logs)
 	}
-	// The person who started it sees the end in the conversation.
 	waitFor(t, "a system line", func() bool {
 		msgs, _ := r.client.SuperMessages(ctx, 0)
 		for _, m := range msgs {
@@ -164,7 +156,6 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	})
 }
 
-// wf.ask waits for an answer; the answer goes back to the script.
 func TestWorkflowAskAndAnswer(t *testing.T) {
 	reply, _ := workers(t)
 	r := newRig(t, reply)
@@ -190,9 +181,6 @@ export async function run(wf: any) {
 	}
 }
 
-// wf.round puts the later steps in a round of a loop, until
-// wf.round(null). Every kind of step gets the current phase, and each step
-// has the times of its wait.
 func TestWorkflowRounds(t *testing.T) {
 	reply, _ := workers(t)
 	r := newRig(t, reply)
@@ -240,7 +228,6 @@ export async function run(wf: any) {
 	waitWorkflow(t, r, w.ID, "done")
 }
 
-// A round below 1 is a script error.
 func TestWorkflowBadRound(t *testing.T) {
 	reply, _ := workers(t)
 	r := newRig(t, reply)
@@ -254,8 +241,6 @@ export async function run(wf: any) { wf.round("fix", 0); }`})
 	}
 }
 
-// A failed run can resume with a fixed script: the finished task step is
-// reused, not run again.
 func TestWorkflowResumeEditedScript(t *testing.T) {
 	reply, prompts := workers(t)
 	r := newRig(t, reply)
@@ -281,7 +266,7 @@ export async function run(wf: any) {
 		t.Fatal(err)
 	}
 	done := waitWorkflow(t, r, w2.ID, "done")
-	if string(done.Result) != "12" { // len("updated auth")
+	if string(done.Result) != "12" {
 		t.Fatalf("result = %s", done.Result)
 	}
 	n := 0
@@ -295,8 +280,6 @@ export async function run(wf: any) {
 	}
 }
 
-// A script with a syntax error fails at start with its position; one with
-// no run export fails when it runs.
 func TestWorkflowScriptErrors(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" })
 	ctx := context.Background()
@@ -317,7 +300,6 @@ func TestWorkflowScriptErrors(t *testing.T) {
 	}
 }
 
-// A saved workflow runs by name with args; cancel stops a run and its task.
 func TestWorkflowSavedAndCancel(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" },
 		func(f *agenttest.FakeRuntime) { f.TurnDelay = 2 * time.Second })

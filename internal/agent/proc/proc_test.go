@@ -9,14 +9,13 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Emit never blocks, even with no reader, and order and seq survive.
 func TestEmitterOrderAndNoBlock(t *testing.T) {
 	e := NewEmitter("ses_1")
 	for range 10000 {
 		e.Emit(ir.Event{Type: ir.ItemDelta})
 	}
 	e.Close()
-	e.Emit(ir.Event{Type: ir.TurnStarted}) // after Close: dropped
+	e.Emit(ir.Event{Type: ir.TurnStarted})
 	var n uint64
 	for ev := range e.Events() {
 		n++
@@ -29,7 +28,6 @@ func TestEmitterOrderAndNoBlock(t *testing.T) {
 	}
 }
 
-// Stop ends a process that ignores stdin EOF and SIGTERM-free waits.
 func TestStopKillsStuckProcess(t *testing.T) {
 	p, err := Start(Config{Binary: "sh", Args: []string{"-c", "trap '' TERM; sleep 30"}})
 	if err != nil {

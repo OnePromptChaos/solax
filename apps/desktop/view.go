@@ -9,19 +9,15 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// Layout. The title bar has no frame: the traffic lights sit over the
-// sidebar, and the content centers on barMid, the line through them.
 const (
-	barMid  = 26         // the line through the traffic lights
-	topBar  = 2 * barMid // the sidebar's top bar
-	headerH = topBar     // a page header, centered on barMid
-	rowH    = 30         // a sidebar row
+	barMid  = 26
+	topBar  = 2 * barMid
+	headerH = topBar
+	rowH    = 30
 )
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
-// view is the window, flat as the Codex app: the sidebar at the left,
-// the page at the right, and a hairline between them.
 func (d *desktop) view(c *ui.Context) {
 	setTheme(d.prefs.Theme)
 	pal := paletteFor(c)
@@ -30,16 +26,14 @@ func (d *desktop) view(c *ui.Context) {
 
 	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
 	backdrop(c, row)
-	// A curve, not a spring: whole pixels on a long spring tail shake.
 	progress := min(max(row.AnimateTo("sidebar", b2f(!d.prefs.SidebarHidden), sidebarMotion), 0), 1)
 	width := d.prefs.SidebarWidth
 	sideW := round(width * progress)
 	d.shown = sideW / width
 	row.Children(func() {
-		// The sidebar keeps its width and slides out under a clip.
 		ui.Row(c.Key("sidebar")).Width(sideW).Shrink(0).AlignItems(ui.Stretch).ClipX().Children(func() {
 			if sideW == 0 {
-				return // hidden: nothing to build
+				return
 			}
 			ui.Column(c).Width(width).Shrink(0).Margin(0, 0, 0, sideW-width).Opacity(0.4 + 0.6*d.shown).
 				Children(func() { d.sidebar(c, pal, bar) })
@@ -62,7 +56,6 @@ func (d *desktop) view(c *ui.Context) {
 	d.confirmView(c, pal)
 }
 
-// pageView is the page in view.
 func (d *desktop) pageView(c *ui.Context) {
 	switch d.page {
 	case pageTasks:
@@ -82,7 +75,6 @@ func (d *desktop) pageView(c *ui.Context) {
 	}
 }
 
-// statusBanner shows the last error until the next action or a dismiss.
 func (d *desktop) statusBanner(c *ui.Context, pal *palette) {
 	if d.status == "" {
 		return
@@ -95,21 +87,14 @@ func (d *desktop) statusBanner(c *ui.Context, pal *palette) {
 	})
 }
 
-// --- shared pieces ---
-
-// emptySpec is what a page shows while it has nothing to show: an icon,
-// a title, a line of help and, if given, a command to copy or a button
-// that takes the next step.
 type emptySpec struct {
 	icon          *ui.SVG
 	title, detail string
-	command       string // a shell command, in a box to copy from
-	action        string // the label of the button, "" for none
+	command       string
+	action        string
 	run           func()
 }
 
-// emptyState fills a page that has nothing to show, centered and quiet,
-// as the Codex app's.
 func emptyState(c *ui.Context, pal *palette, e emptySpec) {
 	ui.Column(c.Key("empty")).Fill().Center().Padding(24).Gap(8).Children(func() {
 		ui.Icon(c, e.icon).Size(28, 28).TextColor(pal.textFaint).Margin(0, 0, 8, 0)
@@ -129,7 +114,6 @@ func emptyState(c *ui.Context, pal *palette, e emptySpec) {
 	})
 }
 
-// iconButton is a quiet square button with an icon, as in a toolbar.
 func iconButton(c *ui.Context, key string, svg *ui.SVG, label string, pal *palette, fn func()) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
 	if b.Pressed() {
@@ -151,5 +135,4 @@ func b2f(b bool) float32 {
 	return 0
 }
 
-// round rounds to whole pixels, so edges stay crisp while they move.
 func round(v float32) float32 { return float32(math.Round(float64(v))) }

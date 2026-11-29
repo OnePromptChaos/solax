@@ -8,40 +8,29 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Session is one agent process: the session of a task, or the Super Agent
-// session. The daemon owns the
-// process. The server keeps its state and its native ref.
 type Session struct {
 	ID        ID
 	AgentID   ID
-	TaskID    ID // the task of a worker session; empty for the Super Agent session
+	TaskID    ID
 	State     ir.SessionState
 	Ref       *ir.SessionRef
-	Live      bool  // the daemon reports the process as running
-	LastSeq   int64 // last stored IR event
+	Live      bool
+	LastSeq   int64
 	UpdatedAt time.Time
 }
 
-// SessionStopped is the state of a session that has no process and never
-// had one, or whose process ended. An input wakes it again.
 const SessionStopped ir.SessionState = "stopped"
-
-// Sessions.
 
 const sessionCols = `s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at`
 
-// GetSession returns the session with this ID.
 func GetSession(ctx context.Context, db Querier, id ID) (Session, error) {
 	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.id = ?`, id))
 }
 
-// GetSessionFor returns the session of an agent for a task ("" for the
-// Super Agent).
 func GetSessionFor(ctx context.Context, db Querier, agentID, taskID ID) (Session, error) {
 	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.agent_id = ? AND s.task_id = ?`, agentID, taskID))
 }
 
-// SaveSession inserts or updates a session by ID.
 func SaveSession(ctx context.Context, db Executor, s Session) error {
 	ref := ""
 	if s.Ref != nil {
@@ -58,7 +47,6 @@ func SaveSession(ctx context.Context, db Executor, s Session) error {
 	return err
 }
 
-// ListSessionsOnMachine returns the sessions of the agents of a machine.
 func ListSessionsOnMachine(ctx context.Context, db Querier, machineID ID) ([]Session, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s JOIN agents a ON a.id = s.agent_id
 		WHERE a.machine_id = ? ORDER BY s.id`, machineID)
@@ -83,8 +71,6 @@ func scanSession(sc scanner) (Session, error) {
 	return s, nil
 }
 
-// limitOr bounds a query limit: <= 0 means the default of 500, and no
-// query returns more than 5000 rows.
 func limitOr(n int) int {
 	switch {
 	case n <= 0:
@@ -96,10 +82,6 @@ func limitOr(n int) int {
 	}
 }
 
-// Session events: the reliable IR events of each session.
-
-// AddSessionEvent stores a reliable IR event. It reports false for a seq
-// that is already stored (a resend after reconnect).
 func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event) (bool, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -114,8 +96,6 @@ func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event)
 	return n > 0, err
 }
 
-// ListSessionEvents returns the events of a session with seq > after,
-// oldest first.
 func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int64, limit int) ([]ir.Event, error) {
 	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
 		sessionID, after, limitOr(limit))

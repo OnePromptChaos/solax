@@ -11,13 +11,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// ListAgents lists the live agents of the owner.
 func ListAgents(c *gin.Context) {
 	as, err := service.Agents(c.Request.Context(), middleware.Actor(c))
 	reply(c, http.StatusOK, mapAll(as, wireAgent), err)
 }
 
-// CreateAgent creates an agent on a machine.
 func CreateAgent(c *gin.Context) {
 	var r protocol.CreateAgentRequest
 	if !bind(c, &r) {
@@ -30,7 +28,6 @@ func CreateAgent(c *gin.Context) {
 	replyAgent(c, http.StatusCreated, ag, err)
 }
 
-// UpdateAgent changes an agent.
 func UpdateAgent(c *gin.Context) {
 	var r protocol.UpdateAgentRequest
 	if !bind(c, &r) {
@@ -42,7 +39,6 @@ func UpdateAgent(c *gin.Context) {
 	replyAgent(c, http.StatusOK, ag, err)
 }
 
-// replyAgent answers with the agent as the list shows it, with its machine.
 func replyAgent(c *gin.Context, code int, ag model.Agent, err error) {
 	if err != nil {
 		middleware.Abort(c, err)
@@ -58,7 +54,6 @@ func replyAgent(c *gin.Context, code int, ag model.Agent, err error) {
 	reply(c, code, wireAgent(service.AgentView{Agent: ag}), err)
 }
 
-// DeleteAgent deletes an agent.
 func DeleteAgent(c *gin.Context) {
 	reply(c, http.StatusNoContent, nil, service.DeleteAgent(c.Request.Context(), middleware.Actor(c), c.Param("agent")))
 }

@@ -1,12 +1,9 @@
-# Hot reload of the server ("solax server run") for development: `air` in the repo root.
-# The server data lives in ~/.solax-dev (see the tmux session "solax").
 root = "."
 tmp_dir = "tmp"
 
 [build]
   cmd = "go build -o ./tmp/solax ./cmd/solax"
   bin = "./tmp/solax"
-  # full_bin runs in a shell, so $HOME expands.
   full_bin = "./tmp/solax server --db $HOME/.solax-dev/solax.db run --addr 127.0.0.1:8740"
   include_ext = ["go", "sql", "md"]
   exclude_dir = ["tmp", "apps", "docs", "reference-repo", "testdata", "node_modules", ".git"]

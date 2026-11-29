@@ -11,13 +11,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// ListProjects lists the live projects of the owner.
 func ListProjects(c *gin.Context) {
 	ps, err := service.Projects(c.Request.Context(), middleware.Actor(c))
 	reply(c, http.StatusOK, mapAll(ps, wireProject), err)
 }
 
-// CreateProject sets up a project.
 func CreateProject(c *gin.Context) {
 	var r protocol.CreateProjectRequest
 	if !bind(c, &r) {
@@ -29,7 +27,6 @@ func CreateProject(c *gin.Context) {
 	replyProject(c, http.StatusCreated, p, err)
 }
 
-// UpdateProject changes a project.
 func UpdateProject(c *gin.Context) {
 	var r protocol.UpdateProjectRequest
 	if !bind(c, &r) {
@@ -41,12 +38,10 @@ func UpdateProject(c *gin.Context) {
 	replyProject(c, http.StatusOK, p, err)
 }
 
-// DeleteProject removes a project.
 func DeleteProject(c *gin.Context) {
 	reply(c, http.StatusNoContent, nil, service.DeleteProject(c.Request.Context(), middleware.Actor(c), c.Param("project")))
 }
 
-// replyProject answers with the project as the list shows it.
 func replyProject(c *gin.Context, code int, p model.Project, err error) {
 	if err != nil {
 		middleware.Abort(c, err)

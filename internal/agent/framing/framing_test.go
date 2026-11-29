@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// Records split only on '\n'. U+2028 inside a string is data, '\r\n' is
-// accepted, blank lines are skipped, and a last line without '\n' counts.
 func TestReaderSplitsOnLFOnly(t *testing.T) {
 	in := "{\"a\":\"x y\"}\r\n\n{\"b\":1}\n{\"c\":2}"
 	r := NewReader(strings.NewReader(in))
@@ -28,7 +26,6 @@ func TestReaderSplitsOnLFOnly(t *testing.T) {
 	}
 }
 
-// A record longer than the bufio buffer is joined, not cut.
 func TestReaderLongRecord(t *testing.T) {
 	long := `{"x":"` + strings.Repeat("a", 200<<10) + `"}`
 	got, err := NewReader(strings.NewReader(long + "\n")).Next()
@@ -55,8 +52,6 @@ func (h *echoHandler) HandleNotification(_ context.Context, method string, _ jso
 	h.mu.Unlock()
 }
 
-// Two peers talk to each other: calls in both directions, errors and
-// notifications all arrive.
 func TestPeerRoundTrip(t *testing.T) {
 	ar, bw := io.Pipe()
 	br, aw := io.Pipe()
@@ -81,7 +76,6 @@ func TestPeerRoundTrip(t *testing.T) {
 	if err := a.Notify(ctx, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
-	// A call after the notification proves the notification was read.
 	_ = a.Call(ctx, "ping", nil, nil)
 	hb.mu.Lock()
 	defer hb.mu.Unlock()
@@ -90,7 +84,6 @@ func TestPeerRoundTrip(t *testing.T) {
 	}
 }
 
-// Open calls fail when the peer stops reading.
 func TestPeerCloseFailsCalls(t *testing.T) {
 	r, w := io.Pipe()
 	p := NewPeer(r, io.Discard, &echoHandler{})

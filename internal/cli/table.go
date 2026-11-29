@@ -8,10 +8,6 @@ import (
 	"github.com/austiecodes/solax/internal/locale"
 )
 
-// tableWriter lines up tab-separated cells in columns, as text/tabwriter
-// does with a padding of 2, but counts the width of a cell in terminal
-// columns: a Chinese header or name takes two per character. Write the
-// rows, then Flush.
 type tableWriter struct {
 	w   io.Writer
 	buf bytes.Buffer
@@ -21,7 +17,6 @@ func table(w io.Writer) *tableWriter { return &tableWriter{w: w} }
 
 func (t *tableWriter) Write(p []byte) (int, error) { return t.buf.Write(p) }
 
-// Flush writes the rows. The last cell of a row is not padded.
 func (t *tableWriter) Flush() error {
 	text := strings.TrimSuffix(t.buf.String(), "\n")
 	t.buf.Reset()

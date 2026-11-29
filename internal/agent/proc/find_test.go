@@ -19,7 +19,6 @@ func writeExe(t *testing.T, path string) {
 	}
 }
 
-// Off the PATH, Find looks in the install folders, the newest nvm first.
 func TestFindInstallDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -42,7 +41,6 @@ func TestFindInstallDirs(t *testing.T) {
 	if _, err := Find("agent-y"); err == nil || !strings.Contains(err.Error(), "agent-y") {
 		t.Fatalf("Find(missing) = %v", err)
 	}
-	// A file that is not executable is not a CLI.
 	if err := os.WriteFile(filepath.Join(home, ".local/bin/agent-z"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +49,6 @@ func TestFindInstallDirs(t *testing.T) {
 	}
 }
 
-// Fingerprint changes when the binary appears, and Start runs a binary
-// that is not on the PATH, with its folder added to the PATH.
 func TestFingerprintAndStartOffPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -100,9 +96,6 @@ func TestPathWithSeveral(t *testing.T) {
 	}
 }
 
-// The case of a daemon that launchd started: PATH=/usr/bin:/bin, a CLI in
-// ~/.local/bin that runs "#!/usr/bin/env node", and node only in the
-// newest nvm folder. The CLI finds node, for Output (the probe) and Start.
 func TestEnvNodeFromNvm(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -111,7 +104,6 @@ func TestEnvNodeFromNvm(t *testing.T) {
 	t.Cleanup(func() { InstallDirs = old })
 	InstallDirs = []string{"~/.local/bin", "~/.nvm/versions/node/*/bin"}
 
-	// An old node that must not be the one used, and the newest.
 	for v, out := range map[string]string{"v9.1.0": "old", "v22.13.0": "new"} {
 		node := filepath.Join(home, ".nvm/versions/node", v, "bin", "node")
 		writeScript(t, node, "#!/bin/sh\necho node-"+out+"\n")

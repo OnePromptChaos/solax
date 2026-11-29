@@ -6,20 +6,16 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// confirmation is a question the app asks before an action it cannot
-// undo. Pages call ask; the window shows the dialog over everything.
 type confirmation struct {
 	open    bool
 	title   string
 	detail  string
-	action  string // the label of the button that runs it
-	keep    string // the label of the button that closes it, "Cancel" by default
-	destroy bool   // the button is red
+	action  string
+	keep    string
+	destroy bool
 	run     func()
 }
 
-// ask asks a question before run. Return confirms; Escape, Cancel or a
-// click outside closes it. It returns the question, to set more of it.
 func (d *desktop) ask(title, detail, action string, destroy bool, run func()) *confirmation {
 	d.confirm = &confirmation{open: true, title: title, detail: detail, action: action, destroy: destroy, run: run}
 	return d.confirm
@@ -48,8 +44,6 @@ func (d *desktop) confirmView(c *ui.Context, pal *palette) {
 			if cf.destroy {
 				kind = dangerButton
 			}
-			// The answer takes the focus as the dialog opens, so Return
-			// runs it, not a button that had the focus before.
 			if buttonBase(c, "ok", cf.action, kind, false).AutoFocus().Clicked() || c.Shortcut(0, ui.KeyEnter) {
 				run = true
 			}

@@ -47,7 +47,6 @@ func TestLoopback(t *testing.T) {
 func TestAdoptLocal(t *testing.T) {
 	local := Local{Server: "http://127.0.0.1:8740", Token: "sxc_1"}
 
-	// A remote server of the CLI is not adopted on its own.
 	s, _ := Open(filepath.Join(t.TempDir(), "p.json"), mem{})
 	if ok, err := s.AdoptLocal(Local{Server: "https://solax.example.com", Token: "sxc_1"}); ok || err != nil {
 		t.Errorf("remote: AdoptLocal = %t, %v; want false", ok, err)
@@ -61,7 +60,6 @@ func TestAdoptLocal(t *testing.T) {
 		t.Fatalf("Current = %+v %q %v", p, tok, err)
 	}
 
-	// With a profile, the choice of the person stays.
 	s2, _ := Open(filepath.Join(t.TempDir(), "p.json"), mem{})
 	if err := s2.Save(Profile{Name: "work", Server: "https://solax.example.com"}, "sxc_w"); err != nil {
 		t.Fatal(err)
@@ -88,7 +86,6 @@ func TestSyncLocal(t *testing.T) {
 	if ok, err := s.SyncLocal(Local{Server: local.Server, Token: "sxc_2"}); !ok || err != nil || sec[LocalName] != "sxc_2" {
 		t.Errorf("new token: SyncLocal = %t, %v, saved %q", ok, err, sec[LocalName])
 	}
-	// The CLI moved to another server: the profile is not changed.
 	if ok, _ := s.SyncLocal(Local{Server: "http://127.0.0.1:9000", Token: "sxc_3"}); ok || sec[LocalName] != "sxc_2" {
 		t.Errorf("other server: SyncLocal = %t, saved %q", ok, sec[LocalName])
 	}

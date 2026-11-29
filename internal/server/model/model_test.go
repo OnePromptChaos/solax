@@ -16,7 +16,6 @@ import (
 
 var t0 = time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
 
-// open opens a new database for the test.
 func open(t *testing.T) {
 	t.Helper()
 	if err := Open(context.Background(), filepath.Join(t.TempDir(), "solax.db")); err != nil {
@@ -32,7 +31,6 @@ func atomic_(t *testing.T, fn func(tx *sql.Tx) error) {
 	}
 }
 
-// seed creates an owner, a machine and two agents.
 func seed(t *testing.T) (Owner, Agent, Agent) {
 	t.Helper()
 	ctx := context.Background()
@@ -87,7 +85,6 @@ func TestTopology(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A second agent with the same (machine, name) is a conflict.
 	err = Atomic(ctx, func(tx *sql.Tx) error {
 		return SaveAgent(ctx, tx, Agent{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: ir.KindPi})
 	})
@@ -95,7 +92,6 @@ func TestTopology(t *testing.T) {
 		t.Fatalf("duplicate agent: %v", err)
 	}
 
-	// Pairing codes and token hashes.
 	pending := Machine{ID: "mch_2", OwnerID: o.ID, Name: "pi", State: MachinePending, TokenHash: "h2",
 		PairCode: "ABCD-1234", PairUntil: t0.Add(PairTTL)}
 	atomic_(t, func(tx *sql.Tx) error { return SaveMachine(ctx, tx, pending) })
@@ -113,7 +109,6 @@ func TestTopology(t *testing.T) {
 		t.Fatalf("MachineByTokenHash = %+v, %v", m, err)
 	}
 
-	// ListMachines returns the machines of one owner only.
 	other := Machine{ID: "mch_3", OwnerID: "own_2", Name: "other", State: MachineApproved, TokenHash: "h3"}
 	atomic_(t, func(tx *sql.Tx) error {
 		return errors.Join(SaveOwner(ctx, tx, Owner{ID: "own_2", CreatedAt: t0}), SaveMachine(ctx, tx, other))
@@ -213,8 +208,6 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// Migration 0003 keeps the Super Agent conversation and the task sessions
-// of a v2 database, and drops the task model.
 func TestMigrateDropsTasks(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
@@ -266,7 +259,6 @@ func TestMigrateDropsTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The next message continues the owner sequence.
 	atomic_(t, func(tx *sql.Tx) error {
 		m, err := AppendMessage(ctx, tx, Message{ID: "msg_2", OwnerID: "own_1",
 			Author: Author{Kind: AuthorHuman}, Kind: MessageChat, Text: "again", CreatedAt: t0})
@@ -301,8 +293,6 @@ func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
 	}
 }
 
-// A session whose unsent inputs are all notes does not wake; the notes go
-// with the next waking input, in order. A task keeps who owns its turn.
 func TestNotesWaitForAWakingInput(t *testing.T) {
 	open(t)
 	o, a, _ := seed(t)
@@ -316,7 +306,7 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 	if ids, err := ListPendingSessions(ctx, ReadDB); err != nil || len(ids) != 0 {
 		t.Fatalf("pending with only a note = %v, %v; want none", ids, err)
 	}
-	add("inp_2", "", t0.Add(time.Second)) // the default mode wakes
+	add("inp_2", "", t0.Add(time.Second))
 	ids, err := ListPendingSessions(ctx, ReadDB)
 	if err != nil || len(ids) != 1 || ids[0] != "ses_1" {
 		t.Fatalf("pending = %v, %v; want ses_1", ids, err)
@@ -337,9 +327,6 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 	}
 }
 
-// Schema v10 makes a project of each folder of the worker agents, and
-// links old tasks to it. Folders with the same last name get the machine
-// name after it; "~" is "home"; the Super Agent folder makes no project.
 func TestMigrateMakesProjects(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")

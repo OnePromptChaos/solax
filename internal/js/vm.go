@@ -12,52 +12,30 @@ import (
 	"github.com/MoeForge/moejs/eventloop"
 )
 
-// Host is an object of host functions that Go gives to a script. Each
-// value is a Func or an AsyncFunc.
 type Host map[string]any
 
-// Func is a host function that runs on the script's goroutine and returns at
-// once.
 type Func func(c Call) (any, error)
 
-// AsyncFunc is a host function that runs on its own goroutine, so it can
-// wait. JavaScript gets a Promise of its result. ctx ends when the VM call
-// that runs the script ends.
 type AsyncFunc func(ctx context.Context, c Call) (any, error)
 
-// Call is one call of a host function.
 type Call struct {
-	// Seq is the order of the call among the host calls of its kind in
-	// the VM, from 1: Func calls and AsyncFunc calls have their own
-	// counts, so adding a Func call (such as a log line) to a script does
-	// not move the numbers of its AsyncFunc calls. A script that runs
-	// again with the same host results makes the same calls in the same
-	// order.
-	Seq int
-	// Args are the arguments as JSON. A missing or undefined argument is
-	// null; trailing ones are left out.
+	Seq  int
 	Args []json.RawMessage
 }
 
-// A result of a host function is converted for JavaScript as
-// encoding/json writes it; a json.RawMessage is parsed as it is.
-
-// VM runs one module in its own runtime and event loop. A VM is not safe for
-// concurrent use.
 type VM struct {
 	rt   *moejs.Runtime
 	loop *eventloop.Loop
 	mod  *moejs.Module
 	lim  Limits
 	busy *time.Timer
-	seqs [2]int          // calls of Func, of AsyncFunc
-	ctx  context.Context // of the running VM call; async host calls get it
+	seqs [2]int
+	ctx  context.Context
 }
 
-// New loads m in a new VM: the module's top-level code runs.
 func New(ctx context.Context, m *Module, lim Limits) (*VM, error) {
 	rt := moejs.NewRuntime(moejs.Options{
-		MutableIntrinsics:  true, // the guard replaces Date and Math.random
+		MutableIntrinsics:  true,
 		DisableDynamicCode: true,
 		MemoryLimit:        lim.Memory,
 	})
@@ -91,7 +69,6 @@ func New(ctx context.Context, m *Module, lim Limits) (*VM, error) {
 	return vm, nil
 }
 
-// Close stops the VM. Pending host calls are dropped.
 func (vm *VM) Close() {
 	if vm.busy != nil {
 		vm.busy.Stop()
@@ -99,8 +76,6 @@ func (vm *VM) Close() {
 	vm.loop.Terminate()
 }
 
-// Export reads the export name as JSON into v. It reports false when the
-// module does not export name.
 func (vm *VM) Export(ctx context.Context, name string, v any) (bool, error) {
 	val, ok := vm.rt.Export(name)
 	if !ok {
@@ -117,17 +92,13 @@ func (vm *VM) Export(ctx context.Context, name string, v any) (bool, error) {
 	return true, json.Unmarshal(b, v)
 }
 
-// Call calls the exported function export with args and waits until the
-// Promise it returns settles. args are converted as encoding/json writes
-// them, except a Host, which becomes an object of functions. The result is
-// JSON; an uncaught JavaScript error is an *Error.
 func (vm *VM) Call(ctx context.Context, export string, args ...any) (json.RawMessage, error) {
 	h, err := vm.mod.Hook(export)
 	if err != nil {
 		return nil, fmt.Errorf("js: export %s: %w", export, err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel() // ends the async host calls of this call
+	defer cancel()
 	var res moejs.Value
 	err = vm.run(ctx, func(rt *moejs.Runtime) error {
 		vals := make([]moejs.Value, len(args))
@@ -161,7 +132,6 @@ func (vm *VM) Call(ctx context.Context, export string, args ...any) (json.RawMes
 	return b, err
 }
 
-// run runs fn and then the event loop until nothing keeps it alive.
 func (vm *VM) run(ctx context.Context, fn func(*moejs.Runtime) error) error {
 	vm.rt.ClearInterrupt()
 	vm.ctx = ctx
@@ -186,7 +156,6 @@ func (vm *VM) wake() error {
 	return nil
 }
 
-// json writes v as strict JSON within Limits.Result. undefined is null.
 func (vm *VM) json(v moejs.Value) ([]byte, error) {
 	if v.IsUndefined() {
 		return []byte("null"), nil
@@ -201,7 +170,6 @@ func (vm *VM) json(v moejs.Value) ([]byte, error) {
 	return b, nil
 }
 
-// value converts a Go argument for JavaScript.
 func (vm *VM) value(a any) (moejs.Value, error) {
 	h, ok := a.(Host)
 	if !ok {
@@ -256,8 +224,6 @@ func (vm *VM) async(f AsyncFunc) moejs.NativeFunc {
 	}
 }
 
-// call numbers a host call of kind (0 Func, 1 AsyncFunc) and converts its
-// arguments to JSON.
 func (vm *VM) call(kind int, args []moejs.Value) (Call, error) {
 	vm.seqs[kind]++
 	n := len(args)
@@ -275,8 +241,6 @@ func (vm *VM) call(kind int, args []moejs.Value) (Call, error) {
 	return c, nil
 }
 
-// error converts a thrown JavaScript value to *Error. Other errors, such as
-// interrupts (ErrBusy, a memory limit, a done context), stay as they are.
 func (vm *VM) error(err error) error {
 	var exc *moejs.Exception
 	if !errors.As(err, &exc) {
@@ -289,8 +253,6 @@ func (vm *VM) error(err error) error {
 	return &Error{Message: msg, Stack: vm.rt.StackTrace(exc)}
 }
 
-// guardSource removes what would let a script take another path when it
-// runs again: the clock, random values and timers.
 const guardSource = `"use strict";
 (() => {
   const no = (what) => () => {

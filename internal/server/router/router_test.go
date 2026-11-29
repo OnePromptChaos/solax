@@ -31,8 +31,6 @@ func status(t *testing.T, err error) int {
 	return ce.Status
 }
 
-// TestTopologyOverHTTP walks phase A2 through the real router, auth and
-// store with the Go client: bootstrap, machines, workspaces, scopes.
 func TestTopologyOverHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
@@ -41,11 +39,9 @@ func TestTopologyOverHTTP(t *testing.T) {
 	}
 	defer model.Close()
 	auth.SetSecret([]byte("secret"))
-	// The service functions keep their defaults: no daemon is connected.
 	srv := httptest.NewServer(router.New(http.NotFoundHandler(), stream.New()))
 	defer srv.Close()
 
-	// Bootstrap, as "solax server init" does.
 	owner, err := service.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +58,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("bad token = %d", code)
 	}
 
-	// A machine registers with a client token: approved at once.
 	machineToken, _ := auth.NewToken(auth.PrefixMachine)
 	reg, err := c.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "mac", TokenHash: auth.Hash(machineToken)})
 	if err != nil || reg.State != protocol.MachineApproved {
@@ -76,7 +71,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("machine token on REST = %d", code)
 	}
 
-	// Another machine enrolls without a token and is approved by code.
 	otherToken, _ := auth.NewToken(auth.PrefixMachine)
 	enr, err := client.New(srv.URL, "").EnrollMachine(ctx, protocol.MachineEnrollment{Name: "pi", TokenHash: auth.Hash(otherToken)})
 	if err != nil || enr.State != protocol.MachinePending || enr.PairCode == "" {
@@ -89,8 +83,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The daemon of "mac" connects and reports its agent CLIs; a person
-	// sets up the agents.
 	if err := service.MachineConnected(ctx, model.ID(reg.MachineID), protocol.Hello{Runtimes: []protocol.RuntimeProbe{
 		{Kind: ir.KindClaude, OK: true}, {Kind: ir.KindCodex, OK: true}}}); err != nil {
 		t.Fatal(err)
@@ -112,13 +104,11 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("agents = %+v, %v", agents, err)
 	}
 
-	// Recall follows IDs.
 	obj, err := c.Recall(ctx, agents[0].ID)
 	if err != nil || obj.Type != "agent" || obj.Links["machine"] != reg.MachineID {
 		t.Fatalf("recall = %+v, %v", obj, err)
 	}
 
-	// A worker agent token reads, but cannot dispatch or manage.
 	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +124,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("worker tasks: %v", err)
 	}
 
-	// A bad body is a 400, not a 500.
 	res, err := http.Post(srv.URL+"/v1/machines/enroll", "application/json", strings.NewReader("{"))
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +133,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("bad body = %d", res.StatusCode)
 	}
 
-	// Revocation ends the machine token.
 	if err := c.RevokeMachine(ctx, reg.MachineID); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +140,6 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("revoked machine verify = %v", err)
 	}
 
-	// Revoking the client token locks the client out.
 	list, err := auth.ListClients(ctx, "")
 	if err != nil || len(list) != 1 || list[0].LastUsed.IsZero() {
 		t.Fatalf("clients = %+v, %v", list, err)

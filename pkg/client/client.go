@@ -1,5 +1,3 @@
-// Package client is the Go client of the Solax REST API. The CLI, the
-// daemon and the desktop app use it.
 package client
 
 import (
@@ -17,7 +15,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Error is a non-2xx answer of the server.
 type Error struct {
 	Status  int
 	Message string
@@ -25,20 +22,16 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("server: %d %s", e.Status, e.Message) }
 
-// Client calls one Solax server.
 type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
 }
 
-// New returns a client for baseURL with a bearer token.
 func New(baseURL, token string) *Client {
 	return &Client{BaseURL: baseURL, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
-// do sends one request. in (if not nil) is the JSON body; out (if not nil)
-// receives the JSON answer.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
 	u := strings.TrimRight(c.BaseURL, "/") + path
 	if len(query) > 0 {
@@ -96,26 +89,21 @@ func (c *Client) Machines(ctx context.Context) ([]protocol.Machine, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/machines", nil, nil, &out)
 }
 
-// EnrollMachine enrolls a machine without a token. The machine stays
-// pending until a client approves the pairing code.
 func (c *Client) EnrollMachine(ctx context.Context, r protocol.MachineEnrollment) (protocol.MachineEnrolled, error) {
 	var out protocol.MachineEnrolled
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/enroll", nil, r, &out)
 }
 
-// RegisterMachine adds an approved machine. It needs a client token.
 func (c *Client) RegisterMachine(ctx context.Context, r protocol.MachineEnrollment) (protocol.MachineEnrolled, error) {
 	var out protocol.MachineEnrolled
 	return out, c.do(ctx, http.MethodPost, "/v1/machines", nil, r, &out)
 }
 
-// ApproveMachine approves a pending machine by its pairing code.
 func (c *Client) ApproveMachine(ctx context.Context, code string) (protocol.Machine, error) {
 	var out protocol.Machine
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/approve", nil, protocol.ApproveMachineRequest{Code: code}, &out)
 }
 
-// RevokeMachine makes the token of a machine invalid.
 func (c *Client) RevokeMachine(ctx context.Context, machineID string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/machines/"+esc(machineID), nil, nil, nil)
 }
@@ -139,12 +127,10 @@ func (c *Client) SendToSuper(ctx context.Context, text string) (protocol.Message
 	return out, c.do(ctx, http.MethodPost, "/v1/super/messages", nil, protocol.TextRequest{Text: text}, &out)
 }
 
-// InterruptSuper stops the running turn of the Super Agent.
 func (c *Client) InterruptSuper(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/v1/super/interrupt", nil, nil, nil)
 }
 
-// Ping checks the server and the token.
 func (c *Client) Ping(ctx context.Context) error {
 	if err := c.do(ctx, http.MethodGet, "/healthz", nil, nil, nil); err != nil {
 		return err

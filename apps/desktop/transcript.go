@@ -12,58 +12,44 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// A transcript is what an agent did, as blocks: the messages of the user,
-// the replies of the agent, and between them its steps (reasoning and
-// tool calls), folded into one group, as chat apps show them. The chat
-// with the Super Agent and the tasks both show one; this file builds it
-// from IR events, so every runtime looks the same. transcript_view.go
-// draws it.
-
 type blockKind int
 
 const (
-	blockUser    blockKind = iota // a message from the user
-	blockReply                    // text from the agent, in markdown
-	blockSteps                    // reasoning and tool calls, folded
-	blockNote                     // one line: an error, a compaction
-	blockEvent                    // a card: a task or a workflow that ended or asks
-	blockWorking                  // the agent works, and nothing else shows it
+	blockUser blockKind = iota
+	blockReply
+	blockSteps
+	blockNote
+	blockEvent
+	blockWorking
 )
 
 type block struct {
-	// start is the first event of the work that leads to this output.
-	// The chat uses it to place a follow-up sent while a reply is pending.
 	start *ir.Event
 	kind  blockKind
-	key   string // stable while the block grows, for the list and the fold
+	key   string
 	text  string
 	steps []step
-	live  bool      // steps: the agent works on them now; reply: it streams
-	warn  bool      // note: an error or a warning
-	ev    chatEvent // event: the task or the workflow it tells of
+	live  bool
+	warn  bool
+	ev    chatEvent
 }
 
-// step is one thing the agent did: it thought, or it called a tool.
 type step struct {
 	id     string
-	kind   ir.ItemKind // ir.ItemReasoning or ir.ItemToolCall
-	text   string      // what it thought
+	kind   ir.ItemKind
+	text   string
 	tool   *ir.ToolCall
 	status ir.ItemStatus
-	took   time.Duration // 0 when unknown
+	took   time.Duration
 }
 
 func (s step) running() bool { return s.status == ir.StatusInProgress }
 
-// liveText is text that streams in for an item that is not complete yet.
 type liveText struct {
-	kind string // the delta kind: "text", "reasoning" or "tool_output"
+	kind string
 	text string
 }
 
-// eventBlocks turns the events of a session into blocks. live is the text
-// that streams in now; busy tells that the agent still works, so the last
-// steps are live.
 func eventBlocks(evs []ir.Event, live map[string]*liveText, busy bool) []block {
 	var t transcript
 	started := map[string]time.Time{}
@@ -107,13 +93,10 @@ func eventBlocks(evs []ir.Event, live map[string]*liveText, busy bool) []block {
 		if e.Type == ir.TurnCompleted || e.Type == ir.SessionExitedEvent {
 			work = nil
 		}
-		// The agent read a message of the user. What it does next answers
-		// that message too, even inside the same turn (a steer).
 		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
 			work = nil
 		}
 	}
-	// What streams in comes last, in the order of the item IDs.
 	for _, id := range slices.Sorted(maps.Keys(live)) {
 		l := live[id]
 		switch l.kind {
@@ -142,13 +125,8 @@ func eventBlocks(evs []ir.Event, live map[string]*liveText, busy bool) []block {
 	return t.blocks
 }
 
-// transcript collects blocks.
 type transcript struct{ blocks []block }
 
-// endTurn stops the steps that are still running when their turn ends. A
-// step can miss its completion, for example when the daemon could not
-// decode it; it must not spin for ever. After a good turn the agent went
-// on, so the step finished; else it was stopped.
 func (t *transcript) endTurn(turn *ir.Turn) {
 	status := ir.StatusInterrupted
 	if turn != nil && turn.Status == ir.TurnOK {
@@ -174,8 +152,6 @@ func (t *transcript) item(it *ir.Item, d time.Duration) {
 			t.blocks = append(t.blocks, block{kind: blockReply, key: it.ID, text: text})
 		}
 	case ir.ItemReasoning:
-		// Some agents keep their reasoning to themselves: with no text and
-		// no time, there is nothing to show.
 		if strings.TrimSpace(it.Text) != "" || d > 0 {
 			t.addStep(step{id: it.ID, kind: ir.ItemReasoning, text: strings.TrimSpace(it.Text), status: it.Status, took: d})
 		}
@@ -188,12 +164,9 @@ func (t *transcript) item(it *ir.Item, d time.Duration) {
 	}
 }
 
-// addStep adds s to the steps at the end, or replaces the step it
-// completes.
 func (t *transcript) addStep(s step) {
 	last := len(t.blocks) - 1
 	if last < 0 || t.blocks[last].kind != blockSteps {
-		// The key is the first step's: it stays as the group grows.
 		t.blocks = append(t.blocks, block{kind: blockSteps, key: "steps-" + s.id})
 		last++
 	}
@@ -221,17 +194,7 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-// chatBlocks lays out the conversation with the Super Agent: its
-// messages, with the steps of the agent folded above the reply they led
-// to. The messages are the truth; the events of its session add the
-// steps. A reply message matches the agent message it came from by its
-// text (the server makes one from the other). Where the agent read a
-// message of the user during its work (a steer), the steps before that
-// point stay above the message. Steps that lead to no reply yet come at
-// the end.
 func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveText, busy bool) []block {
-	// A lead is a run of steps of the events, and the reply it led to. A
-	// lead with no text ends where the agent read a message of the user.
 	type lead struct {
 		start *ir.Event
 		text  string
@@ -239,7 +202,7 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 	}
 	var (
 		leads   []lead
-		pending lead // steps that lead to no reply yet
+		pending lead
 		tail    []block
 	)
 	for _, b := range eventBlocks(evs, live, busy) {
@@ -258,21 +221,17 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 			leads = append(leads, lead{b.start, b.text, pending.steps})
 			pending = lead{}
 		case b.kind == blockReply:
-			tail = append(tail, b) // it streams: no message yet
+			tail = append(tail, b)
 		}
 	}
 
 	var out []block
-	// Keep each reply and its tools ahead of human messages that arrived
-	// after that work began. Use session order when the input was echoed.
 	inputs := chatInputEvents(msgs, evs)
 	received := make(map[string]time.Time)
 	insertWork := func(start *ir.Event, blocks ...block) {
 		at := len(out)
 		for start != nil && at > 0 && out[at-1].kind == blockUser {
 			id := out[at-1].key
-			// Some runtimes acknowledge the opening prompt just after
-			// turn.started. Its send time still precedes the turn.
 			if !start.At.IsZero() && !received[id].IsZero() && !received[id].After(start.At) {
 				break
 			}
@@ -287,7 +246,6 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 		}
 		out = slices.Insert(out, at, blocks...)
 	}
-	// carried collects the steps of leads up to the next reply or steer.
 	var carried lead
 	carry := func(l lead) {
 		if len(carried.steps) == 0 {
@@ -295,7 +253,6 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 		}
 		carried.steps = append(carried.steps, l.steps...)
 	}
-	// take returns the carried steps as a group, or nothing.
 	take := func(live bool) []block {
 		steps := carried.steps
 		carried = lead{}
@@ -305,7 +262,6 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 		live = live || slices.ContainsFunc(steps, step.running)
 		return []block{{kind: blockSteps, key: "steps-" + steps[0].id, steps: steps, live: live}}
 	}
-	// walk carries leads, and puts the steps before each steer in place.
 	walk := func(ls []lead) {
 		for _, l := range ls {
 			carry(l)
@@ -315,7 +271,7 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 			}
 		}
 	}
-	next := 0 // the first lead not used
+	next := 0
 	for _, m := range msgs {
 		switch m.Author.Kind {
 		case "human":
@@ -342,7 +298,6 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 			insertWork(l.start, append(take(false), reply)...)
 		}
 	}
-	// The steps of replies that have no message yet, and those after them.
 	walk(leads[next:])
 	carry(pending)
 	start := carried.start
@@ -353,9 +308,6 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveTe
 	return out
 }
 
-// chatInputEvents matches human messages to their delivery events in order.
-// Repeated prompts use successive echoes. Batched inputs or missing events
-// fall back to the time the server received the message.
 func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
@@ -375,9 +327,6 @@ func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 
 	return inputs
 }
 
-// taskBlocks is the transcript of a task: its prompt, then what its session
-// did. A task without events (an old one, or one that never ran) shows its
-// result; one that failed ends with its error.
 func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]*liveText) []block {
 	blocks := eventBlocks(evs, live, taskLive(j.State))
 	prompt := strings.TrimSpace(j.Prompt)
@@ -393,9 +342,6 @@ func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]*liveText) []bl
 	return blocks
 }
 
-// withWorking adds a "Working…" line at the end while the agent is busy
-// and the end does not show it already: live steps and a streaming reply
-// have their own motion.
 func withWorking(blocks []block, busy bool) []block {
 	if !busy {
 		return blocks
@@ -406,9 +352,6 @@ func withWorking(blocks []block, busy bool) []block {
 	return append(blocks, block{kind: blockWorking, key: "working"})
 }
 
-// --- how a step reads ---
-
-// toolVerb and toolArg say what a tool call did: "Ran" "git status".
 func toolVerb(t *ir.ToolCall) string {
 	switch t.Class {
 	case ir.ToolShell:
@@ -429,7 +372,6 @@ func toolVerb(t *ir.ToolCall) string {
 	return locales.ToolUsed(t.Name)
 }
 
-// toolArg is the main input of a tool call, on one line.
 func toolArg(t *ir.ToolCall) string {
 	if len(t.Files) > 0 {
 		paths := make([]string, len(t.Files))
@@ -451,8 +393,6 @@ func toolArg(t *ir.ToolCall) string {
 	return t.Name
 }
 
-// stepsTitle is the line of a closed group: "4 tools used", "Thought
-// for 2s", or what the agent does now.
 func stepsTitle(b block) string {
 	if b.live {
 		for _, s := range slices.Backward(b.steps) {
@@ -479,7 +419,6 @@ func stepsTitle(b block) string {
 	return locales.ToolsUsed(tools)
 }
 
-// presentVerb is toolVerb as it happens: "Running".
 func presentVerb(t *ir.ToolCall) string {
 	switch t.Class {
 	case ir.ToolShell, ir.ToolScript:
@@ -505,7 +444,6 @@ func thoughtFor(d time.Duration) string {
 	return locales.ThoughtFor(seconds(d))
 }
 
-// seconds writes a short duration: "4s", "2m 5s".
 func seconds(d time.Duration) string {
 	s := int(d.Round(time.Second) / time.Second)
 	if s < 60 {

@@ -11,39 +11,26 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Drawing a transcript (transcript.go): the messages in a column of
-// reading width, the steps folded into a group that opens and closes with
-// an animation, and the composer under it.
-
 const (
-	readW  = 720 // the width of a transcript and of its composer
-	stepsW = 640 // the width of the text in a group of steps
-	stepsH = 240 // the most height an open group of steps takes; it scrolls past it
-	fadeH  = 24  // the height of the fade at an end of a group that scrolls
-	eventW = 520 // the width of the card of a task or a workflow in the chat
+	readW  = 720
+	stepsW = 640
+	stepsH = 240
+	fadeH  = 24
+	eventW = 520
 )
 
-// fadeEnds fades a transcript out at its ends, so text that scrolls
-// under the header or the composer does not end on a hard cut.
 var fadeEnds = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 	{Color: ui.Transparent, At: 0}, {Color: ui.RGB(0, 0, 0), At: 0.025},
 	{Color: ui.RGB(0, 0, 0), At: 0.95}, {Color: ui.Transparent, At: 1},
 }}
 
-// fold is the open state of a group of steps, or of the output of a tool
-// call. A group is open while the agent works on it and closes when it is
-// done, until the user opens or closes it.
 type fold struct {
 	open bool
-	set  bool // the user chose
+	set  bool
 
-	// steps is the window of an open group of steps, which follows its
-	// end while the agent works.
 	steps ui.ListState
 }
 
-// foldFor returns the fold of key, open or closed as auto says unless the
-// user chose.
 func (d *desktop) foldFor(key string, auto bool) *fold {
 	f := d.folds[key]
 	if f == nil {
@@ -56,8 +43,6 @@ func (d *desktop) foldFor(key string, auto bool) *fold {
 	return f
 }
 
-// transcriptView draws blocks in a list that follows its end. empty,
-// when set, fills its place while it has no blocks.
 func (d *desktop) transcriptView(c *ui.Context, pal *palette, list *ui.ListState, blocks []block, empty func()) {
 	list.Key = func(i int) any { return blocks[i].key }
 	list.FollowEnd = true
@@ -75,7 +60,6 @@ func (d *desktop) transcriptView(c *ui.Context, pal *palette, list *ui.ListState
 			})
 		}).Grow(1).Padding(12, gutter, 28, gutter).Gap(18).MaskLinearGradient(fadeEnds)
 		if len(blocks) > 0 && !list.AtEnd() {
-			// A button to go back to the end floats over the list.
 			ui.Row(c.Key("to-end")).Absolute().Left(0).Right(0).Bottom(10).Justify(ui.Center).Children(func() {
 				b := ui.ButtonBase(c.Key("end")).Size(32, 32).Radius(16).Center().Label(locales.ScrollToEnd()).TextColor(pal.textMuted)
 				floating(b.Background(pal.popover), pal)
@@ -95,7 +79,6 @@ func (d *desktop) blockView(c *ui.Context, pal *palette, b block) {
 	switch b.kind {
 	case blockUser:
 		ui.Row(c).Justify(ui.End).Padding(0, 0, 0, 96).Children(func() {
-			// A tint of the text, not the accent, as the Codex app.
 			ui.Text(c, b.text).Selectable().FontSize(14).LineHeight(1.5).TextColor(pal.text).
 				Padding(8, 14).Radius(16).Background(pal.chip).MinWidth(0)
 		})
@@ -118,7 +101,6 @@ func (d *desktop) blockView(c *ui.Context, pal *palette, b block) {
 	}
 }
 
-// noteView is a line between messages: an error, or a compaction.
 func (d *desktop) noteView(c *ui.Context, pal *palette, b block) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		col := pal.textMuted
@@ -130,9 +112,6 @@ func (d *desktop) noteView(c *ui.Context, pal *palette, b block) {
 	})
 }
 
-// eventView is a card for a task or a workflow that the chat tells of:
-// its icon, its agent or title with its state, a line on it, and what a
-// click does, which opens it.
 func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 	ev := b.ev
 	icon, state, detail, action := agentIcon, ev.state, "", locales.OpenTask()
@@ -152,7 +131,7 @@ func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 			if !known || w.State == "waiting" {
 				action = locales.WorkflowAnswer()
 			} else {
-				state = "" // it has its answer
+				state = ""
 			}
 		case ev.state == "failed" && w.Error != "":
 			detail = w.Error
@@ -175,7 +154,6 @@ func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 				}
 			})
 			if detail != "" {
-				// A question wraps: it is what the user answers.
 				t := ui.Text(c, detail).FontSize(12.5).LineHeight(1.4).TextColor(pal.textMuted).MaxLines(1).Ellipsis("…").MinWidth(0)
 				if ev.question != "" {
 					t.MaxLines(2)
@@ -196,7 +174,6 @@ func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 	}
 }
 
-// runMark is the color of the state of a task or a workflow.
 func runMark(state string) mark {
 	switch state {
 	case "done":
@@ -211,8 +188,6 @@ func runMark(state string) mark {
 	return markQuiet
 }
 
-// stepsView is a group of steps: the icons of its steps and a quiet line
-// that tells what the agent did, which opens to show them all.
 func (d *desktop) stepsView(c *ui.Context, pal *palette, b block) {
 	f := d.foldFor(b.key, b.live)
 	p := ui.CollapsibleBase(c.Key(b.key), &f.open)
@@ -234,8 +209,6 @@ func (d *desktop) stepsView(c *ui.Context, pal *palette, b block) {
 		return
 	}
 	p.Panel(func() {
-		// A window of at most stepsH: it slides to the newest step while
-		// the agent works, unless the user scrolls up from the end.
 		w := &f.steps
 		w.Key = func(i int) any { return b.steps[i].id }
 		w.FollowEnd = b.live
@@ -252,14 +225,10 @@ func (d *desktop) stepsView(c *ui.Context, pal *palette, b block) {
 	})
 }
 
-// windowFade returns the mask that fades the window of a group of steps
-// at the ends where more is hidden (top, bottom), and false when nothing
-// is.
 func windowFade(top, bottom bool) (ui.LinearGradient, bool) {
 	if !top && !bottom {
 		return ui.LinearGradient{}, false
 	}
-	// Steps hide only when the window is stepsH high.
 	at := float32(fadeH) / stepsH
 	opaque := ui.RGB(0, 0, 0)
 	g := ui.LinearGradient{Angle: 180}
@@ -276,8 +245,6 @@ func windowFade(top, bottom bool) (ui.LinearGradient, bool) {
 	return g, true
 }
 
-// stepIcons stacks the icons of the kinds of steps of a group, as coins:
-// a turning ring first while the agent works.
 func stepIcons(c *ui.Context, pal *palette, b block) {
 	var icons []*ui.SVG
 	for _, s := range b.steps {
@@ -332,8 +299,6 @@ func stepIcon(s step) *ui.SVG {
 	return toolIcon
 }
 
-// workingView tells that the agent works while nothing else on screen
-// shows it: the message is on its way, or the turn has not started yet.
 func workingView(c *ui.Context, pal *palette) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
 		statusIcon(c, pal, "running", false, 12)
@@ -341,8 +306,6 @@ func workingView(c *ui.Context, pal *palette) {
 	})
 }
 
-// stepView is one step in an open group: what the agent thought, or the
-// tool it called, which opens to show the output.
 func (d *desktop) stepView(c *ui.Context, pal *palette, s step) {
 	if s.kind == ir.ItemReasoning {
 		ui.Column(c).Gap(3).Children(func() {
@@ -414,23 +377,15 @@ func failure(s step) string {
 	return locales.StateFailed()
 }
 
-// composer is the box to write to an agent, as the Codex app's: a
-// rounded box that floats a little over the page, the text on top and a
-// toolbar row under it, with the send button at its right. The text grows
-// to a few lines; Return sends it and Shift+Return breaks the line. info,
-// when set, fills the left of the toolbar row.
 type composer struct {
 	key, placeholder string
 	draft            *string
-	disabled         bool // nothing can take the text now
-	busy             bool // the last text is on its way
-	focus            bool // take the focus as it shows
+	disabled         bool
+	busy             bool
+	focus            bool
 	info             func()
 	send             func(text string)
-	// stop stops the agent, nil while it does not work. With no text in
-	// the draft, the button stops the agent; with text, it sends the text,
-	// which the agent reads as it works (a steer).
-	stop func()
+	stop             func()
 }
 
 func (cm composer) view(c *ui.Context, pal *palette) {
@@ -468,8 +423,6 @@ func (cm composer) view(c *ui.Context, pal *palette) {
 				}
 			})
 		})
-		// A hairline that darkens on focus, and a soft shadow in the
-		// light: no accent glow.
 		focus := box.Animate("focus", b2f(in.Focused()), 120*time.Millisecond)
 		box.Background(pal.composer).InsetShadow(0, 0, 0, 1, pal.text.Alpha(0.1+0.08*focus))
 		if !pal.dark {
@@ -478,9 +431,6 @@ func (cm composer) view(c *ui.Context, pal *palette) {
 	})
 }
 
-// sendButton is the round button at the right of the composer: filled in
-// the ink when there is text to send, faint when not, a turning ring
-// while the text is on its way.
 func sendButton(c *ui.Context, pal *palette, ready, busy bool, send func()) {
 	b := ui.ButtonBase(c.Key("send")).Size(28, 28).Radius(14).Center().Label(locales.Send()).Disabled(!ready).
 		Tooltip(locales.SendTip())
@@ -504,8 +454,6 @@ func sendButton(c *ui.Context, pal *palette, ready, busy bool, send func()) {
 	}
 }
 
-// stopButton is sendButton while the agent works and there is no text:
-// filled in the ink, with a square.
 func stopButton(c *ui.Context, pal *palette, stop func()) {
 	b := ui.ButtonBase(c.Key("stop")).Size(28, 28).Radius(14).Center().Label(locales.Stop()).Tooltip(locales.StopTip())
 	bg := pal.text

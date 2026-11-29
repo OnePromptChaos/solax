@@ -12,8 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// StartWorkflow starts a workflow script, or a saved workflow. It returns at
-// once.
 func StartWorkflow(c *gin.Context) {
 	var r protocol.StartWorkflowRequest
 	if !bind(c, &r) {
@@ -23,7 +21,6 @@ func StartWorkflow(c *gin.Context) {
 	reply(c, http.StatusAccepted, model.WireWorkflow(w, nil, false), err)
 }
 
-// SaveWorkflow keeps a workflow script under its meta.name.
 func SaveWorkflow(c *gin.Context) {
 	var r protocol.SaveWorkflowRequest
 	if !bind(c, &r) {
@@ -33,7 +30,6 @@ func SaveWorkflow(c *gin.Context) {
 	reply(c, http.StatusOK, model.WireSaved(sw, false), err)
 }
 
-// ListWorkflows returns the saved workflows and the recent runs.
 func ListWorkflows(c *gin.Context) {
 	var q struct {
 		Limit int `form:"limit"`
@@ -48,8 +44,6 @@ func ListWorkflows(c *gin.Context) {
 	}, err)
 }
 
-// GetWorkflow returns one run (a wfl_ ID, with its steps) or one saved
-// workflow (a name, with its recent runs).
 func GetWorkflow(c *gin.Context) {
 	ref := c.Param("workflow")
 	ctx, a := c.Request.Context(), middleware.Actor(c)
@@ -67,13 +61,11 @@ func GetWorkflow(c *gin.Context) {
 	}, err)
 }
 
-// CancelWorkflow stops a workflow and its active tasks.
 func CancelWorkflow(c *gin.Context) {
 	w, err := service.CancelWorkflow(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("workflow")))
 	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
 }
 
-// AnswerWorkflow answers the open question of a workflow.
 func AnswerWorkflow(c *gin.Context) {
 	var r protocol.AnswerRequest
 	if !bind(c, &r) {

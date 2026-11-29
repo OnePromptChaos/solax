@@ -28,14 +28,11 @@ func TestWithDefaultsExpandsHome(t *testing.T) {
 	if ExpandHome("/srv/code") != "/srv/code" {
 		t.Errorf("absolute path changed")
 	}
-	// Defaults that are not paths stay.
 	if got.Machine.MaxSessions != 4 {
 		t.Errorf("MaxSessions = %d, want 4", got.Machine.MaxSessions)
 	}
 }
 
-// Two processes that save the config at once must not overwrite each
-// other's temp file.
 func TestSaveConcurrent(t *testing.T) {
 	p := Paths{Dir: t.TempDir()}
 	var wg sync.WaitGroup
@@ -55,7 +52,6 @@ func TestSaveConcurrent(t *testing.T) {
 	if !strings.Contains(string(b), "https://example.com") {
 		t.Fatalf("config.yaml does not hold the value:\n%s", b)
 	}
-	// No temp file is left behind.
 	entries, err := os.ReadDir(p.Dir)
 	if err != nil {
 		t.Fatal(err)

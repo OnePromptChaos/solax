@@ -8,32 +8,23 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// The page kit, after the Codex app's settings. A page is a header over a
-// column of sections. A section is a title and a line of help, over a
-// box with a hairline edge that holds its rows, split by hairlines. A row is a label with its help at the left and its
-// control at the right. The pages use this kit, not raw boxes, so the
-// spacing is the same on all pages and changes in one place.
-
 const (
-	gutter     = 20   // the inset of a page's header and content from the page's edge
-	pageW      = 760  // the widest that a page's column grows
-	wideW      = 1040 // the same, on a page with a wide view: a timeline
-	sectionPad = 16   // the inset of a row in a section's box
-	fieldW     = 260  // the width of a control in a row
-	itemH      = 44   // a row of a list in a section
+	gutter     = 20
+	pageW      = 760
+	wideW      = 1040
+	sectionPad = 16
+	fieldW     = 260
+	itemH      = 44
 )
 
-// pageSpec is the header of a page.
 type pageSpec struct {
-	icon    *ui.SVG // nil for none
+	icon    *ui.SVG
 	title   string
-	sub     string // muted, after the title
-	actions func() // the buttons at the right
-	wide    bool   // the column grows to wideW, not pageW
+	sub     string
+	actions func()
+	wide    bool
 }
 
-// showPage draws the header and, under it, body: the sections of the page in
-// a column that scrolls.
 func (d *desktop) showPage(c *ui.Context, p pageSpec, body func()) {
 	d.header(c, p)
 	ui.Scroll(c.Key("page")).Grow(1).MinHeight(0).Children(func() {
@@ -47,11 +38,6 @@ func (d *desktop) showPage(c *ui.Context, p pageSpec, body func()) {
 	})
 }
 
-// header is the top of a page, as the Codex app's: its icon, title and
-// subtitle, centered on the line of the traffic lights, and its buttons.
-// No hairline: the page scrolls under it and fades out. With the
-// sidebar hidden it starts after the traffic lights, with a button to
-// show the sidebar again.
 func (d *desktop) header(c *ui.Context, p pageSpec) {
 	pal := paletteFor(c)
 	bar := c.TitleBar()
@@ -74,30 +60,23 @@ func (d *desktop) header(c *ui.Context, p pageSpec) {
 	})
 }
 
-// --- sections ---
-
-// sectionSpec is the head of a section. All fields are optional.
 type sectionSpec struct {
 	title   string
-	count   string  // faint, after the title, as "3"
-	desc    string  // a line of help under the title
-	lead    func()  // before the title, as an avatar
-	actions func()  // at the right of the title
-	footer  func()  // the buttons under the rows, at the right
-	rows    rowKind // how the rows show
+	count   string
+	desc    string
+	lead    func()
+	actions func()
+	footer  func()
+	rows    rowKind
 }
 
-// rowKind is how the rows of a section show.
 type rowKind int
 
 const (
-	settingRows rowKind = iota // settings: a label at the left, a control at the right
-	listRows                   // a list: each row lit when hovered, filled when chosen
+	settingRows rowKind = iota
+	listRows
 )
 
-// section draws a head (its title, its count, its buttons and a line of
-// help), then a box with the rows that body builds (row, stackRow,
-// listItem, note), split by hairlines, then the footer's buttons.
 func section(c *ui.Context, key string, s sectionSpec, body func()) {
 	pal := paletteFor(c)
 	ui.Column(c.Key(key)).Gap(10).Children(func() {
@@ -130,7 +109,6 @@ func section(c *ui.Context, key string, s sectionSpec, body func()) {
 	})
 }
 
-// row is a setting: label and help at the left, control at the right.
 func row(c *ui.Context, key, label, help string, control func()) {
 	pal := paletteFor(c)
 	ui.Row(c.Key(key)).Gap(20).AlignItems(ui.Center).MinHeight(52).Padding(10, sectionPad).Children(func() {
@@ -146,8 +124,6 @@ func row(c *ui.Context, key, label, help string, control func()) {
 	})
 }
 
-// stackRow is a setting whose control takes the whole width, under its
-// label: a text area.
 func stackRow(c *ui.Context, key, label, help string, control func()) {
 	pal := paletteFor(c)
 	ui.Column(c.Key(key)).Gap(8).Padding(12, sectionPad).Children(func() {
@@ -161,7 +137,6 @@ func stackRow(c *ui.Context, key, label, help string, control func()) {
 	})
 }
 
-// valueText is the value of a read-only row, at its right.
 func valueText(c *ui.Context, text string, mono bool) ui.Element {
 	pal := paletteFor(c)
 	t := ui.Text(c, text).FontSize(13).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MaxWidth(380).Selectable()
@@ -171,8 +146,6 @@ func valueText(c *ui.Context, text string, mono bool) ui.Element {
 	return t
 }
 
-// listItem is a row of a list section: lit when hovered, filled when
-// chosen. Build its content in fn; check Clicked on the result.
 func listItem(c *ui.Context, key string, selected bool, label string, fn func()) ui.Element {
 	pal := paletteFor(c)
 	r := ui.ButtonBase(c.Key(key)).MinHeight(itemH).Padding(0, sectionPad).Gap(10).AlignItems(ui.Center).Label(label)
@@ -188,15 +161,11 @@ func listItem(c *ui.Context, key string, selected bool, label string, fn func())
 	return r
 }
 
-// note is a quiet line in a section, as when a list is empty.
 func note(c *ui.Context, text string) {
 	pal := paletteFor(c)
 	ui.Text(c, text).FontSize(13).LineHeight(1.45).TextColor(pal.textMuted).Padding(14, sectionPad)
 }
 
-// --- small pieces ---
-
-// mark is the color of a chip or a dot.
 type mark int
 
 const (
@@ -221,8 +190,6 @@ func (m mark) color(pal *palette) ui.Color {
 	return pal.textMuted
 }
 
-// chip is a small tag: a runtime, a role, a state. It is a tint of its
-// mark, not a solid fill, so a row of chips stays quiet.
 func chip(c *ui.Context, text string, m mark) ui.Element {
 	pal := paletteFor(c)
 	col := m.color(pal)
@@ -234,7 +201,6 @@ func chip(c *ui.Context, text string, m mark) ui.Element {
 		Padding(2, 7).Radius(6).Background(bg)
 }
 
-// dot is a small disc in a mark: online, offline.
 func dot(c *ui.Context, m mark) ui.Element {
 	pal := paletteFor(c)
 	col := m.color(pal)
@@ -244,8 +210,6 @@ func dot(c *ui.Context, m mark) ui.Element {
 	return ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(col)
 }
 
-// avatar is the badge before the title of a detail section: an icon on a
-// tint of the mark.
 func avatar(c *ui.Context, svg *ui.SVG, m mark) {
 	pal := paletteFor(c)
 	col := m.color(pal)
@@ -254,7 +218,6 @@ func avatar(c *ui.Context, svg *ui.SVG, m mark) {
 	})
 }
 
-// onOff is the mark and the word of an online state.
 func onOff(online bool) (mark, string) {
 	if online {
 		return markGood, locales.Online()

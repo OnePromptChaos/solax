@@ -20,7 +20,6 @@ func setCmd() *cobra.Command {
 	return cmd
 }
 
-// setLangCmd sets the language of the CLI in config.yaml.
 func setLangCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "lang <en|zh-Hans|auto>",
@@ -128,10 +127,6 @@ func setMachineCmd() *cobra.Command {
 	return cmd
 }
 
-// saveBackend sets the server of this machine and, if token is not empty,
-// the client token. The machine identity belongs to one server, so a new
-// URL, or resetMachine, removes it; the next "daemon start" sets the
-// machine up again. It reports if the machine identity was removed.
 func saveBackend(p localconfig.Paths, rawURL, token string, resetMachine bool) (machineReset bool, err error) {
 	cfg, err := p.Load()
 	if err != nil {

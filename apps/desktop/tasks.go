@@ -11,8 +11,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// openTask shows a task on the tasks page, marks it read and loads its
-// events.
 func (d *desktop) openTask(id string) {
 	d.page, d.taskSel, d.followDraft, d.status = pageTasks, id, "", ""
 	d.markRead(id)
@@ -20,9 +18,6 @@ func (d *desktop) openTask(id string) {
 	d.loadEvents(id)
 }
 
-// tasksPage shows the open task, or the list of all tasks when none is
-// open. The sidebar lists the recent tasks too, so the task takes the
-// whole card.
 func (d *desktop) tasksPage(c *ui.Context) {
 	if j, ok := d.task(d.taskSel); ok {
 		d.taskDetail(c, j)
@@ -53,7 +48,6 @@ func (d *desktop) tasksPage(c *ui.Context) {
 	})
 }
 
-// taskListRow is a task in the list of all tasks, on one line.
 func (d *desktop) taskListRow(c *ui.Context, pal *palette, j protocol.Task) {
 	row := listItem(c, j.ID, false, j.Title, func() {
 		statusIcon(c, pal, j.State, d.unread[j.ID], 15)
@@ -85,7 +79,6 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 	blocks := withWorking(taskBlocks(j, d.events[j.SessionID], d.live[j.SessionID]), taskLive(j.State))
 	d.transcriptView(c, pal, &d.taskList, blocks, nil)
 	closed := j.State == "cancelled"
-	// While a turn runs, input steers it; otherwise it starts a new turn.
 	steer := j.State == "running"
 	placeholder := locales.TaskFollowUp(j.Agent)
 	switch {
@@ -121,8 +114,6 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 	cm.view(c, pal)
 }
 
-// interruptTask stops the running turn of a task. The task fails as
-// interrupted, on the stream; more input starts it again.
 func (d *desktop) interruptTask(id string) {
 	if d.stopping {
 		return
@@ -144,8 +135,6 @@ func (d *desktop) interruptTask(id string) {
 	}
 }
 
-// ago says how long ago at was: "just now", "5 min ago", "2 h ago", then
-// the day and time.
 func ago(at time.Time) string {
 	d := time.Since(at)
 	switch {
@@ -159,7 +148,6 @@ func ago(at time.Time) string {
 	return at.Local().Format(locales.AgoLayout())
 }
 
-// since is ago in short, for a narrow column: "now", "5m", "3h", "2d".
 func since(at time.Time) string {
 	d := time.Since(at)
 	switch {
@@ -175,8 +163,6 @@ func since(at time.Time) string {
 	return at.Local().Format(locales.SinceLayout())
 }
 
-// taskPlace says where a task works: its agent, its project and the
-// machine of its agent. A task without a project shows no project.
 func (d *desktop) taskPlace(c *ui.Context, pal *palette, j protocol.Task) {
 	part := func(icon *ui.SVG, text string) {
 		ui.Icon(c, icon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)

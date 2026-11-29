@@ -7,16 +7,10 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// How the sidebar groups the recent tasks, as the Codex app groups its
-// threads: by project (the folder that the task works in), by agent, or
-// not at all. The prefs keep the choice. No UI here, so the tests cover
-// the rules; sidebar.go draws the groups.
-
-// grouping is a way to group the tasks.
 type grouping struct {
-	id    string        // the prefs value
-	label func() string // the Settings label, in the language shown
-	menu  func() string // the item of the sidebar menu
+	id    string
+	label func() string
+	menu  func() string
 }
 
 var groupings = []grouping{
@@ -25,10 +19,8 @@ var groupings = []grouping{
 	{"none", locales.GroupNone, locales.GroupByNone},
 }
 
-// defaultGrouping is the Codex app's default.
 const defaultGrouping = "project"
 
-// validGrouping tells whether id names a grouping.
 func validGrouping(id string) bool {
 	for _, g := range groupings {
 		if g.id == id {
@@ -38,7 +30,6 @@ func validGrouping(id string) bool {
 	return false
 }
 
-// groupingLabel is the label of a grouping, for Settings.
 func groupingLabel(id string) string {
 	for _, g := range groupings {
 		if g.id == id {
@@ -48,7 +39,6 @@ func groupingLabel(id string) string {
 	return ""
 }
 
-// groupingIDs are the prefs values of the groupings, for Settings.
 func groupingIDs() []string {
 	ids := make([]string, len(groupings))
 	for i, g := range groupings {
@@ -57,19 +47,14 @@ func groupingIDs() []string {
 	return ids
 }
 
-// taskGroup is a group of tasks in the sidebar. With no grouping there is
-// one group, with no key and no title.
 type taskGroup struct {
-	key   string // stable across reloads: the prefs keep the closed groups by it
+	key   string
 	title string
 	tip   string
 	icon  *ui.SVG
 	tasks []protocol.Task
 }
 
-// groupTasks groups tasks by the grouping id. The groups and the tasks in
-// them keep the order of tasks, newest first, so the group with the newest
-// task comes first.
 func groupTasks(tasks []protocol.Task, agents []protocol.Agent, projects []protocol.Project, id string) []taskGroup {
 	if id == "none" {
 		if len(tasks) == 0 {
@@ -92,7 +77,6 @@ func groupTasks(tasks []protocol.Task, agents []protocol.Agent, projects []proto
 	return out
 }
 
-// groupOf is the group of a task, without its tasks.
 func groupOf(j protocol.Task, agents []protocol.Agent, projects []protocol.Project, id string) taskGroup {
 	if id == "agent" {
 		g := taskGroup{key: "agent:" + j.Agent, title: j.Agent, icon: agentIcon}
@@ -108,7 +92,6 @@ func groupOf(j protocol.Task, agents []protocol.Agent, projects []protocol.Proje
 		return taskGroup{key: "project:", title: locales.GroupNoProject(), tip: locales.GroupNoProjectTip(), icon: folderIcon}
 	}
 	g := taskGroup{key: "project:" + j.ProjectID, title: j.Project, icon: folderIcon}
-	// A removed project is not in the list: the task still names it.
 	for _, p := range projects {
 		if p.ID == j.ProjectID {
 			g.tip = locales.DirOn(p.Path, p.Machine)
@@ -117,7 +100,6 @@ func groupOf(j protocol.Task, agents []protocol.Agent, projects []protocol.Proje
 	return g
 }
 
-// agentOf finds the agent of a task: by ID, else by name.
 func agentOf(j protocol.Task, agents []protocol.Agent) (protocol.Agent, bool) {
 	for _, a := range agents {
 		if j.AgentID != "" && a.ID == j.AgentID {
@@ -132,7 +114,6 @@ func agentOf(j protocol.Task, agents []protocol.Agent) (protocol.Agent, bool) {
 	return protocol.Agent{}, false
 }
 
-// sidebarTasks are the tasks in the order the sidebar shows them.
 func sidebarTasks(groups []taskGroup) []protocol.Task {
 	var out []protocol.Task
 	for _, g := range groups {

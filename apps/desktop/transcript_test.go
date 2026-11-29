@@ -31,8 +31,6 @@ func kinds(bs []block) []blockKind {
 	return out
 }
 
-// Steps fold into one group before the reply they led to; a tool call
-// that started replaces its step as it completes; reasoning has its time.
 func TestEventBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	evs := []ir.Event{
@@ -41,7 +39,7 @@ func TestEventBlocks(t *testing.T) {
 		done(3, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Let me look."}, t0.Add(2*time.Second)),
 		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("ls")}, At: t0},
 		done(5, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls")}, t0.Add(time.Second)),
-		done(6, ir.Item{ID: "r2", Kind: ir.ItemReasoning}, t0), // hidden reasoning: no text, no time
+		done(6, ir.Item{ID: "r2", Kind: ir.ItemReasoning}, t0),
 		done(7, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Done."}, t0),
 		{Seq: 8, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test")}, At: t0},
 	}
@@ -61,7 +59,6 @@ func TestEventBlocks(t *testing.T) {
 		t.Fatalf("live group = %+v, title %q", last, stepsTitle(last))
 	}
 
-	// Streaming text: reasoning joins the steps, agent text is a reply.
 	live := map[string]*liveText{"r9": {kind: "reasoning", text: "hmm"}, "z9": {kind: "text", text: "Almost"}}
 	bs = eventBlocks(evs[:7], live, true)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockReply, blockSteps, blockReply}) {
@@ -72,9 +69,6 @@ func TestEventBlocks(t *testing.T) {
 	}
 }
 
-// A tool call that never got its completion stops when its turn ends: it
-// must not spin for ever. After a good turn it counts as done; after an
-// interrupted one, as stopped.
 func TestEndTurnStopsOpenSteps(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	open := func(seq uint64, id string) ir.Event {
@@ -96,15 +90,11 @@ func TestEndTurnStopsOpenSteps(t *testing.T) {
 			t.Errorf("turn %s: blocks %+v; want one stopped step with status %s", tc.turn, bs, tc.want)
 		}
 	}
-	// Before the turn ends, the step runs.
 	if bs := eventBlocks([]ir.Event{open(1, "t1")}, nil, true); !bs[0].steps[0].running() {
 		t.Error("open turn: the step does not run")
 	}
 }
 
-// The chat takes the messages as they are and puts the steps of the
-// Super Agent above the reply each led to. Steps with no reply yet come
-// last; a turn that only dispatched joins the steps of the next reply.
 func TestChatBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	msg := func(id, kind, text string) protocol.Message {
@@ -135,14 +125,11 @@ func TestChatBlocks(t *testing.T) {
 	if !bs[6].live || bs[6].key != "steps-t3" {
 		t.Fatalf("tail = %+v", bs[6])
 	}
-	// Without events (an old server), the chat is the messages alone.
 	if got := kinds(chatBlocks(msgs, nil, nil, false)); !slices.Equal(got, []blockKind{blockUser, blockReply, blockEvent, blockReply}) {
 		t.Fatalf("no events: %v", got)
 	}
 }
 
-// A group opens while the agent works and closes when it is done, unless
-// the user opened or closed it.
 func TestFolds(t *testing.T) {
 	d := testDesktop(t)
 	if f := d.foldFor("g", true); !f.open {
@@ -157,7 +144,6 @@ func TestFolds(t *testing.T) {
 	}
 }
 
-// Return sends the draft; Shift+Return does not.
 func TestComposer(t *testing.T) {
 	var sent []string
 	draft := ""
@@ -176,8 +162,6 @@ func TestComposer(t *testing.T) {
 	}
 }
 
-// While the agent works, the button stops it when the draft is empty, and
-// sends a steer when the draft has text.
 func TestComposerStop(t *testing.T) {
 	var sent []string
 	stops := 0
@@ -224,9 +208,6 @@ func TestWithWorking(t *testing.T) {
 	}
 }
 
-// A follow-up arrives after the first tool but before its answer. The
-// agent reads it when the answer is complete. The same order must hold
-// during streaming, on completion, and on reload.
 func TestChatFollowUpDuringReply(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
@@ -271,9 +252,6 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 	}
 }
 
-// A steer arrives while a tool runs. The agent reads it after the tool,
-// and goes on in the same turn. The steps before the steer stay above it;
-// those after it, and the reply, come below it.
 func TestChatSteerDuringTurn(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
@@ -300,7 +278,7 @@ func TestChatSteerDuringTurn(t *testing.T) {
 		msgs, events int
 		busy         bool
 		keys         []string
-		live         string // the key of the live block, if any
+		live         string
 	}{
 		{"sent during the tool", 2, 3, true, []string{"m1", "steps-t1", "m2"}, "steps-t1"},
 		{"read after the tool", 2, 5, true, []string{"m1", "steps-t1", "m2"}, ""},
@@ -325,8 +303,6 @@ func TestChatSteerDuringTurn(t *testing.T) {
 }
 
 func TestStepsWindowFollowsEnd(t *testing.T) {
-	// The window of a live group of steps shows its newest step as steps
-	// come, until the user scrolls up from the end.
 	d := sampleDesktop(t)
 	d.page, d.taskSel = pageTasks, "tsk_1"
 	d.tasks[0].SessionID = "ses_1"
@@ -347,7 +323,6 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 	if r, ok := tt.Find("echo newest"); !ok || r.H == 0 {
 		t.Fatalf("the window does not slide to a new step: %q", tt.Texts())
 	}
-	// Scrolled up, the window stays where the user put it.
 	r, _ := tt.Find("echo newest")
 	tt.Scroll(r.X, r.Y, 0, -400)
 	tt.Advance(time.Second)
@@ -358,7 +333,6 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 }
 
 func TestEventCardsOpen(t *testing.T) {
-	// A card of a task opens the task; a card of a workflow opens the run.
 	d := sampleDesktop(t)
 	d.page = pageChat
 	d.messages = append(d.messages,

@@ -32,8 +32,6 @@ func TestGoldenToolAndText(t *testing.T) {
 	}
 }
 
-// A denied tool call gives a system/permission_denied record whose message
-// is a string, not an object. It must not break the decode.
 func TestPermissionDenied(t *testing.T) {
 	d := NewDecoder()
 	recs := []string{
@@ -56,8 +54,6 @@ func TestPermissionDenied(t *testing.T) {
 	}
 }
 
-// system/init with another permission mode than the session asked for
-// gives one warning; the same mode gives none.
 func TestPermissionModeWarning(t *testing.T) {
 	tests := []struct {
 		mode, init string
@@ -72,7 +68,7 @@ func TestPermissionModeWarning(t *testing.T) {
 		d.Mode = tt.mode
 		rec := `{"type":"system","subtype":"init","permissionMode":"` + tt.init + `","session_id":"s"}`
 		var got int
-		for range 2 { // one warning per session, not per init
+		for range 2 {
 			evs, err := d.Decode([]byte(rec))
 			if err != nil {
 				t.Fatal(err)
@@ -89,10 +85,6 @@ func TestPermissionModeWarning(t *testing.T) {
 	}
 }
 
-// An input written during a turn steers it: Claude Code reads it between
-// two model calls and replays it there, and one result ends the turn. The
-// user message item comes at the replay, inside the turn, and a replay
-// while idle opens the next turn with cause "input".
 func TestReplaySteer(t *testing.T) {
 	d := NewDecoder()
 	replay := func(text string) string {
@@ -134,7 +126,6 @@ func TestReplaySteer(t *testing.T) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
 
-	// Output with no input read opens a turn with cause "auto".
 	evs = nil
 	decode(`{"type":"assistant","message":{"id":"msg_3","role":"assistant","content":[{"type":"text","text":"more"}]},"session_id":"s"}`)
 	if evs[0].Type != ir.TurnStarted || evs[0].Turn.Cause != ir.CauseAuto {

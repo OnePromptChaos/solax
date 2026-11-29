@@ -25,8 +25,6 @@ func serveWithClaims(t *testing.T, mw gin.HandlerFunc, cl auth.Claims) int {
 	return w.Code
 }
 
-// A plain worker agent token must not reach the management routes. This is
-// the case that let any agent create workspaces and tasks.
 func TestRequireClientOrSuper(t *testing.T) {
 	cases := []struct {
 		name string

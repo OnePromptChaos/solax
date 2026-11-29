@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 )
 
-// withSecret sets the signing secret for one test.
 func withSecret(t *testing.T, s string) {
 	old := secret
 	SetSecret([]byte(s))
@@ -55,12 +54,10 @@ func TestAgentTokenTampered(t *testing.T) {
 	body := strings.TrimPrefix(token, PrefixAgent)
 	payload, sig, _ := strings.Cut(body, ".")
 
-	// A rewritten payload with the old signature.
 	forged := PrefixAgent + payload[:len(payload)-1] + "A." + sig
 	if _, err := Verify(ctx, forged); err == nil {
 		t.Fatal("a forged claims part was accepted")
 	}
-	// A token signed with another secret.
 	SetSecret([]byte("other-secret"))
 	other, err := IssueToken(ctx, model.TokenRequest{AgentID: "agt_1"})
 	SetSecret([]byte("test-secret"))

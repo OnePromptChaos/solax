@@ -9,43 +9,32 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// The graph view of a run: a node for each step, from left to right in
-// the order they ran, joined by edges. Steps that ran at the same time
-// stand in one column. A loop is a frame that shows one round at a time,
-// with tabs for its rounds and an edge back to its start; the edges into
-// a step that works flow. The view scrolls sideways and follows the step
-// that works.
-
 const (
 	gNodeW    = 196
 	gNodeH    = 60
-	gGapX     = 60 // between columns: room for the edges
-	gGapY     = 14 // between the nodes of a column
+	gGapX     = 60
+	gGapY     = 14
 	gPad      = 22
-	gHeadH    = 26 // the phase names over the nodes
-	gLoopHead = 38 // the head of a loop frame: its name and rounds
+	gHeadH    = 26
+	gLoopHead = 38
 	gLoopPad  = 14
-	gReturnH  = 40 // the edge back to the start of a loop, under its frame
+	gReturnH  = 40
 )
 
-// gCol is a column of the graph: the steps of one stage, or a planned
-// phase.
 type gCol struct {
 	steps []tlStep
-	phase int // the index of its phase in the timeline
-	loop  int // the index of its loop; -1 out of a loop
+	phase int
+	loop  int
 	round int
-	plan  bool // a planned phase: one ghost node
+	plan  bool
 }
 
-// gLoop is a loop of the graph.
 type gLoop struct {
-	key    string // the loop's key in wfState.rounds
+	key    string
 	head   tlBlock
 	rounds []int
 }
 
-// graphCols lays the steps of tl out in columns, and finds the loops.
 func graphCols(tl timeline) ([]gCol, []gLoop) {
 	var cols []gCol
 	var loops []gLoop
@@ -77,19 +66,16 @@ func graphCols(tl timeline) ([]gCol, []gLoop) {
 	return cols, loops
 }
 
-// gPlaced is a column that shows, with its x.
 type gPlaced struct {
 	gCol
 	x float32
 }
 
-// gFrame is a loop frame as it shows.
 type gFrame struct {
 	loop        int
 	left, right float32
 }
 
-// graphView shows a run as a graph.
 func (d *desktop) graphView(c *ui.Context, pal *palette, tl timeline) {
 	cols, loops := graphCols(tl)
 	if d.wf.rounds == nil {
@@ -102,7 +88,6 @@ func (d *desktop) graphView(c *ui.Context, pal *palette, tl timeline) {
 		return l.rounds[len(l.rounds)-1]
 	}
 
-	// Place the columns that show: a loop shows the columns of one round.
 	var placed []gPlaced
 	var frames []gFrame
 	x, rows, prev := float32(gPad), 1, -1
@@ -112,7 +97,7 @@ func (d *desktop) graphView(c *ui.Context, pal *palette, tl timeline) {
 		}
 		if col.loop != prev {
 			if prev >= 0 {
-				x += gLoopPad // close the frame before
+				x += gLoopPad
 			}
 			if col.loop >= 0 {
 				frames = append(frames, gFrame{loop: col.loop, left: x})
@@ -159,7 +144,6 @@ func (d *desktop) graphView(c *ui.Context, pal *palette, tl timeline) {
 			for _, f := range frames {
 				l := loops[f.loop]
 				d.loopHead(c, pal, l, shown(l), f.left, top-gLoopHead)
-				// What the loop says of itself, on its edge back.
 				text, m := loopChip(l.head)
 				ui.Row(c.Key("loop-chip-" + l.key)).Absolute().Left(f.left).Width(f.right - f.left).
 					Top(top + nodesH + gLoopPad + gReturnH - 20).Justify(ui.Center).Children(func() {
@@ -184,11 +168,8 @@ func (d *desktop) graphView(c *ui.Context, pal *palette, tl timeline) {
 	})
 }
 
-// paintGraph paints what is under the nodes: a grid of dots, the phase
-// names, the loop frames and their edges back, and the edges.
 func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect, placed []gPlaced, frames []gFrame, loops []gLoop,
 	nodeY func(gPlaced, int) float32, bottom float32) {
-	// The dots, only where they show.
 	vis := p.Visible()
 	for y := r.Y + 9; y < r.Y+r.H; y += 18 {
 		if y < vis.Y || y > vis.Y+vis.H {
@@ -201,8 +182,6 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 		}
 	}
 
-	// The phase names, over the first column of each phase, with a line
-	// between phases.
 	last := -1
 	for i, col := range placed {
 		if col.phase == last {
@@ -216,8 +195,6 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 		}
 	}
 
-	// The loop frames, and the edge from the end of each back to its
-	// start.
 	for _, f := range frames {
 		col := markColor(pal, loops[f.loop].head)
 		fr := ui.Rect{X: r.X + f.left, Y: r.Y + gPad + gHeadH, W: f.right - f.left, H: bottom - (gPad + gHeadH) + gLoopPad}
@@ -236,8 +213,6 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 		p.StrokePath(head, 1.6, col)
 	}
 
-	// The edges: each node of a column to each node of the next. An edge
-	// takes the state of the node it goes into.
 	for i := 1; i < len(placed); i++ {
 		a, b := placed[i-1], placed[i]
 		for ka := range max(len(a.steps), 1) {
@@ -247,7 +222,7 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 					st = b.steps[kb].state
 				}
 				if !a.plan && len(a.steps) > 0 && waits(a.steps[ka].state) && !waits(st) {
-					st = "planned" // nothing after a step that works has run
+					st = "planned"
 				}
 				x1, y1 := r.X+a.x+gNodeW, r.Y+nodeY(a, ka)+gNodeH/2
 				x2, y2 := r.X+b.x, r.Y+nodeY(b, kb)+gNodeH/2
@@ -256,7 +231,6 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 		}
 	}
 
-	// The halos of the nodes that wait, at their state marks.
 	for _, col := range placed {
 		for k, s := range col.steps {
 			if s.waiting() {
@@ -266,8 +240,6 @@ func (d *desktop) paintGraph(p *ui.Painter, pal *palette, tl timeline, r ui.Rect
 	}
 }
 
-// graphEdge paints an edge from (x1, y1) to (x2, y2) by the state of the
-// node it goes into.
 func graphEdge(p *ui.Painter, pal *palette, state string, x1, y1, x2, y2 float32) {
 	dx := (x2 - x1) / 2
 	edge := func() *ui.Path { return (&ui.Path{}).MoveTo(x1, y1).CubeTo(x1+dx, y1, x2-dx, y2, x2, y2) }
@@ -285,14 +257,11 @@ func graphEdge(p *ui.Painter, pal *palette, state string, x1, y1, x2, y2 float32
 	default:
 		p.StrokePath(edge(), 1.5, pal.text.Alpha(0.24))
 	}
-	// A dot where the edge goes in.
 	var in ui.Path
 	in.Circle(x2, y2, 2.5)
 	p.FillPath(&in, pal.text.Alpha(0.3))
 }
 
-// graphNode is the node of a step: its kind, its text, its agent and
-// time, and its state at the corner. A task opens on a click.
 func (d *desktop) graphNode(c *ui.Context, pal *palette, tl timeline, s tlStep, x, y float32) ui.Element {
 	text, agent := d.stepText(s.WorkflowStep)
 	if s.Kind == "ask" {
@@ -359,8 +328,6 @@ func (d *desktop) graphNode(c *ui.Context, pal *palette, tl timeline, s tlStep, 
 	return b
 }
 
-// ghostNode is a planned phase: a dashed node with its name and what it
-// will do.
 func ghostNode(c *ui.Context, pal *palette, ph tlPhase, x, y float32) {
 	ui.Row(c.Key("ghost-"+ph.title)).Absolute().Left(x).Top(y).Size(gNodeW, gNodeH).Padding(0, 12).Gap(10).AlignItems(ui.Center).
 		Draw(func(p *ui.Painter, r ui.Rect) { p.StrokeDashed(r, pal.textFaint.Alpha(0.6), 12, 1.2) }).Children(func() {
@@ -375,8 +342,6 @@ func ghostNode(c *ui.Context, pal *palette, ph tlPhase, x, y float32) {
 	})
 }
 
-// loopHead is the head of a loop frame: its name and a tab for each
-// round, to show that round's steps.
 func (d *desktop) loopHead(c *ui.Context, pal *palette, l gLoop, shown int, x, y float32) {
 	col := markColor(pal, l.head)
 	ui.Row(c.Key("loop-" + l.key)).Absolute().Left(x + 12).Top(y + gHeadH/2 + 4).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -403,10 +368,9 @@ func (d *desktop) loopHead(c *ui.Context, pal *palette, l gLoop, shown int, x, y
 	})
 }
 
-// phaseLabel is the name of a phase and its time, over its first column.
 func phaseLabel(c *ui.Context, pal *palette, tl timeline, i int, ph tlPhase, x float32) {
 	if ph.title == "" {
-		return // a script with no phases
+		return
 	}
 	st := phaseState(tl, ph)
 	ink := pal.textMuted

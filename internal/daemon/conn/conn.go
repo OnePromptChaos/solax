@@ -1,10 +1,3 @@
-// Package conn keeps the one outbound WebSocket from the daemon to the
-// server. It reconnects with backoff and sends Hello after each connect.
-//
-// Records to the server go through one ordered queue. While the server is
-// unreachable, reliable records wait in the queue (bounded) and live
-// records (deltas) are dropped. The server stores session events by
-// (session, seq), so a record sent twice is harmless.
 package conn
 
 import (
@@ -24,13 +17,9 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Variables, so tests can make them short.
 var (
 	heartbeatEvery = 15 * time.Second
-	// readTimeout ends a link that is silent for too long, such as a
-	// half-open link after a sleep or a network change. The daemon pings
-	// with each heartbeat, and the server answers each ping.
-	readTimeout = 60 * time.Second
+	readTimeout    = 60 * time.Second
 )
 
 const (
@@ -39,10 +28,8 @@ const (
 	maxBackoff   = 30 * time.Second
 )
 
-// Handler handles a command from the server and returns its ack.
 type Handler func(ctx context.Context, env protocol.Envelope) protocol.Ack
 
-// Conn is the daemon side of the daemon protocol.
 type Conn struct {
 	server    string
 	token     string
@@ -58,8 +45,6 @@ type Conn struct {
 	wake  chan struct{}
 }
 
-// New returns a Conn. hello builds the Hello record for each connect; it
-// receives the connection context, so a probe cannot outlive the link.
 func New(server, token string, hello func(ctx context.Context) protocol.Hello, heartbeat func() protocol.Heartbeat, h Handler, log *slog.Logger) *Conn {
 	if log == nil {
 		log = slog.Default()
@@ -67,7 +52,6 @@ func New(server, token string, hello func(ctx context.Context) protocol.Hello, h
 	return &Conn{server: server, token: token, hello: hello, heartbeat: heartbeat, handle: h, log: log, wake: make(chan struct{}, 1)}
 }
 
-// Run connects and reconnects until ctx ends.
 func (c *Conn) Run(ctx context.Context) error {
 	backoff := time.Second
 	for {
@@ -90,7 +74,6 @@ func (c *Conn) Run(ctx context.Context) error {
 	}
 }
 
-// URL returns the WebSocket URL of the daemon endpoint.
 func URL(server string) string {
 	u := strings.TrimRight(server, "/")
 	switch {
@@ -102,7 +85,6 @@ func URL(server string) string {
 	return u + protocol.DaemonPath
 }
 
-// session runs one connection until it fails.
 func (c *Conn) session(ctx context.Context) error {
 	ws, resp, err := websocket.DefaultDialer.DialContext(ctx, URL(c.server), http.Header{"Authorization": {"Bearer " + c.token}})
 	if err != nil {
@@ -116,15 +98,13 @@ func (c *Conn) session(ctx context.Context) error {
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(readTimeout)) })
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// Closing the connection is the only way to stop a blocked read. The
-	// close frame tells the server that the daemon left on purpose.
 	go func() {
 		<-ctx.Done()
 		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""), time.Now().Add(time.Second))
 		ws.Close()
 	}()
 
-	var wmu sync.Mutex // gorilla allows one writer at a time
+	var wmu sync.Mutex
 	write := func(env protocol.Envelope) error {
 		wmu.Lock()
 		defer wmu.Unlock()
@@ -152,10 +132,8 @@ func (c *Conn) readLoop(ctx context.Context, ws *websocket.Conn, write func(prot
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
 		if env.Type == protocol.TypeAck {
-			continue // the daemon does not wait for acks
+			continue
 		}
-		// Commands run concurrently: a slow session start must not hold up
-		// the delivery to another session.
 		go func() {
 			ack := c.handle(ctx, env)
 			if env.ID != "" {
@@ -182,7 +160,7 @@ func (c *Conn) writeLoop(ctx context.Context, write func(protocol.Envelope) erro
 			}
 		}
 		if err := write(*next); err != nil {
-			return err // the record stays queued for the next connection
+			return err
 		}
 		c.mu.Lock()
 		c.queue = c.queue[1:]
@@ -190,8 +168,6 @@ func (c *Conn) writeLoop(ctx context.Context, write func(protocol.Envelope) erro
 	}
 }
 
-// heartbeatLoop pings the server and sends a heartbeat on each tick. The
-// pong moves the read deadline.
 func (c *Conn) heartbeatLoop(ctx context.Context, ws *websocket.Conn, write func(protocol.Envelope) error) error {
 	t := time.NewTicker(heartbeatEvery)
 	defer t.Stop()
@@ -200,7 +176,6 @@ func (c *Conn) heartbeatLoop(ctx context.Context, ws *websocket.Conn, write func
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			// WriteControl may run with other writers.
 			if err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
 				return err
 			}
@@ -214,11 +189,8 @@ func (c *Conn) heartbeatLoop(ctx context.Context, ws *websocket.Conn, write func
 	}
 }
 
-// ErrQueueFull is returned when the server was away for too long.
 var ErrQueueFull = errors.New("conn: send queue full")
 
-// Send queues a record for the server. Live session events are dropped
-// while the server is not connected. It never blocks on the network.
 func (c *Conn) Send(ctx context.Context, env protocol.Envelope) error {
 	if !c.connected.Load() && isLive(env) {
 		return nil
@@ -248,7 +220,6 @@ func isLive(env protocol.Envelope) bool {
 	return se.Channel == protocol.ChannelLive
 }
 
-// Connected reports whether the connection is up.
 func (c *Conn) Connected() bool { return c.connected.Load() }
 
 func mustJSON(v any) json.RawMessage {

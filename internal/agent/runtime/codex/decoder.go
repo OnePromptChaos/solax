@@ -9,27 +9,12 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Decoder maps app-server notifications to IR events.
-//
-//	turn/started, turn/completed       → turn.*
-//	item/started, item/completed       → item.* (by ThreadItem type)
-//	item/agentMessage/delta            → item.delta (text)
-//	item/reasoning/*Delta              → item.delta (reasoning)
-//	item/commandExecution/outputDelta  → item.delta (tool_output)
-//	thread/tokenUsage/updated          → usage.updated
-//	error                              → notice
-//
-// thread/started is dropped: the session emits session.started from the
-// thread/start result. userMessage items are dropped: the session emits the
-// user message itself. Server requests (approvals) are handled by the
-// session, not here.
 type Decoder struct {
 	turnID string
-	answer string    // for app-server versions that omit items at completion
-	usage  *ir.Usage // last total, attached to turn.completed
+	answer string
+	usage  *ir.Usage
 }
 
-// NewDecoder returns a decoder for one session.
 func NewDecoder() *Decoder { return &Decoder{} }
 
 type envelope struct {
@@ -37,8 +22,6 @@ type envelope struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Decode maps one raw record (a notification). Responses and requests give
-// no events.
 func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	var e envelope
 	if err := json.Unmarshal(rec, &e); err != nil {
@@ -80,7 +63,6 @@ type tokenCount struct {
 	OutputTokens      int64 `json:"outputTokens"`
 }
 
-// Notification maps one notification.
 func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, error) {
 	var p params
 	if len(raw) > 0 {
@@ -167,7 +149,6 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 	return nil, nil
 }
 
-// Older app-servers omit the phase. Only the terminal message is eligible.
 type answerItem struct {
 	Type  string `json:"type"`
 	Phase string `json:"phase"`
@@ -181,7 +162,6 @@ func (it answerItem) answer() string {
 	return ""
 }
 
-// item is the union of the ThreadItem fields that Solax reads.
 type item struct {
 	answerItem
 	ID               string          `json:"id"`
@@ -205,8 +185,6 @@ type item struct {
 	Query     string          `json:"query"`
 }
 
-// mapItem maps a ThreadItem to an IR item. ok is false for items that the
-// IR does not show (userMessage, review mode markers, unknown types).
 func mapItem(it item) (ir.Item, bool) {
 	out := ir.Item{ID: it.ID, Native: it.Type, Status: itemStatus(it.Status)}
 	switch it.Type {
@@ -273,8 +251,6 @@ func itemStatus(s string) ir.ItemStatus {
 	return ""
 }
 
-// changeOp reads a fileChange kind. Codex sends a string ("add") or an
-// object ({"type":"update","move_path":...}).
 func changeOp(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) != nil {

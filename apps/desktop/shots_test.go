@@ -14,10 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// TestShots draws each page with sample data to PNG files, to look at the
-// layout without a server. It runs only when SOLAX_SHOTS names a folder:
-//
-//	SOLAX_SHOTS=../../tmp/shots go test -run TestShots .
 func TestShots(t *testing.T) {
 	dir := os.Getenv("SOLAX_SHOTS")
 	if dir == "" {
@@ -129,8 +125,6 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 	}
 }
 
-// sampleDesktop is a desktop with two machines, three agents, two
-// projects, a few tasks and a short chat.
 func sampleDesktop(t *testing.T) *desktop {
 	d := testDesktop(t)
 	now := time.Now()
@@ -182,8 +176,6 @@ func sampleDesktop(t *testing.T) *desktop {
 	return d
 }
 
-// longSteps is a turn in which the agent still works, with more steps
-// than the window of its group shows.
 func longSteps(now time.Time) []ir.Event {
 	evs := []ir.Event{done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Add a README to the repo."}, now)}
 	thoughts := []string{

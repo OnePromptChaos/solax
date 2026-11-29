@@ -11,14 +11,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The app says its words in the language it shows: English, its own, or
-// Simplified Chinese. They are the messages of locales/<tag>.json; "go run
-// github.com/egoist/mygo/cmd/mygo generate" writes their functions
-// (locales/catalog_gen.go). The app follows the languages of the system
-// unless Settings › Look chose one; MyGo keeps that choice.
-
-// actionTitles are the titles of the actions (internal/actions), which
-// the menu bar, the tooltips and the palette show.
 var actionTitles = map[string]func() string{
 	"settings.open":  locales.ActionSettings,
 	"palette.open":   locales.ActionGoTo,
@@ -33,7 +25,6 @@ var actionTitles = map[string]func() string{
 	"data.reload":    locales.ActionReload,
 }
 
-// menuTitle is the title of a menu of the menu bar.
 func menuTitle(menu string) string {
 	switch menu {
 	case "Go":
@@ -44,8 +35,6 @@ func menuTitle(menu string) string {
 	return menu
 }
 
-// stateWord says a task, workflow or machine state, or the state of the
-// stream.
 func stateWord(state string) string {
 	switch state {
 	case "queued":
@@ -76,8 +65,6 @@ func stateWord(state string) string {
 	return state
 }
 
-// errText says an error of the app in the language shown. The errors of
-// the server come as the server says them.
 func errText(err error) string {
 	switch {
 	case err == nil:
@@ -88,13 +75,10 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// The Language choices: the system's, or one of the app's languages,
-// each named in itself.
 const langSystem = ""
 
 func languages() []string { return []string{langSystem, "en", "zh-Hans"} }
 
-// languageLabel is the Settings label of a language choice.
 func languageLabel(tag string) string {
 	if tag == langSystem {
 		return locales.LanguageSystem()
@@ -102,8 +86,6 @@ func languageLabel(tag string) string {
 	return i18n.Autonym(tag)
 }
 
-// setLanguage shows the app in a language, "" for the system's. MyGo
-// keeps it for the next launches.
 func (d *desktop) setLanguage(tag string) {
 	d.lang = tag
 	if d.win != nil {
@@ -111,7 +93,6 @@ func (d *desktop) setLanguage(tag string) {
 	}
 }
 
-// localeChanged makes again what the app said once: the menu bar.
 func (d *desktop) localeChanged() {
 	mygo.App.SetMenu(d.menu())
 }

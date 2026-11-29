@@ -11,17 +11,10 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The facts of a run, at a glance: a strip of four cells (status,
-// duration, steps, who started it) over a quiet line with its ID. A run
-// that failed gets a callout above the strip, with its error and what to
-// do next.
-
-// runSummary shows the strip of a run.
 func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 	pal := paletteFor(c)
 	ui.Column(c.Key("summary")).Radius(12).Border(1, pal.divider).Background(pal.panel).Clip().Dividers(1, pal.divider).Children(func() {
 		ui.Row(c).Dividers(1, pal.divider).Children(func() {
-			// Status.
 			col := pal.text
 			switch w.State {
 			case "failed":
@@ -34,7 +27,6 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 				ui.Text(c, capital(stateWord(w.State))).FontSize(16).FontWeight(600).TextColor(col).SingleLine()
 			})
 
-			// Duration: it ticks while the run is live.
 			when := clock(w.CreatedAt) + " → " + clock(w.UpdatedAt)
 			if tl.live {
 				when = locales.WorkflowSince(clock(w.CreatedAt))
@@ -50,12 +42,10 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 				})
 			})
 
-			// Steps.
 			summaryCell(c, pal, locales.WorkflowStepsLabel(), stepsSub(w, tl), func() {
 				ui.Textf(c, "%d", len(w.Steps)).FontSize(16).FontWeight(600).TextColor(pal.text).FontFeatures("tnum").SingleLine()
 			})
 
-			// Who started it.
 			by := locales.WorkflowByYou()
 			if w.RequestedBy == "super" {
 				by = locales.NavChat()
@@ -65,7 +55,6 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 			})
 		})
 
-		// The ID, to copy, and the run this one resumes.
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(5, 10, 5, 18).Children(func() {
 			ui.Text(c, w.ID).Font("monospace").FontSize(11.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Selectable()
 			id := w.ID
@@ -88,8 +77,6 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 	})
 }
 
-// summaryCell is a cell of the strip: a label, a value that value
-// builds, and a line under it.
 func summaryCell(c *ui.Context, pal *palette, label, sub string, value func()) {
 	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).Padding(14, 18, 13, 18).Children(func() {
 		ui.Text(c, label).FontSize(11.5).TextColor(pal.textFaint).SingleLine()
@@ -98,8 +85,6 @@ func summaryCell(c *ui.Context, pal *palette, label, sub string, value func()) {
 	})
 }
 
-// statusSub is the line under the status: the round that works, how far a
-// stopped loop got, or the phases of a run that is done.
 func statusSub(w protocol.Workflow, tl timeline) string {
 	if r := tl.liveRound(); r != "" {
 		return r
@@ -121,8 +106,6 @@ func statusSub(w protocol.Workflow, tl timeline) string {
 	return ""
 }
 
-// stepsSub is the line under the step count: the tasks, the failed and
-// the loops.
 func stepsSub(w protocol.Workflow, tl timeline) string {
 	tasks, failed, working := 0, 0, 0
 	for _, s := range w.Steps {
@@ -141,7 +124,7 @@ func stepsSub(w protocol.Workflow, tl timeline) string {
 	case failed > 0:
 		return out + " · " + locales.WorkflowFailedCount(failed)
 	case tl.live && working > 0:
-		return out + " · " + locales.WorkflowWorkingCount(working) // the status says the round
+		return out + " · " + locales.WorkflowWorkingCount(working)
 	}
 	for _, ph := range tl.phases {
 		for _, b := range ph.blocks {
@@ -154,8 +137,6 @@ func stepsSub(w protocol.Workflow, tl timeline) string {
 	return out
 }
 
-// failureCallout shows why a run failed: the step that failed, its error,
-// and buttons to open its task or run again from it.
 func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
 	pal := paletteFor(c)
 	var bad *tlStep
@@ -196,8 +177,6 @@ func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline
 	})
 }
 
-// resumeWorkflow starts a new run of the script of w that reuses its
-// finished steps.
 func (d *desktop) resumeWorkflow(w protocol.Workflow) {
 	req := protocol.StartWorkflowRequest{Source: w.Source, Resume: w.ID}
 	if req.Source == "" {
@@ -206,10 +185,8 @@ func (d *desktop) resumeWorkflow(w protocol.Workflow) {
 	d.startWorkflow(req)
 }
 
-// clock says a time of day: "14:02".
 func clock(t time.Time) string { return t.Local().Format("15:04") }
 
-// capital starts s with a capital letter.
 func capital(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
 	return string(unicode.ToUpper(r)) + s[n:]

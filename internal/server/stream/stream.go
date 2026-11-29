@@ -1,10 +1,3 @@
-// Package stream pushes live events to connected clients over WebSocket
-// (/v1/stream). Its Publish is service.Publish.
-//
-// A client that connects reads the state from the REST API once the
-// connection is up; no push after that is lost. A client that reads too
-// slowly is disconnected rather than left with a gap: it reconnects and
-// reads the state again. Every push is a protocol.Push record.
 package stream
 
 import (
@@ -21,13 +14,11 @@ import (
 )
 
 const (
-	// queueSize is the number of pushes a client may lag behind.
 	queueSize = 1024
 	pingEvery = 30 * time.Second
 	pongWait  = 75 * time.Second
 )
 
-// Stream fans out events to the clients of each owner.
 type Stream struct {
 	mu   sync.RWMutex
 	subs map[model.ID]map[*sub]struct{}
@@ -35,28 +26,19 @@ type Stream struct {
 
 type sub struct {
 	ch   chan []byte
-	lag  chan struct{} // closed when ch is full and a push is lost
+	lag  chan struct{}
 	once sync.Once
 }
 
 func newSub() *sub { return &sub{ch: make(chan []byte, queueSize), lag: make(chan struct{})} }
 
-// lost marks that the client missed a push.
 func (sb *sub) lost() { sb.once.Do(func() { close(sb.lag) }) }
 
-// New returns a Stream.
 func New() *Stream { return &Stream{subs: map[model.ID]map[*sub]struct{}{}} }
 
-// upgrader accepts client connections. Clients authenticate with a bearer
-// token header, which a browser page cannot send cross-site, so the origin
-// check adds nothing.
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
-// Serve upgrades a client connection of an owner and sends pushes until
-// the client goes away. The caller has verified the token.
 func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner model.ID) {
-	// Subscribe before the upgrade: the client reads the state when the
-	// upgrade completes, so a push from then on must reach it.
 	sb := newSub()
 	s.add(owner, sb)
 	defer s.remove(owner, sb)
@@ -66,8 +48,6 @@ func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner model.ID) {
 	}
 	defer ws.Close()
 
-	// The client sends nothing. Reading handles its close frame and its
-	// pongs; a read error means the client is gone.
 	gone := make(chan struct{})
 	ws.SetReadLimit(4 << 10)
 	_ = ws.SetReadDeadline(time.Now().Add(pongWait))
@@ -105,8 +85,6 @@ func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner model.ID) {
 	}
 }
 
-// Publish sends an event to all clients of an owner. A client that reads
-// too slowly to take the event is disconnected.
 func (s *Stream) Publish(ctx context.Context, ownerID model.ID, event string, payload any) {
 	push := protocol.Push{Event: event}
 	if payload != nil {

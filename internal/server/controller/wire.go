@@ -8,8 +8,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Wire forms of model values. Handlers never expose model types.
-
 func wireMachine(m model.Machine) protocol.Machine {
 	runtimes := m.Runtimes
 	if runtimes == nil {
@@ -43,7 +41,6 @@ func wireProject(v service.ProjectView) protocol.Project {
 	return p
 }
 
-// mapAll maps a slice; it never returns nil, so JSON is [] and not null.
 func mapAll[T, U any](in []T, f func(T) U) []U {
 	out := make([]U, 0, len(in))
 	for _, v := range in {

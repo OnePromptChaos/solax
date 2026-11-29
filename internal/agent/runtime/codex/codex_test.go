@@ -13,9 +13,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// fakeAppServer writes a Codex stand-in that logs each request to
-// requests.jsonl and answers it with thread "th_1". It rejects the
-// methods in reject as an unknown request, as an older Codex does.
 func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -39,8 +36,6 @@ func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
 	return bin, reqFile
 }
 
-// A new or resumed thread runs without a sandbox and sends every approval
-// prompt to the session; none is rejected before it gets there.
 func TestFullAccess(t *testing.T) {
 	for _, method := range []string{"thread/start", "thread/resume"} {
 		bin, reqFile := fakeAppServer(t)
@@ -81,8 +76,6 @@ func TestFullAccess(t *testing.T) {
 	}
 }
 
-// Every approval request is approved for the session, so a stray request
-// never fails a tool call. Other requests stay unsupported.
 func TestApprove(t *testing.T) {
 	tests := []struct {
 		method, params, want string
@@ -110,8 +103,6 @@ func TestApprove(t *testing.T) {
 	}
 }
 
-// An elicitation is accepted with its approving choices or defaults, and
-// cancelled when it needs a browser or a person.
 func TestAnswerElicitation(t *testing.T) {
 	tests := []struct {
 		name, params, want string
@@ -157,7 +148,6 @@ type request struct {
 	Params map[string]any `json:"params"`
 }
 
-// requests returns the logged requests of a fake app-server, in order.
 func requests(t *testing.T, reqFile string) []request {
 	t.Helper()
 	b, err := os.ReadFile(reqFile)
@@ -185,8 +175,6 @@ func turnText(t *testing.T, params map[string]any) string {
 	return text
 }
 
-// Reminders of a prompt go to the thread as developer messages before the
-// turn. An older Codex without thread/inject_items gets them in the text.
 func TestReminders(t *testing.T) {
 	in := ir.Input{Mode: ir.ModePrompt, Text: "[user] hi", Reminders: []string{"[status] machine mac: offline"}}
 	for _, older := range []bool{false, true} {

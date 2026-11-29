@@ -1,6 +1,3 @@
-// Package control is the local control channel between "solax daemon ..."
-// commands and the running daemon: a small HTTP API on a Unix socket with
-// mode 0600.
 package control
 
 import (
@@ -19,7 +16,6 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-// Status is the answer of GET /status.
 type Status struct {
 	PID       int                        `json:"pid"`
 	Version   string                     `json:"version"`
@@ -30,7 +26,6 @@ type Status struct {
 	Sessions  map[string]ir.SessionState `json:"sessions"`
 }
 
-// Daemon is what the control server needs from the running daemon.
 type Daemon interface {
 	Status() Status
 	Reload(ctx context.Context) error
@@ -38,8 +33,6 @@ type Daemon interface {
 	Logs(ctx context.Context, w io.Writer, follow bool) error
 }
 
-// Serve serves the control API of d on the socket at path until ctx ends.
-// It removes a stale socket file first and sets mode 0600.
 func Serve(ctx context.Context, path string, d Daemon) error {
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
@@ -62,8 +55,6 @@ func Serve(ctx context.Context, path string, d Daemon) error {
 	return nil
 }
 
-// handler returns the HTTP routes: GET /status, POST /reload, POST /stop,
-// GET /logs?follow=1.
 func handler(d Daemon) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
@@ -94,13 +85,11 @@ func (f flushWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// Client calls the control API of the local daemon.
 type Client struct {
 	path string
 	hc   *http.Client
 }
 
-// NewClient returns a client for the socket at path.
 func NewClient(path string) *Client {
 	return &Client{path: path, hc: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -126,8 +115,6 @@ func (c *Client) do(ctx context.Context, method, path string) (*http.Response, e
 	return res, nil
 }
 
-// Status returns the daemon status. It returns errs.ErrUnavailable when
-// no daemon listens on the socket.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	var st Status
 	res, err := c.do(ctx, http.MethodGet, "/status")

@@ -9,22 +9,16 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Delivery planning. The server delivery loop asks for due work, sends it
-// through the hub, and reports the acks back.
-
-// Delivery is the due work of one session.
 type Delivery struct {
 	MachineID model.ID
 	SessionID model.ID
-	Ensure    *protocol.SessionEnsure // nil when the session runs
+	Ensure    *protocol.SessionEnsure
 	Input     ir.Input
 	InputIDs  []model.ID
 
-	facts []model.Fact // the facts to save when the daemon accepts the input
+	facts []model.Fact
 }
 
-// PendingDeliveries returns one delivery for each session that has unsent
-// inputs and whose machine is online.
 func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
 	var out []Delivery
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
@@ -68,7 +62,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	}
 	in, ok := batch(pending)
 	if !ok {
-		return Delivery{}, false, nil // only notes: they wait for a waking input
+		return Delivery{}, false, nil
 	}
 	d := Delivery{MachineID: m.ID, SessionID: sid}
 	if ag.Role == model.RoleSuper {
@@ -83,8 +77,6 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	for _, p := range pending {
 		d.InputIDs = append(d.InputIDs, p.ID)
 	}
-	// The ref is the first input: a batch that is resent after a lost ack
-	// has the same first input, so the daemon drops it.
 	in.Ref = string(pending[0].ID)
 	d.Input = in
 	if !ses.Live {
@@ -99,8 +91,6 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 
 func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag model.Agent, m model.Machine) (protocol.SessionEnsure, error) {
 	role := protocol.RoleWorker
-	// The Super Agent has no project: it runs the solax CLI only, in a
-	// folder of its own.
 	ws := protocol.Workspace{Kind: protocol.WorkspaceSuper}
 	if ag.Role == model.RoleSuper {
 		role = protocol.RoleSuper
@@ -128,7 +118,6 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 	return ens, nil
 }
 
-// Delivered records that the daemon accepted the input of d.
 func Delivered(ctx context.Context, d Delivery) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error {
 		if err := model.MarkInputsSent(ctx, tx, d.InputIDs); err != nil {
@@ -148,8 +137,6 @@ func Delivered(ctx context.Context, d Delivery) error {
 	})
 }
 
-// SessionLost records that the daemon does not run a session that the
-// server thought was live. The next delivery pass starts it again.
 func SessionLost(ctx context.Context, sessionID model.ID) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error {
 		ses, err := model.GetSession(ctx, tx, sessionID)
@@ -161,8 +148,6 @@ func SessionLost(ctx context.Context, sessionID model.ID) error {
 	})
 }
 
-// DeliveryFailed records that a session could not start. Its task fails;
-// the inputs stay pending for the Super Agent session, which retries.
 func DeliveryFailed(ctx context.Context, sessionID model.ID, reason string) error {
 	var task *model.Task
 	var post afterCommit

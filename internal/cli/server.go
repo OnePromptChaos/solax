@@ -22,28 +22,19 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 )
 
-// EnvSecret overrides the secret that signs agent tokens.
 const EnvSecret = "SOLAX_SECRET"
 
-// Listen addresses. "server start" is for a laptop, so it listens only on
-// the loopback interface. "server run" is for a server host.
 const (
 	addrRun   = ":8740"
 	addrStart = "127.0.0.1:8740"
 )
 
-// serverFlags holds the flags that all "solax server" commands share. The
-// files of a server are next to its database:
-//
-//	solax.db, solax.db.secret, server.pid, server.log
 type serverFlags struct{ cfg server.Config }
 
 func (f *serverFlags) dir() string     { return filepath.Dir(f.cfg.DBPath) }
 func (f *serverFlags) pidFile() string { return filepath.Join(f.dir(), "server.pid") }
 func (f *serverFlags) logFile() string { return filepath.Join(f.dir(), "server.log") }
 
-// open makes the server directory and loads the secret. Commands that
-// only look at the process (stop, status, logs) do not call it.
 func (f *serverFlags) open() error {
 	if err := os.MkdirAll(f.dir(), 0o700); err != nil {
 		return err
@@ -53,8 +44,6 @@ func (f *serverFlags) open() error {
 	return err
 }
 
-// service is "solax server run --addr addr" as a background service. It
-// is ready when the server answers on addr.
 func (f *serverFlags) service(addr string) svc.Service {
 	s := svc.Service{
 		Name:    "server",
@@ -68,8 +57,6 @@ func (f *serverFlags) service(addr string) svc.Service {
 	return s
 }
 
-// localURL returns the URL that reaches a server on addr from this
-// machine. An empty or wildcard host becomes 127.0.0.1.
 func localURL(addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -81,9 +68,6 @@ func localURL(addr string) (string, error) {
 	return "http://" + net.JoinHostPort(host, port), nil
 }
 
-// serverCmd runs and manages a Solax server. The init and token commands
-// open the database directly, so they run on the server host and need no
-// token.
 func serverCmd(g *globals) *cobra.Command {
 	f := &serverFlags{}
 	cmd := &cobra.Command{
@@ -106,7 +90,6 @@ file and the log are next to the database.`),
 			}
 			f.cfg.DBPath = p.ServerDB()
 		}
-		// Absolute, because "server start" gives it to a new process.
 		var err error
 		f.cfg.DBPath, err = filepath.Abs(f.cfg.DBPath)
 		return err
@@ -127,9 +110,6 @@ func serverRunCmd(f *serverFlags) *cobra.Command {
 			if err := f.open(); err != nil {
 				return err
 			}
-			// Listen, then lock, then open the database. A busy port fails
-			// before the lock, so "server start" never takes another
-			// program on the port for this server.
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
 				return err
@@ -189,7 +169,6 @@ func serverStopCmd(f *serverFlags) *cobra.Command {
 	}
 }
 
-// serverStatus is the output of "solax server status".
 type serverStatus struct {
 	Running bool   `json:"running"`
 	PID     int    `json:"pid,omitempty"`
@@ -218,7 +197,6 @@ func serverStatusCmd(g *globals, f *serverFlags) *cobra.Command {
 				return err
 			}
 			if !ok {
-				// A non-zero exit code, for scripts. The text is printed.
 				return errSilent
 			}
 			return nil
@@ -331,8 +309,6 @@ func printToken(cmd *cobra.Command, token string) {
 	fmt.Fprintln(cmd.ErrOrStderr(), T("  solax set backend --url URL --token-stdin"))
 }
 
-// openDB opens the database for the token commands, which run on the
-// server host and need no token. The caller closes it with model.Close.
 func (f *serverFlags) openDB(ctx context.Context) error {
 	if err := f.open(); err != nil {
 		return err
@@ -340,6 +316,4 @@ func (f *serverFlags) openDB(ctx context.Context) error {
 	return model.Open(ctx, f.cfg.DBPath)
 }
 
-// errSilent makes the command fail without a message. The command printed
-// its output already.
 var errSilent = errors.New("")

@@ -10,8 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// readInstructions runs a command with the instructions flags and returns
-// what they read.
 func readInstructions(t *testing.T, stdin string, args ...string) (string, bool, error) {
 	t.Helper()
 	var (
@@ -65,7 +63,6 @@ func TestInstructionsFlags(t *testing.T) {
 	}
 }
 
-// readOptions runs a command with the --option flag and returns what it read.
 func readOptions(t *testing.T, args ...string) (map[string]any, error) {
 	t.Helper()
 	var (

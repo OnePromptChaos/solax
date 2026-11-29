@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-// verbs are the verbs of a format, in the order of their arguments: an
-// explicit index ("%[2]s") puts a verb in its place.
 func verbs(format string) []string {
 	re := regexp.MustCompile(`%(?:\[(\d+)\])?[-+# 0-9.]*([a-zA-Z%])`)
 	var out []string
@@ -36,8 +34,6 @@ func verbs(format string) []string {
 	return out
 }
 
-// A translation takes the arguments of its English format, of the same
-// kinds, and keeps a message's line breaks at its ends.
 func TestTranslationsKeepVerbs(t *testing.T) {
 	for en, zh := range zhHans {
 		if !slices.Equal(verbs(en), verbs(zh)) {
@@ -49,8 +45,6 @@ func TestTranslationsKeepVerbs(t *testing.T) {
 	}
 }
 
-// Each message that the CLI says, as a literal given to T or Tf, or in
-// the help template, has a translation.
 func TestCLIMessagesTranslated(t *testing.T) {
 	dirs := []string{"../cli", "../localconfig"}
 	tmpl := regexp.MustCompile(`\{\{Tf? "((?:[^"\\]|\\.)*)"`)
@@ -129,8 +123,6 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-// $SOLAX_LANG, then the config, then the first locale variable that is
-// set: LC_ALL=C is English even with LANG=zh_CN.
 func TestDetect(t *testing.T) {
 	for _, tc := range []struct {
 		env        map[string]string

@@ -16,8 +16,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// testLocale is the language the tests show: English, unless a test says
-// otherwise, whatever the languages of the machine that runs them.
 var testLocale atomic.Pointer[string]
 
 func TestMain(m *testing.M) {
@@ -34,7 +32,6 @@ func inLocale(t *testing.T, tag string) {
 	t.Cleanup(func() { setTestLocale("en") })
 }
 
-// Each message has a translation, and each action and menu a title.
 func TestCatalogsComplete(t *testing.T) {
 	read := func(name string) map[string]any {
 		b, err := os.ReadFile("locales/" + name)
@@ -69,7 +66,6 @@ func TestCatalogsComplete(t *testing.T) {
 	}
 }
 
-// In Chinese, the pages say their words in Chinese.
 func TestPagesInChinese(t *testing.T) {
 	inLocale(t, "zh-Hans")
 	for page, want := range map[string][]string{
@@ -105,8 +101,6 @@ func TestPagesInChinese(t *testing.T) {
 	}
 }
 
-// The Language select names each language in itself and keeps the
-// choice; the Appearance select keeps working in another language.
 func TestLanguageChoice(t *testing.T) {
 	inLocale(t, "zh-Hans")
 	d := testDesktop(t)
@@ -129,8 +123,6 @@ func TestLanguageChoice(t *testing.T) {
 	}
 }
 
-// The upstream page kit, agent details and task grouping stay localized
-// when they contain data, not just in their empty states.
 func TestPopulatedPagesInChinese(t *testing.T) {
 	inLocale(t, "zh-Hans")
 	for _, tc := range []struct {
@@ -161,7 +153,6 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 	}
 }
 
-// Selects show translated labels, but their values remain stable IDs.
 func TestLocalizedSelectValues(t *testing.T) {
 	inLocale(t, "zh-Hans")
 	for _, tc := range []struct {
@@ -195,8 +186,6 @@ func TestLocalizedSelectValues(t *testing.T) {
 	}
 }
 
-// Group labels are computed at render time, so switching language does
-// not change the persisted grouping or leave old-language labels behind.
 func TestGroupLabelsFollowLocale(t *testing.T) {
 	inLocale(t, "en")
 	if got := groupingLabel("project"); got != "Project" {

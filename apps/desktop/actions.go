@@ -6,8 +6,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
 )
 
-// run runs an action, from the menu bar, a button or (later) the command
-// palette. It runs on the UI thread.
 func (d *desktop) run(id string) {
 	switch id {
 	case "palette.open":
@@ -22,10 +20,10 @@ func (d *desktop) run(id string) {
 	case "data.reload":
 		d.reloadAll()
 	case "nav.tasks":
-		d.taskSel = "" // the list of all tasks; a task opens from the sidebar
+		d.taskSel = ""
 		d.goTo(pageTasks)
 	case "nav.workflows":
-		d.wf.sel = "" // the list; a run opens from it
+		d.wf.sel = ""
 		d.goTo(pageWorkflows)
 	default:
 		for _, p := range navPages {
@@ -39,8 +37,6 @@ func (d *desktop) run(id string) {
 	}
 }
 
-// goTo shows a page and clears the last error, which was about the page
-// left.
 func (d *desktop) goTo(page string) {
 	d.page, d.status = page, ""
 	if page == pageTasks && d.taskSel != "" {
@@ -51,8 +47,6 @@ func (d *desktop) goTo(page string) {
 	}
 }
 
-// toggleDark turns the window to the other appearance than the one it
-// shows, over the system's.
 func (d *desktop) toggleDark() {
 	d.prefs.Appearance = "dark"
 	if mygo.Theme.IsDark() {
@@ -62,8 +56,6 @@ func (d *desktop) toggleDark() {
 	d.savePrefs()
 }
 
-// applyAppearance sets the light or dark appearance; "" follows the
-// system.
 func applyAppearance(a string) {
 	switch a {
 	case "light":
@@ -75,7 +67,6 @@ func applyAppearance(a string) {
 	}
 }
 
-// title is the title of an action, in the language shown.
 func title(id string) string {
 	if t, ok := actionTitles[id]; ok {
 		return t()
@@ -84,13 +75,11 @@ func title(id string) string {
 	return a.Title
 }
 
-// keys is the shortcut of an action as the menus show it, "" for none.
 func keys(id string) string {
 	a, _ := actions.Find(id)
 	return actions.Glyphs(a.Keys)
 }
 
-// tip is a tooltip: what a button does, with the shortcut of its action.
 func tip(label, id string) string {
 	if k := keys(id); k != "" {
 		return label + " (" + k + ")"
@@ -98,7 +87,6 @@ func tip(label, id string) string {
 	return label
 }
 
-// item is a menu bar item that runs an action.
 func (d *desktop) item(a actions.Action) *mygo.MenuItem {
 	id := a.ID
 	return &mygo.MenuItem{
@@ -115,8 +103,6 @@ func (d *desktop) items(menu string) []*mygo.MenuItem {
 	return out
 }
 
-// menu is the menu bar. The app, Go and View menus come from the action
-// list; Edit and Window are the system's.
 func (d *desktop) menu() *mygo.Menu {
 	app := append([]*mygo.MenuItem{{Role: mygo.RoleAbout}, mygo.Separator()}, d.items(actions.MenuApp)...)
 	app = append(app, mygo.Separator(),

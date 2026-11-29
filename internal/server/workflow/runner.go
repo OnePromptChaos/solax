@@ -1,8 +1,3 @@
-// Package workflow runs workflow scripts on the server (dynamic-workflow.md
-// §5–7). Each run has its own sandbox (package js). Every wait of a script
-// is a step that the service saves, so a run that starts again after a
-// server restart replays the finished steps from SQLite and goes on where it
-// stopped.
 package workflow
 
 import (
@@ -21,18 +16,15 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Limits of one run, on top of js.Limits.
 const (
-	maxWall  = 6 * time.Hour // from the start of the run
+	maxWall  = 6 * time.Hour
 	maxSteps = 200
-	maxTasks = 8 // tasks that run at once; more wait
+	maxTasks = 8
 )
 
 //go:embed prelude.js
 var preludeSource string
 
-// entrySource joins the script and the prelude. Only this module can
-// import, so the script can import nothing.
 const entrySource = `import * as script from "solax:script";
 import { makeWf } from "solax:prelude";
 
@@ -53,9 +45,8 @@ var (
 	errWall    = fmt.Errorf("workflow: ran longer than %s", maxWall)
 )
 
-// Runner runs the workflows of the server.
 type Runner struct {
-	ctx    context.Context // ends when the runner closes
+	ctx    context.Context
 	cancel context.CancelFunc
 	log    *slog.Logger
 	lim    js.Limits
@@ -65,20 +56,16 @@ type Runner struct {
 	runs map[model.ID]*run
 }
 
-// New returns a Runner. Close stops it.
 func New(log *slog.Logger) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Runner{ctx: ctx, cancel: cancel, log: log, lim: js.DefaultLimits, runs: map[model.ID]*run{}}
 }
 
-// Close stops all runs and waits for them. Their workflows stay active, so
-// the next server start resumes them.
 func (r *Runner) Close() {
 	r.cancel()
 	r.wg.Wait()
 }
 
-// Check compiles a script and reads its meta.
 func (r *Runner) Check(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
 	var meta protocol.WorkflowMeta
 	mod, err := r.compile(ctx, source)
@@ -118,7 +105,6 @@ func (r *Runner) compile(ctx context.Context, source string) (*js.Module, error)
 	return js.Link(entry, map[string]*js.Module{"solax:script": script, "solax:prelude": prelude})
 }
 
-// Start runs a workflow, unless it runs already.
 func (r *Runner) Start(id model.ID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -135,8 +121,6 @@ func (r *Runner) Start(id model.ID) {
 	}()
 }
 
-// Stop stops the run of a workflow. Its state stays as the service set
-// it.
 func (r *Runner) Stop(id model.ID) {
 	r.mu.Lock()
 	rn := r.runs[id]
@@ -146,7 +130,6 @@ func (r *Runner) Stop(id model.ID) {
 	}
 }
 
-// Wake tells a run that one of its waits may be over.
 func (r *Runner) Wake(id model.ID) {
 	r.mu.Lock()
 	rn := r.runs[id]
@@ -156,8 +139,6 @@ func (r *Runner) Wake(id model.ID) {
 	}
 }
 
-// Resume starts the runs of all workflows that run or wait, after a server
-// restart.
 func (r *Runner) Resume(ctx context.Context) error {
 	ws, err := service.ActiveWorkflows(ctx)
 	if err != nil {
