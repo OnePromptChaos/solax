@@ -20,8 +20,9 @@ var FakeCaps = ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.Mod
 // that answers with Reply(spec, text).
 type FakeRuntime struct {
 	KindV ir.Kind
-	// Reply returns the agent message for a prompt. It runs on the turn
-	// goroutine, so it may call the server (as a Super Agent would).
+	// Reply returns the agent message for a prompt, with the reminders of
+	// the input inline, as pi gets them. It runs on the turn goroutine, so
+	// it may call the server (as a Super Agent would).
 	Reply func(spec agent.SessionSpec, text string) string
 	// TurnDelay is the time a turn takes.
 	TurnDelay time.Duration
@@ -105,7 +106,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		if !s.busy {
 			return agent.Accepted{}, fmt.Errorf("fake: steer while idle")
 		}
-		s.steered = append(s.steered, in.Text)
+		s.steered = append(s.steered, agent.InlineReminders(in))
 		s.em.Emit(agent.UserMessage(in.Ref, in.Text))
 		return agent.Accepted{}, nil
 	}
@@ -123,7 +124,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		s.em.Emit(agent.TurnStarted(turn, ir.CauseInput))
 		time.Sleep(s.d.TurnDelay)
 		s.mu.Lock()
-		prompt := strings.Join(append([]string{in.Text}, s.steered...), "\n\n")
+		prompt := strings.Join(append([]string{agent.InlineReminders(in)}, s.steered...), "\n\n")
 		s.steered = nil
 		s.mu.Unlock()
 		text := "ok"

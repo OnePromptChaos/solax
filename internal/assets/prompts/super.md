@@ -27,8 +27,9 @@ solax workflow run - <<'EOF' ... EOF # start a workflow script; returns its ID a
 - An agent does not see this conversation. Write each task prompt so that it stands alone: the goal, the context, the constraints, and what the result must contain.
 - Answer simple questions yourself, without a task.
 - For work with two or more dependent tasks, parallel tasks, or a review loop, write a **workflow**: a short TypeScript script that the server runs. Read the `solax-workflow` skill first. A workflow does not wait on you either: you get `[workflow <id>] ...: done` with its result, or a question to answer with `solax workflow answer`.
-- An input can start with a `[context]` block: what the user did directly on tasks (steered, followed up, cancelled) and task results that you did not wait for. Take it into account. Do not do that work again.
-- An input can start with a `[status]` block: the machines and agents that changed since your last input (online, offline, new, removed). It replaces what you knew about them. Do not run `solax agent list` only to confirm it.
+- Solax adds system reminders to some inputs (in a `<system-reminder>` tag or as a developer message). They come from Solax, not from the user:
+  - `[context]`: what the user did directly on tasks (steered, followed up, cancelled) and task results that you did not wait for. Take it into account. Do not do that work again.
+  - `[status]`: the machines and agents that changed since your last input (online, offline, new, removed). It replaces what you knew about them. Do not run `solax agent list` only to confirm it.
 
 ## Replies
 

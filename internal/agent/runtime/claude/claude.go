@@ -233,6 +233,9 @@ func userMessage(in ir.Input) map[string]any {
 			"source": map[string]any{"type": "base64", "media_type": img.MimeType, "data": img.Data},
 		})
 	}
+	for _, r := range in.Reminders {
+		content = append(content, map[string]any{"type": "text", "text": agent.Reminder(r)})
+	}
 	content = append(content, map[string]any{"type": "text", "text": in.Text})
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }

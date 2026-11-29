@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,5 +209,24 @@ func TestPluginDir(t *testing.T) {
 	b, _ := os.ReadFile(argsFile)
 	if !strings.Contains(string(b), "--plugin-dir /assets/plugins/claudecode") {
 		t.Fatalf("args %q have no --plugin-dir", b)
+	}
+}
+
+// Each reminder is a text block in a <system-reminder> tag, before the
+// text of the input.
+func TestUserMessageReminders(t *testing.T) {
+	msg := userMessage(ir.Input{Text: "[user] hi", Reminders: []string{"[status] a", "[context]\n- b"}})
+	content := msg["message"].(map[string]any)["content"].([]map[string]any)
+	var got []string
+	for _, c := range content {
+		got = append(got, c["text"].(string))
+	}
+	want := []string{
+		"<system-reminder>\n[status] a\n</system-reminder>",
+		"<system-reminder>\n[context]\n- b\n</system-reminder>",
+		"[user] hi",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("content = %q, want %q", got, want)
 	}
 }

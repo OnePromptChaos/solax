@@ -371,6 +371,7 @@ func (s *Supervisor) flush(r *running) {
 			in.Text += "\n\n---\n\n"
 		}
 		in.Text += q.Text
+		in.Reminders = append(in.Reminders, q.Reminders...)
 		in.Images = append(in.Images, q.Images...)
 	}
 	if err := r.send(s.base, in); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -326,7 +327,7 @@ func TestSuperStatus(t *testing.T) {
 	connect(mac)
 	connect(dgx)
 	// say sends a user message and returns the input of the Super Agent.
-	say := func(text string) string {
+	say := func(text string) ir.Input {
 		t.Helper()
 		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
 			t.Fatal(err)
@@ -338,18 +339,25 @@ func TestSuperStatus(t *testing.T) {
 		if err := service.Delivered(ctx, ds[0]); err != nil {
 			t.Fatal(err)
 		}
-		return ds[0].Input.Text
+		return ds[0].Input
 	}
-	expect := func(text, want string) {
+	// expect checks the status reminder of the input of a message: none
+	// when status is "".
+	expect := func(text, status string) {
 		t.Helper()
-		if got := say(text); got != want {
-			t.Fatalf("Super Agent input:\n got %q\nwant %q", got, want)
+		in := say(text)
+		var want []string
+		if status != "" {
+			want = []string{status}
+		}
+		if in.Text != "[user] "+text || !slices.Equal(in.Reminders, want) {
+			t.Fatalf("Super Agent input = %q with reminders %q, want reminders %q", in.Text, in.Reminders, want)
 		}
 	}
 
 	// The first input only records what the Super Agent can see.
-	expect("hi", "[user] hi")
-	expect("again", "[user] again")
+	expect("hi", "")
+	expect("again", "")
 
 	// Changes do not wake the Super Agent; they go with the next input.
 	disconnect(dgx)
@@ -362,8 +370,7 @@ func TestSuperStatus(t *testing.T) {
 	expect("status?", "[status] changes since your last input:\n"+
 		"- machine dgx0: offline\n"+
 		"- agent coder@dgx0 (claude): offline\n"+
-		"- agent reviewer@mac (codex): new, offline: no working codex CLI\n\n"+
-		"[user] status?")
+		"- agent reviewer@mac (codex): new, offline: no working codex CLI")
 
 	// Only the last state counts: many flips are one line, and offline and
 	// back online before the next input is no change.
@@ -372,11 +379,10 @@ func TestSuperStatus(t *testing.T) {
 	connect(dgx)
 	expect("and now?", "[status] changes since your last input:\n"+
 		"- machine dgx0: online\n"+
-		"- agent coder@dgx0 (claude): online\n\n"+
-		"[user] and now?")
+		"- agent coder@dgx0 (claude): online")
 	disconnect(dgx)
 	connect(dgx)
-	expect("still?", "[user] still?")
+	expect("still?", "")
 
 	if err := service.RevokeMachine(ctx, e.human, dgx.ID); err != nil {
 		t.Fatal(err)
@@ -387,6 +393,5 @@ func TestSuperStatus(t *testing.T) {
 	expect("bye", "[status] changes since your last input:\n"+
 		"- machine dgx0: removed\n"+
 		"- agent coder@dgx0 (claude): removed\n"+
-		"- agent reviewer@mac (codex): removed\n\n"+
-		"[user] bye")
+		"- agent reviewer@mac (codex): removed")
 }

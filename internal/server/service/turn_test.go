@@ -1,6 +1,7 @@
 package service
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/austiecodes/solax/internal/server/model"
@@ -103,25 +104,26 @@ func TestFinishAndCancelMode(t *testing.T) {
 func TestBatch(t *testing.T) {
 	in := func(mode ir.InputMode, text string) model.Input { return model.Input{Mode: mode, Text: text} }
 	cases := []struct {
-		name     string
-		pending  []model.Input
-		wantText string
-		wantMode ir.InputMode
-		wantOK   bool
+		name    string
+		pending []model.Input
+		want    ir.Input
+		wantOK  bool
 	}{
-		{"only notes wait", []model.Input{in(ir.ModeNote, "a")}, "", "", false},
-		{"one follow-up", []model.Input{in(ir.ModeFollowUp, "do it")}, "do it", ir.ModeFollowUp, true},
-		{"steers stay a steer", []model.Input{in(ir.ModeSteer, "a"), in(ir.ModeSteer, "b")}, "a\n\n---\n\nb", ir.ModeSteer, true},
-		{"a follow-up makes the batch a follow-up", []model.Input{in(ir.ModeSteer, "a"), in(ir.ModeFollowUp, "b")}, "a\n\n---\n\nb", ir.ModeFollowUp, true},
-		{"notes go first as context",
+		{"only notes wait", []model.Input{in(ir.ModeNote, "a")}, ir.Input{}, false},
+		{"one follow-up", []model.Input{in(ir.ModeFollowUp, "do it")}, ir.Input{Mode: ir.ModeFollowUp, Text: "do it"}, true},
+		{"steers stay a steer", []model.Input{in(ir.ModeSteer, "a"), in(ir.ModeSteer, "b")},
+			ir.Input{Mode: ir.ModeSteer, Text: "a\n\n---\n\nb"}, true},
+		{"a follow-up makes the batch a follow-up", []model.Input{in(ir.ModeSteer, "a"), in(ir.ModeFollowUp, "b")},
+			ir.Input{Mode: ir.ModeFollowUp, Text: "a\n\n---\n\nb"}, true},
+		{"notes go in one context reminder",
 			[]model.Input{in(ir.ModeNote, "user steered tsk_1"), in(ir.ModeFollowUp, "[user] hi"), in(ir.ModeNote, "line 1\nline 2")},
-			"[context]\n- user steered tsk_1\n- line 1\n  line 2\n\n[user] hi", ir.ModeFollowUp, true},
+			ir.Input{Mode: ir.ModeFollowUp, Text: "[user] hi", Reminders: []string{"[context]\n- user steered tsk_1\n- line 1\n  line 2"}}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			text, mode, ok := batch(c.pending)
-			if text != c.wantText || mode != c.wantMode || ok != c.wantOK {
-				t.Fatalf("batch = (%q, %q, %v), want (%q, %q, %v)", text, mode, ok, c.wantText, c.wantMode, c.wantOK)
+			got, ok := batch(c.pending)
+			if !reflect.DeepEqual(got, c.want) || ok != c.wantOK {
+				t.Fatalf("batch = (%+v, %v), want (%+v, %v)", got, ok, c.want, c.wantOK)
 			}
 		})
 	}

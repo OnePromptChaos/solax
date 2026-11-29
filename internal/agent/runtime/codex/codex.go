@@ -5,6 +5,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -222,12 +223,15 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		}
 		return agent.Accepted{}, s.peer.Call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
 	case ir.ModePrompt:
-		err = s.peer.Call(ctx, "turn/start", map[string]any{"threadId": th, "input": input(in)}, nil)
+		var text string
+		if text, err = s.remind(ctx, th, in); err == nil {
+			err = s.peer.Call(ctx, "turn/start", map[string]any{"threadId": th, "input": input(text, in.Images)}, nil)
+		}
 	case ir.ModeSteer:
 		if turn == "" {
 			return agent.Accepted{}, fmt.Errorf("codex: steer with no open turn: %w", errs.ErrConflict)
 		}
-		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(in), "expectedTurnId": turn}, nil)
+		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images), "expectedTurnId": turn}, nil)
 	default:
 		return agent.Accepted{}, fmt.Errorf("codex: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
@@ -247,9 +251,30 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	return agent.Accepted{}, nil
 }
 
-func input(in ir.Input) []map[string]any {
-	out := []map[string]any{{"type": "text", "text": in.Text}}
-	for _, img := range in.Images {
+// remind adds the reminders of in to the thread as developer messages,
+// and returns the text for the turn. When Codex rejects
+// thread/inject_items (an older version), the reminders go in the text.
+func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, error) {
+	if len(in.Reminders) == 0 {
+		return in.Text, nil
+	}
+	items := make([]map[string]any, len(in.Reminders))
+	for i, r := range in.Reminders {
+		items[i] = map[string]any{
+			"type": "message", "role": "developer",
+			"content": []map[string]any{{"type": "input_text", "text": r}},
+		}
+	}
+	err := s.peer.Call(ctx, "thread/inject_items", map[string]any{"threadId": th, "items": items}, nil)
+	if _, ok := errors.AsType[*framing.RPCError](err); ok {
+		return agent.InlineReminders(in), nil
+	}
+	return in.Text, err
+}
+
+func input(text string, images []ir.Image) []map[string]any {
+	out := []map[string]any{{"type": "text", "text": text}}
+	for _, img := range images {
 		out = append(out, map[string]any{"type": "image", "url": "data:" + img.MimeType + ";base64," + img.Data})
 	}
 	return out

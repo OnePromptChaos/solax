@@ -14,10 +14,14 @@ const (
 
 // Input is one delivery to a session.
 type Input struct {
-	Mode   InputMode `json:"mode"`
-	Text   string    `json:"text,omitempty"`
-	Images []Image   `json:"images,omitempty"`
-	Ref    string    `json:"ref"` // Solax batch ID, for idempotency
+	Mode InputMode `json:"mode"`
+	Text string    `json:"text,omitempty"`
+	// Reminders are notes from Solax, not from the sender, that go with
+	// Text: for example, the agents that went offline. The runtime puts
+	// them where its model API keeps system text.
+	Reminders []string `json:"reminders,omitempty"`
+	Images    []Image  `json:"images,omitempty"`
+	Ref       string   `json:"ref"` // Solax batch ID, for idempotency
 }
 
 // Image is an image attached to an input.

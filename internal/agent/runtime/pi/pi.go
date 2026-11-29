@@ -247,11 +247,11 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	case ir.ModeInterrupt:
 		return agent.Accepted{}, s.command(ctx, map[string]any{"type": "abort"}, nil)
 	case ir.ModePrompt:
-		cmd = map[string]any{"type": "prompt", "message": in.Text}
+		cmd = map[string]any{"type": "prompt", "message": agent.InlineReminders(in)}
 	case ir.ModeSteer:
-		cmd = map[string]any{"type": "steer", "message": in.Text}
+		cmd = map[string]any{"type": "steer", "message": agent.InlineReminders(in)}
 	case ir.ModeFollowUp:
-		cmd = map[string]any{"type": "follow_up", "message": in.Text}
+		cmd = map[string]any{"type": "follow_up", "message": agent.InlineReminders(in)}
 	default:
 		return agent.Accepted{}, fmt.Errorf("pi: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}

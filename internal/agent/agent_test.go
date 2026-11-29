@@ -25,3 +25,13 @@ func TestFind(t *testing.T) {
 		t.Fatal("Find of an unknown kind returned no error")
 	}
 }
+
+func TestInlineReminders(t *testing.T) {
+	if got := InlineReminders(ir.Input{Text: "hi"}); got != "hi" {
+		t.Errorf("no reminders = %q, want %q", got, "hi")
+	}
+	got := InlineReminders(ir.Input{Text: "hi", Reminders: []string{"a", "b"}})
+	if want := "<system-reminder>\na\n</system-reminder>\n\n<system-reminder>\nb\n</system-reminder>\n\nhi"; got != want {
+		t.Errorf("inline = %q, want %q", got, want)
+	}
+}

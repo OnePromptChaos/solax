@@ -14,8 +14,9 @@ import (
 )
 
 // fakeAppServer writes a Codex stand-in that logs each request to
-// requests.jsonl and answers it with thread "th_1".
-func fakeAppServer(t *testing.T) (bin, reqFile string) {
+// requests.jsonl and answers it with thread "th_1". It rejects the
+// methods in reject as an unknown request, as an older Codex does.
+func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
 	t.Helper()
 	dir := t.TempDir()
 	reqFile = filepath.Join(dir, "requests.jsonl")
@@ -23,7 +24,13 @@ func fakeAppServer(t *testing.T) (bin, reqFile string) {
 		"while IFS= read -r line; do\n" +
 		"  printf '%s\\n' \"$line\" >> " + reqFile + "\n" +
 		"  id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9][0-9]*\\).*/\\1/p')\n" +
-		"  [ -n \"$id\" ] && printf '{\"id\":%s,\"result\":{\"thread\":{\"id\":\"th_1\"}}}\\n' \"$id\"\n" +
+		"  [ -z \"$id\" ] && continue\n"
+	for _, m := range reject {
+		script += "  case \"$line\" in *'\"method\":\"" + m + "\"'*)\n" +
+			"    printf '{\"id\":%s,\"error\":{\"code\":-32600,\"message\":\"unknown variant\"}}\\n' \"$id\"; continue;;\n" +
+			"  esac\n"
+	}
+	script += "  printf '{\"id\":%s,\"result\":{\"thread\":{\"id\":\"th_1\"}}}\\n' \"$id\"\n" +
 		"done\n"
 	bin = filepath.Join(dir, "fakecodex")
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -141,6 +148,88 @@ func TestAnswerElicitation(t *testing.T) {
 		b, _ := json.Marshal(res)
 		if string(b) != tt.want || (why != "") != tt.cancelled {
 			t.Errorf("%s = %s (why %q), want %s", tt.name, b, why, tt.want)
+		}
+	}
+}
+
+type request struct {
+	Method string         `json:"method"`
+	Params map[string]any `json:"params"`
+}
+
+// requests returns the logged requests of a fake app-server, in order.
+func requests(t *testing.T, reqFile string) []request {
+	t.Helper()
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []request
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var r request
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("request %q: %v", line, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func turnText(t *testing.T, params map[string]any) string {
+	t.Helper()
+	input, _ := params["input"].([]any)
+	if len(input) == 0 {
+		t.Fatalf("no input in %v", params)
+	}
+	text, _ := input[0].(map[string]any)["text"].(string)
+	return text
+}
+
+// Reminders of a prompt go to the thread as developer messages before the
+// turn. An older Codex without thread/inject_items gets them in the text.
+func TestReminders(t *testing.T) {
+	in := ir.Input{Mode: ir.ModePrompt, Text: "[user] hi", Reminders: []string{"[status] machine mac: offline"}}
+	for _, older := range []bool{false, true} {
+		var reject []string
+		if older {
+			reject = []string{"thread/inject_items"}
+		}
+		bin, reqFile := fakeAppServer(t, reject...)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if _, err := s.Send(ctx, in); err != nil {
+			t.Fatalf("older=%v: send: %v", older, err)
+		}
+		_ = s.Close(ctx)
+		cancel()
+
+		var calls []request
+		for _, r := range requests(t, reqFile) {
+			if r.Method == "thread/inject_items" || r.Method == "turn/start" {
+				calls = append(calls, r)
+			}
+		}
+		if len(calls) != 2 || calls[0].Method != "thread/inject_items" || calls[1].Method != "turn/start" {
+			t.Fatalf("older=%v: requests = %+v, want thread/inject_items then turn/start", older, calls)
+		}
+		got := turnText(t, calls[1].Params)
+		if older {
+			if want := agent.InlineReminders(in); got != want {
+				t.Errorf("older Codex: turn text = %q, want %q", got, want)
+			}
+			continue
+		}
+		if got != in.Text {
+			t.Errorf("turn text = %q, want %q", got, in.Text)
+		}
+		b, _ := json.Marshal(calls[0].Params)
+		want := `{"items":[{"content":[{"text":"[status] machine mac: offline","type":"input_text"}],"role":"developer","type":"message"}],"threadId":"th_1"}`
+		if string(b) != want {
+			t.Errorf("thread/inject_items = %s, want %s", b, want)
 		}
 	}
 }

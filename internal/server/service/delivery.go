@@ -66,7 +66,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	if err != nil || len(pending) == 0 {
 		return Delivery{}, false, err
 	}
-	text, mode, ok := batch(pending)
+	in, ok := batch(pending)
 	if !ok {
 		return Delivery{}, false, nil // only notes: they wait for a waking input
 	}
@@ -77,15 +77,16 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 			return Delivery{}, false, err
 		}
 		if status != "" {
-			text = status + "\n\n" + text
+			in.Reminders = append([]string{status}, in.Reminders...)
 		}
 	}
-	for _, in := range pending {
-		d.InputIDs = append(d.InputIDs, in.ID)
+	for _, p := range pending {
+		d.InputIDs = append(d.InputIDs, p.ID)
 	}
 	// The ref is the first input: a batch that is resent after a lost ack
 	// has the same first input, so the daemon drops it.
-	d.Input = ir.Input{Mode: mode, Text: text, Ref: string(pending[0].ID)}
+	in.Ref = string(pending[0].ID)
+	d.Input = in
 	if !ses.Live {
 		ens, err := ensureFor(ctx, db, ses, ag, m)
 		if err != nil {

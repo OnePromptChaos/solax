@@ -80,30 +80,30 @@ func inputNote(j model.Task, agent string, mode ir.InputMode, text string) strin
 	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, j.ID, agent, clip(text, noteClip))
 }
 
-// batch joins the pending inputs of a session into one input. Notes go
-// first, under a [context] header; the waking inputs follow in order. The
-// batch is a steer only when every waking input is a steer. ok is false
-// when no input wakes the session.
-func batch(pending []model.Input) (text string, mode ir.InputMode, ok bool) {
+// batch joins the pending inputs of a session into one input. The waking
+// inputs go in Text, in order; the notes go in one reminder under a
+// [context] header. The batch is a steer only when every waking input is
+// a steer. ok is false when no input wakes the session.
+func batch(pending []model.Input) (in ir.Input, ok bool) {
 	var notes, wake []string
-	mode = ir.ModeSteer
-	for _, in := range pending {
-		switch in.Mode {
+	in.Mode = ir.ModeSteer
+	for _, p := range pending {
+		switch p.Mode {
 		case ir.ModeNote:
-			notes = append(notes, "- "+strings.ReplaceAll(in.Text, "\n", "\n  "))
+			notes = append(notes, "- "+strings.ReplaceAll(p.Text, "\n", "\n  "))
 		case ir.ModeSteer:
-			wake = append(wake, in.Text)
+			wake = append(wake, p.Text)
 		default:
-			wake = append(wake, in.Text)
-			mode = ir.ModeFollowUp
+			wake = append(wake, p.Text)
+			in.Mode = ir.ModeFollowUp
 		}
 	}
 	if len(wake) == 0 {
-		return "", "", false
+		return ir.Input{}, false
 	}
-	text = strings.Join(wake, "\n\n---\n\n")
+	in.Text = strings.Join(wake, "\n\n---\n\n")
 	if len(notes) > 0 {
-		text = "[context]\n" + strings.Join(notes, "\n") + "\n\n" + text
+		in.Reminders = []string{"[context]\n" + strings.Join(notes, "\n")}
 	}
-	return text, mode, true
+	return in, true
 }
