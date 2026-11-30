@@ -63,8 +63,8 @@ func (s *Shell) View(c *ui.Context) {
 			})
 		})
 	})
-	for _, ov := range s.overlays {
-		ov.View(c, s.router)
+	for _, view := range s.overlays {
+		view(c, s.router)
 	}
 	c.After(clockTick)
 }

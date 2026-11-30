@@ -1,4 +1,4 @@
-package main
+package workflows
 
 import (
 	"fmt"
@@ -39,11 +39,11 @@ const (
 	railLoop
 )
 
-func (d *desktop) railItems(tl timeline) []railItem {
+func railItems(tl timeline, unfold map[string]bool) []railItem {
 	var items []railItem
 	for _, ph := range tl.phases {
 		st := phaseState(tl, ph)
-		folded := len(tl.phases) > 1 && st == "done" && !d.wf.unfold[ph.title]
+		folded := len(tl.phases) > 1 && st == "done" && !unfold[ph.title]
 		if ph.title != "" {
 			items = append(items, railItem{kind: railPhase, phase: ph, folded: folded, state: st})
 		}
@@ -102,14 +102,14 @@ func stageState(stage []tlStep) string {
 	return st
 }
 
-func (d *desktop) railView(c *ui.Context, pal *theme.Palette, tl timeline) {
+func (p *Page) railView(c *ui.Context, pal *theme.Palette, tl timeline) {
 	ui.Column(c).Children(func() {
 		if len(tl.phases) > 1 {
 			phaseStrip(c, pal, tl)
 		}
 		ui.Column(c).Padding(8, 14, 12, 6).Children(func() {
-			for i, it := range d.railItems(tl) {
-				d.railRow(c, pal, tl, i, it)
+			for i, it := range railItems(tl, p.unfold) {
+				p.railRow(c, pal, tl, i, it)
 			}
 		})
 	})
@@ -203,7 +203,7 @@ func railLine(p *ui.Painter, pal *theme.Palette, state string, x0, y0, x1, y1 fl
 	}
 }
 
-func (d *desktop) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int, it railItem) {
+func (p *Page) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int, it railItem) {
 	ny := float32(17)
 	switch {
 	case it.kind == railStage:
@@ -214,14 +214,14 @@ func (d *desktop) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int,
 		ny = 26
 	}
 	ui.Row(c.Key(fmt.Sprintf("rail-%d", i))).Children(func() {
-		ui.Box(c).Width(railGut).Shrink(0).AlignSelf(ui.Stretch).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Box(c).Width(railGut).Shrink(0).AlignSelf(ui.Stretch).Draw(func(pt *ui.Painter, r ui.Rect) {
 			x := r.X + railGut/2
 			if i > 0 {
-				railLine(p, pal, it.in, x, r.Y, x, r.Y+ny-10, true)
+				railLine(pt, pal, it.in, x, r.Y, x, r.Y+ny-10, true)
 			}
-			railLine(p, pal, it.out, x, r.Y+ny+10, x, r.Y+r.H, false)
+			railLine(pt, pal, it.out, x, r.Y+ny+10, x, r.Y+r.H, false)
 			if waits(it.state) && it.kind != railLoop {
-				halo(p, x, r.Y+ny, 7, stateColor(pal, it.state))
+				halo(pt, x, r.Y+ny, 7, stateColor(pal, it.state))
 			}
 		}).Children(func() {
 			ui.Box(c).Absolute().Top(ny-10).Left(railGut/2-10).Size(20, 20).Center().Radius(10).Background(pal.Card).Children(func() {
@@ -231,17 +231,17 @@ func (d *desktop) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int,
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			switch it.kind {
 			case railPhase:
-				d.railPhaseRow(c, pal, tl, it)
+				p.railPhaseRow(c, pal, tl, it)
 			case railLoop:
-				text, m := loopChip(it.loop)
+				label, m := loopChip(it.loop)
 				ui.Row(c).Height(44).Gap(8).AlignItems(ui.Center).Padding(0, 10).Children(func() {
 					ui.Text(c, loopName(it.loop)).FontSize(13).FontWeight(600).TextColor(pal.Text).SingleLine()
-					widget.Chip(c, text, m)
+					widget.Chip(c, label, m)
 				})
 			case railStage:
-				d.railStageRow(c, pal, tl, it.steps)
+				p.railStageRow(c, pal, tl, it.steps)
 			default:
-				d.railStepRow(c, pal, tl, it.steps[0])
+				p.railStepRow(c, pal, tl, it.steps[0])
 			}
 		})
 	})
@@ -274,7 +274,7 @@ func markColor(pal *theme.Palette, b tlBlock) ui.Color {
 	return m.Color(pal)
 }
 
-func (d *desktop) railPhaseRow(c *ui.Context, pal *theme.Palette, tl timeline, it railItem) {
+func (p *Page) railPhaseRow(c *ui.Context, pal *theme.Palette, tl timeline, it railItem) {
 	ph := it.phase
 	meta := locales.WorkflowPlanned()
 	switch {
@@ -320,15 +320,15 @@ func (d *desktop) railPhaseRow(c *ui.Context, pal *theme.Palette, tl timeline, i
 		}
 	})
 	if foldable && r.Clicked() {
-		if d.wf.unfold == nil {
-			d.wf.unfold = map[string]bool{}
+		if p.unfold == nil {
+			p.unfold = map[string]bool{}
 		}
-		d.wf.unfold[ph.title] = it.folded
+		p.unfold[ph.title] = it.folded
 	}
 }
 
-func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
-	text, agent := d.stepText(s.WorkflowStep)
+func (p *Page) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
+	label, agent := p.stepText(s.WorkflowStep)
 	isTask := (s.Kind == "task" || s.Kind == "reply") && s.Target != ""
 	round := func() {
 		if s.round > 0 {
@@ -338,7 +338,7 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 	if s.state == "done" || s.state == "stopped" {
 		var r ui.Element
 		if isTask {
-			r = ui.ButtonBase(c.Key(s.Key)).Label(text).Radius(8)
+			r = ui.ButtonBase(c.Key(s.Key)).Label(label).Radius(8)
 			if r.Hovered() {
 				r.Background(pal.RowHover)
 			}
@@ -348,7 +348,7 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 		r.Height(34).Gap(10).AlignItems(ui.Center).Padding(0, 10).Children(func() {
 			round()
 			ui.Icon(c, kindIcon(s.Kind)).Size(13, 13).TextColor(pal.TextFaint).Shrink(0)
-			ui.Text(c, text).FontSize(13).TextColor(pal.Text.Alpha(0.85)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, label).FontSize(13).TextColor(pal.Text.Alpha(0.85)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if agent != "" {
 				widget.Chip(c, agent, widget.MarkQuiet)
 			}
@@ -365,7 +365,7 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			round()
 			ui.Icon(c, kindIcon(s.Kind)).Size(13, 13).TextColor(col).Shrink(0)
-			title := text
+			title := label
 			if s.state == "ask" {
 				title = locales.WorkflowWaitsForAnswer()
 			}
@@ -377,11 +377,11 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 		})
 		switch s.state {
 		case "live":
-			if act := d.activity(s.Target); act != "" {
+			if act := p.activity(s.Target); act != "" {
 				activityLine(c, pal, act, col)
 			}
 		case "ask":
-			ui.Text(c, text).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted)
+			ui.Text(c, label).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted)
 		case "failed":
 			if msg := stepError(s); msg != "" {
 				ui.Text(c, msg).Font("monospace").FontSize(11.5).LineHeight(1.5).TextColor(pal.Danger).
@@ -421,23 +421,23 @@ func activityLine(c *ui.Context, pal *theme.Palette, act string, col ui.Color) {
 	})
 }
 
-func (d *desktop) railStageRow(c *ui.Context, pal *theme.Palette, tl timeline, stage []tlStep) {
+func (p *Page) railStageRow(c *ui.Context, pal *theme.Palette, tl timeline, stage []tlStep) {
 	ui.Column(c).Gap(4).Padding(0, 0, 8, 0).Children(func() {
 		ui.Row(c).Height(26).Gap(6).AlignItems(ui.Center).Padding(0, 10).Children(func() {
 			ui.Text(c, locales.WorkflowParallel(len(stage))).FontSize(12).TextColor(pal.TextFaint).SingleLine()
 		})
 		ui.Row(c).Gap(10).AlignItems(ui.Start).Padding(0, 0, 0, 10).Children(func() {
 			for _, s := range stage {
-				d.miniCard(c, pal, tl, s)
+				p.miniCard(c, pal, tl, s)
 			}
 		})
 	})
 }
 
-func (d *desktop) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
-	text, agent := d.stepText(s.WorkflowStep)
+func (p *Page) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
+	label, agent := p.stepText(s.WorkflowStep)
 	col := stateColor(pal, s.state)
-	b := ui.ButtonBase(c.Key(s.Key)).Grow(1).Basis(0).MinWidth(0).Padding(9, 11).Gap(6).Radius(10).Label(text).
+	b := ui.ButtonBase(c.Key(s.Key)).Grow(1).Basis(0).MinWidth(0).Padding(9, 11).Gap(6).Radius(10).Label(label).
 		Border(1, pal.Divider).Background(pal.Panel)
 	if s.state != "done" && s.state != "stopped" {
 		b.Border(1, col.Alpha(0.45)).Background(col.Alpha(0.06))
@@ -448,7 +448,7 @@ func (d *desktop) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlS
 			if s.round > 0 {
 				ui.Textf(c, "R%d", s.round).FontSize(10.5).FontWeight(600).TextColor(pal.TextFaint).SingleLine().Shrink(0)
 			}
-			ui.Text(c, text).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, label).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 0, 0, 22).Children(func() {
 			if agent != "" {
@@ -458,7 +458,7 @@ func (d *desktop) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlS
 			liveTime(c, tl, s, map[bool]ui.Color{true: col, false: pal.TextFaint}[s.waiting()])
 		})
 		if s.state == "live" {
-			if act := d.activity(s.Target); act != "" {
+			if act := p.activity(s.Target); act != "" {
 				ui.Box(c).Padding(0, 0, 0, 22).Children(func() { activityLine(c, pal, act, col) })
 			}
 		}

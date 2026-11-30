@@ -1,4 +1,4 @@
-package main
+package workflows
 
 import (
 	"fmt"
@@ -80,13 +80,10 @@ type gFrame struct {
 	left, right float32
 }
 
-func (d *desktop) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
+func (p *Page) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 	cols, loops := graphCols(tl)
-	if d.wf.rounds == nil {
-		d.wf.rounds = map[string]int{}
-	}
 	shown := func(l gLoop) int {
-		if n, ok := d.wf.rounds[l.key]; ok && slices.Contains(l.rounds, n) {
+		if n, ok := p.rounds[l.key]; ok && slices.Contains(l.rounds, n) {
 			return n
 		}
 		return l.rounds[len(l.rounds)-1]
@@ -135,8 +132,8 @@ func (d *desktop) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 	}
 
 	ui.ScrollHorizontal(c.Key("graph")).Children(func() {
-		ui.Box(c).Size(width, height).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-			d.paintGraph(p, pal, tl, r, placed, frames, loops, nodeY, top+nodesH)
+		ui.Box(c).Size(width, height).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+			paintGraph(pt, pal, r, placed, frames, loops, nodeY, top+nodesH)
 		}).Children(func() {
 			last := -1
 			for i, col := range placed {
@@ -147,11 +144,11 @@ func (d *desktop) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 			}
 			for _, f := range frames {
 				l := loops[f.loop]
-				d.loopHead(c, pal, l, shown(l), f.left, top-gLoopHead)
-				text, m := loopChip(l.head)
+				p.loopHead(c, pal, l, shown(l), f.left, top-gLoopHead)
+				label, m := loopChip(l.head)
 				ui.Row(c.Key("loop-chip-" + l.key)).Absolute().Left(f.left).Width(f.right - f.left).
 					Top(top + nodesH + gLoopPad + gReturnH - 20).Justify(ui.Center).Children(func() {
-					ui.Text(c, "↻ "+text).FontSize(11.5).FontWeight(600).TextColor(markColor(pal, l.head)).SingleLine().
+					ui.Text(c, "↻ "+label).FontSize(11.5).FontWeight(600).TextColor(markColor(pal, l.head)).SingleLine().
 						Padding(2, 9).Radius(10).Background(pal.Card).Border(1, m.Color(pal).Alpha(0.4))
 				})
 			}
@@ -161,9 +158,9 @@ func (d *desktop) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 					continue
 				}
 				for k, s := range col.steps {
-					n := d.graphNode(c, pal, tl, s, col.x, nodeY(col, k))
-					if s.waiting() && d.wf.focus != s.Key {
-						d.wf.focus = s.Key
+					n := p.graphNode(c, pal, tl, s, col.x, nodeY(col, k))
+					if s.waiting() && p.focus != s.Key {
+						p.focus = s.Key
 						n.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollCenter, Block: ui.ScrollNearest, Animation: &ui.Smooth})
 					}
 				}
@@ -172,7 +169,7 @@ func (d *desktop) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 	})
 }
 
-func (d *desktop) paintGraph(p *ui.Painter, pal *theme.Palette, tl timeline, r ui.Rect, placed []gPlaced, frames []gFrame, loops []gLoop,
+func paintGraph(p *ui.Painter, pal *theme.Palette, r ui.Rect, placed []gPlaced, frames []gFrame, loops []gLoop,
 	nodeY func(gPlaced, int) float32, bottom float32) {
 	vis := p.Visible()
 	for y := r.Y + 9; y < r.Y+r.H; y += 18 {
@@ -266,17 +263,14 @@ func graphEdge(p *ui.Painter, pal *theme.Palette, state string, x1, y1, x2, y2 f
 	p.FillPath(&in, pal.Text.Alpha(0.3))
 }
 
-func (d *desktop) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep, x, y float32) ui.Element {
-	text, agent := d.stepText(s.WorkflowStep)
-	if s.Kind == "ask" {
-		text = locales.WorkflowWaitsForAnswer()
-		if s.state == "done" {
-			text, _ = d.stepText(s.WorkflowStep)
-		}
+func (p *Page) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep, x, y float32) ui.Element {
+	label, agent := p.stepText(s.WorkflowStep)
+	if s.Kind == "ask" && s.state != "done" {
+		label = locales.WorkflowWaitsForAnswer()
 	}
 	col := stateColor(pal, s.state)
 	hot := waits(s.state) || s.state == "failed"
-	b := ui.ButtonBase(c.Key(s.Key)).Absolute().Left(x).Top(y).Size(gNodeW, gNodeH).Radius(12).Label(text).
+	b := ui.ButtonBase(c.Key(s.Key)).Absolute().Left(x).Top(y).Size(gNodeW, gNodeH).Radius(12).Label(label).
 		Padding(0, 12, 0, 10).Gap(10).AlignItems(ui.Center).Background(pal.Card).Border(1, pal.Divider).
 		Shadow(0, 4, 14, -6, pal.RowShadow)
 	switch {
@@ -294,18 +288,18 @@ func (d *desktop) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tl
 			ui.Icon(c, kindIcon(s.Kind)).Size(14, 14).TextColor(ink)
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			label := text
+			title := label
 			if s.round > 0 {
-				label = fmt.Sprintf("R%d · %s", s.round, text)
+				title = fmt.Sprintf("R%d · %s", s.round, label)
 			}
-			ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…")
 			act := ""
 			if s.state == "live" {
-				act = d.activity(s.Target)
+				act = p.activity(s.Target)
 			}
-			ui.Box(c).Height(15).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box(c).Height(15).Draw(func(pt *ui.Painter, r ui.Rect) {
 				if s.waiting() {
-					p.AnimationFrameRate(2)
+					pt.AnimationFrameRate(2)
 				}
 				spans := []ui.Span{}
 				if agent != "" {
@@ -315,11 +309,11 @@ func (d *desktop) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tl
 				if hot {
 					tcol = col
 				}
-				spans = append(spans, ui.Span{Text: span(tl.to(s, p.Now()) - s.from), Size: 11.5, Color: tcol})
+				spans = append(spans, ui.Span{Text: span(tl.to(s, pt.Now()) - s.from), Size: 11.5, Color: tcol})
 				if act != "" {
 					spans = append(spans, ui.Span{Text: " · " + act, Font: "monospace", Size: 11, Color: pal.TextMuted})
 				}
-				p.Clip(r, 0, func() { p.RichText(r.X, r.Y, 0, spans...) })
+				pt.Clip(r, 0, func() { pt.RichText(r.X, r.Y, 0, spans...) })
 			})
 		})
 		ui.Box(c).Absolute().Top(-7).Left(gNodeW-11).Size(18, 18).Radius(9).Center().Background(pal.Card).Children(func() {
@@ -334,7 +328,7 @@ func (d *desktop) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tl
 
 func ghostNode(c *ui.Context, pal *theme.Palette, ph tlPhase, x, y float32) {
 	ui.Row(c.Key("ghost-"+ph.title)).Absolute().Left(x).Top(y).Size(gNodeW, gNodeH).Padding(0, 12).Gap(10).AlignItems(ui.Center).
-		Draw(func(p *ui.Painter, r ui.Rect) { p.StrokeDashed(r, pal.TextFaint.Alpha(0.6), 12, 1.2) }).Children(func() {
+		Draw(func(pt *ui.Painter, r ui.Rect) { pt.StrokeDashed(r, pal.TextFaint.Alpha(0.6), 12, 1.2) }).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, ph.title).FontSize(12.5).FontWeight(600).TextColor(pal.TextFaint).SingleLine().Ellipsis("…")
 			detail := ph.detail
@@ -346,7 +340,7 @@ func ghostNode(c *ui.Context, pal *theme.Palette, ph tlPhase, x, y float32) {
 	})
 }
 
-func (d *desktop) loopHead(c *ui.Context, pal *theme.Palette, l gLoop, shown int, x, y float32) {
+func (p *Page) loopHead(c *ui.Context, pal *theme.Palette, l gLoop, shown int, x, y float32) {
 	col := markColor(pal, l.head)
 	ui.Row(c.Key("loop-" + l.key)).Absolute().Left(x + 12).Top(y + gHeadH/2 + 4).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon.Reload).Size(12, 12).TextColor(col).Shrink(0)
@@ -365,7 +359,10 @@ func (d *desktop) loopHead(c *ui.Context, pal *theme.Palette, l gLoop, shown int
 				}
 				b.Children(func() { ui.Textf(c, "R%d", n).FontSize(11).FontWeight(600).TextColor(ink).FontFeatures("tnum") })
 				if b.Clicked() {
-					d.wf.rounds[l.key] = n
+					if p.rounds == nil {
+						p.rounds = map[string]int{}
+					}
+					p.rounds[l.key] = n
 				}
 			}
 		})

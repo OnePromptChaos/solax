@@ -1,4 +1,4 @@
-package main
+package workflows
 
 import (
 	"encoding/json"
@@ -19,24 +19,23 @@ const (
 	runFPS    = 30
 )
 
-func (d *desktop) runView(c *ui.Context, tl timeline) {
+func (p *Page) progress(c *ui.Context, tl timeline) {
 	pal := theme.For(c)
-	view := d.wf.view
+	view := p.view
 	if view != viewRail {
 		view = viewGraph
 	}
 	widget.Section(c, "progress", widget.SectionSpec{Title: locales.WorkflowProgress(), Actions: func() {
 		segs := []widget.Segment{{Value: viewGraph, Label: locales.WorkflowGraph()}, {Value: viewRail, Label: locales.WorkflowRail()}}
 		if v, ok := widget.Segmented(c, "view", view, segs); ok {
-			d.wf.view = v
-			d.savePrefs()
+			p.setView(v)
 		}
 	}}, func() {
 		if view == viewRail {
-			d.railView(c, pal, tl)
+			p.railView(c, pal, tl)
 			return
 		}
-		d.graphView(c, pal, tl)
+		p.graphView(c, pal, tl)
 	})
 }
 
@@ -142,12 +141,12 @@ func comet(p *ui.Painter, x0, y0, x1, y1 float32, col ui.Color) {
 func diamondMark(c *ui.Context, col ui.Color, planned bool) ui.Element {
 	return ui.Box(c).Size(12, 12).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy, k := r.X+r.W/2, r.Y+r.H/2, float32(5)
-		d := (&ui.Path{}).MoveTo(cx, cy-k).LineTo(cx+k, cy).LineTo(cx, cy+k).LineTo(cx-k, cy).Close()
+		shape := (&ui.Path{}).MoveTo(cx, cy-k).LineTo(cx+k, cy).LineTo(cx, cy+k).LineTo(cx-k, cy).Close()
 		if planned {
-			p.StrokePath(d.Dash(0, 2, 2), 1.2, col)
+			p.StrokePath(shape.Dash(0, 2, 2), 1.2, col)
 			return
 		}
-		p.FillPath(d, col)
+		p.FillPath(shape, col)
 	})
 }
 

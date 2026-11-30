@@ -1,0 +1,258 @@
+package main
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+func TestPrefsRoundTrip(t *testing.T) {
+	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
+	path := t.TempDir() + "/app.json"
+	cn := build(st, local.New(path, noPost), noLocal)
+	if cn.sh.Location() != route.Chat() {
+		t.Fatalf("default location %q", cn.sh.Location())
+	}
+	seedSample(cn, nil)
+	tt := ui.NewTester(cn.sh.View, 1240, 820)
+	cn.sh.Replace(route.Workflow("wfl_1"))
+	tt.Frame()
+	if !selectedTab(tt, "Graph") {
+		t.Fatalf("the default run view is not the graph: %q", tt.Texts())
+	}
+	mustClick(t, tt, "Rail")
+	cn.sh.Replace(route.Task("tsk_7"))
+	tt.Frame()
+	if err := groupBy("By agent")(cn, tt); err != nil {
+		t.Fatal(err)
+	}
+	mustClick(t, tt, "coder")
+	cn.quit()
+
+	cn2 := build(st, local.New(path, noPost), noLocal)
+	seedSample(cn2, nil)
+	tt = ui.NewTester(cn2.sh.View, 1240, 820)
+	if cn2.sh.Location() != route.Task("tsk_7") || !tt.HasText("reviewer") || tt.HasText("Add a README to the repo") {
+		t.Fatalf("restored location %q: %q", cn2.sh.Location(), tt.Texts())
+	}
+	cn2.sh.Push(route.Workflow("wfl_1"))
+	tt.Frame()
+	if !selectedTab(tt, "Rail") {
+		t.Fatalf("the run view was not restored: %q", tt.Texts())
+	}
+
+	if err := st.Save(profile.Profile{Name: "home", Server: "http://moved"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	cn3 := build(st, local.New(path, noPost), noLocal)
+	seedSample(cn3, nil)
+	tt = ui.NewTester(cn3.sh.View, 1240, 820)
+	if cn3.sh.Location() != route.Chat() || !tt.HasText("reviewer") || !tt.HasText("Add a README to the repo") {
+		t.Fatalf("after the server moved: location %q: %q", cn3.sh.Location(), tt.Texts())
+	}
+}
+
+func TestProfileSwitch(t *testing.T) {
+	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
+	cn := build(testProfiles(t, home, work), local.New("", nil), noLocal)
+	cn.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
+		{ID: "tsk_1", Agent: "coder", State: "done", Title: "One"},
+		{ID: "tsk_2", Agent: "coder", State: "failed", Title: "Two"},
+	}})
+	cn.sh.Replace(route.Tasks())
+	tt := ui.NewTester(cn.sh.View, 1240, 820)
+	cn.sh.Push(route.Task("tsk_1"))
+	tt.Frame()
+	cn.inb.MarkUnread("tsk_2")
+
+	cn.switchProfile(work.Name, work.Server)
+	tt.Frame()
+	if cn.sh.Location() != route.Chat() || cn.inb.Unread("tsk_2") {
+		t.Fatalf("work: location %q unread %v", cn.sh.Location(), cn.inb.IDs())
+	}
+
+	cn.switchProfile(home.Name, home.Server)
+	tt.Frame()
+	if cn.sh.Location() != route.Task("tsk_1") || !cn.inb.Unread("tsk_2") {
+		t.Fatalf("home: location %q unread %v", cn.sh.Location(), cn.inb.IDs())
+	}
+	cn.sh.Run("nav.back")
+	tt.Frame()
+	if cn.sh.Location() != route.Task("tsk_1") {
+		t.Fatalf("the switch kept the history of the last profile: back opened %q", cn.sh.Location())
+	}
+
+	cn.connected(work, "", errors.New("keychain locked"))
+	tt.Frame()
+	if name, _ := cn.store.Profile(); name != work.Name || cn.sh.Location() != route.Settings() || !tt.HasText("keychain locked") ||
+		cn.rem.Loaded() || cn.rem.Conn().State != remote.Disconnected {
+		t.Fatalf("token error: profile %q location %q loaded %v conn %+v: %q", name, cn.sh.Location(), cn.rem.Loaded(), cn.rem.Conn(), tt.Texts())
+	}
+	cn.switchProfile(home.Name, home.Server)
+	if cn.inb.SeenAt().IsZero() {
+		t.Fatal("the switch did not save when home saw its tasks")
+	}
+
+	cn.connected(profile.Profile{}, "", profile.ErrNoProfile)
+	tt.Frame()
+	if name, _ := cn.store.Profile(); name != "" || cn.sh.Location() != route.Settings() || tt.HasText("keychain locked") || cn.inb.Unread("tsk_2") {
+		t.Fatalf("no profile: profile %q location %q unread %v: %q", name, cn.sh.Location(), cn.inb.IDs(), tt.Texts())
+	}
+}
+
+func TestSwitchResetsPages(t *testing.T) {
+	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
+	cn := build(testProfiles(t, home, work), local.New("", nil), noLocal)
+	seedSample(cn, nil)
+	tt := ui.NewTester(cn.sh.View, 1240, 820)
+	open := func(loc string) {
+		t.Helper()
+		cn.sh.Replace(loc)
+		tt.Frame()
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value := func(field string) string {
+		t.Helper()
+		a, ok := tt.Access(field)
+		if !ok {
+			t.Fatalf("no field %q: %q", field, tt.Texts())
+		}
+		return a.Value
+	}
+	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", `{"goal": "…"}`
+
+	const ask, more = "Message Solax", "Send more input to coder"
+	open(route.Chat())
+	click(ask)
+	tt.Type("hello")
+	if value(ask) != "hello" {
+		t.Fatalf("chat draft = %q before the switch", value(ask))
+	}
+	open(route.Task("tsk_3"))
+	click(more)
+	tt.Type("more")
+	click("app")
+	tt.Frame()
+	if value(more) != "more" || tt.HasText("Review the auth change") {
+		t.Fatalf("follow-up draft %q before the switch: %q", value(more), tt.Texts())
+	}
+	open(route.Workflow("fix-until-pass"))
+	click(args)
+	tt.Type("{}")
+	open(route.Agents())
+	click("New agent")
+	open(route.Projects())
+	click("New project")
+	open(route.Machines())
+	click(code)
+	tt.Type("ABCD")
+	open(route.Settings())
+	if value("local") != home.Name || value(url) != home.Server {
+		t.Fatalf("settings show %q at %q, want the active profile", value("local"), value(url))
+	}
+	click(url)
+	tt.Type("/x")
+	open(route.Agents())
+	if !tt.HasText("Add agent") {
+		t.Fatalf("the agent form closed before the switch: %q", tt.Texts())
+	}
+	open(route.Machines())
+	if value(code) != "ABCD" {
+		t.Fatalf("pair code = %q before the switch", value(code))
+	}
+	open(route.Workflow("fix-until-pass"))
+	if value(args) != "{}" {
+		t.Fatalf("workflow arguments = %q before the switch", value(args))
+	}
+	open(route.Task("tsk_1"))
+	click("Cancel task")
+	cn.sh.Run("palette.open")
+	tt.Frame()
+	if !tt.HasText("Cancel this task?") || !tt.HasText("Actions") {
+		t.Fatalf("no dialogs before the switch: %q", tt.Texts())
+	}
+
+	if err := cn.profiles.Use(work.Name); err != nil {
+		t.Fatal(err)
+	}
+	cn.switchProfile(work.Name, work.Server)
+	tt.Frame()
+	if tt.HasText("Cancel this task?") || tt.HasText("Actions") {
+		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
+	}
+	open(route.Chat())
+	if value(ask) != "" || !tt.HasText("Review the auth change") {
+		t.Fatalf("after the switch: draft %q: %q", value(ask), tt.Texts())
+	}
+	open(route.Task("tsk_3"))
+	if value(more) != "" {
+		t.Fatalf("follow-up draft = %q after the switch", value(more))
+	}
+	open(route.Agents())
+	if tt.HasText("Add agent") {
+		t.Fatal("the agent form stays open after the switch")
+	}
+	open(route.Projects())
+	if tt.HasText("Add project") {
+		t.Fatal("the project form stays open after the switch")
+	}
+	open(route.Machines())
+	if value(code) != "" {
+		t.Fatalf("pair code = %q after the switch", value(code))
+	}
+	open(route.Workflow("fix-until-pass"))
+	if value(args) != "" {
+		t.Fatalf("workflow arguments = %q after the switch", value(args))
+	}
+	open(route.Settings())
+	if value("local") != work.Name || value(url) != work.Server {
+		t.Fatalf("settings show %q at %q after the switch", value("local"), value(url))
+	}
+}
+
+func TestUnreadAcrossRestart(t *testing.T) {
+	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
+	path := t.TempDir() + "/app.json"
+	now := time.Now()
+
+	cn := build(st, local.New(path, noPost), noLocal)
+	cn.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
+		{ID: "old", State: "done", UpdatedAt: now.Add(-time.Hour)},
+		{ID: "gone", State: "done", UpdatedAt: now.Add(-time.Hour)},
+		{ID: "a", State: "running", UpdatedAt: now},
+	}})
+	cn.inb.MarkUnread("old")
+	cn.inb.MarkUnread("gone")
+	cn.quit()
+
+	cn2 := build(st, local.New(path, noPost), noLocal)
+	if !cn2.inb.Unread("old") || !cn2.inb.Unread("gone") || cn2.inb.SeenAt().IsZero() {
+		t.Fatalf("before the first load: unread %v seen %v", cn2.inb.IDs(), cn2.inb.SeenAt())
+	}
+	cn2.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
+		{ID: "old", State: "done", UpdatedAt: now.Add(-time.Hour)},
+		{ID: "a", State: "done", UpdatedAt: time.Now().Add(time.Minute)},
+		{ID: "b", State: "running", UpdatedAt: now},
+	}})
+	if !cn2.inb.Unread("old") || !cn2.inb.Unread("a") || cn2.inb.Unread("b") || cn2.inb.Unread("gone") {
+		t.Fatalf("after restart unread = %v", cn2.inb.IDs())
+	}
+
+	cn2.rem.UpsertTask(protocol.Task{ID: "b", State: "failed", UpdatedAt: time.Now().Add(2 * time.Minute)})
+	if !cn2.inb.Unread("b") {
+		t.Fatalf("after the push unread = %v", cn2.inb.IDs())
+	}
+}

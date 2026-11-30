@@ -1,15 +1,10 @@
-package main
+package workflows
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
-	"github.com/austiecodes/solax/apps/desktop/internal/route"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -130,8 +125,8 @@ func TestGraphCols(t *testing.T) {
 }
 
 func TestRailItems(t *testing.T) {
-	d := sampleDesktop(t)
-	items := d.railItems(buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases))
+	tl := buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases)
+	items := railItems(tl, nil)
 	var kinds []railKind
 	for _, it := range items {
 		kinds = append(kinds, it.kind)
@@ -141,6 +136,9 @@ func TestRailItems(t *testing.T) {
 	}
 	if !items[0].folded || items[3].in != "live" || items[2].out != "done" || items[3].out != "future" || items[4].in != "future" {
 		t.Fatalf("items = %+v", items)
+	}
+	if items := railItems(tl, map[string]bool{"Code": true}); items[0].folded || len(items) != 7 {
+		t.Fatalf("open Code: items = %+v", items)
 	}
 }
 
@@ -168,28 +166,5 @@ func TestLinkLoops(t *testing.T) {
 	}
 	if got := tl.liveRound(); got != "round 3 of 3" {
 		t.Fatalf("liveRound = %q", got)
-	}
-}
-
-func followSample(d *desktop) {
-	seedSample(d, liveSession([]ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: bash("go test ./internal/auth/...")}}}))
-}
-
-func TestActivity(t *testing.T) {
-	d := sampleDesktop(t)
-	followSample(d)
-	if got := d.activity("tsk_1"); !strings.Contains(got, "go test ./internal/auth/...") {
-		t.Fatalf("activity = %q", got)
-	}
-	if got := d.activity("tsk_3"); got != "" {
-		t.Fatalf("a done task has activity %q", got)
-	}
-	d.sh.Replace(route.Workflow("wfl_3"))
-	tt := ui.NewTester(d.sh.View, 1240, 820)
-	for _, want := range []string{"fix", "round 1 of 3", "planned"} {
-		if !tt.HasText(want) {
-			t.Errorf("no %q in %q", want, tt.Texts())
-		}
 	}
 }

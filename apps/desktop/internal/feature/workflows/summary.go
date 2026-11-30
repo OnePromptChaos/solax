@@ -1,4 +1,4 @@
-package main
+package workflows
 
 import (
 	"time"
@@ -16,7 +16,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
+func summary(c *ui.Context, w protocol.Workflow, tl timeline) {
 	pal := theme.For(c)
 	ui.Column(c.Key("summary")).Radius(12).Border(1, pal.Divider).Background(pal.Panel).Clip().Dividers(1, pal.Divider).Children(func() {
 		ui.Row(c).Dividers(1, pal.Divider).Children(func() {
@@ -97,8 +97,8 @@ func statusSub(w protocol.Workflow, tl timeline) string {
 	for _, ph := range tl.phases {
 		for _, b := range ph.blocks {
 			if b.inLoop && !b.cont && b.all().loopState() == "failed" {
-				text, _ := loopChip(b)
-				return text
+				label, _ := loopChip(b)
+				return label
 			}
 		}
 	}
@@ -134,15 +134,15 @@ func stepsSub(w protocol.Workflow, tl timeline) string {
 	for _, ph := range tl.phases {
 		for _, b := range ph.blocks {
 			if b.inLoop && !b.cont {
-				text, _ := loopChip(b)
-				return out + " · " + loopName(b) + ": " + text
+				label, _ := loopChip(b)
+				return out + " · " + loopName(b) + ": " + label
 			}
 		}
 	}
 	return out
 }
 
-func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
+func (p *Page) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
 	pal := theme.For(c)
 	var bad *tlStep
 	for _, ph := range tl.phases {
@@ -154,10 +154,10 @@ func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline
 	}
 	title := locales.WorkflowRunFailed()
 	if bad != nil {
-		text, _ := d.stepText(bad.WorkflowStep)
-		title = locales.WorkflowStepFailed(text)
+		label, _ := p.stepText(bad.WorkflowStep)
+		title = locales.WorkflowStepFailed(label)
 		if bad.round > 0 {
-			title = locales.WorkflowStepFailedIn(bad.round, text)
+			title = locales.WorkflowStepFailedIn(bad.round, label)
 		}
 	}
 	ui.Row(c.Key("failure")).Gap(12).AlignItems(ui.Start).Padding(12, 14, 12, 16).Radius(12).
@@ -175,19 +175,11 @@ func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline
 					c.Router().Push(route.Task(bad.Target))
 				}
 			}
-			if widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PrimaryButton, d.wf.busy) {
-				d.resumeWorkflow(c.Router(), w)
+			if widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy) {
+				p.resume(c.Router(), w)
 			}
 		})
 	})
-}
-
-func (d *desktop) resumeWorkflow(rt *ui.Router, w protocol.Workflow) {
-	req := protocol.StartWorkflowRequest{Source: w.Source, Resume: w.ID}
-	if req.Source == "" {
-		req.Name = w.Name
-	}
-	d.startWorkflow(rt, req)
 }
 
 func clock(t time.Time) string { return t.Local().Format("15:04") }

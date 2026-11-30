@@ -17,13 +17,17 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 )
 
+type Actions struct {
+	ChangeProfile func(edit func() error)
+	UseLocal      func()
+	CheckLocal    func()
+}
+
 type Page struct {
-	rem        *remote.State
-	profiles   *profile.Store
-	errText    func(error) string
-	change     func(edit func() error)
-	useLocal   func()
-	checkLocal func()
+	rem      *remote.State
+	profiles *profile.Store
+	errText  func(error) string
+	acts     Actions
 
 	sections            []section
 	name, server, token string
@@ -37,12 +41,8 @@ type section struct {
 	view  func(c *ui.Context)
 }
 
-func New(rem *remote.State, profiles *profile.Store, errText func(error) string, change func(edit func() error), useLocal, checkLocal func()) *Page {
-	p := &Page{
-		rem: rem, profiles: profiles, errText: errText,
-		change: change, useLocal: useLocal, checkLocal: checkLocal,
-		localErr: profile.ErrNoLocal,
-	}
+func New(rem *remote.State, profiles *profile.Store, errText func(error) string, acts Actions) *Page {
+	p := &Page{rem: rem, profiles: profiles, errText: errText, acts: acts, localErr: profile.ErrNoLocal}
 	p.Reset()
 	return p
 }
@@ -111,7 +111,7 @@ func (p *Page) connChip(c *ui.Context) {
 func (p *Page) save() {
 	st, pr, token := p.profiles, profile.Profile{Name: p.name, Server: p.server}, p.token
 	p.token = ""
-	p.change(func() error { return saveServer(st, pr, token) })
+	p.acts.ChangeProfile(func() error { return saveServer(st, pr, token) })
 }
 
 func saveServer(st *profile.Store, pr profile.Profile, token string) error {
@@ -137,7 +137,7 @@ func (p *Page) profilesView(c *ui.Context) {
 			widget.Row(c, pr.Name, pr.Name, pr.Server, func() {
 				if widget.Button(c, "use", locales.Use(), widget.PlainButton, false) {
 					st, name := p.profiles, pr.Name
-					p.change(func() error { return st.Use(name) })
+					p.acts.ChangeProfile(func() error { return st.Use(name) })
 				}
 			})
 		}
@@ -153,7 +153,7 @@ func (p *Page) localView(c *ui.Context) {
 			}
 			widget.Row(c, "setup", locales.LocalNotSetUp(), help, func() {
 				if widget.Button(c, "local-check", locales.CheckAgain(), widget.PlainButton, false) {
-					p.checkLocal()
+					p.acts.CheckLocal()
 				}
 			})
 			return
@@ -169,7 +169,7 @@ func (p *Page) localView(c *ui.Context) {
 		}
 		widget.Row(c, "local", locales.LocalServer(), locales.LocalRuns(p.local.Server), func() {
 			if widget.Button(c, "local-use", label, widget.PlainButton, inUse) {
-				p.useLocal()
+				p.acts.UseLocal()
 			}
 		})
 	})

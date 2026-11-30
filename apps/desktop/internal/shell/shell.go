@@ -21,10 +21,6 @@ type Section interface {
 	Footer(c *ui.Context, r *ui.Router)
 }
 
-type Overlay interface {
-	View(c *ui.Context, r *ui.Router)
-}
-
 type NavItem struct {
 	Path   string
 	Action string
@@ -61,7 +57,7 @@ type Shell struct {
 	pages    []page
 	nav      []NavItem
 	sections []Section
-	overlays []Overlay
+	overlays []func(c *ui.Context, r *ui.Router)
 	handlers map[string]func(r *ui.Router)
 	edges    []func(loc string)
 
@@ -105,7 +101,9 @@ func (s *Shell) Add(pattern string, p Page, nav *NavItem) {
 
 func (s *Shell) AddSection(sec Section) { s.sections = append(s.sections, sec) }
 
-func (s *Shell) AddOverlay(ov Overlay) { s.overlays = append(s.overlays, ov) }
+func (s *Shell) AddOverlay(view func(c *ui.Context, r *ui.Router)) {
+	s.overlays = append(s.overlays, view)
+}
 
 func (s *Shell) Handle(id string, fn func(r *ui.Router)) { s.handlers[id] = fn }
 

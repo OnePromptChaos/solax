@@ -55,10 +55,11 @@ func open(t *testing.T, st *profile.Store) (*Page, *calls, *ui.Tester) {
 		}
 		return err.Error()
 	}
-	p := New(remote.New(func(fn func()) { fn() }), st, errText,
-		func(edit func() error) { k.edits = append(k.edits, edit) },
-		func() { k.useLocal++ },
-		func() { k.checked++ })
+	p := New(remote.New(func(fn func()) { fn() }), st, errText, Actions{
+		ChangeProfile: func(edit func() error) { k.edits = append(k.edits, edit) },
+		UseLocal:      func() { k.useLocal++ },
+		CheckLocal:    func() { k.checked++ },
+	})
 	rt := ui.NewRouter(route.Settings())
 	tt := ui.NewTester(func(c *ui.Context) {
 		rt.View(c, func(r *ui.Route) { p.View(c, r) })
