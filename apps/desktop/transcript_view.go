@@ -119,7 +119,7 @@ func (d *desktop) eventView(c *ui.Context, pal *palette, b block) {
 	open := func() { d.openTask(ev.id) }
 	switch ev.kind {
 	case "task":
-		if j, ok := d.task(ev.id); ok {
+		if j, ok := d.rem.Task(ev.id); ok {
 			detail = j.Title
 		}
 	case "workflow":

@@ -16,19 +16,20 @@ import (
 
 func (d *desktop) agentsPage(c *ui.Context) {
 	pal := paletteFor(c)
+	agents := d.rem.Agents()
 	d.showPage(c, pageSpec{icon: agentIcon, title: locales.NavAgents(), sub: locales.AgentsSubtitle()}, func() {
 		section(c, "roster", sectionSpec{
-			title: locales.Roster(), count: countText(len(d.agents)), rows: listRows,
+			title: locales.Roster(), count: countText(len(agents)), rows: listRows,
 			desc: locales.RosterHelp(),
 			actions: func() {
-				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.reloadSetup)
+				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup)
 				iconButton(c, "new", plusIcon, locales.NewAgent(), pal, func() { d.form.open = true })
 			},
 		}, func() {
-			if len(d.agents) == 0 {
+			if len(agents) == 0 {
 				note(c, locales.AgentsEmpty())
 			}
-			for _, a := range d.agents {
+			for _, a := range agents {
 				d.agentItem(c, pal, a)
 			}
 		})
@@ -48,13 +49,14 @@ func countText(n int) string {
 }
 
 func (d *desktop) chosenAgent() (protocol.Agent, bool) {
-	for _, a := range d.agents {
+	agents := d.rem.Agents()
+	for _, a := range agents {
 		if a.Name == d.agentSel {
 			return a, true
 		}
 	}
-	if len(d.agents) > 0 {
-		return d.agents[0], true
+	if len(agents) > 0 {
+		return agents[0], true
 	}
 	return protocol.Agent{}, false
 }
@@ -92,17 +94,17 @@ func (d *desktop) agentDetail(c *ui.Context, a protocol.Agent) {
 		actions: func() {
 			if a.Role != "super" && button(c, "make-super", locales.AgentMakeSolax(), plainButton, false) {
 				name, yes := a.Name, true
-				d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+				d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 					_, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Super: &yes})
-					return d.reloadSetup, err
-				})
+					return d.rem.ReloadSetup, err
+				}, nil)
 			}
 			if button(c, "remove", locales.AgentRemove(), removeButton, false) {
 				name := a.Name
 				d.ask(locales.AgentRemoveQuestion(name), locales.AgentRemoveDetail(name), locales.AgentRemove(), true, func() {
-					d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-						return d.reloadSetup, c.DeleteAgent(ctx, name)
-					})
+					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+						return d.rem.ReloadSetup, c.DeleteAgent(ctx, name)
+					}, nil)
 				})
 			}
 		},
@@ -150,27 +152,16 @@ func (d *desktop) saveInstructions(a protocol.Agent) {
 	ed := &d.instr
 	name, id, text := a.Name, a.ID, strings.TrimSpace(ed.text)
 	ed.busy = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-		_, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Instructions: &text})
-		if err != nil {
-			d.update(func() { d.instr.busy = false })
-			return nil, err
-		}
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Instructions: &text})
 		return func() {
-			for i := range d.agents {
-				if d.agents[i].ID == id {
-					d.agents[i].Instructions = text
-				}
-			}
+			d.rem.UpsertAgent(updated)
 			if d.instr.agent == id {
 				d.instr = instrDraft{agent: id, base: text, text: text}
 			}
-			d.reloadSetup()
-		}, nil
-	})
-	if _, err := d.api(); err != nil {
-		ed.busy = false
-	}
+			d.rem.ReloadSetup()
+		}, err
+	}, func(error) { d.instr.busy = false })
 }
 
 func (d *desktop) agentFormView(c *ui.Context) {
@@ -184,17 +175,18 @@ func (d *desktop) agentFormView(c *ui.Context) {
 		f.Runtime = runtimes[0]
 	}
 	ready := !f.busy && strings.TrimSpace(f.Name) != "" && f.Machine != "" && f.Runtime != ""
+	closable := len(d.rem.Agents()) > 0
 	pal := paletteFor(c)
 	section(c, "new-agent", sectionSpec{
 		title: locales.NewAgent(), desc: locales.NewAgentHelp(),
 		lead: func() { avatar(c, plusIcon, markAccent) },
 		actions: func() {
-			if len(d.agents) > 0 {
+			if closable {
 				iconButton(c, "close", closeIcon, locales.Close(), pal, func() { f.open = false })
 			}
 		},
 		footer: func() {
-			if len(d.agents) > 0 && button(c, "cancel", locales.Cancel(), plainButton, false) {
+			if closable && button(c, "cancel", locales.Cancel(), plainButton, false) {
 				d.form = agentForm{Machine: f.Machine}
 			}
 			if button(c, "add-agent", locales.AgentAdd(), primaryButton, !ready) {
@@ -238,26 +230,19 @@ func (d *desktop) addAgent() {
 		Instructions: strings.TrimSpace(f.Instructions),
 	}
 	f.busy = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		_, err := c.CreateAgent(ctx, req)
-		if err != nil {
-			d.update(func() { d.form.busy = false })
-			return nil, err
-		}
 		return func() {
 			d.form = agentForm{Machine: req.Machine}
 			d.agentSel = req.Name
-			d.reloadSetup()
-		}, nil
-	})
-	if _, err := d.api(); err != nil {
-		f.busy = false
-	}
+			d.rem.ReloadSetup()
+		}, err
+	}, func(error) { d.form.busy = false })
 }
 
 func (d *desktop) machineNames() []string {
 	var out []string
-	for _, m := range d.machines {
+	for _, m := range d.rem.Machines() {
 		if m.State == protocol.MachineApproved {
 			out = append(out, m.Name)
 		}
@@ -266,7 +251,7 @@ func (d *desktop) machineNames() []string {
 }
 
 func (d *desktop) runtimesOf(machine string) []string {
-	for _, m := range d.machines {
+	for _, m := range d.rem.Machines() {
 		if m.Name != machine {
 			continue
 		}

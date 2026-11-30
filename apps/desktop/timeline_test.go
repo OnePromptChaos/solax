@@ -171,9 +171,8 @@ func TestLinkLoops(t *testing.T) {
 }
 
 func followSample(d *desktop) {
-	d.tasks[0].SessionID = "ses_1"
-	d.events["ses_1"] = []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}}
+	seedSample(d, liveSession([]ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
+		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}}))
 }
 
 func TestActivity(t *testing.T) {
@@ -185,7 +184,7 @@ func TestActivity(t *testing.T) {
 	if got := d.activity("tsk_3"); got != "" {
 		t.Fatalf("a done task has activity %q", got)
 	}
-	d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_3", sampleLiveRun(time.Now())
+	d.page, d.wf.sel = pageWorkflows, "wfl_3"
 	tt := ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{"fix", "round 1 of 3", "planned"} {
 		if !tt.HasText(want) {

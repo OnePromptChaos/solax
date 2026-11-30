@@ -21,19 +21,20 @@ type projectForm struct {
 
 func (d *desktop) projectsPage(c *ui.Context) {
 	pal := paletteFor(c)
+	projects := d.rem.Projects()
 	d.showPage(c, pageSpec{icon: folderIcon, title: locales.NavProjects(), sub: locales.ProjectsSubtitle()}, func() {
 		section(c, "projects", sectionSpec{
-			title: locales.NavProjects(), count: countText(len(d.projects)), rows: listRows,
+			title: locales.NavProjects(), count: countText(len(projects)), rows: listRows,
 			desc: locales.ProjectsHelp(),
 			actions: func() {
-				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.reloadSetup)
+				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup)
 				iconButton(c, "new", plusIcon, locales.NewProject(), pal, func() { d.pform = projectForm{open: true} })
 			},
 		}, func() {
-			if len(d.projects) == 0 {
+			if len(projects) == 0 {
 				note(c, locales.ProjectsEmpty())
 			}
-			for _, p := range d.projects {
+			for _, p := range projects {
 				d.projectItem(c, pal, p)
 			}
 		})
@@ -46,13 +47,14 @@ func (d *desktop) projectsPage(c *ui.Context) {
 }
 
 func (d *desktop) chosenProject() (protocol.Project, bool) {
-	for _, p := range d.projects {
+	projects := d.rem.Projects()
+	for _, p := range projects {
 		if p.ID == d.projectSel {
 			return p, true
 		}
 	}
-	if len(d.projects) > 0 {
-		return d.projects[0], true
+	if len(projects) > 0 {
+		return projects[0], true
 	}
 	return protocol.Project{}, false
 }
@@ -88,9 +90,9 @@ func (d *desktop) projectDetail(c *ui.Context, p protocol.Project) {
 			if button(c, "remove", locales.ProjectRemove(), removeButton, false) {
 				id, name := p.ID, p.Name
 				d.ask(locales.ProjectRemoveQuestion(name), locales.ProjectRemoveDetail(name), locales.ProjectRemove(), true, func() {
-					d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-						return d.reloadSetup, c.DeleteProject(ctx, id)
-					})
+					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+						return d.rem.ReloadSetup, c.DeleteProject(ctx, id)
+					}, nil)
 				})
 			}
 		},
@@ -116,7 +118,7 @@ func (d *desktop) projectFormView(c *ui.Context) {
 		f.Machine = machines[0]
 	}
 	ready := !f.busy && strings.TrimSpace(f.Name) != "" && f.Machine != "" && strings.TrimSpace(f.Path) != ""
-	closable := editing || len(d.projects) > 0
+	closable := editing || len(d.rem.Projects()) > 0
 	icon, title, help, submit := plusIcon, locales.NewProject(), locales.NewProjectHelp(), locales.ProjectAdd()
 	if editing {
 		icon, title, help, submit = pencilIcon, locales.EditProject(), "", locales.Save()
@@ -170,13 +172,13 @@ func (d *desktop) saveProject() {
 	name, path, desc := strings.TrimSpace(f.Name), strings.TrimSpace(f.Path), strings.TrimSpace(f.Desc)
 	editing, machine := f.editing, f.Machine
 	var old protocol.Project
-	for _, p := range d.projects {
+	for _, p := range d.rem.Projects() {
 		if p.ID == editing {
 			old = p
 		}
 	}
 	f.busy = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		var (
 			p   protocol.Project
 			err error
@@ -186,19 +188,12 @@ func (d *desktop) saveProject() {
 		} else {
 			p, err = c.UpdateProject(ctx, editing, projectPatch(old, name, path, desc))
 		}
-		if err != nil {
-			d.update(func() { d.pform.busy = false })
-			return nil, err
-		}
 		return func() {
 			d.pform = projectForm{}
 			d.projectSel = p.ID
-			d.reloadSetup()
-		}, nil
-	})
-	if _, err := d.api(); err != nil {
-		f.busy = false
-	}
+			d.rem.ReloadSetup()
+		}, err
+	}, func(error) { d.pform.busy = false })
 }
 
 func projectPatch(old protocol.Project, name, path, desc string) protocol.UpdateProjectRequest {

@@ -18,14 +18,14 @@ const (
 
 func (d *desktop) runView(c *ui.Context, tl timeline) {
 	pal := paletteFor(c)
-	view := d.prefs.WorkflowView
+	view := d.wf.view
 	if view != viewRail {
 		view = viewGraph
 	}
 	section(c, "progress", sectionSpec{title: locales.WorkflowProgress(), actions: func() {
 		segs := []segment{{viewGraph, locales.WorkflowGraph()}, {viewRail, locales.WorkflowRail()}}
 		if v, ok := segmented(c, "view", view, segs); ok {
-			d.prefs.WorkflowView = v
+			d.wf.view = v
 			d.savePrefs()
 		}
 	}}, func() {

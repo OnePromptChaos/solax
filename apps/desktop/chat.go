@@ -2,39 +2,43 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func (d *desktop) chatPage(c *ui.Context) {
 	pal := paletteFor(c)
-	sa := d.superAgent()
-	working := d.superWaiting || d.superBusy
+	sa, ready := d.rem.SuperAgent()
+	sup := d.rem.Super()
+	msgs := d.rem.Messages()
+	working := sup.Waiting || sup.Busy
 	busy := d.sending || working
 	sub := ""
 	switch {
-	case sa == nil:
+	case !ready:
 		sub = locales.ChatNotSetUp()
 	case busy:
 		sub = locales.ChatWorking()
-	case len(d.messages) > 0:
-		sub = locales.ChatMessages(len(d.messages))
+	case len(msgs) > 0:
+		sub = locales.ChatMessages(len(msgs))
 	}
 	d.header(c, pageSpec{title: locales.NavChat(), sub: sub})
 
-	blocks := withWorking(chatBlocks(d.messages, d.events[d.superSes], d.live[d.superSes], d.superBusy), busy)
-	d.transcriptView(c, pal, &d.chatList, blocks, func() { d.chatEmpty(c, pal, sa != nil) })
+	ses := d.rem.Session(sup.Session)
+	blocks := withWorking(chatBlocks(msgs, ses.Events, ses.Live, sup.Busy), busy)
+	d.transcriptView(c, pal, &d.chatList, blocks, func() { d.chatEmpty(c, pal, ready) })
 
 	cm := composer{
 		key: "composer", placeholder: locales.ChatPlaceholder(), draft: &d.draft,
-		disabled: sa == nil, busy: d.sending, focus: true, send: d.send,
+		disabled: !ready, busy: d.sending, focus: true, send: d.send,
 		info: func() {
-			if sa == nil {
+			if !ready {
 				return
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
@@ -43,7 +47,7 @@ func (d *desktop) chatPage(c *ui.Context) {
 			})
 		},
 	}
-	if working && sa != nil {
+	if working && ready {
 		cm.stop = d.interruptSuper
 	}
 	cm.view(c, pal)
@@ -103,48 +107,31 @@ func (d *desktop) suggestionCard(c *ui.Context, pal *palette, i int, s suggestio
 }
 
 func (d *desktop) send(text string) {
-	d.sending, d.superWaiting = true, true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+	d.sending = true
+	d.rem.SetSuperWaiting(true)
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		m, err := c.SendToSuper(ctx, text)
-		if err != nil {
-			d.update(func() { d.sending, d.superWaiting = false, false })
-			return nil, err
-		}
 		return func() {
-			d.sending = false
 			d.draft = ""
-			d.addMessage(m)
-		}, nil
+			d.rem.AddMessage(m)
+		}, err
+	}, func(err error) {
+		d.sending = false
+		if err != nil && !errors.Is(err, remote.ErrStale) {
+			d.rem.SetSuperWaiting(false)
+		}
 	})
-	if _, err := d.api(); err != nil {
-		d.sending, d.superWaiting = false, false
-	}
 }
 
 func (d *desktop) interruptSuper() {
-	if d.stopping {
+	if d.chatStopping {
 		return
 	}
-	d.stopping = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-		if err := c.InterruptSuper(ctx); err != nil {
-			d.update(func() { d.stopping = false })
-			return nil, err
-		}
-		return func() { d.stopping, d.superWaiting = false, false }, nil
-	})
-	if _, err := d.api(); err != nil {
-		d.stopping = false
-	}
-}
-
-func (d *desktop) superAgent() *protocol.Agent {
-	for i := range d.agents {
-		if d.agents[i].Role == "super" {
-			return &d.agents[i]
-		}
-	}
-	return nil
+	d.chatStopping = true
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		err := c.InterruptSuper(ctx)
+		return func() { d.rem.SetSuperWaiting(false) }, err
+	}, func(error) { d.chatStopping = false })
 }
 
 type chatEvent struct {

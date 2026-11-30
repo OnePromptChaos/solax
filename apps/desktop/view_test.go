@@ -2,12 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -18,52 +22,41 @@ func (m memSecrets) Get(p string) (string, error) { return m[p], nil }
 func (m memSecrets) Set(p, t string) error        { m[p] = t; return nil }
 func (m memSecrets) Delete(p string) error        { delete(m, p); return nil }
 
-func testDesktop(t *testing.T) *desktop {
+func noPost(func()) {}
+
+func testProfiles(t *testing.T, ps ...profile.Profile) *profile.Store {
 	t.Helper()
 	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newDesktop(st, "")
+	for _, p := range ps {
+		if err := st.Save(p, "sxc_test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
 }
 
-func push(t *testing.T, event string, v any) protocol.Push {
+func testDesktop(t *testing.T) *desktop {
 	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return protocol.Push{Event: event, Payload: b}
+	return newDesktop(testProfiles(t), local.New("", nil))
 }
 
-func TestStreamPushes(t *testing.T) {
+func TestTaskTranscript(t *testing.T) {
 	d := testDesktop(t)
-	now := time.Now()
-	d.apply(push(t, "super.message", protocol.Message{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "On it."}))
-	d.apply(push(t, "super.message", protocol.Message{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "Fix the bug"}))
-	d.apply(push(t, "super.message", protocol.Message{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "Fix the bug"}))
-	if len(d.messages) != 2 || d.messages[0].ID != "m1" {
-		t.Fatalf("messages = %+v", d.messages)
-	}
-
-	d.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, Event: ir.Event{Type: ir.TurnStarted}}))
-	if !d.superBusy {
-		t.Fatal("Super Agent turn did not show as busy")
-	}
-
-	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: now}
-	d.apply(push(t, "task", task))
+	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: time.Now()}
 	tool := &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
-	for _, e := range []ir.Event{
-		{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
-		{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
-		{Seq: 0, Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: "a1", Kind: "text", Text: "Fixed"}},
-	} {
-		d.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))
-	}
-	if len(d.events["ses_1"]) != 2 || d.live["ses_1"]["a1"].text != "Fixed" {
-		t.Fatalf("events = %+v live = %+v", d.events["ses_1"], d.live["ses_1"])
-	}
+	d.rem.Seed(remote.Snapshot{
+		Tasks: []protocol.Task{task},
+		Sessions: map[string]remote.Session{"ses_1": {
+			Events: []ir.Event{
+				{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
+				{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
+			},
+			Live: map[string]remote.Live{"a1": {Kind: "text", Text: "Fixed"}},
+		}},
+	})
 
 	d.page, d.taskSel = pageTasks, "tsk_1"
 	tt := ui.NewTester(d.view, 1240, 820)
@@ -82,9 +75,9 @@ func TestStreamPushes(t *testing.T) {
 	}
 
 	task.State, task.Result = "done", "All tests pass."
-	d.apply(push(t, "task", task))
-	if d.countTasks(func(j protocol.Task) bool { return j.State.Active() }) != 0 || len(d.tasks) != 1 {
-		t.Fatalf("tasks = %+v", d.tasks)
+	d.rem.UpsertTask(task)
+	if d.countTasks(func(j protocol.Task) bool { return j.State.Active() }) != 0 || len(d.rem.Tasks()) != 1 {
+		t.Fatalf("tasks = %+v", d.rem.Tasks())
 	}
 }
 
@@ -123,7 +116,7 @@ func TestActions(t *testing.T) {
 		t.Fatalf("settings.open opened %q", d.page)
 	}
 	d.run("sidebar.toggle")
-	if !d.prefs.SidebarHidden {
+	if !d.look.SidebarHidden {
 		t.Fatal("sidebar did not hide")
 	}
 	tt := ui.NewTester(d.view, 1240, 820)
@@ -137,39 +130,91 @@ func TestActions(t *testing.T) {
 }
 
 func TestPrefsRoundTrip(t *testing.T) {
-	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
-	if err != nil {
+	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
+	path := t.TempDir() + "/app.json"
+	d := newDesktop(st, local.New(path, noPost))
+	if d.page != pageChat || d.look.SidebarWidth != defaultSidebar || d.grouping != defaultGrouping {
+		t.Fatalf("defaults: page %q width %v grouping %q", d.page, d.look.SidebarWidth, d.grouping)
+	}
+	d.openTask("tsk_7")
+	d.look.SidebarWidth, d.look.SidebarHidden = 300, true
+	d.grouping, d.wf.view = "agent", viewRail
+	d.setGroupClosed("agent:coder", true)
+	d.quit()
+
+	d2 := newDesktop(st, local.New(path, noPost))
+	if d2.page != pageTasks || d2.taskSel != "tsk_7" || d2.look.SidebarWidth != 300 || !d2.look.SidebarHidden ||
+		d2.grouping != "agent" || d2.wf.view != viewRail || !d2.groupClosed("agent:coder") {
+		t.Fatalf("restored look %+v grouping %q view %q page %q task %q closed %v",
+			d2.look, d2.grouping, d2.wf.view, d2.page, d2.taskSel, d2.closedGroups)
+	}
+
+	if err := st.Save(profile.Profile{Name: "home", Server: "http://moved"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	path := t.TempDir() + "/app.json"
-	d := newDesktop(st, path)
-	if d.page != pageChat || d.prefs.SidebarWidth != defaultSidebar {
-		t.Fatalf("defaults: page %q width %v", d.page, d.prefs.SidebarWidth)
+	d3 := newDesktop(st, local.New(path, noPost))
+	if d3.page != pageChat || d3.taskSel != "" || len(d3.closedGroups) != 0 || d3.look.SidebarWidth != 300 || d3.grouping != "agent" {
+		t.Fatalf("after the server moved: page %q task %q closed %v width %v grouping %q",
+			d3.page, d3.taskSel, d3.closedGroups, d3.look.SidebarWidth, d3.grouping)
 	}
-	d.page, d.taskSel, d.prefs.SidebarWidth, d.prefs.SidebarHidden = pageTasks, "tsk_7", 300, true
-	d.savePrefs()
+}
 
-	d2 := newDesktop(st, path)
-	if d2.page != pageTasks || d2.taskSel != "tsk_7" || d2.prefs.SidebarWidth != 300 || !d2.prefs.SidebarHidden {
-		t.Fatalf("restored %+v page %q task %q", d2.prefs, d2.page, d2.taskSel)
+func TestProfileSwitch(t *testing.T) {
+	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
+	d := newDesktop(testProfiles(t, home, work), local.New("", nil))
+	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
+		{ID: "tsk_1", Agent: "coder", State: "done", Title: "One"},
+		{ID: "tsk_2", Agent: "coder", State: "failed", Title: "Two"},
+	}})
+	d.openTask("tsk_1")
+	d.inb.MarkUnread("tsk_2")
+	d.setGroupClosed("project:", true)
+	d.draft, d.pairCode, d.form.open, d.wf.args = "hello", "K7QM", true, "{}"
+	d.look.SidebarHidden = true
+
+	d.switchProfile(work.Name, work.Server)
+	if d.page != pageChat || d.taskSel != "" || d.inb.Unread("tsk_2") || d.groupClosed("project:") {
+		t.Fatalf("work: page %q task %q unread %v closed %v", d.page, d.taskSel, d.inb.IDs(), d.closedGroups)
+	}
+	if d.draft != "" || d.pairCode != "" || d.form.open || d.wf.args != "" || !d.look.SidebarHidden {
+		t.Fatalf("work kept the state of home: draft %q code %q form %v args %q hidden %v",
+			d.draft, d.pairCode, d.form.open, d.wf.args, d.look.SidebarHidden)
+	}
+
+	d.switchProfile(home.Name, home.Server)
+	if d.page != pageTasks || d.taskSel != "tsk_1" || !d.inb.Unread("tsk_2") || !d.groupClosed("project:") {
+		t.Fatalf("home: page %q task %q unread %v closed %v", d.page, d.taskSel, d.inb.IDs(), d.closedGroups)
+	}
+
+	d.connected(work, "", errors.New("keychain locked"))
+	if name, _ := d.store.Profile(); name != work.Name || d.page != pageSettings || d.status != "keychain locked" ||
+		d.rem.Loaded() || d.rem.Conn().State != remote.Disconnected {
+		t.Fatalf("token error: profile %q page %q status %q loaded %v conn %+v", name, d.page, d.status, d.rem.Loaded(), d.rem.Conn())
+	}
+	d.switchProfile(home.Name, home.Server)
+	if d.inb.SeenAt().IsZero() {
+		t.Fatal("the switch did not save when home saw its tasks")
+	}
+
+	d.connected(profile.Profile{}, "", profile.ErrNoProfile)
+	if name, _ := d.store.Profile(); name != "" || d.page != pageSettings || d.status != "" || d.inb.Unread("tsk_2") {
+		t.Fatalf("no profile: profile %q page %q status %q unread %v", name, d.page, d.status, d.inb.IDs())
 	}
 }
 
 func TestUnreadTasks(t *testing.T) {
 	d := testDesktop(t)
-	d.conn.State = "connected"
 	now := time.Now()
 	a := protocol.Task{ID: "tsk_a", Agent: "coder", State: "running", Title: "Task A", CreatedAt: now}
 	b := protocol.Task{ID: "tsk_b", Agent: "coder", State: "running", Title: "Task B", CreatedAt: now}
-	d.apply(push(t, "task", a))
-	d.apply(push(t, "task", b))
+	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{a, b}})
 	d.openTask("tsk_a")
 
 	a.State, b.State = "done", "failed"
-	d.apply(push(t, "task", a))
-	d.apply(push(t, "task", b))
-	if d.unread["tsk_a"] || !d.unread["tsk_b"] {
-		t.Fatalf("unread = %v, want only tsk_b", d.unread)
+	d.rem.UpsertTask(a)
+	d.rem.UpsertTask(b)
+	if d.inb.Unread("tsk_a") || !d.inb.Unread("tsk_b") {
+		t.Fatalf("unread = %v, want only tsk_b", d.inb.IDs())
 	}
 	tt := ui.NewTester(d.view, 1240, 820)
 	if !tt.HasText("Task B") || !tt.HasText("1") {
@@ -178,14 +223,14 @@ func TestUnreadTasks(t *testing.T) {
 	if err := tt.Click("1 failed"); err != nil {
 		t.Fatal(err)
 	}
-	if d.taskSel != "tsk_b" || d.unread["tsk_b"] {
-		t.Fatalf("chip opened %q, unread %v", d.taskSel, d.unread)
+	if d.taskSel != "tsk_b" || d.inb.Unread("tsk_b") {
+		t.Fatalf("chip opened %q, unread %v", d.taskSel, d.inb.IDs())
 	}
 }
 
 func TestTasksOverview(t *testing.T) {
 	d := testDesktop(t)
-	d.apply(push(t, "task", protocol.Task{ID: "tsk_1", Agent: "coder", State: "queued", Title: "Write docs", CreatedAt: time.Now()}))
+	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{{ID: "tsk_1", Agent: "coder", State: "queued", Title: "Write docs", CreatedAt: time.Now()}}})
 	d.openTask("tsk_1")
 	d.run("nav.tasks")
 	if d.taskSel != "" || d.page != pageTasks {
@@ -200,8 +245,10 @@ func TestTasksOverview(t *testing.T) {
 func TestPalette(t *testing.T) {
 	d := testDesktop(t)
 	now := time.Now()
-	d.apply(push(t, "task", protocol.Task{ID: "tsk_1", Agent: "coder", State: "running", Title: "Add a README", CreatedAt: now}))
-	d.apply(push(t, "task", protocol.Task{ID: "tsk_2", Agent: "tester", State: "done", Title: "Run tests", CreatedAt: now}))
+	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
+		{ID: "tsk_2", Agent: "tester", State: "done", Title: "Run tests", CreatedAt: now},
+		{ID: "tsk_1", Agent: "coder", State: "running", Title: "Add a README", CreatedAt: now},
+	}})
 
 	got := matches(d.paletteItems(), "rdme")
 	if len(got) == 0 || got[0].title != "Add a README" {
@@ -237,7 +284,7 @@ func TestPalette(t *testing.T) {
 func TestConfirm(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageAgents
-	d.agents = []protocol.Agent{{ID: "a1", Name: "coder", Runtime: "claude", Machine: "mbp"}}
+	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{{ID: "a1", Name: "coder", Runtime: "claude", Machine: "mbp"}}})
 	tt := ui.NewTester(d.view, 1240, 820)
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
@@ -279,65 +326,62 @@ func TestNotifications(t *testing.T) {
 		{ID: "j2", Agent: "tester", State: "running", Title: "Two", CreatedAt: now},
 		{ID: "j3", Agent: "coder", State: "running", Title: "Three", CreatedAt: now},
 	}
-	for _, j := range tasks {
-		d.apply(push(t, "task", j))
-	}
+	d.rem.Seed(remote.Snapshot{Tasks: slices.Clone(tasks)})
 
 	tasks[0].State = "done"
-	d.apply(push(t, "task", tasks[0]))
+	d.rem.UpsertTask(tasks[0])
 	d.setFocused(false)
 	tasks[1].State, tasks[1].Error = "failed", "exit 1"
-	d.apply(push(t, "task", tasks[1]))
+	d.rem.UpsertTask(tasks[1])
 	tasks[2].State = "cancelled"
-	d.apply(push(t, "task", tasks[2]))
+	d.rem.UpsertTask(tasks[2])
 
 	if len(notes.shown) != 1 || notes.shown[0] != "tester failed" {
 		t.Fatalf("notifications = %q", notes.shown)
 	}
-	if !d.unread["j1"] || !d.unread["j2"] || !d.unread["j3"] {
-		t.Fatalf("unread = %v", d.unread)
+	if !d.inb.Unread("j1") || !d.inb.Unread("j2") || !d.inb.Unread("j3") {
+		t.Fatalf("unread = %v", d.inb.IDs())
 	}
 	if notes.count != 1 {
 		t.Fatalf("badge = %d, want 1", notes.count)
 	}
 	d.openTask("j2")
-	if notes.count != 0 || d.unread["j2"] {
-		t.Fatalf("after reading: badge %d unread %v", notes.count, d.unread)
+	if notes.count != 0 || d.inb.Unread("j2") {
+		t.Fatalf("after reading: badge %d unread %v", notes.count, d.inb.IDs())
 	}
 }
 
 func TestUnreadAcrossRestart(t *testing.T) {
-	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
 	path := t.TempDir() + "/app.json"
 	now := time.Now()
 
-	d := newDesktop(st, path)
-	d.setTasks([]protocol.Task{
+	d := newDesktop(st, local.New(path, noPost))
+	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
 		{ID: "old", State: "done", UpdatedAt: now.Add(-time.Hour)},
+		{ID: "gone", State: "done", UpdatedAt: now.Add(-time.Hour)},
 		{ID: "a", State: "running", UpdatedAt: now},
-	})
-	d.markUnread("old")
-	d.savePrefs()
+	}})
+	d.inb.MarkUnread("old")
+	d.inb.MarkUnread("gone")
+	d.quit()
 
-	d2 := newDesktop(st, path)
-	d2.setTasks([]protocol.Task{
+	d2 := newDesktop(st, local.New(path, noPost))
+	if !d2.inb.Unread("old") || !d2.inb.Unread("gone") || d2.inb.SeenAt().IsZero() {
+		t.Fatalf("before the first load: unread %v seen %v", d2.inb.IDs(), d2.inb.SeenAt())
+	}
+	d2.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
 		{ID: "old", State: "done", UpdatedAt: now.Add(-time.Hour)},
 		{ID: "a", State: "done", UpdatedAt: time.Now().Add(time.Minute)},
 		{ID: "b", State: "running", UpdatedAt: now},
-	})
-	if !d2.unread["old"] || !d2.unread["a"] || d2.unread["b"] {
-		t.Fatalf("after restart unread = %v", d2.unread)
+	}})
+	if !d2.inb.Unread("old") || !d2.inb.Unread("a") || d2.inb.Unread("b") || d2.inb.Unread("gone") {
+		t.Fatalf("after restart unread = %v", d2.inb.IDs())
 	}
 
-	d2.setTasks([]protocol.Task{
-		{ID: "a", State: "done"},
-		{ID: "b", State: "failed"},
-	})
-	if !d2.unread["b"] || d2.unread["old"] {
-		t.Fatalf("after reconnect unread = %v", d2.unread)
+	d2.rem.UpsertTask(protocol.Task{ID: "b", State: "failed", UpdatedAt: time.Now().Add(2 * time.Minute)})
+	if !d2.inb.Unread("b") {
+		t.Fatalf("after the push unread = %v", d2.inb.IDs())
 	}
 }
 
@@ -351,18 +395,18 @@ func TestThemes(t *testing.T) {
 	if looks["paper"][0].pal.card == looks["petal"][0].pal.card {
 		t.Fatal("paper and petal have one card color")
 	}
-	if p := loadPrefs(""); p.Theme != defaultTheme {
-		t.Fatalf("default theme = %q", p.Theme)
+	if d := testDesktop(t); d.look.Theme != defaultTheme {
+		t.Fatalf("default theme = %q", d.look.Theme)
 	}
 }
 
 func TestAgentsPage(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageAgents
-	d.agents = []protocol.Agent{
+	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{
 		{ID: "a1", Name: "coder", Runtime: "pi", Description: "Writes code"},
 		{ID: "a2", Name: "solax", Runtime: "pi", Role: "super"},
-	}
+	}})
 	tt := ui.NewTester(d.view, 1240, 820)
 	if !tt.HasText("Make it Solax") || tt.HasText("Add agent") {
 		t.Fatalf("want coder's detail, got %q", tt.Texts())
@@ -390,11 +434,14 @@ func TestAgentsPage(t *testing.T) {
 func TestProjectsPage(t *testing.T) {
 	d := testDesktop(t)
 	d.page = pageProjects
-	d.machines = []protocol.Machine{{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved}}
-	d.projects = []protocol.Project{
-		{ID: "prj_1", Name: "solax", Machine: "mbp", Path: "~/codes/solax", Description: "The server"},
-		{ID: "prj_2", Name: "app", Machine: "mbp", Path: "~/src/app"},
+	snap := remote.Snapshot{
+		Machines: []protocol.Machine{{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved}},
+		Projects: []protocol.Project{
+			{ID: "prj_1", Name: "solax", Machine: "mbp", Path: "~/codes/solax", Description: "The server"},
+			{ID: "prj_2", Name: "app", Machine: "mbp", Path: "~/src/app"},
+		},
 	}
+	d.rem.Seed(snap)
 	tt := ui.NewTester(d.view, 1240, 820)
 	if !tt.HasText("~/codes/solax") || tt.HasText("Add project") {
 		t.Fatalf("want the detail of solax, got %q", tt.Texts())
@@ -425,7 +472,8 @@ func TestProjectsPage(t *testing.T) {
 		t.Fatalf("app not shown: sel %q", d.projectSel)
 	}
 
-	d.projects = append(d.projects, protocol.Project{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"})
+	snap.Projects = append(snap.Projects, protocol.Project{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"})
+	d.rem.Seed(snap)
 	d.projectSel = "prj_3"
 	tt.Frame()
 	if err := tt.Click("Edit"); err != nil {

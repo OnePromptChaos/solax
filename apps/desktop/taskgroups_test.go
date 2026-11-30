@@ -60,7 +60,7 @@ func TestGroupTasks(t *testing.T) {
 	if order[1].ID != "j5" {
 		t.Fatalf("sidebar order = %v", order)
 	}
-	if loadPrefs("").TaskGroups != defaultGrouping {
+	if testDesktop(t).grouping != defaultGrouping {
 		t.Fatal("the default grouping is not set")
 	}
 }

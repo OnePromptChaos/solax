@@ -13,23 +13,26 @@ import (
 
 func (d *desktop) openTask(id string) {
 	d.page, d.taskSel, d.followDraft, d.status = pageTasks, id, "", ""
-	d.markRead(id)
+	if d.inb.MarkRead(id) {
+		d.updateBadge()
+	}
 	d.openGroupOf(id)
-	d.loadEvents(id)
+	d.savePrefs()
 }
 
 func (d *desktop) tasksPage(c *ui.Context) {
-	if j, ok := d.task(d.taskSel); ok {
+	if j, ok := d.rem.Task(d.taskSel); ok {
 		d.taskDetail(c, j)
 		return
 	}
 	pal := paletteFor(c)
+	tasks := d.rem.Tasks()
 	live := d.countTasks(func(j protocol.Task) bool { return j.State.Active() })
 	spec := pageSpec{icon: tasksIcon, title: locales.NavTasks()}
-	if len(d.tasks) > 0 {
-		spec.sub = locales.TasksCount(len(d.tasks), live)
+	if len(tasks) > 0 {
+		spec.sub = locales.TasksCount(len(tasks), live)
 	}
-	if len(d.tasks) == 0 {
+	if len(tasks) == 0 {
 		d.header(c, spec)
 		emptyState(c, pal, emptySpec{
 			icon: tasksIcon, title: locales.TasksEmptyTitle(),
@@ -40,8 +43,8 @@ func (d *desktop) tasksPage(c *ui.Context) {
 		return
 	}
 	d.showPage(c, spec, func() {
-		section(c, "tasks", sectionSpec{title: locales.AllTasks(), count: countText(len(d.tasks)), rows: listRows}, func() {
-			for _, j := range d.tasks {
+		section(c, "tasks", sectionSpec{title: locales.AllTasks(), count: countText(len(tasks)), rows: listRows}, func() {
+			for _, j := range tasks {
 				d.taskListRow(c, pal, j)
 			}
 		})
@@ -50,9 +53,10 @@ func (d *desktop) tasksPage(c *ui.Context) {
 
 func (d *desktop) taskListRow(c *ui.Context, pal *palette, j protocol.Task) {
 	row := listItem(c, j.ID, false, j.Title, func() {
-		statusIcon(c, pal, string(j.State), d.unread[j.ID], 15)
+		unread := d.inb.Unread(j.ID)
+		statusIcon(c, pal, string(j.State), unread, 15)
 		t := ui.Text(c, j.Title).FontSize(13.5).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if d.unread[j.ID] {
+		if unread {
 			t.FontWeight(650)
 		}
 		chip(c, j.Agent, markQuiet)
@@ -69,14 +73,15 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 		if j.State.Active() && button(c, "cancel", locales.TaskCancel(), plainButton, false) {
 			id := j.ID
 			d.ask(locales.TaskCancelQuestion(), locales.TaskCancelDetail(j.Agent, j.Title), locales.TaskCancel(), true, func() {
-				d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+				d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 					nj, err := c.CancelTask(ctx, id)
-					return func() { d.upsertTask(nj) }, err
-				})
+					return func() { d.rem.UpsertTask(nj) }, err
+				}, nil)
 			}).keep = locales.TaskKeep()
 		}
 	}})
-	blocks := withWorking(taskBlocks(j, d.events[j.SessionID], d.live[j.SessionID]), j.State.Active())
+	ses := d.rem.Session(j.SessionID)
+	blocks := withWorking(taskBlocks(j, ses.Events, ses.Live), j.State.Active())
 	d.transcriptView(c, pal, &d.taskList, blocks, nil)
 	closed := j.State == protocol.TaskCancelled
 	steer := j.State == protocol.TaskRunning
@@ -97,14 +102,14 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 		send: func(text string) {
 			id := j.ID
 			d.followDraft = ""
-			d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+			d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 				send := c.FollowUp
 				if steer {
 					send = c.Steer
 				}
 				nj, err := send(ctx, id, text)
-				return func() { d.upsertTask(nj) }, err
-			})
+				return func() { d.rem.UpsertTask(nj) }, err
+			}, nil)
 		},
 	}
 	if steer {
@@ -115,24 +120,14 @@ func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 }
 
 func (d *desktop) interruptTask(id string) {
-	if d.stopping {
+	if d.taskStopping {
 		return
 	}
-	d.stopping = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+	d.taskStopping = true
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		nj, err := c.InterruptTask(ctx, id)
-		if err != nil {
-			d.update(func() { d.stopping = false })
-			return nil, err
-		}
-		return func() {
-			d.stopping = false
-			d.upsertTask(nj)
-		}, nil
-	})
-	if _, err := d.api(); err != nil {
-		d.stopping = false
-	}
+		return func() { d.rem.UpsertTask(nj) }, err
+	}, func(error) { d.taskStopping = false })
 }
 
 func ago(at time.Time) string {
@@ -172,7 +167,7 @@ func (d *desktop) taskPlace(c *ui.Context, pal *palette, j protocol.Task) {
 	if j.Project != "" {
 		part(folderIcon, j.Project)
 	}
-	if a, ok := agentOf(j, d.agents); ok && a.Machine != "" {
+	if a, ok := agentOf(j, d.rem.Agents()); ok && a.Machine != "" {
 		part(machineIcon, a.Machine)
 	}
 }

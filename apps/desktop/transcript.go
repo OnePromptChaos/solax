@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -45,12 +46,7 @@ type step struct {
 
 func (s step) running() bool { return s.status == ir.StatusInProgress }
 
-type liveText struct {
-	kind string
-	text string
-}
-
-func eventBlocks(evs []ir.Event, live map[string]*liveText, busy bool) []block {
+func eventBlocks(evs []ir.Event, live map[string]remote.Live, busy bool) []block {
 	var t transcript
 	started := map[string]time.Time{}
 	var work *ir.Event
@@ -99,16 +95,16 @@ func eventBlocks(evs []ir.Event, live map[string]*liveText, busy bool) []block {
 	}
 	for _, id := range slices.Sorted(maps.Keys(live)) {
 		l := live[id]
-		switch l.kind {
+		switch l.Kind {
 		case "reasoning":
 			before := len(t.blocks)
-			t.addStep(step{id: id, kind: ir.ItemReasoning, text: l.text, status: ir.StatusInProgress})
+			t.addStep(step{id: id, kind: ir.ItemReasoning, text: l.Text, status: ir.StatusInProgress})
 			if len(t.blocks) > before {
 				t.blocks[before].start = work
 			}
 		case "text":
-			if strings.TrimSpace(l.text) != "" {
-				t.blocks = append(t.blocks, block{kind: blockReply, key: id, text: l.text, live: true, start: work})
+			if strings.TrimSpace(l.Text) != "" {
+				t.blocks = append(t.blocks, block{kind: blockReply, key: id, text: l.Text, live: true, start: work})
 			}
 		}
 	}
@@ -194,7 +190,7 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]*liveText, busy bool) []block {
+func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.Live, busy bool) []block {
 	type lead struct {
 		start *ir.Event
 		text  string
@@ -327,7 +323,7 @@ func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 
 	return inputs
 }
 
-func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]*liveText) []block {
+func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]remote.Live) []block {
 	blocks := eventBlocks(evs, live, j.State.Active())
 	prompt := strings.TrimSpace(j.Prompt)
 	if prompt != "" && !slices.ContainsFunc(blocks, func(b block) bool { return b.kind == blockUser && b.text == prompt }) {

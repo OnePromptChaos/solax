@@ -84,6 +84,12 @@ func (s *Store) Current() (Profile, string, error) {
 	return p, token, nil
 }
 
+func (s *Store) Active() (Profile, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.find(s.current)
+}
+
 func (s *Store) Save(p Profile, token string) error {
 	p.Name, p.Server = strings.TrimSpace(p.Name), strings.TrimRight(strings.TrimSpace(p.Server), "/")
 	if p.Name == "" || p.Server == "" {

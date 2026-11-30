@@ -13,12 +13,12 @@ func (d *desktop) run(id string) {
 	case "settings.open":
 		d.goTo(pageSettings)
 	case "sidebar.toggle":
-		d.prefs.SidebarHidden = !d.prefs.SidebarHidden
+		d.look.SidebarHidden = !d.look.SidebarHidden
 		d.savePrefs()
 	case "theme.toggle":
 		d.toggleDark()
 	case "data.reload":
-		d.reloadAll()
+		d.rem.Reload()
 	case "nav.tasks":
 		d.taskSel = ""
 		d.goTo(pageTasks)
@@ -39,20 +39,18 @@ func (d *desktop) run(id string) {
 
 func (d *desktop) goTo(page string) {
 	d.page, d.status = page, ""
-	if page == pageTasks && d.taskSel != "" {
-		d.loadEvents(d.taskSel)
-	}
+	d.savePrefs()
 	if page == pageWorkflows {
-		d.reloadWorkflows()
+		d.rem.ReloadWorkflows()
 	}
 }
 
 func (d *desktop) toggleDark() {
-	d.prefs.Appearance = "dark"
+	d.look.Appearance = "dark"
 	if mygo.Theme.IsDark() {
-		d.prefs.Appearance = "light"
+		d.look.Appearance = "light"
 	}
-	applyAppearance(d.prefs.Appearance)
+	applyAppearance(d.look.Appearance)
 	d.savePrefs()
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -107,7 +108,7 @@ func TestWorkflowsPage(t *testing.T) {
 		}
 	}
 
-	d.wf.sel, d.wf.item = "wfl_1", sampleRun(time.Now())
+	d.wf.sel = "wfl_1"
 	tt = ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{
 		"The workflow asks", "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
@@ -119,7 +120,7 @@ func TestWorkflowsPage(t *testing.T) {
 		}
 	}
 
-	d.wf.sel, d.wf.item = "wfl_2", sampleDoneRun(time.Now())
+	d.wf.sel = "wfl_2"
 	tt = ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{"Result", "wfl_0", "\"pass\": true"} {
 		if !tt.HasText(want) {
@@ -133,22 +134,21 @@ func TestWorkflowsPage(t *testing.T) {
 
 func TestWorkflowPushes(t *testing.T) {
 	d := testDesktop(t)
-	d.apply(push(t, "workflow", protocol.Workflow{ID: "wfl_1", Title: "a", State: "running"}))
-	d.apply(push(t, "workflow", protocol.Workflow{ID: "wfl_2", Title: "b", State: "running"}))
-	d.apply(push(t, "workflow", protocol.Workflow{ID: "wfl_1", Title: "a", State: "waiting"}))
-	runs := d.wf.list.Runs
+	d.rem.Seed(remote.Snapshot{})
+	d.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_1", Title: "Fix the auth bug", State: "running"})
+	d.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_2", Title: "Update the docs", State: "running"})
+	d.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_1", Title: "Fix the auth bug", State: "waiting"})
+	runs := d.rem.Workflows().Runs
 	if len(runs) != 2 || runs[0].ID != "wfl_2" || runs[1].State != "waiting" {
 		t.Fatalf("runs = %+v", runs)
 	}
 
-	d.page, d.wf.sel = pageWorkflows, "wfl_1"
-	d.apply(push(t, "task", protocol.Task{ID: "tsk_9", WorkflowID: "wfl_2", State: "done"}))
-	if d.status != "" {
-		t.Fatalf("a task of another run loaded the run: %q", d.status)
-	}
-	d.apply(push(t, "task", protocol.Task{ID: "tsk_9", WorkflowID: "wfl_1", State: "done"}))
-	if d.status == "" {
-		t.Fatal("a task of the run in view did not load the run")
+	d.page = pageWorkflows
+	tt := ui.NewTester(d.view, 1240, 820)
+	for _, want := range []string{"Fix the auth bug", "Update the docs", "asks"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q in %q", want, tt.Texts())
+		}
 	}
 }
 
@@ -173,8 +173,8 @@ func TestOpenQuestionAndResult(t *testing.T) {
 
 func TestSavedWorkflow(t *testing.T) {
 	d := sampleDesktop(t)
-	s := d.wf.list.Saved[0]
-	d.page, d.wf.sel, d.wf.item = pageWorkflows, s.Name, protocol.WorkflowItem{Saved: &s}
+	s := d.rem.Workflows().Saved[0]
+	d.page, d.wf.sel = pageWorkflows, s.Name
 	tt := ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{"Run it", "A change that must pass a review", "Phase 2: Review", "Up to 5 rounds", "Arguments", "Run"} {
 		if !tt.HasText(want) {
@@ -190,14 +190,14 @@ func TestSavedWorkflow(t *testing.T) {
 
 func TestRunSummary(t *testing.T) {
 	d := sampleDesktop(t)
-	d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_2", sampleDoneRun(time.Now())
+	d.page, d.wf.sel = pageWorkflows, "wfl_2"
 	tt := ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{"Status", "Done", "Duration", "Steps", "1 task", "Started by", "You", "wfl_2", "Resumes", "wfl_0"} {
 		if !tt.HasText(want) {
 			t.Errorf("done: no %q in %q", want, tt.Texts())
 		}
 	}
-	d.wf.sel, d.wf.item = "wfl_4", sampleFailedRun(time.Now())
+	d.wf.sel = "wfl_4"
 	tt = ui.NewTester(d.view, 1240, 820)
 	for _, want := range []string{"“review again” failed in round 2", "go test: 3 failures", "Open task", "Run again from here", "stopped in round 2", "1 failed"} {
 		if !tt.HasText(want) {

@@ -7,7 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -15,16 +16,17 @@ import (
 
 func (d *desktop) machinesPage(c *ui.Context) {
 	pal := paletteFor(c)
+	machines := d.rem.Machines()
 	d.showPage(c, pageSpec{icon: machineIcon, title: locales.NavMachines(), sub: locales.MachinesSubtitle()}, func() {
 		section(c, "machines", sectionSpec{
-			title: locales.NavMachines(), count: countText(len(d.machines)), rows: listRows,
+			title: locales.NavMachines(), count: countText(len(machines)), rows: listRows,
 			desc:    locales.MachinesHelp(),
-			actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.reloadSetup) },
+			actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup) },
 		}, func() {
-			if len(d.machines) == 0 {
+			if len(machines) == 0 {
 				note(c, locales.MachinesEmpty())
 			}
-			for _, m := range d.machines {
+			for _, m := range machines {
 				d.machineItem(c, pal, m)
 			}
 		})
@@ -39,10 +41,10 @@ func (d *desktop) machinesPage(c *ui.Context) {
 				ui.Row(c).Width(200).Children(func() { textField(c, "pair-code", &d.pairCode, "K7QM-2XRP") })
 				if button(c, "approve", locales.Approve(), primaryButton, strings.TrimSpace(d.pairCode) == "") {
 					code := strings.TrimSpace(d.pairCode)
-					d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 						_, err := c.ApproveMachine(ctx, code)
-						return func() { d.pairCode = ""; d.reloadSetup() }, err
-					})
+						return func() { d.pairCode = ""; d.rem.ReloadSetup() }, err
+					}, nil)
 				}
 			})
 		})
@@ -50,13 +52,14 @@ func (d *desktop) machinesPage(c *ui.Context) {
 }
 
 func (d *desktop) chosenMachine() (protocol.Machine, bool) {
-	for _, m := range d.machines {
+	machines := d.rem.Machines()
+	for _, m := range machines {
 		if m.ID == d.machineSel {
 			return m, true
 		}
 	}
-	if len(d.machines) > 0 {
-		return d.machines[0], true
+	if len(machines) > 0 {
+		return machines[0], true
 	}
 	return protocol.Machine{}, false
 }
@@ -166,20 +169,17 @@ func (d *desktop) serverForm(c *ui.Context) {
 }
 
 func (d *desktop) connChip(c *ui.Context) {
+	conn := d.rem.Conn()
 	m := markBad
-	switch d.conn.State {
-	case "connected":
+	switch conn.State {
+	case remote.Connected:
 		m = markGood
-	case "connecting":
+	case remote.Connecting:
 		m = markWarn
 	}
-	state := stateWord(d.conn.State)
-	if d.conn.State == "" {
-		state = locales.NotConnected()
-	}
-	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(d.conn.Server + "\n" + d.conn.Error)).Children(func() {
+	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(conn.Server + "\n" + errText(conn.Err))).Children(func() {
 		dot(c, m)
-		ui.Text(c, state).FontSize(12.5).TextColor(paletteFor(c).textMuted).SingleLine()
+		ui.Text(c, stateWord(conn.State)).FontSize(12.5).TextColor(paletteFor(c).textMuted).SingleLine()
 	})
 }
 
@@ -202,8 +202,7 @@ func (d *desktop) saveServer() {
 				d.status = locales.SettingsError(errText(err))
 				return
 			}
-			d.status = ""
-			d.page = pageChat
+			d.goTo(pageChat)
 		})
 		if err == nil {
 			d.connect()
@@ -271,15 +270,15 @@ func (d *desktop) lookForm(c *ui.Context) {
 	section(c, "look", sectionSpec{title: locales.Look()}, func() {
 		row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if selectField(c, "theme", &d.prefs.Theme, themeNames).Changed() {
+				if selectField(c, "theme", &d.look.Theme, themeNames).Changed() {
 					d.savePrefs()
 				}
 			})
 		})
 		row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if a, ok := choose(c, "appearance", d.prefs.Appearance, appearances, appearanceLabel); ok {
-					d.prefs.Appearance = a
+				if a, ok := choose(c, "appearance", d.look.Appearance, appearances, appearanceLabel); ok {
+					d.look.Appearance = a
 					applyAppearance(a)
 					d.savePrefs()
 				}
@@ -299,8 +298,8 @@ func (d *desktop) sidebarForm(c *ui.Context) {
 	section(c, "sidebar", sectionSpec{title: locales.SidebarSection()}, func() {
 		row(c, "grouping", locales.GroupTasksBy(), locales.GroupTasksHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if id, ok := choose(c, "grouping", d.prefs.TaskGroups, groupingIDs(), groupingLabel); ok {
-					d.prefs.TaskGroups = id
+				if id, ok := choose(c, "grouping", d.grouping, groupingIDs(), groupingLabel); ok {
+					d.grouping = id
 					d.savePrefs()
 				}
 			})

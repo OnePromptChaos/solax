@@ -19,15 +19,15 @@ const (
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
 func (d *desktop) view(c *ui.Context) {
-	setTheme(d.prefs.Theme)
+	setTheme(d.look.Theme)
 	pal := paletteFor(c)
 	c.SetTheme(themed(c, pal))
 	bar := c.TitleBar()
 
 	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
 	backdrop(c, row)
-	progress := min(max(row.AnimateTo("sidebar", b2f(!d.prefs.SidebarHidden), sidebarMotion), 0), 1)
-	width := d.prefs.SidebarWidth
+	progress := min(max(row.AnimateTo("sidebar", b2f(!d.look.SidebarHidden), sidebarMotion), 0), 1)
+	width := d.look.SidebarWidth
 	sideW := round(width * progress)
 	d.shown = sideW / width
 	row.Children(func() {

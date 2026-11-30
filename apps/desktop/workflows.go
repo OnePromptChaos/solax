@@ -15,75 +15,29 @@ import (
 )
 
 type wfState struct {
-	list   protocol.WorkflowList
 	sel    string
-	item   protocol.WorkflowItem
 	answer string
 	tab    string
+	view   string
 	code   markdown.Options
 	args   string
 	busy   bool
 
-	followed map[string]bool
-	unfold   map[string]bool
-	rounds   map[string]int
-	focus    string
-}
-
-func (d *desktop) reloadWorkflows() {
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-		l, err := c.Workflows(ctx)
-		return func() {
-			d.wf.list = l
-			if d.wf.sel != "" {
-				d.loadWorkflow(d.wf.sel)
-			}
-		}, err
-	})
-}
-
-func (d *desktop) loadWorkflow(ref string) {
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
-		it, err := c.Workflow(ctx, ref)
-		return func() {
-			if d.wf.sel == ref {
-				d.wf.item = it
-				if it.Run != nil && it.Run.State.Active() {
-					d.followTasks(*it.Run)
-				}
-			}
-		}, err
-	})
+	unfold map[string]bool
+	rounds map[string]int
+	focus  string
 }
 
 func (d *desktop) openWorkflow(ref string) {
 	d.page, d.status = pageWorkflows, ""
 	if d.wf.sel != ref {
-		d.wf.sel, d.wf.item, d.wf.answer, d.wf.args = ref, protocol.WorkflowItem{}, "", ""
+		d.wf.sel, d.wf.answer, d.wf.args = ref, "", ""
 	}
-	d.loadWorkflow(ref)
-}
-
-func (d *desktop) upsertWorkflow(w protocol.Workflow) {
-	found := false
-	for i := range d.wf.list.Runs {
-		if d.wf.list.Runs[i].ID == w.ID {
-			if d.wf.list.Runs[i].UpdatedAt.After(w.UpdatedAt) {
-				return
-			}
-			d.wf.list.Runs[i], found = w, true
-		}
-	}
-	if !found {
-		d.wf.list.Runs = append([]protocol.Workflow{w}, d.wf.list.Runs...)
-	}
-	if d.wf.sel == w.ID {
-		d.loadWorkflow(w.ID)
-	}
+	d.savePrefs()
 }
 
 func (d *desktop) workflowRun(id string) (protocol.Workflow, bool) {
-	for _, w := range d.wf.list.Runs {
+	for _, w := range d.rem.Workflows().Runs {
 		if w.ID == id {
 			return w, true
 		}
@@ -91,29 +45,23 @@ func (d *desktop) workflowRun(id string) (protocol.Workflow, bool) {
 	return protocol.Workflow{}, false
 }
 
-func (d *desktop) workflowTask(j protocol.Task) {
-	if j.WorkflowID != "" && j.WorkflowID == d.wf.sel && d.page == pageWorkflows {
-		d.loadWorkflow(j.WorkflowID)
-	}
-}
-
 func (d *desktop) workflowsPage(c *ui.Context) {
-	switch it := d.wf.item; {
-	case d.wf.sel == "":
-	case it.Run != nil && it.Run.ID == d.wf.sel:
-		d.runDetail(c, *it.Run)
-		return
-	case it.Saved != nil && it.Saved.Name == d.wf.sel:
-		d.savedDetail(c, *it.Saved, it.Runs)
-		return
-	default:
-		d.header(c, pageSpec{icon: workflowIcon, title: d.wf.sel, actions: d.closeWorkflow(c)})
+	if d.wf.sel != "" {
+		switch it, _ := d.rem.Workflow(d.wf.sel); {
+		case it.Run != nil && it.Run.ID == d.wf.sel:
+			d.runDetail(c, *it.Run)
+		case it.Saved != nil && it.Saved.Name == d.wf.sel:
+			d.savedDetail(c, *it.Saved, it.Runs)
+		default:
+			d.header(c, pageSpec{icon: workflowIcon, title: d.wf.sel, actions: d.closeWorkflow(c)})
+		}
 		return
 	}
 	pal := paletteFor(c)
-	runs, saved := d.wf.list.Runs, d.wf.list.Saved
+	list := d.rem.Workflows()
+	runs, saved := list.Runs, list.Saved
 	spec := pageSpec{icon: workflowIcon, title: locales.NavWorkflows(), sub: locales.WorkflowsSubtitle(),
-		actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.reloadWorkflows) }}
+		actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadWorkflows) }}
 	if len(runs) == 0 && len(saved) == 0 {
 		d.header(c, spec)
 		emptyState(c, pal, emptySpec{
@@ -195,10 +143,10 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 		if w.State.Active() && button(c, "cancel", locales.WorkflowCancel(), plainButton, false) {
 			id := w.ID
 			d.ask(locales.WorkflowCancelQuestion(), locales.WorkflowCancelDetail(), locales.WorkflowCancel(), true, func() {
-				d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+				d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 					nw, err := c.CancelWorkflow(ctx, id)
-					return func() { d.upsertWorkflow(nw) }, err
-				})
+					return func() { d.rem.UpsertWorkflow(nw) }, err
+				}, nil)
 			}).keep = locales.WorkflowKeep()
 		}
 		d.closeWorkflow(c)()
@@ -335,14 +283,10 @@ func (d *desktop) questionView(c *ui.Context, id string, q question) {
 	pal := paletteFor(c)
 	send := func(choice, text string) {
 		d.wf.busy = true
-		d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+		d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 			nw, err := c.AnswerWorkflow(ctx, id, choice, text)
-			d.update(func() { d.wf.busy = false })
-			return func() { d.wf.answer = ""; d.upsertWorkflow(nw) }, err
-		})
-		if _, err := d.api(); err != nil {
-			d.wf.busy = false
-		}
+			return func() { d.wf.answer = ""; d.rem.UpsertWorkflow(nw) }, err
+		}, func(error) { d.wf.busy = false })
 	}
 	section(c, "question", sectionSpec{
 		title: locales.WorkflowQuestion(), lead: func() { avatar(c, workflowIcon, markWarn) },
@@ -378,7 +322,7 @@ func (d *desktop) stepText(st protocol.WorkflowStep) (text, agent string) {
 	text = st.Label
 	switch st.Kind {
 	case "task", "reply":
-		if j, ok := d.task(st.Target); ok {
+		if j, ok := d.rem.Task(st.Target); ok {
 			agent = j.Agent
 			if text == "" {
 				text = j.Title
@@ -400,36 +344,23 @@ func (d *desktop) stepText(st protocol.WorkflowStep) (text, agent string) {
 }
 
 func (d *desktop) activity(taskID string) string {
-	j, ok := d.task(taskID)
-	if !ok || !j.State.Active() || len(d.events[j.SessionID]) == 0 {
+	j, ok := d.rem.Task(taskID)
+	if !ok || !j.State.Active() {
 		return ""
 	}
-	bs := eventBlocks(d.events[j.SessionID], d.live[j.SessionID], true)
+	ses := d.rem.Session(j.SessionID)
+	if len(ses.Events) == 0 {
+		return ""
+	}
+	bs := eventBlocks(ses.Events, ses.Live, true)
 	if n := len(bs); n > 0 && bs[n-1].live && bs[n-1].kind == blockSteps {
 		return clip(stepsTitle(bs[n-1]), 72)
 	}
 	return ""
 }
 
-func (d *desktop) followTasks(w protocol.Workflow) {
-	for _, st := range w.Steps {
-		if st.State != protocol.StepPending || (st.Kind != "task" && st.Kind != "reply") {
-			continue
-		}
-		j, ok := d.task(st.Target)
-		if !ok || j.SessionID == "" || d.wf.followed[j.SessionID] {
-			continue
-		}
-		if d.wf.followed == nil {
-			d.wf.followed = map[string]bool{}
-		}
-		d.wf.followed[j.SessionID] = true
-		d.loadSession(j.SessionID)
-	}
-}
-
 func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
-	for _, s := range d.wf.list.Saved {
+	for _, s := range d.rem.Workflows().Saved {
 		if w.Name != "" && s.Name == w.Name {
 			return s.Meta.Phases
 		}
@@ -486,17 +417,13 @@ func (d *desktop) startSaved(name string) {
 
 func (d *desktop) startWorkflow(req protocol.StartWorkflowRequest) {
 	d.wf.busy = true
-	d.do(func(ctx context.Context, c *client.Client) (func(), error) {
+	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		w, err := c.StartWorkflow(ctx, req)
-		d.update(func() { d.wf.busy = false })
 		return func() {
-			d.upsertWorkflow(w)
+			d.rem.UpsertWorkflow(w)
 			d.openWorkflow(w.ID)
 		}, err
-	})
-	if _, err := d.api(); err != nil {
-		d.wf.busy = false
-	}
+	}, func(error) { d.wf.busy = false })
 }
 
 func resultText(raw json.RawMessage) string {
@@ -517,7 +444,7 @@ func monoText(c *ui.Context, text string) ui.Element {
 
 func (d *desktop) workflowCount(c *ui.Context, pal *palette) {
 	live, asks := 0, false
-	for _, w := range d.wf.list.Runs {
+	for _, w := range d.rem.Workflows().Runs {
 		if w.State.Active() {
 			live++
 		}

@@ -6,7 +6,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -71,6 +72,10 @@ func errText(err error) string {
 		return ""
 	case errors.Is(err, profile.ErrNoProfile):
 		return locales.ErrNoProfile()
+	case errors.Is(err, remote.ErrNoClient):
+		return locales.NotConnected()
+	case errors.Is(err, remote.ErrStreamClosed):
+		return locales.StreamClosed()
 	}
 	return err.Error()
 }

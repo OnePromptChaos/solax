@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -22,7 +23,7 @@ func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
 	})
 	list := ui.Scroll(c.Key("tasks")).Grow(1).Padding(0, 8, 12, 8).Gap(1).DragWindow()
 	list.Children(func() {
-		if len(d.tasks) == 0 {
+		if len(d.rem.Tasks()) == 0 {
 			return
 		}
 		d.tasksHead(c, pal)
@@ -47,7 +48,7 @@ func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
 		ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		switch p.id {
 		case pageChat:
-			if d.superBusy {
+			if d.rem.Super().Busy {
 				statusIcon(c, pal, "running", false, 12)
 			}
 		case pageTasks:
@@ -74,8 +75,8 @@ func (d *desktop) tasksHead(c *ui.Context, pal *palette) {
 		b.Children(func() { ui.Icon(c, organizeIcon).Size(14, 14) })
 		b.Menu(func(m *ui.Menu) {
 			for _, g := range groupings {
-				if m.Item(g.menu()).Radio(d.prefs.TaskGroups == g.id).Chosen() {
-					d.prefs.TaskGroups = g.id
+				if m.Item(g.menu()).Radio(d.grouping == g.id).Chosen() {
+					d.grouping = g.id
 					d.savePrefs()
 				}
 			}
@@ -84,7 +85,7 @@ func (d *desktop) tasksHead(c *ui.Context, pal *palette) {
 }
 
 func (d *desktop) taskGroups() []taskGroup {
-	return groupTasks(d.tasks, d.agents, d.projects, d.prefs.TaskGroups)
+	return groupTasks(d.rem.Tasks(), d.rem.Agents(), d.rem.Projects(), d.grouping)
 }
 
 func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
@@ -117,19 +118,19 @@ func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
 	}
 }
 
-func (d *desktop) groupClosed(key string) bool { return slices.Contains(d.prefs.ClosedGroups, key) }
+func (d *desktop) groupClosed(key string) bool { return slices.Contains(d.closedGroups, key) }
 
 func (d *desktop) setGroupClosed(key string, closed bool) {
-	d.prefs.ClosedGroups = slices.DeleteFunc(d.prefs.ClosedGroups, func(k string) bool { return k == key })
+	d.closedGroups = slices.DeleteFunc(d.closedGroups, func(k string) bool { return k == key })
 	if closed {
-		d.prefs.ClosedGroups = append(d.prefs.ClosedGroups, key)
+		d.closedGroups = append(d.closedGroups, key)
 	}
 	d.savePrefs()
 }
 
 func (d *desktop) openGroupOf(id string) {
-	if j, ok := d.task(id); ok && d.prefs.TaskGroups != "none" {
-		if key := groupOf(j, d.agents, d.projects, d.prefs.TaskGroups).key; d.groupClosed(key) {
+	if j, ok := d.rem.Task(id); ok && d.grouping != "none" {
+		if key := groupOf(j, d.rem.Agents(), d.rem.Projects(), d.grouping).key; d.groupClosed(key) {
 			d.setGroupClosed(key, false)
 		}
 	}
@@ -137,7 +138,7 @@ func (d *desktop) openGroupOf(id string) {
 
 func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup bool) {
 	selected := d.page == pageTasks && d.taskSel == j.ID
-	unread := d.unread[j.ID]
+	unread := d.inb.Unread(j.ID)
 	row := sideRow(c, pal, j.ID, selected).Label(j.Title).Tooltip(j.Agent + "\n" + clip(j.Prompt, 300))
 	if inGroup {
 		row.Padding(0, 8, 0, 30)
@@ -179,13 +180,13 @@ func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
 		iconButton(c, "palette", searchIcon, tip(locales.GoTo(), "palette.open"), pal, func() { d.run("palette.open") })
 		iconButton(c, "reload", reloadIcon, tip(locales.ActionReload(), "data.reload"), pal, func() { d.run("data.reload") })
 		ui.Spacer(c)
-		if d.conn.State != "connected" {
+		if d.rem.Conn().State != remote.Connected {
 			d.connNote(c, pal)
 			return
 		}
 		d.footerChip(c, pal, "running", false, locales.FooterLive, func(j protocol.Task) bool { return j.State.Active() })
-		d.footerChip(c, pal, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.unread[j.ID] })
-		d.footerChip(c, pal, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == protocol.TaskDone && d.unread[j.ID] })
+		d.footerChip(c, pal, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.inb.Unread(j.ID) })
+		d.footerChip(c, pal, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == protocol.TaskDone && d.inb.Unread(j.ID) })
 	})
 }
 
@@ -210,13 +211,14 @@ func (d *desktop) footerChip(c *ui.Context, pal *palette, state string, unread b
 }
 
 func (d *desktop) connNote(c *ui.Context, pal *palette) {
+	conn := d.rem.Conn()
 	dot := pal.danger
-	if d.conn.State == "connecting" {
+	if conn.State == remote.Connecting {
 		dot = pal.attention
 	}
-	tipText := d.conn.Server
-	if d.conn.Error != "" {
-		tipText += "\n" + d.conn.Error
+	tipText := conn.Server
+	if conn.Err != nil {
+		tipText += "\n" + errText(conn.Err)
 	}
 	note := ui.Row(c.Key("conn")).Gap(7).Padding(0, 6).AlignItems(ui.Center).MinWidth(0).Shrink(1)
 	if tipText != "" {
@@ -224,7 +226,7 @@ func (d *desktop) connNote(c *ui.Context, pal *palette) {
 	}
 	note.Children(func() {
 		ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0)
-		ui.Text(c, stateWord(string(d.conn.State))).FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
+		ui.Text(c, stateWord(conn.State)).FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
 	})
 }
 
@@ -232,23 +234,23 @@ func (d *desktop) resizeHandle(c *ui.Context) {
 	h := ui.Box(c.Key("resize")).Absolute().Left(-4).Top(0).Bottom(0).Width(9).Cursor(ui.CursorResizeColumn).KeepFocus()
 	if dx, _, ok := h.Dragged(); ok {
 		if d.sideDrag == 0 {
-			d.sideDrag = d.prefs.SidebarWidth
+			d.sideDrag = d.look.SidebarWidth
 		}
 		d.sideDrag += dx
-		d.prefs.SidebarWidth = min(max(d.sideDrag, minSidebar), maxSidebar)
+		d.look.SidebarWidth = min(max(d.sideDrag, minSidebar), maxSidebar)
 	} else if d.sideDrag != 0 && !h.Pressed() {
 		d.sideDrag = 0
 		d.savePrefs()
 	}
 	if h.DoubleClicked() {
-		d.prefs.SidebarWidth = defaultSidebar
+		d.look.SidebarWidth = defaultSidebar
 		d.savePrefs()
 	}
 }
 
 func (d *desktop) countTasks(is func(protocol.Task) bool) int {
 	n := 0
-	for _, j := range d.tasks {
+	for _, j := range d.rem.Tasks() {
 		if is(j) {
 			n++
 		}

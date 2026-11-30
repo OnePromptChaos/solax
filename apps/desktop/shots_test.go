@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -24,24 +25,32 @@ func TestShots(t *testing.T) {
 	}
 	for _, dark := range []bool{true, false} {
 		shots := map[string]func(d *desktop){
-			"chat":       func(d *desktop) { d.page = pageChat },
-			"chat-empty": func(d *desktop) { d.page, d.messages = pageChat, nil },
+			"chat": func(d *desktop) { d.page = pageChat },
+			"chat-empty": func(d *desktop) {
+				d.page = pageChat
+				seedSample(d, func(s *remote.Snapshot) { s.Messages = nil })
+			},
 			"chat-working": func(d *desktop) {
-				d.page, d.superWaiting = pageChat, true
-				d.messages = append(d.messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
+				d.page = pageChat
+				seedSample(d, func(s *remote.Snapshot) {
+					s.Messages = append(s.Messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
+				})
+				d.rem.SetSuperWaiting(true)
 			},
 			"chat-events": func(d *desktop) {
 				d.page = pageChat
-				sys := func(id, text string) protocol.Message {
-					return protocol.Message{ID: id, Seq: int64(len(d.messages) + 1), Author: protocol.Author{Kind: "system"}, Text: text}
-				}
-				d.messages = append(d.messages,
-					sys("e1", "[task tsk_3] agent coder: done"),
-					sys("e2", "[task tsk_2] agent reviewer: failed"),
-					sys("e3", "[workflow wfl_1] fix-until-pass: asks: The demo loop ran 3 rounds. Ship it?"),
-					sys("e4", "[workflow wfl_2] update-and-review: done"),
-					sys("e5", "[task tsk_1] agent coder: cancelled by the user"),
-				)
+				seedSample(d, func(s *remote.Snapshot) {
+					sys := func(id, text string) protocol.Message {
+						return protocol.Message{ID: id, Seq: int64(len(s.Messages) + 1), Author: protocol.Author{Kind: "system"}, Text: text}
+					}
+					s.Messages = append(s.Messages,
+						sys("e1", "[task tsk_3] agent coder: done"),
+						sys("e2", "[task tsk_2] agent reviewer: failed"),
+						sys("e3", "[workflow wfl_1] fix-until-pass: asks: The demo loop ran 3 rounds. Ship it?"),
+						sys("e4", "[workflow wfl_2] update-and-review: done"),
+						sys("e5", "[task tsk_1] agent coder: cancelled by the user"),
+					)
+				})
 			},
 			"tasks": func(d *desktop) { d.page = pageTasks },
 			"task": func(d *desktop) {
@@ -50,8 +59,7 @@ func TestShots(t *testing.T) {
 			},
 			"task-live": func(d *desktop) {
 				d.page, d.taskSel = pageTasks, "tsk_1"
-				d.tasks[0].SessionID = "ses_1"
-				d.events["ses_1"] = longSteps(time.Now())
+				seedSample(d, liveSession(longSteps(time.Now())))
 			},
 			"agents":          func(d *desktop) { d.page = pageAgents },
 			"agent-new":       func(d *desktop) { d.page, d.form.open = pageAgents, true },
@@ -60,40 +68,36 @@ func TestShots(t *testing.T) {
 			"project-managed": func(d *desktop) { d.page, d.projectSel = pageProjects, "prj_3" },
 			"machines":        func(d *desktop) { d.page = pageMachines },
 			"settings":        func(d *desktop) { d.page = pageSettings },
-			"tasks-agent":     func(d *desktop) { d.page, d.prefs.TaskGroups = pageTasks, "agent" },
-			"tasks-empty":     func(d *desktop) { d.page, d.tasks = pageTasks, nil },
-			"chat-unset":      func(d *desktop) { d.page, d.agents, d.messages = pageChat, nil, nil },
-			"palette":         func(d *desktop) { d.openPalette() },
+			"tasks-agent":     func(d *desktop) { d.page, d.grouping = pageTasks, "agent" },
+			"tasks-empty": func(d *desktop) {
+				d.page = pageTasks
+				seedSample(d, func(s *remote.Snapshot) { s.Tasks = nil })
+			},
+			"chat-unset": func(d *desktop) {
+				d.page = pageChat
+				seedSample(d, func(s *remote.Snapshot) { s.Agents, s.Messages = nil, nil })
+			},
+			"palette": func(d *desktop) { d.openPalette() },
 			"confirm": func(d *desktop) {
 				d.page, d.taskSel = pageTasks, "tsk_1"
 				d.ask("Cancel this task?", `coder stops work on "Add a README to the repo". You cannot resume it.`, "Cancel task", true, func() {}).keep = "Keep task"
 			},
-			"tasks-flat":    func(d *desktop) { d.page, d.prefs.TaskGroups = pageTasks, "none" },
+			"tasks-flat":    func(d *desktop) { d.page, d.grouping = pageTasks, "none" },
 			"workflows":     func(d *desktop) { d.page = pageWorkflows },
-			"workflow-run":  func(d *desktop) { d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_1", sampleRun(time.Now()) },
-			"workflow-done": func(d *desktop) { d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_2", sampleDoneRun(time.Now()) },
+			"workflow-run":  func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_1" },
+			"workflow-done": func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_2" },
 			"workflow-live": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_3", sampleLiveRun(time.Now())
+				d.page, d.wf.sel = pageWorkflows, "wfl_3"
 				followSample(d)
 			},
 			"workflow-live-rail": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.item, d.prefs.WorkflowView = pageWorkflows, "wfl_3", sampleLiveRun(time.Now()), viewRail
+				d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_3", viewRail
 				followSample(d)
 			},
-			"workflow-run-rail": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.item, d.prefs.WorkflowView = pageWorkflows, "wfl_1", sampleRun(time.Now()), viewRail
-			},
-			"workflow-failed-rail": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.item, d.prefs.WorkflowView = pageWorkflows, "wfl_4", sampleFailedRun(time.Now()), viewRail
-			},
-			"workflow-failed": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.item = pageWorkflows, "wfl_4", sampleFailedRun(time.Now())
-			},
-			"workflow-saved": func(d *desktop) {
-				d.page, d.wf.sel = pageWorkflows, "fix-until-pass"
-				d.wf.item = protocol.WorkflowItem{Saved: &d.wf.list.Saved[0], Runs: d.wf.list.Runs[:1]}
-				d.wf.item.Saved.Source = sampleSource
-			},
+			"workflow-run-rail":    func(d *desktop) { d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_1", viewRail },
+			"workflow-failed-rail": func(d *desktop) { d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_4", viewRail },
+			"workflow-failed":      func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_4" },
+			"workflow-saved":       func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "fix-until-pass" },
 		}
 		for page, setup := range shots {
 			d := sampleDesktop(t)
@@ -127,53 +131,82 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 
 func sampleDesktop(t *testing.T) *desktop {
 	d := testDesktop(t)
-	now := time.Now()
-	d.conn = connState{State: "connected"}
-	d.machines = []protocol.Machine{
-		{ID: "mac_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true, LastSeen: now,
-			Runtimes: []protocol.RuntimeProbe{{Kind: "claude", Version: "2.1.0", OK: true}, {Kind: "pi", Version: "0.9.2", OK: true}, {Kind: "codex", Problem: "not found in PATH"}}},
-		{ID: "mac_2", Name: "build-box", State: protocol.MachinePending, LastSeen: now.Add(-3 * time.Hour)},
-	}
-	d.agents = []protocol.Agent{
-		{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local",
-			Description: "General coder: implements features, refactors and fixes code"},
-		{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local"},
-		{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", Model: "haiku",
-			Description:  "Reads diffs and points out bugs before merge",
-			Instructions: "Review only the diff. Report each bug with a failing test; do not change the style."},
-	}
-	d.projects = []protocol.Project{
-		{ID: "prj_1", Name: "solax", Kind: "local", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/solax", Online: true,
-			Description: "The Solax server, daemon and desktop app"},
-		{ID: "prj_2", Name: "app", Kind: "local", MachineID: "mac_2", Machine: "build-box", Path: "~/src/app"},
-		{ID: "prj_3", Name: "you-are-doing-a-readme-pass", Kind: "managed", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local",
-			Path: "~/.solax/projects/you-are-doing-a-readme-pass", Online: true, Description: "You are doing a README pass"},
-	}
-	d.tasks = []protocol.Task{
-		{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
-		{ID: "tsk_2", Agent: "reviewer", Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
-		{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: now.Add(-time.Hour), SessionID: "ses_3",
-			Prompt: "Read the repo and write a short README."},
-	}
-	d.unread["tsk_2"] = true
-	d.wf.list = sampleWorkflows(now)
-	d.messages = []protocol.Message{
-		{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
-		{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?", CreatedAt: now},
-		{ID: "m3", Seq: 3, Author: protocol.Author{Kind: "human"}, Text: "can you add another pi as coder?", CreatedAt: now},
-		{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
-	}
-	d.events["ses_3"] = []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
-		done(2, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
-		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls -la")}, now),
-		done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("go list ./...")}, now),
-		done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
-		done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
-		done(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: shell("cat apps/desktop/README.md")}, now),
-		done(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
-	}
+	seedSample(d, nil)
 	return d
+}
+
+func seedSample(d *desktop, edit func(*remote.Snapshot)) {
+	s := sampleSnapshot(time.Now())
+	if edit != nil {
+		edit(&s)
+	}
+	d.rem.Seed(s)
+	d.inb.MarkUnread("tsk_2")
+}
+
+func liveSession(evs []ir.Event) func(*remote.Snapshot) {
+	return func(s *remote.Snapshot) {
+		s.Tasks[0].SessionID = "ses_1"
+		s.Sessions["ses_1"] = remote.Session{Events: evs}
+	}
+}
+
+func sampleSnapshot(now time.Time) remote.Snapshot {
+	workflows := sampleWorkflows(now)
+	saved := workflows.Saved[0]
+	saved.Source = sampleSource
+	return remote.Snapshot{
+		Machines: []protocol.Machine{
+			{ID: "mac_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true, LastSeen: now,
+				Runtimes: []protocol.RuntimeProbe{{Kind: "claude", Version: "2.1.0", OK: true}, {Kind: "pi", Version: "0.9.2", OK: true}, {Kind: "codex", Problem: "not found in PATH"}}},
+			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending, LastSeen: now.Add(-3 * time.Hour)},
+		},
+		Agents: []protocol.Agent{
+			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local",
+				Description: "General coder: implements features, refactors and fixes code"},
+			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local"},
+			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", Model: "haiku",
+				Description:  "Reads diffs and points out bugs before merge",
+				Instructions: "Review only the diff. Report each bug with a failing test; do not change the style."},
+		},
+		Projects: []protocol.Project{
+			{ID: "prj_1", Name: "solax", Kind: "local", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/solax", Online: true,
+				Description: "The Solax server, daemon and desktop app"},
+			{ID: "prj_2", Name: "app", Kind: "local", MachineID: "mac_2", Machine: "build-box", Path: "~/src/app"},
+			{ID: "prj_3", Name: "you-are-doing-a-readme-pass", Kind: "managed", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local",
+				Path: "~/.solax/projects/you-are-doing-a-readme-pass", Online: true, Description: "You are doing a README pass"},
+		},
+		Tasks: []protocol.Task{
+			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
+			{ID: "tsk_2", Agent: "reviewer", Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
+			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: now.Add(-time.Hour), SessionID: "ses_3",
+				Prompt: "Read the repo and write a short README."},
+		},
+		Workflows: workflows,
+		Items: map[string]protocol.WorkflowItem{
+			"wfl_1":          sampleRun(now),
+			"wfl_2":          sampleDoneRun(now),
+			"wfl_3":          sampleLiveRun(now),
+			"wfl_4":          sampleFailedRun(now),
+			"fix-until-pass": {Saved: &saved, Runs: workflows.Runs[:1]},
+		},
+		Messages: []protocol.Message{
+			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
+			{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?", CreatedAt: now},
+			{ID: "m3", Seq: 3, Author: protocol.Author{Kind: "human"}, Text: "can you add another pi as coder?", CreatedAt: now},
+			{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
+		},
+		Sessions: map[string]remote.Session{"ses_3": {Events: []ir.Event{
+			done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
+			done(2, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
+			done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls -la")}, now),
+			done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("go list ./...")}, now),
+			done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
+			done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
+			done(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: shell("cat apps/desktop/README.md")}, now),
+			done(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
+		}}},
+	}
 }
 
 func longSteps(now time.Time) []ir.Event {

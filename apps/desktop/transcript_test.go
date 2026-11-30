@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -59,7 +60,7 @@ func TestEventBlocks(t *testing.T) {
 		t.Fatalf("live group = %+v, title %q", last, stepsTitle(last))
 	}
 
-	live := map[string]*liveText{"r9": {kind: "reasoning", text: "hmm"}, "z9": {kind: "text", text: "Almost"}}
+	live := map[string]remote.Live{"r9": {Kind: "reasoning", Text: "hmm"}, "z9": {Kind: "text", Text: "Almost"}}
 	bs = eventBlocks(evs[:7], live, true)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockReply, blockSteps, blockReply}) {
 		t.Fatalf("live kinds = %v", got)
@@ -231,11 +232,11 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		msgs, events int
-		live         map[string]*liveText
+		live         map[string]remote.Live
 		keys         []string
 	}{
 		{"queued", 2, 3, nil, []string{"m1", "steps-t1", "m2"}},
-		{"streaming", 2, 4, map[string]*liveText{"a1": {kind: "text", text: "Three"}}, []string{"m1", "steps-t1", "a1", "m2"}},
+		{"streaming", 2, 4, map[string]remote.Live{"a1": {Kind: "text", Text: "Three"}}, []string{"m1", "steps-t1", "a1", "m2"}},
 		{"completed", 3, 6, nil, []string{"m1", "steps-t1", "m3", "m2"}},
 		{"reloaded", 4, 8, nil, []string{"m1", "steps-t1", "m3", "m2", "steps-t2", "m4"}},
 	} {
@@ -303,19 +304,19 @@ func TestChatSteerDuringTurn(t *testing.T) {
 }
 
 func TestStepsWindowFollowsEnd(t *testing.T) {
-	d := sampleDesktop(t)
+	d := testDesktop(t)
 	d.page, d.taskSel = pageTasks, "tsk_1"
-	d.tasks[0].SessionID = "ses_1"
 	now := time.Now()
-	d.events["ses_1"] = longSteps(now)
+	evs := longSteps(now)
+	seedSample(d, liveSession(evs))
 	tt := ui.NewTester(d.view, 1000, 640)
 	tt.Advance(time.Second)
 	if !tt.HasText("solax task send tester step 8") || tt.HasText("solax task send tester step 0") {
 		t.Fatalf("the window does not show the newest step: %q", tt.Texts())
 	}
 	add := func(id, cmd string) {
-		n := uint64(len(d.events["ses_1"]) + 1)
-		d.events["ses_1"] = append(d.events["ses_1"], done(n, ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: shell(cmd)}, now))
+		evs = append(evs, done(uint64(len(evs)+1), ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: shell(cmd)}, now))
+		seedSample(d, liveSession(evs))
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
@@ -333,11 +334,13 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 }
 
 func TestEventCardsOpen(t *testing.T) {
-	d := sampleDesktop(t)
+	d := testDesktop(t)
 	d.page = pageChat
-	d.messages = append(d.messages,
-		protocol.Message{ID: "e1", Seq: 10, Author: protocol.Author{Kind: "system"}, Text: "[task tsk_3] agent coder: done"},
-		protocol.Message{ID: "e2", Seq: 11, Author: protocol.Author{Kind: "system"}, Text: "[workflow wfl_1] fix-until-pass: asks: Ship it?"})
+	seedSample(d, func(s *remote.Snapshot) {
+		s.Messages = append(s.Messages,
+			protocol.Message{ID: "e1", Seq: 10, Author: protocol.Author{Kind: "system"}, Text: "[task tsk_3] agent coder: done"},
+			protocol.Message{ID: "e2", Seq: 11, Author: protocol.Author{Kind: "system"}, Text: "[workflow wfl_1] fix-until-pass: asks: Ship it?"})
+	})
 	tt := ui.NewTester(d.view, 1000, 900)
 	tt.Advance(time.Second)
 	if !tt.HasText("Answer") || !tt.HasText("You are doing a README pass") {
