@@ -83,7 +83,9 @@ func (s *Shell) sidebar(c *ui.Context, pal *theme.Palette, bar ui.TitleBar) {
 	})
 	ui.Scroll(c.Key("sections")).Grow(1).Padding(0, 8, 12, 8).Gap(1).DragWindow().Children(func() {
 		for _, sec := range s.sections {
-			sec.Sidebar(c, r)
+			if sec.Sidebar != nil {
+				sec.Sidebar(c, r)
+			}
 		}
 	})
 	s.footer(c, pal, path)
@@ -125,7 +127,9 @@ func (s *Shell) footer(c *ui.Context, pal *theme.Palette, path string) {
 			return
 		}
 		for _, sec := range s.sections {
-			sec.Footer(c, s.router)
+			if sec.Footer != nil {
+				sec.Footer(c, s.router)
+			}
 		}
 	})
 }

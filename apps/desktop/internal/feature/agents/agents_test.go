@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -60,19 +61,19 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 
 func TestPage(t *testing.T) {
 	p, rt, tt := open(t, sample(), route.Agents())
-	if !tt.HasText("Make it Solax") || !tt.HasText("Writes code") || tt.HasText("Add agent") {
+	if !tt.HasText(locales.AgentMakeSolax()) || !tt.HasText("Writes code") || tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("want the detail of coder: %q", tt.Texts())
 	}
-	click(t, tt, "New agent")
-	if !p.form.open || !tt.HasText("Add agent") {
+	click(t, tt, locales.NewAgent())
+	if !p.form.open || !tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("the form did not open: %q", tt.Texts())
 	}
-	click(t, tt, "Close")
+	click(t, tt, locales.Close())
 	if p.form.open {
 		t.Fatal("the form did not close")
 	}
 	click(t, tt, "solax")
-	if rt.Location() != route.Agent("solax") || tt.HasText("Make it Solax") {
+	if rt.Location() != route.Agent("solax") || tt.HasText(locales.AgentMakeSolax()) {
 		t.Fatalf("solax not shown at %q: %q", rt.Location(), tt.Texts())
 	}
 }
@@ -108,25 +109,25 @@ func TestQuery(t *testing.T) {
 
 func TestInstructions(t *testing.T) {
 	p, rt, tt := open(t, sample(), route.Agent("reviewer"))
-	if p.draft.text != reviewerText || tt.HasText("Save") {
-		t.Fatalf("draft = %q, Save shown = %v", p.draft.text, tt.HasText("Save"))
+	if p.draft.text != reviewerText || tt.HasText(locales.Save()) {
+		t.Fatalf("draft = %q, Save shown = %v", p.draft.text, tt.HasText(locales.Save()))
 	}
 	p.draft.text = "Be brief."
 	tt.Frame()
-	if !tt.HasText("Save") || !tt.HasText("Cancel") {
+	if !tt.HasText(locales.Save()) || !tt.HasText(locales.Cancel()) {
 		t.Fatalf("changed text: no Save and Cancel in %q", tt.Texts())
 	}
-	click(t, tt, "Cancel")
+	click(t, tt, locales.Cancel())
 	tt.Frame()
-	if p.draft.text != reviewerText || tt.HasText("Save") {
-		t.Fatalf("after Cancel: draft = %q, Save shown = %v", p.draft.text, tt.HasText("Save"))
+	if p.draft.text != reviewerText || tt.HasText(locales.Save()) {
+		t.Fatalf("after Cancel: draft = %q, Save shown = %v", p.draft.text, tt.HasText(locales.Save()))
 	}
 
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	p.draft.text = "Be brief."
 	tt.Frame()
-	click(t, tt, "Save")
+	click(t, tt, locales.Save())
 	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.busy || p.draft.text != "Be brief." {
 		t.Fatalf("offline save: errors %v, draft %+v", errs, p.draft)
 	}
@@ -140,20 +141,20 @@ func TestInstructions(t *testing.T) {
 
 func TestRemoveAsks(t *testing.T) {
 	_, _, tt := open(t, sample(), route.Agents())
-	click(t, tt, "Remove")
-	if !tt.HasText("Remove coder?") {
+	click(t, tt, locales.AgentRemove())
+	if !tt.HasText(locales.AgentRemoveQuestion("coder")) {
 		t.Fatalf("no question: %q", tt.Texts())
 	}
-	click(t, tt, "Cancel")
+	click(t, tt, locales.Cancel())
 	tt.Frame()
-	if tt.HasText("Remove coder?") {
+	if tt.HasText(locales.AgentRemoveQuestion("coder")) {
 		t.Fatal("Cancel left the question open")
 	}
 }
 
 func TestNewForm(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Agents())
-	click(t, tt, "New agent")
+	click(t, tt, locales.NewAgent())
 	if p.form.machine != "mbp" || p.form.runtime != "claude" {
 		t.Fatalf("form = %+v, want the approved machine and its ready runtime", p.form)
 	}
@@ -161,14 +162,14 @@ func TestNewForm(t *testing.T) {
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	p.form.name = "writer"
 	tt.Frame()
-	click(t, tt, "Add agent")
+	click(t, tt, locales.AgentAdd())
 	if len(errs) != 1 || p.form.busy || !p.form.open || p.form.name != "writer" {
 		t.Fatalf("offline add: errors %v, form %+v", errs, p.form)
 	}
 
 	p.Reset()
 	tt.Frame()
-	if p.form.open || p.form.name != "" || p.draft.agent != "a1" || tt.HasText("Add agent") {
+	if p.form.open || p.form.name != "" || p.draft.agent != "a1" || tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("after Reset: form %+v draft %+v", p.form, p.draft)
 	}
 }

@@ -10,7 +10,9 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -51,6 +53,21 @@ func testConnector(t *testing.T) *connector {
 	return build(testProfiles(t), local.New("", nil), noLocal)
 }
 
+func sampleConnector(t *testing.T) *connector {
+	cn := testConnector(t)
+	seedSample(cn, nil)
+	return cn
+}
+
+func seedSample(cn *connector, edit func(*remote.Snapshot)) {
+	s := remotetest.Snapshot(time.Now())
+	if edit != nil {
+		edit(&s)
+	}
+	cn.rem.Seed(s)
+	cn.inb.MarkUnread("tsk_2")
+}
+
 func selectedTab(tt *ui.Tester, name string) bool {
 	a, ok := tt.AccessByRole(ui.RoleTab, name)
 	return ok && a.Selected
@@ -83,15 +100,15 @@ func TestActions(t *testing.T) {
 	cn.sh.Run("sidebar.toggle")
 	tt := ui.NewTester(cn.sh.View, 1240, 820)
 	tt.Advance(time.Second)
-	if !tt.HasText("Server URL") {
+	if !tt.HasText(locales.FieldServerURL()) {
 		t.Fatalf("settings page not shown: %q", tt.Texts())
 	}
-	if tt.HasText("Machines") {
+	if tt.HasText(locales.NavMachines()) {
 		t.Fatal("sidebar still shows after it hid")
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()
-	if cn.sh.Location() != route.Chat() || !tt.HasText("Solax is not set up") {
+	if cn.sh.Location() != route.Chat() || !tt.HasText(locales.ChatNoSolaxTitle()) {
 		t.Fatalf("nav.back opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 }
@@ -114,7 +131,7 @@ func TestUnreadTasks(t *testing.T) {
 	if !tt.HasText("Task B") || !tt.HasText("1") {
 		t.Fatalf("sidebar lacks the unread task: %q", tt.Texts())
 	}
-	if err := tt.Click("1 failed"); err != nil {
+	if err := tt.Click(locales.FooterFailed(1)); err != nil {
 		t.Fatal(err)
 	}
 	if cn.sh.Location() != route.Task("tsk_b") || cn.inb.Unread("tsk_b") {
@@ -135,7 +152,7 @@ func TestLauncher(t *testing.T) {
 	tt.Type("machines")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if cn.sh.Location() != route.Machines() || tt.HasText("Actions") {
+	if cn.sh.Location() != route.Machines() || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("the launcher opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 	cn.sh.Run("palette.open")

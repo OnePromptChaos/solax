@@ -5,12 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestBuildTimelinePhases(t *testing.T) {
-	w := *sampleRun(time.Now()).Run
-	meta := sampleWorkflows(time.Now()).Saved[0].Meta.Phases
+	w := sampleRun(time.Now(), "wfl_1")
+	meta := samplePhases()
 	tl := buildTimeline(w, meta)
 	var titles []string
 	for _, p := range tl.phases {
@@ -36,7 +37,7 @@ func TestBuildTimelinePhases(t *testing.T) {
 }
 
 func TestBuildTimelineStopped(t *testing.T) {
-	w := *sampleLiveRun(time.Now()).Run
+	w := sampleRun(time.Now(), "wfl_3")
 	w.State, w.UpdatedAt = "cancelled", w.CreatedAt.Add(5*time.Minute)
 	tl := buildTimeline(w, nil)
 	s := tl.phases[1].steps[0]
@@ -65,14 +66,14 @@ func TestRepliesAsRounds(t *testing.T) {
 		t.Fatalf("rounds = %v, want %v", got, want)
 	}
 
-	if tl := buildTimeline(*sampleFailedRun(time.Now()).Run, nil); tl.phases[0].steps[3].round != 2 {
+	if tl := buildTimeline(sampleRun(time.Now(), "wfl_4"), nil); tl.phases[0].steps[3].round != 2 {
 		t.Fatalf("failed run rounds = %+v", tl.phases[0].steps)
 	}
 }
 
 func TestLoopBlocks(t *testing.T) {
 	now := time.Now()
-	tl := buildTimeline(*sampleRun(now).Run, nil)
+	tl := buildTimeline(sampleRun(now, "wfl_1"), nil)
 	bs := blocks(tl.phases[1].steps)
 	if len(bs) != 2 || !bs[0].inLoop || bs[0].loop != "fix" || len(bs[0].steps) != 3 || bs[1].inLoop {
 		t.Fatalf("blocks = %+v", bs)
@@ -85,9 +86,9 @@ func TestLoopBlocks(t *testing.T) {
 		t.Fatalf("last round = %d of %d, state %s", n, most, bs[0].loopState())
 	}
 
-	live := buildTimeline(*sampleLiveRun(now).Run, nil)
+	live := buildTimeline(sampleRun(now, "wfl_3"), nil)
 	lb := blocks(live.phases[1].steps)[0]
-	if lb.loopState() != "live" || !lb.rounds(live, now)[0].waiting || live.liveRound() != "round 1 of 3" {
+	if lb.loopState() != "live" || !lb.rounds(live, now)[0].waiting || live.liveRound() != locales.WorkflowRoundOf(1, 3) {
 		t.Fatalf("live loop = %+v, round %q", lb, live.liveRound())
 	}
 }
@@ -105,27 +106,27 @@ func TestStages(t *testing.T) {
 	if !slices.Equal(sizes, []int{1, 2, 2}) {
 		t.Fatalf("stages = %v", sizes)
 	}
-	if got := span(2*time.Minute + 14*time.Second); got != "2m 14s" {
+	if got := span(2*time.Minute + 14*time.Second); got != locales.DurationMinutesSeconds(2, 14) {
 		t.Fatalf("span = %q", got)
 	}
 }
 
 func TestGraphCols(t *testing.T) {
-	cols, loops := graphCols(buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases))
+	cols, loops := graphCols(buildTimeline(sampleRun(time.Now(), "wfl_3"), samplePhases()))
 	if len(cols) != 4 || len(cols[2].steps) != 2 || cols[2].loop != 0 || !cols[3].plan {
 		t.Fatalf("cols = %+v", cols)
 	}
 	if len(loops) != 1 || !slices.Equal(loops[0].rounds, []int{1}) {
 		t.Fatalf("loops = %+v", loops)
 	}
-	_, loops = graphCols(buildTimeline(*sampleRun(time.Now()).Run, nil))
+	_, loops = graphCols(buildTimeline(sampleRun(time.Now(), "wfl_1"), nil))
 	if len(loops) != 1 || !slices.Equal(loops[0].rounds, []int{1, 2}) {
 		t.Fatalf("loops = %+v", loops)
 	}
 }
 
 func TestRailItems(t *testing.T) {
-	tl := buildTimeline(*sampleLiveRun(time.Now()).Run, sampleWorkflows(time.Now()).Saved[0].Meta.Phases)
+	tl := buildTimeline(sampleRun(time.Now(), "wfl_3"), samplePhases())
 	items := railItems(tl, nil)
 	var kinds []railKind
 	for _, it := range items {
@@ -164,7 +165,7 @@ func TestLinkLoops(t *testing.T) {
 	if n, most := whole.lastRound(); len(whole.steps) != 4 || n != 3 || most != 3 || whole.loopState() != "live" {
 		t.Fatalf("whole loop = %+v", whole)
 	}
-	if got := tl.liveRound(); got != "round 3 of 3" {
+	if got := tl.liveRound(); got != locales.WorkflowRoundOf(3, 3) {
 		t.Fatalf("liveRound = %q", got)
 	}
 }

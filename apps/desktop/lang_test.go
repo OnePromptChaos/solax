@@ -85,9 +85,10 @@ func TestPagesInChinese(t *testing.T) {
 					t.Errorf("no %q in %q", w, tt.Texts())
 				}
 			}
-			for _, en := range []string{"Tasks", "Machines", "Settings", "Refresh"} {
-				if tt.HasText(en) {
-					t.Errorf("English %q left in %q", en, tt.Texts())
+			en := locales.In("en")
+			for _, word := range []string{en.NavTasks(), en.NavMachines(), en.Settings(), en.Refresh()} {
+				if tt.HasText(word) {
+					t.Errorf("English %q left in %q", word, tt.Texts())
 				}
 			}
 		})

@@ -6,10 +6,11 @@ import (
 )
 
 type Action struct {
-	ID    string
-	Title string
-	Menu  string
-	Keys  string
+	ID       string
+	Title    string
+	Menu     string
+	Keys     string
+	NewGroup bool
 }
 
 const (
@@ -28,7 +29,7 @@ var All = []Action{
 	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
 	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+5"},
 	{ID: "nav.machines", Title: "Machines", Menu: MenuGo, Keys: "CmdOrCtrl+6"},
-	{ID: "nav.back", Title: "Back", Menu: MenuGo, Keys: "CmdOrCtrl+["},
+	{ID: "nav.back", Title: "Back", Menu: MenuGo, Keys: "CmdOrCtrl+[", NewGroup: true},
 	{ID: "nav.forward", Title: "Forward", Menu: MenuGo, Keys: "CmdOrCtrl+]"},
 
 	{ID: "sidebar.toggle", Title: "Toggle Sidebar", Menu: MenuView, Keys: "CmdOrCtrl+B"},

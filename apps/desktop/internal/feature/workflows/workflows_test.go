@@ -14,8 +14,10 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -36,115 +38,12 @@ func errText(err error) string {
 	return err.Error()
 }
 
-const sampleSource = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };
-
-export async function run(wf, args) {
-  let code = await wf.task("coder", args.goal);
-  let review = await wf.task("reviewer", "Review: " + args.goal, { schema: VERDICT });
-  return review.data;
-}`
-
-func sampleWorkflows(at time.Time) protocol.WorkflowList {
-	return protocol.WorkflowList{
-		Saved: []protocol.SavedWorkflow{{
-			Name: "fix-until-pass", Description: "Coder fixes, reviewer checks, until the review passes",
-			Meta: protocol.WorkflowMeta{
-				Name: "fix-until-pass", WhenToUse: "A change that must pass a review",
-				Phases: []protocol.WorkflowPhase{{Title: "Code"}, {Title: "Review", Detail: "Up to 5 rounds"}, {Title: "Ship", Detail: "Open a pull request"}},
-			},
-		}},
-		Runs: []protocol.Workflow{
-			{ID: "wfl_1", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "super", State: "waiting", CreatedAt: at.Add(-12 * time.Minute)},
-			{ID: "wfl_2", Title: "update-and-review", RequestedBy: "human", State: "done", CreatedAt: at.Add(-2 * time.Hour)},
-		},
-	}
+func sampleRun(now time.Time, ref string) protocol.Workflow {
+	return *remotetest.Snapshot(now).Items[ref].Run
 }
 
-func sampleRun(at time.Time) protocol.WorkflowItem {
-	w := sampleWorkflows(at).Runs[0]
-	w.Source, w.Logs = sampleSource, "round 2: 3 issues\nround 3: 1 issues\n"
-	t := func(m, s int) time.Time {
-		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
-	}
-	w.Steps = []protocol.WorkflowStep{
-		{Key: "task:aa:0", Seq: 1, Kind: "task", Target: "tsk_1", Phase: "Code", State: "done", CreatedAt: t(0, 2), UpdatedAt: t(2, 14)},
-		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_2", Phase: "Review", Label: "auth", Loop: "fix", Round: 1, MaxRounds: 3,
-			State: "done", CreatedAt: t(2, 14), UpdatedAt: t(4, 15)},
-		{Key: "reply:cc:0", Seq: 3, Kind: "reply", Target: "tsk_1", Phase: "Review", Label: "fix round 2", Loop: "fix", Round: 2, MaxRounds: 3,
-			State: "done", CreatedAt: t(4, 15), UpdatedAt: t(6, 24)},
-		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Phase: "Review", Label: "review round 2", Loop: "fix", Round: 2, MaxRounds: 3,
-			State: "done", CreatedAt: t(6, 24), UpdatedAt: t(7, 46)},
-		{Key: "ask:ee:0", Seq: 5, Kind: "ask", Target: `{"prompt":"The review still fails after 5 rounds. Keep the branch?","options":["keep","drop"]}`,
-			Phase: "Review", State: "pending", CreatedAt: t(7, 46), UpdatedAt: t(7, 46)},
-	}
-	return protocol.WorkflowItem{Run: &w}
-}
-
-func sampleLiveRun(at time.Time) protocol.WorkflowItem {
-	w := protocol.Workflow{ID: "wfl_3", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "human", State: "running",
-		Source: sampleSource, CreatedAt: at.Add(-3 * time.Minute)}
-	t := func(m, s int) time.Time {
-		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
-	}
-	w.Steps = []protocol.WorkflowStep{
-		{Key: "agents:aa:0", Seq: 1, Kind: "agents", Phase: "Code", State: "done", CreatedAt: t(0, 0), UpdatedAt: t(0, 1)},
-		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_3", Phase: "Code", State: "done", CreatedAt: t(0, 1), UpdatedAt: t(2, 14)},
-		{Key: "task:cc:0", Seq: 3, Kind: "task", Target: "tsk_2", Phase: "Review", Loop: "fix", Round: 1, MaxRounds: 3,
-			State: "pending", CreatedAt: t(2, 14), UpdatedAt: t(2, 14)},
-		{Key: "task:dd:0", Seq: 4, Kind: "task", Target: "tsk_1", Phase: "Review", Label: "go test ./internal/auth/...", Loop: "fix", Round: 1, MaxRounds: 3,
-			State: "pending", CreatedAt: t(2, 15), UpdatedAt: t(2, 15)},
-	}
-	return protocol.WorkflowItem{Run: &w}
-}
-
-func sampleFailedRun(at time.Time) protocol.WorkflowItem {
-	w := protocol.Workflow{ID: "wfl_4", Title: "update-and-review", RequestedBy: "human", State: "failed",
-		Error: "task tsk_2 (agent reviewer) failed: go test: 3 failures", Source: sampleSource,
-		CreatedAt: at.Add(-20 * time.Minute), UpdatedAt: at.Add(-11 * time.Minute)}
-	t := func(m, s int) time.Time {
-		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
-	}
-	w.Steps = []protocol.WorkflowStep{
-		{Key: "task:aa:0", Seq: 1, Kind: "task", Target: "tsk_1", State: "done", CreatedAt: t(0, 1), UpdatedAt: t(2, 30)},
-		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_2", State: "done", CreatedAt: t(2, 30), UpdatedAt: t(4, 0)},
-		{Key: "reply:cc:0", Seq: 3, Kind: "reply", Target: "tsk_1", Label: "fix 2 issues", State: "done", CreatedAt: t(4, 0), UpdatedAt: t(6, 40)},
-		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Label: "review again", State: "failed", CreatedAt: t(6, 40), UpdatedAt: t(9, 0)},
-	}
-	return protocol.WorkflowItem{Run: &w}
-}
-
-func sampleDoneRun(at time.Time) protocol.WorkflowItem {
-	w := sampleWorkflows(at).Runs[1]
-	w.ResumeFrom = "wfl_0"
-	w.UpdatedAt = w.CreatedAt.Add(4 * time.Minute)
-	w.Result = json.RawMessage(`[{"pkg":"internal/auth","pass":true,"issues":[]}]`)
-	w.Steps = []protocol.WorkflowStep{{Key: "task:aa:0", Kind: "task", Target: "tsk_3", State: "done",
-		CreatedAt: w.CreatedAt.Add(time.Second), UpdatedAt: w.CreatedAt.Add(4 * time.Minute)}}
-	return protocol.WorkflowItem{Run: &w}
-}
-
-func sample(now time.Time) remote.Snapshot {
-	workflows := sampleWorkflows(now)
-	saved := workflows.Saved[0]
-	saved.Source = sampleSource
-	return remote.Snapshot{
-		Tasks: []protocol.Task{
-			{ID: "tsk_1", Agent: "coder", State: "running", Title: "Add a README", SessionID: "ses_1", CreatedAt: now.Add(-2 * time.Minute)},
-			{ID: "tsk_2", Agent: "reviewer", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
-			{ID: "tsk_3", Agent: "coder", State: "done", Title: "Write docs", CreatedAt: now.Add(-time.Hour)},
-		},
-		Workflows: workflows,
-		Items: map[string]protocol.WorkflowItem{
-			"wfl_1":          sampleRun(now),
-			"wfl_2":          sampleDoneRun(now),
-			"wfl_3":          sampleLiveRun(now),
-			"wfl_4":          sampleFailedRun(now),
-			"fix-until-pass": {Saved: &saved, Runs: workflows.Runs[:1]},
-		},
-		Sessions: map[string]remote.Session{"ses_1": {Events: []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: now,
-			Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: &ir.ToolCall{
-				Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./internal/auth/..."}`)}}}}}},
-	}
+func samplePhases() []protocol.WorkflowPhase {
+	return remotetest.Snapshot(time.Now()).Workflows.Saved[0].Meta.Phases
 }
 
 type fixture struct {
@@ -181,7 +80,7 @@ func open(t *testing.T, store *local.Store, snap remote.Snapshot, loc string) *f
 
 func openSample(t *testing.T, loc string) *fixture {
 	t.Helper()
-	return open(t, local.New("", nil), sample(time.Now()), loc)
+	return open(t, local.New("", nil), remotetest.Snapshot(time.Now()), loc)
 }
 
 func (f *fixture) click(t *testing.T, label string) {
@@ -227,7 +126,7 @@ func (f *fixture) back() {
 
 func TestList(t *testing.T) {
 	f := openSample(t, route.Workflows())
-	f.want(t, "Workflows", "Runs", "Saved", "fix-until-pass", "update-and-review", "asks", "Coder fixes, reviewer checks, until the review passes")
+	f.want(t, locales.NavWorkflows(), locales.WorkflowRuns(), locales.WorkflowSaved(), "fix-until-pass", "update-and-review", locales.WorkflowAsks(), "Coder fixes, reviewer checks, until the review passes")
 	f.click(t, "update-and-review")
 	if f.rt.Location() != route.Workflow("wfl_2") {
 		t.Fatalf("the row opened %q", f.rt.Location())
@@ -248,7 +147,7 @@ func TestPushes(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 	f.tt.Frame()
-	f.want(t, "Fix the auth bug", "Update the docs", "asks")
+	f.want(t, "Fix the auth bug", "Update the docs", locales.WorkflowAsks())
 }
 
 func TestStatus(t *testing.T) {
@@ -271,22 +170,22 @@ func TestStatus(t *testing.T) {
 func TestRun(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.want(t,
-		"The workflow asks", "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
-		"Progress", "Graph", "Rail", "Code", "Review", "Ship", "Waits for your answer", "fix", "2 of 3 rounds", "R2", "R2 · fix round 2",
-		"Log", "round 3: 1 issues", "Script", "Cancel workflow",
+		locales.WorkflowQuestion(), "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
+		locales.WorkflowProgress(), locales.WorkflowGraph(), locales.WorkflowRail(), "Code", "Review", "Ship", locales.WorkflowWaitsForAnswer(), "fix", locales.WorkflowRoundsOf(2, 3), "R2", "R2 · fix round 2",
+		locales.WorkflowLog(), "round 3: 1 issues", locales.WorkflowScript(), locales.WorkflowCancel(),
 	)
 
 	f = openSample(t, route.Workflow("wfl_2"))
-	f.want(t, "Result", "wfl_0", "\"pass\": true")
-	if f.tt.HasText("Cancel workflow") || f.tt.HasText("The workflow asks") {
+	f.want(t, locales.WorkflowResult(), "wfl_0", "\"pass\": true")
+	if f.tt.HasText(locales.WorkflowCancel()) || f.tt.HasText(locales.WorkflowQuestion()) {
 		t.Error("a done run offers cancel or a question")
 	}
 }
 
 func TestMissing(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_9"))
-	f.want(t, "Workflow not found", "All workflows")
-	f.click(t, "All workflows")
+	f.want(t, locales.WorkflowNotFound(), locales.AllWorkflows())
+	f.click(t, locales.AllWorkflows())
 	if f.rt.Location() != route.Workflows() {
 		t.Fatalf("the action opened %q", f.rt.Location())
 	}
@@ -298,20 +197,20 @@ func TestMissing(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
-	f.click(t, "Cancel workflow")
-	f.want(t, "Cancel this workflow?", "Keep running")
-	f.click(t, "Cancel workflow")
-	if f.tt.HasText("Cancel this workflow?") || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
+	f.click(t, locales.WorkflowCancel())
+	f.want(t, locales.WorkflowCancelQuestion(), locales.WorkflowKeep())
+	f.click(t, locales.WorkflowCancel())
+	if f.tt.HasText(locales.WorkflowCancelQuestion()) || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
 		t.Fatalf("after the answer: errors %v: %q", f.errs, f.tt.Texts())
 	}
 }
 
 func TestOpenQuestionAndResult(t *testing.T) {
-	q, ok := openQuestion(*sampleRun(time.Now()).Run)
+	q, ok := openQuestion(sampleRun(time.Now(), "wfl_1"))
 	if !ok || q.Prompt == "" || len(q.Options) != 2 {
 		t.Fatalf("openQuestion = %+v %v", q, ok)
 	}
-	if _, ok := openQuestion(*sampleDoneRun(time.Now()).Run); ok {
+	if _, ok := openQuestion(sampleRun(time.Now(), "wfl_2")); ok {
 		t.Fatal("a done run has an open question")
 	}
 	for raw, want := range map[string]string{
@@ -330,16 +229,16 @@ const argsField = `{"goal": "…"}`
 func TestSavedWorkflow(t *testing.T) {
 	loc := route.Workflow("fix-until-pass")
 	f := openSample(t, loc)
-	f.want(t, "Run it", "A change that must pass a review", "Phase 2: Review", "Up to 5 rounds", "Arguments", "Run")
+	f.want(t, locales.WorkflowRunTitle(), "A change that must pass a review", locales.WorkflowPhase(2, "Review"), "Up to 5 rounds", locales.WorkflowArgs(), locales.WorkflowRun())
 	f.click(t, argsField)
 	f.tt.Type("{not json")
-	f.click(t, "Run")
-	if len(f.reports) != 1 || f.reports[0] != "The arguments are not valid JSON." || len(f.errs) != 0 || f.p.busy || f.rt.Location() != loc {
+	f.click(t, locales.WorkflowRun())
+	if len(f.reports) != 1 || f.reports[0] != locales.WorkflowArgsInvalid() || len(f.errs) != 0 || f.p.busy || f.rt.Location() != loc {
 		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy, f.rt.Location())
 	}
 
 	f = openSample(t, loc)
-	f.click(t, "Run")
+	f.click(t, locales.WorkflowRun())
 	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy || f.rt.Location() != loc {
 		t.Fatalf("no arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy, f.rt.Location())
 	}
@@ -347,7 +246,7 @@ func TestSavedWorkflow(t *testing.T) {
 
 func TestRunSummary(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_2"))
-	f.want(t, "Status", "Done", "Duration", "Steps", "1 task", "Started by", "You", "wfl_2", "Resumes", "wfl_0")
+	f.want(t, locales.FieldStatus(), capital(locales.StateDone()), locales.WorkflowDuration(), locales.WorkflowStepsLabel(), locales.WorkflowTaskCount(1), locales.WorkflowStartedBy(), locales.WorkflowByYou(), "wfl_2", locales.WorkflowResumes(), "wfl_0")
 	f.click(t, "wfl_0")
 	if f.rt.Location() != route.Workflow("wfl_0") {
 		t.Fatalf("the resume link opened %q", f.rt.Location())
@@ -358,8 +257,8 @@ func TestRunSummary(t *testing.T) {
 	}
 
 	f = openSample(t, route.Workflow("wfl_4"))
-	f.want(t, "“review again” failed in round 2", "go test: 3 failures", "Open task", "Run again from here", "stopped in round 2", "1 failed")
-	f.click(t, "Open task")
+	f.want(t, locales.WorkflowStepFailedIn(2, "review again"), "go test: 3 failures", locales.WorkflowOpenTask(), locales.WorkflowResumeRun(), locales.WorkflowStoppedIn(2), locales.WorkflowFailedCount(1))
+	f.click(t, locales.WorkflowOpenTask())
 	if f.rt.Location() != route.Task("tsk_2") {
 		t.Fatalf("the failed step opened %q", f.rt.Location())
 	}
@@ -370,35 +269,40 @@ func TestRunSummary(t *testing.T) {
 }
 
 func TestActivity(t *testing.T) {
-	f := openSample(t, route.Workflow("wfl_3"))
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	snap.Tasks[0].SessionID = "ses_1"
+	snap.Sessions["ses_1"] = remote.Session{Events: []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: now,
+		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")}}}}
+	f := open(t, local.New("", nil), snap, route.Workflow("wfl_3"))
 	if got := f.p.activity("tsk_1"); !strings.Contains(got, "go test ./internal/auth/...") {
 		t.Fatalf("activity = %q", got)
 	}
 	if got := f.p.activity("tsk_3"); got != "" {
 		t.Fatalf("a done task has activity %q", got)
 	}
-	f.want(t, "fix", "round 1 of 3", "planned")
+	f.want(t, "fix", locales.WorkflowRoundOf(1, 3), locales.WorkflowPlanned())
 }
 
 func TestViewPref(t *testing.T) {
 	store := local.New("", nil)
-	f := open(t, store, sample(time.Now()), route.Workflow("wfl_3"))
-	f.click(t, "Rail")
-	if a, ok := f.tt.AccessByRole(ui.RoleTab, "Rail"); !ok || !a.Selected {
+	f := open(t, store, remotetest.Snapshot(time.Now()), route.Workflow("wfl_3"))
+	f.click(t, locales.WorkflowRail())
+	if a, ok := f.tt.AccessByRole(ui.RoleTab, locales.WorkflowRail()); !ok || !a.Selected {
 		t.Fatalf("Rail tab = %+v %v", a, ok)
 	}
-	f.want(t, "2 steps")
-	if f.tt.HasText("Write docs") {
+	f.want(t, locales.WorkflowStepCount(2))
+	if f.tt.HasText("You are doing a README pass") {
 		t.Fatalf("the rail shows a step of a folded phase: %q", f.tt.Texts())
 	}
 	f.press(t, ui.RoleButton, "Code")
-	f.want(t, "Write docs")
+	f.want(t, "You are doing a README pass")
 
-	f = open(t, store, sample(time.Now()), route.Workflow("wfl_3"))
-	if a, ok := f.tt.AccessByRole(ui.RoleTab, "Rail"); !ok || !a.Selected {
+	f = open(t, store, remotetest.Snapshot(time.Now()), route.Workflow("wfl_3"))
+	if a, ok := f.tt.AccessByRole(ui.RoleTab, locales.WorkflowRail()); !ok || !a.Selected {
 		t.Fatalf("a new page did not read the view: Rail tab = %+v %v", a, ok)
 	}
-	if f.tt.HasText("Write docs") {
+	if f.tt.HasText("You are doing a README pass") {
 		t.Fatalf("a new page kept the open phase: %q", f.tt.Texts())
 	}
 }
@@ -406,7 +310,7 @@ func TestViewPref(t *testing.T) {
 func TestRounds(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.want(t, "R2 · fix round 2")
-	f.click(t, "round 1")
+	f.click(t, locales.WorkflowRoundN(1))
 	f.want(t, "R1 · auth")
 	if f.tt.HasText("R2 · fix round 2") {
 		t.Fatalf("round 2 still shows: %q", f.tt.Texts())

@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
 const (
@@ -91,7 +92,7 @@ func TestSections(t *testing.T) {
 	tt.Frame()
 	texts := tt.Texts()
 	at := func(s string) int { return slices.Index(texts, s) }
-	order := []int{at("First"), at("row one"), at("Second"), at("row two"), at("This Mac"), at("Server")}
+	order := []int{at("First"), at("row one"), at("Second"), at("row two"), at(locales.ThisMac()), at(locales.SettingsServer())}
 	if slices.Contains(order, -1) || !slices.IsSorted(order) {
 		t.Fatalf("sections out of order %v: %q", order, texts)
 	}
@@ -117,7 +118,7 @@ func TestSave(t *testing.T) {
 	click(t, tt, tokenField)
 	tt.Type("sxc_1")
 	tt.Frame()
-	click(t, tt, "Save and connect")
+	click(t, tt, locales.SaveConnect())
 	if len(k.edits) != 1 || p.token != "" {
 		t.Fatalf("Save: %d changes, token %q", len(k.edits), p.token)
 	}
@@ -151,10 +152,10 @@ func TestUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, k, tt := open(t, st)
-	if !tt.HasText("Saved profiles") || !tt.HasText("http://work") {
+	if !tt.HasText(locales.SavedProfiles()) || !tt.HasText("http://work") {
 		t.Fatalf("no profiles: %q", tt.Texts())
 	}
-	click(t, tt, "Use")
+	click(t, tt, locales.Use())
 	if len(k.edits) != 1 {
 		t.Fatalf("Use gave %d changes", len(k.edits))
 	}
@@ -168,10 +169,10 @@ func TestUse(t *testing.T) {
 
 func TestLocal(t *testing.T) {
 	p, k, tt := open(t, store(t))
-	if !tt.HasText("Not set up") {
+	if !tt.HasText(locales.LocalNotSetUp()) {
 		t.Fatalf("no local hint: %q", tt.Texts())
 	}
-	click(t, tt, "Check again")
+	click(t, tt, locales.CheckAgain())
 	if k.checked != 1 {
 		t.Fatalf("checked %d times", k.checked)
 	}
@@ -183,18 +184,18 @@ func TestLocal(t *testing.T) {
 	}
 	p.SetLocal(profile.Local{Server: "http://10.0.0.2:8740"}, nil)
 	tt.Frame()
-	if !tt.HasText("Another host") {
+	if !tt.HasText(locales.AnotherHost()) {
 		t.Fatalf("a remote server is not shown: %q", tt.Texts())
 	}
 	p.SetLocal(profile.Local{Server: urlField}, nil)
 	tt.Frame()
-	click(t, tt, "Use this server")
+	click(t, tt, locales.UseThisServer())
 	if k.useLocal != 1 {
 		t.Fatalf("useLocal ran %d times", k.useLocal)
 	}
 	p.name, p.server = profile.LocalName, urlField
 	tt.Frame()
-	if a, ok := tt.Access("In use"); !ok || !a.Disabled {
+	if a, ok := tt.Access(locales.InUse()); !ok || !a.Disabled {
 		t.Fatalf("In use: %+v %v", a, ok)
 	}
 }

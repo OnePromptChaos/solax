@@ -16,9 +16,9 @@ type Page interface {
 	View(c *ui.Context, r *ui.Route)
 }
 
-type Section interface {
-	Sidebar(c *ui.Context, r *ui.Router)
-	Footer(c *ui.Context, r *ui.Router)
+type Section struct {
+	Sidebar func(c *ui.Context, r *ui.Router)
+	Footer  func(c *ui.Context, r *ui.Router)
 }
 
 type NavItem struct {

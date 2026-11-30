@@ -166,6 +166,12 @@ func TestLayerRules(t *testing.T) {
 		{app + "internal/data/remote", app + "internal/feature/tasks", "data/remote must not import feature/tasks"},
 		{app + "internal/data/remote", app + "internal/actions", "data/remote must not import actions"},
 		{app + "internal/data/remote", app + "internal/route", "data/remote must not import route"},
+		{app + "internal/data/remote/remotetest", app + "internal/data/remote", ""},
+		{app + "internal/data/remote/remotetest", pkg + "ir", ""},
+		{app + "internal/data/remote/remotetest", mygo + "/ui", "data/remote must not import mygo"},
+		{app + "internal/data/remote/remotetest", app + "locales", "data/remote must not import locales"},
+		{app + "internal/feature/tasks", app + "internal/data/remote/remotetest", ""},
+		{appModule, app + "internal/data/remote/remotetest", ""},
 
 		{app + "internal/kit/widget", mygo + "/ui", ""},
 		{app + "internal/kit/widget", app + "internal/kit/theme", ""},

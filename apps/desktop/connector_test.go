@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -25,13 +26,13 @@ func TestPrefsRoundTrip(t *testing.T) {
 	tt := ui.NewTester(cn.sh.View, 1240, 820)
 	cn.sh.Replace(route.Workflow("wfl_1"))
 	tt.Frame()
-	if !selectedTab(tt, "Graph") {
+	if !selectedTab(tt, locales.WorkflowGraph()) {
 		t.Fatalf("the default run view is not the graph: %q", tt.Texts())
 	}
-	mustClick(t, tt, "Rail")
+	mustClick(t, tt, locales.WorkflowRail())
 	cn.sh.Replace(route.Task("tsk_7"))
 	tt.Frame()
-	if err := groupBy("By agent")(cn, tt); err != nil {
+	if err := groupBy(locales.GroupByAgent())(cn, tt); err != nil {
 		t.Fatal(err)
 	}
 	mustClick(t, tt, "coder")
@@ -45,7 +46,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	}
 	cn2.sh.Push(route.Workflow("wfl_1"))
 	tt.Frame()
-	if !selectedTab(tt, "Rail") {
+	if !selectedTab(tt, locales.WorkflowRail()) {
 		t.Fatalf("the run view was not restored: %q", tt.Texts())
 	}
 
@@ -134,7 +135,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", `{"goal": "…"}`
 
-	const ask, more = "Message Solax", "Send more input to coder"
+	ask, more := locales.ChatPlaceholder(), locales.TaskFollowUp("coder")
 	open(route.Chat())
 	click(ask)
 	tt.Type("hello")
@@ -153,9 +154,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	click(args)
 	tt.Type("{}")
 	open(route.Agents())
-	click("New agent")
+	click(locales.NewAgent())
 	open(route.Projects())
-	click("New project")
+	click(locales.NewProject())
 	open(route.Machines())
 	click(code)
 	tt.Type("ABCD")
@@ -166,7 +167,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	click(url)
 	tt.Type("/x")
 	open(route.Agents())
-	if !tt.HasText("Add agent") {
+	if !tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("the agent form closed before the switch: %q", tt.Texts())
 	}
 	open(route.Machines())
@@ -178,10 +179,10 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("workflow arguments = %q before the switch", value(args))
 	}
 	open(route.Task("tsk_1"))
-	click("Cancel task")
+	click(locales.TaskCancel())
 	cn.sh.Run("palette.open")
 	tt.Frame()
-	if !tt.HasText("Cancel this task?") || !tt.HasText("Actions") {
+	if !tt.HasText(locales.TaskCancelQuestion()) || !tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("no dialogs before the switch: %q", tt.Texts())
 	}
 
@@ -190,7 +191,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	cn.switchProfile(work.Name, work.Server)
 	tt.Frame()
-	if tt.HasText("Cancel this task?") || tt.HasText("Actions") {
+	if tt.HasText(locales.TaskCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
 	open(route.Chat())
@@ -202,11 +203,11 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("follow-up draft = %q after the switch", value(more))
 	}
 	open(route.Agents())
-	if tt.HasText("Add agent") {
+	if tt.HasText(locales.AgentAdd()) {
 		t.Fatal("the agent form stays open after the switch")
 	}
 	open(route.Projects())
-	if tt.HasText("Add project") {
+	if tt.HasText(locales.ProjectAdd()) {
 		t.Fatal("the project form stays open after the switch")
 	}
 	open(route.Machines())

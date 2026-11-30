@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -53,7 +54,7 @@ func TestPage(t *testing.T) {
 	_, rt, tt := open(t, sample(), route.Tasks())
 	rt.Push(route.Machines())
 	tt.Frame()
-	for _, want := range []string{"mac_1", "2.1.0", "not found in PATH", "Ready", "Not available"} {
+	for _, want := range []string{"mac_1", "2.1.0", "not found in PATH", locales.RuntimeReady(), locales.RuntimeNotAvailable()} {
 		if !tt.HasText(want) {
 			t.Fatalf("the detail of mbp lacks %q: %q", want, tt.Texts())
 		}
@@ -78,18 +79,18 @@ func TestPage(t *testing.T) {
 
 func TestApprove(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Machines())
-	if a, ok := tt.Access("Approve"); !ok || !a.Disabled {
+	if a, ok := tt.Access(locales.Approve()); !ok || !a.Disabled {
 		t.Fatalf("Approve with no code: %+v", a)
 	}
 	click(t, tt, codeField)
 	tt.Type(" ABCD-1234 ")
 	tt.Frame()
-	if a, _ := tt.Access("Approve"); a.Disabled {
+	if a, _ := tt.Access(locales.Approve()); a.Disabled {
 		t.Fatal("Approve stays off with a code")
 	}
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	click(t, tt, "Approve")
+	click(t, tt, locales.Approve())
 	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.code != " ABCD-1234 " {
 		t.Fatalf("offline approve: errors %v, code %q", errs, p.code)
 	}

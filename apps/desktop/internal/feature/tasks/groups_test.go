@@ -3,6 +3,7 @@ package tasks
 import (
 	"testing"
 
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -49,11 +50,11 @@ func TestGroupTasks(t *testing.T) {
 			}
 		}
 	}
-	check("project", []want{{"app", []string{"j1", "j5"}}, {"codes", []string{"j2", "j4"}}, {"No project", []string{"j3"}}, {"old", []string{"j6"}}})
+	check("project", []want{{"app", []string{"j1", "j5"}}, {"codes", []string{"j2", "j4"}}, {locales.GroupNoProject(), []string{"j3"}}, {"old", []string{"j6"}}})
 	check("agent", []want{{"reviewer", []string{"j1", "j5"}}, {"coder", []string{"j2", "j6"}}, {"gone", []string{"j3"}}, {"helper", []string{"j4"}}})
 	check("none", []want{{"", []string{"j1", "j2", "j3", "j4", "j5", "j6"}}})
 
-	if g := groupOf(tasks[0], agents, projects, "project"); g.tip != "~/src/app on box" {
+	if g := groupOf(tasks[0], agents, projects, "project"); g.tip != locales.DirOn("~/src/app", "box") {
 		t.Fatalf("tip = %q", g.tip)
 	}
 	order := sidebarTasks(groupTasks(tasks, agents, projects, "project"))

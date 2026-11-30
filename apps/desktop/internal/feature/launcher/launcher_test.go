@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -70,14 +71,14 @@ func TestMatches(t *testing.T) {
 	if got := matches(f.o.items(), "rdme"); len(got) == 0 || got[0].title != "Add a README" {
 		t.Fatalf("rdme matched %q", titles(got))
 	}
-	if got := matches(f.o.items(), "machines"); len(got) == 0 || got[0].title != "Machines" {
+	if got := matches(f.o.items(), "machines"); len(got) == 0 || got[0].title != locales.NavMachines() {
 		t.Fatalf("machines matched %q", titles(got))
 	}
 	if got := matches(f.o.items(), "zzzq"); len(got) != 0 {
 		t.Fatalf("zzzq matched %q", titles(got))
 	}
 	all := titles(f.o.items())
-	if slices.Contains(all, "Reload") || slices.Contains(all, "Go to") {
+	if slices.Contains(all, locales.ActionReload()) || slices.Contains(all, strings.TrimSuffix(locales.ActionGoTo(), "…")) {
 		t.Fatalf("items with no handler or the launcher itself: %q", all)
 	}
 
@@ -101,7 +102,7 @@ func TestOverlay(t *testing.T) {
 	f := open(t, sample())
 	f.o.Open()
 	f.tt.Frame()
-	if !f.tt.HasText("Tasks") || !f.tt.HasText("Actions") || !f.tt.HasText("Agents") {
+	if !f.tt.HasText(locales.NavTasks()) || !f.tt.HasText(locales.PaletteActions()) || !f.tt.HasText(locales.NavAgents()) {
 		t.Fatalf("launcher groups missing: %q", f.tt.Texts())
 	}
 	f.tt.Type("run tests")
@@ -141,7 +142,7 @@ func TestOverlay(t *testing.T) {
 	f.tt.Frame()
 	f.o.Reset()
 	f.tt.Frame()
-	if f.tt.HasText("Actions") {
+	if f.tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("Reset did not close the launcher: %q", f.tt.Texts())
 	}
 }

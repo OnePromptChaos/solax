@@ -12,6 +12,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -66,10 +67,10 @@ func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *ui.Router,
 
 func TestEventCardsOpen(t *testing.T) {
 	_, _, rt, tt := open(t, sample())
-	if !tt.HasText("Answer") || !tt.HasText("You are doing a README pass") || !tt.HasText("Ship it?") {
+	if !tt.HasText(locales.WorkflowAnswer()) || !tt.HasText("You are doing a README pass") || !tt.HasText("Ship it?") {
 		t.Fatalf("the cards lack their lines: %q", tt.Texts())
 	}
-	if err := tt.Click("Answer"); err != nil || rt.Location() != route.Workflow("wfl_1") {
+	if err := tt.Click(locales.WorkflowAnswer()); err != nil || rt.Location() != route.Workflow("wfl_1") {
 		t.Fatalf("the workflow card opens %q: %v", rt.Location(), err)
 	}
 	rt.Back()
@@ -90,15 +91,15 @@ func TestDraft(t *testing.T) {
 	p, rem, _, tt := open(t, snap)
 	var errs []error
 	rem.OnError = func(err error) { errs = append(errs, err) }
-	const idea = "Ask coder to add a README to the repo"
+	idea := locales.ChatSuggestionReadme()
 	if err := tt.Click(idea); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a, ok := tt.Access("Message Solax"); !ok || a.Value != idea {
+	if a, ok := tt.Access(locales.ChatPlaceholder()); !ok || a.Value != idea {
 		t.Fatalf("the suggestion did not fill the draft: %+v", a)
 	}
-	if err := tt.Click("Send"); err != nil {
+	if err := tt.Click(locales.Send()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -107,7 +108,7 @@ func TestDraft(t *testing.T) {
 	}
 	p.Reset()
 	tt.Frame()
-	if a, _ := tt.Access("Message Solax"); a.Value != "" {
+	if a, _ := tt.Access(locales.ChatPlaceholder()); a.Value != "" {
 		t.Fatalf("Reset kept the draft %q", a.Value)
 	}
 }
@@ -119,7 +120,7 @@ func TestStop(t *testing.T) {
 	rem.SetSuperWaiting(true)
 	tt.Frame()
 	for range 2 {
-		if err := tt.Click("Stop"); err != nil {
+		if err := tt.Click(locales.Stop()); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()

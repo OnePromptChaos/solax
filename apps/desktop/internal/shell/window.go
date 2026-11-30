@@ -61,7 +61,7 @@ func (s *Shell) menu() *mygo.Menu {
 func (s *Shell) items(menu string) []*mygo.MenuItem {
 	var out []*mygo.MenuItem
 	for _, a := range actions.InMenu(menu) {
-		if a.ID == "nav.back" && len(out) > 0 {
+		if a.NewGroup && len(out) > 0 {
 			out = append(out, mygo.Separator())
 		}
 		id := a.ID

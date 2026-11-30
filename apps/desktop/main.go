@@ -67,7 +67,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 	tasksPage := tasks.New(rem, inb, store, confirm, shell.ErrorText)
 	sh.Add("/tasks/{id...}", tasksPage, nav(route.Tasks(), "nav.tasks", tasksPage.Status))
-	sh.AddSection(tasksPage)
+	sh.AddSection(shell.Section{Sidebar: tasksPage.Sidebar, Footer: tasksPage.Footer})
 	cn.onSwitch(tasksPage.Reset)
 
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError)

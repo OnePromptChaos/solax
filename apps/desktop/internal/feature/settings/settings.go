@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 )
+
+const pingTimeout = 10 * time.Second
 
 type Actions struct {
 	ChangeProfile func(edit func() error)
@@ -122,7 +125,9 @@ func saveServer(st *profile.Store, pr profile.Profile, token string) error {
 		return err
 	}
 	if _, tok, err := st.Current(); err == nil {
-		return client.New(strings.TrimRight(pr.Server, "/"), tok).Ping(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
+		defer cancel()
+		return client.New(strings.TrimRight(pr.Server, "/"), tok).Ping(ctx)
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -52,20 +53,20 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 
 func TestPage(t *testing.T) {
 	p, rt, tt := open(t, sample(), route.Projects())
-	if !tt.HasText("~/codes/solax") || tt.HasText("Add project") {
+	if !tt.HasText("~/codes/solax") || tt.HasText(locales.ProjectAdd()) {
 		t.Fatalf("want the detail of solax, got %q", tt.Texts())
 	}
-	click(t, tt, "Edit")
+	click(t, tt, locales.ProjectEdit())
 	f := p.form
-	if !f.open || f.editing != "prj_1" || f.name != "solax" || f.path != "~/codes/solax" || !tt.HasText("Edit project") {
+	if !f.open || f.editing != "prj_1" || f.name != "solax" || f.path != "~/codes/solax" || !tt.HasText(locales.EditProject()) {
 		t.Fatalf("edit form = %+v: %q", f, tt.Texts())
 	}
-	click(t, tt, "Cancel")
-	click(t, tt, "New project")
-	if !p.form.open || p.form.editing != "" || p.form.machine != "mbp" || !tt.HasText("Add project") {
+	click(t, tt, locales.Cancel())
+	click(t, tt, locales.NewProject())
+	if !p.form.open || p.form.editing != "" || p.form.machine != "mbp" || !tt.HasText(locales.ProjectAdd()) {
 		t.Fatalf("new form = %+v: %q", p.form, tt.Texts())
 	}
-	click(t, tt, "Close")
+	click(t, tt, locales.Close())
 	click(t, tt, "app")
 	if rt.Location() != route.Project("prj_2") || p.form.open || !tt.HasText("~/src/app") {
 		t.Fatalf("app not shown at %q: %q", rt.Location(), tt.Texts())
@@ -73,14 +74,14 @@ func TestPage(t *testing.T) {
 
 	rt.Replace(route.Project("prj_3"))
 	tt.Frame()
-	click(t, tt, "Edit")
+	click(t, tt, locales.ProjectEdit())
 	if !p.form.managed || !tt.HasText("~/.solax/projects/notes") || tt.HasText("~/src/my-app") {
 		t.Fatalf("managed edit form = %+v: %q", p.form, tt.Texts())
 	}
 
 	p.Reset()
 	tt.Frame()
-	if p.form.open || tt.HasText("Edit project") {
+	if p.form.open || tt.HasText(locales.EditProject()) {
 		t.Fatalf("after Reset: form %+v", p.form)
 	}
 }
@@ -97,10 +98,10 @@ func TestOfflineSave(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Projects())
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	click(t, tt, "Edit")
+	click(t, tt, locales.ProjectEdit())
 	p.form.path = "~/src/solax"
 	tt.Frame()
-	click(t, tt, "Save")
+	click(t, tt, locales.Save())
 	if len(errs) != 1 || p.form.busy || !p.form.open || p.form.path != "~/src/solax" {
 		t.Fatalf("offline save: errors %v, form %+v", errs, p.form)
 	}

@@ -8,16 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/actions"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -92,7 +96,7 @@ func TestRouteEdge(t *testing.T) {
 	if !tt.HasText("locked") {
 		t.Fatalf("the edge to the error location cleared the banner: %q", tt.Texts())
 	}
-	if err := tt.Click("Dismiss"); err != nil {
+	if err := tt.Click(locales.Dismiss()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -134,6 +138,53 @@ func TestUnmatchedPath(t *testing.T) {
 	}
 }
 
+func TestSections(t *testing.T) {
+	s := newShell(profileStore())
+	s.AddSection(Section{
+		Sidebar: func(c *ui.Context, r *ui.Router) { ui.Text(c, "one at "+r.Location()) },
+		Footer:  func(c *ui.Context, r *ui.Router) { ui.Text(c, "footer at "+r.Location()) },
+	})
+	s.AddSection(Section{Sidebar: func(c *ui.Context, _ *ui.Router) { ui.Text(c, "two") }})
+	tt := ui.NewTester(s.View, 900, 600)
+	if !tt.HasText("one at "+route.Chat()) || !tt.HasText("two") || tt.HasText("footer at "+route.Chat()) {
+		t.Fatalf("offline sections: %q", tt.Texts())
+	}
+	s.rem.Seed(remote.Snapshot{})
+	s.Push(route.Task("tsk_1"))
+	tt.Frame()
+	if !tt.HasText("one at "+route.Task("tsk_1")) || !tt.HasText("footer at "+route.Task("tsk_1")) {
+		t.Fatalf("connected sections: %q", tt.Texts())
+	}
+}
+
+func TestMenuGroups(t *testing.T) {
+	s := newShell(profileStore())
+	for menu, ids := range map[string][]string{
+		actions.MenuApp:  {"settings.open"},
+		actions.MenuGo:   {"palette.open", "nav.chat", "nav.tasks", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
+		actions.MenuView: {"sidebar.toggle", "theme.toggle", "data.reload"},
+	} {
+		var got, want []string
+		for _, it := range s.items(menu) {
+			if it.Type == mygo.MenuItemSeparator {
+				got = append(got, "-")
+				continue
+			}
+			got = append(got, it.Label)
+		}
+		for _, id := range ids {
+			if id == "" {
+				want = append(want, "-")
+				continue
+			}
+			want = append(want, text.ActionTitle(id))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("menu %s = %q, want %q", menu, got, want)
+		}
+	}
+}
+
 func TestBackForward(t *testing.T) {
 	s := newShell(profileStore())
 	tt := ui.NewTester(s.View, 900, 600)
@@ -141,7 +192,7 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click("Solax"); err != nil {
+	if err := tt.Click(locales.NavChat()); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -183,7 +234,7 @@ func TestNotifications(t *testing.T) {
 	s.rem.UpsertTask(tasks[1])
 	tasks[2].State = "cancelled"
 	s.rem.UpsertTask(tasks[2])
-	if len(shown) != 1 || shown[0] != "tester failed" {
+	if len(shown) != 1 || shown[0] != locales.NotifyFailed("tester") {
 		t.Fatalf("notifications = %q", shown)
 	}
 	if !s.inb.Unread("j1") || !s.inb.Unread("j2") || !s.inb.Unread("j3") || badge != 1 {
@@ -227,7 +278,7 @@ func TestLookRoundTrip(t *testing.T) {
 	s.saveLook()
 	tt := ui.NewTester(s.View, 900, 600)
 	tt.Advance(time.Second)
-	if tt.HasText("Tasks") {
+	if tt.HasText(locales.NavTasks()) {
 		t.Fatalf("the sidebar shows after it hid: %q", tt.Texts())
 	}
 	if err := store.Flush(); err != nil {
