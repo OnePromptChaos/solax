@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/settings"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
@@ -44,29 +45,10 @@ type desktop struct {
 
 	wf wfState
 
-	form     agentForm
-	pform    projectForm
-	instr    instrDraft
-	pairCode string
-
-	setName, setServer, setToken string
+	settings *settings.Page
+	resets   []func()
 
 	readLocal func() (profile.Local, error)
-	local     profile.Local
-	localErr  error
-}
-
-type agentForm struct {
-	Name, Machine, Runtime, Model, Desc, Instructions string
-	Super                                             bool
-	open                                              bool
-	busy                                              bool
-}
-
-type instrDraft struct {
-	agent      string
-	base, text string
-	busy       bool
 }
 
 func newDesktop(profiles *profile.Store, store *local.Store) *desktop {
@@ -78,7 +60,7 @@ func newDesktop(profiles *profile.Store, store *local.Store) *desktop {
 	if p, ok := profiles.Active(); ok {
 		store.SetProfile(p.Name, p.Server)
 	}
-	d := &desktop{profiles: profiles, store: store, inb: inbox.New(store), localErr: profile.ErrNoLocal}
+	d := &desktop{profiles: profiles, store: store, inb: inbox.New(store)}
 	d.rem = remote.New(d.update)
 	d.sh = shell.New(d.rem, d.inb, store)
 	d.viewer = transcript.Viewer{Task: d.rem.Task, Run: d.workflowRun}
@@ -106,9 +88,6 @@ func (d *desktop) connect() {
 
 func (d *desktop) connected(p profile.Profile, token string, err error) {
 	d.markSeen()
-	if p.Name != "" {
-		d.setName, d.setServer = p.Name, p.Server
-	}
 	if errors.Is(err, profile.ErrNoProfile) {
 		d.rem.Disconnect()
 		d.store.SetProfile("", "")
@@ -147,11 +126,13 @@ func (d *desktop) reset() {
 	d.store.ReadProfile(closedSection, &gp)
 	d.closedGroups, d.lastOpenedID = gp.ClosedGroups, ""
 	d.confirm = widget.Confirm{}
-	d.draft, d.followTask, d.followDraft, d.pairCode = "", "", "", ""
+	d.draft, d.followTask, d.followDraft = "", "", ""
 	d.chatList, d.taskList = ui.ListState{}, ui.ListState{}
 	d.viewer.Reset()
-	d.form, d.pform, d.instr = agentForm{}, projectForm{}, instrDraft{}
 	d.wf = wfState{view: d.wf.view}
+	for _, reset := range d.resets {
+		reset()
+	}
 }
 
 func (d *desktop) checkLocal() (profile.Local, error) {
@@ -159,21 +140,34 @@ func (d *desktop) checkLocal() (profile.Local, error) {
 	if d.readLocal != nil {
 		l, err = d.readLocal()
 	}
-	d.update(func() { d.local, d.localErr = l, err })
+	d.update(func() { d.settings.SetLocal(l, err) })
 	return l, err
 }
 
 func (d *desktop) useLocal() {
-	l, err := d.checkLocal()
-	if err == nil {
-		err = d.profiles.UseLocal(l)
-	}
-	if err != nil {
-		d.update(func() { d.sh.ReportError(locales.SettingsError(shell.ErrorText(err))) })
-		return
-	}
-	d.update(func() { d.sh.Push(route.Chat()) })
-	d.connect()
+	d.changeProfile(func() error {
+		l, err := d.checkLocal()
+		if err != nil {
+			return err
+		}
+		return d.profiles.UseLocal(l)
+	})
+}
+
+func (d *desktop) changeProfile(edit func() error) {
+	go func() {
+		err := edit()
+		d.update(func() {
+			if err != nil {
+				d.sh.ReportError(locales.SettingsError(shell.ErrorText(err)))
+				return
+			}
+			d.sh.Push(route.Chat())
+		})
+		if err == nil {
+			d.connect()
+		}
+	}()
 }
 
 func liveItems(m map[string]remote.Live) map[string]transcript.Live {

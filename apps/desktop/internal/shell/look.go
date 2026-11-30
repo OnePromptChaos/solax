@@ -56,29 +56,27 @@ func (s *Shell) toggleDark() {
 }
 
 func (s *Shell) LookView(c *ui.Context) {
-	widget.Section(c, "look", widget.SectionSpec{Title: locales.Look()}, func() {
-		widget.Row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if widget.Select(c, "theme", &s.look.Theme, theme.Names).Changed() {
-					s.saveLook()
-				}
-			})
+	widget.Row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
+		ui.Row(c).Width(180).Children(func() {
+			if widget.Select(c, "theme", &s.look.Theme, theme.Names).Changed() {
+				s.saveLook()
+			}
 		})
-		widget.Row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if a, ok := widget.Choose(c, "appearance", s.look.Appearance, theme.Appearances, theme.AppearanceLabel); ok {
-					s.look.Appearance = a
-					theme.SetAppearance(a)
-					s.saveLook()
-				}
-			})
+	})
+	widget.Row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
+		ui.Row(c).Width(180).Children(func() {
+			if a, ok := widget.Choose(c, "appearance", s.look.Appearance, theme.Appearances, theme.AppearanceLabel); ok {
+				s.look.Appearance = a
+				theme.SetAppearance(a)
+				s.saveLook()
+			}
 		})
-		widget.Row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if tag, ok := widget.Choose(c, "language", s.lang, languages(), languageLabel); ok {
-					s.setLanguage(tag)
-				}
-			})
+	})
+	widget.Row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
+		ui.Row(c).Width(180).Children(func() {
+			if tag, ok := widget.Choose(c, "language", s.lang, languages(), languageLabel); ok {
+				s.setLanguage(tag)
+			}
 		})
 	})
 }

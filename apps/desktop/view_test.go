@@ -162,15 +162,15 @@ func TestProfileSwitch(t *testing.T) {
 	tt.Frame()
 	d.inb.MarkUnread("tsk_2")
 	d.setGroupClosed("project:prj_9", true)
-	d.draft, d.pairCode, d.form.open, d.wf.args = "hello", "K7QM", true, "{}"
+	d.draft, d.wf.args = "hello", "{}"
 
 	d.switchProfile(work.Name, work.Server)
 	tt.Frame()
 	if d.sh.Location() != route.Chat() || d.inb.Unread("tsk_2") || d.groupClosed("project:prj_9") {
 		t.Fatalf("work: location %q unread %v closed %v", d.sh.Location(), d.inb.IDs(), d.closedGroups)
 	}
-	if d.draft != "" || d.pairCode != "" || d.form.open || d.wf.args != "" {
-		t.Fatalf("work kept the state of home: draft %q code %q form %v args %q", d.draft, d.pairCode, d.form.open, d.wf.args)
+	if d.draft != "" || d.wf.args != "" {
+		t.Fatalf("work kept the state of home: draft %q args %q", d.draft, d.wf.args)
 	}
 
 	d.switchProfile(home.Name, home.Server)
@@ -199,6 +199,76 @@ func TestProfileSwitch(t *testing.T) {
 	tt.Frame()
 	if name, _ := d.store.Profile(); name != "" || d.sh.Location() != route.Settings() || tt.HasText("keychain locked") || d.inb.Unread("tsk_2") {
 		t.Fatalf("no profile: profile %q location %q unread %v: %q", name, d.sh.Location(), d.inb.IDs(), tt.Texts())
+	}
+}
+
+func TestSwitchResetsPages(t *testing.T) {
+	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
+	d := newDesktop(testProfiles(t, home, work), local.New("", nil))
+	seedSample(d, nil)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
+	open := func(loc string) {
+		t.Helper()
+		d.sh.Replace(loc)
+		tt.Frame()
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value := func(field string) string {
+		t.Helper()
+		a, ok := tt.Access(field)
+		if !ok {
+			t.Fatalf("no field %q: %q", field, tt.Texts())
+		}
+		return a.Value
+	}
+	const code, url = "K7QM-2XRP", "http://127.0.0.1:8740"
+
+	open(route.Agents())
+	click("New agent")
+	open(route.Projects())
+	click("New project")
+	open(route.Machines())
+	click(code)
+	tt.Type("ABCD")
+	open(route.Settings())
+	if value("local") != home.Name || value(url) != home.Server {
+		t.Fatalf("settings show %q at %q, want the active profile", value("local"), value(url))
+	}
+	click(url)
+	tt.Type("/x")
+	open(route.Agents())
+	if !tt.HasText("Add agent") {
+		t.Fatalf("the agent form closed before the switch: %q", tt.Texts())
+	}
+	open(route.Machines())
+	if value(code) != "ABCD" {
+		t.Fatalf("pair code = %q before the switch", value(code))
+	}
+
+	if err := d.profiles.Use(work.Name); err != nil {
+		t.Fatal(err)
+	}
+	d.switchProfile(work.Name, work.Server)
+	open(route.Agents())
+	if tt.HasText("Add agent") {
+		t.Fatal("the agent form stays open after the switch")
+	}
+	open(route.Projects())
+	if tt.HasText("Add project") {
+		t.Fatal("the project form stays open after the switch")
+	}
+	open(route.Machines())
+	if value(code) != "" {
+		t.Fatalf("pair code = %q after the switch", value(code))
+	}
+	open(route.Settings())
+	if value("local") != work.Name || value(url) != work.Server {
+		t.Fatalf("settings show %q at %q after the switch", value("local"), value(url))
 	}
 }
 
@@ -286,26 +356,6 @@ func TestPalette(t *testing.T) {
 	}
 }
 
-func TestConfirm(t *testing.T) {
-	d := testDesktop(t)
-	d.sh.Replace(route.Agents())
-	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{{ID: "a1", Name: "coder", Runtime: "claude", Machine: "mbp"}}})
-	tt := ui.NewTester(d.sh.View, 1240, 820)
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasText("Remove coder?") {
-		t.Fatalf("no question: %q", tt.Texts())
-	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if tt.HasText("Remove coder?") {
-		t.Fatal("Cancel left the question open")
-	}
-}
-
 func TestUnreadAcrossRestart(t *testing.T) {
 	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
 	path := t.TempDir() + "/app.json"
@@ -337,69 +387,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 	d2.rem.UpsertTask(protocol.Task{ID: "b", State: "failed", UpdatedAt: time.Now().Add(2 * time.Minute)})
 	if !d2.inb.Unread("b") {
 		t.Fatalf("after the push unread = %v", d2.inb.IDs())
-	}
-}
-
-func TestAgentsPage(t *testing.T) {
-	d := testDesktop(t)
-	d.sh.Replace(route.Agents())
-	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{
-		{ID: "a1", Name: "coder", Runtime: "pi", Description: "Writes code"},
-		{ID: "a2", Name: "solax", Runtime: "pi", Role: "super"},
-	}})
-	tt := ui.NewTester(d.sh.View, 1240, 820)
-	if !tt.HasText("Make it Solax") || tt.HasText("Add agent") {
-		t.Fatalf("want coder's detail, got %q", tt.Texts())
-	}
-	if err := tt.Click("New agent"); err != nil {
-		t.Fatal(err)
-	}
-	if !d.form.open || !tt.HasText("Add agent") {
-		t.Fatalf("form did not open: %q", tt.Texts())
-	}
-	if err := tt.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
-	if d.form.open {
-		t.Fatal("form did not close")
-	}
-	if err := tt.Click("solax"); err != nil {
-		t.Fatal(err)
-	}
-	if d.sh.Location() != route.Agent("solax") || tt.HasText("Make it Solax") {
-		t.Fatalf("solax not shown at %q", d.sh.Location())
-	}
-}
-
-func TestAgentsQuery(t *testing.T) {
-	d := sampleDesktop(t)
-	d.sh.Replace(route.Tasks())
-	tt := ui.NewTester(d.sh.View, 1240, 820)
-	d.sh.Run("nav.agents")
-	tt.Frame()
-	for _, name := range []string{"reviewer", "coder"} {
-		if err := tt.Click(name); err != nil {
-			t.Fatal(err)
-		}
-		if d.sh.Location() != route.Agent(name) {
-			t.Fatalf("click on %s opened %q", name, d.sh.Location())
-		}
-	}
-	d.sh.Run("nav.back")
-	tt.Frame()
-	if d.sh.Location() != route.Tasks() {
-		t.Fatalf("a row click pushed: back opened %q", d.sh.Location())
-	}
-	d.sh.Run("nav.forward")
-	tt.Frame()
-	if d.sh.Location() != route.Agent("coder") {
-		t.Fatalf("forward opened %q", d.sh.Location())
-	}
-
-	d.sh.Replace(route.Agent("ghost"))
-	tt.Frame()
-	if d.sh.Location() != route.Agents() || !tt.HasText("Make it Solax") {
-		t.Fatalf("a stale query stays at %q: %q", d.sh.Location(), tt.Texts())
 	}
 }
 
@@ -437,70 +424,6 @@ func TestOfflineTask(t *testing.T) {
 	}
 	if d.sh.Location() != route.Settings() {
 		t.Fatalf("Open Settings opened %q", d.sh.Location())
-	}
-}
-
-func TestProjectsPage(t *testing.T) {
-	d := testDesktop(t)
-	d.sh.Replace(route.Projects())
-	snap := remote.Snapshot{
-		Machines: []protocol.Machine{{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved}},
-		Projects: []protocol.Project{
-			{ID: "prj_1", Name: "solax", Machine: "mbp", Path: "~/codes/solax", Description: "The server"},
-			{ID: "prj_2", Name: "app", Machine: "mbp", Path: "~/src/app"},
-		},
-	}
-	d.rem.Seed(snap)
-	tt := ui.NewTester(d.sh.View, 1240, 820)
-	if !tt.HasText("~/codes/solax") || tt.HasText("Add project") {
-		t.Fatalf("want the detail of solax, got %q", tt.Texts())
-	}
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
-	}
-	f := d.pform
-	if !f.open || f.editing != "prj_1" || f.Name != "solax" || f.Path != "~/codes/solax" || !tt.HasText("Edit project") {
-		t.Fatalf("edit form = %+v: %q", f, tt.Texts())
-	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("New project"); err != nil {
-		t.Fatal(err)
-	}
-	if !d.pform.open || d.pform.editing != "" || d.pform.Machine != "mbp" || !tt.HasText("Add project") {
-		t.Fatalf("new form = %+v: %q", d.pform, tt.Texts())
-	}
-	if err := tt.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("app"); err != nil {
-		t.Fatal(err)
-	}
-	if d.sh.Location() != route.Project("prj_2") || d.pform.open || !tt.HasText("~/src/app") {
-		t.Fatalf("app not shown at %q", d.sh.Location())
-	}
-
-	snap.Projects = append(snap.Projects, protocol.Project{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"})
-	d.rem.Seed(snap)
-	d.sh.Replace(route.Project("prj_3"))
-	tt.Frame()
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
-	}
-	if !d.pform.managed || !tt.HasText("~/.solax/projects/notes") || tt.HasText("~/src/my-app") {
-		t.Fatalf("managed edit form = %+v: %q", d.pform, tt.Texts())
-	}
-}
-
-func TestProjectPatch(t *testing.T) {
-	old := protocol.Project{Name: "solax", Path: "~/codes/solax", Description: "The server"}
-	r := projectPatch(old, "solax", "~/src/solax", "The server")
-	if r.Name != nil || r.Description != nil || r.Path == nil || *r.Path != "~/src/solax" {
-		t.Fatalf("patch = %+v", r)
-	}
-	if r := projectPatch(old, old.Name, old.Path, old.Description); r != (protocol.UpdateProjectRequest{}) {
-		t.Fatalf("no change gave %+v", r)
 	}
 }
 

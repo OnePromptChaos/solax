@@ -11,9 +11,14 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/agents"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/machines"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/settings"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
 const keychainService = "dev.austiecodes.solax"
@@ -58,10 +63,23 @@ func register(d *desktop) {
 	sh.Add("/chat", pageFunc(d.chatPage), nav(route.Chat(), "nav.chat", d.chatStatus))
 	sh.Add("/tasks/{id...}", pageFunc(d.tasksPage), nav(route.Tasks(), "nav.tasks", d.tasksStatus))
 	sh.Add("/workflows/{ref...}", pageFunc(d.workflowsPage), nav(route.Workflows(), "nav.workflows", d.workflowsStatus))
-	sh.Add("/agents", pageFunc(d.agentsPage), nav(route.Agents(), "nav.agents", nil))
-	sh.Add("/projects", pageFunc(d.projectsPage), nav(route.Projects(), "nav.projects", nil))
-	sh.Add("/machines", pageFunc(d.machinesPage), nav(route.Machines(), "nav.machines", nil))
-	sh.Add("/settings", pageFunc(d.settingsPage), nil)
+
+	agentsPage := agents.New(d.rem, &d.confirm)
+	sh.Add("/agents", agentsPage, nav(route.Agents(), "nav.agents", nil))
+
+	projectsPage := projects.New(d.rem, &d.confirm)
+	sh.Add("/projects", projectsPage, nav(route.Projects(), "nav.projects", nil))
+
+	machinesPage := machines.New(d.rem)
+	sh.Add("/machines", machinesPage, nav(route.Machines(), "nav.machines", nil))
+
+	d.settings = settings.New(d.rem, d.profiles, shell.ErrorText, d.changeProfile, d.useLocal, func() { go d.checkLocal() })
+	d.settings.AddSection("look", locales.Look, sh.LookView)
+	d.settings.AddSection("sidebar", locales.SidebarSection, d.groupingView)
+	sh.Add("/settings", d.settings, nil)
+
+	d.resets = []func(){agentsPage.Reset, projectsPage.Reset, machinesPage.Reset, d.settings.Reset}
+
 	sh.AddSection(sectionFuncs{sidebar: d.taskTree, footer: d.taskChips})
 	sh.AddOverlay(overlayFunc(d.paletteView))
 	sh.AddOverlay(overlayFunc(func(c *ui.Context, _ *ui.Router) { d.confirm.View(c) }))

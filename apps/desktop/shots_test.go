@@ -61,16 +61,10 @@ func TestShots(t *testing.T) {
 				d.sh.Replace(route.Task("tsk_1"))
 				seedSample(d, liveSession(longSteps(time.Now())))
 			},
-			"agents": func(d *desktop) { d.sh.Replace(route.Agents()) },
-			"agent-new": func(d *desktop) {
-				d.sh.Replace(route.Agents())
-				d.form.open = true
-			},
-			"projects": func(d *desktop) { d.sh.Replace(route.Projects()) },
-			"project-new": func(d *desktop) {
-				d.sh.Replace(route.Projects())
-				d.pform.open = true
-			},
+			"agents":          func(d *desktop) { d.sh.Replace(route.Agents()) },
+			"agent-new":       func(d *desktop) { d.sh.Replace(route.Agents()) },
+			"projects":        func(d *desktop) { d.sh.Replace(route.Projects()) },
+			"project-new":     func(d *desktop) { d.sh.Replace(route.Projects()) },
 			"project-managed": func(d *desktop) { d.sh.Replace(route.Project("prj_3")) },
 			"machines":        func(d *desktop) { d.sh.Replace(route.Machines()) },
 			"settings":        func(d *desktop) { d.sh.Replace(route.Settings()) },
@@ -119,7 +113,7 @@ func TestShots(t *testing.T) {
 			"workflow-failed": func(d *desktop) { d.sh.Replace(route.Workflow("wfl_4")) },
 			"workflow-saved":  func(d *desktop) { d.sh.Replace(route.Workflow("fix-until-pass")) },
 		}
-		clicks := map[string]string{"task": "2 tools used"}
+		clicks := map[string]string{"task": "2 tools used", "agent-new": "New agent", "project-new": "New project"}
 		for page, setup := range shots {
 			d := sampleDesktop(t)
 			setup(d)

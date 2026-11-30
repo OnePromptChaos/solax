@@ -100,26 +100,29 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*desktop)
+		click string
 		want  []string
 	}{
-		{"tasks", func(d *desktop) { d.sh.Replace(route.Tasks()) }, []string{"所有任务", "3 个任务，1 个运行中", "最近的任务", "任务分组"}},
-		{"agent", func(d *desktop) { d.sh.Replace(route.Agents()) }, []string{"Agent 列表", "状态", "在线", "运行时默认值", "设为 Solax", "指令"}},
-		{"new-agent", func(d *desktop) {
-			d.sh.Replace(route.Agents())
-			d.form.open = true
-		}, []string{"新建 Agent", "名称", "运行时", "描述", "指令", "添加 Agent"}},
-		{"workflows", func(d *desktop) { d.sh.Replace(route.Workflows()) }, []string{"运行记录", "已保存", "提问", "等待中"}},
-		{"workflow-run", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_1")) }, []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
-		{"workflow-gone", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_9")) }, []string{"找不到工作流", "所有工作流"}},
-		{"projects", func(d *desktop) { d.sh.Replace(route.Projects()) }, []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
-		{"machines", func(d *desktop) { d.sh.Replace(route.Machines()) }, []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
-		{"settings", func(d *desktop) { d.sh.Replace(route.Settings()) }, []string{"外观", "语言", "侧边栏", "任务分组方式", "项目", "保存并连接"}},
-		{"palette", func(d *desktop) { d.openPalette() }, []string{"搜索", "移动", "打开", "关闭"}},
+		{"tasks", func(d *desktop) { d.sh.Replace(route.Tasks()) }, "", []string{"所有任务", "3 个任务，1 个运行中", "最近的任务", "任务分组"}},
+		{"agent", func(d *desktop) { d.sh.Replace(route.Agents()) }, "", []string{"Agent 列表", "状态", "在线", "运行时默认值", "设为 Solax", "指令"}},
+		{"new-agent", func(d *desktop) { d.sh.Replace(route.Agents()) }, "新建 Agent", []string{"新建 Agent", "名称", "运行时", "描述", "指令", "添加 Agent"}},
+		{"workflows", func(d *desktop) { d.sh.Replace(route.Workflows()) }, "", []string{"运行记录", "已保存", "提问", "等待中"}},
+		{"workflow-run", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_1")) }, "", []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
+		{"workflow-gone", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_9")) }, "", []string{"找不到工作流", "所有工作流"}},
+		{"projects", func(d *desktop) { d.sh.Replace(route.Projects()) }, "", []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
+		{"machines", func(d *desktop) { d.sh.Replace(route.Machines()) }, "", []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
+		{"settings", func(d *desktop) { d.sh.Replace(route.Settings()) }, "", []string{"外观", "语言", "侧边栏", "任务分组方式", "项目", "保存并连接"}},
+		{"palette", func(d *desktop) { d.openPalette() }, "", []string{"搜索", "移动", "打开", "关闭"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := sampleDesktop(t)
 			tc.setup(d)
 			tt := ui.NewTester(d.sh.View, 1240, 820)
+			if tc.click != "" {
+				if err := tt.Click(tc.click); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, want := range tc.want {
 				if !tt.HasText(want) {
 					t.Errorf("no %q in %q", want, tt.Texts())

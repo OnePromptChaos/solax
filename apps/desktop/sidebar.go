@@ -66,6 +66,17 @@ func (d *desktop) tasksHead(c *ui.Context, pal *theme.Palette) {
 	})
 }
 
+func (d *desktop) groupingView(c *ui.Context) {
+	widget.Row(c, "grouping", locales.GroupTasksBy(), locales.GroupTasksHelp(), func() {
+		ui.Row(c).Width(180).Children(func() {
+			if id, ok := widget.Choose(c, "grouping", d.grouping, groupingIDs(), groupingLabel); ok {
+				d.grouping = id
+				d.savePrefs()
+			}
+		})
+	})
+}
+
 func (d *desktop) taskGroups() []taskGroup {
 	return groupTasks(d.rem.Tasks(), d.rem.Agents(), d.rem.Projects(), d.grouping)
 }
