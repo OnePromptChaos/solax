@@ -99,6 +99,9 @@ func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, 
 	}
 	if s := first(g.server, os.Getenv(EnvServer)); s != "" {
 		cfg.Backend.URL = strings.TrimRight(s, "/")
+		if _, err := saveBackend(p, cfg.Backend.URL, "", false); err != nil {
+			return 0, err
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return 0, err

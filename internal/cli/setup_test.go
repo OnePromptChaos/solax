@@ -3,8 +3,6 @@ package cli
 import (
 	"net"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,34 +12,13 @@ import (
 )
 
 func TestSetupLocal(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs the solax binary")
-	}
-	bin := filepath.Join(t.TempDir(), "solax")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/austiecodes/solax/cmd/solax").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	bin := buildSolax(t)
 	home := t.TempDir()
 	p := localconfig.Paths{Dir: home}
 	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
 
-	solax := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command(bin, args...)
-		cmd.Env = append(cleanEnv(), localconfig.EnvHome+"="+home)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("solax %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return string(out)
-	}
-	t.Cleanup(func() {
-		for _, svc := range []string{"daemon", "server"} {
-			cmd := exec.Command(bin, svc, "stop")
-			cmd.Env = append(cleanEnv(), localconfig.EnvHome+"="+home)
-			_ = cmd.Run()
-		}
-	})
+	solax := func(args ...string) string { return solaxIn(t, bin, home, args...) }
+	t.Cleanup(func() { stopAll(t, bin, home) })
 	creds := func() localconfig.Credentials {
 		t.Helper()
 		c, err := p.LoadCredentials()
