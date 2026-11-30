@@ -476,3 +476,10 @@ func containsString(ss []string, s string) bool {
 	}
 	return false
 }
+
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}

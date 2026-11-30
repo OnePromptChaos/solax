@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -68,10 +67,7 @@ func TestShots(t *testing.T) {
 			"project-managed": func(d *desktop) { d.sh.Replace(route.Project("prj_3")) },
 			"machines":        func(d *desktop) { d.sh.Replace(route.Machines()) },
 			"settings":        func(d *desktop) { d.sh.Replace(route.Settings()) },
-			"tasks-agent": func(d *desktop) {
-				d.sh.Replace(route.Tasks())
-				d.grouping = "agent"
-			},
+			"tasks-agent":     func(d *desktop) { d.sh.Replace(route.Tasks()) },
 			"tasks-empty": func(d *desktop) {
 				d.sh.Replace(route.Tasks())
 				seedSample(d, func(s *remote.Snapshot) { s.Tasks = nil })
@@ -80,16 +76,9 @@ func TestShots(t *testing.T) {
 				d.sh.Replace(route.Chat())
 				seedSample(d, func(s *remote.Snapshot) { s.Agents, s.Messages = nil, nil })
 			},
-			"palette": func(d *desktop) { d.openPalette() },
-			"confirm": func(d *desktop) {
-				d.sh.Replace(route.Task("tsk_1"))
-				d.confirm.Ask(widget.Question{Title: "Cancel this task?", Detail: `coder stops work on "Add a README to the repo". You cannot resume it.`,
-					Action: "Cancel task", Keep: "Keep task", Destroy: true, Run: func() {}})
-			},
-			"tasks-flat": func(d *desktop) {
-				d.sh.Replace(route.Tasks())
-				d.grouping = "none"
-			},
+			"palette":       func(d *desktop) { d.sh.Run("palette.open") },
+			"confirm":       func(d *desktop) { d.sh.Replace(route.Task("tsk_1")) },
+			"tasks-flat":    func(d *desktop) { d.sh.Replace(route.Tasks()) },
 			"workflows":     func(d *desktop) { d.sh.Replace(route.Workflows()) },
 			"workflow-run":  func(d *desktop) { d.sh.Replace(route.Workflow("wfl_1")) },
 			"workflow-done": func(d *desktop) { d.sh.Replace(route.Workflow("wfl_2")) },
@@ -113,7 +102,14 @@ func TestShots(t *testing.T) {
 			"workflow-failed": func(d *desktop) { d.sh.Replace(route.Workflow("wfl_4")) },
 			"workflow-saved":  func(d *desktop) { d.sh.Replace(route.Workflow("fix-until-pass")) },
 		}
-		clicks := map[string]string{"task": "2 tools used", "agent-new": "New agent", "project-new": "New project"}
+		drive := map[string]func(*ui.Tester) error{
+			"task":        click("2 tools used"),
+			"agent-new":   click("New agent"),
+			"project-new": click("New project"),
+			"confirm":     click("Cancel task"),
+			"tasks-agent": groupBy("By agent"),
+			"tasks-flat":  groupBy("By none"),
+		}
 		for page, setup := range shots {
 			d := sampleDesktop(t)
 			setup(d)
@@ -121,9 +117,9 @@ func TestShots(t *testing.T) {
 			tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
 			tt.SetDark(dark)
 			tt.SetScale(2)
-			if label, ok := clicks[page]; ok {
-				if err := tt.Click(label); err != nil {
-					t.Fatal(err)
+			if fn, ok := drive[page]; ok {
+				if err := fn(tt); err != nil {
+					t.Fatalf("%s: %v", page, err)
 				}
 				tt.Move(0, 0)
 			}
@@ -135,6 +131,19 @@ func TestShots(t *testing.T) {
 			}
 			writePNG(t, filepath.Join(dir, name+".png"), tt)
 		}
+	}
+}
+
+func click(label string) func(*ui.Tester) error {
+	return func(tt *ui.Tester) error { return tt.Click(label) }
+}
+
+func groupBy(item string) func(*ui.Tester) error {
+	return func(tt *ui.Tester) error {
+		if err := tt.Click("Group tasks"); err != nil {
+			return err
+		}
+		return tt.ChooseMenuItem(item)
 	}
 }
 

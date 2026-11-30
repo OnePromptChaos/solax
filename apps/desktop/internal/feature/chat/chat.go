@@ -1,4 +1,4 @@
-package main
+package chat
 
 import (
 	"context"
@@ -16,14 +16,38 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 )
 
-func (d *desktop) chatPage(c *ui.Context, r *ui.Route) {
+type Page struct {
+	rem      *remote.State
+	viewer   transcript.Viewer
+	list     ui.ListState
+	draft    string
+	sending  bool
+	stopping bool
+}
+
+func New(rem *remote.State) *Page {
+	return &Page{rem: rem, viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run}}
+}
+
+func (p *Page) Reset() {
+	p.draft, p.list = "", ui.ListState{}
+	p.viewer.Reset()
+}
+
+func (p *Page) Status(c *ui.Context) {
+	if p.rem.Super().Busy {
+		widget.StatusIcon(c, "running", false, 12)
+	}
+}
+
+func (p *Page) View(c *ui.Context, r *ui.Route) {
 	r.Title(locales.NavChat())
 	pal := theme.For(c)
-	sa, ready := d.rem.SuperAgent()
-	sup := d.rem.Super()
-	msgs := d.rem.Messages()
+	sa, ready := p.rem.SuperAgent()
+	sup := p.rem.Super()
+	msgs := p.rem.Messages()
 	working := sup.Waiting || sup.Busy
-	busy := d.sending || working
+	busy := p.sending || working
 	sub := ""
 	switch {
 	case !ready:
@@ -35,13 +59,13 @@ func (d *desktop) chatPage(c *ui.Context, r *ui.Route) {
 	}
 	widget.Header(c, widget.PageSpec{Title: locales.NavChat(), Sub: sub})
 
-	ses := d.rem.Session(sup.Session)
-	blocks := transcript.WithWorking(transcript.ChatBlocks(msgs, ses.Events, liveItems(ses.Live), sup.Busy), busy)
-	d.viewer.View(c, &d.chatList, blocks, func() { d.chatEmpty(c, pal, ready) })
+	ses := p.rem.Session(sup.Session)
+	blocks := transcript.WithWorking(transcript.ChatBlocks(msgs, ses.Events, transcript.LiveItems(ses.Live), sup.Busy), busy)
+	p.viewer.View(c, &p.list, blocks, func() { p.empty(c, pal, ready) })
 
 	cm := widget.Composer{
-		Key: "composer", Placeholder: locales.ChatPlaceholder(), Draft: &d.draft,
-		Disabled: !ready, Busy: d.sending, Focus: true, Send: d.send,
+		Key: "composer", Placeholder: locales.ChatPlaceholder(), Draft: &p.draft,
+		Disabled: !ready, Busy: p.sending, Focus: true, Send: p.send,
 		Info: func() {
 			if !ready {
 				return
@@ -53,7 +77,7 @@ func (d *desktop) chatPage(c *ui.Context, r *ui.Route) {
 		},
 	}
 	if working && ready {
-		cm.Stop = d.interruptSuper
+		cm.Stop = p.interrupt
 	}
 	cm.View(c)
 }
@@ -69,7 +93,7 @@ var suggestions = []suggestion{
 	{icon.Tasks, locales.ChatSuggestionFailed},
 }
 
-func (d *desktop) chatEmpty(c *ui.Context, pal *theme.Palette, ready bool) {
+func (p *Page) empty(c *ui.Context, pal *theme.Palette, ready bool) {
 	if !ready {
 		rt := c.Router()
 		widget.EmptyState(c, widget.EmptySpec{
@@ -89,14 +113,14 @@ func (d *desktop) chatEmpty(c *ui.Context, pal *theme.Palette, ready bool) {
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).MaxWidth(widget.ReadW).Gap(10).AlignItems(ui.Stretch).Children(func() {
 				for i, s := range suggestions {
-					d.suggestionCard(c, pal, i, s)
+					p.suggestionCard(c, pal, i, s)
 				}
 			})
 		})
 	})
 }
 
-func (d *desktop) suggestionCard(c *ui.Context, pal *theme.Palette, i int, s suggestion) {
+func (p *Page) suggestionCard(c *ui.Context, pal *theme.Palette, i int, s suggestion) {
 	text := s.text()
 	b := ui.ButtonBase(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Start).Justify(ui.Start).Padding(12, 14).Gap(8).Radius(14).Label(text).
 		Border(1, pal.Divider)
@@ -108,34 +132,34 @@ func (d *desktop) suggestionCard(c *ui.Context, pal *theme.Palette, i int, s sug
 		ui.Text(c, text).FontSize(13).LineHeight(1.4).TextColor(pal.Text).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 	})
 	if b.Clicked() {
-		d.draft = text
+		p.draft = text
 	}
 }
 
-func (d *desktop) send(text string) {
-	d.sending = true
-	d.rem.SetSuperWaiting(true)
-	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+func (p *Page) send(text string) {
+	p.sending = true
+	p.rem.SetSuperWaiting(true)
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		m, err := c.SendToSuper(ctx, text)
 		return func() {
-			d.draft = ""
-			d.rem.AddMessage(m)
+			p.draft = ""
+			p.rem.AddMessage(m)
 		}, err
 	}, func(err error) {
-		d.sending = false
+		p.sending = false
 		if err != nil && !errors.Is(err, remote.ErrStale) {
-			d.rem.SetSuperWaiting(false)
+			p.rem.SetSuperWaiting(false)
 		}
 	})
 }
 
-func (d *desktop) interruptSuper() {
-	if d.chatStopping {
+func (p *Page) interrupt() {
+	if p.stopping {
 		return
 	}
-	d.chatStopping = true
-	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+	p.stopping = true
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		err := c.InterruptSuper(ctx)
-		return func() { d.rem.SetSuperWaiting(false) }, err
-	}, func(error) { d.chatStopping = false })
+		return func() { p.rem.SetSuperWaiting(false) }, err
+	}, func(error) { p.stopping = false })
 }

@@ -48,3 +48,14 @@ var (
 	Send      = load("f7-arrow-up")
 	ArrowDown = load("f7-arrow-down")
 )
+
+var byAction = map[string]*ui.SVG{
+	"nav.chat":      Sparkles,
+	"nav.tasks":     Tasks,
+	"nav.workflows": Workflow,
+	"nav.agents":    Agent,
+	"nav.projects":  Folder,
+	"nav.machines":  Machine,
+}
+
+func Action(id string) *ui.SVG { return byAction[id] }

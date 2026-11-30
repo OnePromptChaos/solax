@@ -101,3 +101,25 @@ func TestReloadWorkflowsWithoutClient(t *testing.T) {
 		t.Fatalf("a reload without a client reported %v", r.errs)
 	}
 }
+
+func TestRun(t *testing.T) {
+	now := time.Now()
+	s := New(func(fn func()) { fn() })
+	if _, ok := s.Run("wfl_1"); ok {
+		t.Fatal("a run found before the snapshot")
+	}
+	s.Seed(Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
+		{ID: "wfl_1", State: protocol.WorkflowRunning, UpdatedAt: now},
+		{ID: "wfl_2", State: protocol.WorkflowDone, UpdatedAt: now},
+	}}})
+	if w, ok := s.Run("wfl_2"); !ok || w.State != protocol.WorkflowDone {
+		t.Fatalf("Run(wfl_2) = %+v %v", w, ok)
+	}
+	s.UpsertWorkflow(protocol.Workflow{ID: "wfl_1", State: protocol.WorkflowWaiting, UpdatedAt: now.Add(time.Second)})
+	if w, ok := s.Run("wfl_1"); !ok || w.State != protocol.WorkflowWaiting {
+		t.Fatalf("Run(wfl_1) after the push = %+v %v", w, ok)
+	}
+	if _, ok := s.Run("wfl_9"); ok {
+		t.Fatal("an unknown run found")
+	}
+}

@@ -311,3 +311,14 @@ func TestActivity(t *testing.T) {
 		t.Errorf("live thought: activity %q", got)
 	}
 }
+
+func TestLiveItems(t *testing.T) {
+	type item struct{ Kind, Text string }
+	if got := LiveItems(map[string]item{}); got != nil {
+		t.Fatalf("no items = %v", got)
+	}
+	got := LiveItems(map[string]item{"a1": {Kind: "text", Text: "Fixed"}})
+	if len(got) != 1 || got["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
+		t.Fatalf("items = %v", got)
+	}
+}

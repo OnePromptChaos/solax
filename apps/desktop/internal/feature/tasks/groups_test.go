@@ -1,4 +1,4 @@
-package main
+package tasks
 
 import (
 	"testing"
@@ -59,8 +59,5 @@ func TestGroupTasks(t *testing.T) {
 	order := sidebarTasks(groupTasks(tasks, agents, projects, "project"))
 	if order[1].ID != "j5" {
 		t.Fatalf("sidebar order = %v", order)
-	}
-	if testDesktop(t).grouping != defaultGrouping {
-		t.Fatal("the default grouping is not set")
 	}
 }

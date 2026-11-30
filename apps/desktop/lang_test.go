@@ -14,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var testLocale atomic.Pointer[string]
@@ -112,7 +111,7 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		{"projects", func(d *desktop) { d.sh.Replace(route.Projects()) }, "", []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
 		{"machines", func(d *desktop) { d.sh.Replace(route.Machines()) }, "", []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
 		{"settings", func(d *desktop) { d.sh.Replace(route.Settings()) }, "", []string{"外观", "语言", "侧边栏", "任务分组方式", "项目", "保存并连接"}},
-		{"palette", func(d *desktop) { d.openPalette() }, "", []string{"搜索", "移动", "打开", "关闭"}},
+		{"palette", func(d *desktop) { d.sh.Run("palette.open") }, "", []string{"搜索", "移动", "打开", "关闭"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := sampleDesktop(t)
@@ -140,7 +139,6 @@ func TestLocalizedSelectValues(t *testing.T) {
 		label                             func(string) string
 	}{
 		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
-		{"grouping", "project", "项目", "不分组", "none", groupingIDs(), groupingLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value := tc.initial
@@ -161,22 +159,5 @@ func TestLocalizedSelectValues(t *testing.T) {
 				t.Fatalf("value = %q, want %q", value, tc.want)
 			}
 		})
-	}
-}
-
-func TestGroupLabelsFollowLocale(t *testing.T) {
-	inLocale(t, "en")
-	if got := groupingLabel("project"); got != "Project" {
-		t.Fatalf("English label = %q", got)
-	}
-	setTestLocale("zh-Hans")
-	if got := groupingLabel("project"); got != "项目" {
-		t.Fatalf("Chinese label = %q", got)
-	}
-	if got := groupOf(protocol.Task{}, nil, nil, "project"); got.title != "无项目" || got.key != "project:" {
-		t.Fatalf("no-project task group = %+v", got)
-	}
-	if got := suggestions[0].text(); got != "让 coder 给仓库加一个 README" {
-		t.Fatalf("suggestion = %q", got)
 	}
 }

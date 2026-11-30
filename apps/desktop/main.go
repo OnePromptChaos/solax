@@ -12,10 +12,14 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/agents"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/chat"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/launcher"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/machines"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/settings"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -45,29 +49,28 @@ func main() {
 	}
 }
 
-var navIcons = map[string]*ui.SVG{
-	"nav.chat":      icon.Sparkles,
-	"nav.tasks":     icon.Tasks,
-	"nav.workflows": icon.Workflow,
-	"nav.agents":    icon.Agent,
-	"nav.projects":  icon.Folder,
-	"nav.machines":  icon.Machine,
-}
-
 func nav(path, action string, status func(*ui.Context)) *shell.NavItem {
-	return &shell.NavItem{Path: path, Action: action, Icon: navIcons[action], Status: status}
+	return &shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
 }
 
 func register(d *desktop) {
 	sh := d.sh
-	sh.Add("/chat", pageFunc(d.chatPage), nav(route.Chat(), "nav.chat", d.chatStatus))
-	sh.Add("/tasks/{id...}", pageFunc(d.tasksPage), nav(route.Tasks(), "nav.tasks", d.tasksStatus))
+	confirm := &widget.Confirm{}
+
+	chatPage := chat.New(d.rem)
+	sh.Add("/chat", chatPage, nav(route.Chat(), "nav.chat", chatPage.Status))
+
+	tasksPage := tasks.New(d.rem, d.inb, d.store, confirm, shell.ErrorText)
+	sh.Add("/tasks/{id...}", tasksPage, nav(route.Tasks(), "nav.tasks", tasksPage.Status))
+	sh.AddSection(tasksPage)
+
+	d.wf.confirm = confirm
 	sh.Add("/workflows/{ref...}", pageFunc(d.workflowsPage), nav(route.Workflows(), "nav.workflows", d.workflowsStatus))
 
-	agentsPage := agents.New(d.rem, &d.confirm)
+	agentsPage := agents.New(d.rem, confirm)
 	sh.Add("/agents", agentsPage, nav(route.Agents(), "nav.agents", nil))
 
-	projectsPage := projects.New(d.rem, &d.confirm)
+	projectsPage := projects.New(d.rem, confirm)
 	sh.Add("/projects", projectsPage, nav(route.Projects(), "nav.projects", nil))
 
 	machinesPage := machines.New(d.rem)
@@ -75,15 +78,19 @@ func register(d *desktop) {
 
 	d.settings = settings.New(d.rem, d.profiles, shell.ErrorText, d.changeProfile, d.useLocal, func() { go d.checkLocal() })
 	d.settings.AddSection("look", locales.Look, sh.LookView)
-	d.settings.AddSection("sidebar", locales.SidebarSection, d.groupingView)
+	d.settings.AddSection("sidebar", locales.SidebarSection, tasksPage.GroupingView)
 	sh.Add("/settings", d.settings, nil)
 
-	d.resets = []func(){agentsPage.Reset, projectsPage.Reset, machinesPage.Reset, d.settings.Reset}
+	launch := launcher.New(d.rem, d.inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles})
+	sh.AddOverlay(launch)
+	sh.Handle("palette.open", func(*ui.Router) { launch.Open() })
+	sh.AddOverlay(overlayFunc(func(c *ui.Context, _ *ui.Router) { confirm.View(c) }))
 
-	sh.AddSection(sectionFuncs{sidebar: d.taskTree, footer: d.taskChips})
-	sh.AddOverlay(overlayFunc(d.paletteView))
-	sh.AddOverlay(overlayFunc(func(c *ui.Context, _ *ui.Router) { d.confirm.View(c) }))
-	sh.Handle("palette.open", func(*ui.Router) { d.openPalette() })
+	d.resets = []func(){
+		confirm.Reset, launch.Reset, chatPage.Reset, tasksPage.Reset,
+		agentsPage.Reset, projectsPage.Reset, machinesPage.Reset, d.settings.Reset,
+	}
+
 	sh.OnRoute(func(loc string) {
 		if loc == route.Workflows() {
 			d.rem.ReloadWorkflows()
@@ -106,17 +113,8 @@ type overlayFunc func(c *ui.Context, r *ui.Router)
 
 func (f overlayFunc) View(c *ui.Context, r *ui.Router) { f(c, r) }
 
-type sectionFuncs struct {
-	sidebar, footer func(c *ui.Context, r *ui.Router)
-}
-
-func (s sectionFuncs) Sidebar(c *ui.Context, r *ui.Router) { s.sidebar(c, r) }
-
-func (s sectionFuncs) Footer(c *ui.Context, r *ui.Router) { s.footer(c, r) }
-
 func (d *desktop) quit() {
 	d.markSeen()
-	d.savePrefs()
 	if err := d.store.Flush(); err != nil {
 		log.Printf("solax: save app.json: %v", err)
 	}

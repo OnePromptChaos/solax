@@ -5,7 +5,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -112,5 +114,52 @@ func TestHeaderChrome(t *testing.T) {
 	}
 	if err := tt.Click(show); err != nil || toggles != 1 {
 		t.Fatalf("click %q: err %v, toggles %d", show, err, toggles)
+	}
+}
+
+func TestMissing(t *testing.T) {
+	spec := MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Title: "Task not found", Back: "All tasks", List: route.Tasks()}
+	rt := ui.NewRouter(route.Task("tsk_9"))
+	rt.Transition = ui.TransitionNone
+	tt := ui.NewTester(func(c *ui.Context) {
+		rt.View(c, func(r *ui.Route) {
+			if r.Path() == route.Task("tsk_9") {
+				Missing(c, spec)
+				return
+			}
+			ui.Text(c, "page "+r.Path())
+		})
+	}, 800, 600)
+	if !tt.HasText(locales.Loading()) || tt.HasText(locales.OfflineTitle()) {
+		t.Fatalf("not loading: %q", tt.Texts())
+	}
+
+	spec.Offline = true
+	tt.Frame()
+	if !tt.HasText(locales.OfflineTitle()) || !tt.HasText(locales.OfflineDetail()) {
+		t.Fatalf("not offline: %q", tt.Texts())
+	}
+	spec.Error = "connection refused"
+	tt.Frame()
+	if !tt.HasText("connection refused") || tt.HasText(locales.OfflineDetail()) {
+		t.Fatalf("no error detail: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.OpenSettings()); err != nil || rt.Location() != route.Settings() {
+		t.Fatalf("Open Settings opened %q: %v", rt.Location(), err)
+	}
+
+	spec = MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Loaded: true, Gone: true, Offline: true, Title: "Task not found", Back: "All tasks", List: route.Tasks()}
+	rt.Push(route.Task("tsk_9"))
+	tt.Frame()
+	if !tt.HasText("Task not found") || !tt.HasText("tsk_9") || tt.HasText(locales.OfflineTitle()) {
+		t.Fatalf("not gone: %q", tt.Texts())
+	}
+	if err := tt.Click("All tasks"); err != nil || rt.Location() != route.Tasks() {
+		t.Fatalf("All tasks opened %q: %v", rt.Location(), err)
+	}
+	rt.Back()
+	tt.Frame()
+	if rt.Location() != route.Settings() {
+		t.Fatalf("the back link pushed: back opened %q", rt.Location())
 	}
 }

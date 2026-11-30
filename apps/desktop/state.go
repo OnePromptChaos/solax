@@ -5,15 +5,11 @@ import (
 	"log"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/settings"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -25,23 +21,6 @@ type desktop struct {
 	rem      *remote.State
 	inb      *inbox.State
 	sh       *shell.Shell
-
-	pal     paletteState
-	confirm widget.Confirm
-	viewer  transcript.Viewer
-
-	draft        string
-	sending      bool
-	chatStopping bool
-	chatList     ui.ListState
-
-	grouping     string
-	closedGroups []string
-	lastOpenedID string
-	followTask   string
-	followDraft  string
-	taskStopping bool
-	taskList     ui.ListState
 
 	wf wfState
 
@@ -63,7 +42,6 @@ func newDesktop(profiles *profile.Store, store *local.Store) *desktop {
 	d := &desktop{profiles: profiles, store: store, inb: inbox.New(store)}
 	d.rem = remote.New(d.update)
 	d.sh = shell.New(d.rem, d.inb, store)
-	d.viewer = transcript.Viewer{Task: d.rem.Task, Run: d.workflowRun}
 	register(d)
 	d.loadPrefs()
 	d.reset()
@@ -122,14 +100,7 @@ func (d *desktop) switchProfile(name, server string) {
 }
 
 func (d *desktop) reset() {
-	var gp groupPrefs
-	d.store.ReadProfile(closedSection, &gp)
-	d.closedGroups, d.lastOpenedID = gp.ClosedGroups, ""
-	d.confirm = widget.Confirm{}
-	d.draft, d.followTask, d.followDraft = "", "", ""
-	d.chatList, d.taskList = ui.ListState{}, ui.ListState{}
-	d.viewer.Reset()
-	d.wf = wfState{view: d.wf.view}
+	d.wf = wfState{confirm: d.wf.confirm, view: d.wf.view}
 	for _, reset := range d.resets {
 		reset()
 	}
@@ -168,15 +139,4 @@ func (d *desktop) changeProfile(edit func() error) {
 			d.connect()
 		}
 	}()
-}
-
-func liveItems(m map[string]remote.Live) map[string]transcript.Live {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make(map[string]transcript.Live, len(m))
-	for id, l := range m {
-		out[id] = transcript.Live(l)
-	}
-	return out
 }

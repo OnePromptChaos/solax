@@ -1,0 +1,150 @@
+package chat
+
+import (
+	"errors"
+	"os"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+var testLocale atomic.Pointer[string]
+
+func TestMain(m *testing.M) {
+	setTestLocale("en")
+	i18n.SetLocaleFunc(func() string { return *testLocale.Load() })
+	os.Exit(m.Run())
+}
+
+func setTestLocale(tag string) { testLocale.Store(&tag) }
+
+func sample() remote.Snapshot {
+	now := time.Now()
+	sys := func(id string, seq int64, text string) protocol.Message {
+		return protocol.Message{ID: id, Seq: seq, Author: protocol.Author{Kind: "system"}, Text: text, CreatedAt: now}
+	}
+	return remote.Snapshot{
+		Agents: []protocol.Agent{{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "mbp"}},
+		Tasks:  []protocol.Task{{ID: "tsk_3", Agent: "coder", State: "done", Title: "You are doing a README pass", CreatedAt: now}},
+		Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
+			{ID: "wfl_1", Name: "fix-until-pass", Title: "fix-until-pass", State: "waiting", CreatedAt: now},
+		}},
+		Messages: []protocol.Message{
+			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
+			sys("e1", 2, "[task tsk_3] agent coder: done"),
+			sys("e2", 3, "[workflow wfl_1] fix-until-pass: asks: Ship it?"),
+		},
+	}
+}
+
+func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *ui.Router, *ui.Tester) {
+	t.Helper()
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(snap)
+	p := New(rem)
+	rt := ui.NewRouter(route.Chat())
+	rt.Transition = ui.TransitionNone
+	tt := ui.NewTester(func(c *ui.Context) {
+		rt.View(c, func(r *ui.Route) {
+			if r.Match(route.Chat()) {
+				p.View(c, r)
+				return
+			}
+			ui.Text(c, "page "+r.Path())
+		})
+	}, 1000, 900)
+	tt.Advance(time.Second)
+	return p, rem, rt, tt
+}
+
+func TestEventCardsOpen(t *testing.T) {
+	_, _, rt, tt := open(t, sample())
+	if !tt.HasText("Answer") || !tt.HasText("You are doing a README pass") || !tt.HasText("Ship it?") {
+		t.Fatalf("the cards lack their lines: %q", tt.Texts())
+	}
+	if err := tt.Click("Answer"); err != nil || rt.Location() != route.Workflow("wfl_1") {
+		t.Fatalf("the workflow card opens %q: %v", rt.Location(), err)
+	}
+	rt.Back()
+	tt.Frame()
+	if err := tt.Click("You are doing a README pass"); err != nil || rt.Location() != route.Task("tsk_3") {
+		t.Fatalf("the task card opens %q: %v", rt.Location(), err)
+	}
+	rt.Back()
+	tt.Frame()
+	if rt.Location() != route.Chat() {
+		t.Fatalf("the task card replaced the chat: back opened %q", rt.Location())
+	}
+}
+
+func TestDraft(t *testing.T) {
+	snap := sample()
+	snap.Messages = nil
+	p, rem, _, tt := open(t, snap)
+	var errs []error
+	rem.OnError = func(err error) { errs = append(errs, err) }
+	const idea = "Ask coder to add a README to the repo"
+	if err := tt.Click(idea); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a, ok := tt.Access("Message Solax"); !ok || a.Value != idea {
+		t.Fatalf("the suggestion did not fill the draft: %+v", a)
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if p.sending || rem.Super().Waiting || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft != idea {
+		t.Fatalf("a failed send: sending %v waiting %v errors %v draft %q", p.sending, rem.Super().Waiting, errs, p.draft)
+	}
+	p.Reset()
+	tt.Frame()
+	if a, _ := tt.Access("Message Solax"); a.Value != "" {
+		t.Fatalf("Reset kept the draft %q", a.Value)
+	}
+}
+
+func TestStop(t *testing.T) {
+	p, rem, _, tt := open(t, sample())
+	var errs []error
+	rem.OnError = func(err error) { errs = append(errs, err) }
+	rem.SetSuperWaiting(true)
+	tt.Frame()
+	for range 2 {
+		if err := tt.Click("Stop"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if p.stopping || len(errs) != 2 {
+		t.Fatalf("stopping %v after failed stops: errors %v", p.stopping, errs)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(sample())
+	p := New(rem)
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Children(func() { p.Status(c) })
+	}, 200, 100)
+	if len(tt.Texts()) != 0 {
+		t.Fatalf("an idle Solax shows %q", tt.Texts())
+	}
+}
+
+func TestSuggestionsFollowLocale(t *testing.T) {
+	setTestLocale("zh-Hans")
+	t.Cleanup(func() { setTestLocale("en") })
+	if got := suggestions[0].text(); got != "让 coder 给仓库加一个 README" {
+		t.Fatalf("suggestion = %q", got)
+	}
+}

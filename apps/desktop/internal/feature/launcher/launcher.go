@@ -1,6 +1,7 @@
-package main
+package launcher
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
@@ -8,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
@@ -17,14 +20,25 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type paletteState struct {
+const recentTasks = 6
+
+type Actions struct {
+	Run     func(id string) bool
+	Handles func(id string) bool
+}
+
+type Overlay struct {
+	rem  *remote.State
+	inb  *inbox.State
+	acts Actions
+
 	open   bool
 	query  string
 	index  int
 	reveal bool
 }
 
-type paletteItem struct {
+type item struct {
 	group  string
 	title  string
 	detail string
@@ -35,61 +49,64 @@ type paletteItem struct {
 	score  int
 }
 
-const recentTasks = 6
-
-func (d *desktop) openPalette() {
-	d.pal = paletteState{open: true, reveal: true}
+func New(rem *remote.State, inb *inbox.State, acts Actions) *Overlay {
+	return &Overlay{rem: rem, inb: inb, acts: acts}
 }
 
-func (d *desktop) paletteItems() []paletteItem {
-	return slices.Concat(d.taskItems(), d.actionItems(), d.agentItems())
+func (o *Overlay) Open() {
+	o.Reset()
+	o.open, o.reveal = true, true
 }
 
-func (d *desktop) taskItems() []paletteItem {
-	var out []paletteItem
-	tasks := d.rem.Tasks()
+func (o *Overlay) Reset() {
+	o.open, o.query, o.index, o.reveal = false, "", 0, false
+}
+
+func (o *Overlay) items() []item {
+	return slices.Concat(o.taskItems(), o.actionItems(), o.agentItems())
+}
+
+func (o *Overlay) taskItems() []item {
+	var out []item
+	tasks := o.rem.Tasks()
 	for i := range tasks {
 		j := &tasks[i]
 		id := j.ID
-		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
+		out = append(out, item{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
 			task: j, run: func(r *ui.Router) { r.Push(route.Task(id)) }})
 	}
 	return out
 }
 
-func (d *desktop) actionItems() []paletteItem {
-	var out []paletteItem
+func (o *Overlay) actionItems() []item {
+	var out []item
 	for _, a := range actions.All {
 		id := a.ID
-		if id == "palette.open" || !d.sh.Handles(id) {
+		if id == "palette.open" || !o.acts.Handles(id) {
 			continue
 		}
-		svg, ok := navIcons[id]
-		if !ok {
-			svg = icon.Return
-		}
-		out = append(out, paletteItem{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
-			keys: actions.Glyphs(a.Keys), icon: svg, run: func(*ui.Router) { d.sh.Run(id) }})
+		out = append(out, item{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
+			keys: actions.Glyphs(a.Keys), icon: cmp.Or(icon.Action(id), icon.Return), run: func(*ui.Router) { o.acts.Run(id) }})
 	}
 	return out
 }
 
-func (d *desktop) agentItems() []paletteItem {
-	var out []paletteItem
-	for _, a := range d.rem.Agents() {
+func (o *Overlay) agentItems() []item {
+	var out []item
+	for _, a := range o.rem.Agents() {
 		detail := string(a.Runtime) + " · " + a.Machine
 		if a.Role == "super" {
 			detail = locales.NavChat() + " · " + detail
 		}
 		name := a.Name
-		out = append(out, paletteItem{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
+		out = append(out, item{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
 			run: func(r *ui.Router) { r.Push(route.Agent(name)) }})
 	}
 	return out
 }
 
-func matches(items []paletteItem, query string) []paletteItem {
-	var out []paletteItem
+func matches(items []item, query string) []item {
+	var out []item
 	tasks := 0
 	for _, it := range items {
 		if query == "" {
@@ -112,7 +129,7 @@ func matches(items []paletteItem, query string) []paletteItem {
 		out = append(out, it)
 	}
 	if query != "" {
-		slices.SortStableFunc(out, func(x, y paletteItem) int { return y.score - x.score })
+		slices.SortStableFunc(out, func(x, y item) int { return y.score - x.score })
 	}
 	return out
 }
@@ -150,49 +167,49 @@ func fuzzy(query, s string) int {
 	return score*10 - len(r)
 }
 
-func (d *desktop) paletteView(c *ui.Context, r *ui.Router) {
-	if !d.pal.open {
+func (o *Overlay) View(c *ui.Context, r *ui.Router) {
+	if !o.open {
 		return
 	}
 	pal := theme.For(c)
-	items := matches(d.paletteItems(), d.pal.query)
-	d.pal.index = min(max(d.pal.index, 0), max(len(items)-1, 0))
+	items := matches(o.items(), o.query)
+	o.index = min(max(o.index, 0), max(len(items)-1, 0))
 	var chosen func(r *ui.Router)
-	ui.DialogBase(c.Key("palette"), &d.pal.open, func(backdrop, panel ui.Element) {
+	ui.DialogBase(c.Key("palette"), &o.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(pal.Overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
 		theme.Floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.Popover), pal).Clip().Label(locales.GoTo())
 		ui.Row(c).Height(46).Shrink(0).Padding(0, 14).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon.Search).Size(15, 15).TextColor(pal.TextFaint)
-			in := ui.TextInputBase(c.Key("q"), &d.pal.query).Grow(1).FontSize(14).
+			in := ui.TextInputBase(c.Key("q"), &o.query).Grow(1).FontSize(14).
 				Placeholder(locales.PalettePlaceholder()).Label(locales.PaletteSearch()).AutoFocus()
 			if in.Changed() {
-				d.pal.index, d.pal.reveal = 0, true
+				o.index, o.reveal = 0, true
 			}
 			if c.Shortcut(0, ui.KeyDown) || c.Shortcut(ui.Ctrl, ui.KeyN) {
-				d.pal.index, d.pal.reveal = min(d.pal.index+1, len(items)-1), true
+				o.index, o.reveal = min(o.index+1, len(items)-1), true
 			}
 			if c.Shortcut(0, ui.KeyUp) || c.Shortcut(ui.Ctrl, ui.KeyP) {
-				d.pal.index, d.pal.reveal = max(d.pal.index-1, 0), true
+				o.index, o.reveal = max(o.index-1, 0), true
 			}
 			if (in.Submitted() || c.Shortcut(0, ui.KeyEnter)) && len(items) > 0 {
-				chosen = items[d.pal.index].run
+				chosen = items[o.index].run
 			}
 		})
 		ui.Box(c).Height(1).Shrink(0).Background(pal.Divider)
-		reveal := d.pal.reveal
-		d.pal.reveal = false
+		reveal := o.reveal
+		o.reveal = false
 		ui.Scroll(c.Key("results")).Grow(1).MinHeight(0).Padding(6).Children(func() {
 			if len(items) == 0 {
 				ui.Text(c, locales.PaletteNoMatches()).FontSize(13).TextColor(pal.TextFaint).Padding(12)
 			}
 			group := ""
 			for i, it := range items {
-				if d.pal.query == "" && it.group != group {
+				if o.query == "" && it.group != group {
 					group = it.group
 					ui.Text(c, group).FontSize(12).FontWeight(500).TextColor(pal.TextFaint).Padding(10, 10, 4, 10)
 				}
 				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8).Label(it.title)
-				if i == d.pal.index {
+				if i == o.index {
 					row.Background(pal.RowSelected)
 					if reveal {
 						row.ScrollIntoView()
@@ -205,7 +222,7 @@ func (d *desktop) paletteView(c *ui.Context, r *ui.Router) {
 				}
 				row.Children(func() {
 					if it.task != nil {
-						widget.StatusIcon(c, string(it.task.State), d.inb.Unread(it.task.ID), 14)
+						widget.StatusIcon(c, string(it.task.State), o.inb.Unread(it.task.ID), 14)
 					} else {
 						ui.Icon(c, it.icon).Size(14, 14).TextColor(pal.TextFaint)
 					}
@@ -228,7 +245,7 @@ func (d *desktop) paletteView(c *ui.Context, r *ui.Router) {
 		})
 	})
 	if chosen != nil {
-		d.pal.open = false
+		o.open = false
 		chosen(r)
 	}
 }

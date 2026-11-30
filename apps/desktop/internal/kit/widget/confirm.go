@@ -23,6 +23,8 @@ func (cf *Confirm) Ask(q Question) {
 	cf.q, cf.open = q, true
 }
 
+func (cf *Confirm) Reset() { *cf = Confirm{} }
+
 func (cf *Confirm) View(c *ui.Context) {
 	if !cf.open {
 		return
@@ -53,7 +55,7 @@ func (cf *Confirm) View(c *ui.Context) {
 		})
 	})
 	if run || !cf.open {
-		*cf = Confirm{}
+		cf.Reset()
 	}
 	if run {
 		q.Run()

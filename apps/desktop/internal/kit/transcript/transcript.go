@@ -29,6 +29,17 @@ type Live struct {
 	Text string
 }
 
+func LiveItems[L ~struct{ Kind, Text string }](m map[string]L) map[string]Live {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]Live, len(m))
+	for id, l := range m {
+		out[id] = Live(l)
+	}
+	return out
+}
+
 type Block struct {
 	start *ir.Event
 	kind  blockKind

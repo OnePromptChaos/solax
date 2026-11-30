@@ -9,6 +9,15 @@ import (
 
 func (s *State) Workflows() protocol.WorkflowList { return s.data.workflows }
 
+func (s *State) Run(id string) (protocol.Workflow, bool) {
+	for _, w := range s.data.workflows.Runs {
+		if w.ID == id {
+			return w, true
+		}
+	}
+	return protocol.Workflow{}, false
+}
+
 func (s *State) Workflow(ref string) (protocol.WorkflowItem, bool) {
 	d := &s.data
 	e := d.items[ref]

@@ -9,18 +9,22 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type wfState struct {
+	confirm *widget.Confirm
+
 	ref    string
 	answer string
 	tab    string
@@ -32,15 +36,6 @@ type wfState struct {
 	unfold map[string]bool
 	rounds map[string]int
 	focus  string
-}
-
-func (d *desktop) workflowRun(id string) (protocol.Workflow, bool) {
-	for _, w := range d.rem.Workflows().Runs {
-		if w.ID == id {
-			return w, true
-		}
-	}
-	return protocol.Workflow{}, false
 }
 
 func (d *desktop) workflowsPage(c *ui.Context, r *ui.Route) {
@@ -62,8 +57,12 @@ func (d *desktop) workflowsPage(c *ui.Context, r *ui.Route) {
 		d.savedDetail(c, *it.Saved, it.Runs)
 	default:
 		r.Title(ref)
-		d.absentView(c, absent{icon: icon.Workflow, id: ref, gone: d.rem.WorkflowNotFound(ref),
-			title: locales.WorkflowNotFound(), back: locales.AllWorkflows(), list: route.Workflows()})
+		conn := d.rem.Conn()
+		widget.Missing(c, widget.MissingSpec{
+			Icon: icon.Workflow, ID: ref,
+			Loaded: d.rem.Loaded(), Offline: conn.State == remote.Disconnected, Gone: d.rem.WorkflowNotFound(ref), Error: shell.ErrorText(conn.Err),
+			Title: locales.WorkflowNotFound(), Back: locales.AllWorkflows(), List: route.Workflows(),
+		})
 	}
 }
 
@@ -156,7 +155,7 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 		}
 		if w.State.Active() && widget.Button(c, "cancel", locales.WorkflowCancel(), widget.PlainButton, false) {
 			id := w.ID
-			d.confirm.Ask(widget.Question{
+			d.wf.confirm.Ask(widget.Question{
 				Title: locales.WorkflowCancelQuestion(), Detail: locales.WorkflowCancelDetail(),
 				Action: locales.WorkflowCancel(), Keep: locales.WorkflowKeep(), Destroy: true,
 				Run: func() {
@@ -367,7 +366,7 @@ func (d *desktop) activity(taskID string) string {
 		return ""
 	}
 	ses := d.rem.Session(j.SessionID)
-	return transcript.Activity(ses.Events, liveItems(ses.Live))
+	return transcript.Activity(ses.Events, transcript.LiveItems(ses.Live))
 }
 
 func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
