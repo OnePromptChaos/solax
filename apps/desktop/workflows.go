@@ -9,6 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -53,39 +58,39 @@ func (d *desktop) workflowsPage(c *ui.Context) {
 		case it.Saved != nil && it.Saved.Name == d.wf.sel:
 			d.savedDetail(c, *it.Saved, it.Runs)
 		default:
-			d.header(c, pageSpec{icon: workflowIcon, title: d.wf.sel, actions: d.closeWorkflow(c)})
+			widget.Header(c, widget.PageSpec{Icon: icon.Workflow, Title: d.wf.sel, Actions: d.closeWorkflow(c)})
 		}
 		return
 	}
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	list := d.rem.Workflows()
 	runs, saved := list.Runs, list.Saved
-	spec := pageSpec{icon: workflowIcon, title: locales.NavWorkflows(), sub: locales.WorkflowsSubtitle(),
-		actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadWorkflows) }}
+	spec := widget.PageSpec{Icon: icon.Workflow, Title: locales.NavWorkflows(), Sub: locales.WorkflowsSubtitle(),
+		Actions: func() { widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), d.rem.ReloadWorkflows) }}
 	if len(runs) == 0 && len(saved) == 0 {
-		d.header(c, spec)
-		emptyState(c, pal, emptySpec{
-			icon: workflowIcon, title: locales.WorkflowsEmptyTitle(), detail: locales.WorkflowsEmptyDetail(),
-			command: "solax workflow run review.ts",
-			action:  locales.ChatPlaceholder(), run: func() { d.goTo(pageChat) },
+		widget.Header(c, spec)
+		widget.EmptyState(c, widget.EmptySpec{
+			Icon: icon.Workflow, Title: locales.WorkflowsEmptyTitle(), Detail: locales.WorkflowsEmptyDetail(),
+			Command: "solax workflow run review.ts",
+			Action:  locales.ChatPlaceholder(), Run: func() { d.goTo(pageChat) },
 		})
 		return
 	}
-	d.showPage(c, spec, func() {
-		section(c, "runs", sectionSpec{title: locales.WorkflowRuns(), count: countText(len(runs)), rows: listRows}, func() {
+	widget.ShowPage(c, spec, func() {
+		widget.Section(c, "runs", widget.SectionSpec{Title: locales.WorkflowRuns(), Count: text.Count(len(runs))}, func() {
 			if len(runs) == 0 {
-				note(c, locales.WorkflowRunsEmpty())
+				widget.Note(c, locales.WorkflowRunsEmpty())
 			}
 			for _, w := range runs {
 				d.runItem(c, pal, w)
 			}
 		})
-		section(c, "saved", sectionSpec{
-			title: locales.WorkflowSaved(), count: countText(len(saved)), rows: listRows,
-			desc: locales.WorkflowSavedHelp(),
+		widget.Section(c, "saved", widget.SectionSpec{
+			Title: locales.WorkflowSaved(), Count: text.Count(len(saved)),
+			Desc: locales.WorkflowSavedHelp(),
 		}, func() {
 			if len(saved) == 0 {
-				note(c, locales.WorkflowSavedEmpty())
+				widget.Note(c, locales.WorkflowSavedEmpty())
 			}
 			for _, s := range saved {
 				d.savedItem(c, pal, s)
@@ -96,31 +101,31 @@ func (d *desktop) workflowsPage(c *ui.Context) {
 
 func (d *desktop) closeWorkflow(c *ui.Context) func() {
 	return func() {
-		iconButton(c, "close", closeIcon, locales.Close(), paletteFor(c), func() { d.wf.sel = "" })
+		widget.IconButton(c, "close", icon.Close, locales.Close(), func() { d.wf.sel = "" })
 	}
 }
 
-func (d *desktop) runItem(c *ui.Context, pal *palette, w protocol.Workflow) {
-	it := listItem(c, w.ID, false, w.Title, func() {
-		statusIcon(c, pal, string(w.State), false, 15)
-		ui.Text(c, w.Title).FontSize(13.5).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+func (d *desktop) runItem(c *ui.Context, pal *theme.Palette, w protocol.Workflow) {
+	it := widget.ListItem(c, w.ID, false, w.Title, func() {
+		widget.StatusIcon(c, string(w.State), false, 15)
+		ui.Text(c, w.Title).FontSize(13.5).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if w.State == protocol.WorkflowWaiting {
-			chip(c, locales.WorkflowAsks(), markWarn)
+			widget.Chip(c, locales.WorkflowAsks(), widget.MarkWarn)
 		}
 		if w.Name != "" && w.Name != w.Title {
-			chip(c, w.Name, markQuiet)
+			widget.Chip(c, w.Name, widget.MarkQuiet)
 		}
-		ui.Text(c, ago(w.CreatedAt)).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
+		ui.Text(c, text.Ago(w.CreatedAt)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
 	})
 	if it.Clicked() {
 		d.openWorkflow(w.ID)
 	}
 }
 
-func (d *desktop) savedItem(c *ui.Context, pal *palette, s protocol.SavedWorkflow) {
-	it := listItem(c, "saved-"+s.Name, false, s.Name, func() {
-		ui.Text(c, s.Name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(0)
-		ui.Text(c, s.Description).FontSize(13).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+func (d *desktop) savedItem(c *ui.Context, pal *theme.Palette, s protocol.SavedWorkflow) {
+	it := widget.ListItem(c, "saved-"+s.Name, false, s.Name, func() {
+		ui.Text(c, s.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
+		ui.Text(c, s.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
 	if it.Clicked() {
 		d.openWorkflow(s.Name)
@@ -129,25 +134,29 @@ func (d *desktop) savedItem(c *ui.Context, pal *palette, s protocol.SavedWorkflo
 
 func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 	tl := buildTimeline(w, d.phasesOf(w))
-	sub := stateWord(string(w.State))
+	sub := text.StateWord(string(w.State))
 	if w.Name != "" && w.Name != w.Title {
 		sub = w.Name + " · " + sub
 	}
 	if r := tl.liveRound(); r != "" {
 		sub += " · " + r
 	}
-	d.showPage(c, pageSpec{icon: workflowIcon, title: w.Title, sub: sub, wide: true, actions: func() {
-		if w.State == protocol.WorkflowCancelled && button(c, "resume", locales.WorkflowResumeRun(), plainButton, d.wf.busy) {
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: w.Title, Sub: sub, Wide: true, Actions: func() {
+		if w.State == protocol.WorkflowCancelled && widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PlainButton, d.wf.busy) {
 			d.resumeWorkflow(w)
 		}
-		if w.State.Active() && button(c, "cancel", locales.WorkflowCancel(), plainButton, false) {
+		if w.State.Active() && widget.Button(c, "cancel", locales.WorkflowCancel(), widget.PlainButton, false) {
 			id := w.ID
-			d.ask(locales.WorkflowCancelQuestion(), locales.WorkflowCancelDetail(), locales.WorkflowCancel(), true, func() {
-				d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-					nw, err := c.CancelWorkflow(ctx, id)
-					return func() { d.rem.UpsertWorkflow(nw) }, err
-				}, nil)
-			}).keep = locales.WorkflowKeep()
+			d.confirm.Ask(widget.Question{
+				Title: locales.WorkflowCancelQuestion(), Detail: locales.WorkflowCancelDetail(),
+				Action: locales.WorkflowCancel(), Keep: locales.WorkflowKeep(), Destroy: true,
+				Run: func() {
+					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+						nw, err := c.CancelWorkflow(ctx, id)
+						return func() { d.rem.UpsertWorkflow(nw) }, err
+					}, nil)
+				},
+			})
 		}
 		d.closeWorkflow(c)()
 	}}, func() {
@@ -166,23 +175,23 @@ func (d *desktop) runDetail(c *ui.Context, w protocol.Workflow) {
 }
 
 func (d *desktop) outputView(c *ui.Context, w protocol.Workflow) {
-	pal := paletteFor(c)
-	var segs []segment
+	pal := theme.For(c)
+	var segs []widget.Segment
 	if len(w.Result) > 0 {
-		segs = append(segs, segment{"result", locales.WorkflowResult()})
+		segs = append(segs, widget.Segment{Value: "result", Label: locales.WorkflowResult()})
 	}
 	if w.Logs != "" {
-		segs = append(segs, segment{"log", locales.WorkflowLog()})
+		segs = append(segs, widget.Segment{Value: "log", Label: locales.WorkflowLog()})
 	}
 	if w.Source != "" {
-		segs = append(segs, segment{"script", locales.WorkflowScript()})
+		segs = append(segs, widget.Segment{Value: "script", Label: locales.WorkflowScript()})
 	}
 	if len(segs) == 0 {
 		return
 	}
-	tab := segs[0].value
+	tab := segs[0].Value
 	for _, sg := range segs {
-		if sg.value == d.wf.tab {
+		if sg.Value == d.wf.tab {
 			tab = d.wf.tab
 		}
 	}
@@ -197,13 +206,13 @@ func (d *desktop) outputView(c *ui.Context, w protocol.Workflow) {
 	}
 	ui.Column(c.Key("output")).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if t, ok := segmented(c, "output-tabs", tab, segs); ok {
+			if t, ok := widget.Segmented(c, "output-tabs", tab, segs); ok {
 				d.wf.tab = t
 			}
 			ui.Spacer(c)
-			iconButton(c, "copy", docIcon, locales.WorkflowCopy(), pal, func() { c.WriteClipboard(text) })
+			widget.IconButton(c, "copy", icon.Doc, locales.WorkflowCopy(), func() { c.WriteClipboard(text) })
 		})
-		ui.Column(c).Radius(12).Border(1, pal.divider).Background(pal.panel).Clip().Children(func() {
+		ui.Column(c).Radius(12).Border(1, pal.Divider).Background(pal.Panel).Clip().Children(func() {
 			switch tab {
 			case "log":
 				logView(c, pal, text)
@@ -244,17 +253,17 @@ func longestRun(s string, r rune) int {
 	return most
 }
 
-func logView(c *ui.Context, pal *palette, text string) {
-	ui.Column(c).Padding(12, sectionPad).Gap(2).Selectable().Children(func() {
+func logView(c *ui.Context, pal *theme.Palette, text string) {
+	ui.Column(c).Padding(12, widget.SectionPad).Gap(2).Selectable().Children(func() {
 		for i, line := range strings.Split(text, "\n") {
-			col := pal.text
+			col := pal.Text
 			switch {
 			case strings.HasPrefix(line, "phase: "):
-				col = pal.accent
+				col = pal.Accent
 			case strings.HasPrefix(line, "round: "):
-				col = pal.attention
+				col = pal.Attention
 			case strings.Contains(line, " failed: "):
-				col = pal.danger
+				col = pal.Danger
 			}
 			ui.Text(c.Key(i), line).Font("monospace").FontSize(12).LineHeight(1.5).TextColor(col)
 		}
@@ -280,7 +289,7 @@ func openQuestion(w protocol.Workflow) (question, bool) {
 }
 
 func (d *desktop) questionView(c *ui.Context, id string, q question) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	send := func(choice, text string) {
 		d.wf.busy = true
 		d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -288,33 +297,33 @@ func (d *desktop) questionView(c *ui.Context, id string, q question) {
 			return func() { d.wf.answer = ""; d.rem.UpsertWorkflow(nw) }, err
 		}, func(error) { d.wf.busy = false })
 	}
-	section(c, "question", sectionSpec{
-		title: locales.WorkflowQuestion(), lead: func() { avatar(c, workflowIcon, markWarn) },
-		footer: func() {
+	widget.Section(c, "question", widget.SectionSpec{
+		Title: locales.WorkflowQuestion(), Lead: func() { widget.Avatar(c, icon.Workflow, widget.MarkWarn) },
+		Footer: func() {
 			text := strings.TrimSpace(d.wf.answer)
 			if len(q.Options) == 0 {
-				if button(c, "answer", locales.WorkflowAnswer(), primaryButton, d.wf.busy || text == "") {
+				if widget.Button(c, "answer", locales.WorkflowAnswer(), widget.PrimaryButton, d.wf.busy || text == "") {
 					send(text, "")
 				}
 				return
 			}
 			for i, o := range q.Options {
-				kind := plainButton
+				kind := widget.PlainButton
 				if i == 0 {
-					kind = primaryButton
+					kind = widget.PrimaryButton
 				}
-				if button(c, "option-"+o, o, kind, d.wf.busy) {
+				if widget.Button(c, "option-"+o, o, kind, d.wf.busy) {
 					send(o, text)
 				}
 			}
 		},
 	}, func() {
-		ui.Text(c, q.Prompt).FontSize(13.5).LineHeight(1.5).TextColor(pal.text).Selectable().Padding(14, sectionPad, 6, sectionPad)
+		ui.Text(c, q.Prompt).FontSize(13.5).LineHeight(1.5).TextColor(pal.Text).Selectable().Padding(14, widget.SectionPad, 6, widget.SectionPad)
 		help := locales.WorkflowAnswerHelp()
 		if len(q.Options) > 0 {
 			help = locales.WorkflowNoteHelp()
 		}
-		stackRow(c, "answer-text", help, "", func() { textArea(c, "answer-text", &d.wf.answer, "", 56) })
+		widget.StackRow(c, "answer-text", help, "", func() { widget.TextArea(c, "answer-text", &d.wf.answer, "", 56) })
 	})
 }
 
@@ -349,14 +358,7 @@ func (d *desktop) activity(taskID string) string {
 		return ""
 	}
 	ses := d.rem.Session(j.SessionID)
-	if len(ses.Events) == 0 {
-		return ""
-	}
-	bs := eventBlocks(ses.Events, ses.Live, true)
-	if n := len(bs); n > 0 && bs[n-1].live && bs[n-1].kind == blockSteps {
-		return clip(stepsTitle(bs[n-1]), 72)
-	}
-	return ""
+	return transcript.Activity(ses.Events, liveItems(ses.Live))
 }
 
 func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
@@ -369,36 +371,36 @@ func (d *desktop) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
 }
 
 func (d *desktop) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []protocol.Workflow) {
-	pal := paletteFor(c)
-	d.showPage(c, pageSpec{icon: workflowIcon, title: s.Name, sub: s.Description, actions: d.closeWorkflow(c)}, func() {
-		section(c, "start", sectionSpec{
-			title: locales.WorkflowRunTitle(), desc: locales.WorkflowRunHelp(),
-			footer: func() {
-				if button(c, "run", locales.WorkflowRun(), primaryButton, d.wf.busy) {
+	pal := theme.For(c)
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: s.Name, Sub: s.Description, Actions: d.closeWorkflow(c)}, func() {
+		widget.Section(c, "start", widget.SectionSpec{
+			Title: locales.WorkflowRunTitle(), Desc: locales.WorkflowRunHelp(),
+			Footer: func() {
+				if widget.Button(c, "run", locales.WorkflowRun(), widget.PrimaryButton, d.wf.busy) {
 					d.startSaved(s.Name)
 				}
 			},
 		}, func() {
 			if s.Meta.WhenToUse != "" {
-				row(c, "when", locales.WorkflowWhen(), s.Meta.WhenToUse, nil)
+				widget.Row(c, "when", locales.WorkflowWhen(), s.Meta.WhenToUse, nil)
 			}
 			for i, p := range s.Meta.Phases {
-				row(c, "phase-"+p.Title, locales.WorkflowPhase(i+1, p.Title), p.Detail, nil)
+				widget.Row(c, "phase-"+p.Title, locales.WorkflowPhase(i+1, p.Title), p.Detail, nil)
 			}
-			stackRow(c, "args", locales.WorkflowArgs(), locales.WorkflowArgsHelp(), func() {
-				textArea(c, "args", &d.wf.args, `{"goal": "…"}`, 72)
+			widget.StackRow(c, "args", locales.WorkflowArgs(), locales.WorkflowArgsHelp(), func() {
+				widget.TextArea(c, "args", &d.wf.args, `{"goal": "…"}`, 72)
 			})
 		})
-		section(c, "runs", sectionSpec{title: locales.WorkflowRuns(), count: countText(len(runs)), rows: listRows}, func() {
+		widget.Section(c, "runs", widget.SectionSpec{Title: locales.WorkflowRuns(), Count: text.Count(len(runs))}, func() {
 			if len(runs) == 0 {
-				note(c, locales.WorkflowRunsEmpty())
+				widget.Note(c, locales.WorkflowRunsEmpty())
 			}
 			for _, w := range runs {
 				d.runItem(c, pal, w)
 			}
 		})
 		if s.Source != "" {
-			section(c, "script", sectionSpec{title: locales.WorkflowScript()}, func() { d.codeView(c, "ts", s.Source) })
+			widget.Section(c, "script", widget.SectionSpec{Title: locales.WorkflowScript()}, func() { d.codeView(c, "ts", s.Source) })
 		}
 	})
 }
@@ -438,11 +440,7 @@ func resultText(raw json.RawMessage) string {
 	return b.String()
 }
 
-func monoText(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).Font("monospace").FontSize(12).LineHeight(1.5).TextColor(paletteFor(c).text).Selectable()
-}
-
-func (d *desktop) workflowCount(c *ui.Context, pal *palette) {
+func (d *desktop) workflowCount(c *ui.Context, pal *theme.Palette) {
 	live, asks := 0, false
 	for _, w := range d.rem.Workflows().Runs {
 		if w.State.Active() {
@@ -452,8 +450,8 @@ func (d *desktop) workflowCount(c *ui.Context, pal *palette) {
 	}
 	switch {
 	case asks:
-		statusIcon(c, pal, "waiting", false, 12)
+		widget.StatusIcon(c, "waiting", false, 12)
 	case live > 0:
-		ui.Textf(c, "%d", live).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum")
+		ui.Textf(c, "%d", live).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum")
 	}
 }

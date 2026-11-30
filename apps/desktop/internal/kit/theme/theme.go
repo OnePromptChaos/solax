@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"math"
@@ -7,206 +7,201 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type palette struct {
-	dark bool
+type Palette struct {
+	Dark bool
 
 	backdrop    ui.Color
-	text        ui.Color
-	textMuted   ui.Color
-	textFaint   ui.Color
-	rowHover    ui.Color
-	rowSelected ui.Color
-	rowShadow   ui.Color
+	Text        ui.Color
+	TextMuted   ui.Color
+	TextFaint   ui.Color
+	RowHover    ui.Color
+	RowSelected ui.Color
+	RowShadow   ui.Color
 
-	card        ui.Color
+	Card        ui.Color
 	cardShadow  ui.Color
-	cardShadow2 ui.Color
 	floatShadow ui.Color
-	divider     ui.Color
-	chip        ui.Color
-	panel       ui.Color
-	composer    ui.Color
+	Divider     ui.Color
+	Chip        ui.Color
+	Panel       ui.Color
+	Composer    ui.Color
 
-	control      ui.Color
-	controlHover ui.Color
+	Control      ui.Color
+	ControlHover ui.Color
 
-	accent    ui.Color
-	success   ui.Color
-	attention ui.Color
-	danger    ui.Color
-	dangerBg  ui.Color
-	done      ui.Color
-	onDone    ui.Color
-	onAccent  ui.Color
+	Accent    ui.Color
+	Success   ui.Color
+	Attention ui.Color
+	Danger    ui.Color
+	DangerBg  ui.Color
+	Done      ui.Color
+	OnDone    ui.Color
 
-	overlay ui.Color
-	popover ui.Color
-	kbd     ui.Color
+	Overlay ui.Color
+	Popover ui.Color
+	Kbd     ui.Color
 }
 
-var lightPalette = palette{
+var lightPalette = Palette{
 	backdrop:    ui.Hex("#eceef4"),
-	text:        ui.Hex("#1d1d1f"),
-	textMuted:   ui.Hex("#6e6e78"),
-	textFaint:   ui.Hex("#a3a3ad"),
-	rowHover:    ui.RGBA(0, 0, 0, 0.04),
-	rowSelected: ui.Hex("#ffffff"),
-	rowShadow:   ui.RGBA(20, 20, 50, 0.08),
+	Text:        ui.Hex("#1d1d1f"),
+	TextMuted:   ui.Hex("#6e6e78"),
+	TextFaint:   ui.Hex("#a3a3ad"),
+	RowHover:    ui.RGBA(0, 0, 0, 0.04),
+	RowSelected: ui.Hex("#ffffff"),
+	RowShadow:   ui.RGBA(20, 20, 50, 0.08),
 
-	card:        ui.Hex("#ffffff"),
+	Card:        ui.Hex("#ffffff"),
 	cardShadow:  ui.RGBA(0, 0, 0, 0.07),
-	cardShadow2: ui.RGBA(0, 0, 0, 0.035),
 	floatShadow: ui.RGBA(20, 20, 40, 0.14),
-	divider:     ui.RGBA(0, 0, 0, 0.06),
-	chip:        ui.RGBA(0, 0, 0, 0.045),
-	panel:       ui.RGBA(0, 0, 0, 0.018),
-	composer:    ui.Hex("#ffffff"),
+	Divider:     ui.RGBA(0, 0, 0, 0.06),
+	Chip:        ui.RGBA(0, 0, 0, 0.045),
+	Panel:       ui.RGBA(0, 0, 0, 0.018),
+	Composer:    ui.Hex("#ffffff"),
 
-	control:      ui.Hex("#ffffff"),
-	controlHover: ui.Hex("#f7f7f9"),
+	Control:      ui.Hex("#ffffff"),
+	ControlHover: ui.Hex("#f7f7f9"),
 
-	accent:    ui.Hex("#3b6cf6"),
-	success:   ui.Hex("#22863a"),
-	attention: ui.Hex("#c27b0f"),
-	danger:    ui.Hex("#d93a35"),
-	dangerBg:  ui.RGBA(217, 58, 53, 0.1),
-	done:      ui.Hex("#1d1d1f"),
-	onDone:    ui.Hex("#ffffff"),
-	onAccent:  ui.Hex("#ffffff"),
+	Accent:    ui.Hex("#3b6cf6"),
+	Success:   ui.Hex("#22863a"),
+	Attention: ui.Hex("#c27b0f"),
+	Danger:    ui.Hex("#d93a35"),
+	DangerBg:  ui.RGBA(217, 58, 53, 0.1),
+	Done:      ui.Hex("#1d1d1f"),
+	OnDone:    ui.Hex("#ffffff"),
 
-	overlay: ui.RGBA(10, 10, 30, 0.12),
-	popover: ui.Hex("#ffffff"),
-	kbd:     ui.RGBA(0, 0, 0, 0.04),
+	Overlay: ui.RGBA(10, 10, 30, 0.12),
+	Popover: ui.Hex("#ffffff"),
+	Kbd:     ui.RGBA(0, 0, 0, 0.04),
 }
 
-var darkPalette = palette{
-	dark:        true,
+var darkPalette = Palette{
+	Dark:        true,
 	backdrop:    ui.Hex("#141418"),
-	text:        ui.Hex("#ececf0"),
-	textMuted:   ui.Hex("#a9a9b4"),
-	textFaint:   ui.Hex("#83838f"),
-	rowHover:    ui.RGBA(255, 255, 255, 0.05),
-	rowSelected: ui.RGBA(255, 255, 255, 0.10),
-	rowShadow:   ui.RGBA(0, 0, 0, 0.25),
+	Text:        ui.Hex("#ececf0"),
+	TextMuted:   ui.Hex("#a9a9b4"),
+	TextFaint:   ui.Hex("#83838f"),
+	RowHover:    ui.RGBA(255, 255, 255, 0.05),
+	RowSelected: ui.RGBA(255, 255, 255, 0.10),
+	RowShadow:   ui.RGBA(0, 0, 0, 0.25),
 
-	card:        ui.Hex("#232328"),
+	Card:        ui.Hex("#232328"),
 	cardShadow:  ui.RGBA(0, 0, 0, 0.35),
-	cardShadow2: ui.RGBA(0, 0, 0, 0.2),
 	floatShadow: ui.RGBA(0, 0, 0, 0.45),
-	divider:     ui.RGBA(255, 255, 255, 0.07),
-	chip:        ui.RGBA(255, 255, 255, 0.07),
-	panel:       ui.RGBA(255, 255, 255, 0.025),
-	composer:    ui.RGBA(255, 255, 255, 0.045),
+	Divider:     ui.RGBA(255, 255, 255, 0.07),
+	Chip:        ui.RGBA(255, 255, 255, 0.07),
+	Panel:       ui.RGBA(255, 255, 255, 0.025),
+	Composer:    ui.RGBA(255, 255, 255, 0.045),
 
-	control:      ui.Hex("#404047"),
-	controlHover: ui.Hex("#4a4a52"),
+	Control:      ui.Hex("#404047"),
+	ControlHover: ui.Hex("#4a4a52"),
 
-	accent:    ui.Hex("#6b93ff"),
-	success:   ui.Hex("#4fd17a"),
-	attention: ui.Hex("#f0a33a"),
-	danger:    ui.Hex("#ff6961"),
-	dangerBg:  ui.RGBA(255, 105, 97, 0.14),
-	done:      ui.Hex("#ececf0"),
-	onDone:    ui.Hex("#161618"),
-	onAccent:  ui.Hex("#161618"),
+	Accent:    ui.Hex("#6b93ff"),
+	Success:   ui.Hex("#4fd17a"),
+	Attention: ui.Hex("#f0a33a"),
+	Danger:    ui.Hex("#ff6961"),
+	DangerBg:  ui.RGBA(255, 105, 97, 0.14),
+	Done:      ui.Hex("#ececf0"),
+	OnDone:    ui.Hex("#161618"),
 
-	overlay: ui.RGBA(0, 0, 0, 0.35),
-	popover: ui.Hex("#232327"),
-	kbd:     ui.RGBA(255, 255, 255, 0.06),
+	Overlay: ui.RGBA(0, 0, 0, 0.35),
+	Popover: ui.Hex("#232327"),
+	Kbd:     ui.RGBA(255, 255, 255, 0.06),
 }
 
-var graphiteLight = palette{
+var graphiteLight = Palette{
 	backdrop:    ui.Hex("#f5f5f5"),
-	text:        ui.Hex("#0d0d0d"),
-	textMuted:   ui.Hex("#6b6b6b"),
-	textFaint:   ui.Hex("#a1a1a1"),
-	rowHover:    ui.RGBA(0, 0, 0, 0.04),
-	rowSelected: ui.RGBA(0, 0, 0, 0.065),
-	rowShadow:   ui.RGBA(0, 0, 0, 0.06),
+	Text:        ui.Hex("#0d0d0d"),
+	TextMuted:   ui.Hex("#6b6b6b"),
+	TextFaint:   ui.Hex("#a1a1a1"),
+	RowHover:    ui.RGBA(0, 0, 0, 0.04),
+	RowSelected: ui.RGBA(0, 0, 0, 0.065),
+	RowShadow:   ui.RGBA(0, 0, 0, 0.06),
 
-	card:        ui.Hex("#ffffff"),
+	Card:        ui.Hex("#ffffff"),
 	cardShadow:  ui.RGBA(0, 0, 0, 0.06),
-	cardShadow2: ui.RGBA(0, 0, 0, 0.03),
 	floatShadow: ui.RGBA(0, 0, 0, 0.12),
-	divider:     ui.RGBA(0, 0, 0, 0.08),
-	chip:        ui.RGBA(0, 0, 0, 0.045),
-	panel:       ui.RGBA(0, 0, 0, 0.015),
-	composer:    ui.Hex("#ffffff"),
+	Divider:     ui.RGBA(0, 0, 0, 0.08),
+	Chip:        ui.RGBA(0, 0, 0, 0.045),
+	Panel:       ui.RGBA(0, 0, 0, 0.015),
+	Composer:    ui.Hex("#ffffff"),
 
-	control:      ui.Hex("#ffffff"),
-	controlHover: ui.Hex("#f5f5f5"),
+	Control:      ui.Hex("#ffffff"),
+	ControlHover: ui.Hex("#f5f5f5"),
 
-	accent:    ui.Hex("#2f6fed"),
-	success:   ui.Hex("#1f883d"),
-	attention: ui.Hex("#bf7a0f"),
-	danger:    ui.Hex("#d1242f"),
-	dangerBg:  ui.RGBA(209, 36, 47, 0.08),
-	done:      ui.Hex("#0d0d0d"),
-	onDone:    ui.Hex("#ffffff"),
-	onAccent:  ui.Hex("#ffffff"),
+	Accent:    ui.Hex("#2f6fed"),
+	Success:   ui.Hex("#1f883d"),
+	Attention: ui.Hex("#bf7a0f"),
+	Danger:    ui.Hex("#d1242f"),
+	DangerBg:  ui.RGBA(209, 36, 47, 0.08),
+	Done:      ui.Hex("#0d0d0d"),
+	OnDone:    ui.Hex("#ffffff"),
 
-	overlay: ui.RGBA(0, 0, 0, 0.12),
-	popover: ui.Hex("#ffffff"),
-	kbd:     ui.RGBA(0, 0, 0, 0.05),
+	Overlay: ui.RGBA(0, 0, 0, 0.12),
+	Popover: ui.Hex("#ffffff"),
+	Kbd:     ui.RGBA(0, 0, 0, 0.05),
 }
 
-var graphiteDark = palette{
-	dark:        true,
+var graphiteDark = Palette{
+	Dark:        true,
 	backdrop:    ui.Hex("#1f1f1f"),
-	text:        ui.Hex("#ececec"),
-	textMuted:   ui.Hex("#a3a3a3"),
-	textFaint:   ui.Hex("#6f6f6f"),
-	rowHover:    ui.RGBA(255, 255, 255, 0.045),
-	rowSelected: ui.RGBA(255, 255, 255, 0.08),
-	rowShadow:   ui.RGBA(0, 0, 0, 0.25),
+	Text:        ui.Hex("#ececec"),
+	TextMuted:   ui.Hex("#a3a3a3"),
+	TextFaint:   ui.Hex("#6f6f6f"),
+	RowHover:    ui.RGBA(255, 255, 255, 0.045),
+	RowSelected: ui.RGBA(255, 255, 255, 0.08),
+	RowShadow:   ui.RGBA(0, 0, 0, 0.25),
 
-	card:        ui.Hex("#181818"),
+	Card:        ui.Hex("#181818"),
 	cardShadow:  ui.RGBA(0, 0, 0, 0.35),
-	cardShadow2: ui.RGBA(0, 0, 0, 0.2),
 	floatShadow: ui.RGBA(0, 0, 0, 0.5),
-	divider:     ui.RGBA(255, 255, 255, 0.075),
-	chip:        ui.RGBA(255, 255, 255, 0.065),
-	panel:       ui.RGBA(255, 255, 255, 0.02),
-	composer:    ui.Hex("#212121"),
+	Divider:     ui.RGBA(255, 255, 255, 0.075),
+	Chip:        ui.RGBA(255, 255, 255, 0.065),
+	Panel:       ui.RGBA(255, 255, 255, 0.02),
+	Composer:    ui.Hex("#212121"),
 
-	control:      ui.Hex("#2e2e2e"),
-	controlHover: ui.Hex("#373737"),
+	Control:      ui.Hex("#2e2e2e"),
+	ControlHover: ui.Hex("#373737"),
 
-	accent:    ui.Hex("#5a95ff"),
-	success:   ui.Hex("#4ac26b"),
-	attention: ui.Hex("#e3a33a"),
-	danger:    ui.Hex("#ff6b6b"),
-	dangerBg:  ui.RGBA(255, 107, 107, 0.12),
-	done:      ui.Hex("#ececec"),
-	onDone:    ui.Hex("#181818"),
-	onAccent:  ui.Hex("#ffffff"),
+	Accent:    ui.Hex("#5a95ff"),
+	Success:   ui.Hex("#4ac26b"),
+	Attention: ui.Hex("#e3a33a"),
+	Danger:    ui.Hex("#ff6b6b"),
+	DangerBg:  ui.RGBA(255, 107, 107, 0.12),
+	Done:      ui.Hex("#ececec"),
+	OnDone:    ui.Hex("#181818"),
 
-	overlay: ui.RGBA(0, 0, 0, 0.45),
-	popover: ui.Hex("#222222"),
-	kbd:     ui.RGBA(255, 255, 255, 0.07),
+	Overlay: ui.RGBA(0, 0, 0, 0.45),
+	Popover: ui.Hex("#222222"),
+	Kbd:     ui.RGBA(255, 255, 255, 0.07),
 }
 
 type look struct {
-	pal        *palette
+	pal        *Palette
 	base, glow ui.LinearGradient
 	plain      bool
 }
 
-const defaultTheme = "graphite"
+const Default = "graphite"
 
-var themeNames = []string{"graphite", "paper", "mist", "meadow", "dusk", "tide", "apricot", "aurora", "dune", "petal", "plain"}
+var Names = []string{"graphite", "paper", "mist", "meadow", "dusk", "tide", "apricot", "aurora", "dune", "petal", "plain"}
 
 var currentTheme atomic.Pointer[string]
 
-func setTheme(name string) {
-	if _, ok := looks[name]; !ok {
-		name = defaultTheme
+func Valid(name string) bool {
+	_, ok := looks[name]
+	return ok
+}
+
+func Set(name string) {
+	if !Valid(name) {
+		name = Default
 	}
 	currentTheme.Store(&name)
 }
 
-func lookFor(c *ui.Context) *look {
-	name := defaultTheme
+func lookOf(c *ui.Context) *look {
+	name := Default
 	if p := currentTheme.Load(); p != nil {
 		name = *p
 	}
@@ -217,10 +212,10 @@ func lookFor(c *ui.Context) *look {
 	return l[0]
 }
 
-func paletteFor(c *ui.Context) *palette { return lookFor(c).pal }
+func For(c *ui.Context) *Palette { return lookOf(c).pal }
 
-func backdrop(c *ui.Context, row ui.Element) {
-	l := lookFor(c)
+func Backdrop(c *ui.Context, row ui.Element) {
+	l := lookOf(c)
 	if l.plain {
 		bg := l.pal.backdrop
 		if c.Vibrancy() {
@@ -297,7 +292,7 @@ var washes = map[string]wash{
 	},
 }
 
-var solid = map[string][2]*palette{
+var solid = map[string][2]*Palette{
 	"graphite": {&graphiteLight, &graphiteDark},
 	"plain":    {&lightPalette, &darkPalette},
 }
@@ -338,21 +333,21 @@ func toneColors(t tone, dark bool) (bg, fg, accent ui.Color) {
 	return tint(paper, 0.012), tint(0.28, 0.03), ui.Oklch(0.55, 0.13, t.accent)
 }
 
-func tinted(bg, fg, accent ui.Color) *palette {
+func tinted(bg, fg, accent ui.Color) *Palette {
 	p := lightPalette
 	if l, _, _ := oklch(bg); l < 0.5 {
 		p = darkPalette
 	}
 	white := ui.Hex("#ffffff")
-	p.card = bg
-	p.text, p.textMuted, p.textFaint = fg, fg.Mix(bg, 0.38), fg.Mix(bg, 0.56)
-	p.done, p.onDone = fg, bg
-	p.accent = accent
-	if p.dark {
-		p.popover = bg.Mix(white, 0.04)
+	p.Card = bg
+	p.Text, p.TextMuted, p.TextFaint = fg, fg.Mix(bg, 0.38), fg.Mix(bg, 0.56)
+	p.Done, p.OnDone = fg, bg
+	p.Accent = accent
+	if p.Dark {
+		p.Popover = bg.Mix(white, 0.04)
 	} else {
-		p.rowSelected = bg.Mix(white, 0.5)
-		p.popover = bg.Mix(white, 0.6)
+		p.RowSelected = bg.Mix(white, 0.5)
+		p.Popover = bg.Mix(white, 0.6)
 	}
 	return &p
 }
@@ -376,24 +371,24 @@ func oklch(c ui.Color) (l, ch, h float32) {
 	return float32(L), float32(math.Hypot(A, B)), float32(hue)
 }
 
-func themed(c *ui.Context, pal *palette) *ui.Theme {
+func UI(c *ui.Context, pal *Palette) *ui.Theme {
 	t := *c.Theme()
-	t.Background = pal.card
-	t.Text = pal.text
-	t.TextMuted = pal.textMuted
-	t.Accent = pal.accent
+	t.Background = pal.Card
+	t.Text = pal.Text
+	t.TextMuted = pal.TextMuted
+	t.Accent = pal.Accent
 	t.AccentText = ui.Hex("#ffffff")
-	t.Selection = pal.accent.Alpha(0.25)
-	t.Border = pal.divider
-	t.Surface = pal.control
-	t.SurfaceHover = pal.controlHover
-	t.SurfacePressed = pal.controlHover.Mix(pal.text, 0.06)
-	t.Success = pal.success
-	t.Warning = pal.attention
-	t.Danger = pal.danger
+	t.Selection = pal.Accent.Alpha(0.25)
+	t.Border = pal.Divider
+	t.Surface = pal.Control
+	t.SurfaceHover = pal.ControlHover
+	t.SurfacePressed = pal.ControlHover.Mix(pal.Text, 0.06)
+	t.Success = pal.Success
+	t.Warning = pal.Attention
+	t.Danger = pal.Danger
 	return &t
 }
 
-func floating(e ui.Element, pal *palette) ui.Element {
-	return e.Border(1, pal.text.Alpha(0.1)).Shadow(0, 1, 3, 0, pal.cardShadow).Shadow(0, 16, 48, 0, pal.floatShadow)
+func Floating(e ui.Element, pal *Palette) ui.Element {
+	return e.Border(1, pal.Text.Alpha(0.1)).Shadow(0, 1, 3, 0, pal.cardShadow).Shadow(0, 16, 48, 0, pal.floatShadow)
 }

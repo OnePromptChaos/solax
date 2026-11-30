@@ -9,22 +9,26 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func (d *desktop) machinesPage(c *ui.Context) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	machines := d.rem.Machines()
-	d.showPage(c, pageSpec{icon: machineIcon, title: locales.NavMachines(), sub: locales.MachinesSubtitle()}, func() {
-		section(c, "machines", sectionSpec{
-			title: locales.NavMachines(), count: countText(len(machines)), rows: listRows,
-			desc:    locales.MachinesHelp(),
-			actions: func() { iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup) },
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesSubtitle()}, func() {
+		widget.Section(c, "machines", widget.SectionSpec{
+			Title: locales.NavMachines(), Count: text.Count(len(machines)),
+			Desc:    locales.MachinesHelp(),
+			Actions: func() { widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), d.rem.ReloadSetup) },
 		}, func() {
 			if len(machines) == 0 {
-				note(c, locales.MachinesEmpty())
+				widget.Note(c, locales.MachinesEmpty())
 			}
 			for _, m := range machines {
 				d.machineItem(c, pal, m)
@@ -33,13 +37,13 @@ func (d *desktop) machinesPage(c *ui.Context) {
 		if m, ok := d.chosenMachine(); ok {
 			d.machineDetail(c, m)
 		}
-		section(c, "pair", sectionSpec{
-			title: locales.MachineApproveTitle(),
-			desc:  locales.PairHelp(),
+		widget.Section(c, "pair", widget.SectionSpec{
+			Title: locales.MachineApproveTitle(),
+			Desc:  locales.PairHelp(),
 		}, func() {
-			row(c, "code", locales.PairCode(), "", func() {
-				ui.Row(c).Width(200).Children(func() { textField(c, "pair-code", &d.pairCode, "K7QM-2XRP") })
-				if button(c, "approve", locales.Approve(), primaryButton, strings.TrimSpace(d.pairCode) == "") {
+			widget.Row(c, "code", locales.PairCode(), "", func() {
+				ui.Row(c).Width(200).Children(func() { widget.TextField(c, "pair-code", &d.pairCode, "K7QM-2XRP") })
+				if widget.Button(c, "approve", locales.Approve(), widget.PrimaryButton, strings.TrimSpace(d.pairCode) == "") {
 					code := strings.TrimSpace(d.pairCode)
 					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 						_, err := c.ApproveMachine(ctx, code)
@@ -64,71 +68,71 @@ func (d *desktop) chosenMachine() (protocol.Machine, bool) {
 	return protocol.Machine{}, false
 }
 
-func (d *desktop) machineItem(c *ui.Context, pal *palette, m protocol.Machine) {
+func (d *desktop) machineItem(c *ui.Context, pal *theme.Palette, m protocol.Machine) {
 	cur, _ := d.chosenMachine()
-	mk, _ := onOff(m.Online)
-	it := listItem(c, m.ID, m.ID == cur.ID, m.Name, func() {
-		dot(c, mk)
-		ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	mk, _ := widget.OnOff(m.Online)
+	it := widget.ListItem(c, m.ID, m.ID == cur.ID, m.Name, func() {
+		widget.Dot(c, mk)
+		ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		if m.State != protocol.MachineApproved {
-			chip(c, stateWord(string(m.State)), stateMark(m.State))
+			widget.Chip(c, text.StateWord(string(m.State)), stateMark(m.State))
 		}
 		ui.Spacer(c)
 		for _, dr := range m.Runtimes {
 			if dr.OK {
-				chip(c, string(dr.Kind), markQuiet)
+				widget.Chip(c, string(dr.Kind), widget.MarkQuiet)
 			}
 		}
 		when := locales.SeenOnline()
 		if !m.Online && !m.LastSeen.IsZero() {
-			when = ago(m.LastSeen)
+			when = text.Ago(m.LastSeen)
 		} else if !m.Online {
 			when = locales.NeverSeen()
 		}
-		ui.Text(c, when).FontSize(12).TextColor(pal.textFaint).SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
+		ui.Text(c, when).FontSize(12).TextColor(pal.TextFaint).SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
 	})
 	if it.Clicked() {
 		d.machineSel = m.ID
 	}
 }
 
-func stateMark(s protocol.MachineState) mark {
+func stateMark(s protocol.MachineState) widget.Mark {
 	switch s {
 	case protocol.MachinePending:
-		return markWarn
+		return widget.MarkWarn
 	case protocol.MachineRevoked:
-		return markBad
+		return widget.MarkBad
 	}
-	return markQuiet
+	return widget.MarkQuiet
 }
 
 func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
-	mk, word := onOff(m.Online)
-	section(c, "detail-"+m.ID, sectionSpec{
-		title: m.Name, count: stateWord(string(m.State)),
-		lead: func() { avatar(c, machineIcon, mk) },
+	mk, word := widget.OnOff(m.Online)
+	widget.Section(c, "detail-"+m.ID, widget.SectionSpec{
+		Title: m.Name, Count: text.StateWord(string(m.State)),
+		Lead: func() { widget.Avatar(c, icon.Machine, mk) },
 	}, func() {
-		row(c, "status", locales.FieldStatus(), "", func() {
-			dot(c, mk)
-			valueText(c, word, false)
+		widget.Row(c, "status", locales.FieldStatus(), "", func() {
+			widget.Dot(c, mk)
+			widget.ValueText(c, word, false)
 		})
 		if !m.LastSeen.IsZero() {
-			row(c, "seen", locales.FieldLastSeen(), "", func() { valueText(c, ago(m.LastSeen), false) })
+			widget.Row(c, "seen", locales.FieldLastSeen(), "", func() { widget.ValueText(c, text.Ago(m.LastSeen), false) })
 		}
-		row(c, "id", locales.FieldMachineID(), "", func() { valueText(c, m.ID, true) })
+		widget.Row(c, "id", locales.FieldMachineID(), "", func() { widget.ValueText(c, m.ID, true) })
 		if len(m.Runtimes) == 0 {
-			row(c, "runtimes", locales.FieldAgentCLIs(), locales.RuntimesNotReported(), nil)
+			widget.Row(c, "runtimes", locales.FieldAgentCLIs(), locales.RuntimesNotReported(), nil)
 		}
 		for _, dr := range m.Runtimes {
 			help := dr.Version
 			if !dr.OK {
 				help = dr.Problem
 			}
-			row(c, "runtime-"+string(dr.Kind), string(dr.Kind), help, func() {
+			widget.Row(c, "runtime-"+string(dr.Kind), string(dr.Kind), help, func() {
 				if dr.OK {
-					chip(c, locales.RuntimeReady(), markGood)
+					widget.Chip(c, locales.RuntimeReady(), widget.MarkGood)
 				} else {
-					chip(c, locales.RuntimeNotAvailable(), markBad)
+					widget.Chip(c, locales.RuntimeNotAvailable(), widget.MarkBad)
 				}
 			})
 		}
@@ -136,7 +140,7 @@ func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
 }
 
 func (d *desktop) settingsPage(c *ui.Context) {
-	d.showPage(c, pageSpec{icon: gearIcon, title: locales.Settings(), sub: locales.SettingsSubtitle()}, func() {
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Gear, Title: locales.Settings(), Sub: locales.SettingsSubtitle()}, func() {
 		d.lookForm(c)
 		d.sidebarForm(c)
 		d.localForm(c)
@@ -147,39 +151,39 @@ func (d *desktop) settingsPage(c *ui.Context) {
 
 func (d *desktop) serverForm(c *ui.Context) {
 	ready := strings.TrimSpace(d.setName) != "" && strings.TrimSpace(d.setServer) != ""
-	section(c, "server", sectionSpec{
-		title: locales.SettingsServer(), desc: locales.ServerHelp(),
-		actions: func() { d.connChip(c) },
-		footer: func() {
-			if button(c, "save", locales.SaveConnect(), primaryButton, !ready) {
+	widget.Section(c, "server", widget.SectionSpec{
+		Title: locales.SettingsServer(), Desc: locales.ServerHelp(),
+		Actions: func() { d.connChip(c) },
+		Footer: func() {
+			if widget.Button(c, "save", locales.SaveConnect(), widget.PrimaryButton, !ready) {
 				d.saveServer()
 			}
 		},
 	}, func() {
-		row(c, "profile", locales.FieldProfile(), locales.ProfileHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "profile", &d.setName, "local") })
+		widget.Row(c, "profile", locales.FieldProfile(), locales.ProfileHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "profile", &d.setName, "local") })
 		})
-		row(c, "url", locales.FieldServerURL(), "", func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "url", &d.setServer, "http://127.0.0.1:8740") })
+		widget.Row(c, "url", locales.FieldServerURL(), "", func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "url", &d.setServer, "http://127.0.0.1:8740") })
 		})
-		row(c, "token", locales.FieldToken(), locales.TokenHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "token", &d.setToken, "sxc_…").Password() })
+		widget.Row(c, "token", locales.FieldToken(), locales.TokenHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "token", &d.setToken, "sxc_…").Password() })
 		})
 	})
 }
 
 func (d *desktop) connChip(c *ui.Context) {
 	conn := d.rem.Conn()
-	m := markBad
+	m := widget.MarkBad
 	switch conn.State {
 	case remote.Connected:
-		m = markGood
+		m = widget.MarkGood
 	case remote.Connecting:
-		m = markWarn
+		m = widget.MarkWarn
 	}
 	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(conn.Server + "\n" + errText(conn.Err))).Children(func() {
-		dot(c, m)
-		ui.Text(c, stateWord(conn.State)).FontSize(12.5).TextColor(paletteFor(c).textMuted).SingleLine()
+		widget.Dot(c, m)
+		ui.Text(c, text.StateWord(conn.State)).FontSize(12.5).TextColor(theme.For(c).TextMuted).SingleLine()
 	})
 }
 
@@ -215,10 +219,10 @@ func (d *desktop) profilesView(c *ui.Context) {
 	if len(ps) == 0 {
 		return
 	}
-	section(c, "profiles", sectionSpec{title: locales.SavedProfiles(), count: countText(len(ps))}, func() {
+	widget.Section(c, "profiles", widget.SectionSpec{Title: locales.SavedProfiles(), Count: text.Count(len(ps))}, func() {
 		for _, p := range ps {
-			row(c, p.Name, p.Name, p.Server, func() {
-				if button(c, "use", locales.Use(), plainButton, false) {
+			widget.Row(c, p.Name, p.Name, p.Server, func() {
+				if widget.Button(c, "use", locales.Use(), widget.PlainButton, false) {
 					name := p.Name
 					go func() {
 						if err := d.profiles.Use(name); err != nil {
@@ -234,21 +238,21 @@ func (d *desktop) profilesView(c *ui.Context) {
 }
 
 func (d *desktop) localForm(c *ui.Context) {
-	section(c, "local", sectionSpec{title: locales.ThisMac()}, func() {
+	widget.Section(c, "local", widget.SectionSpec{Title: locales.ThisMac()}, func() {
 		if d.localErr != nil {
 			help := locales.LocalHint()
 			if !errors.Is(d.localErr, profile.ErrNoLocal) {
 				help += " " + d.localErr.Error()
 			}
-			row(c, "setup", locales.LocalNotSetUp(), help, func() {
-				if button(c, "local-check", locales.CheckAgain(), plainButton, false) {
+			widget.Row(c, "setup", locales.LocalNotSetUp(), help, func() {
+				if widget.Button(c, "local-check", locales.CheckAgain(), widget.PlainButton, false) {
 					go d.checkLocal()
 				}
 			})
 			return
 		}
 		if !d.local.Loopback() {
-			row(c, "remote", locales.AnotherHost(), locales.LocalRemote(d.local.Server), nil)
+			widget.Row(c, "remote", locales.AnotherHost(), locales.LocalRemote(d.local.Server), nil)
 			return
 		}
 		inUse := d.setName == profile.LocalName && d.setServer == d.local.Server
@@ -256,37 +260,35 @@ func (d *desktop) localForm(c *ui.Context) {
 		if inUse {
 			label = locales.InUse()
 		}
-		row(c, "local", locales.LocalServer(), locales.LocalRuns(d.local.Server), func() {
-			if button(c, "local-use", label, plainButton, inUse) {
+		widget.Row(c, "local", locales.LocalServer(), locales.LocalRuns(d.local.Server), func() {
+			if widget.Button(c, "local-use", label, widget.PlainButton, inUse) {
 				go d.useLocal()
 			}
 		})
 	})
 }
 
-var appearances = []string{"", "light", "dark"}
-
 func (d *desktop) lookForm(c *ui.Context) {
-	section(c, "look", sectionSpec{title: locales.Look()}, func() {
-		row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
+	widget.Section(c, "look", widget.SectionSpec{Title: locales.Look()}, func() {
+		widget.Row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if selectField(c, "theme", &d.look.Theme, themeNames).Changed() {
+				if widget.Select(c, "theme", &d.look.Theme, theme.Names).Changed() {
 					d.savePrefs()
 				}
 			})
 		})
-		row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
+		widget.Row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if a, ok := choose(c, "appearance", d.look.Appearance, appearances, appearanceLabel); ok {
+				if a, ok := widget.Choose(c, "appearance", d.look.Appearance, theme.Appearances, theme.AppearanceLabel); ok {
 					d.look.Appearance = a
-					applyAppearance(a)
+					theme.SetAppearance(a)
 					d.savePrefs()
 				}
 			})
 		})
-		row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
+		widget.Row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if tag, ok := choose(c, "language", d.lang, languages(), languageLabel); ok {
+				if tag, ok := widget.Choose(c, "language", d.lang, languages(), languageLabel); ok {
 					d.setLanguage(tag)
 				}
 			})
@@ -295,44 +297,14 @@ func (d *desktop) lookForm(c *ui.Context) {
 }
 
 func (d *desktop) sidebarForm(c *ui.Context) {
-	section(c, "sidebar", sectionSpec{title: locales.SidebarSection()}, func() {
-		row(c, "grouping", locales.GroupTasksBy(), locales.GroupTasksHelp(), func() {
+	widget.Section(c, "sidebar", widget.SectionSpec{Title: locales.SidebarSection()}, func() {
+		widget.Row(c, "grouping", locales.GroupTasksBy(), locales.GroupTasksHelp(), func() {
 			ui.Row(c).Width(180).Children(func() {
-				if id, ok := choose(c, "grouping", d.grouping, groupingIDs(), groupingLabel); ok {
+				if id, ok := widget.Choose(c, "grouping", d.grouping, groupingIDs(), groupingLabel); ok {
 					d.grouping = id
 					d.savePrefs()
 				}
 			})
 		})
 	})
-}
-
-func choose(c *ui.Context, key, value string, values []string, label func(string) string) (string, bool) {
-	labels := make([]string, len(values))
-	shown := ""
-	for i, v := range values {
-		labels[i] = label(v)
-		if v == value {
-			shown = labels[i]
-		}
-	}
-	if !selectField(c, key, &shown, labels).Changed() {
-		return value, false
-	}
-	for i, l := range labels {
-		if l == shown {
-			return values[i], values[i] != value
-		}
-	}
-	return value, false
-}
-
-func appearanceLabel(a string) string {
-	switch a {
-	case "light":
-		return locales.AppearanceLight()
-	case "dark":
-		return locales.AppearanceDark()
-	}
-	return locales.AppearanceSystem()
 }

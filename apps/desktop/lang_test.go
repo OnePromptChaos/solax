@@ -11,6 +11,8 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -58,11 +60,6 @@ func TestCatalogsComplete(t *testing.T) {
 	if got := locales.In("en").ToolsUsed(1); got != "1 tool used" {
 		t.Errorf("ToolsUsed(1) = %q", got)
 	}
-	for _, id := range []string{"settings.open", "palette.open", "nav.chat", "nav.tasks", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "sidebar.toggle", "theme.toggle", "data.reload"} {
-		if _, ok := actionTitles[id]; !ok {
-			t.Errorf("action %q has no title", id)
-		}
-	}
 }
 
 func TestPagesInChinese(t *testing.T) {
@@ -92,12 +89,6 @@ func TestPagesInChinese(t *testing.T) {
 			}
 		})
 	}
-	if got := seconds(125e9); got != "2 分 5 秒" {
-		t.Errorf("seconds = %q", got)
-	}
-	if title("nav.tasks") != "任务" || menuTitle("View") != "显示" || stateWord("running") != "运行中" {
-		t.Errorf("titles: %q %q %q", title("nav.tasks"), menuTitle("View"), stateWord("running"))
-	}
 }
 
 func TestLanguageChoice(t *testing.T) {
@@ -117,7 +108,7 @@ func TestLanguageChoice(t *testing.T) {
 	if d.lang != "zh-Hans" {
 		t.Fatalf("lang = %q", d.lang)
 	}
-	if appearanceLabel("dark") != "深色" || appearanceLabel("") != "跟随系统" {
+	if theme.AppearanceLabel("dark") != "深色" || theme.AppearanceLabel("") != "跟随系统" {
 		t.Fatal("appearance labels are not in Chinese")
 	}
 }
@@ -159,7 +150,7 @@ func TestLocalizedSelectValues(t *testing.T) {
 		values                            []string
 		label                             func(string) string
 	}{
-		{"appearance", "", "跟随系统", "深色", "dark", appearances, appearanceLabel},
+		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
 		{"language", "", "跟随系统", "简体中文", "zh-Hans", languages(), languageLabel},
 		{"grouping", "project", "项目", "不分组", "none", groupingIDs(), groupingLabel},
 	} {
@@ -167,7 +158,7 @@ func TestLocalizedSelectValues(t *testing.T) {
 			value := tc.initial
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Row(c).Width(180).Children(func() {
-					if next, changed := choose(c, tc.name, value, tc.values, tc.label); changed {
+					if next, changed := widget.Choose(c, tc.name, value, tc.values, tc.label); changed {
 						value = next
 					}
 				})

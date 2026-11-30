@@ -6,6 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -20,19 +24,19 @@ type projectForm struct {
 }
 
 func (d *desktop) projectsPage(c *ui.Context) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	projects := d.rem.Projects()
-	d.showPage(c, pageSpec{icon: folderIcon, title: locales.NavProjects(), sub: locales.ProjectsSubtitle()}, func() {
-		section(c, "projects", sectionSpec{
-			title: locales.NavProjects(), count: countText(len(projects)), rows: listRows,
-			desc: locales.ProjectsHelp(),
-			actions: func() {
-				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup)
-				iconButton(c, "new", plusIcon, locales.NewProject(), pal, func() { d.pform = projectForm{open: true} })
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Folder, Title: locales.NavProjects(), Sub: locales.ProjectsSubtitle()}, func() {
+		widget.Section(c, "projects", widget.SectionSpec{
+			Title: locales.NavProjects(), Count: text.Count(len(projects)),
+			Desc: locales.ProjectsHelp(),
+			Actions: func() {
+				widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), d.rem.ReloadSetup)
+				widget.IconButton(c, "new", icon.Plus, locales.NewProject(), func() { d.pform = projectForm{open: true} })
 			},
 		}, func() {
 			if len(projects) == 0 {
-				note(c, locales.ProjectsEmpty())
+				widget.Note(c, locales.ProjectsEmpty())
 			}
 			for _, p := range projects {
 				d.projectItem(c, pal, p)
@@ -59,14 +63,14 @@ func (d *desktop) chosenProject() (protocol.Project, bool) {
 	return protocol.Project{}, false
 }
 
-func (d *desktop) projectItem(c *ui.Context, pal *palette, p protocol.Project) {
+func (d *desktop) projectItem(c *ui.Context, pal *theme.Palette, p protocol.Project) {
 	cur, _ := d.chosenProject()
-	m, _ := onOff(p.Online)
-	it := listItem(c, p.ID, !d.pform.open && p.ID == cur.ID, p.Name, func() {
-		dot(c, m)
-		ui.Text(c, p.Name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(0)
-		ui.Text(c, p.Description).FontSize(13).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		chip(c, p.Machine, markQuiet)
+	m, _ := widget.OnOff(p.Online)
+	it := widget.ListItem(c, p.ID, !d.pform.open && p.ID == cur.ID, p.Name, func() {
+		widget.Dot(c, m)
+		ui.Text(c, p.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
+		ui.Text(c, p.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		widget.Chip(c, p.Machine, widget.MarkQuiet)
 	})
 	if it.Clicked() {
 		d.projectSel, d.pform.open = p.ID, false
@@ -74,39 +78,43 @@ func (d *desktop) projectItem(c *ui.Context, pal *palette, p protocol.Project) {
 }
 
 func (d *desktop) projectDetail(c *ui.Context, p protocol.Project) {
-	m, word := onOff(p.Online)
+	m, word := widget.OnOff(p.Online)
 	desc := p.Description
 	if desc == "" {
 		desc = locales.ProjectNoDesc()
 	}
-	section(c, "detail-"+p.ID, sectionSpec{
-		title: p.Name, count: p.Machine, desc: desc,
-		lead: func() { avatar(c, folderIcon, m) },
-		actions: func() {
-			if button(c, "edit", locales.ProjectEdit(), plainButton, false) {
+	widget.Section(c, "detail-"+p.ID, widget.SectionSpec{
+		Title: p.Name, Count: p.Machine, Desc: desc,
+		Lead: func() { widget.Avatar(c, icon.Folder, m) },
+		Actions: func() {
+			if widget.Button(c, "edit", locales.ProjectEdit(), widget.PlainButton, false) {
 				d.pform = projectForm{Name: p.Name, Machine: p.Machine, Path: p.Path, Desc: p.Description,
 					editing: p.ID, managed: p.Kind == "managed", open: true}
 			}
-			if button(c, "remove", locales.ProjectRemove(), removeButton, false) {
+			if widget.Button(c, "remove", locales.ProjectRemove(), widget.RemoveButton, false) {
 				id, name := p.ID, p.Name
-				d.ask(locales.ProjectRemoveQuestion(name), locales.ProjectRemoveDetail(name), locales.ProjectRemove(), true, func() {
-					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-						return d.rem.ReloadSetup, c.DeleteProject(ctx, id)
-					}, nil)
+				d.confirm.Ask(widget.Question{
+					Title: locales.ProjectRemoveQuestion(name), Detail: locales.ProjectRemoveDetail(name),
+					Action: locales.ProjectRemove(), Destroy: true,
+					Run: func() {
+						d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+							return d.rem.ReloadSetup, c.DeleteProject(ctx, id)
+						}, nil)
+					},
 				})
 			}
 		},
 	}, func() {
-		row(c, "status", locales.FieldStatus(), locales.ProjectStatusHelp(), func() {
-			dot(c, m)
-			valueText(c, word, false)
+		widget.Row(c, "status", locales.FieldStatus(), locales.ProjectStatusHelp(), func() {
+			widget.Dot(c, m)
+			widget.ValueText(c, word, false)
 		})
-		row(c, "machine", locales.FieldMachine(), "", func() { valueText(c, p.Machine, false) })
+		widget.Row(c, "machine", locales.FieldMachine(), "", func() { widget.ValueText(c, p.Machine, false) })
 		help := ""
 		if p.Kind == "managed" {
 			help = locales.ProjectManagedHelp()
 		}
-		row(c, "path", locales.FieldPath(), help, func() { valueText(c, p.Path, true) })
+		widget.Row(c, "path", locales.FieldPath(), help, func() { widget.ValueText(c, p.Path, true) })
 	})
 }
 
@@ -119,50 +127,49 @@ func (d *desktop) projectFormView(c *ui.Context) {
 	}
 	ready := !f.busy && strings.TrimSpace(f.Name) != "" && f.Machine != "" && strings.TrimSpace(f.Path) != ""
 	closable := editing || len(d.rem.Projects()) > 0
-	icon, title, help, submit := plusIcon, locales.NewProject(), locales.NewProjectHelp(), locales.ProjectAdd()
+	svg, title, help, submit := icon.Plus, locales.NewProject(), locales.NewProjectHelp(), locales.ProjectAdd()
 	if editing {
-		icon, title, help, submit = pencilIcon, locales.EditProject(), "", locales.Save()
+		svg, title, help, submit = icon.Pencil, locales.EditProject(), "", locales.Save()
 	}
-	pal := paletteFor(c)
-	section(c, "project-form", sectionSpec{
-		title: title, desc: help,
-		lead: func() { avatar(c, icon, markAccent) },
-		actions: func() {
+	widget.Section(c, "project-form", widget.SectionSpec{
+		Title: title, Desc: help,
+		Lead: func() { widget.Avatar(c, svg, widget.MarkAccent) },
+		Actions: func() {
 			if closable {
-				iconButton(c, "close", closeIcon, locales.Close(), pal, func() { d.pform = projectForm{} })
+				widget.IconButton(c, "close", icon.Close, locales.Close(), func() { d.pform = projectForm{} })
 			}
 		},
-		footer: func() {
-			if closable && button(c, "cancel", locales.Cancel(), plainButton, false) {
+		Footer: func() {
+			if closable && widget.Button(c, "cancel", locales.Cancel(), widget.PlainButton, false) {
 				d.pform = projectForm{}
 			}
-			if button(c, "save-project", submit, primaryButton, !ready) {
+			if widget.Button(c, "save-project", submit, widget.PrimaryButton, !ready) {
 				d.saveProject()
 			}
 		},
 	}, func() {
-		row(c, "name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "name", &f.Name, "my-app") })
+		widget.Row(c, "name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "name", &f.Name, "my-app") })
 		})
-		row(c, "machine", locales.FieldMachine(), locales.FieldProjectMachineHelp(), func() {
+		widget.Row(c, "machine", locales.FieldMachine(), locales.FieldProjectMachineHelp(), func() {
 			switch {
 			case editing:
-				valueText(c, f.Machine, false)
+				widget.ValueText(c, f.Machine, false)
 			case len(machines) == 0:
-				valueText(c, locales.NoMachinesYet(), false)
+				widget.ValueText(c, locales.NoMachinesYet(), false)
 			default:
-				ui.Row(c).Width(fieldW).Children(func() { selectField(c, "machine", &f.Machine, machines) })
+				ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "machine", &f.Machine, machines) })
 			}
 		})
 		if f.managed {
-			row(c, "path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { valueText(c, f.Path, true) })
+			widget.Row(c, "path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { widget.ValueText(c, f.Path, true) })
 		} else {
-			row(c, "path", locales.FieldPath(), locales.FieldPathHelp(), func() {
-				ui.Row(c).Width(fieldW).Children(func() { textField(c, "path", &f.Path, "~/src/my-app") })
+			widget.Row(c, "path", locales.FieldPath(), locales.FieldPathHelp(), func() {
+				ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "path", &f.Path, "~/src/my-app") })
 			})
 		}
-		stackRow(c, "desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
-			textArea(c, "desc", &f.Desc, "", 72)
+		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
+			widget.TextArea(c, "desc", &f.Desc, "", 72)
 		})
 	})
 }

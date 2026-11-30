@@ -7,6 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -98,7 +101,7 @@ func stageState(stage []tlStep) string {
 	return st
 }
 
-func (d *desktop) railView(c *ui.Context, pal *palette, tl timeline) {
+func (d *desktop) railView(c *ui.Context, pal *theme.Palette, tl timeline) {
 	ui.Column(c).Children(func() {
 		if len(tl.phases) > 1 {
 			phaseStrip(c, pal, tl)
@@ -111,7 +114,7 @@ func (d *desktop) railView(c *ui.Context, pal *palette, tl timeline) {
 	})
 }
 
-func phaseStrip(c *ui.Context, pal *palette, tl timeline) {
+func phaseStrip(c *ui.Context, pal *theme.Palette, tl timeline) {
 	states := make([]string, len(tl.phases))
 	for i, ph := range tl.phases {
 		states[i] = phaseState(tl, ph)
@@ -135,9 +138,9 @@ func phaseStrip(c *ui.Context, pal *palette, tl timeline) {
 			case len(ph.steps) > 0:
 				meta = locales.WorkflowStepCount(len(ph.steps)) + " · " + span(phaseTime(tl, ph))
 			}
-			ink, metaInk := pal.text, pal.textFaint
+			ink, metaInk := pal.Text, pal.TextFaint
 			if st == "planned" || st == "skipped" {
-				ink = pal.textFaint
+				ink = pal.TextFaint
 			}
 			if waits(st) || st == "failed" {
 				metaInk = stateColor(pal, st)
@@ -149,17 +152,17 @@ func phaseStrip(c *ui.Context, pal *palette, tl timeline) {
 					}
 					var bg ui.Path
 					bg.Circle(r.X+11, r.Y+11, 11)
-					p.FillPath(&bg, pal.card)
+					p.FillPath(&bg, pal.Card)
 				}).Children(func() {
 					if st == "planned" || st == "skipped" {
 						ui.Box(c).Size(18, 18).Draw(func(p *ui.Painter, r ui.Rect) {
 							var ring ui.Path
 							ring.Circle(r.X+9, r.Y+9, 8)
-							p.StrokePath(ring.Dash(0, 3, 3), 1.3, pal.textFaint)
+							p.StrokePath(ring.Dash(0, 3, 3), 1.3, pal.TextFaint)
 						})
 						return
 					}
-					statusIcon(c, pal, iconState(st), st == "done", 20)
+					widget.StatusIcon(c, iconState(st), st == "done", 20)
 				})
 				ui.Text(c, ph.title).FontSize(12.5).FontWeight(600).TextColor(ink).SingleLine().Ellipsis("…").MaxWidth(stationW)
 				ui.Text(c, meta).FontSize(11.5).TextColor(metaInk).FontFeatures("tnum").SingleLine().Ellipsis("…").MaxWidth(stationW)
@@ -179,7 +182,7 @@ func phaseTime(tl timeline, ph tlPhase) time.Duration {
 	return to - from
 }
 
-func railLine(p *ui.Painter, pal *palette, state string, x0, y0, x1, y1 float32, withComet bool) {
+func railLine(p *ui.Painter, pal *theme.Palette, state string, x0, y0, x1, y1 float32, withComet bool) {
 	if x0 == x1 && y1 <= y0 || x0 != x1 && x1 <= x0 {
 		return
 	}
@@ -193,13 +196,13 @@ func railLine(p *ui.Painter, pal *palette, state string, x0, y0, x1, y1 float32,
 		}
 	case "future":
 		path := (&ui.Path{}).MoveTo(x0, y0).LineTo(x1, y1)
-		p.StrokePath(path.Dash(0, 3, 4), 1.5, pal.textFaint.Alpha(0.7))
+		p.StrokePath(path.Dash(0, 3, 4), 1.5, pal.TextFaint.Alpha(0.7))
 	default:
-		p.Line(x0, y0, x1, y1, 2, pal.text.Alpha(0.22))
+		p.Line(x0, y0, x1, y1, 2, pal.Text.Alpha(0.22))
 	}
 }
 
-func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it railItem) {
+func (d *desktop) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int, it railItem) {
 	ny := float32(17)
 	switch {
 	case it.kind == railStage:
@@ -220,7 +223,7 @@ func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it ra
 				halo(p, x, r.Y+ny, 7, stateColor(pal, it.state))
 			}
 		}).Children(func() {
-			ui.Box(c).Absolute().Top(ny-10).Left(railGut/2-10).Size(20, 20).Center().Radius(10).Background(pal.card).Children(func() {
+			ui.Box(c).Absolute().Top(ny-10).Left(railGut/2-10).Size(20, 20).Center().Radius(10).Background(pal.Card).Children(func() {
 				railNode(c, pal, it)
 			})
 		})
@@ -231,8 +234,8 @@ func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it ra
 			case railLoop:
 				text, m := loopChip(it.loop)
 				ui.Row(c).Height(44).Gap(8).AlignItems(ui.Center).Padding(0, 10).Children(func() {
-					ui.Text(c, loopName(it.loop)).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine()
-					chip(c, text, m)
+					ui.Text(c, loopName(it.loop)).FontSize(13).FontWeight(600).TextColor(pal.Text).SingleLine()
+					widget.Chip(c, text, m)
 				})
 			case railStage:
 				d.railStageRow(c, pal, tl, it.steps)
@@ -243,34 +246,34 @@ func (d *desktop) railRow(c *ui.Context, pal *palette, tl timeline, i int, it ra
 	})
 }
 
-func railNode(c *ui.Context, pal *palette, it railItem) {
+func railNode(c *ui.Context, pal *theme.Palette, it railItem) {
 	switch it.kind {
 	case railPhase:
 		diamondMark(c, stateColor(pal, it.state), it.state == "planned" || it.state == "skipped")
 	case railLoop:
-		ui.Icon(c, reloadIcon).Size(13, 13).TextColor(markColor(pal, it.loop))
+		ui.Icon(c, icon.Reload).Size(13, 13).TextColor(markColor(pal, it.loop))
 	case railStage:
-		ui.Box(c).Size(18, 18).Radius(9).Center().Background(pal.chip).Children(func() {
-			ui.Icon(c, workflowIcon).Size(10, 10).TextColor(pal.textMuted)
+		ui.Box(c).Size(18, 18).Radius(9).Center().Background(pal.Chip).Children(func() {
+			ui.Icon(c, icon.Workflow).Size(10, 10).TextColor(pal.TextMuted)
 		})
 	default:
 		size := float32(16)
 		if it.state == "done" {
 			size = 13
 		}
-		statusIcon(c, pal, iconState(it.state), false, size)
+		widget.StatusIcon(c, iconState(it.state), false, size)
 	}
 }
 
-func markColor(pal *palette, b tlBlock) ui.Color {
+func markColor(pal *theme.Palette, b tlBlock) ui.Color {
 	_, m := loopChip(b)
-	if m == markQuiet {
-		return pal.textFaint
+	if m == widget.MarkQuiet {
+		return pal.TextFaint
 	}
-	return m.color(pal)
+	return m.Color(pal)
 }
 
-func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it railItem) {
+func (d *desktop) railPhaseRow(c *ui.Context, pal *theme.Palette, tl timeline, it railItem) {
 	ph := it.phase
 	meta := locales.WorkflowPlanned()
 	switch {
@@ -279,25 +282,25 @@ func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it rail
 	case len(ph.steps) > 0:
 		meta = locales.WorkflowStepCount(len(ph.steps)) + " · " + span(phaseTime(tl, ph))
 	}
-	ink := pal.text
+	ink := pal.Text
 	if it.state == "planned" || it.state == "skipped" {
-		ink = pal.textFaint
+		ink = pal.TextFaint
 	}
 	foldable := len(tl.phases) > 1 && it.state == "done"
 	var r ui.Element
 	if foldable {
 		r = ui.ButtonBase(c.Key("phase-" + ph.title)).Label(ph.title).Justify(ui.Start)
 		if r.Hovered() {
-			r.Background(pal.rowHover)
+			r.Background(pal.RowHover)
 		}
 	} else {
 		r = ui.Row(c.Key("phase-" + ph.title))
 	}
 	r.Height(36).Gap(10).AlignItems(ui.Center).Padding(0, 10).Radius(8).Children(func() {
 		ui.Text(c, ph.title).FontSize(13).FontWeight(600).TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		ui.Text(c, meta).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+		ui.Text(c, meta).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
 		if len(ph.steps) == 0 && ph.detail != "" {
-			ui.Text(c, ph.detail).FontSize(12).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, ph.detail).FontSize(12).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		}
 		if foldable {
 			ui.Spacer(c)
@@ -309,10 +312,10 @@ func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it rail
 			}
 			if it.folded {
 				for _, k := range kinds {
-					chip(c, k, markQuiet)
+					widget.Chip(c, k, widget.MarkQuiet)
 				}
 			}
-			ui.Icon(c, chevronIcon).Size(11, 11).TextColor(pal.textFaint).Rotate(b2f(!it.folded) * 90)
+			ui.Icon(c, icon.Chevron).Size(11, 11).TextColor(pal.TextFaint).Rotate(b2f(!it.folded) * 90)
 		}
 	})
 	if foldable && r.Clicked() {
@@ -323,12 +326,12 @@ func (d *desktop) railPhaseRow(c *ui.Context, pal *palette, tl timeline, it rail
 	}
 }
 
-func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep) {
+func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
 	text, agent := d.stepText(s.WorkflowStep)
 	isTask := (s.Kind == "task" || s.Kind == "reply") && s.Target != ""
 	round := func() {
 		if s.round > 0 {
-			ui.Textf(c, "R%d", s.round).FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+			ui.Textf(c, "R%d", s.round).FontSize(10.5).FontWeight(600).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
 		}
 	}
 	if s.state == "done" || s.state == "stopped" {
@@ -336,19 +339,19 @@ func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep
 		if isTask {
 			r = ui.ButtonBase(c.Key(s.Key)).Label(text).Radius(8)
 			if r.Hovered() {
-				r.Background(pal.rowHover)
+				r.Background(pal.RowHover)
 			}
 		} else {
 			r = ui.Row(c.Key(s.Key))
 		}
 		r.Height(34).Gap(10).AlignItems(ui.Center).Padding(0, 10).Children(func() {
 			round()
-			ui.Icon(c, kindIcon(s.Kind)).Size(13, 13).TextColor(pal.textFaint).Shrink(0)
-			ui.Text(c, text).FontSize(13).TextColor(pal.text.Alpha(0.85)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Icon(c, kindIcon(s.Kind)).Size(13, 13).TextColor(pal.TextFaint).Shrink(0)
+			ui.Text(c, text).FontSize(13).TextColor(pal.Text.Alpha(0.85)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if agent != "" {
-				chip(c, agent, markQuiet)
+				widget.Chip(c, agent, widget.MarkQuiet)
 			}
-			ui.Text(c, stepTime(tl, s)).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Width(60).TextAlign(ui.End).Shrink(0)
+			ui.Text(c, stepTime(tl, s)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Width(60).TextAlign(ui.End).Shrink(0)
 		})
 		if isTask && r.Clicked() {
 			d.openTask(s.Target)
@@ -365,9 +368,9 @@ func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep
 			if s.state == "ask" {
 				title = locales.WorkflowWaitsForAnswer()
 			}
-			ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if agent != "" {
-				chip(c, agent, markQuiet)
+				widget.Chip(c, agent, widget.MarkQuiet)
 			}
 			liveTime(c, tl, s, col)
 		})
@@ -377,16 +380,16 @@ func (d *desktop) railStepRow(c *ui.Context, pal *palette, tl timeline, s tlStep
 				activityLine(c, pal, act, col)
 			}
 		case "ask":
-			ui.Text(c, text).FontSize(13).LineHeight(1.5).TextColor(pal.textMuted)
+			ui.Text(c, text).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted)
 		case "failed":
 			if msg := stepError(s); msg != "" {
-				ui.Text(c, msg).Font("monospace").FontSize(11.5).LineHeight(1.5).TextColor(pal.danger).
-					Padding(8, 10).Radius(8).Background(pal.dangerBg).Selectable()
+				ui.Text(c, msg).Font("monospace").FontSize(11.5).LineHeight(1.5).TextColor(pal.Danger).
+					Padding(8, 10).Radius(8).Background(pal.DangerBg).Selectable()
 			}
 		}
 		if isTask && s.state == "failed" {
 			ui.Row(c).Children(func() {
-				if button(c, "open-"+s.Key, locales.WorkflowOpenTask(), plainButton, false) {
+				if widget.Button(c, "open-"+s.Key, locales.WorkflowOpenTask(), widget.PlainButton, false) {
 					d.openTask(s.Target)
 				}
 			})
@@ -405,9 +408,9 @@ func liveTime(c *ui.Context, tl timeline, s tlStep, col ui.Color) {
 	})
 }
 
-func activityLine(c *ui.Context, pal *palette, act string, col ui.Color) {
+func activityLine(c *ui.Context, pal *theme.Palette, act string, col ui.Color) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "› "+act).Font("monospace").FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, "› "+act).Font("monospace").FontSize(12).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Box(c).Size(6, 13).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.AnimationFrameRate(2)
 			if p.Now().UnixMilli()%1000 < 500 {
@@ -417,10 +420,10 @@ func activityLine(c *ui.Context, pal *palette, act string, col ui.Color) {
 	})
 }
 
-func (d *desktop) railStageRow(c *ui.Context, pal *palette, tl timeline, stage []tlStep) {
+func (d *desktop) railStageRow(c *ui.Context, pal *theme.Palette, tl timeline, stage []tlStep) {
 	ui.Column(c).Gap(4).Padding(0, 0, 8, 0).Children(func() {
 		ui.Row(c).Height(26).Gap(6).AlignItems(ui.Center).Padding(0, 10).Children(func() {
-			ui.Text(c, locales.WorkflowParallel(len(stage))).FontSize(12).TextColor(pal.textFaint).SingleLine()
+			ui.Text(c, locales.WorkflowParallel(len(stage))).FontSize(12).TextColor(pal.TextFaint).SingleLine()
 		})
 		ui.Row(c).Gap(10).AlignItems(ui.Start).Padding(0, 0, 0, 10).Children(func() {
 			for _, s := range stage {
@@ -430,28 +433,28 @@ func (d *desktop) railStageRow(c *ui.Context, pal *palette, tl timeline, stage [
 	})
 }
 
-func (d *desktop) miniCard(c *ui.Context, pal *palette, tl timeline, s tlStep) {
+func (d *desktop) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlStep) {
 	text, agent := d.stepText(s.WorkflowStep)
 	col := stateColor(pal, s.state)
 	b := ui.ButtonBase(c.Key(s.Key)).Grow(1).Basis(0).MinWidth(0).Padding(9, 11).Gap(6).Radius(10).Label(text).
-		Border(1, pal.divider).Background(pal.panel)
+		Border(1, pal.Divider).Background(pal.Panel)
 	if s.state != "done" && s.state != "stopped" {
 		b.Border(1, col.Alpha(0.45)).Background(col.Alpha(0.06))
 	}
 	b.Column().AlignItems(ui.Stretch).Justify(ui.Start).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			statusIcon(c, pal, iconState(s.state), false, 14)
+			widget.StatusIcon(c, iconState(s.state), false, 14)
 			if s.round > 0 {
-				ui.Textf(c, "R%d", s.round).FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine().Shrink(0)
+				ui.Textf(c, "R%d", s.round).FontSize(10.5).FontWeight(600).TextColor(pal.TextFaint).SingleLine().Shrink(0)
 			}
-			ui.Text(c, text).FontSize(13).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, text).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 0, 0, 22).Children(func() {
 			if agent != "" {
-				chip(c, agent, markQuiet)
+				widget.Chip(c, agent, widget.MarkQuiet)
 			}
 			ui.Spacer(c)
-			liveTime(c, tl, s, map[bool]ui.Color{true: col, false: pal.textFaint}[s.waiting()])
+			liveTime(c, tl, s, map[bool]ui.Color{true: col, false: pal.TextFaint}[s.waiting()])
 		})
 		if s.state == "live" {
 			if act := d.activity(s.Target); act != "" {

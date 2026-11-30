@@ -6,45 +6,41 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-)
-
-const (
-	barMid  = 26
-	topBar  = 2 * barMid
-	headerH = topBar
-	rowH    = 30
 )
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
 func (d *desktop) view(c *ui.Context) {
-	setTheme(d.look.Theme)
-	pal := paletteFor(c)
-	c.SetTheme(themed(c, pal))
+	theme.Set(d.look.Theme)
+	pal := theme.For(c)
+	c.SetTheme(theme.UI(c, pal))
 	bar := c.TitleBar()
 
 	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
-	backdrop(c, row)
+	theme.Backdrop(c, row)
 	progress := min(max(row.AnimateTo("sidebar", b2f(!d.look.SidebarHidden), sidebarMotion), 0), 1)
 	width := d.look.SidebarWidth
 	sideW := round(width * progress)
-	d.shown = sideW / width
+	shown := sideW / width
+	widget.SetChrome(widget.Chrome{SidebarShown: shown, ToggleSidebar: func() { d.run("sidebar.toggle") }})
 	row.Children(func() {
 		ui.Row(c.Key("sidebar")).Width(sideW).Shrink(0).AlignItems(ui.Stretch).ClipX().Children(func() {
 			if sideW == 0 {
 				return
 			}
-			ui.Column(c).Width(width).Shrink(0).Margin(0, 0, 0, sideW-width).Opacity(0.4 + 0.6*d.shown).
+			ui.Column(c).Width(width).Shrink(0).Margin(0, 0, 0, sideW-width).Opacity(0.4 + 0.6*shown).
 				Children(func() { d.sidebar(c, pal, bar) })
 		})
 		ui.Column(c.Key("main")).Grow(1).MinWidth(0).Children(func() {
-			if d.shown > 0.01 {
+			if shown > 0.01 {
 				d.resizeHandle(c)
 			}
-			page := ui.Column(c.Key("pane")).Grow(1).MinHeight(0).Background(pal.card).Clip()
+			page := ui.Column(c.Key("pane")).Grow(1).MinHeight(0).Background(pal.Card).Clip()
 			if sideW > 0 {
-				page.BorderWidth(0, 0, 0, 1).BorderColor(pal.divider)
+				page.BorderWidth(0, 0, 0, 1).BorderColor(pal.Divider)
 			}
 			page.Children(func() {
 				d.statusBanner(c, pal)
@@ -53,7 +49,7 @@ func (d *desktop) view(c *ui.Context) {
 		})
 	})
 	d.paletteView(c, pal)
-	d.confirmView(c, pal)
+	d.confirm.View(c)
 }
 
 func (d *desktop) pageView(c *ui.Context) {
@@ -75,57 +71,16 @@ func (d *desktop) pageView(c *ui.Context) {
 	}
 }
 
-func (d *desktop) statusBanner(c *ui.Context, pal *palette) {
+func (d *desktop) statusBanner(c *ui.Context, pal *theme.Palette) {
 	if d.status == "" {
 		return
 	}
-	ui.Row(c.Key("status")).Gap(10).Padding(8, 12, 8, 16).AlignItems(ui.Center).Background(pal.dangerBg).Children(func() {
-		ui.Text(c, d.status).FontSize(12.5).TextColor(pal.danger).Grow(1).Selectable()
-		if button(c, "dismiss", locales.Dismiss(), plainButton, false) {
+	ui.Row(c.Key("status")).Gap(10).Padding(8, 12, 8, 16).AlignItems(ui.Center).Background(pal.DangerBg).Children(func() {
+		ui.Text(c, d.status).FontSize(12.5).TextColor(pal.Danger).Grow(1).Selectable()
+		if widget.Button(c, "dismiss", locales.Dismiss(), widget.PlainButton, false) {
 			d.status = ""
 		}
 	})
-}
-
-type emptySpec struct {
-	icon          *ui.SVG
-	title, detail string
-	command       string
-	action        string
-	run           func()
-}
-
-func emptyState(c *ui.Context, pal *palette, e emptySpec) {
-	ui.Column(c.Key("empty")).Fill().Center().Padding(24).Gap(8).Children(func() {
-		ui.Icon(c, e.icon).Size(28, 28).TextColor(pal.textFaint).Margin(0, 0, 8, 0)
-		ui.Text(c, e.title).FontSize(17).FontWeight(600).TextColor(pal.text).TextAlign(ui.Center)
-		ui.Text(c, e.detail).FontSize(13).TextColor(pal.textMuted).MaxWidth(400).TextAlign(ui.Center).LineHeight(1.45)
-		if e.command != "" {
-			ui.Text(c, e.command).Font("monospace").FontSize(12).TextColor(pal.text).Selectable().
-				Padding(8, 12).Radius(8).Background(pal.panel).Border(1, pal.divider).Margin(10, 0, 0, 0)
-		}
-		if e.action != "" {
-			ui.Row(c).Margin(10, 0, 0, 0).Children(func() {
-				if button(c, "empty-action", e.action, primaryButton, false) {
-					e.run()
-				}
-			})
-		}
-	})
-}
-
-func iconButton(c *ui.Context, key string, svg *ui.SVG, label string, pal *palette, fn func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
-	if b.Pressed() {
-		b.Background(pal.rowHover.Alpha(0.12))
-	} else if b.Hovered() {
-		b.Background(pal.rowHover).TextColor(pal.text)
-	}
-	b.Children(func() { ui.Icon(c, svg).Size(16, 16) })
-	if b.Clicked() {
-		fn()
-	}
-	return b
 }
 
 func b2f(b bool) float32 {

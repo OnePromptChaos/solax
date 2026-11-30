@@ -4,6 +4,8 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 )
 
 func (d *desktop) run(id string) {
@@ -50,45 +52,14 @@ func (d *desktop) toggleDark() {
 	if mygo.Theme.IsDark() {
 		d.look.Appearance = "light"
 	}
-	applyAppearance(d.look.Appearance)
+	theme.SetAppearance(d.look.Appearance)
 	d.savePrefs()
-}
-
-func applyAppearance(a string) {
-	switch a {
-	case "light":
-		mygo.Theme.SetSource(mygo.ThemeLight)
-	case "dark":
-		mygo.Theme.SetSource(mygo.ThemeDark)
-	default:
-		mygo.Theme.SetSource(mygo.ThemeSystem)
-	}
-}
-
-func title(id string) string {
-	if t, ok := actionTitles[id]; ok {
-		return t()
-	}
-	a, _ := actions.Find(id)
-	return a.Title
-}
-
-func keys(id string) string {
-	a, _ := actions.Find(id)
-	return actions.Glyphs(a.Keys)
-}
-
-func tip(label, id string) string {
-	if k := keys(id); k != "" {
-		return label + " (" + k + ")"
-	}
-	return label
 }
 
 func (d *desktop) item(a actions.Action) *mygo.MenuItem {
 	id := a.ID
 	return &mygo.MenuItem{
-		Label: title(a.ID), Accelerator: a.Keys,
+		Label: text.ActionTitle(a.ID), Accelerator: a.Keys,
 		Click: func(*mygo.MenuItem, *mygo.Window) { d.update(func() { d.run(id) }) },
 	}
 }
@@ -110,8 +81,8 @@ func (d *desktop) menu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: app},
 		{Role: mygo.RoleEditMenu},
-		{Label: menuTitle(actions.MenuGo), Submenu: d.items(actions.MenuGo)},
-		{Label: menuTitle(actions.MenuView), Submenu: view},
+		{Label: text.MenuTitle(actions.MenuGo), Submenu: d.items(actions.MenuGo)},
+		{Label: text.MenuTitle(actions.MenuView), Submenu: view},
 		{Role: mygo.RoleWindowMenu},
 	})
 }

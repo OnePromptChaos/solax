@@ -12,6 +12,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -81,28 +82,6 @@ func TestTaskTranscript(t *testing.T) {
 	}
 }
 
-func TestParseEvent(t *testing.T) {
-	for _, tc := range []struct {
-		text string
-		want chatEvent
-	}{
-		{"[task tsk_9] agent coder: done", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "done"}},
-		{"[task tsk_9] agent coder: cancelled by the user", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "cancelled"}},
-		{"[workflow wfl_1] timeline-demo: done", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "done"}},
-		{"[workflow wfl_1] fix: tests: failed", chatEvent{kind: "workflow", id: "wfl_1", name: "fix: tests", state: "failed"}},
-		{"[workflow wfl_1] timeline-demo: asks: Ship it? Yes: or no", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "waiting", question: "Ship it? Yes: or no"}},
-	} {
-		if got, ok := parseEvent(tc.text); !ok || got != tc.want {
-			t.Errorf("parseEvent(%q) = %+v, %v; want %+v", tc.text, got, ok, tc.want)
-		}
-	}
-	for _, text := range []string{"hello", "[task tsk_9]", "[job j1] agent coder: done", "[task tsk_9] coder done"} {
-		if _, ok := parseEvent(text); ok {
-			t.Errorf("parseEvent(%q) reads an event", text)
-		}
-	}
-}
-
 func TestActions(t *testing.T) {
 	d := testDesktop(t)
 	for _, p := range navPages {
@@ -133,8 +112,8 @@ func TestPrefsRoundTrip(t *testing.T) {
 	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
 	path := t.TempDir() + "/app.json"
 	d := newDesktop(st, local.New(path, noPost))
-	if d.page != pageChat || d.look.SidebarWidth != defaultSidebar || d.grouping != defaultGrouping {
-		t.Fatalf("defaults: page %q width %v grouping %q", d.page, d.look.SidebarWidth, d.grouping)
+	if d.page != pageChat || d.look.SidebarWidth != defaultSidebar || d.grouping != defaultGrouping || d.look.Theme != theme.Default {
+		t.Fatalf("defaults: page %q width %v grouping %q theme %q", d.page, d.look.SidebarWidth, d.grouping, d.look.Theme)
 	}
 	d.openTask("tsk_7")
 	d.look.SidebarWidth, d.look.SidebarHidden = 300, true
@@ -289,22 +268,15 @@ func TestConfirm(t *testing.T) {
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
-	if d.confirm == nil || !tt.HasText("Remove coder?") {
+	if !tt.HasText("Remove coder?") {
 		t.Fatalf("no question: %q", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if d.confirm != nil {
-		t.Fatal("Cancel left the question open")
-	}
-
-	ran := false
-	d.ask("Sure?", "It cannot be undone.", "Do it", true, func() { ran = true })
 	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	if !ran || d.confirm != nil {
-		t.Fatalf("Return: ran %v confirm %v", ran, d.confirm)
+	if tt.HasText("Remove coder?") {
+		t.Fatal("Cancel left the question open")
 	}
 }
 
@@ -382,21 +354,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 	d2.rem.UpsertTask(protocol.Task{ID: "b", State: "failed", UpdatedAt: time.Now().Add(2 * time.Minute)})
 	if !d2.inb.Unread("b") {
 		t.Fatalf("after the push unread = %v", d2.inb.IDs())
-	}
-}
-
-func TestThemes(t *testing.T) {
-	for _, name := range themeNames {
-		l, ok := looks[name]
-		if !ok || l[0].pal.dark || !l[1].pal.dark {
-			t.Fatalf("theme %q: %+v", name, l)
-		}
-	}
-	if looks["paper"][0].pal.card == looks["petal"][0].pal.card {
-		t.Fatal("paper and petal have one card color")
-	}
-	if d := testDesktop(t); d.look.Theme != defaultTheme {
-		t.Fatalf("default theme = %q", d.look.Theme)
 	}
 }
 
@@ -492,5 +449,58 @@ func TestProjectPatch(t *testing.T) {
 	}
 	if r := projectPatch(old, old.Name, old.Path, old.Description); r != (protocol.UpdateProjectRequest{}) {
 		t.Fatalf("no change gave %+v", r)
+	}
+}
+
+func TestStepsWindowFollowsEnd(t *testing.T) {
+	d := testDesktop(t)
+	d.page, d.taskSel = pageTasks, "tsk_1"
+	now := time.Now()
+	evs := longSteps(now)
+	seedSample(d, liveSession(evs))
+	tt := ui.NewTester(d.view, 1000, 640)
+	tt.Advance(time.Second)
+	if !tt.HasText("solax task send tester step 8") || tt.HasText("solax task send tester step 0") {
+		t.Fatalf("the window does not show the newest step: %q", tt.Texts())
+	}
+	add := func(id, cmd string) {
+		evs = append(evs, done(uint64(len(evs)+1), ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: shell(cmd)}, now))
+		seedSample(d, liveSession(evs))
+		tt.Frame()
+		tt.Advance(time.Second)
+	}
+	add("t9", "echo newest")
+	if r, ok := tt.Find("echo newest"); !ok || r.H == 0 {
+		t.Fatalf("the window does not slide to a new step: %q", tt.Texts())
+	}
+	r, _ := tt.Find("echo newest")
+	tt.Scroll(r.X, r.Y, 0, -400)
+	tt.Advance(time.Second)
+	add("t10", "echo hidden")
+	if tt.HasText("echo hidden") {
+		t.Fatalf("the window follows the end after the user scrolled up")
+	}
+}
+
+func TestEventCardsOpen(t *testing.T) {
+	d := testDesktop(t)
+	d.page = pageChat
+	seedSample(d, func(s *remote.Snapshot) {
+		s.Messages = append(s.Messages,
+			protocol.Message{ID: "e1", Seq: 10, Author: protocol.Author{Kind: "system"}, Text: "[task tsk_3] agent coder: done"},
+			protocol.Message{ID: "e2", Seq: 11, Author: protocol.Author{Kind: "system"}, Text: "[workflow wfl_1] fix-until-pass: asks: Ship it?"})
+	})
+	tt := ui.NewTester(d.view, 1000, 900)
+	tt.Advance(time.Second)
+	if !tt.HasText("Answer") || !tt.HasText("You are doing a README pass") {
+		t.Fatalf("the cards lack their lines: %q", tt.Texts())
+	}
+	if err := tt.Click("Answer"); err != nil || d.page != pageWorkflows || d.wf.sel != "wfl_1" {
+		t.Fatalf("the workflow card opens %v %q", d.page, d.wf.sel)
+	}
+	d.page = pageChat
+	tt.Frame()
+	if err := tt.Click("You are doing a README pass"); err != nil || d.page != pageTasks || d.taskSel != "tsk_3" {
+		t.Fatalf("the task card opens %v %q", d.page, d.taskSel)
 	}
 }

@@ -9,6 +9,8 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 )
 
 const keychainService = "dev.austiecodes.solax"
@@ -28,7 +30,7 @@ func main() {
 	d := newDesktop(profiles, local.New(filepath.Join(filepath.Dir(path), "app.json"), mygo.RunOnMain))
 	d.readLocal = profile.ReadLocal
 	d.notes = systemNotifier{d}
-	applyAppearance(d.look.Appearance)
+	theme.SetAppearance(d.look.Appearance)
 	mygo.App.SetMenu(d.menu())
 	mygo.App.OnSecondInstance(func([]string, string) { d.showWindow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quit() })
@@ -52,8 +54,8 @@ func main() {
 
 func framed(o mygo.WindowOptions) mygo.WindowOptions {
 	o.TitleBarStyle = mygo.TitleBarHiddenInset
-	o.TitleBarHeight = topBar
-	o.TrafficLightPosition = &mygo.Point{X: 18, Y: barMid - 7}
+	o.TitleBarHeight = widget.HeaderH
+	o.TrafficLightPosition = &mygo.Point{X: 18, Y: widget.HeaderH/2 - 7}
 	return o
 }
 

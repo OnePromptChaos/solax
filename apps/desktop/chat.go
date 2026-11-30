@@ -3,17 +3,19 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 )
 
 func (d *desktop) chatPage(c *ui.Context) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	sa, ready := d.rem.SuperAgent()
 	sup := d.rem.Super()
 	msgs := d.rem.Messages()
@@ -28,29 +30,29 @@ func (d *desktop) chatPage(c *ui.Context) {
 	case len(msgs) > 0:
 		sub = locales.ChatMessages(len(msgs))
 	}
-	d.header(c, pageSpec{title: locales.NavChat(), sub: sub})
+	widget.Header(c, widget.PageSpec{Title: locales.NavChat(), Sub: sub})
 
 	ses := d.rem.Session(sup.Session)
-	blocks := withWorking(chatBlocks(msgs, ses.Events, ses.Live, sup.Busy), busy)
-	d.transcriptView(c, pal, &d.chatList, blocks, func() { d.chatEmpty(c, pal, ready) })
+	blocks := transcript.WithWorking(transcript.ChatBlocks(msgs, ses.Events, liveItems(ses.Live), sup.Busy), busy)
+	d.viewer.View(c, &d.chatList, blocks, func() { d.chatEmpty(c, pal, ready) })
 
-	cm := composer{
-		key: "composer", placeholder: locales.ChatPlaceholder(), draft: &d.draft,
-		disabled: !ready, busy: d.sending, focus: true, send: d.send,
-		info: func() {
+	cm := widget.Composer{
+		Key: "composer", Placeholder: locales.ChatPlaceholder(), Draft: &d.draft,
+		Disabled: !ready, Busy: d.sending, Focus: true, Send: d.send,
+		Info: func() {
 			if !ready {
 				return
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Icon(c, sparklesIcon).Size(13, 13).TextColor(pal.textMuted)
-				ui.Text(c, locales.ChatAgentOn(sa.Name, sa.Machine)).FontSize(12.5).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
+				ui.Icon(c, icon.Sparkles).Size(13, 13).TextColor(pal.TextMuted)
+				ui.Text(c, locales.ChatAgentOn(sa.Name, sa.Machine)).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
 			})
 		},
 	}
 	if working && ready {
-		cm.stop = d.interruptSuper
+		cm.Stop = d.interruptSuper
 	}
-	cm.view(c, pal)
+	cm.View(c)
 }
 
 type suggestion struct {
@@ -59,29 +61,29 @@ type suggestion struct {
 }
 
 var suggestions = []suggestion{
-	{pencilIcon, locales.ChatSuggestionReadme},
-	{agentIcon, locales.ChatSuggestionDoing},
-	{tasksIcon, locales.ChatSuggestionFailed},
+	{icon.Pencil, locales.ChatSuggestionReadme},
+	{icon.Agent, locales.ChatSuggestionDoing},
+	{icon.Tasks, locales.ChatSuggestionFailed},
 }
 
-func (d *desktop) chatEmpty(c *ui.Context, pal *palette, ready bool) {
+func (d *desktop) chatEmpty(c *ui.Context, pal *theme.Palette, ready bool) {
 	if !ready {
-		emptyState(c, pal, emptySpec{
-			icon: sparklesIcon, title: locales.ChatNoSolaxTitle(),
-			detail: locales.ChatNoSolaxDetail(),
-			action: locales.OpenAgents(), run: func() { d.goTo(pageAgents) },
+		widget.EmptyState(c, widget.EmptySpec{
+			Icon: icon.Sparkles, Title: locales.ChatNoSolaxTitle(),
+			Detail: locales.ChatNoSolaxDetail(),
+			Action: locales.OpenAgents(), Run: func() { d.goTo(pageAgents) },
 		})
 		return
 	}
-	ui.Column(c.Key("empty")).Fill().Padding(0, gutter, 14, gutter).Children(func() {
+	ui.Column(c.Key("empty")).Fill().Padding(0, widget.Gutter, 14, widget.Gutter).Children(func() {
 		ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-			ui.Icon(c, sparklesIcon).Size(28, 28).TextColor(pal.text).Margin(0, 0, 6, 0)
-			ui.Text(c, locales.ChatEmptyTitle()).FontSize(26).FontWeight(600).TextColor(pal.text).TextAlign(ui.Center)
+			ui.Icon(c, icon.Sparkles).Size(28, 28).TextColor(pal.Text).Margin(0, 0, 6, 0)
+			ui.Text(c, locales.ChatEmptyTitle()).FontSize(26).FontWeight(600).TextColor(pal.Text).TextAlign(ui.Center)
 			ui.Text(c, locales.ChatEmptyDetail()).
-				FontSize(14).TextColor(pal.textMuted).MaxWidth(440).TextAlign(ui.Center).LineHeight(1.45)
+				FontSize(14).TextColor(pal.TextMuted).MaxWidth(440).TextAlign(ui.Center).LineHeight(1.45)
 		})
 		ui.Row(c).Justify(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).MaxWidth(readW).Gap(10).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).MaxWidth(widget.ReadW).Gap(10).AlignItems(ui.Stretch).Children(func() {
 				for i, s := range suggestions {
 					d.suggestionCard(c, pal, i, s)
 				}
@@ -90,16 +92,16 @@ func (d *desktop) chatEmpty(c *ui.Context, pal *palette, ready bool) {
 	})
 }
 
-func (d *desktop) suggestionCard(c *ui.Context, pal *palette, i int, s suggestion) {
+func (d *desktop) suggestionCard(c *ui.Context, pal *theme.Palette, i int, s suggestion) {
 	text := s.text()
 	b := ui.ButtonBase(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Start).Justify(ui.Start).Padding(12, 14).Gap(8).Radius(14).Label(text).
-		Border(1, pal.divider)
+		Border(1, pal.Divider)
 	if b.Hovered() {
-		b.Background(pal.rowHover)
+		b.Background(pal.RowHover)
 	}
 	b.Children(func() {
-		ui.Icon(c, s.icon).Size(14, 14).TextColor(pal.textMuted)
-		ui.Text(c, text).FontSize(13).LineHeight(1.4).TextColor(pal.text).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		ui.Icon(c, s.icon).Size(14, 14).TextColor(pal.TextMuted)
+		ui.Text(c, text).FontSize(13).LineHeight(1.4).TextColor(pal.Text).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 	})
 	if b.Clicked() {
 		d.draft = text
@@ -132,46 +134,4 @@ func (d *desktop) interruptSuper() {
 		err := c.InterruptSuper(ctx)
 		return func() { d.rem.SetSuperWaiting(false) }, err
 	}, func(error) { d.chatStopping = false })
-}
-
-type chatEvent struct {
-	kind     string
-	id       string
-	name     string
-	state    string
-	question string
-}
-
-func parseEvent(text string) (chatEvent, bool) {
-	var ev chatEvent
-	rest, ok := strings.CutPrefix(text, "[")
-	if !ok {
-		return ev, false
-	}
-	ev.kind, rest, ok = strings.Cut(rest, " ")
-	if !ok || (ev.kind != "task" && ev.kind != "workflow") {
-		return ev, false
-	}
-	ev.id, rest, ok = strings.Cut(rest, "] ")
-	if !ok || ev.id == "" {
-		return ev, false
-	}
-	if ev.kind == "task" {
-		if rest, ok = strings.CutPrefix(rest, "agent "); !ok {
-			return ev, false
-		}
-	}
-	if name, q, ok := strings.Cut(rest, ": asks: "); ok && ev.kind == "workflow" {
-		ev.name, ev.state, ev.question = name, "waiting", q
-		return ev, true
-	}
-	i := strings.LastIndex(rest, ": ")
-	if i < 0 {
-		return ev, false
-	}
-	ev.name, ev.state = rest[:i], rest[i+2:]
-	if strings.HasPrefix(ev.state, "cancelled") {
-		ev.state = "cancelled"
-	}
-	return ev, true
 }

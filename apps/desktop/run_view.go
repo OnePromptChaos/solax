@@ -7,6 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -17,14 +20,14 @@ const (
 )
 
 func (d *desktop) runView(c *ui.Context, tl timeline) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	view := d.wf.view
 	if view != viewRail {
 		view = viewGraph
 	}
-	section(c, "progress", sectionSpec{title: locales.WorkflowProgress(), actions: func() {
-		segs := []segment{{viewGraph, locales.WorkflowGraph()}, {viewRail, locales.WorkflowRail()}}
-		if v, ok := segmented(c, "view", view, segs); ok {
+	widget.Section(c, "progress", widget.SectionSpec{Title: locales.WorkflowProgress(), Actions: func() {
+		segs := []widget.Segment{{Value: viewGraph, Label: locales.WorkflowGraph()}, {Value: viewRail, Label: locales.WorkflowRail()}}
+		if v, ok := widget.Segmented(c, "view", view, segs); ok {
 			d.wf.view = v
 			d.savePrefs()
 		}
@@ -64,16 +67,16 @@ func phaseState(tl timeline, ph tlPhase) string {
 	return st
 }
 
-func stateColor(pal *palette, state string) ui.Color {
+func stateColor(pal *theme.Palette, state string) ui.Color {
 	switch state {
 	case "live":
-		return pal.accent
+		return pal.Accent
 	case "ask":
-		return pal.attention
+		return pal.Attention
 	case "failed":
-		return pal.danger
+		return pal.Danger
 	}
-	return pal.textFaint
+	return pal.TextFaint
 }
 
 func waits(state string) bool { return state == "live" || state == "ask" }
@@ -95,19 +98,19 @@ func iconState(state string) string {
 func kindIcon(kind string) *ui.SVG {
 	switch kind {
 	case "task":
-		return agentIcon
+		return icon.Agent
 	case "reply":
-		return replyIcon
+		return icon.Reply
 	case "ask":
-		return questionIcon
+		return icon.Question
 	case "sleep":
-		return clockIcon
+		return icon.Clock
 	case "agents":
-		return peopleIcon
+		return icon.People
 	case "recall":
-		return bookIcon
+		return icon.Book
 	}
-	return toolIcon
+	return icon.Tool
 }
 
 func stepTime(tl timeline, s tlStep) string { return span(tl.to(s, time.Now()) - s.from) }
@@ -148,22 +151,22 @@ func diamondMark(c *ui.Context, col ui.Color, planned bool) ui.Element {
 	})
 }
 
-func loopChip(b tlBlock) (string, mark) {
+func loopChip(b tlBlock) (string, widget.Mark) {
 	whole := b.all()
 	n, most := whole.lastRound()
 	switch st := whole.loopState(); {
 	case st == "failed":
-		return locales.WorkflowStoppedIn(n), markBad
+		return locales.WorkflowStoppedIn(n), widget.MarkBad
 	case st == "live" && most > 0:
-		return locales.WorkflowRoundOf(n, most), markAccent
+		return locales.WorkflowRoundOf(n, most), widget.MarkAccent
 	case st == "live":
-		return locales.WorkflowRoundN(n), markAccent
+		return locales.WorkflowRoundN(n), widget.MarkAccent
 	case most > 0 && n >= most:
-		return locales.WorkflowRoundsOf(n, most), markWarn
+		return locales.WorkflowRoundsOf(n, most), widget.MarkWarn
 	case most > 0:
-		return locales.WorkflowRoundsOf(n, most), markQuiet
+		return locales.WorkflowRoundsOf(n, most), widget.MarkQuiet
 	}
-	return locales.WorkflowRoundsDone(n), markQuiet
+	return locales.WorkflowRoundsDone(n), widget.MarkQuiet
 }
 
 func loopName(b tlBlock) string {

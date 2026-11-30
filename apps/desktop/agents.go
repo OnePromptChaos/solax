@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/ir"
@@ -15,19 +18,19 @@ import (
 )
 
 func (d *desktop) agentsPage(c *ui.Context) {
-	pal := paletteFor(c)
+	pal := theme.For(c)
 	agents := d.rem.Agents()
-	d.showPage(c, pageSpec{icon: agentIcon, title: locales.NavAgents(), sub: locales.AgentsSubtitle()}, func() {
-		section(c, "roster", sectionSpec{
-			title: locales.Roster(), count: countText(len(agents)), rows: listRows,
-			desc: locales.RosterHelp(),
-			actions: func() {
-				iconButton(c, "refresh", reloadIcon, locales.Refresh(), pal, d.rem.ReloadSetup)
-				iconButton(c, "new", plusIcon, locales.NewAgent(), pal, func() { d.form.open = true })
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.AgentsSubtitle()}, func() {
+		widget.Section(c, "roster", widget.SectionSpec{
+			Title: locales.Roster(), Count: text.Count(len(agents)),
+			Desc: locales.RosterHelp(),
+			Actions: func() {
+				widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), d.rem.ReloadSetup)
+				widget.IconButton(c, "new", icon.Plus, locales.NewAgent(), func() { d.form.open = true })
 			},
 		}, func() {
 			if len(agents) == 0 {
-				note(c, locales.AgentsEmpty())
+				widget.Note(c, locales.AgentsEmpty())
 			}
 			for _, a := range agents {
 				d.agentItem(c, pal, a)
@@ -39,13 +42,6 @@ func (d *desktop) agentsPage(c *ui.Context) {
 			d.agentFormView(c)
 		}
 	})
-}
-
-func countText(n int) string {
-	if n == 0 {
-		return ""
-	}
-	return fmt.Sprint(n)
 }
 
 func (d *desktop) chosenAgent() (protocol.Agent, bool) {
@@ -61,18 +57,18 @@ func (d *desktop) chosenAgent() (protocol.Agent, bool) {
 	return protocol.Agent{}, false
 }
 
-func (d *desktop) agentItem(c *ui.Context, pal *palette, a protocol.Agent) {
+func (d *desktop) agentItem(c *ui.Context, pal *theme.Palette, a protocol.Agent) {
 	cur, _ := d.chosenAgent()
 	selected := !d.form.open && a.Name == cur.Name
-	m, _ := onOff(a.Online)
-	it := listItem(c, a.ID, selected, a.Name, func() {
-		dot(c, m)
-		ui.Text(c, a.Name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(0)
+	m, _ := widget.OnOff(a.Online)
+	it := widget.ListItem(c, a.ID, selected, a.Name, func() {
+		widget.Dot(c, m)
+		ui.Text(c, a.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
 		if a.Role == "super" {
-			chip(c, locales.NavChat(), markAccent)
+			widget.Chip(c, locales.NavChat(), widget.MarkAccent)
 		}
-		ui.Text(c, a.Description).FontSize(13).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		chip(c, string(a.Runtime), markQuiet)
+		ui.Text(c, a.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		widget.Chip(c, string(a.Runtime), widget.MarkQuiet)
 	})
 	if it.Clicked() {
 		d.agentSel, d.form.open = a.Name, false
@@ -80,48 +76,52 @@ func (d *desktop) agentItem(c *ui.Context, pal *palette, a protocol.Agent) {
 }
 
 func (d *desktop) agentDetail(c *ui.Context, a protocol.Agent) {
-	icon, m := agentIcon, markQuiet
+	svg, m := icon.Agent, widget.MarkQuiet
 	if a.Role == "super" {
-		icon, m = sparklesIcon, markAccent
+		svg, m = icon.Sparkles, widget.MarkAccent
 	}
 	desc := a.Description
 	if desc == "" {
 		desc = locales.AgentNoDesc()
 	}
-	section(c, "detail-"+a.ID, sectionSpec{
-		title: a.Name, count: string(a.Runtime), desc: desc,
-		lead: func() { avatar(c, icon, m) },
-		actions: func() {
-			if a.Role != "super" && button(c, "make-super", locales.AgentMakeSolax(), plainButton, false) {
+	widget.Section(c, "detail-"+a.ID, widget.SectionSpec{
+		Title: a.Name, Count: string(a.Runtime), Desc: desc,
+		Lead: func() { widget.Avatar(c, svg, m) },
+		Actions: func() {
+			if a.Role != "super" && widget.Button(c, "make-super", locales.AgentMakeSolax(), widget.PlainButton, false) {
 				name, yes := a.Name, true
 				d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 					_, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Super: &yes})
 					return d.rem.ReloadSetup, err
 				}, nil)
 			}
-			if button(c, "remove", locales.AgentRemove(), removeButton, false) {
+			if widget.Button(c, "remove", locales.AgentRemove(), widget.RemoveButton, false) {
 				name := a.Name
-				d.ask(locales.AgentRemoveQuestion(name), locales.AgentRemoveDetail(name), locales.AgentRemove(), true, func() {
-					d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-						return d.rem.ReloadSetup, c.DeleteAgent(ctx, name)
-					}, nil)
+				d.confirm.Ask(widget.Question{
+					Title: locales.AgentRemoveQuestion(name), Detail: locales.AgentRemoveDetail(name),
+					Action: locales.AgentRemove(), Destroy: true,
+					Run: func() {
+						d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+							return d.rem.ReloadSetup, c.DeleteAgent(ctx, name)
+						}, nil)
+					},
 				})
 			}
 		},
 	}, func() {
-		m, word := onOff(a.Online)
-		row(c, "status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
-			dot(c, m)
-			valueText(c, word, false)
+		m, word := widget.OnOff(a.Online)
+		widget.Row(c, "status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
+			widget.Dot(c, m)
+			widget.ValueText(c, word, false)
 		})
-		row(c, "machine", locales.FieldMachine(), "", func() { valueText(c, a.Machine, false) })
+		widget.Row(c, "machine", locales.FieldMachine(), "", func() { widget.ValueText(c, a.Machine, false) })
 		model := a.Model
 		if model == "" {
 			model = locales.ModelDefault()
 		}
-		row(c, "model", locales.FieldModel(), "", func() { valueText(c, model, a.Model != "") })
+		widget.Row(c, "model", locales.FieldModel(), "", func() { widget.ValueText(c, model, a.Model != "") })
 		if a.Role == "super" {
-			row(c, "role", locales.FieldRole(), locales.AgentRoleHelp(), func() { chip(c, locales.NavChat(), markAccent) })
+			widget.Row(c, "role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(c, locales.NavChat(), widget.MarkAccent) })
 		}
 		d.instructionsView(c, a)
 	})
@@ -132,16 +132,16 @@ func (d *desktop) instructionsView(c *ui.Context, a protocol.Agent) {
 	if ed.agent != a.ID || (ed.text == ed.base && ed.base != a.Instructions && !ed.busy) {
 		*ed = instrDraft{agent: a.ID, base: a.Instructions, text: a.Instructions}
 	}
-	stackRow(c, "instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
-		textArea(c, "instructions", &ed.text, locales.FieldInstructionsPlaceholder(), 120)
+	widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
+		widget.TextArea(c, "instructions", &ed.text, locales.FieldInstructionsPlaceholder(), 120)
 		if ed.text == ed.base {
 			return
 		}
 		ui.Row(c.Key("instructions-actions")).Gap(8).Justify(ui.End).Children(func() {
-			if button(c, "instructions-cancel", locales.Cancel(), plainButton, ed.busy) {
+			if widget.Button(c, "instructions-cancel", locales.Cancel(), widget.PlainButton, ed.busy) {
 				ed.text = ed.base
 			}
-			if button(c, "instructions-save", locales.Save(), primaryButton, ed.busy) {
+			if widget.Button(c, "instructions-save", locales.Save(), widget.PrimaryButton, ed.busy) {
 				d.saveInstructions(a)
 			}
 		})
@@ -176,47 +176,46 @@ func (d *desktop) agentFormView(c *ui.Context) {
 	}
 	ready := !f.busy && strings.TrimSpace(f.Name) != "" && f.Machine != "" && f.Runtime != ""
 	closable := len(d.rem.Agents()) > 0
-	pal := paletteFor(c)
-	section(c, "new-agent", sectionSpec{
-		title: locales.NewAgent(), desc: locales.NewAgentHelp(),
-		lead: func() { avatar(c, plusIcon, markAccent) },
-		actions: func() {
+	widget.Section(c, "new-agent", widget.SectionSpec{
+		Title: locales.NewAgent(), Desc: locales.NewAgentHelp(),
+		Lead: func() { widget.Avatar(c, icon.Plus, widget.MarkAccent) },
+		Actions: func() {
 			if closable {
-				iconButton(c, "close", closeIcon, locales.Close(), pal, func() { f.open = false })
+				widget.IconButton(c, "close", icon.Close, locales.Close(), func() { f.open = false })
 			}
 		},
-		footer: func() {
-			if closable && button(c, "cancel", locales.Cancel(), plainButton, false) {
+		Footer: func() {
+			if closable && widget.Button(c, "cancel", locales.Cancel(), widget.PlainButton, false) {
 				d.form = agentForm{Machine: f.Machine}
 			}
-			if button(c, "add-agent", locales.AgentAdd(), primaryButton, !ready) {
+			if widget.Button(c, "add-agent", locales.AgentAdd(), widget.PrimaryButton, !ready) {
 				d.addAgent()
 			}
 		},
 	}, func() {
-		row(c, "name", locales.FieldName(), locales.FieldNameHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "name", &f.Name, "coder") })
+		widget.Row(c, "name", locales.FieldName(), locales.FieldNameHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "name", &f.Name, "coder") })
 		})
-		row(c, "machine", locales.FieldMachine(), locales.FieldMachineHelp(), func() {
+		widget.Row(c, "machine", locales.FieldMachine(), locales.FieldMachineHelp(), func() {
 			if len(machines) == 0 {
-				valueText(c, locales.NoMachinesYet(), false)
+				widget.ValueText(c, locales.NoMachinesYet(), false)
 				return
 			}
-			ui.Row(c).Width(fieldW).Children(func() { selectField(c, "machine", &f.Machine, machines) })
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "machine", &f.Machine, machines) })
 		})
-		row(c, "runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { selectField(c, "runtime", &f.Runtime, runtimes) })
+		widget.Row(c, "runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "runtime", &f.Runtime, runtimes) })
 		})
-		row(c, "model", locales.FieldModel(), locales.FieldModelHelp(), func() {
-			ui.Row(c).Width(fieldW).Children(func() { textField(c, "model", &f.Model, "haiku") })
+		widget.Row(c, "model", locales.FieldModel(), locales.FieldModelHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "model", &f.Model, "haiku") })
 		})
-		stackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-			textArea(c, "desc", &f.Desc, locales.FieldDescPlaceholder(), 72)
+		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+			widget.TextArea(c, "desc", &f.Desc, locales.FieldDescPlaceholder(), 72)
 		})
-		stackRow(c, "instructions", locales.FieldInstructions(), locales.FieldInstructionsHelp(), func() {
-			textArea(c, "instructions", &f.Instructions, locales.FieldInstructionsPlaceholder(), 120)
+		widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.FieldInstructionsHelp(), func() {
+			widget.TextArea(c, "instructions", &f.Instructions, locales.FieldInstructionsPlaceholder(), 120)
 		})
-		row(c, "super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
+		widget.Row(c, "super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
 			ui.Switch(c, &f.Super).Label(locales.AgentMakeSolax())
 		})
 	})

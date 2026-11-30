@@ -1,5 +1,7 @@
 package main
 
+import "github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+
 const (
 	defaultSidebar = 268
 	minSidebar     = 200
@@ -51,8 +53,8 @@ func (d *desktop) loadPrefs() {
 		l.SidebarWidth = defaultSidebar
 	}
 	l.SidebarWidth = min(max(l.SidebarWidth, minSidebar), maxSidebar)
-	if _, ok := looks[l.Theme]; !ok {
-		l.Theme = defaultTheme
+	if !theme.Valid(l.Theme) {
+		l.Theme = theme.Default
 	}
 	if !validGrouping(tp.TaskGroups) {
 		tp.TaskGroups = defaultGrouping

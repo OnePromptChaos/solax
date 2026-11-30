@@ -4,17 +4,18 @@ import (
 	"errors"
 	"log"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -34,12 +35,12 @@ type navPage struct {
 }
 
 var navPages = []navPage{
-	{pageChat, "nav.chat", sparklesIcon},
-	{pageTasks, "nav.tasks", tasksIcon},
-	{pageWorkflows, "nav.workflows", workflowIcon},
-	{pageAgents, "nav.agents", agentIcon},
-	{pageProjects, "nav.projects", folderIcon},
-	{pageMachines, "nav.machines", machineIcon},
+	{pageChat, "nav.chat", icon.Sparkles},
+	{pageTasks, "nav.tasks", icon.Tasks},
+	{pageWorkflows, "nav.workflows", icon.Workflow},
+	{pageAgents, "nav.agents", icon.Agent},
+	{pageProjects, "nav.projects", icon.Folder},
+	{pageMachines, "nav.machines", icon.Machine},
 }
 
 func validPage(id string) bool {
@@ -55,16 +56,15 @@ type desktop struct {
 	win      *mygo.Window
 	look     lookPrefs
 	sideDrag float32
-	shown    float32
 	focused  bool
 	notes    notifier
 
 	pal     paletteState
-	confirm *confirmation
+	confirm widget.Confirm
+	viewer  transcript.Viewer
 
 	page   string
 	status string
-	md     markdown.Options
 
 	draft        string
 	sending      bool
@@ -74,7 +74,6 @@ type desktop struct {
 	taskSel      string
 	grouping     string
 	closedGroups []string
-	folds        map[string]*fold
 	followDraft  string
 	taskStopping bool
 	taskList     ui.ListState
@@ -124,6 +123,7 @@ func newDesktop(profiles *profile.Store, store *local.Store) *desktop {
 		focused: true, localErr: profile.ErrNoLocal,
 	}
 	d.rem = remote.New(d.update)
+	d.viewer = transcript.Viewer{Task: d.rem.Task, Run: d.workflowRun, OpenTask: d.openTask, OpenWorkflow: d.openWorkflow}
 	d.rem.OnTaskEnded = d.taskEnded
 	d.rem.OnSynced = d.tasksSynced
 	d.rem.OnError = d.reportError
@@ -202,9 +202,10 @@ func (d *desktop) openProfile() {
 		pl.Page = pageChat
 	}
 	d.page, d.taskSel, d.closedGroups = pl.Page, pl.Task, gp.ClosedGroups
-	d.status, d.confirm = "", nil
+	d.status, d.confirm = "", widget.Confirm{}
 	d.draft, d.followDraft, d.pairCode = "", "", ""
-	d.chatList, d.taskList, d.folds = ui.ListState{}, ui.ListState{}, map[string]*fold{}
+	d.chatList, d.taskList = ui.ListState{}, ui.ListState{}
+	d.viewer.Reset()
 	d.agentSel, d.projectSel, d.machineSel = "", "", ""
 	d.form, d.pform, d.instr = agentForm{}, projectForm{}, instrDraft{}
 	d.wf = wfState{view: d.wf.view}
@@ -236,10 +237,13 @@ func (d *desktop) watching(id string) bool {
 	return d.focused && d.page == pageTasks && d.taskSel == id
 }
 
-func clip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
+func liveItems(m map[string]remote.Live) map[string]transcript.Live {
+	if len(m) == 0 {
+		return nil
 	}
-	return s
+	out := make(map[string]transcript.Live, len(m))
+	for id, l := range m {
+		out[id] = transcript.Live(l)
+	}
+	return out
 }

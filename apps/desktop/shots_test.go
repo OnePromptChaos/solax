@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -53,10 +55,7 @@ func TestShots(t *testing.T) {
 				})
 			},
 			"tasks": func(d *desktop) { d.page = pageTasks },
-			"task": func(d *desktop) {
-				d.page, d.taskSel = pageTasks, "tsk_3"
-				d.folds["steps-r1"] = &fold{open: true, set: true}
-			},
+			"task":  func(d *desktop) { d.page, d.taskSel = pageTasks, "tsk_3" },
 			"task-live": func(d *desktop) {
 				d.page, d.taskSel = pageTasks, "tsk_1"
 				seedSample(d, liveSession(longSteps(time.Now())))
@@ -80,7 +79,8 @@ func TestShots(t *testing.T) {
 			"palette": func(d *desktop) { d.openPalette() },
 			"confirm": func(d *desktop) {
 				d.page, d.taskSel = pageTasks, "tsk_1"
-				d.ask("Cancel this task?", `coder stops work on "Add a README to the repo". You cannot resume it.`, "Cancel task", true, func() {}).keep = "Keep task"
+				d.confirm.Ask(widget.Question{Title: "Cancel this task?", Detail: `coder stops work on "Add a README to the repo". You cannot resume it.`,
+					Action: "Cancel task", Keep: "Keep task", Destroy: true, Run: func() {}})
 			},
 			"tasks-flat":    func(d *desktop) { d.page, d.grouping = pageTasks, "none" },
 			"workflows":     func(d *desktop) { d.page = pageWorkflows },
@@ -99,6 +99,7 @@ func TestShots(t *testing.T) {
 			"workflow-failed":      func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_4" },
 			"workflow-saved":       func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "fix-until-pass" },
 		}
+		clicks := map[string]string{"task": "2 tools used"}
 		for page, setup := range shots {
 			d := sampleDesktop(t)
 			setup(d)
@@ -106,6 +107,12 @@ func TestShots(t *testing.T) {
 			tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
 			tt.SetDark(dark)
 			tt.SetScale(2)
+			if label, ok := clicks[page]; ok {
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Move(0, 0)
+			}
 			tt.Advance(time.Second)
 			tt.Frame()
 			name := page
@@ -223,4 +230,15 @@ func longSteps(now time.Time) []ir.Event {
 			done(seq+1, ir.Item{ID: fmt.Sprintf("t%d", i), Kind: ir.ItemToolCall, Tool: shell(fmt.Sprintf("solax task send tester step %d", i))}, now))
 	}
 	return evs
+}
+
+func shell(cmd string) *ir.ToolCall {
+	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
+}
+
+func done(seq uint64, it ir.Item, at time.Time) ir.Event {
+	if it.Status == "" {
+		it.Status = ir.StatusCompleted
+	}
+	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &it, At: at}
 }

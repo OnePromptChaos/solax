@@ -7,14 +7,18 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
-	ui.Row(c).Height(topBar).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 10, 0, max(bar.Left, 16)).DragWindow().Children(func() {
+func (d *desktop) sidebar(c *ui.Context, pal *theme.Palette, bar ui.TitleBar) {
+	ui.Row(c).Height(widget.HeaderH).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 10, 0, max(bar.Left, 16)).DragWindow().Children(func() {
 		ui.Spacer(c)
-		iconButton(c, "hide-sidebar", sidebarIcon, tip(locales.HideSidebar(), "sidebar.toggle"), pal, func() { d.run("sidebar.toggle") })
+		widget.IconButton(c, "hide-sidebar", icon.Sidebar, text.Tip(locales.HideSidebar(), "sidebar.toggle"), func() { d.run("sidebar.toggle") })
 	})
 	ui.Column(c.Key("nav")).Shrink(0).Padding(0, 8).Gap(1).Children(func() {
 		for _, p := range navPages {
@@ -35,25 +39,25 @@ func (d *desktop) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
 	c.After(20 * time.Second)
 }
 
-func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
-	label := title(p.action)
+func (d *desktop) navRow(c *ui.Context, pal *theme.Palette, p navPage) {
+	label := text.ActionTitle(p.action)
 	selected := d.page == p.id && (p.id != pageTasks || d.taskSel == "") && (p.id != pageWorkflows || d.wf.sel == "")
-	row := sideRow(c, pal, p.id, selected).Label(label).Tooltip(tip(label, p.action))
-	fg := pal.textMuted
+	row := widget.SideRow(c, p.id, selected).Label(label).Tooltip(text.Tip(label, p.action))
+	fg := pal.TextMuted
 	if selected {
-		fg = pal.text
+		fg = pal.Text
 	}
 	row.Children(func() {
 		ui.Icon(c, p.icon).Size(14, 14).TextColor(fg).Shrink(0)
-		ui.Text(c, label).FontSize(13).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(c, label).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		switch p.id {
 		case pageChat:
 			if d.rem.Super().Busy {
-				statusIcon(c, pal, "running", false, 12)
+				widget.StatusIcon(c, "running", false, 12)
 			}
 		case pageTasks:
 			if n := d.countTasks(func(j protocol.Task) bool { return j.State.Active() }); n > 0 {
-				ui.Textf(c, "%d", n).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum")
+				ui.Textf(c, "%d", n).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum")
 			}
 		case pageWorkflows:
 			d.workflowCount(c, pal)
@@ -64,15 +68,15 @@ func (d *desktop) navRow(c *ui.Context, pal *palette, p navPage) {
 	}
 }
 
-func (d *desktop) tasksHead(c *ui.Context, pal *palette) {
+func (d *desktop) tasksHead(c *ui.Context, pal *theme.Palette) {
 	ui.Row(c.Key("tasks-head")).Height(28).Margin(14, 0, 2, 0).Padding(0, 2, 0, 8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.RecentTasks()).FontSize(12).FontWeight(500).TextColor(pal.textFaint).Grow(1)
-		b := ui.ButtonBase(c.Key("organize")).Size(24, 22).Radius(6).Center().TextColor(pal.textFaint).
+		ui.Text(c, locales.RecentTasks()).FontSize(12).FontWeight(500).TextColor(pal.TextFaint).Grow(1)
+		b := ui.ButtonBase(c.Key("organize")).Size(24, 22).Radius(6).Center().TextColor(pal.TextFaint).
 			Label(locales.GroupTasks()).Tooltip(locales.GroupTasks())
 		if b.Hovered() {
-			b.Background(pal.rowHover).TextColor(pal.text)
+			b.Background(pal.RowHover).TextColor(pal.Text)
 		}
-		b.Children(func() { ui.Icon(c, organizeIcon).Size(14, 14) })
+		b.Children(func() { ui.Icon(c, icon.Organize).Size(14, 14) })
 		b.Menu(func(m *ui.Menu) {
 			for _, g := range groupings {
 				if m.Item(g.menu()).Radio(d.grouping == g.id).Chosen() {
@@ -88,7 +92,7 @@ func (d *desktop) taskGroups() []taskGroup {
 	return groupTasks(d.rem.Tasks(), d.rem.Agents(), d.rem.Projects(), d.grouping)
 }
 
-func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
+func (d *desktop) groupView(c *ui.Context, pal *theme.Palette, g taskGroup) {
 	if g.title == "" {
 		for _, j := range g.tasks {
 			d.taskRow(c, pal, j, false)
@@ -96,15 +100,15 @@ func (d *desktop) groupView(c *ui.Context, pal *palette, g taskGroup) {
 		return
 	}
 	closed := d.groupClosed(g.key)
-	head := sideRow(c, pal, "group-"+g.key, false).Label(g.title)
+	head := widget.SideRow(c, "group-"+g.key, false).Label(g.title)
 	if g.tip != "" {
 		head.Tooltip(g.tip)
 	}
 	head.Children(func() {
-		ui.Icon(c, g.icon).Size(14, 14).TextColor(pal.textMuted).Shrink(0)
-		ui.Text(c, g.title).FontSize(13).FontWeight(500).TextColor(pal.textMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Icon(c, g.icon).Size(14, 14).TextColor(pal.TextMuted).Shrink(0)
+		ui.Text(c, g.title).FontSize(13).FontWeight(500).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if closed || head.Hovered() {
-			ui.Icon(c, chevronIcon).Size(8, 8).TextColor(pal.textFaint).Rotate(90 * b2f(!closed)).Shrink(0)
+			ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint).Rotate(90 * b2f(!closed)).Shrink(0)
 		}
 	})
 	if head.Clicked() {
@@ -136,22 +140,22 @@ func (d *desktop) openGroupOf(id string) {
 	}
 }
 
-func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup bool) {
+func (d *desktop) taskRow(c *ui.Context, pal *theme.Palette, j protocol.Task, inGroup bool) {
 	selected := d.page == pageTasks && d.taskSel == j.ID
 	unread := d.inb.Unread(j.ID)
-	row := sideRow(c, pal, j.ID, selected).Label(j.Title).Tooltip(j.Agent + "\n" + clip(j.Prompt, 300))
+	row := widget.SideRow(c, j.ID, selected).Label(j.Title).Tooltip(j.Agent + "\n" + text.Clip(j.Prompt, 300))
 	if inGroup {
 		row.Padding(0, 8, 0, 30)
 	}
 	row.Children(func() {
-		name := ui.Text(c, j.Title).FontSize(13).TextColor(pal.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		name := ui.Text(c, j.Title).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if unread {
 			name.FontWeight(600)
 		}
 		if j.State.Active() || j.State == protocol.TaskFailed || unread {
-			ui.Box(c).Width(24).Shrink(0).AlignItems(ui.End).Children(func() { statusIcon(c, pal, string(j.State), unread, 12) })
+			ui.Box(c).Width(24).Shrink(0).AlignItems(ui.End).Children(func() { widget.StatusIcon(c, string(j.State), unread, 12) })
 		} else {
-			ui.Text(c, since(j.CreatedAt)).FontSize(12).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+			ui.Text(c, text.Since(j.CreatedAt)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
 		}
 	})
 	if row.Clicked() && !selected {
@@ -159,26 +163,14 @@ func (d *desktop) taskRow(c *ui.Context, pal *palette, j protocol.Task, inGroup 
 	}
 }
 
-func sideRow(c *ui.Context, pal *palette, key string, selected bool) ui.Element {
-	row := ui.ButtonBase(c.Key(key)).Height(rowH).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(7).Shrink(0)
-	bg := ui.Transparent
-	switch {
-	case selected:
-		bg = pal.rowSelected
-	case row.Hovered():
-		bg = pal.rowHover
-	}
-	return row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond}))
-}
-
-func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
+func (d *desktop) sidebarFooter(c *ui.Context, pal *theme.Palette) {
 	ui.Row(c).Height(44).Shrink(0).Padding(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
-		gear := iconButton(c, "settings", gearIcon, tip(locales.Settings(), "settings.open"), pal, func() { d.run("settings.open") })
+		gear := widget.IconButton(c, "settings", icon.Gear, text.Tip(locales.Settings(), "settings.open"), func() { d.run("settings.open") })
 		if d.page == pageSettings {
-			gear.Background(pal.rowSelected).TextColor(pal.text)
+			gear.Background(pal.RowSelected).TextColor(pal.Text)
 		}
-		iconButton(c, "palette", searchIcon, tip(locales.GoTo(), "palette.open"), pal, func() { d.run("palette.open") })
-		iconButton(c, "reload", reloadIcon, tip(locales.ActionReload(), "data.reload"), pal, func() { d.run("data.reload") })
+		widget.IconButton(c, "palette", icon.Search, text.Tip(locales.GoTo(), "palette.open"), func() { d.run("palette.open") })
+		widget.IconButton(c, "reload", icon.Reload, text.Tip(locales.ActionReload(), "data.reload"), func() { d.run("data.reload") })
 		ui.Spacer(c)
 		if d.rem.Conn().State != remote.Connected {
 			d.connNote(c, pal)
@@ -190,7 +182,7 @@ func (d *desktop) sidebarFooter(c *ui.Context, pal *palette) {
 	})
 }
 
-func (d *desktop) footerChip(c *ui.Context, pal *palette, state string, unread bool, say func(int) string, is func(protocol.Task) bool) {
+func (d *desktop) footerChip(c *ui.Context, pal *theme.Palette, state string, unread bool, say func(int) string, is func(protocol.Task) bool) {
 	n := d.countTasks(is)
 	if n == 0 {
 		return
@@ -199,22 +191,22 @@ func (d *desktop) footerChip(c *ui.Context, pal *palette, state string, unread b
 	b := ui.ButtonBase(c.Key("chip-"+state)).Height(24).Padding(0, 8, 0, 6).Gap(5).Radius(12).AlignItems(ui.Center).
 		Label(words).Tooltip(locales.FooterOpenNext(words))
 	if b.Hovered() {
-		b.Background(pal.rowHover)
+		b.Background(pal.RowHover)
 	}
 	b.Children(func() {
-		statusIcon(c, pal, state, unread, 12)
-		ui.Textf(c, "%d", n).FontSize(12).FontWeight(500).TextColor(pal.textMuted).FontFeatures("tnum")
+		widget.StatusIcon(c, state, unread, 12)
+		ui.Textf(c, "%d", n).FontSize(12).FontWeight(500).TextColor(pal.TextMuted).FontFeatures("tnum")
 	})
 	if b.Clicked() {
 		d.jumpTo(is)
 	}
 }
 
-func (d *desktop) connNote(c *ui.Context, pal *palette) {
+func (d *desktop) connNote(c *ui.Context, pal *theme.Palette) {
 	conn := d.rem.Conn()
-	dot := pal.danger
+	dot := pal.Danger
 	if conn.State == remote.Connecting {
-		dot = pal.attention
+		dot = pal.Attention
 	}
 	tipText := conn.Server
 	if conn.Err != nil {
@@ -226,7 +218,7 @@ func (d *desktop) connNote(c *ui.Context, pal *palette) {
 	}
 	note.Children(func() {
 		ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0)
-		ui.Text(c, stateWord(conn.State)).FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0)
+		ui.Text(c, text.StateWord(conn.State)).FontSize(12).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
 	})
 }
 

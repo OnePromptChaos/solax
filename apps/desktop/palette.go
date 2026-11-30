@@ -8,6 +8,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -46,7 +50,7 @@ func (d *desktop) taskItems() []paletteItem {
 	for i := range tasks {
 		j := &tasks[i]
 		id := j.ID
-		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + stateWord(string(j.State)) + " · " + ago(j.CreatedAt),
+		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
 			task: j, run: func() { d.openTask(id) }})
 	}
 	return out
@@ -59,13 +63,13 @@ func (d *desktop) actionItems() []paletteItem {
 			continue
 		}
 		id := a.ID
-		icon := returnIcon
+		icon := icon.Return
 		for _, p := range navPages {
 			if p.action == id {
 				icon = p.icon
 			}
 		}
-		out = append(out, paletteItem{group: locales.PaletteActions(), title: strings.TrimSuffix(title(id), "…"), detail: menuTitle(a.Menu),
+		out = append(out, paletteItem{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
 			keys: actions.Glyphs(a.Keys), icon: icon, run: func() { d.run(id) }})
 	}
 	return out
@@ -78,7 +82,7 @@ func (d *desktop) agentItems() []paletteItem {
 		if a.Role == "super" {
 			detail = locales.NavChat() + " · " + detail
 		}
-		out = append(out, paletteItem{group: locales.NavAgents(), title: a.Name, detail: detail, icon: agentIcon,
+		out = append(out, paletteItem{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
 			run: func() { d.goTo(pageAgents) }})
 	}
 	return out
@@ -146,7 +150,7 @@ func fuzzy(query, s string) int {
 	return score*10 - len(r)
 }
 
-func (d *desktop) paletteView(c *ui.Context, pal *palette) {
+func (d *desktop) paletteView(c *ui.Context, pal *theme.Palette) {
 	if !d.pal.open {
 		return
 	}
@@ -154,10 +158,10 @@ func (d *desktop) paletteView(c *ui.Context, pal *palette) {
 	d.pal.index = min(max(d.pal.index, 0), max(len(items)-1, 0))
 	var chosen func()
 	ui.DialogBase(c.Key("palette"), &d.pal.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
-		floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.popover), pal).Clip().Label(locales.GoTo())
+		backdrop.Background(pal.Overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
+		theme.Floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.Popover), pal).Clip().Label(locales.GoTo())
 		ui.Row(c).Height(46).Shrink(0).Padding(0, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, searchIcon).Size(15, 15).TextColor(pal.textFaint)
+			ui.Icon(c, icon.Search).Size(15, 15).TextColor(pal.TextFaint)
 			in := ui.TextInputBase(c.Key("q"), &d.pal.query).Grow(1).FontSize(14).
 				Placeholder(locales.PalettePlaceholder()).Label(locales.PaletteSearch()).AutoFocus()
 			if in.Changed() {
@@ -173,51 +177,51 @@ func (d *desktop) paletteView(c *ui.Context, pal *palette) {
 				chosen = items[d.pal.index].run
 			}
 		})
-		ui.Box(c).Height(1).Shrink(0).Background(pal.divider)
+		ui.Box(c).Height(1).Shrink(0).Background(pal.Divider)
 		reveal := d.pal.reveal
 		d.pal.reveal = false
 		ui.Scroll(c.Key("results")).Grow(1).MinHeight(0).Padding(6).Children(func() {
 			if len(items) == 0 {
-				ui.Text(c, locales.PaletteNoMatches()).FontSize(13).TextColor(pal.textFaint).Padding(12)
+				ui.Text(c, locales.PaletteNoMatches()).FontSize(13).TextColor(pal.TextFaint).Padding(12)
 			}
 			group := ""
 			for i, it := range items {
 				if d.pal.query == "" && it.group != group {
 					group = it.group
-					ui.Text(c, group).FontSize(12).FontWeight(500).TextColor(pal.textFaint).Padding(10, 10, 4, 10)
+					ui.Text(c, group).FontSize(12).FontWeight(500).TextColor(pal.TextFaint).Padding(10, 10, 4, 10)
 				}
 				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8).Label(it.title)
 				if i == d.pal.index {
-					row.Background(pal.rowSelected)
+					row.Background(pal.RowSelected)
 					if reveal {
 						row.ScrollIntoView()
 					}
 				} else if row.Hovered() {
-					row.Background(pal.rowHover)
+					row.Background(pal.RowHover)
 				}
 				if row.Clicked() {
 					chosen = it.run
 				}
 				row.Children(func() {
 					if it.task != nil {
-						statusIcon(c, pal, string(it.task.State), d.inb.Unread(it.task.ID), 14)
+						widget.StatusIcon(c, string(it.task.State), d.inb.Unread(it.task.ID), 14)
 					} else {
-						ui.Icon(c, it.icon).Size(14, 14).TextColor(pal.textFaint)
+						ui.Icon(c, it.icon).Size(14, 14).TextColor(pal.TextFaint)
 					}
-					ui.Text(c, it.title).FontSize(13).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(300)
-					ui.Text(c, it.detail).FontSize(12.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					ui.Text(c, it.title).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(300)
+					ui.Text(c, it.detail).FontSize(12.5).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if it.keys != "" {
-						kbd(c, pal, it.keys)
+						widget.Kbd(c, it.keys)
 					}
 				})
 			}
 		})
 		ui.Row(c).Height(34).Shrink(0).Padding(0, 14).Gap(14).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(pal.divider).Children(func() {
+			BorderWidth(1, 0, 0, 0).BorderColor(pal.Divider).Children(func() {
 			for _, k := range [][2]string{{"↑↓", locales.PaletteMove()}, {"↩", locales.PaletteOpen()}, {"esc", locales.Close()}} {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					kbd(c, pal, k[0])
-					ui.Text(c, k[1]).FontSize(12).TextColor(pal.textFaint).SingleLine()
+					widget.Kbd(c, k[0])
+					ui.Text(c, k[1]).FontSize(12).TextColor(pal.TextFaint).SingleLine()
 				})
 			}
 		})
@@ -226,8 +230,4 @@ func (d *desktop) paletteView(c *ui.Context, pal *palette) {
 		d.pal.open = false
 		chosen()
 	}
-}
-
-func kbd(c *ui.Context, pal *palette, keys string) {
-	ui.Text(c, keys).FontSize(11).TextColor(pal.textMuted).Padding(1, 5).Radius(4).Background(pal.kbd).SingleLine().Shrink(0)
 }

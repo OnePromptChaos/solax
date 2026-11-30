@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -57,7 +58,7 @@ func (d *desktop) taskEnded(j protocol.Task, notify bool) {
 	if j.State == protocol.TaskFailed {
 		title = locales.NotifyFailed(j.Agent)
 		if j.Error != "" {
-			body += ": " + clip(j.Error, 140)
+			body += ": " + text.Clip(j.Error, 140)
 		}
 	}
 	d.notes.notify(j.ID, title, body)

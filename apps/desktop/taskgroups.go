@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -79,19 +80,19 @@ func groupTasks(tasks []protocol.Task, agents []protocol.Agent, projects []proto
 
 func groupOf(j protocol.Task, agents []protocol.Agent, projects []protocol.Project, id string) taskGroup {
 	if id == "agent" {
-		g := taskGroup{key: "agent:" + j.Agent, title: j.Agent, icon: agentIcon}
+		g := taskGroup{key: "agent:" + j.Agent, title: j.Agent, icon: icon.Agent}
 		if a, ok := agentOf(j, agents); ok {
 			g.tip = string(a.Runtime) + " · " + a.Machine
 			if a.Role == "super" {
-				g.icon = sparklesIcon
+				g.icon = icon.Sparkles
 			}
 		}
 		return g
 	}
 	if j.ProjectID == "" {
-		return taskGroup{key: "project:", title: locales.GroupNoProject(), tip: locales.GroupNoProjectTip(), icon: folderIcon}
+		return taskGroup{key: "project:", title: locales.GroupNoProject(), tip: locales.GroupNoProjectTip(), icon: icon.Folder}
 	}
-	g := taskGroup{key: "project:" + j.ProjectID, title: j.Project, icon: folderIcon}
+	g := taskGroup{key: "project:" + j.ProjectID, title: j.Project, icon: icon.Folder}
 	for _, p := range projects {
 		if p.ID == j.ProjectID {
 			g.tip = locales.DirOn(p.Path, p.Machine)

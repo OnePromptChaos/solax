@@ -1,4 +1,4 @@
-package main
+package transcript
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -24,7 +24,12 @@ const (
 	blockWorking
 )
 
-type block struct {
+type Live struct {
+	Kind string
+	Text string
+}
+
+type Block struct {
 	start *ir.Event
 	kind  blockKind
 	key   string
@@ -46,8 +51,8 @@ type step struct {
 
 func (s step) running() bool { return s.status == ir.StatusInProgress }
 
-func eventBlocks(evs []ir.Event, live map[string]remote.Live, busy bool) []block {
-	var t transcript
+func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
+	var t builder
 	started := map[string]time.Time{}
 	var work *ir.Event
 	for i := range evs {
@@ -72,11 +77,11 @@ func eventBlocks(evs []ir.Event, live map[string]remote.Live, busy bool) []block
 		case ir.TurnCompleted:
 			t.endTurn(e.Turn)
 			if e.Turn != nil && e.Turn.Error != nil {
-				t.note(block{key: "turn-" + e.TurnID, text: locales.TurnFailed(e.Turn.Error.Message), warn: true})
+				t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(e.Turn.Error.Message), warn: true})
 			}
 		case ir.NoticeEmitted:
 			if n := e.Notice; n != nil && n.Level != "info" {
-				t.note(block{key: noteKey(*e), text: n.Message, warn: true})
+				t.note(Block{key: noteKey(*e), text: n.Message, warn: true})
 			}
 		}
 		if len(t.blocks) > before {
@@ -104,7 +109,7 @@ func eventBlocks(evs []ir.Event, live map[string]remote.Live, busy bool) []block
 			}
 		case "text":
 			if strings.TrimSpace(l.Text) != "" {
-				t.blocks = append(t.blocks, block{kind: blockReply, key: id, text: l.Text, live: true, start: work})
+				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: work})
 			}
 		}
 	}
@@ -121,9 +126,20 @@ func eventBlocks(evs []ir.Event, live map[string]remote.Live, busy bool) []block
 	return t.blocks
 }
 
-type transcript struct{ blocks []block }
+func Activity(evs []ir.Event, live map[string]Live) string {
+	if len(evs) == 0 {
+		return ""
+	}
+	bs := eventBlocks(evs, live, true)
+	if n := len(bs); n > 0 && bs[n-1].live && bs[n-1].kind == blockSteps {
+		return text.Clip(stepsTitle(bs[n-1]), 72)
+	}
+	return ""
+}
 
-func (t *transcript) endTurn(turn *ir.Turn) {
+type builder struct{ blocks []Block }
+
+func (t *builder) endTurn(turn *ir.Turn) {
 	status := ir.StatusInterrupted
 	if turn != nil && turn.Status == ir.TurnOK {
 		status = ir.StatusCompleted
@@ -137,15 +153,15 @@ func (t *transcript) endTurn(turn *ir.Turn) {
 	}
 }
 
-func (t *transcript) item(it *ir.Item, d time.Duration) {
+func (t *builder) item(it *ir.Item, d time.Duration) {
 	switch it.Kind {
 	case ir.ItemUserMessage:
 		if text := strings.TrimSpace(it.Text); text != "" {
-			t.blocks = append(t.blocks, block{kind: blockUser, key: it.ID, text: text})
+			t.blocks = append(t.blocks, Block{kind: blockUser, key: it.ID, text: text})
 		}
 	case ir.ItemAgentMessage:
 		if text := strings.TrimSpace(it.Text); text != "" {
-			t.blocks = append(t.blocks, block{kind: blockReply, key: it.ID, text: text})
+			t.blocks = append(t.blocks, Block{kind: blockReply, key: it.ID, text: text})
 		}
 	case ir.ItemReasoning:
 		if strings.TrimSpace(it.Text) != "" || d > 0 {
@@ -156,14 +172,14 @@ func (t *transcript) item(it *ir.Item, d time.Duration) {
 			t.addStep(step{id: it.ID, kind: ir.ItemToolCall, tool: it.Tool, status: it.Status, took: d})
 		}
 	case ir.ItemCompaction:
-		t.note(block{key: it.ID, text: locales.Compacted()})
+		t.note(Block{key: it.ID, text: locales.Compacted()})
 	}
 }
 
-func (t *transcript) addStep(s step) {
+func (t *builder) addStep(s step) {
 	last := len(t.blocks) - 1
 	if last < 0 || t.blocks[last].kind != blockSteps {
-		t.blocks = append(t.blocks, block{kind: blockSteps, key: "steps-" + s.id})
+		t.blocks = append(t.blocks, Block{kind: blockSteps, key: "steps-" + s.id})
 		last++
 	}
 	b := &t.blocks[last]
@@ -174,7 +190,7 @@ func (t *transcript) addStep(s step) {
 	b.steps = append(b.steps, s)
 }
 
-func (t *transcript) note(b block) {
+func (t *builder) note(b Block) {
 	b.kind = blockNote
 	t.blocks = append(t.blocks, b)
 }
@@ -190,7 +206,7 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.Live, busy bool) []block {
+func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, busy bool) []Block {
 	type lead struct {
 		start *ir.Event
 		text  string
@@ -199,7 +215,7 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.
 	var (
 		leads   []lead
 		pending lead
-		tail    []block
+		tail    []Block
 	)
 	for _, b := range eventBlocks(evs, live, busy) {
 		switch {
@@ -221,10 +237,10 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.
 		}
 	}
 
-	var out []block
+	var out []Block
 	inputs := chatInputEvents(msgs, evs)
 	received := make(map[string]time.Time)
-	insertWork := func(start *ir.Event, blocks ...block) {
+	insertWork := func(start *ir.Event, blocks ...Block) {
 		at := len(out)
 		for start != nil && at > 0 && out[at-1].kind == blockUser {
 			id := out[at-1].key
@@ -249,14 +265,14 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.
 		}
 		carried.steps = append(carried.steps, l.steps...)
 	}
-	take := func(live bool) []block {
+	take := func(live bool) []Block {
 		steps := carried.steps
 		carried = lead{}
 		if len(steps) == 0 {
 			return nil
 		}
 		live = live || slices.ContainsFunc(steps, step.running)
-		return []block{{kind: blockSteps, key: "steps-" + steps[0].id, steps: steps, live: live}}
+		return []Block{{kind: blockSteps, key: "steps-" + steps[0].id, steps: steps, live: live}}
 	}
 	walk := func(ls []lead) {
 		for _, l := range ls {
@@ -272,16 +288,16 @@ func chatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]remote.
 		switch m.Author.Kind {
 		case "human":
 			received[m.ID] = m.CreatedAt
-			out = append(out, block{kind: blockUser, key: m.ID, text: m.Text})
+			out = append(out, Block{kind: blockUser, key: m.ID, text: m.Text})
 		case "system":
 			if ev, ok := parseEvent(m.Text); ok {
-				out = append(out, block{kind: blockEvent, key: m.ID, ev: ev})
+				out = append(out, Block{kind: blockEvent, key: m.ID, ev: ev})
 			} else {
-				out = append(out, block{kind: blockNote, key: m.ID, text: m.Text})
+				out = append(out, Block{kind: blockNote, key: m.ID, text: m.Text})
 			}
 		default:
 			text := strings.TrimSpace(m.Text)
-			reply := block{kind: blockReply, key: m.ID, text: m.Text}
+			reply := Block{kind: blockReply, key: m.ID, text: m.Text}
 			k := slices.IndexFunc(leads[next:], func(l lead) bool { return l.text == text })
 			if k < 0 {
 				insertWork(nil, reply)
@@ -323,29 +339,29 @@ func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 
 	return inputs
 }
 
-func taskBlocks(j protocol.Task, evs []ir.Event, live map[string]remote.Live) []block {
+func TaskBlocks(j protocol.Task, evs []ir.Event, live map[string]Live) []Block {
 	blocks := eventBlocks(evs, live, j.State.Active())
 	prompt := strings.TrimSpace(j.Prompt)
-	if prompt != "" && !slices.ContainsFunc(blocks, func(b block) bool { return b.kind == blockUser && b.text == prompt }) {
-		blocks = slices.Insert(blocks, 0, block{kind: blockUser, key: "prompt-" + j.ID, text: prompt})
+	if prompt != "" && !slices.ContainsFunc(blocks, func(b Block) bool { return b.kind == blockUser && b.text == prompt }) {
+		blocks = slices.Insert(blocks, 0, Block{kind: blockUser, key: "prompt-" + j.ID, text: prompt})
 	}
 	if len(evs) == 0 && j.Result != "" {
-		blocks = append(blocks, block{kind: blockReply, key: "result-" + j.ID, text: j.Result})
+		blocks = append(blocks, Block{kind: blockReply, key: "result-" + j.ID, text: j.Result})
 	}
 	if j.Error != "" {
-		blocks = append(blocks, block{kind: blockNote, key: "error-" + j.ID, text: j.Error, warn: true})
+		blocks = append(blocks, Block{kind: blockNote, key: "error-" + j.ID, text: j.Error, warn: true})
 	}
 	return blocks
 }
 
-func withWorking(blocks []block, busy bool) []block {
+func WithWorking(blocks []Block, busy bool) []Block {
 	if !busy {
 		return blocks
 	}
 	if n := len(blocks); n > 0 && blocks[n-1].live && (blocks[n-1].kind == blockSteps || blocks[n-1].kind == blockReply) {
 		return blocks
 	}
-	return append(blocks, block{kind: blockWorking, key: "working"})
+	return append(blocks, Block{kind: blockWorking, key: "working"})
 }
 
 func toolVerb(t *ir.ToolCall) string {
@@ -374,13 +390,13 @@ func toolArg(t *ir.ToolCall) string {
 		for i, f := range t.Files {
 			paths[i] = f.Path
 		}
-		return clip(strings.Join(paths, ", "), 120)
+		return text.Clip(strings.Join(paths, ", "), 120)
 	}
 	var in map[string]any
 	_ = json.Unmarshal(t.Input, &in)
 	for _, k := range []string{"command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt"} {
 		if v, ok := in[k].(string); ok && v != "" {
-			return clip(v, 120)
+			return text.Clip(v, 120)
 		}
 	}
 	if t.Class == ir.ToolMCP || t.Class == ir.ToolOther {
@@ -389,7 +405,7 @@ func toolArg(t *ir.ToolCall) string {
 	return t.Name
 }
 
-func stepsTitle(b block) string {
+func stepsTitle(b Block) string {
 	if b.live {
 		for _, s := range slices.Backward(b.steps) {
 			if s.running() && s.kind == ir.ItemToolCall {
