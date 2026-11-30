@@ -9,6 +9,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -326,7 +327,7 @@ func (d *desktop) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tl
 		})
 	})
 	if (s.Kind == "task" || s.Kind == "reply") && s.Target != "" && b.Clicked() {
-		d.openTask(s.Target)
+		c.Router().Push(route.Task(s.Target))
 	}
 	return b
 }

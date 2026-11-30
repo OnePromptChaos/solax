@@ -1,12 +1,23 @@
 package route
 
-import "net/url"
+import (
+	"net/url"
+	"strings"
+)
 
 func Chat() string { return "/chat" }
 
 func Tasks() string { return "/tasks" }
 
 func Task(id string) string { return "/tasks/" + url.PathEscape(id) }
+
+func TaskID(path string) (string, bool) {
+	id, ok := strings.CutPrefix(path, Tasks()+"/")
+	if !ok || id == "" {
+		return "", false
+	}
+	return id, true
+}
 
 func Workflows() string { return "/workflows" }
 

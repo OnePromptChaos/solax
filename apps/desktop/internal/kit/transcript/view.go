@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -36,10 +37,8 @@ type fold struct {
 }
 
 type Viewer struct {
-	Task         func(id string) (protocol.Task, bool)
-	Run          func(id string) (protocol.Workflow, bool)
-	OpenTask     func(id string)
-	OpenWorkflow func(id string)
+	Task func(id string) (protocol.Task, bool)
+	Run  func(id string) (protocol.Workflow, bool)
 
 	folds map[string]*fold
 	md    markdown.Options
@@ -135,15 +134,14 @@ func noteView(c *ui.Context, pal *theme.Palette, b Block) {
 func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 	ev := b.ev
 	svg, state, detail, action := icon.Agent, ev.state, "", locales.OpenTask()
-	open := func() { v.OpenTask(ev.id) }
+	rt, target := c.Router(), route.Task(ev.id)
 	switch ev.kind {
 	case "task":
 		if j, ok := v.Task(ev.id); ok {
 			detail = j.Title
 		}
 	case "workflow":
-		svg, action = icon.Workflow, locales.OpenWorkflow()
-		open = func() { v.OpenWorkflow(ev.id) }
+		svg, action, target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
 		w, known := v.Run(ev.id)
 		switch {
 		case ev.question != "":
@@ -189,8 +187,8 @@ func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 			ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint)
 		})
 	})
-	if card.Clicked() {
-		open()
+	if card.Clicked() && rt != nil {
+		rt.Push(target)
 	}
 }
 

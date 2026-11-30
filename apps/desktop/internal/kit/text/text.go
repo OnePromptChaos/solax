@@ -92,6 +92,8 @@ var actionTitles = map[string]func() string{
 	"nav.agents":     locales.NavAgents,
 	"nav.projects":   locales.NavProjects,
 	"nav.machines":   locales.NavMachines,
+	"nav.back":       locales.ActionBack,
+	"nav.forward":    locales.ActionForward,
 	"sidebar.toggle": locales.ActionToggleSidebar,
 	"theme.toggle":   locales.ActionToggleDark,
 	"data.reload":    locales.ActionReload,

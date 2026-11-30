@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -100,16 +101,16 @@ func sampleDoneRun(at time.Time) protocol.WorkflowItem {
 
 func TestWorkflowsPage(t *testing.T) {
 	d := sampleDesktop(t)
-	d.page = pageWorkflows
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflows())
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"Workflows", "Runs", "Saved", "fix-until-pass", "update-and-review", "asks", "Coder fixes, reviewer checks, until the review passes"} {
 		if !tt.HasText(want) {
 			t.Errorf("list: no %q in %q", want, tt.Texts())
 		}
 	}
 
-	d.wf.sel = "wfl_1"
-	tt = ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow("wfl_1"))
+	tt = ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{
 		"The workflow asks", "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
 		"Progress", "Graph", "Rail", "Code", "Review", "Ship", "Waits for your answer", "fix", "2 of 3 rounds", "R2", "R2 · fix round 2",
@@ -120,8 +121,8 @@ func TestWorkflowsPage(t *testing.T) {
 		}
 	}
 
-	d.wf.sel = "wfl_2"
-	tt = ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow("wfl_2"))
+	tt = ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"Result", "wfl_0", "\"pass\": true"} {
 		if !tt.HasText(want) {
 			t.Errorf("done run: no %q in %q", want, tt.Texts())
@@ -143,8 +144,8 @@ func TestWorkflowPushes(t *testing.T) {
 		t.Fatalf("runs = %+v", runs)
 	}
 
-	d.page = pageWorkflows
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflows())
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"Fix the auth bug", "Update the docs", "asks"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q in %q", want, tt.Texts())
@@ -174,31 +175,34 @@ func TestOpenQuestionAndResult(t *testing.T) {
 func TestSavedWorkflow(t *testing.T) {
 	d := sampleDesktop(t)
 	s := d.rem.Workflows().Saved[0]
-	d.page, d.wf.sel = pageWorkflows, s.Name
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow(s.Name))
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"Run it", "A change that must pass a review", "Phase 2: Review", "Up to 5 rounds", "Arguments", "Run"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
 	}
 	d.wf.args = "{not json"
-	d.startSaved(s.Name)
-	if d.status != "The arguments are not valid JSON." || d.wf.busy {
-		t.Fatalf("status = %q, busy = %v", d.status, d.wf.busy)
+	if err := tt.Click("Run"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("The arguments are not valid JSON.") || d.wf.busy || d.sh.Location() != route.Workflow(s.Name) {
+		t.Fatalf("busy = %v at %q: %q", d.wf.busy, d.sh.Location(), tt.Texts())
 	}
 }
 
 func TestRunSummary(t *testing.T) {
 	d := sampleDesktop(t)
-	d.page, d.wf.sel = pageWorkflows, "wfl_2"
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow("wfl_2"))
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"Status", "Done", "Duration", "Steps", "1 task", "Started by", "You", "wfl_2", "Resumes", "wfl_0"} {
 		if !tt.HasText(want) {
 			t.Errorf("done: no %q in %q", want, tt.Texts())
 		}
 	}
-	d.wf.sel = "wfl_4"
-	tt = ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow("wfl_4"))
+	tt = ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"“review again” failed in round 2", "go test: 3 failures", "Open task", "Run again from here", "stopped in round 2", "1 failed"} {
 		if !tt.HasText(want) {
 			t.Errorf("failed: no %q in %q", want, tt.Texts())

@@ -31,6 +31,15 @@ func (s *State) UpsertAgent(a protocol.Agent) {
 	d.agents = append(d.agents, a)
 }
 
+func (s *State) UpsertProject(p protocol.Project) {
+	d := &s.data
+	if i := slices.IndexFunc(d.projects, func(x protocol.Project) bool { return x.ID == p.ID }); i >= 0 {
+		d.projects[i] = p
+		return
+	}
+	d.projects = append(d.projects, p)
+}
+
 func (s *State) ReloadSetup() {
 	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		agents, err := c.Agents(ctx)

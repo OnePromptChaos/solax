@@ -33,4 +33,10 @@ func TestSetupPush(t *testing.T) {
 	if ag := s.Agents(); len(ag) != 3 || ag[0].Instructions != "Be brief." || ag[2].ID != "a3" {
 		t.Fatalf("agents = %+v", ag)
 	}
+
+	s.UpsertProject(protocol.Project{ID: "p1", Name: "solax"})
+	s.UpsertProject(protocol.Project{ID: "p2", Name: "app"})
+	if ps := s.Projects(); len(ps) != 2 || ps[0].Name != "solax" || ps[1].ID != "p2" {
+		t.Fatalf("projects = %+v", ps)
+	}
 }

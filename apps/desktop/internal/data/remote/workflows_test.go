@@ -87,3 +87,17 @@ func TestWorkflowLoadFails(t *testing.T) {
 	l.until("list reload", func() bool { return s.data.items["wfl_1"].dirty })
 	l.until("retry", func() bool { _, ok := s.Workflow("wfl_1"); return ok })
 }
+
+func TestReloadWorkflowsWithoutClient(t *testing.T) {
+	l := newLoop(t)
+	s := New(l.post)
+	r := &record{}
+	r.hook(s)
+	s.ReloadWorkflows()
+	s.Seed(Snapshot{})
+	s.ReloadWorkflows()
+	l.idle()
+	if len(r.errs) != 0 {
+		t.Fatalf("a reload without a client reported %v", r.errs)
+	}
+}

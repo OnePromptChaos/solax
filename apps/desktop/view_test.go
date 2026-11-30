@@ -3,16 +3,16 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/actions"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -59,8 +59,8 @@ func TestTaskTranscript(t *testing.T) {
 		}},
 	})
 
-	d.page, d.taskSel = pageTasks, "tsk_1"
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Task("tsk_1"))
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"coder", "Fix the bug", "1 tool used", "Fixed"} {
 		if !tt.HasText(want) {
 			t.Fatalf("tasks page lacks %q: %q", want, tt.Texts())
@@ -82,23 +82,32 @@ func TestTaskTranscript(t *testing.T) {
 	}
 }
 
-func TestActions(t *testing.T) {
+func TestActionsHaveHandlers(t *testing.T) {
 	d := testDesktop(t)
-	for _, p := range navPages {
-		d.run(p.action)
-		if d.page != p.id {
-			t.Fatalf("%s opened %q", p.action, d.page)
+	for _, a := range actions.All {
+		if !d.sh.Handles(a.ID) {
+			t.Errorf("action %s has no handler", a.ID)
 		}
 	}
-	d.run("settings.open")
-	if d.page != pageSettings {
-		t.Fatalf("settings.open opened %q", d.page)
+}
+
+func TestActions(t *testing.T) {
+	d := testDesktop(t)
+	for _, tc := range []struct{ id, loc string }{
+		{"nav.tasks", route.Tasks()},
+		{"nav.workflows", route.Workflows()},
+		{"nav.agents", route.Agents()},
+		{"nav.projects", route.Projects()},
+		{"nav.machines", route.Machines()},
+		{"nav.chat", route.Chat()},
+		{"settings.open", route.Settings()},
+	} {
+		if !d.sh.Run(tc.id) || d.sh.Location() != tc.loc {
+			t.Fatalf("%s opened %q", tc.id, d.sh.Location())
+		}
 	}
-	d.run("sidebar.toggle")
-	if !d.look.SidebarHidden {
-		t.Fatal("sidebar did not hide")
-	}
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Run("sidebar.toggle")
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	tt.Advance(time.Second)
 	if !tt.HasText("Server URL") {
 		t.Fatalf("settings page not shown: %q", tt.Texts())
@@ -106,35 +115,37 @@ func TestActions(t *testing.T) {
 	if tt.HasText("Machines") {
 		t.Fatal("sidebar still shows after it hid")
 	}
+	d.sh.Run("nav.back")
+	tt.Frame()
+	if d.sh.Location() != route.Chat() || !tt.HasText("Solax is not set up") {
+		t.Fatalf("nav.back opened %q: %q", d.sh.Location(), tt.Texts())
+	}
 }
 
 func TestPrefsRoundTrip(t *testing.T) {
 	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
 	path := t.TempDir() + "/app.json"
 	d := newDesktop(st, local.New(path, noPost))
-	if d.page != pageChat || d.look.SidebarWidth != defaultSidebar || d.grouping != defaultGrouping || d.look.Theme != theme.Default {
-		t.Fatalf("defaults: page %q width %v grouping %q theme %q", d.page, d.look.SidebarWidth, d.grouping, d.look.Theme)
+	if d.sh.Location() != route.Chat() || d.grouping != defaultGrouping {
+		t.Fatalf("defaults: location %q grouping %q", d.sh.Location(), d.grouping)
 	}
-	d.openTask("tsk_7")
-	d.look.SidebarWidth, d.look.SidebarHidden = 300, true
+	d.sh.Replace(route.Task("tsk_7"))
+	ui.NewTester(d.sh.View, 1240, 820)
 	d.grouping, d.wf.view = "agent", viewRail
 	d.setGroupClosed("agent:coder", true)
 	d.quit()
 
 	d2 := newDesktop(st, local.New(path, noPost))
-	if d2.page != pageTasks || d2.taskSel != "tsk_7" || d2.look.SidebarWidth != 300 || !d2.look.SidebarHidden ||
-		d2.grouping != "agent" || d2.wf.view != viewRail || !d2.groupClosed("agent:coder") {
-		t.Fatalf("restored look %+v grouping %q view %q page %q task %q closed %v",
-			d2.look, d2.grouping, d2.wf.view, d2.page, d2.taskSel, d2.closedGroups)
+	if d2.sh.Location() != route.Task("tsk_7") || d2.grouping != "agent" || d2.wf.view != viewRail || !d2.groupClosed("agent:coder") {
+		t.Fatalf("restored location %q grouping %q view %q closed %v", d2.sh.Location(), d2.grouping, d2.wf.view, d2.closedGroups)
 	}
 
 	if err := st.Save(profile.Profile{Name: "home", Server: "http://moved"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	d3 := newDesktop(st, local.New(path, noPost))
-	if d3.page != pageChat || d3.taskSel != "" || len(d3.closedGroups) != 0 || d3.look.SidebarWidth != 300 || d3.grouping != "agent" {
-		t.Fatalf("after the server moved: page %q task %q closed %v width %v grouping %q",
-			d3.page, d3.taskSel, d3.closedGroups, d3.look.SidebarWidth, d3.grouping)
+	if d3.sh.Location() != route.Chat() || len(d3.closedGroups) != 0 || d3.grouping != "agent" {
+		t.Fatalf("after the server moved: location %q closed %v grouping %q", d3.sh.Location(), d3.closedGroups, d3.grouping)
 	}
 }
 
@@ -145,30 +156,39 @@ func TestProfileSwitch(t *testing.T) {
 		{ID: "tsk_1", Agent: "coder", State: "done", Title: "One"},
 		{ID: "tsk_2", Agent: "coder", State: "failed", Title: "Two"},
 	}})
-	d.openTask("tsk_1")
+	d.sh.Replace(route.Tasks())
+	tt := ui.NewTester(d.sh.View, 1240, 820)
+	d.sh.Push(route.Task("tsk_1"))
+	tt.Frame()
 	d.inb.MarkUnread("tsk_2")
-	d.setGroupClosed("project:", true)
+	d.setGroupClosed("project:prj_9", true)
 	d.draft, d.pairCode, d.form.open, d.wf.args = "hello", "K7QM", true, "{}"
-	d.look.SidebarHidden = true
 
 	d.switchProfile(work.Name, work.Server)
-	if d.page != pageChat || d.taskSel != "" || d.inb.Unread("tsk_2") || d.groupClosed("project:") {
-		t.Fatalf("work: page %q task %q unread %v closed %v", d.page, d.taskSel, d.inb.IDs(), d.closedGroups)
+	tt.Frame()
+	if d.sh.Location() != route.Chat() || d.inb.Unread("tsk_2") || d.groupClosed("project:prj_9") {
+		t.Fatalf("work: location %q unread %v closed %v", d.sh.Location(), d.inb.IDs(), d.closedGroups)
 	}
-	if d.draft != "" || d.pairCode != "" || d.form.open || d.wf.args != "" || !d.look.SidebarHidden {
-		t.Fatalf("work kept the state of home: draft %q code %q form %v args %q hidden %v",
-			d.draft, d.pairCode, d.form.open, d.wf.args, d.look.SidebarHidden)
+	if d.draft != "" || d.pairCode != "" || d.form.open || d.wf.args != "" {
+		t.Fatalf("work kept the state of home: draft %q code %q form %v args %q", d.draft, d.pairCode, d.form.open, d.wf.args)
 	}
 
 	d.switchProfile(home.Name, home.Server)
-	if d.page != pageTasks || d.taskSel != "tsk_1" || !d.inb.Unread("tsk_2") || !d.groupClosed("project:") {
-		t.Fatalf("home: page %q task %q unread %v closed %v", d.page, d.taskSel, d.inb.IDs(), d.closedGroups)
+	tt.Frame()
+	if d.sh.Location() != route.Task("tsk_1") || !d.inb.Unread("tsk_2") || !d.groupClosed("project:prj_9") {
+		t.Fatalf("home: location %q unread %v closed %v", d.sh.Location(), d.inb.IDs(), d.closedGroups)
+	}
+	d.sh.Run("nav.back")
+	tt.Frame()
+	if d.sh.Location() != route.Task("tsk_1") {
+		t.Fatalf("the switch kept the history of the last profile: back opened %q", d.sh.Location())
 	}
 
 	d.connected(work, "", errors.New("keychain locked"))
-	if name, _ := d.store.Profile(); name != work.Name || d.page != pageSettings || d.status != "keychain locked" ||
+	tt.Frame()
+	if name, _ := d.store.Profile(); name != work.Name || d.sh.Location() != route.Settings() || !tt.HasText("keychain locked") ||
 		d.rem.Loaded() || d.rem.Conn().State != remote.Disconnected {
-		t.Fatalf("token error: profile %q page %q status %q loaded %v conn %+v", name, d.page, d.status, d.rem.Loaded(), d.rem.Conn())
+		t.Fatalf("token error: profile %q location %q loaded %v conn %+v: %q", name, d.sh.Location(), d.rem.Loaded(), d.rem.Conn(), tt.Texts())
 	}
 	d.switchProfile(home.Name, home.Server)
 	if d.inb.SeenAt().IsZero() {
@@ -176,8 +196,9 @@ func TestProfileSwitch(t *testing.T) {
 	}
 
 	d.connected(profile.Profile{}, "", profile.ErrNoProfile)
-	if name, _ := d.store.Profile(); name != "" || d.page != pageSettings || d.status != "" || d.inb.Unread("tsk_2") {
-		t.Fatalf("no profile: profile %q page %q status %q unread %v", name, d.page, d.status, d.inb.IDs())
+	tt.Frame()
+	if name, _ := d.store.Profile(); name != "" || d.sh.Location() != route.Settings() || tt.HasText("keychain locked") || d.inb.Unread("tsk_2") {
+		t.Fatalf("no profile: profile %q location %q unread %v: %q", name, d.sh.Location(), d.inb.IDs(), tt.Texts())
 	}
 }
 
@@ -187,7 +208,7 @@ func TestUnreadTasks(t *testing.T) {
 	a := protocol.Task{ID: "tsk_a", Agent: "coder", State: "running", Title: "Task A", CreatedAt: now}
 	b := protocol.Task{ID: "tsk_b", Agent: "coder", State: "running", Title: "Task B", CreatedAt: now}
 	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{a, b}})
-	d.openTask("tsk_a")
+	d.sh.Push(route.Task("tsk_a"))
 
 	a.State, b.State = "done", "failed"
 	d.rem.UpsertTask(a)
@@ -195,27 +216,32 @@ func TestUnreadTasks(t *testing.T) {
 	if d.inb.Unread("tsk_a") || !d.inb.Unread("tsk_b") {
 		t.Fatalf("unread = %v, want only tsk_b", d.inb.IDs())
 	}
-	tt := ui.NewTester(d.view, 1240, 820)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if !tt.HasText("Task B") || !tt.HasText("1") {
 		t.Fatalf("sidebar lacks the unread task: %q", tt.Texts())
 	}
 	if err := tt.Click("1 failed"); err != nil {
 		t.Fatal(err)
 	}
-	if d.taskSel != "tsk_b" || d.inb.Unread("tsk_b") {
-		t.Fatalf("chip opened %q, unread %v", d.taskSel, d.inb.IDs())
+	if d.sh.Location() != route.Task("tsk_b") || d.inb.Unread("tsk_b") {
+		t.Fatalf("chip opened %q, unread %v", d.sh.Location(), d.inb.IDs())
+	}
+	d.sh.Run("nav.back")
+	tt.Frame()
+	if d.sh.Location() != route.Chat() {
+		t.Fatalf("the chip pushed a second task: back opened %q", d.sh.Location())
 	}
 }
 
 func TestTasksOverview(t *testing.T) {
 	d := testDesktop(t)
 	d.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{{ID: "tsk_1", Agent: "coder", State: "queued", Title: "Write docs", CreatedAt: time.Now()}}})
-	d.openTask("tsk_1")
-	d.run("nav.tasks")
-	if d.taskSel != "" || d.page != pageTasks {
-		t.Fatalf("nav.tasks: page %q task %q", d.page, d.taskSel)
+	d.sh.Replace(route.Task("tsk_1"))
+	d.sh.Run("nav.tasks")
+	if d.sh.Location() != route.Tasks() {
+		t.Fatalf("nav.tasks opened %q", d.sh.Location())
 	}
-	tt := ui.NewTester(d.view, 1240, 820)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if !tt.HasText("1 task, 1 running") {
 		t.Fatalf("overview not shown: %q", tt.Texts())
 	}
@@ -240,31 +266,31 @@ func TestPalette(t *testing.T) {
 		t.Fatalf("zzzq matched %+v", got)
 	}
 
-	d.run("palette.open")
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Run("palette.open")
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if !tt.HasText("Tasks") || !tt.HasText("Actions") {
 		t.Fatalf("palette groups missing: %q", tt.Texts())
 	}
 	tt.Type("run tests")
 	tt.Key(0, ui.KeyEnter)
-	if d.pal.open || d.page != pageTasks || d.taskSel != "tsk_2" {
-		t.Fatalf("palette: open %v page %q task %q", d.pal.open, d.page, d.taskSel)
+	if d.pal.open || d.sh.Location() != route.Task("tsk_2") {
+		t.Fatalf("palette: open %v location %q", d.pal.open, d.sh.Location())
 	}
 
-	d.run("palette.open")
+	d.sh.Run("palette.open")
 	tt.Frame()
 	tt.Type("agents")
 	tt.Key(0, ui.KeyEnter)
-	if d.page != pageAgents {
-		t.Fatalf("palette action opened %q", d.page)
+	if d.sh.Location() != route.Agents() {
+		t.Fatalf("palette action opened %q", d.sh.Location())
 	}
 }
 
 func TestConfirm(t *testing.T) {
 	d := testDesktop(t)
-	d.page = pageAgents
+	d.sh.Replace(route.Agents())
 	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{{ID: "a1", Name: "coder", Runtime: "claude", Machine: "mbp"}}})
-	tt := ui.NewTester(d.view, 1240, 820)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
@@ -277,49 +303,6 @@ func TestConfirm(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Remove coder?") {
 		t.Fatal("Cancel left the question open")
-	}
-}
-
-type fakeNotes struct {
-	shown []string
-	count int
-}
-
-func (f *fakeNotes) notify(_, title, _ string) { f.shown = append(f.shown, title) }
-func (f *fakeNotes) badge(n int)               { f.count = n }
-
-func TestNotifications(t *testing.T) {
-	d := testDesktop(t)
-	notes := &fakeNotes{}
-	d.notes = notes
-	now := time.Now()
-	tasks := []protocol.Task{
-		{ID: "j1", Agent: "coder", State: "running", Title: "One", CreatedAt: now},
-		{ID: "j2", Agent: "tester", State: "running", Title: "Two", CreatedAt: now},
-		{ID: "j3", Agent: "coder", State: "running", Title: "Three", CreatedAt: now},
-	}
-	d.rem.Seed(remote.Snapshot{Tasks: slices.Clone(tasks)})
-
-	tasks[0].State = "done"
-	d.rem.UpsertTask(tasks[0])
-	d.setFocused(false)
-	tasks[1].State, tasks[1].Error = "failed", "exit 1"
-	d.rem.UpsertTask(tasks[1])
-	tasks[2].State = "cancelled"
-	d.rem.UpsertTask(tasks[2])
-
-	if len(notes.shown) != 1 || notes.shown[0] != "tester failed" {
-		t.Fatalf("notifications = %q", notes.shown)
-	}
-	if !d.inb.Unread("j1") || !d.inb.Unread("j2") || !d.inb.Unread("j3") {
-		t.Fatalf("unread = %v", d.inb.IDs())
-	}
-	if notes.count != 1 {
-		t.Fatalf("badge = %d, want 1", notes.count)
-	}
-	d.openTask("j2")
-	if notes.count != 0 || d.inb.Unread("j2") {
-		t.Fatalf("after reading: badge %d unread %v", notes.count, d.inb.IDs())
 	}
 }
 
@@ -359,12 +342,12 @@ func TestUnreadAcrossRestart(t *testing.T) {
 
 func TestAgentsPage(t *testing.T) {
 	d := testDesktop(t)
-	d.page = pageAgents
+	d.sh.Replace(route.Agents())
 	d.rem.Seed(remote.Snapshot{Agents: []protocol.Agent{
 		{ID: "a1", Name: "coder", Runtime: "pi", Description: "Writes code"},
 		{ID: "a2", Name: "solax", Runtime: "pi", Role: "super"},
 	}})
-	tt := ui.NewTester(d.view, 1240, 820)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if !tt.HasText("Make it Solax") || tt.HasText("Add agent") {
 		t.Fatalf("want coder's detail, got %q", tt.Texts())
 	}
@@ -383,14 +366,83 @@ func TestAgentsPage(t *testing.T) {
 	if err := tt.Click("solax"); err != nil {
 		t.Fatal(err)
 	}
-	if d.agentSel != "solax" || tt.HasText("Make it Solax") {
-		t.Fatalf("solax not shown: sel %q", d.agentSel)
+	if d.sh.Location() != route.Agent("solax") || tt.HasText("Make it Solax") {
+		t.Fatalf("solax not shown at %q", d.sh.Location())
+	}
+}
+
+func TestAgentsQuery(t *testing.T) {
+	d := sampleDesktop(t)
+	d.sh.Replace(route.Tasks())
+	tt := ui.NewTester(d.sh.View, 1240, 820)
+	d.sh.Run("nav.agents")
+	tt.Frame()
+	for _, name := range []string{"reviewer", "coder"} {
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		if d.sh.Location() != route.Agent(name) {
+			t.Fatalf("click on %s opened %q", name, d.sh.Location())
+		}
+	}
+	d.sh.Run("nav.back")
+	tt.Frame()
+	if d.sh.Location() != route.Tasks() {
+		t.Fatalf("a row click pushed: back opened %q", d.sh.Location())
+	}
+	d.sh.Run("nav.forward")
+	tt.Frame()
+	if d.sh.Location() != route.Agent("coder") {
+		t.Fatalf("forward opened %q", d.sh.Location())
+	}
+
+	d.sh.Replace(route.Agent("ghost"))
+	tt.Frame()
+	if d.sh.Location() != route.Agents() || !tt.HasText("Make it Solax") {
+		t.Fatalf("a stale query stays at %q: %q", d.sh.Location(), tt.Texts())
+	}
+}
+
+func TestMissingTask(t *testing.T) {
+	d := sampleDesktop(t)
+	d.sh.Replace(route.Tasks())
+	tt := ui.NewTester(d.sh.View, 1240, 820)
+	d.sh.Push(route.Task("tsk_gone"))
+	tt.Frame()
+	if !tt.HasText("Task not found") || !tt.HasText("tsk_gone") {
+		t.Fatalf("no not-found page: %q", tt.Texts())
+	}
+	if err := tt.Click("All tasks"); err != nil {
+		t.Fatal(err)
+	}
+	if d.sh.Location() != route.Tasks() || !tt.HasText("3 tasks, 1 running") {
+		t.Fatalf("All tasks opened %q: %q", d.sh.Location(), tt.Texts())
+	}
+	d.sh.Run("nav.back")
+	tt.Frame()
+	if d.sh.Location() != route.Tasks() {
+		t.Fatalf("All tasks pushed: back opened %q", d.sh.Location())
+	}
+}
+
+func TestOfflineTask(t *testing.T) {
+	d := testDesktop(t)
+	d.sh.Replace(route.Task("tsk_1"))
+	tt := ui.NewTester(d.sh.View, 1240, 820)
+	if !tt.HasText("Cannot reach the server") || tt.HasText("Loading…") {
+		t.Fatalf("no offline page: %q", tt.Texts())
+	}
+	if err := tt.Click("Open Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if d.sh.Location() != route.Settings() {
+		t.Fatalf("Open Settings opened %q", d.sh.Location())
 	}
 }
 
 func TestProjectsPage(t *testing.T) {
 	d := testDesktop(t)
-	d.page = pageProjects
+	d.sh.Replace(route.Projects())
 	snap := remote.Snapshot{
 		Machines: []protocol.Machine{{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved}},
 		Projects: []protocol.Project{
@@ -399,7 +451,7 @@ func TestProjectsPage(t *testing.T) {
 		},
 	}
 	d.rem.Seed(snap)
-	tt := ui.NewTester(d.view, 1240, 820)
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	if !tt.HasText("~/codes/solax") || tt.HasText("Add project") {
 		t.Fatalf("want the detail of solax, got %q", tt.Texts())
 	}
@@ -425,13 +477,13 @@ func TestProjectsPage(t *testing.T) {
 	if err := tt.Click("app"); err != nil {
 		t.Fatal(err)
 	}
-	if d.projectSel != "prj_2" || d.pform.open || !tt.HasText("~/src/app") {
-		t.Fatalf("app not shown: sel %q", d.projectSel)
+	if d.sh.Location() != route.Project("prj_2") || d.pform.open || !tt.HasText("~/src/app") {
+		t.Fatalf("app not shown at %q", d.sh.Location())
 	}
 
 	snap.Projects = append(snap.Projects, protocol.Project{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"})
 	d.rem.Seed(snap)
-	d.projectSel = "prj_3"
+	d.sh.Replace(route.Project("prj_3"))
 	tt.Frame()
 	if err := tt.Click("Edit"); err != nil {
 		t.Fatal(err)
@@ -454,17 +506,17 @@ func TestProjectPatch(t *testing.T) {
 
 func TestStepsWindowFollowsEnd(t *testing.T) {
 	d := testDesktop(t)
-	d.page, d.taskSel = pageTasks, "tsk_1"
+	d.sh.Replace(route.Task("tsk_1"))
 	now := time.Now()
 	evs := longSteps(now)
 	seedSample(d, liveSession(evs))
-	tt := ui.NewTester(d.view, 1000, 640)
+	tt := ui.NewTester(d.sh.View, 1000, 640)
 	tt.Advance(time.Second)
 	if !tt.HasText("solax task send tester step 8") || tt.HasText("solax task send tester step 0") {
 		t.Fatalf("the window does not show the newest step: %q", tt.Texts())
 	}
 	add := func(id, cmd string) {
-		evs = append(evs, done(uint64(len(evs)+1), ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: shell(cmd)}, now))
+		evs = append(evs, done(uint64(len(evs)+1), ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: bash(cmd)}, now))
 		seedSample(d, liveSession(evs))
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -484,23 +536,22 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 
 func TestEventCardsOpen(t *testing.T) {
 	d := testDesktop(t)
-	d.page = pageChat
 	seedSample(d, func(s *remote.Snapshot) {
 		s.Messages = append(s.Messages,
 			protocol.Message{ID: "e1", Seq: 10, Author: protocol.Author{Kind: "system"}, Text: "[task tsk_3] agent coder: done"},
 			protocol.Message{ID: "e2", Seq: 11, Author: protocol.Author{Kind: "system"}, Text: "[workflow wfl_1] fix-until-pass: asks: Ship it?"})
 	})
-	tt := ui.NewTester(d.view, 1000, 900)
+	tt := ui.NewTester(d.sh.View, 1000, 900)
 	tt.Advance(time.Second)
 	if !tt.HasText("Answer") || !tt.HasText("You are doing a README pass") {
 		t.Fatalf("the cards lack their lines: %q", tt.Texts())
 	}
-	if err := tt.Click("Answer"); err != nil || d.page != pageWorkflows || d.wf.sel != "wfl_1" {
-		t.Fatalf("the workflow card opens %v %q", d.page, d.wf.sel)
+	if err := tt.Click("Answer"); err != nil || d.sh.Location() != route.Workflow("wfl_1") {
+		t.Fatalf("the workflow card opens %q: %v", d.sh.Location(), err)
 	}
-	d.page = pageChat
+	d.sh.Run("nav.back")
 	tt.Frame()
-	if err := tt.Click("You are doing a README pass"); err != nil || d.page != pageTasks || d.taskSel != "tsk_3" {
-		t.Fatalf("the task card opens %v %q", d.page, d.taskSel)
+	if err := tt.Click("You are doing a README pass"); err != nil || d.sh.Location() != route.Task("tsk_3") {
+		t.Fatalf("the task card opens %q: %v", d.sh.Location(), err)
 	}
 }

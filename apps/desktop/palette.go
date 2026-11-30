@@ -12,6 +12,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -30,7 +31,7 @@ type paletteItem struct {
 	keys   string
 	icon   *ui.SVG
 	task   *protocol.Task
-	run    func()
+	run    func(r *ui.Router)
 	score  int
 }
 
@@ -51,7 +52,7 @@ func (d *desktop) taskItems() []paletteItem {
 		j := &tasks[i]
 		id := j.ID
 		out = append(out, paletteItem{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
-			task: j, run: func() { d.openTask(id) }})
+			task: j, run: func(r *ui.Router) { r.Push(route.Task(id)) }})
 	}
 	return out
 }
@@ -59,18 +60,16 @@ func (d *desktop) taskItems() []paletteItem {
 func (d *desktop) actionItems() []paletteItem {
 	var out []paletteItem
 	for _, a := range actions.All {
-		if a.ID == "palette.open" {
+		id := a.ID
+		if id == "palette.open" || !d.sh.Handles(id) {
 			continue
 		}
-		id := a.ID
-		icon := icon.Return
-		for _, p := range navPages {
-			if p.action == id {
-				icon = p.icon
-			}
+		svg, ok := navIcons[id]
+		if !ok {
+			svg = icon.Return
 		}
 		out = append(out, paletteItem{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
-			keys: actions.Glyphs(a.Keys), icon: icon, run: func() { d.run(id) }})
+			keys: actions.Glyphs(a.Keys), icon: svg, run: func(*ui.Router) { d.sh.Run(id) }})
 	}
 	return out
 }
@@ -82,8 +81,9 @@ func (d *desktop) agentItems() []paletteItem {
 		if a.Role == "super" {
 			detail = locales.NavChat() + " · " + detail
 		}
+		name := a.Name
 		out = append(out, paletteItem{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
-			run: func() { d.goTo(pageAgents) }})
+			run: func(r *ui.Router) { r.Push(route.Agent(name)) }})
 	}
 	return out
 }
@@ -150,13 +150,14 @@ func fuzzy(query, s string) int {
 	return score*10 - len(r)
 }
 
-func (d *desktop) paletteView(c *ui.Context, pal *theme.Palette) {
+func (d *desktop) paletteView(c *ui.Context, r *ui.Router) {
 	if !d.pal.open {
 		return
 	}
+	pal := theme.For(c)
 	items := matches(d.paletteItems(), d.pal.query)
 	d.pal.index = min(max(d.pal.index, 0), max(len(items)-1, 0))
-	var chosen func()
+	var chosen func(r *ui.Router)
 	ui.DialogBase(c.Key("palette"), &d.pal.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(pal.Overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
 		theme.Floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.Popover), pal).Clip().Label(locales.GoTo())
@@ -228,6 +229,6 @@ func (d *desktop) paletteView(c *ui.Context, pal *theme.Palette) {
 	})
 	if chosen != nil {
 		d.pal.open = false
-		chosen()
+		chosen(r)
 	}
 }

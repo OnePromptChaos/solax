@@ -13,14 +13,23 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) machinesPage(c *ui.Context) {
+func (d *desktop) machinesPage(c *ui.Context, r *ui.Route) {
+	r.Title(locales.NavMachines())
 	pal := theme.For(c)
+	rt := c.Router()
 	machines := d.rem.Machines()
+	id := r.Query("id")
+	cur, ok, exact := pick(machines, func(m protocol.Machine) bool { return m.ID == id })
+	if id != "" && !exact && d.rem.Loaded() {
+		rt.Replace(route.Machines())
+	}
 	widget.ShowPage(c, widget.PageSpec{Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesSubtitle()}, func() {
 		widget.Section(c, "machines", widget.SectionSpec{
 			Title: locales.NavMachines(), Count: text.Count(len(machines)),
@@ -31,11 +40,11 @@ func (d *desktop) machinesPage(c *ui.Context) {
 				widget.Note(c, locales.MachinesEmpty())
 			}
 			for _, m := range machines {
-				d.machineItem(c, pal, m)
+				machineItem(c, pal, rt, m, ok && m.ID == cur.ID)
 			}
 		})
-		if m, ok := d.chosenMachine(); ok {
-			d.machineDetail(c, m)
+		if ok {
+			machineDetail(c, cur)
 		}
 		widget.Section(c, "pair", widget.SectionSpec{
 			Title: locales.MachineApproveTitle(),
@@ -55,23 +64,9 @@ func (d *desktop) machinesPage(c *ui.Context) {
 	})
 }
 
-func (d *desktop) chosenMachine() (protocol.Machine, bool) {
-	machines := d.rem.Machines()
-	for _, m := range machines {
-		if m.ID == d.machineSel {
-			return m, true
-		}
-	}
-	if len(machines) > 0 {
-		return machines[0], true
-	}
-	return protocol.Machine{}, false
-}
-
-func (d *desktop) machineItem(c *ui.Context, pal *theme.Palette, m protocol.Machine) {
-	cur, _ := d.chosenMachine()
+func machineItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, m protocol.Machine, selected bool) {
 	mk, _ := widget.OnOff(m.Online)
-	it := widget.ListItem(c, m.ID, m.ID == cur.ID, m.Name, func() {
+	it := widget.ListItem(c, m.ID, selected, m.Name, func() {
 		widget.Dot(c, mk)
 		ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		if m.State != protocol.MachineApproved {
@@ -92,7 +87,7 @@ func (d *desktop) machineItem(c *ui.Context, pal *theme.Palette, m protocol.Mach
 		ui.Text(c, when).FontSize(12).TextColor(pal.TextFaint).SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
 	})
 	if it.Clicked() {
-		d.machineSel = m.ID
+		rt.Replace(route.Machine(m.ID))
 	}
 }
 
@@ -106,7 +101,7 @@ func stateMark(s protocol.MachineState) widget.Mark {
 	return widget.MarkQuiet
 }
 
-func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
+func machineDetail(c *ui.Context, m protocol.Machine) {
 	mk, word := widget.OnOff(m.Online)
 	widget.Section(c, "detail-"+m.ID, widget.SectionSpec{
 		Title: m.Name, Count: text.StateWord(string(m.State)),
@@ -139,9 +134,10 @@ func (d *desktop) machineDetail(c *ui.Context, m protocol.Machine) {
 	})
 }
 
-func (d *desktop) settingsPage(c *ui.Context) {
+func (d *desktop) settingsPage(c *ui.Context, r *ui.Route) {
+	r.Title(locales.Settings())
 	widget.ShowPage(c, widget.PageSpec{Icon: icon.Gear, Title: locales.Settings(), Sub: locales.SettingsSubtitle()}, func() {
-		d.lookForm(c)
+		d.sh.LookView(c)
 		d.sidebarForm(c)
 		d.localForm(c)
 		d.serverForm(c)
@@ -181,7 +177,7 @@ func (d *desktop) connChip(c *ui.Context) {
 	case remote.Connecting:
 		m = widget.MarkWarn
 	}
-	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(conn.Server + "\n" + errText(conn.Err))).Children(func() {
+	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(conn.Server + "\n" + shell.ErrorText(conn.Err))).Children(func() {
 		widget.Dot(c, m)
 		ui.Text(c, text.StateWord(conn.State)).FontSize(12.5).TextColor(theme.For(c).TextMuted).SingleLine()
 	})
@@ -203,10 +199,10 @@ func (d *desktop) saveServer() {
 		d.update(func() {
 			d.setToken = ""
 			if err != nil {
-				d.status = locales.SettingsError(errText(err))
+				d.sh.ReportError(locales.SettingsError(shell.ErrorText(err)))
 				return
 			}
-			d.goTo(pageChat)
+			d.sh.Push(route.Chat())
 		})
 		if err == nil {
 			d.connect()
@@ -226,7 +222,7 @@ func (d *desktop) profilesView(c *ui.Context) {
 					name := p.Name
 					go func() {
 						if err := d.profiles.Use(name); err != nil {
-							d.update(func() { d.status = errText(err) })
+							d.update(func() { d.sh.ReportError(shell.ErrorText(err)) })
 							return
 						}
 						d.connect()
@@ -264,34 +260,6 @@ func (d *desktop) localForm(c *ui.Context) {
 			if widget.Button(c, "local-use", label, widget.PlainButton, inUse) {
 				go d.useLocal()
 			}
-		})
-	})
-}
-
-func (d *desktop) lookForm(c *ui.Context) {
-	widget.Section(c, "look", widget.SectionSpec{Title: locales.Look()}, func() {
-		widget.Row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if widget.Select(c, "theme", &d.look.Theme, theme.Names).Changed() {
-					d.savePrefs()
-				}
-			})
-		})
-		widget.Row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if a, ok := widget.Choose(c, "appearance", d.look.Appearance, theme.Appearances, theme.AppearanceLabel); ok {
-					d.look.Appearance = a
-					theme.SetAppearance(a)
-					d.savePrefs()
-				}
-			})
-		})
-		widget.Row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
-			ui.Row(c).Width(180).Children(func() {
-				if tag, ok := widget.Choose(c, "language", d.lang, languages(), languageLabel); ok {
-					d.setLanguage(tag)
-				}
-			})
 		})
 	})
 }

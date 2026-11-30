@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -10,11 +11,13 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 )
 
-func (d *desktop) chatPage(c *ui.Context) {
+func (d *desktop) chatPage(c *ui.Context, r *ui.Route) {
+	r.Title(locales.NavChat())
 	pal := theme.For(c)
 	sa, ready := d.rem.SuperAgent()
 	sup := d.rem.Super()
@@ -68,10 +71,11 @@ var suggestions = []suggestion{
 
 func (d *desktop) chatEmpty(c *ui.Context, pal *theme.Palette, ready bool) {
 	if !ready {
+		rt := c.Router()
 		widget.EmptyState(c, widget.EmptySpec{
 			Icon: icon.Sparkles, Title: locales.ChatNoSolaxTitle(),
 			Detail: locales.ChatNoSolaxDetail(),
-			Action: locales.OpenAgents(), Run: func() { d.goTo(pageAgents) },
+			Action: locales.OpenAgents(), Run: func() { rt.Push(route.Agents()) },
 		})
 		return
 	}

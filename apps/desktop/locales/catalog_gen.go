@@ -136,6 +136,34 @@ func (msgs Messages) ActionReload() string {
 	return Catalog.Format(msgs.locale, "actionReload", nil)
 }
 
+// ActionBack says "Back"
+// in the language the app shows.
+//
+// Menu item that goes back to the page shown before.
+func ActionBack() string { return In(i18n.Locale()).ActionBack() }
+
+// ActionBack says "Back"
+// in the language of msgs.
+//
+// Menu item that goes back to the page shown before.
+func (msgs Messages) ActionBack() string {
+	return Catalog.Format(msgs.locale, "actionBack", nil)
+}
+
+// ActionForward says "Forward"
+// in the language the app shows.
+//
+// Menu item that goes forward again, after Back.
+func ActionForward() string { return In(i18n.Locale()).ActionForward() }
+
+// ActionForward says "Forward"
+// in the language of msgs.
+//
+// Menu item that goes forward again, after Back.
+func (msgs Messages) ActionForward() string {
+	return Catalog.Format(msgs.locale, "actionForward", nil)
+}
+
 // MenuGo says "Go"
 // in the language the app shows.
 //
@@ -1794,6 +1822,96 @@ func AllTasks() string { return In(i18n.Locale()).AllTasks() }
 // in the language of msgs.
 func (msgs Messages) AllTasks() string {
 	return Catalog.Format(msgs.locale, "allTasks", nil)
+}
+
+// AllWorkflows says "All workflows"
+// in the language the app shows.
+func AllWorkflows() string { return In(i18n.Locale()).AllWorkflows() }
+
+// AllWorkflows says "All workflows"
+// in the language of msgs.
+func (msgs Messages) AllWorkflows() string {
+	return Catalog.Format(msgs.locale, "allWorkflows", nil)
+}
+
+// Loading says "Loading…"
+// in the language the app shows.
+//
+// Shows in the page header while the app gets an item from the server.
+func Loading() string { return In(i18n.Locale()).Loading() }
+
+// Loading says "Loading…"
+// in the language of msgs.
+//
+// Shows in the page header while the app gets an item from the server.
+func (msgs Messages) Loading() string {
+	return Catalog.Format(msgs.locale, "loading", nil)
+}
+
+// TaskNotFound says "Task not found"
+// in the language the app shows.
+func TaskNotFound() string { return In(i18n.Locale()).TaskNotFound() }
+
+// TaskNotFound says "Task not found"
+// in the language of msgs.
+func (msgs Messages) TaskNotFound() string {
+	return Catalog.Format(msgs.locale, "taskNotFound", nil)
+}
+
+// WorkflowNotFound says "Workflow not found"
+// in the language the app shows.
+func WorkflowNotFound() string { return In(i18n.Locale()).WorkflowNotFound() }
+
+// WorkflowNotFound says "Workflow not found"
+// in the language of msgs.
+func (msgs Messages) WorkflowNotFound() string {
+	return Catalog.Format(msgs.locale, "workflowNotFound", nil)
+}
+
+// NotFoundDetail says "The server has no item “{id}”. Someone may have removed it."
+// in the language the app shows.
+func NotFoundDetail(id string) string { return In(i18n.Locale()).NotFoundDetail(id) }
+
+// NotFoundDetail says "The server has no item “{id}”. Someone may have removed it."
+// in the language of msgs.
+func (msgs Messages) NotFoundDetail(id string) string {
+	return Catalog.Format(msgs.locale, "notFoundDetail", map[string]any{"id": id})
+}
+
+// OfflineTitle says "Cannot reach the server"
+// in the language the app shows.
+//
+// Shows on a page that needs data from the server while the app is not
+// connected.
+func OfflineTitle() string { return In(i18n.Locale()).OfflineTitle() }
+
+// OfflineTitle says "Cannot reach the server"
+// in the language of msgs.
+//
+// Shows on a page that needs data from the server while the app is not
+// connected.
+func (msgs Messages) OfflineTitle() string {
+	return Catalog.Format(msgs.locale, "offlineTitle", nil)
+}
+
+// OfflineDetail says "The app shows this page when it connects again."
+// in the language the app shows.
+func OfflineDetail() string { return In(i18n.Locale()).OfflineDetail() }
+
+// OfflineDetail says "The app shows this page when it connects again."
+// in the language of msgs.
+func (msgs Messages) OfflineDetail() string {
+	return Catalog.Format(msgs.locale, "offlineDetail", nil)
+}
+
+// OpenSettings says "Open Settings"
+// in the language the app shows.
+func OpenSettings() string { return In(i18n.Locale()).OpenSettings() }
+
+// OpenSettings says "Open Settings"
+// in the language of msgs.
+func (msgs Messages) OpenSettings() string {
+	return Catalog.Format(msgs.locale, "openSettings", nil)
 }
 
 // AnotherHost says "Another host"

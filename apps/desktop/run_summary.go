@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -74,7 +75,7 @@ func (d *desktop) runSummary(c *ui.Context, w protocol.Workflow, tl timeline) {
 					ui.Text(c, w.ResumeFrom).Font("monospace").FontSize(11.5).TextColor(pal.Accent).SingleLine()
 				})
 				if b.Clicked() {
-					d.openWorkflow(w.ResumeFrom)
+					c.Router().Push(route.Workflow(w.ResumeFrom))
 				}
 			}
 		})
@@ -171,22 +172,22 @@ func (d *desktop) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline
 		ui.Row(c).Gap(8).Shrink(0).Children(func() {
 			if bad != nil && (bad.Kind == "task" || bad.Kind == "reply") && bad.Target != "" {
 				if widget.Button(c, "open-failed", locales.WorkflowOpenTask(), widget.PlainButton, false) {
-					d.openTask(bad.Target)
+					c.Router().Push(route.Task(bad.Target))
 				}
 			}
 			if widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PrimaryButton, d.wf.busy) {
-				d.resumeWorkflow(w)
+				d.resumeWorkflow(c.Router(), w)
 			}
 		})
 	})
 }
 
-func (d *desktop) resumeWorkflow(w protocol.Workflow) {
+func (d *desktop) resumeWorkflow(rt *ui.Router, w protocol.Workflow) {
 	req := protocol.StartWorkflowRequest{Source: w.Source, Resume: w.ID}
 	if req.Source == "" {
 		req.Name = w.Name
 	}
-	d.startWorkflow(req)
+	d.startWorkflow(rt, req)
 }
 
 func clock(t time.Time) string { return t.Local().Format("15:04") }

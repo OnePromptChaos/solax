@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -23,9 +24,16 @@ type projectForm struct {
 	busy                      bool
 }
 
-func (d *desktop) projectsPage(c *ui.Context) {
+func (d *desktop) projectsPage(c *ui.Context, r *ui.Route) {
+	r.Title(locales.NavProjects())
 	pal := theme.For(c)
+	rt := c.Router()
 	projects := d.rem.Projects()
+	id := r.Query("id")
+	cur, ok, exact := pick(projects, func(p protocol.Project) bool { return p.ID == id })
+	if id != "" && !exact && d.rem.Loaded() {
+		rt.Replace(route.Projects())
+	}
 	widget.ShowPage(c, widget.PageSpec{Icon: icon.Folder, Title: locales.NavProjects(), Sub: locales.ProjectsSubtitle()}, func() {
 		widget.Section(c, "projects", widget.SectionSpec{
 			Title: locales.NavProjects(), Count: text.Count(len(projects)),
@@ -39,41 +47,28 @@ func (d *desktop) projectsPage(c *ui.Context) {
 				widget.Note(c, locales.ProjectsEmpty())
 			}
 			for _, p := range projects {
-				d.projectItem(c, pal, p)
+				d.projectItem(c, pal, rt, p, ok && !d.pform.open && p.ID == cur.ID)
 			}
 		})
-		if p, ok := d.chosenProject(); ok && !d.pform.open {
-			d.projectDetail(c, p)
+		if ok && !d.pform.open {
+			d.projectDetail(c, cur)
 		} else {
-			d.projectFormView(c)
+			d.projectFormView(c, rt)
 		}
 	})
 }
 
-func (d *desktop) chosenProject() (protocol.Project, bool) {
-	projects := d.rem.Projects()
-	for _, p := range projects {
-		if p.ID == d.projectSel {
-			return p, true
-		}
-	}
-	if len(projects) > 0 {
-		return projects[0], true
-	}
-	return protocol.Project{}, false
-}
-
-func (d *desktop) projectItem(c *ui.Context, pal *theme.Palette, p protocol.Project) {
-	cur, _ := d.chosenProject()
+func (d *desktop) projectItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, p protocol.Project, selected bool) {
 	m, _ := widget.OnOff(p.Online)
-	it := widget.ListItem(c, p.ID, !d.pform.open && p.ID == cur.ID, p.Name, func() {
+	it := widget.ListItem(c, p.ID, selected, p.Name, func() {
 		widget.Dot(c, m)
 		ui.Text(c, p.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
 		ui.Text(c, p.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		widget.Chip(c, p.Machine, widget.MarkQuiet)
 	})
 	if it.Clicked() {
-		d.projectSel, d.pform.open = p.ID, false
+		d.pform.open = false
+		rt.Replace(route.Project(p.ID))
 	}
 }
 
@@ -118,7 +113,7 @@ func (d *desktop) projectDetail(c *ui.Context, p protocol.Project) {
 	})
 }
 
-func (d *desktop) projectFormView(c *ui.Context) {
+func (d *desktop) projectFormView(c *ui.Context, rt *ui.Router) {
 	f := &d.pform
 	editing := f.editing != ""
 	machines := d.machineNames()
@@ -144,7 +139,7 @@ func (d *desktop) projectFormView(c *ui.Context) {
 				d.pform = projectForm{}
 			}
 			if widget.Button(c, "save-project", submit, widget.PrimaryButton, !ready) {
-				d.saveProject()
+				d.saveProject(rt)
 			}
 		},
 	}, func() {
@@ -174,7 +169,7 @@ func (d *desktop) projectFormView(c *ui.Context) {
 	})
 }
 
-func (d *desktop) saveProject() {
+func (d *desktop) saveProject(rt *ui.Router) {
 	f := &d.pform
 	name, path, desc := strings.TrimSpace(f.Name), strings.TrimSpace(f.Path), strings.TrimSpace(f.Desc)
 	editing, machine := f.editing, f.Machine
@@ -197,7 +192,10 @@ func (d *desktop) saveProject() {
 		}
 		return func() {
 			d.pform = projectForm{}
-			d.projectSel = p.ID
+			d.rem.UpsertProject(p)
+			if rt.Path() == route.Projects() {
+				rt.Replace(route.Project(p.ID))
+			}
 			d.rem.ReloadSetup()
 		}, err
 	}, func(error) { d.pform.busy = false })

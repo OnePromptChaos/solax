@@ -13,6 +13,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -27,20 +28,20 @@ func TestShots(t *testing.T) {
 	}
 	for _, dark := range []bool{true, false} {
 		shots := map[string]func(d *desktop){
-			"chat": func(d *desktop) { d.page = pageChat },
+			"chat": func(d *desktop) { d.sh.Replace(route.Chat()) },
 			"chat-empty": func(d *desktop) {
-				d.page = pageChat
+				d.sh.Replace(route.Chat())
 				seedSample(d, func(s *remote.Snapshot) { s.Messages = nil })
 			},
 			"chat-working": func(d *desktop) {
-				d.page = pageChat
+				d.sh.Replace(route.Chat())
 				seedSample(d, func(s *remote.Snapshot) {
 					s.Messages = append(s.Messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
 				})
 				d.rem.SetSuperWaiting(true)
 			},
 			"chat-events": func(d *desktop) {
-				d.page = pageChat
+				d.sh.Replace(route.Chat())
 				seedSample(d, func(s *remote.Snapshot) {
 					sys := func(id, text string) protocol.Message {
 						return protocol.Message{ID: id, Seq: int64(len(s.Messages) + 1), Author: protocol.Author{Kind: "system"}, Text: text}
@@ -54,56 +55,75 @@ func TestShots(t *testing.T) {
 					)
 				})
 			},
-			"tasks": func(d *desktop) { d.page = pageTasks },
-			"task":  func(d *desktop) { d.page, d.taskSel = pageTasks, "tsk_3" },
+			"tasks": func(d *desktop) { d.sh.Replace(route.Tasks()) },
+			"task":  func(d *desktop) { d.sh.Replace(route.Task("tsk_3")) },
 			"task-live": func(d *desktop) {
-				d.page, d.taskSel = pageTasks, "tsk_1"
+				d.sh.Replace(route.Task("tsk_1"))
 				seedSample(d, liveSession(longSteps(time.Now())))
 			},
-			"agents":          func(d *desktop) { d.page = pageAgents },
-			"agent-new":       func(d *desktop) { d.page, d.form.open = pageAgents, true },
-			"projects":        func(d *desktop) { d.page = pageProjects },
-			"project-new":     func(d *desktop) { d.page, d.pform.open = pageProjects, true },
-			"project-managed": func(d *desktop) { d.page, d.projectSel = pageProjects, "prj_3" },
-			"machines":        func(d *desktop) { d.page = pageMachines },
-			"settings":        func(d *desktop) { d.page = pageSettings },
-			"tasks-agent":     func(d *desktop) { d.page, d.grouping = pageTasks, "agent" },
+			"agents": func(d *desktop) { d.sh.Replace(route.Agents()) },
+			"agent-new": func(d *desktop) {
+				d.sh.Replace(route.Agents())
+				d.form.open = true
+			},
+			"projects": func(d *desktop) { d.sh.Replace(route.Projects()) },
+			"project-new": func(d *desktop) {
+				d.sh.Replace(route.Projects())
+				d.pform.open = true
+			},
+			"project-managed": func(d *desktop) { d.sh.Replace(route.Project("prj_3")) },
+			"machines":        func(d *desktop) { d.sh.Replace(route.Machines()) },
+			"settings":        func(d *desktop) { d.sh.Replace(route.Settings()) },
+			"tasks-agent": func(d *desktop) {
+				d.sh.Replace(route.Tasks())
+				d.grouping = "agent"
+			},
 			"tasks-empty": func(d *desktop) {
-				d.page = pageTasks
+				d.sh.Replace(route.Tasks())
 				seedSample(d, func(s *remote.Snapshot) { s.Tasks = nil })
 			},
 			"chat-unset": func(d *desktop) {
-				d.page = pageChat
+				d.sh.Replace(route.Chat())
 				seedSample(d, func(s *remote.Snapshot) { s.Agents, s.Messages = nil, nil })
 			},
 			"palette": func(d *desktop) { d.openPalette() },
 			"confirm": func(d *desktop) {
-				d.page, d.taskSel = pageTasks, "tsk_1"
+				d.sh.Replace(route.Task("tsk_1"))
 				d.confirm.Ask(widget.Question{Title: "Cancel this task?", Detail: `coder stops work on "Add a README to the repo". You cannot resume it.`,
 					Action: "Cancel task", Keep: "Keep task", Destroy: true, Run: func() {}})
 			},
-			"tasks-flat":    func(d *desktop) { d.page, d.grouping = pageTasks, "none" },
-			"workflows":     func(d *desktop) { d.page = pageWorkflows },
-			"workflow-run":  func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_1" },
-			"workflow-done": func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_2" },
+			"tasks-flat": func(d *desktop) {
+				d.sh.Replace(route.Tasks())
+				d.grouping = "none"
+			},
+			"workflows":     func(d *desktop) { d.sh.Replace(route.Workflows()) },
+			"workflow-run":  func(d *desktop) { d.sh.Replace(route.Workflow("wfl_1")) },
+			"workflow-done": func(d *desktop) { d.sh.Replace(route.Workflow("wfl_2")) },
 			"workflow-live": func(d *desktop) {
-				d.page, d.wf.sel = pageWorkflows, "wfl_3"
+				d.sh.Replace(route.Workflow("wfl_3"))
 				followSample(d)
 			},
 			"workflow-live-rail": func(d *desktop) {
-				d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_3", viewRail
+				d.sh.Replace(route.Workflow("wfl_3"))
+				d.wf.view = viewRail
 				followSample(d)
 			},
-			"workflow-run-rail":    func(d *desktop) { d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_1", viewRail },
-			"workflow-failed-rail": func(d *desktop) { d.page, d.wf.sel, d.wf.view = pageWorkflows, "wfl_4", viewRail },
-			"workflow-failed":      func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_4" },
-			"workflow-saved":       func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "fix-until-pass" },
+			"workflow-run-rail": func(d *desktop) {
+				d.sh.Replace(route.Workflow("wfl_1"))
+				d.wf.view = viewRail
+			},
+			"workflow-failed-rail": func(d *desktop) {
+				d.sh.Replace(route.Workflow("wfl_4"))
+				d.wf.view = viewRail
+			},
+			"workflow-failed": func(d *desktop) { d.sh.Replace(route.Workflow("wfl_4")) },
+			"workflow-saved":  func(d *desktop) { d.sh.Replace(route.Workflow("fix-until-pass")) },
 		}
 		clicks := map[string]string{"task": "2 tools used"}
 		for page, setup := range shots {
 			d := sampleDesktop(t)
 			setup(d)
-			tt := ui.NewTester(d.view, 1000, 640)
+			tt := ui.NewTester(d.sh.View, 1000, 640)
 			tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
 			tt.SetDark(dark)
 			tt.SetScale(2)
@@ -206,11 +226,11 @@ func sampleSnapshot(now time.Time) remote.Snapshot {
 		Sessions: map[string]remote.Session{"ses_3": {Events: []ir.Event{
 			done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
 			done(2, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
-			done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls -la")}, now),
-			done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("go list ./...")}, now),
+			done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: bash("ls -la")}, now),
+			done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: bash("go list ./...")}, now),
 			done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
 			done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
-			done(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: shell("cat apps/desktop/README.md")}, now),
+			done(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: bash("cat apps/desktop/README.md")}, now),
 			done(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
 		}}},
 	}
@@ -227,12 +247,12 @@ func longSteps(now time.Time) []ir.Event {
 		seq := uint64(2 + 2*i)
 		evs = append(evs,
 			done(seq, ir.Item{ID: fmt.Sprintf("r%d", i), Kind: ir.ItemReasoning, Text: thoughts[i%len(thoughts)]}, now),
-			done(seq+1, ir.Item{ID: fmt.Sprintf("t%d", i), Kind: ir.ItemToolCall, Tool: shell(fmt.Sprintf("solax task send tester step %d", i))}, now))
+			done(seq+1, ir.Item{ID: fmt.Sprintf("t%d", i), Kind: ir.ItemToolCall, Tool: bash(fmt.Sprintf("solax task send tester step %d", i))}, now))
 	}
 	return evs
 }
 
-func shell(cmd string) *ir.ToolCall {
+func bash(cmd string) *ir.ToolCall {
 	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
 }
 

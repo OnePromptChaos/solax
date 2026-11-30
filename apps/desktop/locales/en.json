@@ -18,6 +18,14 @@
   "actionToggleSidebar": "Toggle Sidebar",
   "actionToggleDark": "Toggle Dark Mode",
   "actionReload": "Reload",
+  "actionBack": "Back",
+  "@actionBack": {
+    "description": "Menu item that goes back to the page shown before."
+  },
+  "actionForward": "Forward",
+  "@actionForward": {
+    "description": "Menu item that goes forward again, after Back."
+  },
   "menuGo": "Go",
   "@menuGo": {
     "description": "A menu of the menu bar."
@@ -313,6 +321,20 @@
   "agentRoleHelp": "You talk to this agent. It gives tasks to the others.",
   "agentStatusHelp": "Online when its machine is connected and has the runtime.",
   "allTasks": "All tasks",
+  "allWorkflows": "All workflows",
+  "loading": "Loading…",
+  "@loading": {
+    "description": "Shows in the page header while the app gets an item from the server."
+  },
+  "taskNotFound": "Task not found",
+  "workflowNotFound": "Workflow not found",
+  "notFoundDetail": "The server has no item “{id}”. Someone may have removed it.",
+  "offlineTitle": "Cannot reach the server",
+  "@offlineTitle": {
+    "description": "Shows on a page that needs data from the server while the app is not connected."
+  },
+  "offlineDetail": "The app shows this page when it connects again.",
+  "openSettings": "Open Settings",
   "anotherHost": "Another host",
   "appearanceHelp": "System follows the macOS setting.",
   "close": "Close",

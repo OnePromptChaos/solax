@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -64,20 +64,24 @@ func TestCatalogsComplete(t *testing.T) {
 
 func TestPagesInChinese(t *testing.T) {
 	inLocale(t, "zh-Hans")
-	for page, want := range map[string][]string{
-		pageChat:      {"Solax 尚未设置", "任务", "机器"},
-		pageTasks:     {"还没有任务", "给 Solax 发消息"},
-		pageWorkflows: {"还没有工作流", "工作流"},
-		pageAgents:    {"还没有 Agent。在下方添加一个。", "添加 Agent"},
-		pageProjects:  {"还没有项目。在下方添加一个。", "添加项目", "目录"},
-		pageMachines:  {"审批机器", "刷新"},
-		pageSettings:  {"外观", "语言", "跟随系统", "保存并连接"},
+	for _, tc := range []struct {
+		loc  string
+		want []string
+	}{
+		{route.Chat(), []string{"Solax 尚未设置", "任务", "机器"}},
+		{route.Tasks(), []string{"还没有任务", "给 Solax 发消息"}},
+		{route.Workflows(), []string{"还没有工作流", "工作流"}},
+		{route.Agents(), []string{"还没有 Agent。在下方添加一个。", "添加 Agent"}},
+		{route.Projects(), []string{"还没有项目。在下方添加一个。", "添加项目", "目录"}},
+		{route.Machines(), []string{"审批机器", "刷新"}},
+		{route.Settings(), []string{"外观", "语言", "跟随系统", "保存并连接"}},
+		{route.Task("tsk_1"), []string{"无法连接服务器", "打开设置"}},
 	} {
-		t.Run(page, func(t *testing.T) {
+		t.Run(tc.loc, func(t *testing.T) {
 			d := testDesktop(t)
-			d.page = page
-			tt := ui.NewTester(d.view, 1240, 820)
-			for _, w := range want {
+			d.sh.Replace(tc.loc)
+			tt := ui.NewTester(d.sh.View, 1240, 820)
+			for _, w := range tc.want {
 				if !tt.HasText(w) {
 					t.Errorf("no %q in %q", w, tt.Texts())
 				}
@@ -91,28 +95,6 @@ func TestPagesInChinese(t *testing.T) {
 	}
 }
 
-func TestLanguageChoice(t *testing.T) {
-	inLocale(t, "zh-Hans")
-	d := testDesktop(t)
-	d.page = pageSettings
-	if got := slices.Collect(func(yield func(string) bool) {
-		for _, tag := range languages() {
-			if !yield(languageLabel(tag)) {
-				return
-			}
-		}
-	}); !slices.Equal(got, []string{"跟随系统", "English", "简体中文"}) {
-		t.Fatalf("labels = %q", got)
-	}
-	d.setLanguage("zh-Hans")
-	if d.lang != "zh-Hans" {
-		t.Fatalf("lang = %q", d.lang)
-	}
-	if theme.AppearanceLabel("dark") != "深色" || theme.AppearanceLabel("") != "跟随系统" {
-		t.Fatal("appearance labels are not in Chinese")
-	}
-}
-
 func TestPopulatedPagesInChinese(t *testing.T) {
 	inLocale(t, "zh-Hans")
 	for _, tc := range []struct {
@@ -120,20 +102,24 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		setup func(*desktop)
 		want  []string
 	}{
-		{"tasks", func(d *desktop) { d.page = pageTasks }, []string{"所有任务", "3 个任务，1 个运行中", "最近的任务", "任务分组"}},
-		{"agent", func(d *desktop) { d.page = pageAgents }, []string{"Agent 列表", "状态", "在线", "运行时默认值", "设为 Solax", "指令"}},
-		{"new-agent", func(d *desktop) { d.page, d.form.open = pageAgents, true }, []string{"新建 Agent", "名称", "运行时", "描述", "指令", "添加 Agent"}},
-		{"workflows", func(d *desktop) { d.page = pageWorkflows }, []string{"运行记录", "已保存", "提问", "等待中"}},
-		{"workflow-run", func(d *desktop) { d.page, d.wf.sel = pageWorkflows, "wfl_1" }, []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
-		{"projects", func(d *desktop) { d.page = pageProjects }, []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
-		{"machines", func(d *desktop) { d.page = pageMachines }, []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
-		{"settings", func(d *desktop) { d.page = pageSettings }, []string{"外观", "语言", "侧边栏", "任务分组方式", "项目", "保存并连接"}},
+		{"tasks", func(d *desktop) { d.sh.Replace(route.Tasks()) }, []string{"所有任务", "3 个任务，1 个运行中", "最近的任务", "任务分组"}},
+		{"agent", func(d *desktop) { d.sh.Replace(route.Agents()) }, []string{"Agent 列表", "状态", "在线", "运行时默认值", "设为 Solax", "指令"}},
+		{"new-agent", func(d *desktop) {
+			d.sh.Replace(route.Agents())
+			d.form.open = true
+		}, []string{"新建 Agent", "名称", "运行时", "描述", "指令", "添加 Agent"}},
+		{"workflows", func(d *desktop) { d.sh.Replace(route.Workflows()) }, []string{"运行记录", "已保存", "提问", "等待中"}},
+		{"workflow-run", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_1")) }, []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
+		{"workflow-gone", func(d *desktop) { d.sh.Replace(route.Workflow("wfl_9")) }, []string{"找不到工作流", "所有工作流"}},
+		{"projects", func(d *desktop) { d.sh.Replace(route.Projects()) }, []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
+		{"machines", func(d *desktop) { d.sh.Replace(route.Machines()) }, []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
+		{"settings", func(d *desktop) { d.sh.Replace(route.Settings()) }, []string{"外观", "语言", "侧边栏", "任务分组方式", "项目", "保存并连接"}},
 		{"palette", func(d *desktop) { d.openPalette() }, []string{"搜索", "移动", "打开", "关闭"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := sampleDesktop(t)
 			tc.setup(d)
-			tt := ui.NewTester(d.view, 1240, 820)
+			tt := ui.NewTester(d.sh.View, 1240, 820)
 			for _, want := range tc.want {
 				if !tt.HasText(want) {
 					t.Errorf("no %q in %q", want, tt.Texts())
@@ -151,7 +137,6 @@ func TestLocalizedSelectValues(t *testing.T) {
 		label                             func(string) string
 	}{
 		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
-		{"language", "", "跟随系统", "简体中文", "zh-Hans", languages(), languageLabel},
 		{"grouping", "project", "项目", "不分组", "none", groupingIDs(), groupingLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

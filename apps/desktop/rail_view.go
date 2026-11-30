@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
@@ -354,7 +355,7 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 			ui.Text(c, stepTime(tl, s)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Width(60).TextAlign(ui.End).Shrink(0)
 		})
 		if isTask && r.Clicked() {
-			d.openTask(s.Target)
+			c.Router().Push(route.Task(s.Target))
 		}
 		return
 	}
@@ -390,7 +391,7 @@ func (d *desktop) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s 
 		if isTask && s.state == "failed" {
 			ui.Row(c).Children(func() {
 				if widget.Button(c, "open-"+s.Key, locales.WorkflowOpenTask(), widget.PlainButton, false) {
-					d.openTask(s.Target)
+					c.Router().Push(route.Task(s.Target))
 				}
 			})
 		}
@@ -463,7 +464,7 @@ func (d *desktop) miniCard(c *ui.Context, pal *theme.Palette, tl timeline, s tlS
 		}
 	})
 	if (s.Kind == "task" || s.Kind == "reply") && s.Target != "" && b.Clicked() {
-		d.openTask(s.Target)
+		c.Router().Push(route.Task(s.Target))
 	}
 }
 

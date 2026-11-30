@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -172,7 +173,7 @@ func TestLinkLoops(t *testing.T) {
 
 func followSample(d *desktop) {
 	seedSample(d, liveSession([]ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}}))
+		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: bash("go test ./internal/auth/...")}}}))
 }
 
 func TestActivity(t *testing.T) {
@@ -184,8 +185,8 @@ func TestActivity(t *testing.T) {
 	if got := d.activity("tsk_3"); got != "" {
 		t.Fatalf("a done task has activity %q", got)
 	}
-	d.page, d.wf.sel = pageWorkflows, "wfl_3"
-	tt := ui.NewTester(d.view, 1240, 820)
+	d.sh.Replace(route.Workflow("wfl_3"))
+	tt := ui.NewTester(d.sh.View, 1240, 820)
 	for _, want := range []string{"fix", "round 1 of 3", "planned"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q in %q", want, tt.Texts())

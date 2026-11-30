@@ -55,6 +55,9 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 }
 
 func (s *State) ReloadWorkflows() {
+	if !s.canLoad() {
+		return
+	}
 	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		l, err := c.Workflows(ctx)
 		return func() {

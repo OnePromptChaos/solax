@@ -2,69 +2,47 @@ package main
 
 import (
 	"slices"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) sidebar(c *ui.Context, pal *theme.Palette, bar ui.TitleBar) {
-	ui.Row(c).Height(widget.HeaderH).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 10, 0, max(bar.Left, 16)).DragWindow().Children(func() {
-		ui.Spacer(c)
-		widget.IconButton(c, "hide-sidebar", icon.Sidebar, text.Tip(locales.HideSidebar(), "sidebar.toggle"), func() { d.run("sidebar.toggle") })
-	})
-	ui.Column(c.Key("nav")).Shrink(0).Padding(0, 8).Gap(1).Children(func() {
-		for _, p := range navPages {
-			d.navRow(c, pal, p)
-		}
-	})
-	list := ui.Scroll(c.Key("tasks")).Grow(1).Padding(0, 8, 12, 8).Gap(1).DragWindow()
-	list.Children(func() {
-		if len(d.rem.Tasks()) == 0 {
-			return
-		}
-		d.tasksHead(c, pal)
-		for _, g := range d.taskGroups() {
-			d.groupView(c, pal, g)
-		}
-	})
-	d.sidebarFooter(c, pal)
-	c.After(20 * time.Second)
+func (d *desktop) taskTree(c *ui.Context, r *ui.Router) {
+	open, _ := route.TaskID(r.Path())
+	d.openGroupOf(open)
+	if len(d.rem.Tasks()) == 0 {
+		return
+	}
+	pal := theme.For(c)
+	d.tasksHead(c, pal)
+	for _, g := range d.taskGroups() {
+		d.groupView(c, pal, r, g, open)
+	}
 }
 
-func (d *desktop) navRow(c *ui.Context, pal *theme.Palette, p navPage) {
-	label := text.ActionTitle(p.action)
-	selected := d.page == p.id && (p.id != pageTasks || d.taskSel == "") && (p.id != pageWorkflows || d.wf.sel == "")
-	row := widget.SideRow(c, p.id, selected).Label(label).Tooltip(text.Tip(label, p.action))
-	fg := pal.TextMuted
-	if selected {
-		fg = pal.Text
+func (d *desktop) taskChips(c *ui.Context, r *ui.Router) {
+	pal := theme.For(c)
+	d.footerChip(c, pal, r, "running", false, locales.FooterLive, func(j protocol.Task) bool { return j.State.Active() })
+	d.footerChip(c, pal, r, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.inb.Unread(j.ID) })
+	d.footerChip(c, pal, r, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == protocol.TaskDone && d.inb.Unread(j.ID) })
+}
+
+func (d *desktop) chatStatus(c *ui.Context) {
+	if d.rem.Super().Busy {
+		widget.StatusIcon(c, "running", false, 12)
 	}
-	row.Children(func() {
-		ui.Icon(c, p.icon).Size(14, 14).TextColor(fg).Shrink(0)
-		ui.Text(c, label).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		switch p.id {
-		case pageChat:
-			if d.rem.Super().Busy {
-				widget.StatusIcon(c, "running", false, 12)
-			}
-		case pageTasks:
-			if n := d.countTasks(func(j protocol.Task) bool { return j.State.Active() }); n > 0 {
-				ui.Textf(c, "%d", n).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum")
-			}
-		case pageWorkflows:
-			d.workflowCount(c, pal)
-		}
-	})
-	if row.Clicked() && !selected {
-		d.run(p.action)
+}
+
+func (d *desktop) tasksStatus(c *ui.Context) {
+	if n := d.countTasks(func(j protocol.Task) bool { return j.State.Active() }); n > 0 {
+		ui.Textf(c, "%d", n).FontSize(12).TextColor(theme.For(c).TextFaint).FontFeatures("tnum")
 	}
 }
 
@@ -92,10 +70,10 @@ func (d *desktop) taskGroups() []taskGroup {
 	return groupTasks(d.rem.Tasks(), d.rem.Agents(), d.rem.Projects(), d.grouping)
 }
 
-func (d *desktop) groupView(c *ui.Context, pal *theme.Palette, g taskGroup) {
+func (d *desktop) groupView(c *ui.Context, pal *theme.Palette, r *ui.Router, g taskGroup, open string) {
 	if g.title == "" {
 		for _, j := range g.tasks {
-			d.taskRow(c, pal, j, false)
+			d.taskRow(c, pal, r, j, false, open)
 		}
 		return
 	}
@@ -118,7 +96,7 @@ func (d *desktop) groupView(c *ui.Context, pal *theme.Palette, g taskGroup) {
 		return
 	}
 	for _, j := range g.tasks {
-		d.taskRow(c, pal, j, true)
+		d.taskRow(c, pal, r, j, true, open)
 	}
 }
 
@@ -133,15 +111,24 @@ func (d *desktop) setGroupClosed(key string, closed bool) {
 }
 
 func (d *desktop) openGroupOf(id string) {
-	if j, ok := d.rem.Task(id); ok && d.grouping != "none" {
-		if key := groupOf(j, d.rem.Agents(), d.rem.Projects(), d.grouping).key; d.groupClosed(key) {
-			d.setGroupClosed(key, false)
-		}
+	if id == "" || id == d.lastOpenedID {
+		return
+	}
+	j, ok := d.rem.Task(id)
+	if !ok {
+		return
+	}
+	d.lastOpenedID = id
+	if d.grouping == "none" {
+		return
+	}
+	if key := groupOf(j, d.rem.Agents(), d.rem.Projects(), d.grouping).key; d.groupClosed(key) {
+		d.setGroupClosed(key, false)
 	}
 }
 
-func (d *desktop) taskRow(c *ui.Context, pal *theme.Palette, j protocol.Task, inGroup bool) {
-	selected := d.page == pageTasks && d.taskSel == j.ID
+func (d *desktop) taskRow(c *ui.Context, pal *theme.Palette, r *ui.Router, j protocol.Task, inGroup bool, open string) {
+	selected := j.ID == open
 	unread := d.inb.Unread(j.ID)
 	row := widget.SideRow(c, j.ID, selected).Label(j.Title).Tooltip(j.Agent + "\n" + text.Clip(j.Prompt, 300))
 	if inGroup {
@@ -159,30 +146,19 @@ func (d *desktop) taskRow(c *ui.Context, pal *theme.Palette, j protocol.Task, in
 		}
 	})
 	if row.Clicked() && !selected {
-		d.openTask(j.ID)
+		showTask(r, j.ID)
 	}
 }
 
-func (d *desktop) sidebarFooter(c *ui.Context, pal *theme.Palette) {
-	ui.Row(c).Height(44).Shrink(0).Padding(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
-		gear := widget.IconButton(c, "settings", icon.Gear, text.Tip(locales.Settings(), "settings.open"), func() { d.run("settings.open") })
-		if d.page == pageSettings {
-			gear.Background(pal.RowSelected).TextColor(pal.Text)
-		}
-		widget.IconButton(c, "palette", icon.Search, text.Tip(locales.GoTo(), "palette.open"), func() { d.run("palette.open") })
-		widget.IconButton(c, "reload", icon.Reload, text.Tip(locales.ActionReload(), "data.reload"), func() { d.run("data.reload") })
-		ui.Spacer(c)
-		if d.rem.Conn().State != remote.Connected {
-			d.connNote(c, pal)
-			return
-		}
-		d.footerChip(c, pal, "running", false, locales.FooterLive, func(j protocol.Task) bool { return j.State.Active() })
-		d.footerChip(c, pal, "failed", true, locales.FooterFailed, func(j protocol.Task) bool { return j.State == protocol.TaskFailed && d.inb.Unread(j.ID) })
-		d.footerChip(c, pal, "done", true, locales.FooterDone, func(j protocol.Task) bool { return j.State == protocol.TaskDone && d.inb.Unread(j.ID) })
-	})
+func showTask(r *ui.Router, id string) {
+	if _, ok := route.TaskID(r.Path()); ok {
+		r.Replace(route.Task(id))
+		return
+	}
+	r.Push(route.Task(id))
 }
 
-func (d *desktop) footerChip(c *ui.Context, pal *theme.Palette, state string, unread bool, say func(int) string, is func(protocol.Task) bool) {
+func (d *desktop) footerChip(c *ui.Context, pal *theme.Palette, r *ui.Router, state string, unread bool, say func(int) string, is func(protocol.Task) bool) {
 	n := d.countTasks(is)
 	if n == 0 {
 		return
@@ -198,45 +174,7 @@ func (d *desktop) footerChip(c *ui.Context, pal *theme.Palette, state string, un
 		ui.Textf(c, "%d", n).FontSize(12).FontWeight(500).TextColor(pal.TextMuted).FontFeatures("tnum")
 	})
 	if b.Clicked() {
-		d.jumpTo(is)
-	}
-}
-
-func (d *desktop) connNote(c *ui.Context, pal *theme.Palette) {
-	conn := d.rem.Conn()
-	dot := pal.Danger
-	if conn.State == remote.Connecting {
-		dot = pal.Attention
-	}
-	tipText := conn.Server
-	if conn.Err != nil {
-		tipText += "\n" + errText(conn.Err)
-	}
-	note := ui.Row(c.Key("conn")).Gap(7).Padding(0, 6).AlignItems(ui.Center).MinWidth(0).Shrink(1)
-	if tipText != "" {
-		note.Tooltip(tipText)
-	}
-	note.Children(func() {
-		ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0)
-		ui.Text(c, text.StateWord(conn.State)).FontSize(12).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
-	})
-}
-
-func (d *desktop) resizeHandle(c *ui.Context) {
-	h := ui.Box(c.Key("resize")).Absolute().Left(-4).Top(0).Bottom(0).Width(9).Cursor(ui.CursorResizeColumn).KeepFocus()
-	if dx, _, ok := h.Dragged(); ok {
-		if d.sideDrag == 0 {
-			d.sideDrag = d.look.SidebarWidth
-		}
-		d.sideDrag += dx
-		d.look.SidebarWidth = min(max(d.sideDrag, minSidebar), maxSidebar)
-	} else if d.sideDrag != 0 && !h.Pressed() {
-		d.sideDrag = 0
-		d.savePrefs()
-	}
-	if h.DoubleClicked() {
-		d.look.SidebarWidth = defaultSidebar
-		d.savePrefs()
+		d.jumpTo(r, is)
 	}
 }
 
@@ -250,19 +188,27 @@ func (d *desktop) countTasks(is func(protocol.Task) bool) int {
 	return n
 }
 
-func (d *desktop) jumpTo(is func(protocol.Task) bool) {
+func (d *desktop) jumpTo(r *ui.Router, is func(protocol.Task) bool) {
+	open, _ := route.TaskID(r.Path())
 	tasks := sidebarTasks(d.taskGroups())
 	start := 0
 	for i, j := range tasks {
-		if j.ID == d.taskSel {
+		if j.ID == open {
 			start = i + 1
 		}
 	}
 	for k := range tasks {
 		j := tasks[(start+k)%len(tasks)]
 		if is(j) {
-			d.openTask(j.ID)
+			showTask(r, j.ID)
 			return
 		}
 	}
+}
+
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
 }

@@ -51,3 +51,24 @@ func TestValuesRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskID(t *testing.T) {
+	for _, tc := range []struct {
+		path, id string
+		ok       bool
+	}{
+		{"/tasks/tsk_1", "tsk_1", true},
+		{"/tasks/a/b c", "a/b c", true},
+		{"/tasks", "", false},
+		{"/tasks/", "", false},
+		{"/workflows/wfl_1", "", false},
+	} {
+		if id, ok := TaskID(tc.path); id != tc.id || ok != tc.ok {
+			t.Errorf("TaskID(%q) = %q, %v, want %q, %v", tc.path, id, ok, tc.id, tc.ok)
+		}
+	}
+	u, _ := url.Parse(Task("a/b c"))
+	if id, ok := TaskID(u.Path); !ok || id != "a/b c" {
+		t.Errorf("TaskID of Task(%q) = %q, %v", "a/b c", id, ok)
+	}
+}

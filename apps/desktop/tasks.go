@@ -5,31 +5,70 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) openTask(id string) {
-	d.page, d.taskSel, d.followDraft, d.status = pageTasks, id, "", ""
-	if d.inb.MarkRead(id) {
-		d.updateBadge()
-	}
-	d.openGroupOf(id)
-	d.savePrefs()
-}
-
-func (d *desktop) tasksPage(c *ui.Context) {
-	if j, ok := d.rem.Task(d.taskSel); ok {
-		d.taskDetail(c, j)
+func (d *desktop) tasksPage(c *ui.Context, r *ui.Route) {
+	id := r.Param("id")
+	if id == "" {
+		r.Title(locales.NavTasks())
+		d.taskOverview(c)
 		return
 	}
+	j, ok := d.rem.Task(id)
+	if !ok {
+		r.Title(id)
+		d.absentView(c, absent{icon: icon.Tasks, id: id, gone: d.rem.TaskNotFound(id),
+			title: locales.TaskNotFound(), back: locales.AllTasks(), list: route.Tasks()})
+		return
+	}
+	r.Title(j.Title)
+	d.taskDetail(c, j)
+}
+
+type absent struct {
+	icon              *ui.SVG
+	id                string
+	gone              bool
+	title, back, list string
+}
+
+func (d *desktop) absentView(c *ui.Context, a absent) {
+	rt := c.Router()
+	spec := widget.PageSpec{Icon: a.icon, Title: a.id}
+	conn := d.rem.Conn()
+	switch {
+	case !d.rem.Loaded() && conn.State == remote.Disconnected:
+		widget.Header(c, spec)
+		detail := locales.OfflineDetail()
+		if conn.Err != nil {
+			detail = shell.ErrorText(conn.Err)
+		}
+		widget.EmptyState(c, widget.EmptySpec{Icon: a.icon, Title: locales.OfflineTitle(), Detail: detail,
+			Action: locales.OpenSettings(), Run: func() { rt.Push(route.Settings()) }})
+	case d.rem.Loaded() && a.gone:
+		widget.Header(c, spec)
+		widget.EmptyState(c, widget.EmptySpec{Icon: a.icon, Title: a.title, Detail: locales.NotFoundDetail(a.id),
+			Action: a.back, Run: func() { rt.Replace(a.list) }})
+	default:
+		spec.Sub = locales.Loading()
+		widget.Header(c, spec)
+	}
+}
+
+func (d *desktop) taskOverview(c *ui.Context) {
 	pal := theme.For(c)
+	rt := c.Router()
 	tasks := d.rem.Tasks()
 	live := d.countTasks(func(j protocol.Task) bool { return j.State.Active() })
 	spec := widget.PageSpec{Icon: icon.Tasks, Title: locales.NavTasks()}
@@ -42,20 +81,20 @@ func (d *desktop) tasksPage(c *ui.Context) {
 			Icon: icon.Tasks, Title: locales.TasksEmptyTitle(),
 			Detail:  locales.TasksEmptyDetail(),
 			Command: `solax task send coder "add a README"`,
-			Action:  locales.ChatPlaceholder(), Run: func() { d.goTo(pageChat) },
+			Action:  locales.ChatPlaceholder(), Run: func() { rt.Push(route.Chat()) },
 		})
 		return
 	}
 	widget.ShowPage(c, spec, func() {
 		widget.Section(c, "tasks", widget.SectionSpec{Title: locales.AllTasks(), Count: text.Count(len(tasks))}, func() {
 			for _, j := range tasks {
-				d.taskListRow(c, pal, j)
+				d.taskListRow(c, pal, rt, j)
 			}
 		})
 	})
 }
 
-func (d *desktop) taskListRow(c *ui.Context, pal *theme.Palette, j protocol.Task) {
+func (d *desktop) taskListRow(c *ui.Context, pal *theme.Palette, rt *ui.Router, j protocol.Task) {
 	row := widget.ListItem(c, j.ID, false, j.Title, func() {
 		unread := d.inb.Unread(j.ID)
 		widget.StatusIcon(c, string(j.State), unread, 15)
@@ -67,12 +106,15 @@ func (d *desktop) taskListRow(c *ui.Context, pal *theme.Palette, j protocol.Task
 		ui.Text(c, text.Ago(j.CreatedAt)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
 	})
 	if row.Clicked() {
-		d.openTask(j.ID)
+		rt.Push(route.Task(j.ID))
 	}
 }
 
 func (d *desktop) taskDetail(c *ui.Context, j protocol.Task) {
 	pal := theme.For(c)
+	if d.followTask != j.ID {
+		d.followTask, d.followDraft = j.ID, ""
+	}
 	widget.Header(c, widget.PageSpec{Title: j.Title, Sub: j.Agent + " · " + text.StateWord(string(j.State)), Actions: func() {
 		if j.State.Active() && widget.Button(c, "cancel", locales.TaskCancel(), widget.PlainButton, false) {
 			id := j.ID

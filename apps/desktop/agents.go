@@ -11,15 +11,23 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (d *desktop) agentsPage(c *ui.Context) {
+func (d *desktop) agentsPage(c *ui.Context, r *ui.Route) {
+	r.Title(locales.NavAgents())
 	pal := theme.For(c)
+	rt := c.Router()
 	agents := d.rem.Agents()
+	name := r.Query("name")
+	cur, ok, exact := pick(agents, func(a protocol.Agent) bool { return a.Name == name })
+	if name != "" && !exact && d.rem.Loaded() {
+		rt.Replace(route.Agents())
+	}
 	widget.ShowPage(c, widget.PageSpec{Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.AgentsSubtitle()}, func() {
 		widget.Section(c, "roster", widget.SectionSpec{
 			Title: locales.Roster(), Count: text.Count(len(agents)),
@@ -33,33 +41,28 @@ func (d *desktop) agentsPage(c *ui.Context) {
 				widget.Note(c, locales.AgentsEmpty())
 			}
 			for _, a := range agents {
-				d.agentItem(c, pal, a)
+				d.agentItem(c, pal, rt, a, ok && !d.form.open && a.Name == cur.Name)
 			}
 		})
-		if a, ok := d.chosenAgent(); ok && !d.form.open {
-			d.agentDetail(c, a)
+		if ok && !d.form.open {
+			d.agentDetail(c, cur)
 		} else {
-			d.agentFormView(c)
+			d.agentFormView(c, rt)
 		}
 	})
 }
 
-func (d *desktop) chosenAgent() (protocol.Agent, bool) {
-	agents := d.rem.Agents()
-	for _, a := range agents {
-		if a.Name == d.agentSel {
-			return a, true
-		}
+func pick[T any](items []T, is func(T) bool) (item T, ok, exact bool) {
+	if i := slices.IndexFunc(items, is); i >= 0 {
+		return items[i], true, true
 	}
-	if len(agents) > 0 {
-		return agents[0], true
+	if len(items) > 0 {
+		return items[0], true, false
 	}
-	return protocol.Agent{}, false
+	return item, false, false
 }
 
-func (d *desktop) agentItem(c *ui.Context, pal *theme.Palette, a protocol.Agent) {
-	cur, _ := d.chosenAgent()
-	selected := !d.form.open && a.Name == cur.Name
+func (d *desktop) agentItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, a protocol.Agent, selected bool) {
 	m, _ := widget.OnOff(a.Online)
 	it := widget.ListItem(c, a.ID, selected, a.Name, func() {
 		widget.Dot(c, m)
@@ -71,7 +74,8 @@ func (d *desktop) agentItem(c *ui.Context, pal *theme.Palette, a protocol.Agent)
 		widget.Chip(c, string(a.Runtime), widget.MarkQuiet)
 	})
 	if it.Clicked() {
-		d.agentSel, d.form.open = a.Name, false
+		d.form.open = false
+		rt.Replace(route.Agent(a.Name))
 	}
 }
 
@@ -164,7 +168,7 @@ func (d *desktop) saveInstructions(a protocol.Agent) {
 	}, func(error) { d.instr.busy = false })
 }
 
-func (d *desktop) agentFormView(c *ui.Context) {
+func (d *desktop) agentFormView(c *ui.Context, rt *ui.Router) {
 	f := &d.form
 	machines := d.machineNames()
 	if f.Machine == "" && len(machines) > 0 {
@@ -189,7 +193,7 @@ func (d *desktop) agentFormView(c *ui.Context) {
 				d.form = agentForm{Machine: f.Machine}
 			}
 			if widget.Button(c, "add-agent", locales.AgentAdd(), widget.PrimaryButton, !ready) {
-				d.addAgent()
+				d.addAgent(rt)
 			}
 		},
 	}, func() {
@@ -221,7 +225,7 @@ func (d *desktop) agentFormView(c *ui.Context) {
 	})
 }
 
-func (d *desktop) addAgent() {
+func (d *desktop) addAgent(rt *ui.Router) {
 	f := &d.form
 	req := protocol.CreateAgentRequest{
 		Machine: f.Machine, Name: strings.TrimSpace(f.Name), Runtime: ir.Kind(f.Runtime),
@@ -230,10 +234,13 @@ func (d *desktop) addAgent() {
 	}
 	f.busy = true
 	d.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		_, err := c.CreateAgent(ctx, req)
+		a, err := c.CreateAgent(ctx, req)
 		return func() {
 			d.form = agentForm{Machine: req.Machine}
-			d.agentSel = req.Name
+			d.rem.UpsertAgent(a)
+			if rt.Path() == route.Agents() {
+				rt.Replace(route.Agent(a.Name))
+			}
 			d.rem.ReloadSetup()
 		}, err
 	}, func(error) { d.form.busy = false })
