@@ -301,7 +301,9 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 			received[m.ID] = m.CreatedAt
 			out = append(out, Block{kind: blockUser, key: m.ID, text: m.Text})
 		case "system":
-			if ev, ok := parseEvent(m.Text); ok {
+			if m.Kind == "session_reset" {
+				out = append(out, Block{kind: blockNote, key: m.ID, text: locales.SessionReset()})
+			} else if ev, ok := parseEvent(m.Text); ok {
 				out = append(out, Block{kind: blockEvent, key: m.ID, ev: ev})
 			} else {
 				out = append(out, Block{kind: blockNote, key: m.ID, text: m.Text})
@@ -331,20 +333,29 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 	return out
 }
 
+const legacyUserPrefix = "[user] "
+
 func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
 		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			if text, ok := strings.CutPrefix(e.Item.Text, "[user] "); ok {
+			if text := e.Item.Text; text != "" {
 				echoes[text] = append(echoes[text], e.Seq)
 			}
 		}
 	}
 	inputs := make(map[string]uint64)
 	for _, m := range msgs {
-		if seqs := echoes[m.Text]; m.Author.Kind == "human" && len(seqs) > 0 {
+		if m.Author.Kind != "human" {
+			continue
+		}
+		key := m.Text
+		if old := echoes[legacyUserPrefix+m.Text]; len(old) > 0 && (len(echoes[key]) == 0 || old[0] < echoes[key][0]) {
+			key = legacyUserPrefix + m.Text
+		}
+		if seqs := echoes[key]; len(seqs) > 0 {
 			inputs[m.ID] = seqs[0]
-			echoes[m.Text] = seqs[1:]
+			echoes[key] = seqs[1:]
 		}
 	}
 	return inputs

@@ -35,9 +35,12 @@ type EventType string
 
 const (
 	SessionStarted     EventType = "session.started"
+	SessionUpdated     EventType = "session.updated"
+	SessionReset       EventType = "session.reset"
 	SessionExitedEvent EventType = "session.exited"
 	TurnStarted        EventType = "turn.started"
 	TurnCompleted      EventType = "turn.completed"
+	CommandCompleted   EventType = "command.completed"
 	ItemStarted        EventType = "item.started"
 	ItemDelta          EventType = "item.delta"
 	ItemCompleted      EventType = "item.completed"
@@ -70,8 +73,44 @@ type SessionInfo struct {
 	Model    string     `json:"model,omitempty"`
 	Tools    []string   `json:"tools,omitempty"`
 	Caps     *Caps      `json:"caps,omitempty"`
+	Commands []Command  `json:"commands,omitempty"`
 	ExitCode *int       `json:"exit_code,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+}
+
+type CommandSource string
+
+const (
+	CommandBuiltin   CommandSource = "builtin"
+	CommandExtension CommandSource = "extension"
+	CommandPrompt    CommandSource = "prompt"
+	CommandSkill     CommandSource = "skill"
+)
+
+type CommandScope string
+
+const (
+	CommandScopeAll   CommandScope = ""
+	CommandScopeSuper CommandScope = "super"
+)
+
+const UnsupportedTerminal = "requires an interactive terminal"
+
+type Command struct {
+	Name        string        `json:"name"`
+	Description string        `json:"description,omitempty"`
+	ArgsHint    string        `json:"args_hint,omitempty"`
+	Aliases     []string      `json:"aliases,omitempty"`
+	Source      CommandSource `json:"source,omitempty"`
+	Scope       CommandScope  `json:"scope,omitempty"`
+	Resets      bool          `json:"resets,omitempty"`
+	Unsupported string        `json:"unsupported,omitempty"`
+}
+
+func (c Command) Supported() bool { return c.Unsupported == "" }
+
+func (c Command) Allowed(scope CommandScope) bool {
+	return c.Scope != CommandScopeSuper || scope == CommandScopeSuper
 }
 
 type ItemKind string
@@ -193,6 +232,8 @@ type Usage struct {
 	CacheWrite int64   `json:"cache_write,omitempty"`
 	CostUSD    float64 `json:"cost_usd,omitempty"`
 }
+
+const NoticeInputDropped = "input_dropped"
 
 type Notice struct {
 	Level   string `json:"level"`

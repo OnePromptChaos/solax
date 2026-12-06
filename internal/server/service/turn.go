@@ -54,26 +54,50 @@ func inputNote(j model.Task, agent string, mode ir.InputMode, text string) strin
 	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, j.ID, agent, clip(text, noteClip))
 }
 
-func batch(pending []model.Input) (in ir.Input, ok bool) {
-	var notes, wake []string
+func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.ID, ok bool) {
+	var notes, events, texts []string
+	wake := false
 	in.Mode = ir.ModeSteer
 	for _, p := range pending {
-		switch p.Mode {
-		case ir.ModeNote:
+		if !p.System && isCommand(cmds, p.Mode, p.Text) {
+			if !wake {
+				return ir.Input{Mode: p.Mode, Text: p.Text}, []model.ID{p.ID}, true
+			}
+			break
+		}
+		used = append(used, p.ID)
+		if p.Mode == ir.ModeNote {
 			notes = append(notes, "- "+strings.ReplaceAll(p.Text, "\n", "\n  "))
-		case ir.ModeSteer:
-			wake = append(wake, p.Text)
-		default:
-			wake = append(wake, p.Text)
+			continue
+		}
+		wake = true
+		if p.Mode != ir.ModeSteer {
 			in.Mode = ir.ModeFollowUp
 		}
+		if p.System {
+			events = append(events, p.Text)
+		} else {
+			texts = append(texts, p.Text)
+		}
 	}
-	if len(wake) == 0 {
-		return ir.Input{}, false
+	if !wake {
+		return ir.Input{}, nil, false
 	}
-	in.Text = strings.Join(wake, "\n\n---\n\n")
+	in.Text = strings.Join(texts, "\n\n---\n\n")
 	if len(notes) > 0 {
 		in.Reminders = []string{"[context]\n" + strings.Join(notes, "\n")}
 	}
-	return in, true
+	in.Reminders = append(in.Reminders, events...)
+	return in, used, true
+}
+
+func isCommand(cmds []ir.Command, mode ir.InputMode, text string) bool {
+	switch mode {
+	case ir.ModeCommand:
+		return true
+	case ir.ModeNote:
+		return false
+	}
+	_, ok := ir.FindCommand(cmds, text)
+	return ok
 }

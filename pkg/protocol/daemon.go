@@ -40,11 +40,12 @@ type Hello struct {
 }
 
 type RuntimeProbe struct {
-	Kind    ir.Kind `json:"kind"`
-	Version string  `json:"version"`
-	OK      bool    `json:"ok"`
-	Problem string  `json:"problem,omitempty"`
-	Caps    ir.Caps `json:"caps"`
+	Kind     ir.Kind      `json:"kind"`
+	Version  string       `json:"version"`
+	OK       bool         `json:"ok"`
+	Problem  string       `json:"problem,omitempty"`
+	Caps     ir.Caps      `json:"caps"`
+	Commands []ir.Command `json:"commands,omitempty"`
 }
 
 type Heartbeat struct {

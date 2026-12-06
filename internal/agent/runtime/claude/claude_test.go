@@ -133,7 +133,9 @@ func TestAnswerControlRequests(t *testing.T) {
 	run(t, scriptCLI(t, ""+
 		`echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"a.txt"}}}'`+"\n"+
 		`echo '{"type":"control_request","request_id":"r2","request":{"subtype":"elicitation"}}'`+"\n"+
-		"read -r a; read -r b; printf '%s\\n%s\\n' \"$a\" \"$b\" > "+out+"\n"))
+		"n=0; while IFS= read -r line; do\n"+
+		"  case \"$line\" in *'\"control_response\"'*) printf '%s\\n' \"$line\" >> "+out+"; n=$((n+1)); [ $n -ge 2 ] && break;; esac\n"+
+		"done\n"))
 	b, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +152,135 @@ func TestAnswerControlRequests(t *testing.T) {
 		if lines[i] != want[i] {
 			t.Errorf("answer %d = %s, want %s", i, lines[i], want[i])
 		}
+	}
+}
+
+func TestInitCommandsAndClearReset(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"initialize\"'*)\n"+
+		`      printf '{"type":"control_response","response":{"subtype":"success","request_id":"solax-init","response":{"commands":[{"name":"clear","description":"Clear history","builtin":true},{"name":"compact","description":"Compact history","argumentHint":"[focus]","builtin":true},{"name":"__internal","description":"hidden","builtin":true},{"name":"verify","description":"Run verify","builtin":false}]}}}\n'`+"\n"+
+		"      ;;\n"+
+		"    *'/clear'*|*'/new'*)\n"+
+		`      printf '{"type":"conversation_reset","session_id":"old-sid"}\n'`+"\n"+
+		`      printf '{"type":"system","subtype":"init","session_id":"new-sid","model":"claude-sonnet"}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","session_id":"new-sid","result":""}\n'`+"\n"+
+		"      break\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated *ir.Event
+	for e := range s.Events() {
+		if e.Type == ir.SessionUpdated {
+			cp := e
+			updated = &cp
+			break
+		}
+	}
+	if updated == nil || len(updated.Session.Commands) != 3 {
+		t.Fatalf("updated = %+v, want 3 commands (excluding __internal)", updated)
+	}
+	if updated.Session.Commands[0].Name != "clear" || updated.Session.Commands[0].Scope != ir.CommandScopeSuper {
+		t.Fatalf("clear command = %+v, want super scope", updated.Session.Commands[0])
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/new", Ref: "cmd_1", Reminders: []string{"should not be sent"}}); err != nil {
+		t.Fatal(err)
+	}
+	var sawUserNew, sawReset, sawTurn bool
+	for e := range s.Events() {
+		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.Text == "/new" {
+			sawUserNew = true
+		}
+		if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID == "new-sid" {
+			sawReset = true
+		}
+		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK {
+			sawTurn = true
+		}
+	}
+	if !sawUserNew || !sawReset || !sawTurn || s.Ref().NativeID != "new-sid" {
+		t.Fatalf("after /new alias: sawUserNew=%v sawReset=%v sawTurn=%v ref=%+v", sawUserNew, sawReset, sawTurn, s.Ref())
+	}
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "should not be sent") || !strings.Contains(string(b), `"/new"`) {
+		t.Fatalf("stdin did not send /new without reminders: %s", b)
+	}
+}
+
+func TestSlashTextKeepsInputsAligned(t *testing.T) {
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"text\":\"/context\"'*)\n"+
+		`      echo '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"## Context Usage"}]}}'`+"\n"+
+		`      echo '{"type":"result","subtype":"success","result":"## Context Usage"}'`+"\n"+
+		"      ;;\n"+
+		"    *'\"type\":\"user\"'*)\n"+
+		`      echo '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"hello"}]}}'`+"\n"+
+		`      echo '{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"hi"}]}}'`+"\n"+
+		`      echo '{"type":"result","subtype":"success","result":"hi"}'`+"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	var evs []ir.Event
+	turn := func(in ir.Input) {
+		t.Helper()
+		if _, err := s.Send(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			select {
+			case e, ok := <-s.Events():
+				if !ok {
+					t.Fatalf("events closed after %q: %+v", in.Text, evs)
+				}
+				evs = append(evs, e)
+				if e.Type == ir.TurnCompleted {
+					return
+				}
+			case <-ctx.Done():
+				t.Fatalf("no TurnCompleted after %q: %+v", in.Text, evs)
+			}
+		}
+	}
+	turn(ir.Input{Mode: ir.ModePrompt, Text: "/context", Ref: "in_1"})
+	turn(ir.Input{Mode: ir.ModePrompt, Text: "hello", Ref: "in_2"})
+	var users []string
+	var causes []ir.TurnCause
+	for _, e := range evs {
+		switch {
+		case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemUserMessage:
+			users = append(users, e.Item.ID+":"+e.Item.Text)
+		case e.Type == ir.TurnStarted:
+			causes = append(causes, e.Turn.Cause)
+		}
+	}
+	if want := []string{"in_1:/context", "in_2:hello"}; !slices.Equal(users, want) {
+		t.Fatalf("user messages = %q, want %q", users, want)
+	}
+	if want := []ir.TurnCause{ir.CauseInput, ir.CauseInput}; !slices.Equal(causes, want) {
+		t.Fatalf("turn causes = %q, want %q", causes, want)
 	}
 }
 
@@ -195,18 +326,24 @@ func TestPluginDir(t *testing.T) {
 }
 
 func TestUserMessageReminders(t *testing.T) {
-	msg := userMessage(ir.Input{Text: "[user] hi", Reminders: []string{"[status] a", "[context]\n- b"}})
-	content := msg["message"].(map[string]any)["content"].([]map[string]any)
-	var got []string
-	for _, c := range content {
-		got = append(got, c["text"].(string))
+	texts := func(in ir.Input) []string {
+		var out []string
+		for _, c := range userMessage(in)["message"].(map[string]any)["content"].([]map[string]any) {
+			out = append(out, c["text"].(string))
+		}
+		return out
 	}
+	got := texts(ir.Input{Text: "hi", Reminders: []string{"[status] a", "[context]\n- b"}})
 	want := []string{
 		"<system-reminder>\n[status] a\n</system-reminder>",
 		"<system-reminder>\n[context]\n- b\n</system-reminder>",
-		"[user] hi",
+		"hi",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("content = %q, want %q", got, want)
+	}
+	got = texts(ir.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
+	if want := []string{"<system-reminder>\n[task tsk_1] agent coder: done\n</system-reminder>"}; !slices.Equal(got, want) {
+		t.Fatalf("content without text = %q, want %q", got, want)
 	}
 }

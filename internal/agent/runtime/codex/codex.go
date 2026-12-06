@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/framing"
 	"github.com/austiecodes/solax/internal/agent/proc"
+	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 )
@@ -23,13 +27,30 @@ var Caps = ir.Caps{
 		ir.ModeFollowUp:  false,
 		ir.ModeNote:      false,
 		ir.ModeInterrupt: true,
+		ir.ModeCommand:   true,
 	},
 	Requests: false,
 	Deltas:   true,
 	Subagent: false,
 }
 
-const startTimeout = 60 * time.Second
+var builtinCommands = []ir.Command{
+	{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact session context", Source: ir.CommandBuiltin},
+}
+
+var terminalCommands = []ir.Command{
+	slash.Terminal("resume", "Pick a session interactively"),
+	slash.Terminal("diff", "Inspect working tree diff in TUI"),
+	slash.Terminal("status", "Show interactive TUI session status"),
+	slash.Terminal("permissions", "Configure approval presets interactively"),
+	slash.Terminal("login", "Sign in through terminal"),
+}
+
+const (
+	startTimeout   = 60 * time.Second
+	refreshTimeout = 10 * time.Second
+)
 
 type Config struct {
 	Binary   string
@@ -52,11 +73,12 @@ func (d *Runtime) Kind() ir.Kind { return ir.KindCodex }
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
+	cmds := ir.MergeCommands(builtinCommands, terminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
-		return agent.Probe{Problem: err.Error(), Caps: Caps}, nil
+		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -69,7 +91,11 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err != nil {
 		return nil, err
 	}
-	s := &session{p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, seen: map[string]bool{}}
+	s := &session{
+		p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, spec: spec,
+		kick: make(chan struct{}, 1), done: make(chan struct{}),
+		seen: map[string]bool{}, skills: map[string]string{}, cmds: ir.MergeCommands(builtinCommands, terminalCommands),
+	}
 	s.peer = framing.NewPeer(p.Stdout, p.Stdin, s)
 	go s.run()
 
@@ -89,7 +115,11 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if model == "" {
 		model = spec.Model
 	}
-	s.em.Emit(agent.SessionStarted(ref, model, Caps))
+	if _, err := s.loadCommands(hctx); err != nil {
+		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
+	}
+	s.em.Emit(agent.SessionStarted(ref, model, Caps, s.commands()...))
+	go s.refresh()
 	return s, nil
 }
 
@@ -110,16 +140,22 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 	if err := s.peer.Notify(ctx, "initialized", map[string]any{}); err != nil {
 		return thread{}, err
 	}
-	var res struct {
-		Thread thread `json:"thread"`
-	}
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
+		var res struct {
+			Thread thread `json:"thread"`
+		}
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
-		err = s.peer.Call(ctx, "thread/resume", params, &res)
-		if err == nil {
+		if err = s.peer.Call(ctx, "thread/resume", params, &res); err == nil {
 			return res.Thread, nil
 		}
+	}
+	return s.startThread(ctx, spec)
+}
+
+func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thread, error) {
+	var res struct {
+		Thread thread `json:"thread"`
 	}
 	params := fullAccess()
 	params["cwd"] = spec.Dir
@@ -136,6 +172,89 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		return thread{}, fmt.Errorf("thread/start: no thread ID")
 	}
 	return res.Thread, nil
+}
+
+func (s *session) loadCommands(ctx context.Context) (changed bool, err error) {
+	params := map[string]any{}
+	if s.spec.Dir != "" {
+		params["cwds"] = []string{s.spec.Dir}
+	}
+	var res struct {
+		Data []struct {
+			Skills []struct {
+				Name             string `json:"name"`
+				Description      string `json:"description"`
+				ShortDescription string `json:"shortDescription"`
+				Path             string `json:"path"`
+				Enabled          bool   `json:"enabled"`
+				Interface        *struct {
+					ShortDescription string `json:"shortDescription"`
+				} `json:"interface"`
+			} `json:"skills"`
+		} `json:"data"`
+	}
+	if err := s.peer.Call(ctx, "skills/list", params, &res); err != nil {
+		return false, err
+	}
+	skillPaths := map[string]string{}
+	var extra []ir.Command
+	for _, entry := range res.Data {
+		for _, sk := range entry.Skills {
+			if !sk.Enabled || strings.TrimSpace(sk.Name) == "" {
+				continue
+			}
+			desc := sk.Description
+			if sk.ShortDescription != "" {
+				desc = sk.ShortDescription
+			}
+			if sk.Interface != nil && sk.Interface.ShortDescription != "" {
+				desc = sk.Interface.ShortDescription
+			}
+			key := strings.ToLower(sk.Name)
+			if sk.Path != "" {
+				skillPaths[key] = sk.Path
+			}
+			extra = append(extra, ir.Command{Name: sk.Name, Description: strings.TrimSpace(desc), Source: ir.CommandSkill})
+		}
+	}
+	cmds := ir.MergeCommands(builtinCommands, extra, terminalCommands)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed = !reflect.DeepEqual(cmds, s.cmds)
+	s.skills, s.cmds = skillPaths, cmds
+	return changed, nil
+}
+
+func (s *session) refresh() {
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-s.kick:
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+		changed, err := s.loadCommands(ctx)
+		cancel()
+		switch {
+		case err != nil:
+			fmt.Fprintf(s.log, "solax: skills/list: %v\n", err)
+		case changed:
+			s.em.Emit(agent.SessionUpdated(s.Ref(), "", s.commands()))
+		}
+	}
+}
+
+func (s *session) commands() []ir.Command {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.cmds)
+}
+
+func (s *session) skillPath(name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.skills[strings.ToLower(name)]
+	return p, ok
 }
 
 func fullAccess() map[string]any {
@@ -156,15 +275,21 @@ type session struct {
 	peer *framing.Peer
 	em   *proc.Emitter
 	log  io.Writer
+	spec agent.SessionSpec
 
 	send sync.Mutex
+	kick chan struct{}
+	done chan struct{}
 
 	mu     sync.Mutex
 	ref    ir.SessionRef
 	thread string
 	turn   string
+	ended  string
 	dec    *Decoder
 	seen   map[string]bool
+	skills map[string]string
+	cmds   []ir.Command
 	n      int
 }
 
@@ -175,6 +300,7 @@ func (s *session) Ref() ir.SessionRef {
 }
 func (s *session) Caps() ir.Caps           { return Caps }
 func (s *session) Events() <-chan ir.Event { return s.em.Events() }
+func (s *session) Emitted() uint64         { return s.em.Emitted() }
 
 func (s *session) state() (threadID, turnID string) {
 	s.mu.Lock()
@@ -199,10 +325,15 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 			return agent.Accepted{}, nil
 		}
 		return agent.Accepted{}, s.peer.Call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
+	case ir.ModeCommand:
+		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
 	case ir.ModePrompt:
+		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
+			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		}
 		var text string
 		if text, err = s.remind(ctx, th, in); err == nil {
-			err = s.peer.Call(ctx, "turn/start", map[string]any{"threadId": th, "input": input(text, in.Images)}, nil)
+			err = s.startTurn(ctx, th, input(text, in.Images))
 		}
 	case ir.ModeSteer:
 		if turn == "" {
@@ -215,17 +346,101 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	if err != nil {
 		return agent.Accepted{}, err
 	}
-	s.mu.Lock()
-	s.n++
-	id := in.Ref
-	if id == "" {
-		id = fmt.Sprintf("input-%d", s.n)
-	} else {
-		s.seen[in.Ref] = true
-	}
-	s.mu.Unlock()
+	id := s.nextInputID(in.Ref)
+	s.markSeen(in.Ref)
 	s.em.Emit(agent.UserMessage(id, in.Text))
 	return agent.Accepted{}, nil
+}
+
+func (s *session) nextInputID(ref string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	if ref != "" {
+		return ref
+	}
+	return fmt.Sprintf("input-%d", s.n)
+}
+
+func (s *session) markSeen(ref string) {
+	if ref == "" {
+		return
+	}
+	s.mu.Lock()
+	s.seen[ref] = true
+	s.mu.Unlock()
+}
+
+func (s *session) slash(th string) slash.Router {
+	return slash.Router{
+		Kind:     ir.KindCodex,
+		Commands: s.commands,
+		Handlers: map[string]slash.Handler{
+			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+				nt, err := s.startThread(ctx, s.spec)
+				if err != nil {
+					return agent.Accepted{}, err
+				}
+				ref := ir.SessionRef{Kind: ir.KindCodex, NativeID: nt.ID, Path: nt.Path}
+				s.mu.Lock()
+				s.thread = nt.ID
+				s.ref = ref
+				cmds := slices.Clone(s.cmds)
+				s.mu.Unlock()
+				model := nt.Model
+				if model == "" {
+					model = s.spec.Model
+				}
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text), agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				return agent.Accepted{Handled: true}, nil
+			},
+			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+				if err := s.peer.Call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
+					return agent.Accepted{}, err
+				}
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				return agent.Accepted{}, nil
+			},
+		},
+		Fallback: func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+			var items []map[string]any
+			if path, ok := s.skillPath(call.Name); ok {
+				skillName := call.Command.Name
+				if skillName == "" {
+					skillName = call.Name
+				}
+				text := call.Args
+				if text == "" {
+					text = call.Input.Text
+				}
+				items = append([]map[string]any{{"type": "skill", "name": skillName, "path": path}}, input(text, call.Input.Images)...)
+			} else {
+				items = input(call.Input.Text, call.Input.Images)
+			}
+			if err := s.startTurn(ctx, th, items); err != nil {
+				return agent.Accepted{}, err
+			}
+			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+			return agent.Accepted{}, nil
+		},
+	}
+}
+
+func (s *session) startTurn(ctx context.Context, th string, items []map[string]any) error {
+	var res struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if err := s.peer.Call(ctx, "turn/start", map[string]any{"threadId": th, "input": items}, &res); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.turn == "" && res.Turn.ID != s.ended {
+		s.turn = res.Turn.ID
+	}
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, error) {
@@ -247,7 +462,10 @@ func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, e
 }
 
 func input(text string, images []ir.Image) []map[string]any {
-	out := []map[string]any{{"type": "text", "text": text}}
+	out := []map[string]any{}
+	if text != "" {
+		out = append(out, map[string]any{"type": "text", "text": text})
+	}
 	for _, img := range images {
 		out = append(out, map[string]any{"type": "image", "url": "data:" + img.MimeType + ";base64," + img.Data})
 	}
@@ -268,6 +486,13 @@ func (s *session) Close(ctx context.Context) error {
 }
 
 func (s *session) HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte) {
+	if method == "skills/changed" {
+		select {
+		case s.kick <- struct{}{}:
+		default:
+		}
+		return
+	}
 	s.mu.Lock()
 	evs, err := s.dec.Notification(method, params)
 	for _, e := range evs {
@@ -275,7 +500,7 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 		case ir.TurnStarted:
 			s.turn = e.TurnID
 		case ir.TurnCompleted:
-			s.turn = ""
+			s.turn, s.ended = "", e.TurnID
 		}
 	}
 	s.mu.Unlock()
@@ -326,6 +551,7 @@ func (s *session) run() {
 	if err := s.peer.Run(context.Background()); err != nil {
 		fmt.Fprintf(s.log, "solax: rpc: %v\n", err)
 	}
+	close(s.done)
 	code, _ := s.p.Wait()
 	s.mu.Lock()
 	ref, turn := s.ref, s.turn

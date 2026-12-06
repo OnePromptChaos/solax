@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 
+	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -107,7 +108,7 @@ func TestChatBlocks(t *testing.T) {
 		msg("m4", "super", "The README is in."),
 	}
 	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "[user] add a README"}, t0),
+		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "add a README"}, t0),
 		done(2, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("solax task send coder")}, t0),
 		done(3, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Sent it to coder.\n"}, t0),
 		done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("solax task get tsk_1")}, t0),
@@ -179,12 +180,12 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 		msg("m3", "super", "Three agents.", 5), msg("m4", "super", "Hi!", 7),
 	}
 	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "[user] list agents"}, at(0)),
+		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "list agents"}, at(0)),
 		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
 		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("solax agents")}, at(2)),
 		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}, At: at(4)},
 		done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Three agents."}, at(5)),
-		done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "[user] say hi"}, at(5)),
+		done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "say hi"}, at(5)),
 		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("solax task send tester")}, at(6)),
 		done(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Hi!"}, at(7)),
 	}
@@ -223,11 +224,11 @@ func TestChatSteerDuringTurn(t *testing.T) {
 		msg("m3", "super", "first, second", 6),
 	}
 	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "[user] run sleep"}, at(0)),
+		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "run sleep"}, at(0)),
 		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
 		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("sleep 6")}, At: at(1)},
 		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("sleep 6")}, at(3)),
-		done(5, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "[user] echo second too"}, at(3)),
+		done(5, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "echo second too"}, at(3)),
 		{Seq: 6, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("echo second")}, At: at(4)},
 		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("echo second")}, at(5)),
 		done(8, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "first, second"}, at(6)),
@@ -320,5 +321,32 @@ func TestLiveItems(t *testing.T) {
 	got := LiveItems(map[string]item{"a1": {Kind: "text", Text: "Fixed"}})
 	if len(got) != 1 || got["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
 		t.Fatalf("items = %v", got)
+	}
+}
+
+func TestChatSessionReset(t *testing.T) {
+	msgs := []protocol.Message{
+		{ID: "m1", Author: protocol.Author{Kind: "human"}, Kind: "chat", Text: "/new"},
+		{ID: "m2", Author: protocol.Author{Kind: "system"}, Kind: "session_reset", Text: "New session started."},
+	}
+	bs := ChatBlocks(msgs, nil, nil, false)
+	if len(bs) != 2 || bs[1].kind != blockNote || bs[1].text != locales.SessionReset() {
+		t.Fatalf("blocks = %+v, want the user message and a session reset note", bs)
+	}
+}
+
+func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
+	msgs := []protocol.Message{
+		{ID: "m1", Author: protocol.Author{Kind: "human"}, Text: "add a README"},
+		{ID: "m2", Author: protocol.Author{Kind: "human"}, Text: "run tests"},
+		{ID: "m3", Author: protocol.Author{Kind: "human"}, Text: "add a README"},
+	}
+	evs := []ir.Event{
+		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "[user] add a README"}, time.Unix(1000, 0)),
+		done(2, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "run tests"}, time.Unix(1001, 0)),
+		done(3, ir.Item{ID: "u3", Kind: ir.ItemUserMessage, Text: "add a README"}, time.Unix(1002, 0)),
+	}
+	if got := chatInputEvents(msgs, evs); got["m1"] != 1 || got["m2"] != 2 || got["m3"] != 3 {
+		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/framing"
 	"github.com/austiecodes/solax/internal/agent/proc"
+	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 )
@@ -25,10 +27,24 @@ var Caps = ir.Caps{
 		ir.ModeFollowUp:  true,
 		ir.ModeNote:      false,
 		ir.ModeInterrupt: true,
+		ir.ModeCommand:   true,
 	},
 	Requests: false,
 	Deltas:   true,
 	Subagent: false,
+}
+
+var builtinCommands = []ir.Command{
+	{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
+}
+
+var terminalCommands = []ir.Command{
+	slash.Terminal("resume", "Pick a session interactively"),
+	slash.Terminal("tree", "Browse conversation tree in TUI"),
+	slash.Terminal("settings", "Open TUI settings"),
+	slash.Terminal("login", "Sign in through terminal"),
+	slash.Terminal("hotkeys", "Show TUI keyboard shortcuts"),
 }
 
 const startTimeout = 30 * time.Second
@@ -54,11 +70,12 @@ func (d *Runtime) Kind() ir.Kind { return ir.KindPi }
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
+	cmds := ir.MergeCommands(builtinCommands, terminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
-		return agent.Probe{Problem: err.Error(), Caps: Caps}, nil
+		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -67,12 +84,13 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, err
 	}
 	args := []string{"--mode", "rpc"}
+	if dir.Path != "" {
+		args = append(args, "--session-dir", filepath.Join(dir.Path, "sessions"))
+	}
 	switch {
 	case spec.Resume != nil && spec.Resume.Path != "":
 		args = append(args, "--session", spec.Resume.Path)
-	case dir.Path != "":
-		args = append(args, "--session-dir", filepath.Join(dir.Path, "sessions"))
-	default:
+	case dir.Path == "":
 		args = append(args, "--no-session")
 	}
 	if spec.Model != "" {
@@ -117,14 +135,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 
 	hctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	var st struct {
-		SessionID   string `json:"sessionId"`
-		SessionFile string `json:"sessionFile"`
-		Model       *struct {
-			ID string `json:"id"`
-		} `json:"model"`
-	}
-	if err := s.command(hctx, map[string]any{"type": "get_state"}, &st); err != nil {
+	st, err := s.getState(hctx)
+	if err != nil {
 		_ = p.Stop(context.WithoutCancel(ctx), time.Second)
 		return nil, fmt.Errorf("pi: get_state: %w (stderr: %s)", err, proc.LastLine(p.StderrTail()))
 	}
@@ -136,8 +148,63 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if st.Model != nil {
 		model = st.Model.ID
 	}
-	s.em.Emit(agent.SessionStarted(ref, model, Caps))
+	cmds := s.getCommands(hctx)
+	s.mu.Lock()
+	s.cmds = slices.Clone(cmds)
+	s.mu.Unlock()
+	s.em.Emit(agent.SessionStarted(ref, model, Caps, cmds...))
 	return s, nil
+}
+
+type stateData struct {
+	SessionID   string `json:"sessionId"`
+	SessionFile string `json:"sessionFile"`
+	Model       *struct {
+		ID string `json:"id"`
+	} `json:"model"`
+}
+
+func (s *session) getState(ctx context.Context) (stateData, error) {
+	var st stateData
+	err := s.command(ctx, map[string]any{"type": "get_state"}, &st)
+	return st, err
+}
+
+func (s *session) getCommands(ctx context.Context) []ir.Command {
+	var res struct {
+		Commands []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Source      string `json:"source"`
+		} `json:"commands"`
+	}
+	if err := s.command(ctx, map[string]any{"type": "get_commands"}, &res); err != nil {
+		return ir.MergeCommands(builtinCommands, terminalCommands)
+	}
+	extra := make([]ir.Command, 0, len(res.Commands))
+	for _, c := range res.Commands {
+		if strings.TrimSpace(c.Name) == "" {
+			continue
+		}
+		extra = append(extra, ir.Command{
+			Name:        c.Name,
+			Description: c.Description,
+			Source:      commandSource(c.Source),
+		})
+	}
+	return ir.MergeCommands(builtinCommands, extra, terminalCommands)
+}
+
+func commandSource(s string) ir.CommandSource {
+	switch s {
+	case "extension":
+		return ir.CommandExtension
+	case "prompt":
+		return ir.CommandPrompt
+	case "skill":
+		return ir.CommandSkill
+	}
+	return ir.CommandBuiltin
 }
 
 type response struct {
@@ -159,6 +226,7 @@ type session struct {
 
 	mu      sync.Mutex
 	dec     *Decoder
+	cmds    []ir.Command
 	waiting map[string]chan response
 	seen    map[string]bool
 	n       int
@@ -172,12 +240,13 @@ func (s *session) Ref() ir.SessionRef {
 }
 func (s *session) Caps() ir.Caps           { return Caps }
 func (s *session) Events() <-chan ir.Event { return s.em.Events() }
+func (s *session) Emitted() uint64         { return s.em.Emitted() }
 
-func (s *session) command(ctx context.Context, cmd map[string]any, out any) error {
+func (s *session) sendAsync(cmd map[string]any) (string, chan response, error) {
 	s.mu.Lock()
 	if s.exited {
 		s.mu.Unlock()
-		return errs.ErrUnavailable
+		return "", nil, errs.ErrUnavailable
 	}
 	s.n++
 	id := fmt.Sprintf("solax-%d", s.n)
@@ -188,6 +257,14 @@ func (s *session) command(ctx context.Context, cmd map[string]any, out any) erro
 	cmd["id"] = id
 	if err := s.w.Write(cmd); err != nil {
 		s.forget(id)
+		return "", nil, err
+	}
+	return id, ch, nil
+}
+
+func (s *session) command(ctx context.Context, cmd map[string]any, out any) error {
+	id, ch, err := s.sendAsync(cmd)
+	if err != nil {
 		return err
 	}
 	select {
@@ -228,15 +305,30 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	switch in.Mode {
 	case ir.ModeInterrupt:
 		return agent.Accepted{}, s.command(ctx, map[string]any{"type": "abort"}, nil)
+	case ir.ModeCommand:
+		return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
 	case ir.ModePrompt:
+		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		}
 		cmd = map[string]any{"type": "prompt", "message": agent.InlineReminders(in)}
 	case ir.ModeSteer:
+		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		}
 		cmd = map[string]any{"type": "steer", "message": agent.InlineReminders(in)}
 	case ir.ModeFollowUp:
+		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		}
 		cmd = map[string]any{"type": "follow_up", "message": agent.InlineReminders(in)}
 	default:
 		return agent.Accepted{}, fmt.Errorf("pi: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
+	return s.submit(ctx, cmd, in, s.nextInputID(in.Ref))
+}
+
+func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, id string) (agent.Accepted, error) {
 	if len(in.Images) > 0 {
 		imgs := make([]map[string]any, len(in.Images))
 		for i, img := range in.Images {
@@ -244,37 +336,137 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		}
 		cmd["images"] = imgs
 	}
-
-	s.mu.Lock()
-	s.n++
-	id := in.Ref
-	if id == "" {
-		id = fmt.Sprintf("input-%d", s.n)
-	}
-	prompt := in.Mode == ir.ModePrompt
+	prompt := cmd["type"] == "prompt"
 	if prompt {
+		s.mu.Lock()
 		s.dec.NoteInput()
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 	s.em.Emit(agent.UserMessage(id, in.Text))
 
 	var res struct {
 		Disposition string `json:"disposition"`
 	}
 	err := s.command(ctx, cmd, &res)
+	handled := prompt && err == nil && res.Disposition == "handled"
+	var tail []ir.Event
 	s.mu.Lock()
-	if prompt && (err != nil || res.Disposition == "handled") && s.dec.pending > 0 {
-		s.dec.pending--
+	switch {
+	case prompt && err != nil:
+		tail = s.dec.Refused(err.Error())
+	case handled:
+		s.dec.Handled()
 	}
 	if err == nil && in.Ref != "" {
 		s.seen[in.Ref] = true
 	}
 	s.mu.Unlock()
 	if err != nil {
-		s.em.Emit(agent.Notice("", "error", "input_rejected", err.Error()))
+		s.em.Emit(tail...)
 		return agent.Accepted{}, err
 	}
+	if handled {
+		s.em.Emit(agent.CommandCompleted())
+		return agent.Accepted{Handled: true}, nil
+	}
 	return agent.Accepted{}, nil
+}
+
+func (s *session) nextInputID(ref string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	if ref != "" {
+		return ref
+	}
+	return fmt.Sprintf("input-%d", s.n)
+}
+
+func (s *session) markSeen(ref string) {
+	if ref == "" {
+		return
+	}
+	s.mu.Lock()
+	s.seen[ref] = true
+	s.mu.Unlock()
+}
+
+func (s *session) commands() []ir.Command {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.cmds)
+}
+
+func (s *session) slash() slash.Router {
+	return slash.Router{
+		Kind:     ir.KindPi,
+		Commands: s.commands,
+		Handlers: map[string]slash.Handler{
+			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				var res struct {
+					Cancelled bool `json:"cancelled"`
+				}
+				if err := s.command(ctx, map[string]any{"type": "new_session"}, &res); err != nil {
+					return slash.SettleError(s.em, "command_failed", err.Error()), nil
+				}
+				if res.Cancelled {
+					return slash.SettleWarn(s.em, "command_cancelled", "new session cancelled"), nil
+				}
+				st, err := s.getState(ctx)
+				if err != nil {
+					return slash.SettleError(s.em, "command_failed", err.Error()), nil
+				}
+				ref := ir.SessionRef{Kind: ir.KindPi, NativeID: st.SessionID, Path: st.SessionFile}
+				cmds := s.getCommands(ctx)
+				s.mu.Lock()
+				s.ref = ref
+				s.cmds = slices.Clone(cmds)
+				s.mu.Unlock()
+				model := ""
+				if st.Model != nil {
+					model = st.Model.ID
+				}
+				s.em.Emit(agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				return agent.Accepted{Handled: true}, nil
+			},
+			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				cmd := map[string]any{"type": "compact"}
+				if call.Args != "" {
+					cmd["customInstructions"] = call.Args
+				}
+				s.mu.Lock()
+				before := s.dec.compact
+				s.mu.Unlock()
+				_, ch, err := s.sendAsync(cmd)
+				if err != nil {
+					return agent.Accepted{}, err
+				}
+				go func() {
+					r, ok := <-ch
+					if !ok {
+						return
+					}
+					s.mu.Lock()
+					ran := s.dec.compact != before
+					s.mu.Unlock()
+					if !r.Success && !ran {
+						msg := r.Error
+						if msg == "" {
+							msg = "compaction failed"
+						}
+						s.em.Emit(agent.Notice("", "error", "command_failed", msg))
+					}
+					s.em.Emit(agent.CommandCompleted())
+				}()
+				return agent.Accepted{}, nil
+			},
+		},
+		Fallback: func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+			return s.submit(ctx, map[string]any{"type": "prompt", "message": call.CanonicalText()}, call.Input, call.ID)
+		},
+	}
 }
 
 func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
@@ -303,11 +495,10 @@ func (s *session) pump() {
 			break
 		}
 		var head struct {
-			Type   string `json:"type"`
-			ID     string `json:"id"`
-			Method string `json:"method"`
+			Type string `json:"type"`
 		}
-		if json.Unmarshal(rec, &head) != nil {
+		if err := json.Unmarshal(rec, &head); err != nil {
+			fmt.Fprintf(s.log, "solax: skip output that is not JSON: %.200s\n", rec)
 			continue
 		}
 		switch head.Type {
@@ -323,13 +514,9 @@ func (s *session) pump() {
 			}
 			continue
 		case "extension_ui_request":
-			if dialogs[head.Method] {
-				_ = s.w.Write(map[string]any{"type": "extension_ui_response", "id": head.ID, "cancelled": true})
-				s.mu.Lock()
-				turn := s.dec.TurnID()
-				s.mu.Unlock()
-				s.em.Emit(agent.Notice(turn, "warn", "dialog_cancelled", "extension dialog cancelled: "+head.Method))
-			}
+			var req uiRequest
+			_ = json.Unmarshal(rec, &req)
+			s.handleUI(req)
 			continue
 		}
 		s.mu.Lock()
@@ -358,4 +545,40 @@ func (s *session) pump() {
 	s.mu.Unlock()
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, proc.LastLine(s.p.StderrTail())))...)
 	s.em.Close()
+}
+
+type uiRequest struct {
+	ID         string `json:"id"`
+	Method     string `json:"method"`
+	Message    string `json:"message"`
+	NotifyType string `json:"notifyType"`
+}
+
+func (s *session) handleUI(req uiRequest) {
+	switch {
+	case req.Method == "notify" && strings.TrimSpace(req.Message) != "":
+		s.em.Emit(agent.Notice(s.turnID(), notifyLevel(req.NotifyType), "extension_notify", req.Message))
+	case req.Method == "editor":
+		_ = s.w.Write(map[string]any{"type": "extension_ui_response", "id": req.ID, "cancelled": true})
+		s.em.Emit(agent.Notice(s.turnID(), "warn", "command_unsupported", "interactive terminal editor is not supported"))
+	case dialogs[req.Method]:
+		_ = s.w.Write(map[string]any{"type": "extension_ui_response", "id": req.ID, "cancelled": true})
+		s.em.Emit(agent.Notice(s.turnID(), "warn", "dialog_cancelled", "extension dialog cancelled: "+req.Method))
+	}
+}
+
+func (s *session) turnID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dec.TurnID()
+}
+
+func notifyLevel(t string) string {
+	switch strings.ToLower(t) {
+	case "error":
+		return "error"
+	case "warning", "warn":
+		return "warn"
+	}
+	return "info"
 }

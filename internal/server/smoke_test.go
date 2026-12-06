@@ -186,6 +186,14 @@ func TestTaskRoundTrip(t *testing.T) {
 	waitFor(t, "stream pushes", func() bool { return r.pushCount("session.event") >= 8 && r.pushCount("task") >= 2 })
 }
 
+func userText(text string) string {
+	const end = "</system-reminder>"
+	if i := strings.LastIndex(text, end); i >= 0 {
+		return strings.TrimSpace(text[i+len(end):])
+	}
+	return text
+}
+
 func TestSuperAgentRoutesAsync(t *testing.T) {
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
 		if spec.Env["SOLAX_TASK"] != "" {
@@ -193,14 +201,14 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 		}
 		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
 		switch {
-		case strings.HasPrefix(text, "[user]"):
-			j, err := me.Dispatch(context.Background(), protocol.DispatchRequest{Agent: "coder", Prompt: strings.TrimPrefix(text, "[user] ")})
+		case strings.Contains(text, "<system-reminder>\n[task "):
+			return "Done. " + text[strings.Index(text, "result:"):]
+		case userText(text) != "":
+			j, err := me.Dispatch(context.Background(), protocol.DispatchRequest{Agent: "coder", Prompt: userText(text)})
 			if err != nil {
 				return "dispatch failed: " + err.Error()
 			}
 			return "I gave it to coder as " + j.ID + "."
-		case strings.HasPrefix(text, "[task"):
-			return "Done. " + text[strings.Index(text, "result:"):]
 		}
 		return "?"
 	})
@@ -437,7 +445,7 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 		mu.Lock()
 		superGot = append(superGot, text)
 		mu.Unlock()
-		if text == "[user] fix auth" {
+		if text == "fix auth" {
 			me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
 			if _, err := me.Dispatch(context.Background(), protocol.DispatchRequest{Agent: "coder", Prompt: "fix auth"}); err != nil {
 				return "dispatch failed: " + err.Error()
@@ -505,12 +513,12 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 	}
 	waitFor(t, "the third Super Agent turn", func() bool { return len(superTurns()) == 3 })
 	got = superTurns()[2]
-	for _, want := range []string{"[context]", "the user followed up task " + task.ID, "agent coder: done", "add a benchmark", "[user] status?"} {
+	for _, want := range []string{"[context]", "the user followed up task " + task.ID, "agent coder: done", "add a benchmark", "status?"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("third Super Agent turn has no %q:\n%s", want, got)
 		}
 	}
-	if strings.Index(got, "[context]") > strings.Index(got, "[user] status?") {
+	if strings.Index(got, "[context]") > strings.Index(got, "status?") {
 		t.Fatalf("context comes after the user message:\n%s", got)
 	}
 }

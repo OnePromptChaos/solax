@@ -1,7 +1,6 @@
 package session
 
 import (
-	"strings"
 	"sync"
 
 	"github.com/austiecodes/solax/pkg/ir"
@@ -50,32 +49,27 @@ func (q *Queue) Push(in ir.Input) error {
 	return nil
 }
 
-func (q *Queue) Drain(s ir.SessionState) ([]ir.Input, error) {
-	if s != ir.SessionIdle && s != ir.SessionExited {
-		return nil, nil
-	}
+func (q *Queue) Next() []ir.Input {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.pending) == 0 {
-		return nil, nil
+		return nil
 	}
-
-	var (
-		notes []string
-		out   []ir.Input
-	)
-	for _, in := range q.pending {
-		if in.Mode == ir.ModeNote {
-			if t := strings.TrimSpace(in.Text); t != "" {
-				notes = append(notes, t)
-			}
-			continue
+	n := 1
+	if !alone(q.pending[0]) {
+		for n < len(q.pending) && !alone(q.pending[n]) {
+			n++
 		}
-		out = append(out, in)
 	}
-	if len(notes) > 0 {
-		out = append([]ir.Input{{Mode: ir.ModeNote, Text: strings.Join(notes, "\n\n")}}, out...)
+	out := q.pending[:n:n]
+	q.pending = q.pending[n:]
+	return out
+}
+
+func alone(in ir.Input) bool {
+	if in.Mode == ir.ModeCommand {
+		return true
 	}
-	q.pending = nil
-	return out, nil
+	_, _, ok := ir.ParseSlash(in.Text)
+	return ok
 }

@@ -19,6 +19,7 @@ type Session interface {
 	Send(ctx context.Context, in ir.Input) (Accepted, error)
 	Resolve(ctx context.Context, requestID string, d ir.Decision) error
 	Events() <-chan ir.Event
+	Emitted() uint64
 	Close(ctx context.Context) error
 }
 
@@ -41,15 +42,17 @@ type ToolPolicy struct {
 }
 
 type Probe struct {
-	Version string
-	OK      bool
-	Problem string
-	Caps    ir.Caps
+	Version  string
+	OK       bool
+	Problem  string
+	Caps     ir.Caps
+	Commands []ir.Command
 }
 
 type Accepted struct {
 	Emulated  bool
 	Duplicate bool
+	Handled   bool
 }
 
 func Find(ds []Runtime, k ir.Kind) (Runtime, error) {

@@ -9,6 +9,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/ir"
 )
 
 func TestComposer(t *testing.T) {
@@ -26,6 +27,52 @@ func TestComposer(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	if len(sent) != 1 || sent[0] != "hello" {
 		t.Fatalf("sent = %q, draft %q", sent, draft)
+	}
+}
+
+func TestComposerEnterWhileBusy(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		busy, disabled bool
+	}{{"busy", true, false}, {"disabled", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent []string
+			draft := ""
+			view := func(c *ui.Context) {
+				Composer{Key: "c", Placeholder: "Write", Draft: &draft, Focus: true, Busy: tc.busy, Disabled: tc.disabled,
+					Send: func(s string) { sent = append(sent, s) }}.View(c)
+			}
+			tt := ui.NewTester(view, 800, 300)
+			tt.Type("hello")
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			if len(sent) != 0 || draft != "hello" {
+				t.Fatalf("Enter: sent = %q, draft = %q; want nothing sent and the draft unchanged", sent, draft)
+			}
+		})
+	}
+}
+
+func TestComposerSendsTextThatOnlyMatchesUnsupportedCommands(t *testing.T) {
+	var sent []string
+	draft := ""
+	cmds := []ir.Command{{Name: "login", Unsupported: ir.UnsupportedTerminal}}
+	view := func(c *ui.Context) {
+		Composer{Key: "c", Placeholder: "Write", Draft: &draft, Commands: cmds, Focus: true,
+			Send: func(s string) { sent = append(sent, s); draft = "" }}.View(c)
+	}
+	tt := ui.NewTester(view, 800, 300)
+	tt.Type("/log")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 1 || sent[0] != "/log" {
+		t.Fatalf("sent = %q, draft = %q; want /log sent as text", sent, draft)
+	}
+	tt.Type("/login")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 1 || draft != "/login" {
+		t.Fatalf("unsupported command: sent = %q, draft = %q; want it held", sent, draft)
 	}
 }
 
@@ -48,6 +95,58 @@ func TestComposerStop(t *testing.T) {
 	}
 	if err := tt.Click("Stop"); err != nil || stops != 2 {
 		t.Fatalf("Stop after the steer: err %v, stops %d", err, stops)
+	}
+}
+
+func TestComposerSlashMenuAndUnsupported(t *testing.T) {
+	var sent []string
+	draft := ""
+	cmds := []ir.Command{
+		{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Scope: ir.CommandScopeSuper},
+		{Name: "compact", Description: "Compact context", ArgsHint: "[instructions]"},
+		{Name: "vim", Description: "Toggle Vim mode", Unsupported: ir.UnsupportedTerminal},
+	}
+	view := func(c *ui.Context) {
+		Composer{
+			Key: "c", Placeholder: "Write", Draft: &draft, Commands: cmds, Focus: true,
+			Send: func(s string) { sent = append(sent, s); draft = "" },
+		}.View(c)
+	}
+	tt := ui.NewTester(view, 800, 420)
+	tt.Type("/")
+	if !tt.HasText("/new") || !tt.HasText("/compact") || !tt.HasText("/vim") || !tt.HasText(locales.CommandTerminalOnly()) {
+		t.Fatalf("slash menu missing items: %q", tt.Texts())
+	}
+
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if draft != "/compact " {
+		t.Fatalf("after Down+Tab: draft = %q, want '/compact '", draft)
+	}
+	tt.Type("keep tests")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 1 || sent[0] != "/compact keep tests" || draft != "" {
+		t.Fatalf("after compact send: sent = %q, draft = %q", sent, draft)
+	}
+
+	tt.Type("/new")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 2 || sent[1] != "/new" {
+		t.Fatalf("exact /new send: sent = %q, draft = %q", sent, draft)
+	}
+
+	tt.Type("/vim")
+	tt.Frame()
+	if !tt.HasText(locales.CommandUnsupportedHint("vim")) {
+		t.Fatalf("missing unsupported hint: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(sent) != 2 || draft != "/vim" {
+		t.Fatalf("unsupported command sent or cleared: sent = %q, draft = %q", sent, draft)
 	}
 }
 

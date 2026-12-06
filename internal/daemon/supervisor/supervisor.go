@@ -20,15 +20,23 @@ import (
 
 var ErrUnknownSession = errors.New("unknown session")
 
+const (
+	dropPreview        = 60
+	defaultSendTimeout = 2 * time.Minute
+	defaultAwaitLimit  = 5 * time.Minute
+)
+
 type Config struct {
-	Runtimes  []agent.Runtime
-	Prompt    func(role protocol.SessionRole) (string, error)
-	Plugin    func(kind ir.Kind) string
-	Env       func(e protocol.SessionEnsure) map[string]string
-	Workspace func(ctx context.Context, w protocol.Workspace) (string, error)
-	MaxSlots  int
-	Send      func(ctx context.Context, env protocol.Envelope) error
-	Log       *slog.Logger
+	Runtimes    []agent.Runtime
+	Prompt      func(role protocol.SessionRole) (string, error)
+	Plugin      func(kind ir.Kind) string
+	Env         func(e protocol.SessionEnsure) map[string]string
+	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
+	MaxSlots    int
+	SendTimeout time.Duration
+	AwaitLimit  time.Duration
+	Send        func(ctx context.Context, env protocol.Envelope) error
+	Log         *slog.Logger
 }
 
 type Supervisor struct {
@@ -41,17 +49,29 @@ type Supervisor struct {
 	seqs     map[string]uint64
 }
 
+type awaiting uint8
+
+const (
+	awaitNothing awaiting = iota
+	awaitTurn
+	awaitCommand
+)
+
 type running struct {
 	id    string
 	sess  agent.Session
 	caps  ir.Caps
 	super bool
 
-	mu       sync.Mutex
-	state    *session.Machine
-	queue    *session.Queue
-	prompted bool
-	active   time.Time
+	mu     sync.Mutex
+	state  *session.Machine
+	queue  *session.Queue
+	cmds   []ir.Command
+	await  awaiting
+	since  uint64
+	heard  time.Time
+	watch  *time.Timer
+	active time.Time
 }
 
 func New(base context.Context, cfg Config) *Supervisor {
@@ -60,6 +80,12 @@ func New(base context.Context, cfg Config) *Supervisor {
 	}
 	if cfg.Workspace == nil {
 		cfg.Workspace = func(_ context.Context, w protocol.Workspace) (string, error) { return w.Path, nil }
+	}
+	if cfg.SendTimeout <= 0 {
+		cfg.SendTimeout = defaultSendTimeout
+	}
+	if cfg.AwaitLimit <= 0 {
+		cfg.AwaitLimit = defaultAwaitLimit
 	}
 	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]chan struct{}{}, seqs: map[string]uint64{}}
 }
@@ -146,15 +172,18 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 		return nil
 	}
 	if len(s.sessions)+len(s.starting) >= s.cfg.MaxSlots {
-		victim := s.idlest()
+		workers := s.workers()
 		s.mu.Unlock()
+		victim := idlest(workers)
 		if victim == nil {
 			return fmt.Errorf("%w: no free session slot (max %d)", errs.ErrUnavailable, s.cfg.MaxSlots)
 		}
 		s.cfg.Log.Info("evicting idle session", "session", victim.id)
 		_ = victim.sess.Close(ctx)
 		s.mu.Lock()
-		delete(s.sessions, victim.id)
+		if s.sessions[victim.id] == victim {
+			delete(s.sessions, victim.id)
+		}
 		if len(s.sessions)+len(s.starting) >= s.cfg.MaxSlots {
 			s.mu.Unlock()
 			return fmt.Errorf("%w: no free session slot (max %d)", errs.ErrUnavailable, s.cfg.MaxSlots)
@@ -232,75 +261,149 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	if in.Ref != "" && r.queue.Seen(in.Ref) {
 		return nil
 	}
+	if err := r.permit(in); err != nil {
+		return err
+	}
+	in = r.classify(in)
 	mode, queue := r.route(in.Mode)
 	in.Mode = mode
 	if queue {
 		return r.queue.Push(in)
 	}
-	return r.send(ctx, in)
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.SendTimeout)
+	defer cancel()
+	waiting := r.await != awaitNothing
+	err := r.send(ctx, in)
+	if !waiting {
+		s.arm(r)
+	}
+	return err
 }
 
 func (r *running) route(mode ir.InputMode) (_ ir.InputMode, queue bool) {
-	if mode != ir.ModeFollowUp && mode != ir.ModePrompt && mode != ir.ModeSteer {
+	switch mode {
+	case ir.ModeCommand:
+		return mode, !r.ready()
+	case ir.ModePrompt, ir.ModeFollowUp, ir.ModeSteer:
+	default:
 		return mode, false
 	}
-	if r.idle() {
+	if r.ready() {
 		return ir.ModePrompt, false
 	}
 	if mode == ir.ModePrompt {
 		mode = ir.ModeFollowUp
 	}
-	if r.caps.Native[mode] && r.state.State() != ir.SessionStarting {
+	if r.native(mode) {
 		return mode, false
 	}
 	return ir.ModeFollowUp, true
 }
 
 func (r *running) idle() bool {
-	return r.state.State() == ir.SessionIdle && !r.prompted
+	return r.state.State() == ir.SessionIdle && r.await == awaitNothing
+}
+
+func (r *running) ready() bool {
+	return r.idle() && r.queue.Len() == 0
+}
+
+func (r *running) native(mode ir.InputMode) bool {
+	switch {
+	case !r.caps.Native[mode], r.state.State() == ir.SessionStarting, r.await == awaitCommand:
+		return false
+	case mode == ir.ModeSteer:
+		return true
+	}
+	return r.queue.Len() == 0
+}
+
+func (r *running) permit(in ir.Input) error {
+	if r.super {
+		return nil
+	}
+	if c, ok := ir.SuperOnly(r.cmds, in.Text); ok {
+		return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
+	}
+	return nil
+}
+
+func (r *running) classify(in ir.Input) ir.Input {
+	switch in.Mode {
+	case ir.ModePrompt, ir.ModeFollowUp, ir.ModeSteer:
+		if _, ok := ir.FindCommand(r.cmds, in.Text); ok && r.caps.Native[ir.ModeCommand] {
+			in.Mode = ir.ModeCommand
+		}
+	}
+	return in
 }
 
 func (r *running) send(ctx context.Context, in ir.Input) error {
 	if !r.caps.Native[in.Mode] {
 		return fmt.Errorf("%w: runtime has no mode %q", errs.ErrInvalid, in.Mode)
 	}
-	if _, err := r.sess.Send(ctx, in); err != nil {
+	if err := r.permit(in); err != nil {
+		return err
+	}
+	since := r.sess.Emitted()
+	acc, err := r.sess.Send(ctx, in)
+	if err != nil {
 		return err
 	}
 	r.queue.Remember(in.Ref)
-	if in.Mode == ir.ModePrompt {
-		r.prompted = true
+	switch {
+	case acc.Duplicate, acc.Handled:
+	case in.Mode == ir.ModePrompt:
+		r.await, r.since = awaitTurn, since
+	case in.Mode == ir.ModeCommand:
+		r.await, r.since = awaitCommand, since
 	}
 	return nil
+}
+
+func (r *running) observe(e ir.Event) {
+	switch e.Type {
+	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+		if e.Session != nil && e.Session.Commands != nil {
+			r.cmds = e.Session.Commands
+		}
+	case ir.TurnStarted, ir.TurnCompleted:
+		if e.Seq > r.since {
+			r.await = awaitNothing
+		}
+	case ir.CommandCompleted:
+		if r.await == awaitCommand && e.Seq > r.since {
+			r.await = awaitNothing
+		}
+	}
 }
 
 func (s *Supervisor) pump(r *running) {
 	for e := range r.sess.Events() {
 		r.mu.Lock()
 		r.active = time.Now()
-		if e.Type == ir.TurnStarted || e.Type == ir.TurnCompleted {
-			r.prompted = false
-		}
-		st, err := r.state.Apply(e)
-		if err != nil {
+		r.observe(e)
+		if _, err := r.state.Apply(e); err != nil {
 			s.cfg.Log.Debug("event out of order", "session", r.id, "type", e.Type, "err", err)
 		}
-		if st == ir.SessionIdle && !r.prompted {
-			s.flush(r)
+		var dropped []ir.Event
+		if r.idle() {
+			dropped = s.flush(r)
 		}
+		skip := e.Type == ir.CommandCompleted && !r.ready()
+		s.arm(r)
 		r.mu.Unlock()
-		s.mu.Lock()
-		s.seqs[r.id]++
-		e.Seq = s.seqs[r.id]
-		s.mu.Unlock()
-		ch := protocol.ChannelReliable
-		if !e.Type.Reliable() {
-			ch = protocol.ChannelLive
+		if !skip {
+			s.publish(r.id, e)
 		}
-		if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: ch, Event: e})); err != nil {
-			s.cfg.Log.Warn("event not queued", "session", r.id, "err", err)
+		for _, d := range dropped {
+			s.publish(r.id, d)
 		}
 	}
+	r.mu.Lock()
+	r.await = awaitNothing
+	s.arm(r)
+	r.mu.Unlock()
 	s.mu.Lock()
 	if s.sessions[r.id] == r {
 		delete(s.sessions, r.id)
@@ -310,23 +413,111 @@ func (s *Supervisor) pump(r *running) {
 	s.cfg.Log.Info("session ended", "session", r.id)
 }
 
-func (s *Supervisor) flush(r *running) {
-	queued, _ := r.queue.Drain(ir.SessionIdle)
-	if len(queued) == 0 {
+func (s *Supervisor) publish(id string, e ir.Event) {
+	s.mu.Lock()
+	s.seqs[id]++
+	e.Seq = s.seqs[id]
+	s.mu.Unlock()
+	ch := protocol.ChannelReliable
+	if !e.Type.Reliable() {
+		ch = protocol.ChannelLive
+	}
+	if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: ch, Event: e})); err != nil {
+		s.cfg.Log.Warn("event not queued", "session", id, "err", err)
+	}
+}
+
+func (s *Supervisor) flush(r *running) []ir.Event {
+	var dropped []ir.Event
+	for r.idle() {
+		batch := r.queue.Next()
+		if len(batch) == 0 {
+			break
+		}
+		in := r.classify(merge(batch))
+		ctx, cancel := context.WithTimeout(s.base, s.cfg.SendTimeout)
+		err := r.send(ctx, in)
+		cancel()
+		if err != nil {
+			s.cfg.Log.Warn("queued input not sent", "session", r.id, "err", err)
+			dropped = append(dropped, dropNotice(r.id, in, err))
+		}
+	}
+	return dropped
+}
+
+func (s *Supervisor) arm(r *running) {
+	if r.await == awaitNothing {
+		if r.watch != nil {
+			r.watch.Stop()
+		}
 		return
 	}
-	in := ir.Input{Mode: ir.ModePrompt, Ref: queued[len(queued)-1].Ref}
-	for i, q := range queued {
-		if i > 0 {
-			in.Text += "\n\n---\n\n"
+	r.heard = time.Now()
+	if r.watch == nil {
+		r.watch = time.AfterFunc(s.cfg.AwaitLimit, func() { s.expire(r) })
+		return
+	}
+	r.watch.Reset(s.cfg.AwaitLimit)
+}
+
+func (s *Supervisor) expire(r *running) {
+	r.mu.Lock()
+	if r.await == awaitNothing {
+		r.mu.Unlock()
+		return
+	}
+	if left := s.cfg.AwaitLimit - time.Since(r.heard); left > 0 {
+		r.watch.Reset(left)
+		r.mu.Unlock()
+		return
+	}
+	s.cfg.Log.Warn("agent did not answer; stop waiting", "session", r.id, "limit", s.cfg.AwaitLimit)
+	r.await = awaitNothing
+	out := []ir.Event{notice(r.id, "warn", "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
+	if r.idle() {
+		out = append(out, s.flush(r)...)
+	}
+	s.arm(r)
+	r.mu.Unlock()
+	for _, e := range out {
+		s.publish(r.id, e)
+	}
+}
+
+func merge(batch []ir.Input) ir.Input {
+	if len(batch) == 1 && batch[0].Mode == ir.ModeCommand {
+		return batch[0]
+	}
+	in := ir.Input{Mode: ir.ModePrompt, Ref: batch[len(batch)-1].Ref}
+	var texts []string
+	for _, q := range batch {
+		if strings.TrimSpace(q.Text) != "" {
+			texts = append(texts, q.Text)
 		}
-		in.Text += q.Text
 		in.Reminders = append(in.Reminders, q.Reminders...)
 		in.Images = append(in.Images, q.Images...)
 	}
-	if err := r.send(s.base, in); err != nil {
-		s.cfg.Log.Warn("queued input not sent", "session", r.id, "err", err)
+	in.Text = strings.Join(texts, "\n\n---\n\n")
+	return in
+}
+
+func dropNotice(sessionID string, in ir.Input, err error) ir.Event {
+	text := strings.Join(strings.Fields(in.Text), " ")
+	if r := []rune(text); len(r) > dropPreview {
+		text = string(r[:dropPreview]) + "…"
 	}
+	msg := fmt.Sprintf("input %q was not sent: %v", text, err)
+	if text == "" {
+		msg = fmt.Sprintf("input was not sent: %v", err)
+	}
+	return notice(sessionID, "error", ir.NoticeInputDropped, msg)
+}
+
+func notice(sessionID, level, code, msg string) ir.Event {
+	e := agent.Notice("", level, code, msg)
+	e.SessionID, e.At = sessionID, time.Now().UTC()
+	return e
 }
 
 func (s *Supervisor) stop(ctx context.Context, payload json.RawMessage) error {
@@ -353,15 +544,22 @@ func (s *Supervisor) resolve(ctx context.Context, payload json.RawMessage) error
 	return r.sess.Resolve(ctx, rs.RequestID, rs.Decision)
 }
 
-func (s *Supervisor) idlest() *running {
+func (s *Supervisor) workers() []*running {
+	var out []*running
+	for _, r := range s.sessions {
+		if !r.super {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func idlest(rs []*running) *running {
 	var best *running
 	var bestAt time.Time
-	for _, r := range s.sessions {
-		if r.super {
-			continue
-		}
+	for _, r := range rs {
 		r.mu.Lock()
-		idle, at := r.idle() && r.queue.Len() == 0, r.active
+		idle, at := r.ready(), r.active
 		r.mu.Unlock()
 		if idle && (best == nil || at.Before(bestAt)) {
 			best, bestAt = r, at

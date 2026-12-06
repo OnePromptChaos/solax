@@ -3,13 +3,16 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -176,7 +179,7 @@ func turnText(t *testing.T, params map[string]any) string {
 }
 
 func TestReminders(t *testing.T) {
-	in := ir.Input{Mode: ir.ModePrompt, Text: "[user] hi", Reminders: []string{"[status] machine mac: offline"}}
+	in := ir.Input{Mode: ir.ModePrompt, Text: "hi", Reminders: []string{"[status] machine mac: offline"}}
 	for _, older := range []bool{false, true} {
 		var reject []string
 		if older {
@@ -219,5 +222,297 @@ func TestReminders(t *testing.T) {
 		if string(b) != want {
 			t.Errorf("thread/inject_items = %s, want %s", b, want)
 		}
+	}
+}
+
+func TestRemindersWithoutText(t *testing.T) {
+	bin, reqFile := fakeAppServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Reminders: []string{"[task tsk_1] agent coder: done"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close(ctx)
+	var calls []request
+	for _, r := range requests(t, reqFile) {
+		if r.Method == "thread/inject_items" || r.Method == "turn/start" {
+			calls = append(calls, r)
+		}
+	}
+	if len(calls) != 2 || calls[0].Method != "thread/inject_items" || calls[1].Method != "turn/start" {
+		t.Fatalf("requests = %+v, want thread/inject_items then turn/start", calls)
+	}
+	if in, ok := calls[1].Params["input"].([]any); !ok || len(in) != 0 {
+		t.Fatalf("turn/start input = %v, want an empty list", calls[1].Params["input"])
+	}
+}
+
+func TestCommandsAndSkills(t *testing.T) {
+	dir := t.TempDir()
+	reqFile := filepath.Join(dir, "requests.jsonl")
+	script := `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> ` + reqFile + `
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"thread/start"'*)
+      n=$((n+1))
+      printf '{"id":%s,"result":{"thread":{"id":"th_%d","path":"/tmp/th_%d.jsonl"}}}\n' "$id" "$n" "$n"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[{"cwd":"/x","errors":[],"skills":[{"name":"demo-skill","description":"Long desc","shortDescription":"Demo short","path":"/skills/demo/SKILL.md","enabled":true,"scope":"user"},{"name":"disabled-skill","description":"off","path":"/skills/off/SKILL.md","enabled":false,"scope":"user"}]}]}}\n' "$id"
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	started := <-s.Events()
+	if started.Type != ir.SessionStarted || len(started.Session.Commands) < 4 {
+		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session)
+	}
+	if started.Session.Commands[2].Name != "demo-skill" || started.Session.Commands[2].Description != "Demo short" {
+		t.Fatalf("skill command = %+v", started.Session.Commands[2])
+	}
+	if resume, ok := ir.MatchCommand(started.Session.Commands, "resume"); !ok || resume.Unsupported != ir.UnsupportedTerminal {
+		t.Fatalf("resume command = (%+v, %v), want terminal unsupported", resume, ok)
+	}
+
+	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear", Ref: "c1"})
+	if err != nil || !acc.Handled || s.Ref().NativeID != "th_2" {
+		t.Fatalf("/clear alias = (%+v, %v), ref=%+v", acc, err, s.Ref())
+	}
+	var sawReset, sawDone bool
+	for !sawDone {
+		e := <-s.Events()
+		if e.Type == ir.SessionReset && e.Session.Ref.NativeID == "th_2" {
+			sawReset = true
+		}
+		if e.Type == ir.CommandCompleted {
+			sawDone = true
+		}
+	}
+	if !sawReset {
+		t.Fatal("missing SessionReset after /clear")
+	}
+
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/resume", Ref: "c_unsup"})
+	if err != nil || !acc.Handled {
+		t.Fatalf("/resume = (%+v, %v), want handled unsupported notice", acc, err)
+	}
+	var sawUnsup bool
+	for {
+		e := <-s.Events()
+		if e.Type == ir.NoticeEmitted && e.Notice.Code == "command_unsupported" {
+			sawUnsup = true
+		}
+		if e.Type == ir.CommandCompleted {
+			break
+		}
+	}
+	if !sawUnsup {
+		t.Fatal("missing command_unsupported notice for /resume")
+	}
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact", Ref: "c2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/demo-skill check auth", Ref: "c3"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close(ctx)
+
+	reqs := requests(t, reqFile)
+	var compactThread string
+	var skillInput []any
+	for _, r := range reqs {
+		switch r.Method {
+		case "thread/compact/start":
+			compactThread, _ = r.Params["threadId"].(string)
+		case "turn/start":
+			skillInput, _ = r.Params["input"].([]any)
+		}
+	}
+	if compactThread != "th_2" {
+		t.Errorf("compact threadId = %q, want th_2", compactThread)
+	}
+	if len(skillInput) != 2 {
+		t.Fatalf("skill turn input = %+v, want [skill, text]", skillInput)
+	}
+	sk := skillInput[0].(map[string]any)
+	tx := skillInput[1].(map[string]any)
+	if sk["type"] != "skill" || sk["name"] != "demo-skill" || sk["path"] != "/skills/demo/SKILL.md" || tx["text"] != "check auth" {
+		t.Errorf("skill turn input = %+v", skillInput)
+	}
+}
+
+func TestSteerUsesStartedTurn(t *testing.T) {
+	dir := t.TempDir()
+	reqFile := filepath.Join(dir, "requests.jsonl")
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> ` + reqFile + `
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1"}}}\n' "$id"
+      ;;
+    *'"text":"quick"'*)
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_2","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_2","items":[],"status":"completed"}}}\n'
+      printf '{"id":%s,"result":{"turn":{"id":"turn_2","items":[],"status":"completed"}}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n' "$id"
+      ;;
+    *'"method":"turn/steer"'*)
+      printf '{"id":%s,"result":{"turnId":"turn_1"}}\n' "$id"
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "steer", Ref: "in_2"}); err != nil {
+		t.Fatalf("steer before turn/started: %v", err)
+	}
+	var steer request
+	for _, r := range requests(t, reqFile) {
+		if r.Method == "turn/steer" {
+			steer = r
+		}
+	}
+	if steer.Params["expectedTurnId"] != "turn_1" {
+		t.Fatalf("turn/steer params = %v, want expectedTurnId turn_1", steer.Params)
+	}
+	timeout := time.After(5 * time.Second)
+	for done := false; !done; {
+		select {
+		case e := <-s.Events():
+			done = e.Type == ir.TurnCompleted && e.TurnID == "turn_1"
+		case <-timeout:
+			t.Fatal("no TurnCompleted for turn_1")
+		}
+	}
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "quick", Ref: "in_3"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too late", Ref: "in_4"}); !errors.Is(err, errs.ErrConflict) {
+		t.Fatalf("steer after the turn ended = %v, want ErrConflict", err)
+	}
+}
+
+func TestSkillsChangedRefresh(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"method":"skills/changed","params":{}}\n'
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1"}}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      n=$((n+1))
+      name=alpha
+      [ $n -gt 2 ] && name=beta
+      printf '{"id":%s,"result":{"data":[{"skills":[{"name":"%s","description":"d","path":"/s/%s/SKILL.md","enabled":true}]}]}}\n' "$id" "$name" "$name"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"method":"skills/changed","params":{}}\n'
+      printf '{"method":"skills/changed","params":{}}\n'
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	supported := func(cmds []ir.Command) []string {
+		var out []string
+		for _, c := range cmds {
+			if c.Supported() {
+				out = append(out, c.Name)
+			}
+		}
+		return out
+	}
+	if e := <-s.Events(); e.Type != ir.SessionStarted || !slices.Equal(supported(e.Session.Commands), []string{"new", "compact", "alpha"}) {
+		t.Fatalf("first event = %+v, want SessionStarted with supported [new compact alpha]", e)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "reload", Ref: "in_1"}); err != nil {
+		t.Fatal(err)
+	}
+	var updates [][]string
+	timeout := time.After(time.Second)
+	for done := false; !done; {
+		select {
+		case e := <-s.Events():
+			if e.Type == ir.SessionUpdated {
+				updates = append(updates, supported(e.Session.Commands))
+			}
+		case <-timeout:
+			done = true
+		}
+	}
+	if len(updates) != 1 || !slices.Equal(updates[0], []string{"new", "compact", "beta"}) {
+		t.Fatalf("updates = %q, want one update with supported [new compact beta]", updates)
 	}
 }

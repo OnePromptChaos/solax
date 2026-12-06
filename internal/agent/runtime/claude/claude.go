@@ -15,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/framing"
 	"github.com/austiecodes/solax/internal/agent/proc"
+	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 )
@@ -26,11 +27,26 @@ var Caps = ir.Caps{
 		ir.ModeFollowUp:  true,
 		ir.ModeNote:      false,
 		ir.ModeInterrupt: true,
+		ir.ModeCommand:   true,
 	},
 	Requests: false,
 	Deltas:   true,
 	Subagent: true,
 }
+
+var builtinCommands = []ir.Command{
+	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
+}
+
+var probeTerminalCommands = []ir.Command{
+	slash.Terminal("vim", "Toggle Vim editor mode"),
+	slash.Terminal("login", "Sign in through terminal"),
+	slash.Terminal("resume", "Pick a session interactively"),
+	slash.Terminal("permissions", "Manage tool permissions interactively"),
+}
+
+const initRequestID = "solax-init"
 
 type Config struct {
 	Kind         ir.Kind
@@ -58,11 +74,12 @@ func (d *Runtime) Kind() ir.Kind { return d.cfg.Kind }
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
+	cmds := ir.MergeCommands(builtinCommands, probeTerminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
-		return agent.Probe{Problem: err.Error(), Caps: Caps}, nil
+		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -118,37 +135,49 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, err
 	}
 	dec := NewDecoder()
+	dec.Kind = d.cfg.Kind
 	dec.Mode = mode
+	dec.SessionID = native
 	s := &session{
 		ref: ir.SessionRef{Kind: d.cfg.Kind, NativeID: native},
 		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),
 		dec: dec, seen: map[string]bool{}, log: logw,
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps))
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands()...))
 	if !bypass {
 		s.em.Emit(agent.Notice("", "warn", "permission_mode",
 			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request."))
 	}
+	_ = s.w.Write(map[string]any{
+		"type":       "control_request",
+		"request_id": initRequestID,
+		"request":    map[string]any{"subtype": "initialize"},
+	})
 	go s.pump()
 	return s, nil
 }
 
 type session struct {
-	ref ir.SessionRef
 	p   *proc.Proc
 	w   *framing.Writer
 	em  *proc.Emitter
 	log io.Writer
 
 	mu   sync.Mutex
+	ref  ir.SessionRef
 	dec  *Decoder
 	seen map[string]bool
 	n    int
 }
 
-func (s *session) Ref() ir.SessionRef      { return s.ref }
+func (s *session) Ref() ir.SessionRef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ref
+}
 func (s *session) Caps() ir.Caps           { return Caps }
 func (s *session) Events() <-chan ir.Event { return s.em.Events() }
+func (s *session) Emitted() uint64         { return s.em.Emitted() }
 
 func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.mu.Lock()
@@ -168,23 +197,55 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 			"request": map[string]any{"subtype": "interrupt"},
 		})
 		return agent.Accepted{}, err
+	case ir.ModeCommand:
+		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
 	case ir.ModePrompt, ir.ModeFollowUp:
+		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		}
 	default:
 		return agent.Accepted{}, fmt.Errorf("claude: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
-	s.n++
-	id := in.Ref
-	if id == "" {
-		id = fmt.Sprintf("input-%d", s.n)
-	}
+	id := s.nextIDLocked(in.Ref)
 	if err := s.w.Write(userMessage(in)); err != nil {
 		return agent.Accepted{}, err
 	}
-	s.dec.NoteInput(id, in.Text)
-	if in.Ref != "" {
-		s.seen[in.Ref] = true
+	if _, _, slashOK := ir.ParseSlash(in.Text); slashOK {
+		s.dec.NoteCommand(id, in.Text)
+	} else {
+		s.dec.NoteInput(id, in.Text)
 	}
+	s.markSeenLocked(in.Ref)
 	return agent.Accepted{}, nil
+}
+
+func (s *session) nextIDLocked(ref string) string {
+	s.n++
+	if ref != "" {
+		return ref
+	}
+	return fmt.Sprintf("input-%d", s.n)
+}
+
+func (s *session) markSeenLocked(ref string) {
+	if ref != "" {
+		s.seen[ref] = true
+	}
+}
+
+func (s *session) slash() slash.Router {
+	return slash.Router{
+		Kind:     s.ref.Kind,
+		Commands: s.dec.Commands,
+		Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
+			msgIn := ir.Input{Text: strings.TrimSpace(call.Input.Text), Images: call.Input.Images}
+			if err := s.w.Write(userMessage(msgIn)); err != nil {
+				return agent.Accepted{}, err
+			}
+			s.dec.NoteCommand(call.ID, call.Input.Text)
+			return agent.Accepted{}, nil
+		},
+	}
 }
 
 func userMessage(in ir.Input) map[string]any {
@@ -198,7 +259,9 @@ func userMessage(in ir.Input) map[string]any {
 	for _, r := range in.Reminders {
 		content = append(content, map[string]any{"type": "text", "text": agent.Reminder(r)})
 	}
-	content = append(content, map[string]any{"type": "text", "text": in.Text})
+	if in.Text != "" {
+		content = append(content, map[string]any{"type": "text", "text": in.Text})
+	}
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }
 
@@ -225,6 +288,11 @@ func (s *session) pump() {
 		s.mu.Lock()
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
+		for _, e := range evs {
+			if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID != "" {
+				s.ref = e.Session.Ref
+			}
+		}
 		s.mu.Unlock()
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
@@ -239,12 +307,13 @@ func (s *session) pump() {
 	if s.dec.Busy() {
 		tail = append(tail, agent.TurnCompleted(s.dec.turn, ir.TurnFailed, "agent process exited", nil))
 	}
+	ref := s.ref
 	s.mu.Unlock()
 	reason := proc.LastLine(s.p.StderrTail())
 	if strings.Contains(reason, rootRefusal) {
 		reason = "Claude Code refuses --dangerously-skip-permissions as root: run solax as a normal user, or set IS_SANDBOX=1"
 	}
-	s.em.Emit(append(tail, agent.SessionExited(s.ref, code, reason))...)
+	s.em.Emit(append(tail, agent.SessionExited(ref, code, reason))...)
 	s.em.Close()
 }
 

@@ -43,6 +43,9 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	if ag.Role == model.RoleSuper {
 		return model.Task{}, false, fmt.Errorf("%w: %q is the Super Agent; send it a message instead", errs.ErrInvalid, ag.Name)
 	}
+	if err := permitCommand(ctx, tx, ag, "", prompt); err != nil {
+		return model.Task{}, false, err
+	}
 	title := clip(firstLine(prompt), 80)
 	var p model.Project
 	if strings.TrimSpace(projectRef) == "" {
@@ -129,13 +132,16 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 	if j.State == model.TaskCancelled {
 		return model.Task{}, fmt.Errorf("%w: task %s is cancelled", errs.ErrConflict, j.ID)
 	}
+	ag, err := model.GetAgent(ctx, tx, j.AgentID)
+	if err != nil {
+		return model.Task{}, err
+	}
+	if err := permitCommand(ctx, tx, ag, j.SessionID, text); err != nil {
+		return model.Task{}, err
+	}
 	mode = inputMode(j.State, mode)
 	turnBy, note := turnAfterInput(j, a.Kind, mode)
 	if note {
-		ag, err := model.GetAgent(ctx, tx, j.AgentID)
-		if err != nil {
-			return model.Task{}, err
-		}
 		if err := superInput(ctx, tx, ir.ModeNote, inputNote(j, ag.Name, mode, text)); err != nil {
 			return model.Task{}, err
 		}
@@ -149,6 +155,44 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 		return model.Task{}, err
 	}
 	return j, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: mode, Text: text, CreatedAt: now})
+}
+
+func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID, text string) error {
+	if _, _, ok := ir.ParseSlash(text); !ok {
+		return nil
+	}
+	cmds, err := commandsFor(ctx, db, ag, sessionID)
+	if err != nil {
+		return err
+	}
+	if ag.Role != model.RoleSuper {
+		if c, ok := ir.SuperOnly(cmds, text); ok {
+			return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
+		}
+	}
+	if c, ok := ir.UnsupportedCommand(cmds, text); ok {
+		return fmt.Errorf("%w: /%s is not supported: %s", errs.ErrInvalid, c.Name, c.Unsupported)
+	}
+	return nil
+}
+
+func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID) ([]ir.Command, error) {
+	if sessionID != "" {
+		cmds, err := model.LastSessionCommands(ctx, db, sessionID)
+		if err != nil || len(cmds) > 0 {
+			return cmds, err
+		}
+	}
+	m, err := model.GetMachine(ctx, db, ag.MachineID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range m.Runtimes {
+		if p.Kind == ag.Runtime {
+			return p.Commands, nil
+		}
+	}
+	return nil, nil
 }
 
 func CancelTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {
@@ -290,6 +334,17 @@ func applyTaskEvent(j *model.Task, ev ir.Event) bool {
 				j.Error = ev.Turn.Error.Message
 			}
 		}
+		return true
+	case ir.CommandCompleted:
+		if j.State == model.TaskQueued {
+			j.State, j.Result, j.Error = model.TaskDone, "", ""
+			return true
+		}
+	case ir.NoticeEmitted:
+		if ev.Notice == nil || ev.Notice.Code != ir.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
+			return false
+		}
+		j.State, j.Result, j.Error = model.TaskFailed, "", ev.Notice.Message
 		return true
 	case ir.SessionExitedEvent:
 		if !j.State.Terminal() {

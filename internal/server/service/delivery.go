@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"slices"
 
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/ir"
@@ -17,6 +19,7 @@ type Delivery struct {
 	InputIDs  []model.ID
 
 	facts []model.Fact
+	reset bool
 }
 
 func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
@@ -60,12 +63,19 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	if err != nil || len(pending) == 0 {
 		return Delivery{}, false, err
 	}
-	in, ok := batch(pending)
+	cmds, err := commandsFor(ctx, db, ag, sid)
+	if err != nil {
+		return Delivery{}, false, err
+	}
+	in, used, ok := batch(claimed(pending), cmds)
 	if !ok {
 		return Delivery{}, false, nil
 	}
-	d := Delivery{MachineID: m.ID, SessionID: sid}
-	if ag.Role == model.RoleSuper {
+	d := Delivery{MachineID: m.ID, SessionID: sid, InputIDs: used}
+	if c, ok := ir.FindCommand(cmds, in.Text); ok {
+		d.reset = c.Resets
+	}
+	if ag.Role == model.RoleSuper && !isCommand(cmds, in.Mode, in.Text) {
 		var status string
 		if status, d.facts, err = superStatus(ctx, db, sid, m.OwnerID); err != nil {
 			return Delivery{}, false, err
@@ -74,10 +84,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 			in.Reminders = append([]string{status}, in.Reminders...)
 		}
 	}
-	for _, p := range pending {
-		d.InputIDs = append(d.InputIDs, p.ID)
-	}
-	in.Ref = string(pending[0].ID)
+	in.Ref = string(used[0])
 	d.Input = in
 	if !ses.Live {
 		ens, err := ensureFor(ctx, db, ses, ag, m)
@@ -87,6 +94,31 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		d.Ensure = &ens
 	}
 	return d, true, nil
+}
+
+func claimed(pending []model.Input) []model.Input {
+	i := slices.IndexFunc(pending, func(p model.Input) bool { return p.Batch != "" })
+	if i < 0 {
+		return pending
+	}
+	b := pending[i].Batch
+	return slices.DeleteFunc(slices.Clone(pending), func(p model.Input) bool { return p.Batch != b })
+}
+
+var errStale = errors.New("delivery: plan is stale")
+
+func Claim(ctx context.Context, d Delivery) (bool, error) {
+	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		ok, err := model.ClaimInputs(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		if err == nil && !ok {
+			err = errStale
+		}
+		return err
+	})
+	if errors.Is(err, errStale) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag model.Agent, m model.Machine) (protocol.SessionEnsure, error) {
@@ -123,7 +155,12 @@ func Delivered(ctx context.Context, d Delivery) error {
 		if err := model.MarkInputsSent(ctx, tx, d.InputIDs); err != nil {
 			return err
 		}
-		if d.facts != nil {
+		switch {
+		case d.reset:
+			if err := model.SaveFacts(ctx, tx, d.SessionID, nil); err != nil {
+				return err
+			}
+		case d.facts != nil:
 			if err := model.SaveFacts(ctx, tx, d.SessionID, d.facts); err != nil {
 				return err
 			}

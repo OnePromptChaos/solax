@@ -27,6 +27,12 @@ func NewEmitter(sessionID string) *Emitter {
 
 func (e *Emitter) Events() <-chan ir.Event { return e.out }
 
+func (e *Emitter) Emitted() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.seq
+}
+
 func (e *Emitter) Emit(evs ...ir.Event) {
 	if len(evs) == 0 {
 		return

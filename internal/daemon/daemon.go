@@ -199,7 +199,7 @@ func (d *Daemon) hello(ctx context.Context) protocol.Hello {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		p, err := drv.Probe(pctx)
 		cancel()
-		dp := protocol.RuntimeProbe{Kind: drv.Kind(), Version: p.Version, OK: p.OK && err == nil, Problem: p.Problem, Caps: p.Caps}
+		dp := protocol.RuntimeProbe{Kind: drv.Kind(), Version: p.Version, OK: p.OK && err == nil, Problem: p.Problem, Caps: p.Caps, Commands: p.Commands}
 		if err != nil {
 			dp.OK, dp.Problem = false, err.Error()
 		}

@@ -73,6 +73,66 @@ func TestSessionPushes(t *testing.T) {
 	}
 }
 
+func TestSessionLiveEndsWithTurn(t *testing.T) {
+	ses := &session{live: map[string]Live{}}
+	ses.add(ev(1, ir.TurnStarted))
+	ses.add(delta("r1", "reasoning", "hm"))
+	ses.add(ev(2, ir.TurnCompleted))
+	if len(ses.live) != 0 {
+		t.Fatalf("live after turn end = %+v, want empty", ses.live)
+	}
+
+	ses.add(ev(3, ir.TurnStarted))
+	ses.add(delta("a1", "text", "Hi"))
+	ses.add(ev(2, ir.TurnCompleted))
+	if ses.live["a1"].Text != "Hi" {
+		t.Fatalf("a stale turn end cleared live %+v", ses.live)
+	}
+
+	ses.add(ev(4, ir.SessionExitedEvent))
+	if len(ses.live) != 0 {
+		t.Fatalf("live after session exit = %+v, want empty", ses.live)
+	}
+}
+
+func TestSuperAndTaskCommands(t *testing.T) {
+	s := New(func(fn func()) { fn() })
+	probeCmds := []ir.Command{
+		{Name: "new", Scope: ir.CommandScopeSuper},
+		{Name: "compact"},
+		{Name: "vim", Unsupported: ir.UnsupportedTerminal},
+	}
+	s.data.machines = []protocol.Machine{{
+		ID: "mac_1", Name: "mac",
+		Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: probeCmds}},
+	}}
+	s.data.agents = []protocol.Agent{
+		{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindClaude, MachineID: "mac_1"},
+		{ID: "a_wrk", Name: "coder", Runtime: ir.KindClaude, MachineID: "mac_1"},
+	}
+
+	if got := s.SuperCommands(); len(got) != 3 || got[0].Name != "new" {
+		t.Fatalf("SuperCommands from probe = %+v, want 3 commands", got)
+	}
+	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
+	if got := s.TaskCommands(task); len(got) != 2 || got[0].Name != "compact" || got[1].Name != "vim" {
+		t.Fatalf("TaskCommands from probe = %+v, want compact and vim without super command", got)
+	}
+
+	ses := s.addSession("ses_w")
+	ses.loaded = true
+	ses.add(ir.Event{Seq: 1, Type: ir.SessionUpdated, Session: &ir.SessionInfo{
+		Commands: []ir.Command{
+			{Name: "new", Scope: ir.CommandScopeSuper},
+			{Name: "compact"},
+			{Name: "skill:demo", Source: ir.CommandSkill},
+		},
+	}})
+	if got := s.TaskCommands(task); len(got) != 2 || got[1].Name != "skill:demo" {
+		t.Fatalf("TaskCommands from live session = %+v, want compact and skill:demo", got)
+	}
+}
+
 func TestSessionReload(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.events["ses_1"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}

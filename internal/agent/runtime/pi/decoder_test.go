@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
@@ -80,5 +81,104 @@ func TestToolEndAnyStructuredContent(t *testing.T) {
 	bash, ok := done["b1"]
 	if !ok || bash.Tool.ExitCode == nil || *bash.Tool.ExitCode != 1 || bash.Status != ir.StatusFailed {
 		t.Errorf("bash: completed=%t item=%+v; want exit code 1, failed", ok, bash)
+	}
+}
+
+type step struct {
+	typ   ir.EventType
+	turn  string
+	item  string
+	state string
+}
+
+func steps(evs []ir.Event) []step {
+	out := make([]step, 0, len(evs))
+	for _, e := range evs {
+		s := step{typ: e.Type, turn: e.TurnID}
+		switch {
+		case e.Item != nil:
+			s.item, s.state = e.Item.ID, string(e.Item.Status)
+		case e.Type == ir.TurnStarted:
+			s.state = string(e.Turn.Cause)
+		case e.Type == ir.TurnCompleted:
+			s.state = string(e.Turn.Status)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func decodeAll(t *testing.T, d *Decoder, recs ...string) []ir.Event {
+	t.Helper()
+	var evs []ir.Event
+	for _, rec := range recs {
+		out, err := d.Decode([]byte(rec))
+		if err != nil {
+			t.Fatalf("Decode(%s): %v", rec, err)
+		}
+		evs = append(evs, out...)
+	}
+	return evs
+}
+
+func TestCompactionTurns(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	evs := decodeAll(t, d,
+		`{"type":"compaction_start","reason":"threshold"}`,
+		`{"type":"compaction_end","reason":"threshold","aborted":false}`,
+		`{"type":"agent_start"}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}`,
+		`{"type":"compaction_end","reason":"overflow","aborted":false,"errorMessage":"Context overflow recovery failed after one compact-and-retry attempt."}`,
+		`{"type":"agent_settled","aborted":false}`,
+		`{"type":"compaction_start","reason":"manual"}`,
+		`{"type":"compaction_end","reason":"manual","aborted":true}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	want := []step{
+		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
+		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
+		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
+		{ir.ItemCompleted, "turn-1", "turn-1:m0:0", string(ir.StatusCompleted)},
+		{ir.ItemCompleted, "turn-1", "turn-1:compact-2", string(ir.StatusFailed)},
+		{ir.TurnCompleted, "turn-1", "", string(ir.TurnOK)},
+		{ir.ItemStarted, "", "compact-3", string(ir.StatusInProgress)},
+		{ir.ItemCompleted, "", "compact-3", string(ir.StatusInterrupted)},
+	}
+	if got := steps(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %+v, want %+v", got, want)
+	}
+}
+
+func TestRefusedPrompt(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	evs := decodeAll(t, d,
+		`{"type":"compaction_start","reason":"threshold"}`,
+		`{"type":"compaction_end","reason":"threshold","aborted":false}`,
+	)
+	evs = append(evs, d.Refused("pi: prompt: boom")...)
+	d.NoteInput()
+	evs = append(evs, d.Refused("pi: prompt: no model")...)
+	evs = append(evs, decodeAll(t, d, `{"type":"agent_start"}`)...)
+	d.NoteInput()
+	if out := d.Refused("pi: prompt: busy"); out != nil {
+		t.Fatalf("Refused during a run = %+v, want no events", out)
+	}
+	evs = append(evs, decodeAll(t, d, `{"type":"agent_settled","aborted":false}`)...)
+	agenttest.CheckTurns(t, evs)
+	want := []step{
+		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
+		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
+		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
+		{ir.TurnCompleted, "turn-1", "", string(ir.TurnFailed)},
+		{ir.TurnStarted, "turn-2", "", string(ir.CauseAuto)},
+		{ir.TurnCompleted, "turn-2", "", string(ir.TurnOK)},
+	}
+	if got := steps(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %+v, want %+v", got, want)
+	}
+	if e := evs[3]; e.Turn.Error == nil || e.Turn.Error.Message != "pi: prompt: boom" {
+		t.Fatalf("refused turn = %+v, want the RPC error", e.Turn)
 	}
 }

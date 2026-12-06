@@ -82,6 +82,12 @@ func (l *Loop) pass(ctx context.Context) {
 
 func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
 	log := l.log.With("session", d.SessionID, "machine", d.MachineID)
+	if ok, err := service.Claim(ctx, d); !ok {
+		if err != nil {
+			log.Warn("delivery: claim failed", "err", err)
+		}
+		return
+	}
 	if d.Ensure != nil {
 		ectx, cancel := context.WithTimeout(ctx, ensureTimeout)
 		ack, err := l.hub.Send(ectx, d.MachineID, envelope(protocol.TypeSessionEnsure, d.Ensure))

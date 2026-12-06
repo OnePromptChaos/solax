@@ -241,6 +241,13 @@
   "cancel": "Cancel",
   "turnFailed": "The turn failed: {error}",
   "compacted": "The context was compacted.",
+  "sessionReset": "A new session started.",
+  "@sessionReset": {
+    "description": "A note in the Solax chat after /new or another command starts a new agent session."
+  },
+  "slashCommands": "Commands",
+  "commandTerminalOnly": "Terminal only",
+  "commandUnsupportedHint": "/{name} requires an interactive terminal.",
   "toolRan": "Ran",
   "@toolRan": {
     "description": "A tool call that is done; the command follows."

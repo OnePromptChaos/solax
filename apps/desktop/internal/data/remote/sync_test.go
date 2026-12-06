@@ -86,6 +86,11 @@ func TestStreamPushes(t *testing.T) {
 	if sup := s.Super(); sup.Busy || sup.Waiting {
 		t.Fatalf("Super Agent turn end: %+v", sup)
 	}
+	s.SetSuperWaiting(true)
+	s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, Event: ir.Event{Type: ir.CommandCompleted}}))
+	if sup := s.Super(); sup.Busy || sup.Waiting {
+		t.Fatalf("Super Agent command end: %+v", sup)
+	}
 
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", CreatedAt: now}
 	s.apply(push(t, "task", task))

@@ -7,8 +7,20 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-func SessionStarted(ref ir.SessionRef, model string, caps ir.Caps) ir.Event {
-	return ir.Event{Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ref, Model: model, Caps: &caps}}
+func SessionStarted(ref ir.SessionRef, model string, caps ir.Caps, cmds ...ir.Command) ir.Event {
+	return ir.Event{Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}}
+}
+
+func SessionUpdated(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
+	return ir.Event{Type: ir.SessionUpdated, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+}
+
+func SessionReset(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
+	return ir.Event{Type: ir.SessionReset, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+}
+
+func CommandCompleted() ir.Event {
+	return ir.Event{Type: ir.CommandCompleted}
 }
 
 func SessionExited(ref ir.SessionRef, code int, reason string) ir.Event {

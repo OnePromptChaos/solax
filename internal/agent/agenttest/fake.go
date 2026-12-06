@@ -9,36 +9,43 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
+	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
-var FakeCaps = ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeInterrupt: true}}
+var FakeCaps = ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}
 
 type FakeRuntime struct {
-	KindV     ir.Kind
-	Reply     func(spec agent.SessionSpec, text string) string
-	TurnDelay time.Duration
-	Steer     bool
+	KindV      ir.Kind
+	Reply      func(spec agent.SessionSpec, text string) string
+	Reject     func(in ir.Input) error
+	Silent     func(in ir.Input) bool
+	Commands   []ir.Command
+	TurnDelay  time.Duration
+	StartDelay time.Duration
+	Steer      bool
+	FollowUp   bool
+	RefuseTurn bool
 
 	mu         sync.Mutex
 	starts     []agent.SessionSpec
+	sent       []string
 	interrupts int
 }
 
 func (d *FakeRuntime) Kind() ir.Kind { return d.KindV }
 
 func (d *FakeRuntime) Probe(context.Context) (agent.Probe, error) {
-	return agent.Probe{OK: true, Version: "fake", Caps: d.Caps()}, nil
+	return agent.Probe{OK: true, Version: "fake", Caps: d.Caps(), Commands: append([]ir.Command(nil), d.Commands...)}, nil
 }
 
 func (d *FakeRuntime) Caps() ir.Caps {
-	if !d.Steer {
-		return FakeCaps
-	}
-	native := map[ir.InputMode]bool{ir.ModeSteer: true}
+	native := map[ir.InputMode]bool{}
 	for m, ok := range FakeCaps.Native {
 		native[m] = ok
 	}
+	native[ir.ModeSteer] = d.Steer
+	native[ir.ModeFollowUp] = d.FollowUp
 	return ir.Caps{Native: native}
 }
 
@@ -46,6 +53,12 @@ func (d *FakeRuntime) Starts() []agent.SessionSpec {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]agent.SessionSpec(nil), d.starts...)
+}
+
+func (d *FakeRuntime) Sent() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.sent...)
 }
 
 func (d *FakeRuntime) Interrupts() int {
@@ -59,7 +72,7 @@ func (d *FakeRuntime) Start(ctx context.Context, spec agent.SessionSpec) (agent.
 	d.starts = append(d.starts, spec)
 	d.mu.Unlock()
 	s := &fakeSession{d: d, spec: spec, em: proc.NewEmitter(spec.SessionID), ref: ir.SessionRef{Kind: d.KindV, NativeID: "native-" + spec.SessionID}}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Caps()))
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Caps(), d.Commands...))
 	return s, nil
 }
 
@@ -67,18 +80,24 @@ type fakeSession struct {
 	d    *FakeRuntime
 	spec agent.SessionSpec
 	em   *proc.Emitter
-	ref  ir.SessionRef
 
-	mu      sync.Mutex
-	turns   int
-	busy    bool
-	steered []string
-	closed  bool
+	mu         sync.Mutex
+	ref        ir.SessionRef
+	turns      int
+	busy       bool
+	compacting bool
+	steered    []string
+	closed     bool
 }
 
-func (s *fakeSession) Ref() ir.SessionRef      { return s.ref }
+func (s *fakeSession) Ref() ir.SessionRef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ref
+}
 func (s *fakeSession) Caps() ir.Caps           { return s.d.Caps() }
 func (s *fakeSession) Events() <-chan ir.Event { return s.em.Events() }
+func (s *fakeSession) Emitted() uint64         { return s.em.Emitted() }
 
 func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.mu.Lock()
@@ -89,44 +108,109 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		s.d.mu.Unlock()
 		return agent.Accepted{}, nil
 	}
-	if in.Mode == ir.ModeSteer && s.d.Steer {
+	if s.d.Reject != nil {
+		if err := s.d.Reject(in); err != nil {
+			if s.d.RefuseTurn && in.Mode == ir.ModePrompt {
+				s.turns++
+				turn := fmt.Sprintf("turn-%d", s.turns)
+				s.em.Emit(agent.TurnStarted(turn, ir.CauseInput), agent.TurnCompleted(turn, ir.TurnFailed, err.Error(), nil))
+			}
+			return agent.Accepted{}, err
+		}
+	}
+	s.d.mu.Lock()
+	s.d.sent = append(s.d.sent, string(in.Mode)+":"+in.Text)
+	s.d.mu.Unlock()
+	if s.d.Silent != nil && s.d.Silent(in) {
+		return agent.Accepted{}, nil
+	}
+	switch {
+	case in.Mode == ir.ModeSteer && s.d.Steer, in.Mode == ir.ModeFollowUp && s.d.FollowUp:
 		if !s.busy {
-			return agent.Accepted{}, fmt.Errorf("fake: steer while idle")
+			return agent.Accepted{}, fmt.Errorf("fake: %s while idle", in.Mode)
 		}
 		s.steered = append(s.steered, agent.InlineReminders(in))
 		s.em.Emit(agent.UserMessage(in.Ref, in.Text))
 		return agent.Accepted{}, nil
+	case in.Mode == ir.ModeCommand:
+		if s.busy || s.compacting {
+			return agent.Accepted{}, fmt.Errorf("fake: command while busy")
+		}
+		reset := func(_ context.Context, call slash.Call) (agent.Accepted, error) {
+			s.turns++
+			s.ref = ir.SessionRef{Kind: s.d.KindV, NativeID: fmt.Sprintf("native-%s-%d", s.spec.SessionID, s.turns)}
+			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text), agent.SessionReset(s.ref, s.spec.Model, s.d.Commands), agent.CommandCompleted())
+			return agent.Accepted{Handled: true}, nil
+		}
+		rt := slash.Router{
+			Kind:     s.d.KindV,
+			Commands: func() []ir.Command { return s.d.Commands },
+			Handlers: map[string]slash.Handler{
+				"new":   reset,
+				"clear": reset,
+				"compact": func(_ context.Context, call slash.Call) (agent.Accepted, error) {
+					s.compacting = true
+					s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+					go s.compact()
+					return agent.Accepted{}, nil
+				},
+			},
+			Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
+				s.busy = true
+				s.turns++
+				turn := fmt.Sprintf("turn-%d", s.turns)
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				go s.run(turn, ir.Input{Mode: ir.ModePrompt, Ref: call.Input.Ref, Text: call.CanonicalText(), Images: call.Input.Images})
+				return agent.Accepted{}, nil
+			},
+		}
+		return rt.Dispatch(ctx, in.Ref, in, s.em, nil)
 	}
 	if in.Mode != ir.ModePrompt {
 		return agent.Accepted{}, fmt.Errorf("fake: mode %q not native", in.Mode)
 	}
-	if s.busy {
+	if s.busy || s.compacting {
 		return agent.Accepted{}, fmt.Errorf("fake: prompt while busy")
 	}
 	s.busy = true
 	s.turns++
 	turn := fmt.Sprintf("turn-%d", s.turns)
 	s.em.Emit(agent.UserMessage(in.Ref, in.Text))
-	go func() {
-		s.em.Emit(agent.TurnStarted(turn, ir.CauseInput))
-		time.Sleep(s.d.TurnDelay)
-		s.mu.Lock()
-		prompt := strings.Join(append([]string{agent.InlineReminders(in)}, s.steered...), "\n\n")
-		s.steered = nil
-		s.mu.Unlock()
-		text := "ok"
-		if s.d.Reply != nil {
-			text = s.d.Reply(s.spec, prompt)
-		}
-		s.mu.Lock()
-		s.busy = false
-		s.mu.Unlock()
-		s.em.Emit(
-			agent.ItemCompleted(turn, ir.Item{ID: turn + ":msg", Kind: ir.ItemAgentMessage, Text: text}),
-			agent.TurnCompleted(turn, ir.TurnOK, text, nil),
-		)
-	}()
+	go s.run(turn, in)
 	return agent.Accepted{}, nil
+}
+
+func (s *fakeSession) run(turn string, in ir.Input) {
+	time.Sleep(s.d.StartDelay)
+	s.em.Emit(agent.TurnStarted(turn, ir.CauseInput))
+	time.Sleep(s.d.TurnDelay)
+	s.mu.Lock()
+	prompt := strings.Join(append([]string{agent.InlineReminders(in)}, s.steered...), "\n\n")
+	s.steered = nil
+	s.mu.Unlock()
+	text := "ok"
+	if s.d.Reply != nil {
+		text = s.d.Reply(s.spec, prompt)
+	}
+	s.mu.Lock()
+	s.busy = false
+	s.mu.Unlock()
+	s.em.Emit(
+		agent.ItemCompleted(turn, ir.Item{ID: turn + ":msg", Kind: ir.ItemAgentMessage, Text: text}),
+		agent.TurnCompleted(turn, ir.TurnOK, text, nil),
+	)
+}
+
+func (s *fakeSession) compact() {
+	s.mu.Lock()
+	id := fmt.Sprintf("compact-%d", s.turns)
+	s.mu.Unlock()
+	s.em.Emit(agent.ItemStarted("", ir.Item{ID: id, Kind: ir.ItemCompaction}))
+	time.Sleep(s.d.TurnDelay)
+	s.mu.Lock()
+	s.compacting = false
+	s.mu.Unlock()
+	s.em.Emit(agent.ItemCompleted("", ir.Item{ID: id, Kind: ir.ItemCompaction}), agent.CommandCompleted())
 }
 
 func (s *fakeSession) Resolve(context.Context, string, ir.Decision) error { return nil }

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/austiecodes/solax/pkg/ir"
@@ -16,6 +17,9 @@ func TestMachineTransitions(t *testing.T) {
 		ok  bool
 	}{
 		{ir.SessionStarted, "", ir.SessionStarting, ir.SessionIdle, true},
+		{ir.SessionUpdated, "", ir.SessionIdle, ir.SessionIdle, true},
+		{ir.SessionReset, "", ir.SessionIdle, ir.SessionIdle, true},
+		{ir.CommandCompleted, "", ir.SessionIdle, ir.SessionIdle, true},
 		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
 		{ir.TurnStarted, "", ir.SessionBusy, ir.SessionBusy, false},
 		{ir.RequestOpened, "r1", ir.SessionBusy, ir.SessionWaiting, true},
@@ -46,33 +50,26 @@ func TestMachineTransitions(t *testing.T) {
 	}
 }
 
-func TestQueueDrain(t *testing.T) {
+func TestQueueDedup(t *testing.T) {
 	q := NewQueue()
-	if err := q.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.Push(ir.Input{Mode: ir.ModeNote, Text: "n1", Ref: "bat_2"}); err != nil {
-		t.Fatal(err)
+	for _, in := range []ir.Input{
+		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
+		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
+		{Mode: ir.ModeFollowUp, Text: "b", Ref: "bat_2"},
+	} {
+		if err := q.Push(in); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !q.Seen("bat_1") || q.Seen("bat_x") {
 		t.Fatal("Seen is wrong")
 	}
-
-	if out, _ := q.Drain(ir.SessionBusy); out != nil {
-		t.Fatalf("busy session drained %d inputs", len(out))
+	out := q.Next()
+	if len(out) != 2 || out[0].Text != "a" || out[1].Text != "b" {
+		t.Fatalf("Next = %+v, want [a b]", out)
 	}
-	out, _ := q.Drain(ir.SessionIdle)
-	if len(out) != 2 {
-		t.Fatalf("got %d inputs, want 2", len(out))
-	}
-	if out[0].Mode != ir.ModeNote || out[1].Mode != ir.ModeFollowUp {
-		t.Fatalf("order = %v, %v; want note first", out[0].Mode, out[1].Mode)
-	}
-	if out, _ := q.Drain(ir.SessionIdle); out != nil {
-		t.Fatalf("second drain returned %d inputs", len(out))
+	if out := q.Next(); out != nil {
+		t.Fatalf("second Next = %+v, want nil", out)
 	}
 }
 
@@ -83,7 +80,7 @@ func TestQueueConcurrent(t *testing.T) {
 		defer close(done)
 		for i := range 100 {
 			_ = q.Push(ir.Input{Mode: ir.ModeFollowUp, Ref: string(rune('a' + i%26))})
-			_, _ = q.Drain(ir.SessionIdle)
+			_ = q.Next()
 		}
 	}()
 	for range 100 {
@@ -91,9 +88,37 @@ func TestQueueConcurrent(t *testing.T) {
 	}
 	<-done
 	if q.Len() != 0 {
-		t.Fatalf("%d inputs left after the last drain", q.Len())
+		t.Fatalf("%d inputs left after the last Next", q.Len())
 	}
 	if !q.Seen("z") || q.Seen("bat_1") {
 		t.Fatalf("seen map is inconsistent: z=%t bat_1=%t", q.Seen("z"), q.Seen("bat_1"))
+	}
+}
+
+func TestQueueNextBoundaries(t *testing.T) {
+	q := NewQueue()
+	for _, in := range []ir.Input{
+		{Mode: ir.ModeFollowUp, Text: "a", Ref: "r1"},
+		{Mode: ir.ModeFollowUp, Text: "b", Ref: "r2"},
+		{Mode: ir.ModeCommand, Text: "/new", Ref: "r3"},
+		{Mode: ir.ModeCommand, Text: "/compact", Ref: "r4"},
+		{Mode: ir.ModeFollowUp, Text: "c", Ref: "r5"},
+		{Mode: ir.ModeFollowUp, Text: " /compact keep tests", Ref: "r6"},
+		{Mode: ir.ModeFollowUp, Text: "d", Ref: "r7"},
+		{Mode: ir.ModeFollowUp, Text: "/ not a command", Ref: "r8"},
+	} {
+		_ = q.Push(in)
+	}
+	var got [][]string
+	for out := q.Next(); out != nil; out = q.Next() {
+		var refs []string
+		for _, in := range out {
+			refs = append(refs, in.Ref)
+		}
+		got = append(got, refs)
+	}
+	want := [][]string{{"r1", "r2"}, {"r3"}, {"r4"}, {"r5"}, {"r6"}, {"r7", "r8"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("batches = %v, want %v", got, want)
 	}
 }

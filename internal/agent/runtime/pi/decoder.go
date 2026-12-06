@@ -10,16 +10,18 @@ import (
 )
 
 type Decoder struct {
-	turns   int
-	turn    string
-	pending int
-	msgs    int
-	answer  string
-	lastErr string
-	usage   ir.Usage
-	partial map[string]string
-	args    map[string]json.RawMessage
-	compact int
+	turns      int
+	turn       string
+	running    bool
+	pending    int
+	msgs       int
+	answer     string
+	lastErr    string
+	usage      ir.Usage
+	partial    map[string]string
+	args       map[string]json.RawMessage
+	compact    int
+	compacting bool
 }
 
 func NewDecoder() *Decoder {
@@ -27,6 +29,8 @@ func NewDecoder() *Decoder {
 }
 
 func (d *Decoder) NoteInput() { d.pending++ }
+
+func (d *Decoder) Handled() { d.pending = max(d.pending-1, 0) }
 
 func (d *Decoder) Busy() bool { return d.turn != "" }
 
@@ -53,6 +57,7 @@ type record struct {
 	Success       bool            `json:"success"`
 	FinalError    string          `json:"finalError"`
 	Error         string          `json:"error"`
+	Reason        string          `json:"reason"`
 }
 
 type message struct {
@@ -93,7 +98,9 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	}
 	switch r.Type {
 	case "agent_start":
-		return d.open(), nil
+		out := d.open()
+		d.running = true
+		return out, nil
 	case "turn_start":
 		d.answer = ""
 	case "turn_end":
@@ -118,10 +125,18 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	case "tool_execution_end":
 		return d.toolEnd(r), nil
 	case "compaction_start":
-		out := d.open()
+		var out []ir.Event
+		if r.Reason == "threshold" || r.Reason == "overflow" {
+			out = d.open()
+		}
 		d.compact++
+		d.compacting = true
 		return append(out, agent.ItemStarted(d.turn, ir.Item{ID: d.compactID(), Kind: ir.ItemCompaction, Native: "compaction"})), nil
 	case "compaction_end":
+		if !d.compacting {
+			d.compact++
+		}
+		d.compacting = false
 		it := ir.Item{ID: d.compactID(), Kind: ir.ItemCompaction, Native: "compaction"}
 		switch {
 		case r.Aborted:
@@ -160,7 +175,13 @@ func (d *Decoder) open() []ir.Event {
 }
 
 func (d *Decoder) blockID(idx int) string { return fmt.Sprintf("%s:m%d:%d", d.turn, d.msgs, idx) }
-func (d *Decoder) compactID() string      { return fmt.Sprintf("%s:compact-%d", d.turn, d.compact) }
+
+func (d *Decoder) compactID() string {
+	if d.turn == "" {
+		return fmt.Sprintf("compact-%d", d.compact)
+	}
+	return fmt.Sprintf("%s:compact-%d", d.turn, d.compact)
+}
 
 func (d *Decoder) update(r record) []ir.Event {
 	if r.Event == nil {
@@ -289,21 +310,30 @@ func (d *Decoder) settled(r record) []ir.Event {
 	case d.lastErr != "":
 		status, msg = ir.TurnFailed, d.lastErr
 	}
+	if status == ir.TurnOK {
+		msg = d.answer
+	}
+	d.pending = max(d.pending-1, 0)
+	return []ir.Event{d.finish(status, msg)}
+}
+
+func (d *Decoder) Refused(reason string) []ir.Event {
+	d.pending = max(d.pending-1, 0)
+	if d.turn == "" || d.running {
+		return nil
+	}
+	return []ir.Event{d.finish(ir.TurnFailed, reason)}
+}
+
+func (d *Decoder) finish(status ir.TurnStatus, msg string) ir.Event {
 	var u *ir.Usage
 	if d.usage != (ir.Usage{}) {
 		cp := d.usage
 		u = &cp
 	}
-	if status == ir.TurnOK {
-		msg = d.answer
-	}
 	done := agent.TurnCompleted(d.turn, status, msg, u)
-	d.answer = ""
-	d.turn = ""
+	d.turn, d.running, d.answer = "", false, ""
 	clear(d.partial)
 	clear(d.args)
-	if d.pending > 0 {
-		d.pending--
-	}
-	return []ir.Event{done}
+	return done
 }

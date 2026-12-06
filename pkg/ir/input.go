@@ -8,6 +8,7 @@ const (
 	ModeFollowUp  InputMode = "follow_up"
 	ModeNote      InputMode = "note"
 	ModeInterrupt InputMode = "interrupt"
+	ModeCommand   InputMode = "command"
 )
 
 type Input struct {

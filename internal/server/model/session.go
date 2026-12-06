@@ -99,12 +99,29 @@ func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event)
 func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int64, limit int) ([]ir.Event, error) {
 	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
 		sessionID, after, limitOr(limit))
-	return collect(rows, err, func(s scanner) (ir.Event, error) {
-		var e ir.Event
-		var p string
-		if err := s.Scan(&p); err != nil {
-			return e, mapErr(err)
+	return collect(rows, err, scanEvent)
+}
+
+func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]ir.Command, error) {
+	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type IN (?, ?, ?)
+		ORDER BY seq DESC LIMIT 20`, sessionID, ir.SessionStarted, ir.SessionUpdated, ir.SessionReset)
+	evs, err := collect(rows, err, scanEvent)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range evs {
+		if e.Session != nil && len(e.Session.Commands) > 0 {
+			return e.Session.Commands, nil
 		}
-		return e, json.Unmarshal([]byte(p), &e)
-	})
+	}
+	return nil, nil
+}
+
+func scanEvent(s scanner) (ir.Event, error) {
+	var e ir.Event
+	var p string
+	if err := s.Scan(&p); err != nil {
+		return e, mapErr(err)
+	}
+	return e, json.Unmarshal([]byte(p), &e)
 }

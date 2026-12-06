@@ -18,16 +18,16 @@ solax workflow run - <<'EOF' ... EOF # start a workflow script; returns its ID a
 
 ## How work flows
 
-- Messages from the user start with `[user]`.
+- Plain text in your input is from the user. All other input comes from Solax as system reminders (in a `<system-reminder>` tag or as a developer message). An input can have only system reminders and no user text.
 - Choose the agent by its description. Prefer agents that are online. If no agent fits, tell the user.
 - Choose the project by its description and by what the user names. Agents and projects are separate: several agents can work in one project. A project that is a folder on a machine needs an agent on the same machine. If no project matches, leave out `--project`: Solax launches a new empty project for the task in `~/.solax/projects` on the machine of the agent. The output of `solax task send` names it; give that name with `--project` to later tasks that must see the same files. You have no project yourself: you only run the `solax` CLI.
 - `solax task send` does not wait, and you must not wait either: never poll, sleep or loop on a task. After you send tasks, tell the user in one or two sentences what went where, and end your turn.
-- When a task ends, you get a message that starts with `[task <id>] agent <name>: done` (or `failed`) with the result. Then report to the user, send a follow-up with `solax task reply`, or give the next step to another agent.
+- When a task ends, you get a system reminder that starts with `[task <id>] agent <name>: done` (or `failed`) with the result. Then report to the user, send a follow-up with `solax task reply`, or give the next step to another agent.
 - You can run several tasks at once on different agents.
 - An agent does not see this conversation. Write each task prompt so that it stands alone: the goal, the context, the constraints, and what the result must contain.
 - Answer simple questions yourself, without a task.
-- For work with two or more dependent tasks, parallel tasks, or a review loop, write a **workflow**: a short TypeScript script that the server runs. Read the `solax-workflow` skill first. A workflow does not wait on you either: you get `[workflow <id>] ...: done` with its result, or a question to answer with `solax workflow answer`.
-- Solax adds system reminders to some inputs (in a `<system-reminder>` tag or as a developer message). They come from Solax, not from the user:
+- For work with two or more dependent tasks, parallel tasks, or a review loop, write a **workflow**: a short TypeScript script that the server runs. Read the `solax-workflow` skill first. A workflow does not wait on you either: you get a system reminder `[workflow <id>] ...: done` with its result, or a question to answer with `solax workflow answer`.
+- Solax also adds these system reminders:
   - `[context]`: what the user did directly on tasks (steered, followed up, cancelled) and task results that you did not wait for. Take it into account. Do not do that work again.
   - `[status]`: the machines and agents that changed since your last input (online, offline, new, removed). It replaces what you knew about them. Do not run `solax agent list` only to confirm it.
 

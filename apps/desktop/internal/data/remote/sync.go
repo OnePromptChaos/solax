@@ -32,7 +32,8 @@ func (s *State) Seed(snap Snapshot) {
 	}
 	for id, ses := range snap.Sessions {
 		d.tick++
-		x := &session{events: ses.Events, live: map[string]Live{}, used: d.tick}
+		x := &session{live: map[string]Live{}, used: d.tick}
+		x.setEvents(ses.Events)
 		maps.Copy(x.live, ses.Live)
 		x.finish()
 		x.upTo = lastSeq(x.events)

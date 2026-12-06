@@ -34,4 +34,8 @@ func TestInlineReminders(t *testing.T) {
 	if want := "<system-reminder>\na\n</system-reminder>\n\n<system-reminder>\nb\n</system-reminder>\n\nhi"; got != want {
 		t.Errorf("inline = %q, want %q", got, want)
 	}
+	got = InlineReminders(ir.Input{Reminders: []string{"a"}})
+	if want := "<system-reminder>\na\n</system-reminder>"; got != want {
+		t.Errorf("no text = %q, want %q", got, want)
+	}
 }

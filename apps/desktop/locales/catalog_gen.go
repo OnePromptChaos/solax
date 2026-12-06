@@ -1428,6 +1428,54 @@ func (msgs Messages) Compacted() string {
 	return Catalog.Format(msgs.locale, "compacted", nil)
 }
 
+// SessionReset says "A new session started."
+// in the language the app shows.
+//
+// A note in the Solax chat after /new or another command starts a new agent
+// session.
+func SessionReset() string { return In(i18n.Locale()).SessionReset() }
+
+// SessionReset says "A new session started."
+// in the language of msgs.
+//
+// A note in the Solax chat after /new or another command starts a new agent
+// session.
+func (msgs Messages) SessionReset() string {
+	return Catalog.Format(msgs.locale, "sessionReset", nil)
+}
+
+// SlashCommands says "Commands"
+// in the language the app shows.
+func SlashCommands() string { return In(i18n.Locale()).SlashCommands() }
+
+// SlashCommands says "Commands"
+// in the language of msgs.
+func (msgs Messages) SlashCommands() string {
+	return Catalog.Format(msgs.locale, "slashCommands", nil)
+}
+
+// CommandTerminalOnly says "Terminal only"
+// in the language the app shows.
+func CommandTerminalOnly() string { return In(i18n.Locale()).CommandTerminalOnly() }
+
+// CommandTerminalOnly says "Terminal only"
+// in the language of msgs.
+func (msgs Messages) CommandTerminalOnly() string {
+	return Catalog.Format(msgs.locale, "commandTerminalOnly", nil)
+}
+
+// CommandUnsupportedHint says "/{name} requires an interactive terminal."
+// in the language the app shows.
+func CommandUnsupportedHint(name string) string {
+	return In(i18n.Locale()).CommandUnsupportedHint(name)
+}
+
+// CommandUnsupportedHint says "/{name} requires an interactive terminal."
+// in the language of msgs.
+func (msgs Messages) CommandUnsupportedHint(name string) string {
+	return Catalog.Format(msgs.locale, "commandUnsupportedHint", map[string]any{"name": name})
+}
+
 // ToolRan says "Ran"
 // in the language the app shows.
 //

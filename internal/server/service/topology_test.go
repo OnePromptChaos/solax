@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -294,7 +295,7 @@ func TestSuperStatus(t *testing.T) {
 	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: ir.KindClaude})
 	connect := func(m model.Machine) {
 		t.Helper()
-		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true}}}
+		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{{Name: "compact"}}}}}
 		if err := service.MachineConnected(ctx, m.ID, h); err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +329,7 @@ func TestSuperStatus(t *testing.T) {
 		if status != "" {
 			want = []string{status}
 		}
-		if in.Text != "[user] "+text || !slices.Equal(in.Reminders, want) {
+		if in.Text != text || !slices.Equal(in.Reminders, want) {
 			t.Fatalf("Super Agent input = %q with reminders %q, want reminders %q", in.Text, in.Reminders, want)
 		}
 	}
@@ -343,10 +344,14 @@ func TestSuperStatus(t *testing.T) {
 	if ds, _ := service.PendingDeliveries(ctx); len(ds) != 0 {
 		t.Fatalf("a status change woke the Super Agent: %+v", ds)
 	}
-	expect("status?", "[status] changes since your last input:\n"+
+	if in := say("/compact keep auth"); in.Text != "/compact keep auth" || len(in.Reminders) != 0 {
+		t.Fatalf("slash input = %q with reminders %q, want raw text and no status", in.Text, in.Reminders)
+	}
+	expect("/tmp is full", "[status] changes since your last input:\n"+
 		"- machine dgx0: offline\n"+
 		"- agent coder@dgx0 (claude): offline\n"+
 		"- agent reviewer@mac (codex): new, offline: no working codex CLI")
+	expect("status?", "")
 
 	connect(dgx)
 	disconnect(dgx)
@@ -368,4 +373,225 @@ func TestSuperStatus(t *testing.T) {
 		"- machine dgx0: removed\n"+
 		"- agent coder@dgx0 (claude): removed\n"+
 		"- agent reviewer@mac (codex): removed")
+}
+
+func TestSessionResetStartsFreshConversation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: ir.KindClaude})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{
+		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: ir.CommandScopeSuper, Resets: true},
+	}}}}
+	for _, m := range []model.Machine{mac, dgx} {
+		if err := service.MachineConnected(ctx, m.ID, hello); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver := func(text string) service.Delivery {
+		t.Helper()
+		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+			t.Fatal(err)
+		}
+		ds, err := service.PendingDeliveries(ctx)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("deliveries = %+v, %v", ds, err)
+		}
+		if err := service.Delivered(ctx, ds[0]); err != nil {
+			t.Fatal(err)
+		}
+		return ds[0]
+	}
+
+	sid := deliver("hi").SessionID
+	if err := service.MachineDisconnected(ctx, dgx.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := deliver("/new"); d.Input.Text != "/new" || len(d.Input.Reminders) != 0 {
+		t.Fatalf("reset command = %+v, want raw text and no status", d.Input)
+	}
+	if d := deliver("after reset"); len(d.Input.Reminders) != 0 {
+		t.Fatalf("first input after the reset command has reminders %q, want none", d.Input.Reminders)
+	}
+	if err := service.MachineConnected(ctx, dgx.ID, hello); err != nil {
+		t.Fatal(err)
+	}
+	reset := ir.Event{Seq: 1, SessionID: string(sid), Type: ir.SessionReset,
+		Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude, NativeID: "fresh"}}}
+	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: reset}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := service.SuperMessages(ctx, e.human, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := msgs[len(msgs)-1]; last.Kind != model.MessageSessionReset || last.Author.Kind != model.AuthorSystem {
+		t.Fatalf("last message = %+v, want a session_reset note from the system", last)
+	}
+	want := []string{"[status] changes since your last input:\n- machine dgx0: online\n- agent coder@dgx0 (claude): online"}
+	if d := deliver("next"); !slices.Equal(d.Input.Reminders, want) {
+		t.Fatalf("input after a late reset event has reminders %q, want %q", d.Input.Reminders, want)
+	}
+	if err := service.SessionLost(ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+	d := deliver("after restart")
+	if d.Ensure == nil || d.Ensure.Resume == nil || d.Ensure.Resume.NativeID != "fresh" {
+		t.Fatalf("ensure after reset = %+v, want resume of the fresh conversation", d.Ensure)
+	}
+}
+
+func TestSessionCommandsDecideCommandText(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{{Name: "compact"}}}}}
+	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
+		t.Fatal(err)
+	}
+	next := func() service.Delivery {
+		t.Helper()
+		ds, err := service.PendingDeliveries(ctx)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("deliveries = %+v, %v", ds, err)
+		}
+		if err := service.Delivered(ctx, ds[0]); err != nil {
+			t.Fatal(err)
+		}
+		return ds[0]
+	}
+	say := func(texts ...string) {
+		t.Helper()
+		for _, text := range texts {
+			e.clock.add(time.Millisecond)
+			if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	say("hi")
+	sid := next().SessionID
+	updated := ir.Event{Seq: 1, SessionID: string(sid), Type: ir.SessionUpdated,
+		Session: &ir.SessionInfo{Commands: []ir.Command{{Name: "compact"}, {Name: "review", Source: ir.CommandSkill}}}}
+	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: updated}); err != nil {
+		t.Fatal(err)
+	}
+	say("first", "/review the diff", "/tmp is full")
+	if d := next(); d.Input.Text != "first" {
+		t.Fatalf("first batch = %q, want only the text before the skill", d.Input.Text)
+	}
+	if d := next(); d.Input.Text != "/review the diff" {
+		t.Fatalf("second batch = %q, want the skill alone", d.Input.Text)
+	}
+	if d := next(); d.Input.Text != "/tmp is full" {
+		t.Fatalf("third batch = %q, want the plain slash text", d.Input.Text)
+	}
+}
+
+func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: ir.KindClaude}, agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	cmds := []ir.Command{
+		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: ir.CommandScopeSuper},
+		{Name: "compact"},
+		{Name: "vim", Unsupported: ir.UnsupportedTerminal},
+	}
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: cmds}}}
+	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := service.Dispatch(ctx, e.human, "coder", "", "/clear the history")
+	is(t, err, errs.ErrForbidden)
+	_, err = service.Dispatch(ctx, e.human, "coder", "", "/vim")
+	is(t, err, errs.ErrInvalid)
+	_, err = service.SendToSuper(ctx, e.human, "/VIM")
+	is(t, err, errs.ErrInvalid)
+	j, err := service.Dispatch(ctx, e.human, "coder", "", "fix the login bug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.FollowUp(ctx, e.human, j.ID, "/RESET", ir.ModeFollowUp)
+	is(t, err, errs.ErrForbidden)
+	_, err = service.FollowUp(ctx, e.human, j.ID, "/vim", ir.ModeFollowUp)
+	is(t, err, errs.ErrInvalid)
+	for _, text := range []string{"/compact keep the tests", "/etc/hosts has a clear typo", "please /clear the cache"} {
+		if _, err := service.FollowUp(ctx, e.human, j.ID, text, ir.ModeFollowUp); err != nil {
+			t.Fatalf("follow-up %q: %v", text, err)
+		}
+	}
+}
+
+func TestLostAckRetriesSameBatch(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true}}}
+	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
+		t.Fatal(err)
+	}
+	send := func(text string) {
+		t.Helper()
+		e.clock.add(time.Second)
+		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := func() service.Delivery {
+		t.Helper()
+		ds, err := service.PendingDeliveries(ctx)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("deliveries = %+v, %v", ds, err)
+		}
+		return ds[0]
+	}
+	claim := func(d service.Delivery, want bool) {
+		t.Helper()
+		if ok, err := service.Claim(ctx, d); err != nil || ok != want {
+			t.Fatalf("Claim(%s) = %v, %v; want %v", d.Input.Ref, ok, err, want)
+		}
+	}
+
+	send("first")
+	first := plan()
+	claim(first, true)
+	send("second")
+	retry := plan()
+	if retry.Input.Ref != first.Input.Ref || !slices.Equal(retry.InputIDs, first.InputIDs) || retry.Input.Text != first.Input.Text {
+		t.Fatalf("retry = %+v, want the first batch %+v again", retry, first)
+	}
+	claim(retry, true)
+	if err := service.Delivered(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	claim(retry, false)
+	next := plan()
+	if next.Input.Ref == first.Input.Ref || !strings.Contains(next.Input.Text, "second") || strings.Contains(next.Input.Text, "first") {
+		t.Fatalf("next = %+v, want only the second input", next)
+	}
+	claim(next, true)
+	if err := service.Delivered(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+
+	send("third")
+	send("fourth")
+	both := plan()
+	if len(both.InputIDs) != 2 {
+		t.Fatalf("plan = %+v, want third and fourth together", both)
+	}
+	if err := model.Atomic(ctx, func(tx *sql.Tx) error { return model.MarkInputsSent(ctx, tx, both.InputIDs[:1]) }); err != nil {
+		t.Fatal(err)
+	}
+	claim(both, false)
+	last := plan()
+	if !slices.Equal(last.InputIDs, both.InputIDs[1:]) {
+		t.Fatalf("after a stale claim: plan = %+v, want only fourth", last)
+	}
+	claim(last, true)
 }

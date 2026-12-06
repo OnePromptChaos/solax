@@ -22,8 +22,15 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 	}
 	var m model.Message
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		ses, err := superSession(ctx, tx)
+		ag, err := superAgent(ctx, tx)
 		if err != nil {
+			return err
+		}
+		ses, err := ensureSuperSession(ctx, tx, ag.ID)
+		if err != nil {
+			return err
+		}
+		if err := permitCommand(ctx, tx, ag, ses.ID, text); err != nil {
 			return err
 		}
 		now := clock()
@@ -33,7 +40,7 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 		if err != nil {
 			return err
 		}
-		return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Text: "[user] " + text, CreatedAt: now})
+		return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Text: text, CreatedAt: now})
 	})
 	if err != nil {
 		return model.Message{}, err
@@ -64,7 +71,11 @@ func superSession(ctx context.Context, tx *sql.Tx) (model.Session, error) {
 	if err != nil {
 		return model.Session{}, err
 	}
-	ses, err := model.GetSessionFor(ctx, tx, ag.ID, "")
+	return ensureSuperSession(ctx, tx, ag.ID)
+}
+
+func ensureSuperSession(ctx context.Context, tx *sql.Tx, agentID model.ID) (model.Session, error) {
+	ses, err := model.GetSessionFor(ctx, tx, agentID, "")
 	if err == nil {
 		return ses, nil
 	}
@@ -72,7 +83,7 @@ func superSession(ctx context.Context, tx *sql.Tx) (model.Session, error) {
 		return model.Session{}, err
 	}
 	now := clock()
-	ses = model.Session{ID: model.NewIDAt(model.PrefixSession, now), AgentID: ag.ID, State: model.SessionStopped, UpdatedAt: now}
+	ses = model.Session{ID: model.NewIDAt(model.PrefixSession, now), AgentID: agentID, State: model.SessionStopped, UpdatedAt: now}
 	return ses, model.SaveSession(ctx, tx, ses)
 }
 
@@ -84,10 +95,17 @@ func appendSuper(ctx context.Context, tx *sql.Tx, owner model.ID, author model.A
 }
 
 func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event, post *afterCommit) error {
-	if ev.Type != ir.ItemCompleted || ev.Item == nil || ev.Item.Kind != ir.ItemAgentMessage {
-		return nil
+	var (
+		author model.Author
+		kind   model.MessageKind
+		text   string
+	)
+	switch {
+	case ev.Type == ir.SessionReset:
+		author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."
+	case ev.Type == ir.ItemCompleted && ev.Item != nil && ev.Item.Kind == ir.ItemAgentMessage:
+		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(ev.Item.Text)
 	}
-	text := strings.TrimSpace(ev.Item.Text)
 	if text == "" {
 		return nil
 	}
@@ -99,7 +117,7 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event,
 	if err != nil {
 		return err
 	}
-	msg, err := appendSuper(ctx, tx, m.OwnerID, model.Author{Kind: model.AuthorSuper, ID: ag.ID}, model.MessageChat, text)
+	msg, err := appendSuper(ctx, tx, m.OwnerID, author, kind, text)
 	if err != nil {
 		return err
 	}
@@ -157,7 +175,7 @@ func superInput(ctx context.Context, tx *sql.Tx, mode ir.InputMode, text string)
 		return err
 	}
 	now := clock()
-	return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: mode, Text: text, CreatedAt: now})
+	return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: mode, Text: text, System: true, CreatedAt: now})
 }
 
 type afterCommit []func()

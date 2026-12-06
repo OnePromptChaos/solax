@@ -185,7 +185,8 @@ func (p *Page) detail(c *ui.Context, j protocol.Task) {
 		placeholder = locales.TaskSteer(j.Agent)
 	}
 	cm := widget.Composer{
-		Key: "follow-up", Placeholder: placeholder, Draft: &p.followDraft, Disabled: closed,
+		Key: "follow-up", Placeholder: placeholder, Draft: &p.followDraft,
+		Commands: p.rem.TaskCommands(j), Disabled: closed,
 		Info: func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				p.place(c, pal, j)

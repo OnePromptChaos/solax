@@ -37,6 +37,7 @@ func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
 			return m.state, errs.ErrConflict
 		}
 		m.state = ir.SessionIdle
+	case ir.SessionUpdated, ir.SessionReset, ir.CommandCompleted:
 	case ir.TurnStarted:
 		if m.state != ir.SessionIdle {
 			return m.state, errs.ErrConflict

@@ -65,6 +65,7 @@ func (p *Page) View(c *ui.Context, r *ui.Route) {
 
 	cm := widget.Composer{
 		Key: "composer", Placeholder: locales.ChatPlaceholder(), Draft: &p.draft,
+		Commands: p.rem.SuperCommands(),
 		Disabled: !ready, Busy: p.sending, Focus: true, Send: p.send,
 		Info: func() {
 			if !ready {

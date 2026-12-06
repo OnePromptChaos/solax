@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/austiecodes/solax v0.0.0
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 )
 
 require (

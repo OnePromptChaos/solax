@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"slices"
 
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/ir"
@@ -23,17 +24,26 @@ type Session struct {
 type session struct {
 	guard
 	events []ir.Event
+	cmds   []ir.Command
 	live   map[string]Live
 	upTo   uint64
 	used   uint64
 }
 
 func (s *State) Session(id string) Session {
+	ses := s.touch(id)
+	if ses == nil {
+		return Session{}
+	}
+	return Session{Events: ses.events, Live: ses.live}
+}
+
+func (s *State) touch(id string) *session {
 	d := &s.data
 	ses := d.sessions[id]
 	if ses == nil {
 		if id == "" || !s.canLoad() {
-			return Session{}
+			return nil
 		}
 		ses = s.addSession(id)
 	}
@@ -42,7 +52,64 @@ func (s *State) Session(id string) Session {
 	if s.canLoad() && ses.due() {
 		s.loadSession(id, ses)
 	}
-	return Session{Events: ses.events, Live: ses.live}
+	return ses
+}
+
+func (s *State) SuperCommands() []ir.Command {
+	ag, ok := s.SuperAgent()
+	if !ok {
+		return nil
+	}
+	return ir.FilterCommands(s.commandsFor(ag, s.data.super.Session), ir.CommandScopeSuper)
+}
+
+func (s *State) TaskCommands(j protocol.Task) []ir.Command {
+	i := slices.IndexFunc(s.data.agents, func(a protocol.Agent) bool {
+		return (j.AgentID != "" && a.ID == j.AgentID) || a.Name == j.Agent
+	})
+	if i < 0 {
+		return ir.FilterCommands(s.sessionCommands(j.SessionID), ir.CommandScopeAll)
+	}
+	return ir.FilterCommands(s.commandsFor(s.data.agents[i], j.SessionID), ir.CommandScopeAll)
+}
+
+func (s *State) commandsFor(ag protocol.Agent, sessionID string) []ir.Command {
+	if cmds := s.sessionCommands(sessionID); len(cmds) > 0 {
+		return cmds
+	}
+	for _, m := range s.data.machines {
+		if (ag.MachineID != "" && m.ID == ag.MachineID) || (ag.MachineID == "" && m.Name == ag.Machine) {
+			for _, rt := range m.Runtimes {
+				if rt.Kind == ag.Runtime {
+					return rt.Commands
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *State) sessionCommands(id string) []ir.Command {
+	if ses := s.touch(id); ses != nil {
+		return ses.cmds
+	}
+	return nil
+}
+
+func (ses *session) setEvents(evs []ir.Event) {
+	ses.events, ses.cmds = evs, nil
+	for i := len(evs) - 1; i >= 0 && ses.cmds == nil; i-- {
+		ses.noteCommands(evs[i])
+	}
+}
+
+func (ses *session) noteCommands(e ir.Event) {
+	switch e.Type {
+	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+		if e.Session != nil && len(e.Session.Commands) > 0 {
+			ses.cmds = e.Session.Commands
+		}
+	}
 }
 
 func (s *State) loadSession(id string, ses *session) {
@@ -75,7 +142,7 @@ func (ses *session) merge(after uint64, fetched []ir.Event) {
 		}
 	}
 	evs = append(evs, newer...)
-	ses.events = evs
+	ses.setEvents(evs)
 	ses.prune(fetched, newer)
 	ses.finish()
 	ses.upTo = last
@@ -113,7 +180,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 		switch e.Type {
 		case ir.TurnStarted:
 			d.super.Busy = true
-		case ir.TurnCompleted, ir.SessionExitedEvent:
+		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
 			d.super.Busy, d.super.Waiting = false, false
 		}
 	}
@@ -148,7 +215,11 @@ func (ses *session) add(e ir.Event) {
 	if n := len(ses.events); n > 0 && ses.events[n-1].Seq >= e.Seq {
 		return
 	}
+	if e.Type == ir.TurnCompleted || e.Type == ir.SessionExitedEvent {
+		clear(ses.live)
+	}
 	ses.events = append(ses.events, e)
+	ses.noteCommands(e)
 	if ses.inSync() {
 		ses.upTo = e.Seq
 	}

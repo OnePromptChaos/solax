@@ -25,8 +25,9 @@ type Author struct {
 type MessageKind string
 
 const (
-	MessageChat   MessageKind = "chat"
-	MessageSystem MessageKind = "system"
+	MessageChat         MessageKind = "chat"
+	MessageSystem       MessageKind = "system"
+	MessageSessionReset MessageKind = "session_reset"
 )
 
 type Message struct {
