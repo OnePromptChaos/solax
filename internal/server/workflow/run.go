@@ -46,10 +46,10 @@ func (rn *run) exec(ctx context.Context) {
 	defer cancel()
 
 	out, err := rn.script(ctx)
-	cause := context.Cause(ctx)
-	if errors.Is(cause, errStopped) || rn.r.ctx.Err() != nil {
+	if rn.halted(ctx) {
 		return
 	}
+	cause := context.Cause(ctx)
 	if err != nil && cause != nil {
 		err = cause
 	}
@@ -79,9 +79,13 @@ func (rn *run) script(ctx context.Context) (json.RawMessage, error) {
 		"reply":  js.AsyncFunc(rn.reply),
 		"ask":    js.AsyncFunc(rn.ask),
 		"sleep":  js.AsyncFunc(rn.sleep),
-		"log":    js.Func(rn.log),
+		"log":    js.Func(func(c js.Call) (any, error) { return rn.log(ctx, c) }),
 	}
 	return vm.Call(ctx, "main", host, json.RawMessage(rn.w.ArgsJSON))
+}
+
+func (rn *run) halted(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errStopped) || rn.r.ctx.Err() != nil
 }
 
 func (rn *run) notify() {
@@ -472,10 +476,13 @@ func (rn *run) recall(ctx context.Context, c js.Call) (any, error) {
 	})
 }
 
-func (rn *run) log(c js.Call) (any, error) {
+func (rn *run) log(ctx context.Context, c js.Call) (any, error) {
 	var msg string
 	if err := args(c, &msg); err != nil {
 		return nil, err
+	}
+	if rn.halted(ctx) {
+		return nil, nil
 	}
 	if err := service.WorkflowLog(rn.r.ctx, rn.id, c.Seq, msg); err != nil {
 		rn.r.log.Warn("workflow: log", "workflow", rn.id, "err", err)
