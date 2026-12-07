@@ -1,5 +1,7 @@
 # Solax
 
+English | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
+
 Solax is an app for super-agent workflows.
 
 You talk to one agent, the **Super Agent**. It gives tasks to coding agents

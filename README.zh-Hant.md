@@ -1,0 +1,199 @@
+# Solax
+
+[English](README.md) | [简体中文](README.zh-Hans.md) | 繁體中文
+
+Solax 是一個用於超級 Agent 工作流程的應用程式。
+
+你與一個 Agent 對話，即**超級 Agent**。它把任務派給在你機器上執行的程式設計 Agent（Claude Code、Codex 和 pi）。任務完成後，結果會回到超級 Agent，再由它回覆你。
+
+Solax 借鏡了 [Multica](https://multica.ai)、[Alma](https://alma.now)、[Kero](https://kero.sh) 等優秀應用程式的設計。
+
+> **狀態**：早期開發中。
+
+## 運作方式
+
+Solax 有四個部分。一個執行檔 `solax` 執行伺服器、守護程式和 CLI。桌面應用程式是單獨的執行檔。
+
+| 部分 | 命令 | 作用 |
+| --- | --- | --- |
+| 伺服器 | `solax server run` | 保留所有狀態並路由訊息。不含 LLM 邏輯。 |
+| 守護程式 | `solax daemon run` | 在每台機器上執行。啟動 Agent CLI，並將它們的輸出轉換成統一的事件格式。你的程式碼和憑證留在機器上。 |
+| CLI | `solax` | 給人和 Agent 用的用戶端命令。 |
+| 桌面應用程式 | [`apps/desktop`](apps/desktop/README.md) | 原生 macOS 應用程式，以 Go 撰寫。 |
+
+```text
+ Desktop / CLI ──► Server ◄── Daemon (machine A) ──► Claude Code, Codex, pi
+                          ◄── Daemon (machine B) ──► Claude Code, Codex, pi
+```
+
+守護程式主動連線到伺服器，所以機器不需要開放連接埠。
+
+## 快速入門
+
+你需要 Go 1.27 或更新版本，並且 `PATH` 或常見的安裝資料夾（`~/.local/bin`、Homebrew、nvm、bun）中至少有一個 Agent CLI（`claude`、`codex` 或 `pi`）。
+
+安裝 CLI：
+
+```sh
+go install ./cmd/solax
+```
+
+在本機執行伺服器和守護程式：
+
+```sh
+solax setup local
+```
+
+你可以隨時再次執行這個命令，它只會補上缺少的部分。
+
+守護程式會在它所在的機器上自行尋找 Agent CLI（claude、codex、pi），並每 30 秒重新尋找一次已安裝、更新或移除的 CLI。`solax machine list` 會顯示它們。
+
+設定一個超級 Agent 和一個工作 Agent：
+
+```sh
+solax agent add router --runtime pi --super
+solax agent add reviewer --runtime claude \
+    --desc "Reviews Go code and finds bugs" \
+    --instructions-file review.md
+```
+
+超級 Agent 根據 `--desc` 為任務選擇 Agent，所以要寫清楚。指示（`--instructions` 或 `--instructions-file`）是 Agent 的系統提示詞：Agent 的工作階段會在 Solax 角色提示詞之後收到它。指示是選用的。用 `solax agent edit reviewer --instructions-file review.md` 修改；修改後啟動的工作階段會使用新的文字。其他參數：`--machine`（預設：本機）、`--model`、`--option KEY=VALUE`（執行環境的選項，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（見[並行執行任務](#並行執行任務)）。
+
+新增一個專案，即 Agent 工作的資料夾：
+
+```sh
+solax project add app ~/src/app --desc "The web app: Go API and React UI"
+```
+
+超級 Agent 也根據 `--desc` 選擇專案。超級 Agent 本身在 `~/.solax/super` 中工作。
+
+與超級 Agent 對話：
+
+```sh
+solax chat "Review the auth package of the app project"
+```
+
+或者自己派一個任務給 Agent：
+
+```sh
+solax task send reviewer --project app "Find bugs in internal/auth"
+solax task list
+solax task show <task-id>
+solax task reply <task-id> "Fix the first bug"
+solax task cancel <task-id>
+```
+
+不帶 `--project` 時，Solax 會在 Agent 所在機器的 `~/.solax/projects` 中為任務新建一個專案。`task reply --steer` 會把文字加入正在執行的這一回合。`solax task events <task-id>` 會列印任務已儲存的 Agent 事件。
+
+要即時追蹤所有動態，執行 `solax watch`。要查看任意物件及相關物件的 ID，執行 `solax recall <id>`。
+
+### 並行執行任務
+
+每個 Agent 預設一次只執行一個任務。該 Agent 的更多任務會保持 `queued`，並在它有閒置工作階段時依序開始。其他 Agent 的任務不用等待。要讓一個 Agent 同時執行更多任務：
+
+```sh
+solax agent edit reviewer --max-concurrent 3
+```
+
+`solax agent list` 在 `MAX` 欄顯示這個上限。上限是依 Agent 設定的；一台機器沒有總上限。任務結束後，該任務的 Agent 處理程序會保留。當 Agent 已達到上限又有新任務開始時，守護程式會關閉該 Agent 閒置時間最長的工作階段。之後再回覆該任務時，會恢復它的工作階段。
+
+### 斜線指令
+
+以 `/` 開頭的文字，如果 Agent 的執行環境回報了這條指令，它就會被視為指令：
+
+```sh
+solax chat /new                       # 超級 Agent 開始一個新工作階段
+solax task reply <task-id> /compact   # 壓縮任務的上下文
+```
+
+`/new`（以及 `/clear` 和 `/reset`）只用於超級 Agent。`/compact` 對所有 Agent 都有效。執行環境回報的技能和指令也可以用。需要互動式終端機的指令會回報錯誤。
+
+## 工作流程
+
+工作流程是一個在伺服器上、在沙箱中執行的 TypeScript 腳本。它用 `wf.task` 啟動任務，用 `wf.parallel` 讓多個任務同時執行，用 `wf.ask` 向你提問。
+
+```sh
+solax workflow run review.ts --args '{"pkg":"internal/auth"}'
+solax workflow list
+solax workflow answer <wfl-id> "<choice>"
+solax workflow cancel <wfl-id>
+```
+
+`solax workflow save review.ts` 以腳本的 `meta.name` 儲存它；`solax workflow run --name <name>` 會再次執行它。`--resume <wfl-id>` 會啟動一次新的執行，複用先前某次執行的步驟，例如在你修好腳本之後。超級 Agent 會自己用 `solax-workflow` 技能撰寫並執行工作流程。
+
+### Claude Code 的分支
+
+一個 CLI 如果使用 Claude Code 的 stream-json，它就執行在 Claude Code 執行環境上。在 `~/.solax/config.yaml` 中新增一個這樣的 CLI，或讓內建的 `claude` 指向另一個執行檔；執行檔的主檔名就是執行環境名稱。變更後請重新啟動守護程式。
+
+```yaml
+runtimes:
+  claude_compatible:
+    - mycc                  # 在 PATH 中
+    - /opt/tools/other-cc   # 一個路徑：執行環境為 other-cc
+    - ~/bin/claude          # claude 執行環境使用這個執行檔
+```
+
+## 語言
+
+CLI 和桌面應用程式支援英文或簡體中文。
+
+- CLI：`solax set lang zh-Hans`（或 `en`，或 `auto`）。`auto` 依序跟隨 `$SOLAX_LANG`、`$LC_ALL`、`$LC_MESSAGES` 和 `$LANG`。`$SOLAX_LANG` 優先於這個設定。Agent 工作階段一律使用英文。
+- 桌面應用程式：設定 › 外觀 › 語言。預設跟隨系統。
+
+## 新增另一台機器
+
+伺服器必須監聽一個新機器可以連線的位址。`solax setup local` 和 `solax server start` 只監聽 `127.0.0.1:8740`；給它們加上 `--addr :8740` 以接受其他機器。
+
+在新機器上，讓 CLI 指向你的伺服器，然後啟動守護程式：
+
+```sh
+solax daemon start --server https://your-server:8740
+```
+
+守護程式會列印一個配對碼。在一台有用戶端權杖的機器上核准它：
+
+```sh
+solax machine approve <code>
+```
+
+## 桌面應用程式
+
+桌面應用程式顯示與超級 Agent 的聊天、所有任務的即時對話記錄、你的 Agent 和你的機器。見 [`apps/desktop/README.md`](apps/desktop/README.md)。
+
+```sh
+cd apps/desktop
+go run .
+```
+
+## 儲存庫結構
+
+| 路徑 | 內容 |
+| --- | --- |
+| `cmd/solax` | `solax` 執行檔 |
+| `internal/` | 伺服器、守護程式、CLI、驗證、Agent 執行環境 |
+| `pkg/` | 公開套件：API 用戶端、事件格式（IR）、線路協定 |
+| `api/openapi.yaml` | REST API |
+| `apps/desktop` | macOS 桌面應用程式 |
+| `tools/` | 開發工具 |
+
+## 開發
+
+每次變更都必須通過下列檢查：
+
+```sh
+go build ./...
+go vet ./...
+go test -race ./...
+go run tools/stripcomments/main.go cmd internal pkg
+```
+
+Go、SQL、JS 和 TOML 原始碼中沒有註解。最後一個命令會回報註解；`-write` 會移除它們。桌面應用程式的相關檢查見 [`apps/desktop/README.md`](apps/desktop/README.md)。
+
+提交訊息使用 [Conventional Commits](https://www.conventionalcommits.org/)。
+
+## 致謝
+
+- [Multica](https://multica.ai)：伺服器、本機守護程式和 CLI；Agent 使用和人相同的 CLI。
+- [Kero](https://kero.sh)（EGOIST）：桌面版面配置、命令面板和主題。
+- [MyGo](https://github.com/egoist/mygo)（EGOIST）：桌面應用程式使用的原生 UI 工具包。
+- [Alma](https://alma.now)，以及其他優秀的應用程式。
