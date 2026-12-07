@@ -94,10 +94,7 @@ func setBackendCmd() *cobra.Command {
 }
 
 func setMachineCmd() *cobra.Command {
-	var (
-		name        string
-		maxSessions int
-	)
+	var name string
 	cmd := &cobra.Command{
 		Use:   "machine",
 		Short: T("Set the daemon settings of this machine"),
@@ -113,17 +110,10 @@ func setMachineCmd() *cobra.Command {
 			if cmd.Flags().Changed("name") {
 				cfg.Machine.Name = name
 			}
-			if cmd.Flags().Changed("max-sessions") {
-				if maxSessions <= 0 {
-					return errors.New(T("--max-sessions: want a positive number"))
-				}
-				cfg.Machine.MaxSessions = maxSessions
-			}
 			return p.Save(cfg)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", T("machine name"))
-	cmd.Flags().IntVar(&maxSessions, "max-sessions", 0, T("maximum concurrent agent sessions"))
 	return cmd
 }
 
@@ -181,7 +171,7 @@ func configCmd(g *globals) *cobra.Command {
 				fmt.Fprintf(w, T("home:          %s\n"), p.Dir)
 				fmt.Fprintf(w, T("backend.url:   %s\n"), cfg.Backend.URL)
 				fmt.Fprintf(w, T("client token:  %s\n"), view.Credentials.ClientToken)
-				fmt.Fprintf(w, T("machine:       %s (max %d sessions)\n"), cfg.Machine.Name, cfg.Machine.MaxSessions)
+				fmt.Fprintf(w, T("machine:       %s\n"), cfg.Machine.Name)
 				fmt.Fprintf(w, T("machine id:    %s\n"), creds.MachineID)
 				lang := cfg.Lang
 				if lang == "" {

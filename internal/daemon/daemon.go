@@ -104,9 +104,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},
 			protocol.WorkspaceSuper:   workspace.Fixed{Dir: d.paths.Super()},
 		}.Prepare,
-		MaxSlots: d.config().Machine.MaxSessions,
-		Send:     d.conn.Send,
-		Log:      d.log,
+		Send: d.conn.Send,
+		Log:  d.log,
 	})
 
 	errc := make(chan error, 2)
@@ -146,7 +145,7 @@ func (d *Daemon) Status() control.Status {
 		Connected: d.conn.Connected(),
 	}
 	if d.sup != nil {
-		st.FreeSlots, st.Sessions = d.sup.FreeSlots(), d.sup.States()
+		st.Sessions = d.sup.States()
 	}
 	return st
 }
@@ -165,9 +164,6 @@ func (d *Daemon) Reload(ctx context.Context) error {
 	d.mu.Lock()
 	d.cfg = cfg
 	d.mu.Unlock()
-	if d.sup != nil {
-		d.sup.SetMaxSlots(cfg.Machine.MaxSessions)
-	}
 	return d.conn.Send(ctx, protocol.Envelope{Type: protocol.TypeHello, Payload: mustJSON(d.hello(ctx))})
 }
 
@@ -193,7 +189,7 @@ func (d *Daemon) hello(ctx context.Context) protocol.Hello {
 	cfg := d.config()
 	h := protocol.Hello{MachineID: d.creds.MachineID, MachineName: cfg.Machine.Name, DaemonVersion: Version}
 	if d.sup != nil {
-		h.FreeSlots, h.Sessions = d.sup.FreeSlots(), d.sup.States()
+		h.Sessions = d.sup.States()
 	}
 	for _, drv := range d.runtimes {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
@@ -249,7 +245,7 @@ func (d *Daemon) fingerprints() string {
 }
 
 func (d *Daemon) heartbeat() protocol.Heartbeat {
-	return protocol.Heartbeat{FreeSlots: d.sup.FreeSlots(), Sessions: d.sup.States()}
+	return protocol.Heartbeat{Sessions: d.sup.States()}
 }
 
 func mustJSON(v any) json.RawMessage {

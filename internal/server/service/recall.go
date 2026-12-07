@@ -63,7 +63,7 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, id model.ID) (
 			return obj, err
 		}
 		obj.Type = "machine"
-		obj.Summary = fmt.Sprintf("Machine %q (%s, %s, %d free slots).", m.Name, m.State, onlineWord(m.Online), m.Slots)
+		obj.Summary = fmt.Sprintf("Machine %q (%s, %s).", m.Name, m.State, onlineWord(m.Online))
 	case model.PrefixProject:
 		p, err := model.GetProject(ctx, db, id)
 		if err != nil {

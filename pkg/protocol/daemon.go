@@ -35,7 +35,6 @@ type Hello struct {
 	MachineName   string                     `json:"machine_name"`
 	DaemonVersion string                     `json:"daemon_version"`
 	Runtimes      []RuntimeProbe             `json:"runtimes"`
-	FreeSlots     int                        `json:"free_slots"`
 	Sessions      map[string]ir.SessionState `json:"sessions,omitempty"`
 }
 
@@ -49,8 +48,7 @@ type RuntimeProbe struct {
 }
 
 type Heartbeat struct {
-	FreeSlots int                        `json:"free_slots"`
-	Sessions  map[string]ir.SessionState `json:"sessions"`
+	Sessions map[string]ir.SessionState `json:"sessions"`
 }
 
 type SessionRole string
@@ -61,18 +59,19 @@ const (
 )
 
 type SessionEnsure struct {
-	SessionID    string         `json:"session_id"`
-	Agent        string         `json:"agent"`
-	Role         SessionRole    `json:"role"`
-	Task         string         `json:"task,omitempty"`
-	AgentToken   string         `json:"agent_token"`
-	Resume       *ir.SessionRef `json:"resume,omitempty"`
-	Runtime      ir.Kind        `json:"runtime"`
-	Workspace    Workspace      `json:"workspace"`
-	Model        string         `json:"model,omitempty"`
-	Options      map[string]any `json:"options,omitempty"`
-	Instructions string         `json:"instructions,omitempty"`
-	LastSeq      uint64         `json:"last_seq,omitempty"`
+	SessionID     string         `json:"session_id"`
+	Agent         string         `json:"agent"`
+	Role          SessionRole    `json:"role"`
+	Task          string         `json:"task,omitempty"`
+	AgentToken    string         `json:"agent_token"`
+	Resume        *ir.SessionRef `json:"resume,omitempty"`
+	Runtime       ir.Kind        `json:"runtime"`
+	Workspace     Workspace      `json:"workspace"`
+	Model         string         `json:"model,omitempty"`
+	Options       map[string]any `json:"options,omitempty"`
+	Instructions  string         `json:"instructions,omitempty"`
+	MaxConcurrent int            `json:"max_concurrent,omitempty"`
+	LastSeq       uint64         `json:"last_seq,omitempty"`
 }
 
 type SessionDeliver struct {
@@ -110,8 +109,14 @@ type SessionEvent struct {
 	Event   ir.Event `json:"event"`
 }
 
+const (
+	AckAgentBusy      = "agent_busy"
+	AckUnknownSession = "unknown_session"
+)
+
 type Ack struct {
 	OK    bool   `json:"ok"`
+	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 

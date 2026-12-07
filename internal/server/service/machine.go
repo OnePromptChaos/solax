@@ -171,7 +171,7 @@ func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello)
 		if m.State != model.MachineApproved {
 			return errs.ErrForbidden
 		}
-		m.Online, m.LastSeen, m.Slots, m.Runtimes = true, clock(), h.FreeSlots, h.Runtimes
+		m.Online, m.LastSeen, m.Runtimes = true, clock(), h.Runtimes
 		owner = m.OwnerID
 		if err := model.SaveMachine(ctx, tx, m); err != nil {
 			return err
@@ -227,7 +227,7 @@ func Heartbeat(ctx context.Context, machineID model.ID, hb protocol.Heartbeat) e
 		if err != nil {
 			return err
 		}
-		m.Online, m.LastSeen, m.Slots = true, clock(), hb.FreeSlots
+		m.Online, m.LastSeen = true, clock()
 		return model.SaveMachine(ctx, tx, m)
 	})
 }

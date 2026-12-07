@@ -222,7 +222,7 @@ func daemonStatusCmd(g *globals) *cobra.Command {
 			return g.print(cmd.OutOrStdout(), st, func(w io.Writer) {
 				fmt.Fprintf(w, T("pid %d, version %s\n"), st.PID, st.Version)
 				fmt.Fprintf(w, T("machine %s, backend %s, connected: %s\n"), st.Machine, st.Backend, locale.Bool(st.Connected))
-				fmt.Fprintf(w, T("free slots %d, sessions %d\n"), st.FreeSlots, len(st.Sessions))
+				fmt.Fprintf(w, T("sessions %d\n"), len(st.Sessions))
 				for id, state := range st.Sessions {
 					fmt.Fprintf(w, "  %s  %s\n", id, T(string(state)))
 				}

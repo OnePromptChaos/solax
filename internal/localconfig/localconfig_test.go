@@ -28,8 +28,20 @@ func TestWithDefaultsExpandsHome(t *testing.T) {
 	if ExpandHome("/srv/code") != "/srv/code" {
 		t.Errorf("absolute path changed")
 	}
-	if got.Machine.MaxSessions != 4 {
-		t.Errorf("MaxSessions = %d, want 4", got.Machine.MaxSessions)
+}
+
+func TestLoadIgnoresLegacyMaxSessions(t *testing.T) {
+	p := Paths{Dir: t.TempDir()}
+	raw := "backend:\n  url: https://example.com\nmachine:\n  name: dev\n  max_sessions: 4\n"
+	if err := os.WriteFile(p.Config(), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := p.LoadEffective()
+	if err != nil {
+		t.Fatalf("LoadEffective: %v", err)
+	}
+	if cfg.Machine.Name != "dev" || cfg.Backend.URL != "https://example.com" {
+		t.Fatalf("cfg = %+v", cfg)
 	}
 }
 

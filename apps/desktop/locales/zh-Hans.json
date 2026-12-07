@@ -197,6 +197,8 @@
   "fieldMachineHelp": "你已审批的机器。",
   "fieldMachineID": "机器 ID",
   "fieldModelHelp": "可选。留空使用运行时的默认模型。",
+  "fieldMaxConcurrent": "并发上限",
+  "fieldMaxConcurrentHelp": "这个 Agent 可同时运行的任务数，超出后排队等待。",
   "fieldStatus": "状态",
   "fieldSuperHelp": "你与 Solax 对话，它向其他 Agent 分配任务。",
   "groupTasks": "任务分组",

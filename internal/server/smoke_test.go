@@ -81,10 +81,10 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		func(ctx context.Context) protocol.Hello {
 			return protocol.Hello{
 				Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Caps: r.fake.Caps()}},
-				Sessions: sup.States(), FreeSlots: sup.FreeSlots(),
+				Sessions: sup.States(),
 			}
 		},
-		func() protocol.Heartbeat { return protocol.Heartbeat{FreeSlots: sup.FreeSlots()} },
+		func() protocol.Heartbeat { return protocol.Heartbeat{Sessions: sup.States()} },
 		func(ctx context.Context, env protocol.Envelope) protocol.Ack { return sup.Handle(ctx, env) },
 		log)
 	sup = supervisor.New(ctx, supervisor.Config{
@@ -97,7 +97,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 			protocol.WorkspaceManaged: workspace.Managed{Root: filepath.Join(r.home, "projects")},
 			protocol.WorkspaceSuper:   workspace.Fixed{Dir: filepath.Join(r.home, "super")},
 		}.Prepare,
-		MaxSlots: 4, Send: cn.Send, Log: log,
+		Send: cn.Send, Log: log,
 	})
 	go cn.Run(ctx)
 	go r.client.Stream(ctx, func(p protocol.Push) {
@@ -520,5 +520,107 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 	}
 	if strings.Index(got, "[context]") > strings.Index(got, "status?") {
 		t.Fatalf("context comes after the user message:\n%s", got)
+	}
+}
+
+func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		order    []string
+		inFlight int
+		peak     int
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		if strings.HasPrefix(text, "coder-") {
+			mu.Lock()
+			inFlight++
+			if inFlight > peak {
+				peak = inFlight
+			}
+			order = append(order, text)
+			mu.Unlock()
+			time.Sleep(80 * time.Millisecond)
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}
+		return "done: " + text
+	}, func(f *agenttest.FakeRuntime) {
+		f.TurnDelay = 20 * time.Millisecond
+	})
+	ctx := context.Background()
+
+	coder, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
+		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Description: "coder",
+	})
+	if err != nil || coder.MaxConcurrent != 1 {
+		t.Fatalf("coder = %+v, %v; want MaxConcurrent=1", coder, err)
+	}
+	r.addAgent(t, "reviewer", false)
+
+	var coderIDs []string
+	for _, p := range []string{"coder-1", "coder-2", "coder-3", "coder-4", "coder-5"} {
+		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		coderIDs = append(coderIDs, j.ID)
+	}
+	rev, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "reviewer", Prompt: "review-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, "reviewer finishes while coder works through its queue", func() bool {
+		got, _ := r.client.Task(ctx, rev.ID)
+		return got.State == protocol.TaskDone
+	})
+	for _, id := range coderIDs {
+		waitFor(t, "coder task "+id, func() bool {
+			got, _ := r.client.Task(ctx, id)
+			if got.State == protocol.TaskFailed {
+				t.Fatalf("task %s failed instead of queueing: %s", id, got.Error)
+			}
+			return got.State == protocol.TaskDone
+		})
+	}
+	mu.Lock()
+	gotPeak := peak
+	gotOrder := append([]string(nil), order...)
+	mu.Unlock()
+	if gotPeak != 1 {
+		t.Fatalf("coder peak concurrency = %d, want 1", gotPeak)
+	}
+	wantOrder := []string{"coder-1", "coder-2", "coder-3", "coder-4", "coder-5"}
+	if strings.Join(gotOrder, ",") != strings.Join(wantOrder, ",") {
+		t.Fatalf("coder FIFO order = %v, want %v", gotOrder, wantOrder)
+	}
+
+	two := 2
+	if updated, err := r.client.UpdateAgent(ctx, "coder", protocol.UpdateAgentRequest{MaxConcurrent: &two}); err != nil || updated.MaxConcurrent != 2 {
+		t.Fatalf("UpdateAgent = %+v, %v", updated, err)
+	}
+	mu.Lock()
+	peak = 0
+	mu.Unlock()
+	var par []string
+	for _, p := range []string{"coder-a", "coder-b", "coder-c"} {
+		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		par = append(par, j.ID)
+	}
+	for _, id := range par {
+		waitFor(t, "parallel coder task "+id, func() bool {
+			got, _ := r.client.Task(ctx, id)
+			return got.State == protocol.TaskDone
+		})
+	}
+	mu.Lock()
+	gotPeak = peak
+	mu.Unlock()
+	if gotPeak != 2 {
+		t.Fatalf("coder peak concurrency after update = %d, want 2", gotPeak)
 	}
 }

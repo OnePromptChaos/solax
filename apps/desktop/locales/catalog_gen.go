@@ -2142,6 +2142,26 @@ func (msgs Messages) FieldModelHelp() string {
 	return Catalog.Format(msgs.locale, "fieldModelHelp", nil)
 }
 
+// FieldMaxConcurrent says "Max concurrent"
+// in the language the app shows.
+func FieldMaxConcurrent() string { return In(i18n.Locale()).FieldMaxConcurrent() }
+
+// FieldMaxConcurrent says "Max concurrent"
+// in the language of msgs.
+func (msgs Messages) FieldMaxConcurrent() string {
+	return Catalog.Format(msgs.locale, "fieldMaxConcurrent", nil)
+}
+
+// FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
+// in the language the app shows.
+func FieldMaxConcurrentHelp() string { return In(i18n.Locale()).FieldMaxConcurrentHelp() }
+
+// FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
+// in the language of msgs.
+func (msgs Messages) FieldMaxConcurrentHelp() string {
+	return Catalog.Format(msgs.locale, "fieldMaxConcurrentHelp", nil)
+}
+
 // FieldStatus says "Status"
 // in the language the app shows.
 func FieldStatus() string { return In(i18n.Locale()).FieldStatus() }

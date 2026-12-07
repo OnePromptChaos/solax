@@ -68,7 +68,7 @@ func (e *env) machine(t *testing.T, name string, h byte, agents ...agentDef) mod
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: string(m.ID), FreeSlots: 3}); err != nil {
+	if err := service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: string(m.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range agents {
@@ -172,7 +172,7 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	m := e.machine(t, "mac", 'a',
 		agentDef{Name: "backend", Runtime: ir.KindClaude},
 		agentDef{Name: "super", Runtime: ir.KindPi, Role: "super"})
-	err := service.MachineConnected(ctx, m.ID, protocol.Hello{FreeSlots: 3, Runtimes: []protocol.RuntimeProbe{
+	err := service.MachineConnected(ctx, m.ID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{
 		{Kind: ir.KindClaude, OK: true, Version: "2.1"}, {Kind: ir.KindPi, OK: false, Problem: "not found"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	if len(machines) != 2 || other.Online {
 		t.Fatalf("machines = %+v", machines)
 	}
-	if mac := machines[1]; mac.Name != "mac" || !mac.Online || mac.Slots != 3 {
+	if mac := machines[1]; mac.Name != "mac" || !mac.Online {
 		t.Fatalf("machines = %+v", machines)
 	}
 	if err := service.MachineDisconnected(ctx, m.ID); err != nil {
@@ -594,4 +594,34 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 		t.Fatalf("after a stale claim: plan = %+v, want only fourth", last)
 	}
 	claim(last, true)
+}
+
+func TestAgentMaxConcurrent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a')
+	stub(t, &service.Online, func(model.ID) bool { return true })
+
+	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "coder", Runtime: ir.KindClaude})
+	if err != nil || ag.MaxConcurrent != 1 {
+		t.Fatalf("default MaxConcurrent = %d, %v; want 1", ag.MaxConcurrent, err)
+	}
+	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "bad", Runtime: ir.KindClaude, MaxConcurrent: -1})
+	is(t, err, errs.ErrInvalid)
+	zero := 0
+	_, err = service.UpdateAgent(ctx, e.human, "coder", service.AgentPatch{MaxConcurrent: &zero})
+	is(t, err, errs.ErrInvalid)
+
+	three := 3
+	ag, err = service.UpdateAgent(ctx, e.human, "coder", service.AgentPatch{MaxConcurrent: &three})
+	if err != nil || ag.MaxConcurrent != 3 {
+		t.Fatalf("updated MaxConcurrent = %d, %v; want 3", ag.MaxConcurrent, err)
+	}
+	if _, err := service.Dispatch(ctx, e.human, "coder", "", "build it"); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 || ds[0].Ensure == nil || ds[0].Ensure.MaxConcurrent != 3 {
+		t.Fatalf("deliveries = %+v, %v; want Ensure.MaxConcurrent=3", ds, err)
+	}
 }

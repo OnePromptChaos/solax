@@ -360,6 +360,8 @@
   "fieldMachineHelp": "A machine that you approved.",
   "fieldMachineID": "Machine ID",
   "fieldModelHelp": "Optional. Empty uses the runtime's default.",
+  "fieldMaxConcurrent": "Max concurrent",
+  "fieldMaxConcurrentHelp": "How many tasks this agent can run at once. More tasks wait in queue.",
   "fieldStatus": "Status",
   "fieldSuperHelp": "You talk to Solax. It gives tasks to the other agents.",
   "groupTasks": "Group tasks",

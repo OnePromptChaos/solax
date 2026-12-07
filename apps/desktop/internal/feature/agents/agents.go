@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -24,13 +25,21 @@ type Page struct {
 	confirm *widget.Confirm
 	form    form
 	draft   draft
+	limit   limit
 }
 
 type form struct {
 	name, machine, runtime, model, desc, instructions string
+	limit                                             string
 	super                                             bool
 	open                                              bool
 	busy                                              bool
+}
+
+type limit struct {
+	agent       string
+	base, value string
+	busy        bool
 }
 
 type draft struct {
@@ -43,7 +52,7 @@ func New(rem *remote.State, confirm *widget.Confirm) *Page {
 	return &Page{rem: rem, confirm: confirm}
 }
 
-func (p *Page) Reset() { p.form, p.draft = form{}, draft{} }
+func (p *Page) Reset() { p.form, p.draft, p.limit = form{}, draft{}, limit{} }
 
 func (p *Page) View(c *ui.Context, r *ui.Route) {
 	r.Title(locales.NavAgents())
@@ -138,6 +147,9 @@ func (p *Page) detail(c *ui.Context, a protocol.Agent) {
 			model = locales.ModelDefault()
 		}
 		widget.Row(c, "model", locales.FieldModel(), "", func() { widget.ValueText(c, model, a.Model != "") })
+		if a.Role != "super" {
+			p.maxConcurrent(c, a)
+		}
 		if a.Role == "super" {
 			widget.Row(c, "role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(c, locales.NavChat(), widget.MarkAccent) })
 		}
@@ -163,6 +175,61 @@ func (p *Page) askRemove(name string) {
 			}, nil)
 		},
 	})
+}
+
+func (p *Page) maxConcurrent(c *ui.Context, a protocol.Agent) {
+	lim := &p.limit
+	cur := strconv.Itoa(a.MaxConcurrent)
+	if lim.agent != a.ID || (lim.value == lim.base && lim.base != cur && !lim.busy) {
+		*lim = limit{agent: a.ID, base: cur, value: cur}
+	}
+	widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+		ui.Row(c).Width(widget.FieldW).Children(func() {
+			widget.Select(c, "max-concurrent", &lim.value, limits(a.MaxConcurrent))
+		})
+	})
+	if lim.value != lim.base && !lim.busy {
+		p.saveMaxConcurrent(a)
+	}
+}
+
+func (p *Page) saveMaxConcurrent(a protocol.Agent) {
+	lim := &p.limit
+	n, err := strconv.Atoi(lim.value)
+	if err != nil {
+		lim.value = lim.base
+		return
+	}
+	name, id, value := a.Name, a.ID, lim.value
+	lim.busy = true
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{MaxConcurrent: &n})
+		return func() {
+			p.rem.UpsertAgent(updated)
+			if p.limit.agent == id {
+				p.limit = limit{agent: id, base: value, value: value}
+			}
+		}, err
+	}, func(err error) {
+		if p.limit.agent != id {
+			return
+		}
+		p.limit.busy = false
+		if err != nil {
+			p.limit.value = p.limit.base
+		}
+	})
+}
+
+func limits(cur int) []string {
+	out := make([]string, 0, maxLimit+1)
+	for n := 1; n <= maxLimit; n++ {
+		out = append(out, strconv.Itoa(n))
+	}
+	if cur > maxLimit {
+		out = append(out, strconv.Itoa(cur))
+	}
+	return out
 }
 
 func (p *Page) instructions(c *ui.Context, a protocol.Agent) {
@@ -247,6 +314,14 @@ func (p *Page) formView(c *ui.Context, rt *ui.Router) {
 		widget.Row(c, "model", locales.FieldModel(), locales.FieldModelHelp(), func() {
 			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "model", &f.model, "haiku") })
 		})
+		if !f.super {
+			if f.limit == "" {
+				f.limit = "1"
+			}
+			widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+				ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "max-concurrent", &f.limit, limits(1)) })
+			})
+		}
 		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
 			widget.TextArea(c, "desc", &f.desc, locales.FieldDescPlaceholder(), 72)
 		})
@@ -266,6 +341,9 @@ func (p *Page) add(rt *ui.Router) {
 		Model: strings.TrimSpace(f.model), Description: strings.TrimSpace(f.desc), Super: f.super,
 		Instructions: strings.TrimSpace(f.instructions),
 	}
+	if n, err := strconv.Atoi(f.limit); err == nil && !f.super {
+		req.MaxConcurrent = n
+	}
 	f.busy = true
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		a, err := c.CreateAgent(ctx, req)
@@ -279,6 +357,8 @@ func (p *Page) add(rt *ui.Router) {
 		}, err
 	}, func(error) { p.form.busy = false })
 }
+
+const maxLimit = 8
 
 func approved(machines []protocol.Machine) []string {
 	var out []string

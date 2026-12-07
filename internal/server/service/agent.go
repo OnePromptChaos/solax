@@ -15,22 +15,24 @@ import (
 )
 
 type AgentSpec struct {
-	Machine      string
-	Name         string
-	Description  string
-	Instructions string
-	Runtime      ir.Kind
-	Model        string
-	Options      map[string]any
-	Super        bool
+	Machine       string
+	Name          string
+	Description   string
+	Instructions  string
+	Runtime       ir.Kind
+	Model         string
+	Options       map[string]any
+	MaxConcurrent int
+	Super         bool
 }
 
 type AgentPatch struct {
-	Description  *string
-	Instructions *string
-	Model        *string
-	Options      map[string]any
-	Super        *bool
+	Description   *string
+	Instructions  *string
+	Model         *string
+	Options       map[string]any
+	MaxConcurrent *int
+	Super         *bool
 }
 
 var agentName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -45,6 +47,12 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 	}
 	if !agentName.MatchString(string(spec.Runtime)) {
 		return model.Agent{}, fmt.Errorf("%w: runtime must be one of %s, or one that the machine reports", errs.ErrInvalid, kindList())
+	}
+	switch {
+	case spec.MaxConcurrent == 0:
+		spec.MaxConcurrent = 1
+	case spec.MaxConcurrent < 0:
+		return model.Agent{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var ag model.Agent
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -64,7 +72,8 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 		now := clock()
 		ag = model.Agent{
 			ID: model.NewIDAt(model.PrefixAgent, now), MachineID: m.ID, Name: spec.Name, Description: strings.TrimSpace(spec.Description),
-			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: spec.Model, Options: spec.Options, CreatedAt: now,
+			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: spec.Model, Options: spec.Options,
+			MaxConcurrent: spec.MaxConcurrent, CreatedAt: now,
 		}
 		if spec.Super {
 			if err := clearSuper(ctx, tx); err != nil {
@@ -84,6 +93,9 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 	if err := requireHuman(a); err != nil {
 		return model.Agent{}, err
 	}
+	if p.MaxConcurrent != nil && *p.MaxConcurrent < 1 {
+		return model.Agent{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
+	}
 	var ag model.Agent
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -101,6 +113,9 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 		}
 		if p.Options != nil {
 			ag.Options = p.Options
+		}
+		if p.MaxConcurrent != nil {
+			ag.MaxConcurrent = *p.MaxConcurrent
 		}
 		if p.Super != nil {
 			if *p.Super && ag.Role != model.RoleSuper {

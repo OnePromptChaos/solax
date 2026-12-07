@@ -41,37 +41,40 @@ type ApproveMachineRequest struct {
 }
 
 type Agent struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name"`
-	Description  string         `json:"description"`
-	Instructions string         `json:"instructions,omitempty"`
-	MachineID    string         `json:"machine_id"`
-	Machine      string         `json:"machine"`
-	Online       bool           `json:"online"`
-	Runtime      ir.Kind        `json:"runtime"`
-	Role         string         `json:"role,omitempty"`
-	Model        string         `json:"model,omitempty"`
-	Options      map[string]any `json:"options,omitempty"`
-	SessionID    string         `json:"session_id,omitempty"`
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	Instructions  string         `json:"instructions,omitempty"`
+	MachineID     string         `json:"machine_id"`
+	Machine       string         `json:"machine"`
+	Online        bool           `json:"online"`
+	Runtime       ir.Kind        `json:"runtime"`
+	Role          string         `json:"role,omitempty"`
+	Model         string         `json:"model,omitempty"`
+	Options       map[string]any `json:"options,omitempty"`
+	MaxConcurrent int            `json:"max_concurrent"`
+	SessionID     string         `json:"session_id,omitempty"`
 }
 
 type CreateAgentRequest struct {
-	Machine      string         `json:"machine"`
-	Name         string         `json:"name"`
-	Description  string         `json:"description"`
-	Instructions string         `json:"instructions,omitempty"`
-	Runtime      ir.Kind        `json:"runtime"`
-	Model        string         `json:"model,omitempty"`
-	Options      map[string]any `json:"options,omitempty"`
-	Super        bool           `json:"super,omitempty"`
+	Machine       string         `json:"machine"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	Instructions  string         `json:"instructions,omitempty"`
+	Runtime       ir.Kind        `json:"runtime"`
+	Model         string         `json:"model,omitempty"`
+	Options       map[string]any `json:"options,omitempty"`
+	MaxConcurrent int            `json:"max_concurrent,omitempty"`
+	Super         bool           `json:"super,omitempty"`
 }
 
 type UpdateAgentRequest struct {
-	Description  *string        `json:"description,omitempty"`
-	Instructions *string        `json:"instructions,omitempty"`
-	Model        *string        `json:"model,omitempty"`
-	Options      map[string]any `json:"options,omitempty"`
-	Super        *bool          `json:"super,omitempty"`
+	Description   *string        `json:"description,omitempty"`
+	Instructions  *string        `json:"instructions,omitempty"`
+	Model         *string        `json:"model,omitempty"`
+	Options       map[string]any `json:"options,omitempty"`
+	MaxConcurrent *int           `json:"max_concurrent,omitempty"`
+	Super         *bool          `json:"super,omitempty"`
 }
 
 type TaskState string

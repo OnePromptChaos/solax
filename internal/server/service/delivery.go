@@ -13,6 +13,7 @@ import (
 
 type Delivery struct {
 	MachineID model.ID
+	AgentID   model.ID
 	SessionID model.ID
 	Ensure    *protocol.SessionEnsure
 	Input     ir.Input
@@ -71,7 +72,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	if !ok {
 		return Delivery{}, false, nil
 	}
-	d := Delivery{MachineID: m.ID, SessionID: sid, InputIDs: used}
+	d := Delivery{MachineID: m.ID, AgentID: ag.ID, SessionID: sid, InputIDs: used}
 	if c, ok := ir.FindCommand(cmds, in.Text); ok {
 		d.reset = c.Resets
 	}
@@ -139,8 +140,9 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 	ens := protocol.SessionEnsure{
 		SessionID: string(ses.ID), Agent: ag.Name, Role: role, Task: string(ses.TaskID),
 		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Options: ag.Options, Resume: ses.Ref,
-		Instructions: ag.Instructions,
-		LastSeq:      uint64(ses.LastSeq),
+		Instructions:  ag.Instructions,
+		MaxConcurrent: ag.MaxConcurrent,
+		LastSeq:       uint64(ses.LastSeq),
 	}
 	tok, err := IssueToken(ctx, model.TokenRequest{OwnerID: m.OwnerID, AgentID: ag.ID, SessionID: ses.ID, Task: ses.TaskID, Super: ag.Role == model.RoleSuper})
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,7 +19,15 @@ const (
 	deliverTimeout = 30 * time.Second
 )
 
-const unknownSession = "unknown session"
+type outcome uint8
+
+const (
+	outcomeWait outcome = iota
+	outcomeBusy
+	outcomeDelivered
+	outcomeRetry
+	outcomeFailed
+)
 
 type Loop struct {
 	hub  *hub.Hub
@@ -29,10 +36,21 @@ type Loop struct {
 
 	mu       sync.Mutex
 	inFlight map[model.ID]bool
+	again    map[model.ID]bool
+	starting map[model.ID]bool
+	restart  map[model.ID]bool
 }
 
 func New(h *hub.Hub, log *slog.Logger) *Loop {
-	return &Loop{hub: h, log: log, wake: make(chan struct{}, 1), inFlight: map[model.ID]bool{}}
+	return &Loop{
+		hub:      h,
+		log:      log,
+		wake:     make(chan struct{}, 1),
+		inFlight: map[model.ID]bool{},
+		again:    map[model.ID]bool{},
+		starting: map[model.ID]bool{},
+		restart:  map[model.ID]bool{},
+	}
 }
 
 func (l *Loop) Kick() {
@@ -62,31 +80,108 @@ func (l *Loop) pass(ctx context.Context) {
 		l.log.Warn("delivery: plan failed", "err", err)
 		return
 	}
+	var agents []model.ID
+	starts := map[model.ID][]service.Delivery{}
 	for _, d := range ds {
-		l.mu.Lock()
-		busy := l.inFlight[d.SessionID]
-		l.inFlight[d.SessionID] = true
-		l.mu.Unlock()
-		if busy {
+		if d.Ensure == nil {
+			l.send(ctx, d)
 			continue
 		}
-		go func() {
-			l.deliver(ctx, d)
-			l.mu.Lock()
-			delete(l.inFlight, d.SessionID)
-			l.mu.Unlock()
-			l.Kick()
-		}()
+		if _, ok := starts[d.AgentID]; !ok {
+			agents = append(agents, d.AgentID)
+		}
+		starts[d.AgentID] = append(starts[d.AgentID], d)
+	}
+	for _, id := range agents {
+		l.start(ctx, id, starts[id])
 	}
 }
 
-func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
+func (l *Loop) send(ctx context.Context, d service.Delivery) {
+	if !l.claim(d.SessionID) {
+		return
+	}
+	go func() {
+		out := l.deliver(ctx, d)
+		if l.finish(d.SessionID) || out == outcomeDelivered || out == outcomeRetry {
+			l.Kick()
+		}
+	}()
+}
+
+func (l *Loop) start(ctx context.Context, agentID model.ID, ds []service.Delivery) {
+	l.mu.Lock()
+	if l.starting[agentID] {
+		l.restart[agentID] = true
+		l.mu.Unlock()
+		return
+	}
+	var queue []service.Delivery
+	for _, d := range ds {
+		if l.inFlight[d.SessionID] {
+			l.again[d.SessionID] = true
+			continue
+		}
+		l.inFlight[d.SessionID] = true
+		queue = append(queue, d)
+	}
+	if len(queue) == 0 {
+		l.mu.Unlock()
+		return
+	}
+	l.starting[agentID] = true
+	l.mu.Unlock()
+	go func() {
+		kick := false
+		for i, d := range queue {
+			out := l.deliver(ctx, d)
+			kick = kick || out == outcomeDelivered || out == outcomeRetry
+			if out == outcomeBusy {
+				for _, rest := range queue[i:] {
+					kick = l.finish(rest.SessionID) || kick
+				}
+				break
+			}
+			kick = l.finish(d.SessionID) || kick
+		}
+		l.mu.Lock()
+		kick = kick || l.restart[agentID]
+		delete(l.restart, agentID)
+		delete(l.starting, agentID)
+		l.mu.Unlock()
+		if kick {
+			l.Kick()
+		}
+	}()
+}
+
+func (l *Loop) claim(sid model.ID) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.inFlight[sid] {
+		l.again[sid] = true
+		return false
+	}
+	l.inFlight[sid] = true
+	return true
+}
+
+func (l *Loop) finish(sid model.ID) (again bool) {
+	l.mu.Lock()
+	again = l.again[sid]
+	delete(l.again, sid)
+	delete(l.inFlight, sid)
+	l.mu.Unlock()
+	return again
+}
+
+func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	log := l.log.With("session", d.SessionID, "machine", d.MachineID)
 	if ok, err := service.Claim(ctx, d); !ok {
 		if err != nil {
 			log.Warn("delivery: claim failed", "err", err)
 		}
-		return
+		return outcomeWait
 	}
 	if d.Ensure != nil {
 		ectx, cancel := context.WithTimeout(ctx, ensureTimeout)
@@ -94,12 +189,16 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
 		cancel()
 		if err != nil {
 			log.Warn("delivery: ensure not sent", "err", err)
-			return
+			return outcomeWait
 		}
 		if !ack.OK {
+			if ack.Code == protocol.AckAgentBusy {
+				log.Debug("delivery: agent busy; task stays queued", "agent", d.Ensure.Agent)
+				return outcomeBusy
+			}
 			log.Warn("delivery: session did not start", "err", ack.Error)
 			_ = service.DeliveryFailed(ctx, d.SessionID, "session did not start: "+ack.Error)
-			return
+			return outcomeFailed
 		}
 	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
@@ -109,21 +208,23 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) {
 	}))
 	if err != nil {
 		log.Warn("delivery: deliver not sent", "err", err)
-		return
+		return outcomeWait
 	}
-	if !ack.OK && strings.Contains(ack.Error, unknownSession) {
+	if !ack.OK && ack.Code == protocol.AckUnknownSession {
 		log.Info("delivery: session is gone on the machine; starting it again")
 		_ = service.SessionLost(ctx, d.SessionID)
-		return
+		return outcomeRetry
 	}
 	if !ack.OK {
 		log.Warn("delivery: input rejected", "err", ack.Error)
 		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+ack.Error)
-		return
+		return outcomeFailed
 	}
 	if err := service.Delivered(ctx, d); err != nil {
 		log.Warn("delivery: record failed", "err", err)
+		return outcomeWait
 	}
+	return outcomeDelivered
 }
 
 func envelope(t protocol.MessageType, v any) protocol.Envelope {

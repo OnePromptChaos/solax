@@ -26,7 +26,7 @@ func wireAgent(v service.AgentView) protocol.Agent {
 	return protocol.Agent{
 		ID: string(v.ID), Name: v.Name, Description: v.Description, Instructions: v.Instructions, MachineID: string(v.MachineID), Machine: v.MachineName,
 		Online: v.Online, Runtime: v.Runtime, Role: string(v.Role), Model: v.Model, Options: v.Options,
-		SessionID: string(v.SessionID),
+		MaxConcurrent: v.MaxConcurrent, SessionID: string(v.SessionID),
 	}
 }
 

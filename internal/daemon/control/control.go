@@ -22,7 +22,6 @@ type Status struct {
 	Machine   string                     `json:"machine"`
 	Backend   string                     `json:"backend"`
 	Connected bool                       `json:"connected"`
-	FreeSlots int                        `json:"free_slots"`
 	Sessions  map[string]ir.SessionState `json:"sessions"`
 }
 

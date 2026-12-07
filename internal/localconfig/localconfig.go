@@ -63,9 +63,8 @@ type Backend struct {
 }
 
 type Machine struct {
-	Name        string `yaml:"name,omitempty" json:"name,omitempty"`
-	MaxSessions int    `yaml:"max_sessions,omitempty" json:"max_sessions,omitempty"`
-	StateDir    string `yaml:"state_dir,omitempty" json:"state_dir,omitempty"`
+	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
+	StateDir string `yaml:"state_dir,omitempty" json:"state_dir,omitempty"`
 }
 
 type Credentials struct {
@@ -99,9 +98,6 @@ func (p Paths) SaveCredentials(c Credentials) error { return writeYAML(p.Credent
 func (c Config) withDefaults(p Paths) Config {
 	if c.Machine.Name == "" {
 		c.Machine.Name, _ = os.Hostname()
-	}
-	if c.Machine.MaxSessions <= 0 {
-		c.Machine.MaxSessions = 4
 	}
 	c.Machine.StateDir = ExpandHome(c.Machine.StateDir)
 	if c.Machine.StateDir == "" {

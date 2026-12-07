@@ -18,7 +18,10 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var ErrUnknownSession = errors.New("unknown session")
+var (
+	ErrUnknownSession = errors.New("unknown session")
+	ErrAgentBusy      = errors.New("agent busy")
+)
 
 const (
 	dropPreview        = 60
@@ -32,11 +35,15 @@ type Config struct {
 	Plugin      func(kind ir.Kind) string
 	Env         func(e protocol.SessionEnsure) map[string]string
 	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
-	MaxSlots    int
 	SendTimeout time.Duration
 	AwaitLimit  time.Duration
 	Send        func(ctx context.Context, env protocol.Envelope) error
 	Log         *slog.Logger
+}
+
+type pendingStart struct {
+	agent string
+	done  chan struct{}
 }
 
 type Supervisor struct {
@@ -45,7 +52,7 @@ type Supervisor struct {
 
 	mu       sync.Mutex
 	sessions map[string]*running
-	starting map[string]chan struct{}
+	starting map[string]pendingStart
 	seqs     map[string]uint64
 }
 
@@ -59,6 +66,7 @@ const (
 
 type running struct {
 	id    string
+	agent string
 	sess  agent.Session
 	caps  ir.Caps
 	super bool
@@ -87,13 +95,7 @@ func New(base context.Context, cfg Config) *Supervisor {
 	if cfg.AwaitLimit <= 0 {
 		cfg.AwaitLimit = defaultAwaitLimit
 	}
-	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]chan struct{}{}, seqs: map[string]uint64{}}
-}
-
-func (s *Supervisor) SetMaxSlots(n int) {
-	s.mu.Lock()
-	s.cfg.MaxSlots = n
-	s.mu.Unlock()
+	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]pendingStart{}, seqs: map[string]uint64{}}
 }
 
 func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol.Ack {
@@ -111,15 +113,16 @@ func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol
 		err = fmt.Errorf("%w: unknown command %q", errs.ErrInvalid, env.Type)
 	}
 	if err != nil {
-		return protocol.Ack{Error: err.Error()}
+		ack := protocol.Ack{Error: err.Error()}
+		switch {
+		case errors.Is(err, ErrAgentBusy):
+			ack.Code = protocol.AckAgentBusy
+		case errors.Is(err, ErrUnknownSession):
+			ack.Code = protocol.AckUnknownSession
+		}
+		return ack
 	}
 	return protocol.Ack{OK: true}
-}
-
-func (s *Supervisor) FreeSlots() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.MaxSlots - len(s.sessions) - len(s.starting)
 }
 
 func (s *Supervisor) States() map[string]ir.SessionState {
@@ -162,7 +165,7 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	if wait, ok := s.starting[e.SessionID]; ok {
 		s.mu.Unlock()
 		select {
-		case <-wait:
+		case <-wait.done:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -171,26 +174,23 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 		}
 		return nil
 	}
-	if len(s.sessions)+len(s.starting) >= s.cfg.MaxSlots {
-		workers := s.workers()
+	limit := max(e.MaxConcurrent, 1)
+	for s.agentCount(e.Agent) >= limit {
+		workers := s.workers(e.Agent)
 		s.mu.Unlock()
 		victim := idlest(workers)
 		if victim == nil {
-			return fmt.Errorf("%w: no free session slot (max %d)", errs.ErrUnavailable, s.cfg.MaxSlots)
+			return fmt.Errorf("%w: %w: %s (max %d)", errs.ErrUnavailable, ErrAgentBusy, e.Agent, limit)
 		}
-		s.cfg.Log.Info("evicting idle session", "session", victim.id)
+		s.cfg.Log.Info("evicting idle session", "session", victim.id, "agent", e.Agent)
 		_ = victim.sess.Close(ctx)
 		s.mu.Lock()
 		if s.sessions[victim.id] == victim {
 			delete(s.sessions, victim.id)
 		}
-		if len(s.sessions)+len(s.starting) >= s.cfg.MaxSlots {
-			s.mu.Unlock()
-			return fmt.Errorf("%w: no free session slot (max %d)", errs.ErrUnavailable, s.cfg.MaxSlots)
-		}
 	}
 	done := make(chan struct{})
-	s.starting[e.SessionID] = done
+	s.starting[e.SessionID] = pendingStart{agent: e.Agent, done: done}
 	s.seqs[e.SessionID] = max(s.seqs[e.SessionID], e.LastSeq)
 	s.mu.Unlock()
 	defer func() {
@@ -233,7 +233,7 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
-	r := &running{id: e.SessionID, sess: sess, caps: sess.Caps(), super: e.Role == protocol.RoleSuper,
+	r := &running{id: e.SessionID, agent: e.Agent, sess: sess, caps: sess.Caps(), super: e.Role == protocol.RoleSuper,
 		state: session.NewMachine(), queue: session.NewQueue(), active: time.Now()}
 	s.mu.Lock()
 	s.sessions[e.SessionID] = r
@@ -544,10 +544,25 @@ func (s *Supervisor) resolve(ctx context.Context, payload json.RawMessage) error
 	return r.sess.Resolve(ctx, rs.RequestID, rs.Decision)
 }
 
-func (s *Supervisor) workers() []*running {
+func (s *Supervisor) agentCount(agent string) int {
+	n := 0
+	for _, r := range s.sessions {
+		if r.agent == agent {
+			n++
+		}
+	}
+	for _, p := range s.starting {
+		if p.agent == agent {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Supervisor) workers(agent string) []*running {
 	var out []*running
 	for _, r := range s.sessions {
-		if !r.super {
+		if r.agent == agent && !r.super {
 			out = append(out, r)
 		}
 	}

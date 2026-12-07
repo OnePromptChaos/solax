@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -47,13 +48,13 @@ func agentListCmd(g *globals) *cobra.Command {
 			}
 			return g.print(cmd.OutOrStdout(), as, func(w io.Writer) {
 				tw := table(w)
-				fmt.Fprintln(tw, T("NAME\tMACHINE\tRUNTIME\tONLINE\tDESCRIPTION"))
+				fmt.Fprintln(tw, T("NAME\tMACHINE\tRUNTIME\tONLINE\tMAX\tDESCRIPTION"))
 				for _, a := range as {
 					name := a.Name
 					if a.Role == "super" {
 						name += T(" (super)")
 					}
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, a.Machine, a.Runtime, locale.Bool(a.Online), a.Description)
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", name, a.Machine, a.Runtime, locale.Bool(a.Online), a.MaxConcurrent, a.Description)
 				}
 				tw.Flush()
 			})
@@ -67,14 +68,18 @@ func agentAddCmd(g *globals) *cobra.Command {
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
-		Use:   "add <name>",
-		Short: T("Set up an agent on a machine"),
+		Use:     "add <name>",
+		Aliases: []string{"create"},
+		Short:   T("Set up an agent on a machine"),
 		Example: `  solax agent add reviewer --machine mac --runtime claude \
       --desc "Reviews Go code and finds bugs" --instructions-file review.md
   solax agent add router --machine mac --runtime pi --super
   solax agent add coder --machine dev --runtime codex --option sandbox=danger-full-access`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if r.MaxConcurrent <= 0 {
+				return errors.New(T("--max-concurrent: want a positive number"))
+			}
 			c, err := g.client()
 			if err != nil {
 				return err
@@ -104,6 +109,7 @@ func agentAddCmd(g *globals) *cobra.Command {
 	f.StringVar(&runtime, "runtime", "", T("claude, codex, pi, or a fork of Claude Code that the machine reports"))
 	f.StringVar(&r.Description, "desc", "", T("what this agent is good at; the Super Agent routes by it"))
 	f.StringVar(&r.Model, "model", "", T("model (default: the CLI default)"))
+	f.IntVar(&r.MaxConcurrent, "max-concurrent", 1, T("maximum concurrent sessions of this agent"))
 	f.BoolVar(&r.Super, "super", false, T("make this agent the Super Agent (the router)"))
 	instr.add(cmd)
 	opts.add(cmd)
@@ -113,12 +119,14 @@ func agentAddCmd(g *globals) *cobra.Command {
 
 func agentEditCmd(g *globals) *cobra.Command {
 	var desc, model string
+	var maxConcurrent int
 	var super bool
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
-		Use:   "edit <agent>",
-		Short: T("Change the description, instructions, model or role of an agent"),
+		Use:     "edit <agent>",
+		Aliases: []string{"update"},
+		Short:   T("Change the description, instructions, model or role of an agent"),
 		Example: `  solax agent edit reviewer --instructions-file review.md
   solax agent edit reviewer --instructions ""   # remove the instructions`,
 		Args: cobra.ExactArgs(1),
@@ -143,6 +151,12 @@ func agentEditCmd(g *globals) *cobra.Command {
 			if f.Changed("option") {
 				r.Options = opts.get()
 			}
+			if f.Changed("max-concurrent") {
+				if maxConcurrent <= 0 {
+					return errors.New(T("--max-concurrent: want a positive number"))
+				}
+				r.MaxConcurrent = &maxConcurrent
+			}
 			if f.Changed("super") {
 				r.Super = &super
 			}
@@ -156,6 +170,7 @@ func agentEditCmd(g *globals) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&desc, "desc", "", T("new description"))
 	f.StringVar(&model, "model", "", T("new model"))
+	f.IntVar(&maxConcurrent, "max-concurrent", 0, T("new maximum concurrent sessions"))
 	f.BoolVar(&super, "super", false, T("make it the Super Agent (--super=false to undo)"))
 	instr.add(cmd)
 	opts.add(cmd)

@@ -65,7 +65,7 @@ func TestDeliverModes(t *testing.T) {
 		Reply: func(_ agent.SessionSpec, text string) string { return "re: " + text }}
 	sk := &sink{}
 	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 1, Send: sk.Send})
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 
 	ens := protocol.SessionEnsure{SessionID: "ses_1", Agent: "a", Runtime: ir.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
 	if ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, ens)); !ack.OK {
@@ -113,27 +113,68 @@ func TestDeliverModes(t *testing.T) {
 func TestEvictIdle(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, TurnDelay: time.Second}
 	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 2, Send: (&sink{}).Send})
-	ensure := func(id string, role protocol.SessionRole) protocol.Ack {
-		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{SessionID: id, Role: role, Runtime: ir.KindClaude}))
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
+	t.Cleanup(func() { _ = s.Shutdown(ctx) })
+	ensure := func(id, ag string, role protocol.SessionRole, maxConc int) protocol.Ack {
+		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{
+			SessionID: id, Agent: ag, Role: role, Runtime: ir.KindClaude, MaxConcurrent: maxConc,
+		}))
 	}
-	if !ensure("super", protocol.RoleSuper).OK || !ensure("w1", protocol.RoleWorker).OK {
+	if !ensure("super", "router", protocol.RoleSuper, 1).OK || !ensure("w1", "coder", protocol.RoleWorker, 1).OK || !ensure("r1", "reviewer", protocol.RoleWorker, 1).OK {
 		t.Fatal("start failed")
 	}
-	wait(t, func() bool { return s.States()["w1"] == ir.SessionIdle && s.States()["super"] == ir.SessionIdle })
-	if ack := ensure("w2", protocol.RoleWorker); !ack.OK {
+	wait(t, func() bool {
+		st := s.States()
+		return st["w1"] == ir.SessionIdle && st["r1"] == ir.SessionIdle && st["super"] == ir.SessionIdle
+	})
+	if ack := ensure("w2", "coder", protocol.RoleWorker, 1); !ack.OK {
 		t.Fatalf("w2: %s", ack.Error)
 	}
 	st := s.States()
 	if _, ok := st["w1"]; ok {
 		t.Fatalf("idle worker w1 was not evicted: %v", st)
 	}
+	if _, ok := st["r1"]; !ok {
+		t.Fatalf("other agent r1 was evicted: %v", st)
+	}
 	if _, ok := st["super"]; !ok {
 		t.Fatal("the Super Agent session was evicted")
 	}
 	_ = s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: "w2", Input: ir.Input{Mode: ir.ModeFollowUp, Text: "x"}}))
-	if ack := ensure("w3", protocol.RoleWorker); ack.OK {
-		t.Fatal("w3 started although no session was idle")
+	ack := ensure("w3", "coder", protocol.RoleWorker, 1)
+	if ack.OK || ack.Code != protocol.AckAgentBusy || !strings.Contains(ack.Error, ErrAgentBusy.Error()) {
+		t.Fatalf("w3 ack = %+v, want agent_busy", ack)
+	}
+	if ack := ensure("r2", "reviewer", protocol.RoleWorker, 1); !ack.OK {
+		t.Fatalf("other agent r2 blocked by busy coder: %s", ack.Error)
+	}
+}
+
+func TestEvictMultipleIdleOnLimitDrop(t *testing.T) {
+	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude}
+	ctx := context.Background()
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
+	t.Cleanup(func() { _ = s.Shutdown(ctx) })
+	ensure := func(id string, maxConc int) protocol.Ack {
+		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{
+			SessionID: id, Agent: "coder", Role: protocol.RoleWorker, Runtime: ir.KindClaude, MaxConcurrent: maxConc,
+		}))
+	}
+	for _, id := range []string{"w1", "w2", "w3"} {
+		if ack := ensure(id, 3); !ack.OK {
+			t.Fatalf("%s: %s", id, ack.Error)
+		}
+	}
+	wait(t, func() bool {
+		st := s.States()
+		return st["w1"] == ir.SessionIdle && st["w2"] == ir.SessionIdle && st["w3"] == ir.SessionIdle
+	})
+	if ack := ensure("w4", 1); !ack.OK {
+		t.Fatalf("w4 after limit drop to 1: %s", ack.Error)
+	}
+	st := s.States()
+	if len(st) != 1 || st["w4"] == "" {
+		t.Fatalf("states = %v, want only w4", st)
 	}
 }
 
@@ -173,7 +214,7 @@ func TestEventSeqContinues(t *testing.T) {
 	}
 
 	sk := &sink{}
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 1, Send: sk.Send})
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 	run(s, sk, 50, "one")
 	first := seqs(sk)
 	increasing(first, 50)
@@ -202,7 +243,7 @@ func TestSystemPrompt(t *testing.T) {
 func TestPluginOnlyForSuper(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude}
 	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 2, Send: (&sink{}).Send,
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send,
 		Plugin: func(k ir.Kind) string { return "/assets/plugins/" + string(k) }})
 	for _, e := range []protocol.SessionEnsure{
 		{SessionID: "ses_s", Agent: "router", Runtime: ir.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}, Role: protocol.RoleSuper},
@@ -230,7 +271,7 @@ func TestQueuedCommandNotMergedAndFlushesNext(t *testing.T) {
 	}
 	sk := &sink{}
 	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 1, Send: sk.Send})
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 	ens := protocol.SessionEnsure{SessionID: "ses_1", Agent: "a", Runtime: ir.KindPi, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
 	if ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, ens)); !ack.OK {
 		t.Fatal(ack.Error)
@@ -277,7 +318,7 @@ func startFakeWith(t *testing.T, fake *agenttest.FakeRuntime, role protocol.Sess
 	t.Helper()
 	sk := &sink{}
 	ctx := context.Background()
-	cfg.Runtimes, cfg.MaxSlots, cfg.Send = []agent.Runtime{fake}, 1, sk.Send
+	cfg.Runtimes, cfg.Send = []agent.Runtime{fake}, sk.Send
 	s := New(ctx, cfg)
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
 	ens := protocol.SessionEnsure{SessionID: "ses_1", Agent: "a", Role: role, Runtime: fake.KindV, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
@@ -513,22 +554,22 @@ func TestBlockedSendDoesNotStopOtherSessions(t *testing.T) {
 		}}
 	sk := &sink{}
 	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, MaxSlots: 2, Send: sk.Send})
+	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
 	t.Cleanup(unblock)
-	ensure := func(id string, role protocol.SessionRole) protocol.Ack {
-		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{SessionID: id, Role: role, Runtime: ir.KindCodex}))
+	ensure := func(id, ag string, role protocol.SessionRole) protocol.Ack {
+		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{SessionID: id, Agent: ag, Role: role, Runtime: ir.KindCodex}))
 	}
 	deliver := func(id, ref, text string) protocol.Ack {
 		return s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: id, Input: ir.Input{Mode: ir.ModeFollowUp, Text: text, Ref: ref}}))
 	}
-	if !ensure("super", protocol.RoleSuper).OK || !ensure("w1", protocol.RoleWorker).OK {
+	if !ensure("super", "router", protocol.RoleSuper).OK || !ensure("w1", "coder", protocol.RoleWorker).OK {
 		t.Fatal("start failed")
 	}
 	wait(t, func() bool { st := s.States(); return st["super"] == ir.SessionIdle && st["w1"] == ir.SessionIdle })
 	go deliver("w1", "in_1", "block")
 	time.Sleep(50 * time.Millisecond)
-	go ensure("w2", protocol.RoleWorker)
+	go ensure("w2", "coder", protocol.RoleWorker)
 	time.Sleep(50 * time.Millisecond)
 	acks := make(chan protocol.Ack, 1)
 	go func() { acks <- deliver("super", "in_2", "hello") }()
