@@ -59,6 +59,7 @@ func Snapshot(now time.Time) remote.Snapshot {
 			"wfl_2":          doneRun(now),
 			"wfl_3":          liveRun(now),
 			"wfl_4":          failedRun(now),
+			"wfl_5":          startedRun(now),
 			"fix-until-pass": {Saved: &saved, Runs: list.Runs[:1]},
 		},
 		Messages: []protocol.Message{
@@ -119,10 +120,7 @@ func workflows(at time.Time) protocol.WorkflowList {
 	return protocol.WorkflowList{
 		Saved: []protocol.SavedWorkflow{{
 			Name: "fix-until-pass", Description: "Coder fixes, reviewer checks, until the review passes",
-			Meta: protocol.WorkflowMeta{
-				Name: "fix-until-pass", WhenToUse: "A change that must pass a review",
-				Phases: []protocol.WorkflowPhase{{Title: "Code"}, {Title: "Review", Detail: "Up to 5 rounds"}, {Title: "Ship", Detail: "Open a pull request"}},
-			},
+			Meta: fixMeta(),
 		}},
 		Runs: []protocol.Workflow{
 			{ID: "wfl_1", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "super", State: "waiting", CreatedAt: at.Add(-12 * time.Minute)},
@@ -131,9 +129,16 @@ func workflows(at time.Time) protocol.WorkflowList {
 	}
 }
 
+func fixMeta() protocol.WorkflowMeta {
+	return protocol.WorkflowMeta{
+		Name: "fix-until-pass", WhenToUse: "A change that must pass a review",
+		Phases: []protocol.WorkflowPhase{{Title: "Code"}, {Title: "Review", Detail: "Up to 5 rounds"}, {Title: "Ship", Detail: "Open a pull request"}},
+	}
+}
+
 func waitingRun(at time.Time) protocol.WorkflowItem {
 	w := workflows(at).Runs[0]
-	w.Source, w.Logs = source, "round 2: 3 issues\nround 3: 1 issues\n"
+	w.Source, w.Meta, w.Logs = source, fixMeta(), "round 2: 3 issues\nround 3: 1 issues\n"
 	t := func(m, s int) time.Time {
 		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
 	}
@@ -153,7 +158,7 @@ func waitingRun(at time.Time) protocol.WorkflowItem {
 
 func liveRun(at time.Time) protocol.WorkflowItem {
 	w := protocol.Workflow{ID: "wfl_3", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "human", State: "running",
-		Source: source, CreatedAt: at.Add(-3 * time.Minute)}
+		Source: source, Meta: fixMeta(), CreatedAt: at.Add(-3 * time.Minute)}
 	t := func(m, s int) time.Time {
 		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
 	}
@@ -168,18 +173,25 @@ func liveRun(at time.Time) protocol.WorkflowItem {
 	return protocol.WorkflowItem{Run: &w}
 }
 
+func startedRun(at time.Time) protocol.WorkflowItem {
+	w := protocol.Workflow{ID: "wfl_5", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "super", State: "running",
+		Source: source, Meta: fixMeta(), CreatedAt: at.Add(-4 * time.Second)}
+	return protocol.WorkflowItem{Run: &w}
+}
+
 func failedRun(at time.Time) protocol.WorkflowItem {
 	w := protocol.Workflow{ID: "wfl_4", Title: "update-and-review", RequestedBy: "human", State: "failed",
 		Error: "task tsk_2 (agent reviewer) failed: go test: 3 failures", Source: source,
+		Meta:      protocol.WorkflowMeta{Phases: []protocol.WorkflowPhase{{Title: "Update"}, {Title: "Review"}, {Title: "Release"}}},
 		CreatedAt: at.Add(-20 * time.Minute), UpdatedAt: at.Add(-11 * time.Minute)}
 	t := func(m, s int) time.Time {
 		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
 	}
 	w.Steps = []protocol.WorkflowStep{
-		{Key: "task:aa:0", Seq: 1, Kind: "task", Target: "tsk_1", State: "done", CreatedAt: t(0, 1), UpdatedAt: t(2, 30)},
-		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_2", State: "done", CreatedAt: t(2, 30), UpdatedAt: t(4, 0)},
-		{Key: "reply:cc:0", Seq: 3, Kind: "reply", Target: "tsk_1", Label: "fix 2 issues", State: "done", CreatedAt: t(4, 0), UpdatedAt: t(6, 40)},
-		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Label: "review again", State: "failed", CreatedAt: t(6, 40), UpdatedAt: t(9, 0)},
+		{Key: "task:aa:0", Seq: 1, Kind: "task", Target: "tsk_1", Phase: "Update", State: "done", CreatedAt: t(0, 1), UpdatedAt: t(2, 30)},
+		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_2", Phase: "Review", State: "done", CreatedAt: t(2, 30), UpdatedAt: t(4, 0)},
+		{Key: "reply:cc:0", Seq: 3, Kind: "reply", Target: "tsk_1", Phase: "Review", Label: "fix 2 issues", State: "done", CreatedAt: t(4, 0), UpdatedAt: t(6, 40)},
+		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Phase: "Review", Label: "review again", State: "failed", CreatedAt: t(6, 40), UpdatedAt: t(9, 0)},
 	}
 	return protocol.WorkflowItem{Run: &w}
 }

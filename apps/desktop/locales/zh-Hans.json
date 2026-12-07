@@ -276,6 +276,7 @@
   "workflowArgsHelp": "可选。一个 JSON 值，脚本以 args 接收。",
   "workflowArgsInvalid": "参数不是有效的 JSON。",
   "workflowPlanned": "计划中",
+  "workflowSkipped": "已跳过",
   "workflowNotReached": "未到达",
   "workflowRounds": "轮次",
   "workflowDuration": "时长",

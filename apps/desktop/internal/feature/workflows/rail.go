@@ -66,7 +66,7 @@ func railItems(tl timeline, unfold map[string]bool) []railItem {
 	for i := range items {
 		it := &items[i]
 		switch {
-		case it.state == "planned" || it.state == "skipped":
+		case notRun(it.state):
 			it.in = "future"
 		case waits(it.state) && (it.kind == railStep || it.kind == railStage):
 			it.in = it.state
@@ -103,15 +103,10 @@ func stageState(stage []tlStep) string {
 }
 
 func (p *Page) railView(c *ui.Context, pal *theme.Palette, tl timeline) {
-	ui.Column(c).Children(func() {
-		if len(tl.phases) > 1 {
-			phaseStrip(c, pal, tl)
+	ui.Column(c).Padding(8, 14, 12, 6).Children(func() {
+		for i, it := range railItems(tl, p.unfold) {
+			p.railRow(c, pal, tl, i, it)
 		}
-		ui.Column(c).Padding(8, 14, 12, 6).Children(func() {
-			for i, it := range railItems(tl, p.unfold) {
-				p.railRow(c, pal, tl, i, it)
-			}
-		})
 	})
 }
 
@@ -127,20 +122,14 @@ func phaseStrip(c *ui.Context, pal *theme.Palette, tl timeline) {
 		for i := 1; i < n; i++ {
 			x0 := r.X + 8 + stationW/2 + float32(i-1)*step + 15
 			x1 := r.X + 8 + stationW/2 + float32(i)*step - 15
-			railLine(p, pal, states[i], x0, y, x1, y, true)
+			railLine(p, pal, lineState(states[i]), x0, y, x1, y, true)
 		}
 	}).Children(func() {
 		for i, ph := range tl.phases {
 			st := states[i]
-			meta := locales.WorkflowPlanned()
-			switch {
-			case st == "skipped":
-				meta = locales.WorkflowNotReached()
-			case len(ph.steps) > 0:
-				meta = locales.WorkflowStepCount(len(ph.steps)) + " · " + span(phaseTime(tl, ph))
-			}
+			meta := phaseMeta(tl, ph, st, true)
 			ink, metaInk := pal.Text, pal.TextFaint
-			if st == "planned" || st == "skipped" {
+			if notRun(st) {
 				ink = pal.TextFaint
 			}
 			if waits(st) || st == "failed" {
@@ -155,7 +144,7 @@ func phaseStrip(c *ui.Context, pal *theme.Palette, tl timeline) {
 					bg.Circle(r.X+11, r.Y+11, 11)
 					p.FillPath(&bg, pal.Card)
 				}).Children(func() {
-					if st == "planned" || st == "skipped" {
+					if notRun(st) {
 						ui.Box(c).Size(18, 18).Draw(func(p *ui.Painter, r ui.Rect) {
 							var ring ui.Path
 							ring.Circle(r.X+9, r.Y+9, 8)
@@ -250,7 +239,7 @@ func (p *Page) railRow(c *ui.Context, pal *theme.Palette, tl timeline, i int, it
 func railNode(c *ui.Context, pal *theme.Palette, it railItem) {
 	switch it.kind {
 	case railPhase:
-		diamondMark(c, stateColor(pal, it.state), it.state == "planned" || it.state == "skipped")
+		diamondMark(c, stateColor(pal, it.state), notRun(it.state))
 	case railLoop:
 		ui.Icon(c, icon.Reload).Size(13, 13).TextColor(markColor(pal, it.loop))
 	case railStage:
@@ -276,15 +265,9 @@ func markColor(pal *theme.Palette, b tlBlock) ui.Color {
 
 func (p *Page) railPhaseRow(c *ui.Context, pal *theme.Palette, tl timeline, it railItem) {
 	ph := it.phase
-	meta := locales.WorkflowPlanned()
-	switch {
-	case it.state == "skipped":
-		meta = locales.WorkflowNotReached()
-	case len(ph.steps) > 0:
-		meta = locales.WorkflowStepCount(len(ph.steps)) + " · " + span(phaseTime(tl, ph))
-	}
+	meta := phaseMeta(tl, ph, it.state, true)
 	ink := pal.Text
-	if it.state == "planned" || it.state == "skipped" {
+	if notRun(it.state) {
 		ink = pal.TextFaint
 	}
 	foldable := len(tl.phases) > 1 && it.state == "done"

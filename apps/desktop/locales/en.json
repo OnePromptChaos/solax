@@ -460,6 +460,7 @@
   "workflowArgsHelp": "Optional. A JSON value; the script gets it as args.",
   "workflowArgsInvalid": "The arguments are not valid JSON.",
   "workflowPlanned": "planned",
+  "workflowSkipped": "skipped",
   "workflowNotReached": "not reached",
   "workflowRounds": "Rounds",
   "workflowDuration": "Duration",

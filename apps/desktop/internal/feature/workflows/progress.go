@@ -31,20 +31,28 @@ func (p *Page) progress(c *ui.Context, tl timeline) {
 			p.setView(v)
 		}
 	}}, func() {
-		if view == viewRail {
-			p.railView(c, pal, tl)
-			return
-		}
-		p.graphView(c, pal, tl)
+		ui.Column(c).Dividers(1, pal.Divider).Children(func() {
+			if len(tl.phases) > 1 {
+				phaseStrip(c, pal, tl)
+			}
+			if view == viewRail {
+				p.railView(c, pal, tl)
+				return
+			}
+			p.graphView(c, pal, tl)
+		})
 	})
 }
 
 func phaseState(tl timeline, ph tlPhase) string {
 	if ph.planned {
-		if tl.live {
+		switch {
+		case ph.passed:
+			return "skipped"
+		case tl.live:
 			return "planned"
 		}
-		return "skipped"
+		return "unreached"
 	}
 	st := "done"
 	for _, s := range ph.steps {
@@ -80,13 +88,38 @@ func stateColor(pal *theme.Palette, state string) ui.Color {
 
 func waits(state string) bool { return state == "live" || state == "ask" }
 
+func notRun(state string) bool {
+	return state == "planned" || state == "skipped" || state == "unreached"
+}
+
+func lineState(state string) string {
+	if notRun(state) {
+		return "future"
+	}
+	return state
+}
+
+func phaseMeta(tl timeline, ph tlPhase, state string, count bool) string {
+	switch {
+	case state == "planned":
+		return locales.WorkflowPlanned()
+	case state == "skipped":
+		return locales.WorkflowSkipped()
+	case state == "unreached":
+		return locales.WorkflowNotReached()
+	case count:
+		return locales.WorkflowStepCount(len(ph.steps)) + " · " + span(phaseTime(tl, ph))
+	}
+	return span(phaseTime(tl, ph))
+}
+
 func iconState(state string) string {
 	switch state {
 	case "live":
 		return "running"
 	case "ask":
 		return "waiting"
-	case "stopped", "skipped":
+	case "stopped", "skipped", "unreached":
 		return "cancelled"
 	case "planned":
 		return "queued"

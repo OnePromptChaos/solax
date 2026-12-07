@@ -20,7 +20,7 @@ import (
 )
 
 func (p *Page) runDetail(c *ui.Context, w protocol.Workflow) {
-	tl := buildTimeline(w, p.phasesOf(w))
+	tl := buildTimeline(w)
 	sub := text.StateWord(string(w.State))
 	if w.Name != "" && w.Name != w.Title {
 		sub = w.Name + " · " + sub
@@ -38,6 +38,9 @@ func (p *Page) runDetail(c *ui.Context, w protocol.Workflow) {
 		}
 		closeButton(c)()
 	}}, func() {
+		if len(tl.phases) > 0 {
+			p.progress(c, tl)
+		}
 		if q, ok := openQuestion(w); ok && w.State == protocol.WorkflowWaiting {
 			p.questionView(c, w.ID, q)
 		}
@@ -45,9 +48,6 @@ func (p *Page) runDetail(c *ui.Context, w protocol.Workflow) {
 			p.failureCallout(c, w, tl)
 		}
 		summary(c, w, tl)
-		if len(w.Steps) > 0 {
-			p.progress(c, tl)
-		}
 		p.outputView(c, w)
 	})
 }
@@ -245,13 +245,4 @@ func (p *Page) activity(taskID string) string {
 	}
 	ses := p.rem.Session(j.SessionID)
 	return transcript.Activity(ses.Events, transcript.LiveItems(ses.Live))
-}
-
-func (p *Page) phasesOf(w protocol.Workflow) []protocol.WorkflowPhase {
-	for _, s := range p.rem.Workflows().Saved {
-		if w.Name != "" && s.Name == w.Name {
-			return s.Meta.Phases
-		}
-	}
-	return nil
 }

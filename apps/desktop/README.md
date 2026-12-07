@@ -10,17 +10,23 @@ Pages:
   replies, what it did (reasoning and tool calls) folds into a group:
   "4 tools used". A task that ends, or a workflow that ends or asks a
   question, shows as a card; a click opens it. Return sends, Shift+Return
-  breaks the line.
+  breaks the line, `/` opens the slash commands of the agent, and Stop
+  ends the running turn.
 - **Tasks**: the list of all tasks, or one task as a transcript: its
   prompt, the steps of the agent, its replies and live text. It looks the
-  same for Claude Code, Codex and pi. Send a follow-up or cancel.
+  same for Claude Code, Codex and pi. Send a follow-up or a slash
+  command, stop the running turn, or cancel the task.
 - **Workflows**: the runs and the saved workflows. A run shows its
-  question, its progress as a graph or a rail (phases, loops with their
-  rounds, and steps that run at the same time), and its result, log and
-  script. Start a saved workflow, answer a question, cancel or resume a
+  progress first: the phases of its plan (done, running, planned,
+  skipped or not reached) and a graph or a rail (loops with their
+  rounds, and steps that run at the same time). The plan shows as soon
+  as the run starts. Below it are the question, the summary, and the
+  result, log and script. Start a saved workflow, answer a question, cancel or resume a
   run.
 - **Agents**, **Projects** and **Machines**: set up agents and projects,
-  and pair machines.
+  and pair machines. An agent has a "Max concurrent" limit: the number
+  of its tasks that can run at the same time. More tasks wait in the
+  queue.
 - **Settings**: server URL and client token, theme, appearance and
   language (English or Simplified Chinese). The token is in the macOS
   keychain (service `dev.austiecodes.solax`). The profiles are in
@@ -75,17 +81,23 @@ Rules:
 Run from this directory:
 
 ```sh
-go run .                                        # run it
-go run github.com/egoist/mygo/cmd/mygo dev      # run with hot reload
-go run github.com/egoist/mygo/cmd/mygo build    # build/darwin-arm64/Solax.app
-go run github.com/egoist/mygo/cmd/mygo generate # locales/catalog_gen.go
-go test ./...
+go run .                                                # run it
+go run github.com/egoist/mygo/cmd/mygo@v0.11.1 dev      # run with hot reload
+go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build    # build/darwin-arm64/Solax.app
+go run github.com/egoist/mygo/cmd/mygo@v0.11.1 generate # locales/catalog_gen.go
+go vet ./... && CGO_ENABLED=0 go test ./...
 SOLAX_SHOTS=../../tmp/shots go test -run TestShots .  # draw each page to a PNG in the repo tmp/
+go run ../../tools/stripcomments/main.go internal *.go  # report comments
 ```
 
+Use the `mygo` version that `go.mod` pins. When you upgrade `mygo` in
+`go.mod`, change the version in these commands, too. With `@version`,
+`go run` does not change `go.mod` or `go.sum`. Without it, the command
+fails: `go.sum` has no entries for the dependencies of the `mygo` CLI.
+Another `mygo` version can also write a different `catalog_gen.go`.
+
 `go.mod` has no `tool` directive on purpose: some Go version switchers
-cannot parse it. Use `go run github.com/egoist/mygo/cmd/mygo` instead of
-`go tool mygo`.
+cannot parse it.
 
 ## Credits
 

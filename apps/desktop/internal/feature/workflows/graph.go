@@ -131,7 +131,27 @@ func (p *Page) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 		return top + (nodesH-h)/2 + float32(k)*(gNodeH+gGapY)
 	}
 
-	ui.ScrollHorizontal(c.Key("graph")).Children(func() {
+	focus, key := -1, ""
+	for i, col := range placed {
+		for _, s := range col.steps {
+			if focus < 0 && (s.waiting() || s.state == "failed") {
+				focus, key = i, s.Key
+			}
+		}
+	}
+	sc := ui.ScrollHorizontal(c.Key("graph")).TrackScroll(&p.scroll)
+	if key != "" && key != p.focus {
+		if view := sc.LayoutBounds().W; view > 0 {
+			x := graphScrollX(placed, frames, focus, view)
+			if p.focus == "" {
+				p.scroll.X = x
+			} else {
+				p.scroll.ScrollTo(x, 0, ui.Smooth)
+			}
+			p.focus = key
+		}
+	}
+	sc.Children(func() {
 		ui.Box(c).Size(width, height).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
 			paintGraph(pt, pal, r, placed, frames, loops, nodeY, top+nodesH)
 		}).Children(func() {
@@ -154,19 +174,51 @@ func (p *Page) graphView(c *ui.Context, pal *theme.Palette, tl timeline) {
 			}
 			for _, col := range placed {
 				if col.plan {
-					ghostNode(c, pal, tl.phases[col.phase], col.x, nodeY(col, 0))
+					ghostNode(c, pal, tl, tl.phases[col.phase], col.x, nodeY(col, 0))
 					continue
 				}
 				for k, s := range col.steps {
-					n := p.graphNode(c, pal, tl, s, col.x, nodeY(col, k))
-					if s.waiting() && p.focus != s.Key {
-						p.focus = s.Key
-						n.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollCenter, Block: ui.ScrollNearest, Animation: &ui.Smooth})
-					}
+					p.graphNode(c, pal, tl, s, col.x, nodeY(col, k))
 				}
 			}
 		})
 	})
+}
+
+func graphScrollX(placed []gPlaced, frames []gFrame, focus int, view float32) float32 {
+	if focus < 0 || focus >= len(placed) {
+		return 0
+	}
+	edge := func(i int) float32 {
+		if i == 0 {
+			return 0
+		}
+		left := placed[i].x
+		for _, f := range frames {
+			if f.left+gLoopPad == left {
+				left = f.left
+			}
+		}
+		return left - gPad
+	}
+	anchor := focus
+	for anchor > 0 && placed[focus].loop >= 0 && placed[anchor-1].loop == placed[focus].loop {
+		anchor--
+	}
+	ends := []float32{placed[focus].x + gNodeW + gPad}
+	if focus+1 < len(placed) {
+		ends = []float32{placed[focus+1].x + gNodeW + gPad, ends[0]}
+	}
+	for _, last := range []int{anchor, focus} {
+		for _, end := range ends {
+			for i := 0; i <= last; i++ {
+				if end-edge(i) <= view {
+					return edge(i)
+				}
+			}
+		}
+	}
+	return edge(focus)
 }
 
 func paintGraph(p *ui.Painter, pal *theme.Palette, r ui.Rect, placed []gPlaced, frames []gFrame, loops []gLoop,
@@ -326,14 +378,14 @@ func (p *Page) graphNode(c *ui.Context, pal *theme.Palette, tl timeline, s tlSte
 	return b
 }
 
-func ghostNode(c *ui.Context, pal *theme.Palette, ph tlPhase, x, y float32) {
+func ghostNode(c *ui.Context, pal *theme.Palette, tl timeline, ph tlPhase, x, y float32) {
 	ui.Row(c.Key("ghost-"+ph.title)).Absolute().Left(x).Top(y).Size(gNodeW, gNodeH).Padding(0, 12).Gap(10).AlignItems(ui.Center).
 		Draw(func(pt *ui.Painter, r ui.Rect) { pt.StrokeDashed(r, pal.TextFaint.Alpha(0.6), 12, 1.2) }).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, ph.title).FontSize(12.5).FontWeight(600).TextColor(pal.TextFaint).SingleLine().Ellipsis("…")
 			detail := ph.detail
 			if detail == "" {
-				detail = locales.WorkflowPlanned()
+				detail = phaseMeta(tl, ph, phaseState(tl, ph), false)
 			}
 			ui.Text(c, detail).FontSize(11.5).TextColor(pal.TextFaint).SingleLine().Ellipsis("…")
 		})
@@ -375,16 +427,10 @@ func phaseLabel(c *ui.Context, pal *theme.Palette, tl timeline, i int, ph tlPhas
 	}
 	st := phaseState(tl, ph)
 	ink := pal.TextMuted
-	if st == "planned" || st == "skipped" {
+	if notRun(st) {
 		ink = pal.TextFaint
 	}
-	meta := locales.WorkflowPlanned()
-	switch {
-	case st == "skipped":
-		meta = locales.WorkflowNotReached()
-	case len(ph.steps) > 0:
-		meta = span(phaseTime(tl, ph))
-	}
+	meta := phaseMeta(tl, ph, st, false)
 	ui.Row(c.Key(fmt.Sprintf("phase-%d", i))).Absolute().Left(x).Top(gPad - 2).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, ph.title).FontSize(12).FontWeight(600).TextColor(ink).SingleLine()
 		ui.Text(c, meta).FontSize(11.5).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine()

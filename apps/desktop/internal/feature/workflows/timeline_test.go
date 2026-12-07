@@ -11,8 +11,7 @@ import (
 
 func TestBuildTimelinePhases(t *testing.T) {
 	w := sampleRun(time.Now(), "wfl_1")
-	meta := samplePhases()
-	tl := buildTimeline(w, meta)
+	tl := buildTimeline(w)
 	var titles []string
 	for _, p := range tl.phases {
 		titles = append(titles, p.title)
@@ -26,20 +25,43 @@ func TestBuildTimelinePhases(t *testing.T) {
 	}
 
 	w.Steps[4].Phase = ""
-	if tl := buildTimeline(w, meta); len(tl.phases[1].steps) != 4 {
+	if tl := buildTimeline(w); len(tl.phases[1].steps) != 4 {
 		t.Fatalf("a step with no phase left Review: %+v", tl.phases)
 	}
 
 	w.State = "done"
-	if tl := buildTimeline(w, meta); len(tl.phases) != 2 {
-		t.Fatalf("a done run shows planned phases: %+v", tl.phases)
+	if tl := buildTimeline(w); len(tl.phases) != 3 || phaseState(tl, tl.phases[2]) != "unreached" {
+		t.Fatalf("a done run hides the phase it did not reach: %+v", tl.phases)
+	}
+}
+
+func TestWithPlan(t *testing.T) {
+	step := func(phase string) protocol.WorkflowStep {
+		return protocol.WorkflowStep{Kind: "task", Phase: phase, State: "done"}
+	}
+	plan := []protocol.WorkflowPhase{{Title: "Plan"}, {Title: "Build"}, {Title: "Test", Detail: "go test"}, {Title: "Build"}, {Title: "Ship"}}
+	w := protocol.Workflow{State: "running", Meta: protocol.WorkflowMeta{Phases: plan},
+		Steps: []protocol.WorkflowStep{step("Plan"), step("Extra"), step("Test")}}
+	tl := buildTimeline(w)
+	var got []string
+	for _, ph := range tl.phases {
+		got = append(got, ph.title+":"+phaseState(tl, ph))
+	}
+	want := []string{"Plan:done", "Extra:done", "Build:skipped", "Test:done", "Ship:planned"}
+	if !slices.Equal(got, want) || tl.phases[3].detail != "go test" {
+		t.Fatalf("phases = %v, want %v", got, want)
+	}
+
+	w.State = "failed"
+	if tl := buildTimeline(w); phaseState(tl, tl.phases[4]) != "unreached" || phaseState(tl, tl.phases[2]) != "skipped" {
+		t.Fatalf("failed run phases = %+v", tl.phases)
 	}
 }
 
 func TestBuildTimelineStopped(t *testing.T) {
 	w := sampleRun(time.Now(), "wfl_3")
 	w.State, w.UpdatedAt = "cancelled", w.CreatedAt.Add(5*time.Minute)
-	tl := buildTimeline(w, nil)
+	tl := buildTimeline(w)
 	s := tl.phases[1].steps[0]
 	if s.state != "stopped" || s.waiting() || s.to != 5*time.Minute {
 		t.Fatalf("step = %+v", s)
@@ -66,14 +88,14 @@ func TestRepliesAsRounds(t *testing.T) {
 		t.Fatalf("rounds = %v, want %v", got, want)
 	}
 
-	if tl := buildTimeline(sampleRun(time.Now(), "wfl_4"), nil); tl.phases[0].steps[3].round != 2 {
-		t.Fatalf("failed run rounds = %+v", tl.phases[0].steps)
+	if tl := buildTimeline(sampleRun(time.Now(), "wfl_4")); tl.phases[1].steps[2].round != 2 {
+		t.Fatalf("failed run rounds = %+v", tl.phases[1].steps)
 	}
 }
 
 func TestLoopBlocks(t *testing.T) {
 	now := time.Now()
-	tl := buildTimeline(sampleRun(now, "wfl_1"), nil)
+	tl := buildTimeline(sampleRun(now, "wfl_1"))
 	bs := blocks(tl.phases[1].steps)
 	if len(bs) != 2 || !bs[0].inLoop || bs[0].loop != "fix" || len(bs[0].steps) != 3 || bs[1].inLoop {
 		t.Fatalf("blocks = %+v", bs)
@@ -86,7 +108,7 @@ func TestLoopBlocks(t *testing.T) {
 		t.Fatalf("last round = %d of %d, state %s", n, most, bs[0].loopState())
 	}
 
-	live := buildTimeline(sampleRun(now, "wfl_3"), nil)
+	live := buildTimeline(sampleRun(now, "wfl_3"))
 	lb := blocks(live.phases[1].steps)[0]
 	if lb.loopState() != "live" || !lb.rounds(live, now)[0].waiting || live.liveRound() != locales.WorkflowRoundOf(1, 3) {
 		t.Fatalf("live loop = %+v, round %q", lb, live.liveRound())
@@ -112,21 +134,21 @@ func TestStages(t *testing.T) {
 }
 
 func TestGraphCols(t *testing.T) {
-	cols, loops := graphCols(buildTimeline(sampleRun(time.Now(), "wfl_3"), samplePhases()))
+	cols, loops := graphCols(buildTimeline(sampleRun(time.Now(), "wfl_3")))
 	if len(cols) != 4 || len(cols[2].steps) != 2 || cols[2].loop != 0 || !cols[3].plan {
 		t.Fatalf("cols = %+v", cols)
 	}
 	if len(loops) != 1 || !slices.Equal(loops[0].rounds, []int{1}) {
 		t.Fatalf("loops = %+v", loops)
 	}
-	_, loops = graphCols(buildTimeline(sampleRun(time.Now(), "wfl_1"), nil))
+	_, loops = graphCols(buildTimeline(sampleRun(time.Now(), "wfl_1")))
 	if len(loops) != 1 || !slices.Equal(loops[0].rounds, []int{1, 2}) {
 		t.Fatalf("loops = %+v", loops)
 	}
 }
 
 func TestRailItems(t *testing.T) {
-	tl := buildTimeline(sampleRun(time.Now(), "wfl_3"), samplePhases())
+	tl := buildTimeline(sampleRun(time.Now(), "wfl_3"))
 	items := railItems(tl, nil)
 	var kinds []railKind
 	for _, it := range items {
@@ -156,7 +178,7 @@ func TestLinkLoops(t *testing.T) {
 		st("Review", 1, "done"), st("Review", 2, "done"),
 		st("Ship", 3, "pending"),
 	}}
-	tl := buildTimeline(w, nil)
+	tl := buildTimeline(w)
 	code, review, ship := tl.phases[0].blocks, tl.phases[1].blocks, tl.phases[2].blocks
 	if len(code) != 2 || code[1].cont || !review[0].cont || !ship[0].cont {
 		t.Fatalf("blocks = %+v / %+v / %+v", code, review, ship)
@@ -167,5 +189,52 @@ func TestLinkLoops(t *testing.T) {
 	}
 	if got := tl.liveRound(); got != locales.WorkflowRoundOf(3, 3) {
 		t.Fatalf("liveRound = %q", got)
+	}
+}
+
+func TestGraphScrollX(t *testing.T) {
+	step := float32(gNodeW + gGapX)
+	placed := make([]gPlaced, 4)
+	for i := range placed {
+		placed[i] = gPlaced{gCol: gCol{loop: -1}, x: gPad + float32(i)*step}
+	}
+	end := func(i int) float32 { return placed[i].x + gNodeW + gPad }
+	cases := []struct {
+		name   string
+		frames []gFrame
+		focus  int
+		view   float32
+		want   float32
+	}{
+		{"no focus starts at 0", nil, -1, 600, 0},
+		{"all fits", nil, 2, end(3), 0},
+		{"live and next fit with one column of history", nil, 2, end(3) - placed[1].x + gPad, placed[1].x - gPad},
+		{"narrow view drops the next column", nil, 2, end(2) - placed[2].x + gPad, placed[2].x - gPad},
+		{"a loop frame snaps to its left edge", []gFrame{{loop: 0, left: placed[1].x - gLoopPad}}, 2, end(3) - placed[1].x + gLoopPad + gPad, placed[1].x - gLoopPad - gPad},
+		{"too narrow shows the focus from its start", nil, 3, 100, placed[3].x - gPad},
+	}
+	for _, tc := range cases {
+		if got := graphScrollX(placed, tc.frames, tc.focus, tc.view); got != tc.want {
+			t.Errorf("%s: x = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	looped := slices.Clone(placed)
+	looped[1].loop, looped[2].loop = 0, 0
+	frames := []gFrame{{loop: 0, left: looped[1].x - gLoopPad}}
+	cases = []struct {
+		name   string
+		frames []gFrame
+		focus  int
+		view   float32
+		want   float32
+	}{
+		{"keeps the whole loop before the next column", frames, 2, end(2) - frames[0].left + gPad, frames[0].left - gPad},
+		{"adds the next column when the loop and it fit", frames, 2, end(3) - frames[0].left + gPad, frames[0].left - gPad},
+	}
+	for _, tc := range cases {
+		if got := graphScrollX(looped, tc.frames, tc.focus, tc.view); got != tc.want {
+			t.Errorf("%s: x = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -23,6 +23,7 @@ type tlPhase struct {
 	steps         []tlStep
 	blocks        []tlBlock
 	planned       bool
+	passed        bool
 }
 
 type timeline struct {
@@ -46,7 +47,7 @@ func (tl timeline) to(s tlStep, now time.Time) time.Duration {
 	return s.to
 }
 
-func buildTimeline(w protocol.Workflow, meta []protocol.WorkflowPhase) timeline {
+func buildTimeline(w protocol.Workflow) timeline {
 	tl := timeline{start: w.CreatedAt, end: w.UpdatedAt, state: string(w.State), live: w.State.Active()}
 	steps := make([]tlStep, 0, len(w.Steps))
 	for _, st := range w.Steps {
@@ -92,16 +93,44 @@ func buildTimeline(w protocol.Workflow, meta []protocol.WorkflowPhase) timeline 
 		tl.phases[i].blocks = blocks(tl.phases[i].steps)
 	}
 	linkLoops(tl.phases)
-	for _, p := range meta {
-		if i, ok := at[p.Title]; ok {
-			tl.phases[i].detail = p.Detail
+	tl.phases = withPlan(tl.phases, w.Meta.Phases)
+	return tl
+}
+
+func withPlan(seen []tlPhase, plan []protocol.WorkflowPhase) []tlPhase {
+	if len(plan) == 0 {
+		return seen
+	}
+	at := make(map[string]int, len(seen))
+	for i, ph := range seen {
+		at[ph.title] = i
+	}
+	before := map[int][]tlPhase{}
+	used := map[string]bool{}
+	var wait []tlPhase
+	for _, p := range plan {
+		if used[p.Title] {
 			continue
 		}
-		if w.State != protocol.WorkflowDone {
-			tl.phases = append(tl.phases, tlPhase{title: p.Title, detail: p.Detail, planned: true})
+		used[p.Title] = true
+		i, ok := at[p.Title]
+		if !ok {
+			wait = append(wait, tlPhase{title: p.Title, detail: p.Detail, planned: true})
+			continue
 		}
+		seen[i].detail = p.Detail
+		for k := range wait {
+			wait[k].passed = true
+		}
+		before[i] = append(before[i], wait...)
+		wait = nil
 	}
-	return tl
+	out := make([]tlPhase, 0, len(seen)+len(plan))
+	for i, ph := range seen {
+		out = append(out, before[i]...)
+		out = append(out, ph)
+	}
+	return append(out, wait...)
 }
 
 func offset(start, t time.Time) time.Duration {

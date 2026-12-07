@@ -42,10 +42,6 @@ func sampleRun(now time.Time, ref string) protocol.Workflow {
 	return *remotetest.Snapshot(now).Items[ref].Run
 }
 
-func samplePhases() []protocol.WorkflowPhase {
-	return remotetest.Snapshot(time.Now()).Workflows.Saved[0].Meta.Phases
-}
-
 type fixture struct {
 	p       *Page
 	rem     *remote.State
@@ -265,6 +261,16 @@ func TestRunSummary(t *testing.T) {
 	f.back()
 	if f.rt.Location() != route.Workflow("wfl_4") {
 		t.Fatalf("the failed step replaced the run: back opened %q", f.rt.Location())
+	}
+}
+
+func TestPlanFirst(t *testing.T) {
+	f := openSample(t, route.Workflow("wfl_5"))
+	f.want(t, locales.WorkflowProgress(), "Code", "Review", "Ship", locales.WorkflowPlanned(), "Open a pull request")
+	progress, ok1 := f.tt.Access(locales.WorkflowProgress())
+	status, ok2 := f.tt.Access(locales.FieldStatus())
+	if !ok1 || !ok2 || progress.Bounds.Y >= status.Bounds.Y {
+		t.Fatalf("progress at %+v (%v), summary at %+v (%v): want the graph first", progress.Bounds, ok1, status.Bounds, ok2)
 	}
 }
 

@@ -2940,6 +2940,16 @@ func (msgs Messages) WorkflowPlanned() string {
 	return Catalog.Format(msgs.locale, "workflowPlanned", nil)
 }
 
+// WorkflowSkipped says "skipped"
+// in the language the app shows.
+func WorkflowSkipped() string { return In(i18n.Locale()).WorkflowSkipped() }
+
+// WorkflowSkipped says "skipped"
+// in the language of msgs.
+func (msgs Messages) WorkflowSkipped() string {
+	return Catalog.Format(msgs.locale, "workflowSkipped", nil)
+}
+
 // WorkflowNotReached says "not reached"
 // in the language the app shows.
 func WorkflowNotReached() string { return In(i18n.Locale()).WorkflowNotReached() }

@@ -93,6 +93,7 @@ func TestShots(t *testing.T) {
 			"workflow-run-rail":    func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
 			"workflow-failed-rail": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
 			"workflow-failed":      func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_4")) },
+			"workflow-start":       func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_5")) },
 			"workflow-saved":       func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
 		}
 		drive := map[string]func(*connector, *ui.Tester) error{

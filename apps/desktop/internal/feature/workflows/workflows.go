@@ -47,6 +47,7 @@ type pageState struct {
 	unfold map[string]bool
 	rounds map[string]int
 	focus  string
+	scroll ui.ScrollState
 }
 
 func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText func(error) string, report func(string)) *Page {
@@ -101,6 +102,7 @@ func (p *Page) View(c *ui.Context, r *ui.Route) {
 	}
 	if p.ref != ref {
 		p.ref, p.answer, p.args = ref, "", ""
+		p.focus, p.scroll = "", ui.ScrollState{}
 	}
 	switch it, _ := p.rem.Workflow(ref); {
 	case it.Run != nil && it.Run.ID == ref:
