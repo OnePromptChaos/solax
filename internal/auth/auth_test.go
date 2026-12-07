@@ -81,6 +81,44 @@ func TestAgentTokenExpired(t *testing.T) {
 	}
 }
 
+func TestSuperTokenNeverExpires(t *testing.T) {
+	withSecret(t, "test-secret")
+	ctx := context.Background()
+
+	token, err := IssueToken(ctx, model.TokenRequest{
+		OwnerID:   "own_1",
+		AgentID:   "agt_super",
+		SessionID: "ses_1",
+		Super:     true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, err := Verify(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cl.Super || !cl.Expires.IsZero() {
+		t.Fatalf("claims = %+v, want super with zero expiry", cl)
+	}
+
+	expiring, err := IssueToken(ctx, model.TokenRequest{
+		AgentID: "agt_super",
+		Super:   true,
+		TTL:     time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, err = Verify(ctx, expiring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.Expires.IsZero() {
+		t.Fatalf("explicit TTL on super token was ignored: %+v", cl)
+	}
+}
+
 func TestIssueWithoutSecret(t *testing.T) {
 	withSecret(t, "")
 	if _, err := IssueToken(context.Background(), model.TokenRequest{}); err != errs.ErrUnavailable {

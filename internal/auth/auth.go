@@ -151,9 +151,13 @@ func ListClients(ctx context.Context, ownerID model.ID) ([]model.ClientToken, er
 const sessionTTL = 6 * time.Hour
 
 func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
+	var expires time.Time
 	ttl := r.TTL
-	if ttl <= 0 {
+	if ttl <= 0 && !r.Super {
 		ttl = sessionTTL
+	}
+	if ttl > 0 {
+		expires = time.Now().Add(ttl)
 	}
 	return signAgent(Claims{
 		Kind:      KindAgent,
@@ -162,7 +166,7 @@ func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
 		Super:     r.Super,
 		Task:      r.Task,
 		SessionID: r.SessionID,
-		Expires:   time.Now().Add(ttl),
+		Expires:   expires,
 	})
 }
 
