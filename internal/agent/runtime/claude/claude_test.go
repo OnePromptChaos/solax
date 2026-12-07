@@ -73,8 +73,22 @@ func TestPermissionArgs(t *testing.T) {
 		if !strings.Contains(args, "--permission-mode default --permission-prompt-tool stdio") {
 			t.Errorf("root=%t: args %q have no default mode and stdio prompts", root, args)
 		}
+		if strings.Contains(args, "--effort") {
+			t.Errorf("root=%t: empty effort should not pass --effort: %q", root, args)
+		}
 	}
 	geteuid = os.Geteuid
+}
+
+func TestEffortArg(t *testing.T) {
+	bin, argsFile := fakeCLI(t)
+	d := New(Config{Kind: "fakecc", Binary: bin})
+	spec := testSpec(t.TempDir())
+	spec.Effort = "high"
+	args := startArgs(t, d, spec, argsFile)
+	if !strings.Contains(args, "--effort high") {
+		t.Fatalf("args %q have no --effort high", args)
+	}
 }
 
 func TestBypassAllowed(t *testing.T) {

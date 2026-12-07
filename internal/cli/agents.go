@@ -109,7 +109,8 @@ func agentAddCmd(g *globals) *cobra.Command {
 	f.StringVar(&runtime, "runtime", "", T("claude, codex, pi, or a fork of Claude Code that the machine reports"))
 	f.StringVar(&r.Description, "desc", "", T("what this agent is good at; the Super Agent routes by it"))
 	f.StringVar(&r.Model, "model", "", T("model (default: the CLI default)"))
-	f.IntVar(&r.MaxConcurrent, "max-concurrent", 1, T("maximum concurrent sessions of this agent"))
+	f.StringVar(&r.Effort, "effort", "", T("reasoning effort (default: the CLI default)"))
+	f.IntVar(&r.MaxConcurrent, "max-concurrent", 4, T("maximum concurrent sessions of this agent"))
 	f.BoolVar(&r.Super, "super", false, T("make this agent the Super Agent (the router)"))
 	instr.add(cmd)
 	opts.add(cmd)
@@ -118,7 +119,7 @@ func agentAddCmd(g *globals) *cobra.Command {
 }
 
 func agentEditCmd(g *globals) *cobra.Command {
-	var desc, model string
+	var desc, model, effort string
 	var maxConcurrent int
 	var super bool
 	var instr instructionsFlags
@@ -148,6 +149,9 @@ func agentEditCmd(g *globals) *cobra.Command {
 			if f.Changed("model") {
 				r.Model = &model
 			}
+			if f.Changed("effort") {
+				r.Effort = &effort
+			}
 			if f.Changed("option") {
 				r.Options = opts.get()
 			}
@@ -170,6 +174,7 @@ func agentEditCmd(g *globals) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&desc, "desc", "", T("new description"))
 	f.StringVar(&model, "model", "", T("new model"))
+	f.StringVar(&effort, "effort", "", T("new reasoning effort (empty resets to default)"))
 	f.IntVar(&maxConcurrent, "max-concurrent", 0, T("new maximum concurrent sessions"))
 	f.BoolVar(&super, "super", false, T("make it the Super Agent (--super=false to undo)"))
 	instr.add(cmd)

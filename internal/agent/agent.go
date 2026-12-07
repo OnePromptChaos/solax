@@ -28,6 +28,7 @@ type SessionSpec struct {
 	Resume       *ir.SessionRef
 	Dir          string
 	Model        string
+	Effort       string
 	Instructions string
 	Env          map[string]string
 	Tools        ToolPolicy
@@ -69,4 +70,11 @@ func (s SessionSpec) Option(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func (s SessionSpec) EffortValue() string {
+	if s.Effort != "" {
+		return s.Effort
+	}
+	return s.Option("effort", "")
 }

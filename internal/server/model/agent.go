@@ -17,6 +17,7 @@ type Agent struct {
 	Runtime       ir.Kind
 	Role          AgentRole
 	Model         string
+	Effort        string
 	Options       map[string]any
 	MaxConcurrent int
 	Deleted       bool
@@ -30,7 +31,7 @@ const (
 	RoleSuper  AgentRole = "super"
 )
 
-const agentCols = `id, machine_id, name, description, instructions, runtime, role, model, options, max_concurrent, deleted, created_at`
+const agentCols = `id, machine_id, name, description, instructions, runtime, role, model, effort, options, max_concurrent, deleted, created_at`
 
 func GetAgent(ctx context.Context, db Querier, id ID) (Agent, error) {
 	return scanAgent(db.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE id = ?`, id))
@@ -48,11 +49,11 @@ func SaveAgent(ctx context.Context, db Executor, a Agent) error {
 	if a.Options == nil {
 		opts = "{}"
 	}
-	_, err = exec(ctx, db, `INSERT INTO agents(`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err = exec(ctx, db, `INSERT INTO agents(`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET machine_id = excluded.machine_id, name = excluded.name,
 			description = excluded.description, instructions = excluded.instructions, runtime = excluded.runtime, role = excluded.role,
-			model = excluded.model, options = excluded.options, max_concurrent = excluded.max_concurrent, deleted = excluded.deleted`,
-		a.ID, a.MachineID, a.Name, a.Description, a.Instructions, a.Runtime, a.Role, a.Model, opts, a.MaxConcurrent, b2i(a.Deleted), ms(a.CreatedAt))
+			model = excluded.model, effort = excluded.effort, options = excluded.options, max_concurrent = excluded.max_concurrent, deleted = excluded.deleted`,
+		a.ID, a.MachineID, a.Name, a.Description, a.Instructions, a.Runtime, a.Role, a.Model, a.Effort, opts, a.MaxConcurrent, b2i(a.Deleted), ms(a.CreatedAt))
 	return err
 }
 
@@ -66,7 +67,7 @@ func scanAgent(s scanner) (Agent, error) {
 	var runtime, role, opts string
 	var deleted int
 	var created int64
-	if err := s.Scan(&a.ID, &a.MachineID, &a.Name, &a.Description, &a.Instructions, &runtime, &role, &a.Model, &opts, &a.MaxConcurrent, &deleted, &created); err != nil {
+	if err := s.Scan(&a.ID, &a.MachineID, &a.Name, &a.Description, &a.Instructions, &runtime, &role, &a.Model, &a.Effort, &opts, &a.MaxConcurrent, &deleted, &created); err != nil {
 		return a, mapErr(err)
 	}
 	a.Runtime, a.Role, a.Deleted, a.CreatedAt = ir.Kind(runtime), AgentRole(role), deleted != 0, tm(created)

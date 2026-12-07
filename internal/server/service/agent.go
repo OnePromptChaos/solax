@@ -14,6 +14,8 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
+const DefaultMaxConcurrent = 4
+
 type AgentSpec struct {
 	Machine       string
 	Name          string
@@ -21,6 +23,7 @@ type AgentSpec struct {
 	Instructions  string
 	Runtime       ir.Kind
 	Model         string
+	Effort        string
 	Options       map[string]any
 	MaxConcurrent int
 	Super         bool
@@ -30,6 +33,7 @@ type AgentPatch struct {
 	Description   *string
 	Instructions  *string
 	Model         *string
+	Effort        *string
 	Options       map[string]any
 	MaxConcurrent *int
 	Super         *bool
@@ -53,7 +57,7 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 	}
 	switch {
 	case spec.MaxConcurrent == 0:
-		spec.MaxConcurrent = 1
+		spec.MaxConcurrent = DefaultMaxConcurrent
 	case spec.MaxConcurrent < 0:
 		return model.Agent{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
@@ -75,7 +79,8 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 		now := clock()
 		ag = model.Agent{
 			ID: model.NewIDAt(model.PrefixAgent, now), MachineID: m.ID, Name: spec.Name, Description: strings.TrimSpace(spec.Description),
-			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: spec.Model, Options: spec.Options,
+			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: strings.TrimSpace(spec.Model),
+			Effort: strings.TrimSpace(spec.Effort), Options: spec.Options,
 			MaxConcurrent: spec.MaxConcurrent, CreatedAt: now,
 		}
 		if spec.Super {
@@ -112,7 +117,10 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 			ag.Instructions = strings.TrimSpace(*p.Instructions)
 		}
 		if p.Model != nil {
-			ag.Model = *p.Model
+			ag.Model = strings.TrimSpace(*p.Model)
+		}
+		if p.Effort != nil {
+			ag.Effort = strings.TrimSpace(*p.Effort)
 		}
 		if p.Options != nil {
 			ag.Options = p.Options

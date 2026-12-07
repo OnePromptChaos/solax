@@ -146,6 +146,12 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		}
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
+		if spec.Model != "" {
+			params["model"] = spec.Model
+		}
+		if e := spec.EffortValue(); e != "" {
+			params["config"] = map[string]any{"model_reasoning_effort": e}
+		}
 		if err = s.peer.Call(ctx, "thread/resume", params, &res); err == nil {
 			return res.Thread, nil
 		}
@@ -161,6 +167,9 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	params["cwd"] = spec.Dir
 	if spec.Model != "" {
 		params["model"] = spec.Model
+	}
+	if e := spec.EffortValue(); e != "" {
+		params["config"] = map[string]any{"model_reasoning_effort": e}
 	}
 	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
 		params["developerInstructions"] = instr
@@ -432,7 +441,11 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	if err := s.peer.Call(ctx, "turn/start", map[string]any{"threadId": th, "input": items}, &res); err != nil {
+	params := map[string]any{"threadId": th, "input": items}
+	if e := s.spec.EffortValue(); e != "" {
+		params["effort"] = e
+	}
+	if err := s.peer.Call(ctx, "turn/start", params, &res); err != nil {
 		return err
 	}
 	s.mu.Lock()

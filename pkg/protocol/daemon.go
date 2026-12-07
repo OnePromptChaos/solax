@@ -68,6 +68,7 @@ type SessionEnsure struct {
 	Runtime       ir.Kind        `json:"runtime"`
 	Workspace     Workspace      `json:"workspace"`
 	Model         string         `json:"model,omitempty"`
+	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	Instructions  string         `json:"instructions,omitempty"`
 	MaxConcurrent int            `json:"max_concurrent,omitempty"`

@@ -43,7 +43,7 @@ func TestFullAccess(t *testing.T) {
 	for _, method := range []string{"thread/start", "thread/resume"} {
 		bin, reqFile := fakeAppServer(t)
 		d := New(Config{Binary: bin, StateDir: t.TempDir()})
-		spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()}
+		spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Model: "gpt-5.3-codex", Effort: "high"}
 		if method == "thread/resume" {
 			spec.Resume = &ir.SessionRef{Kind: ir.KindCodex, NativeID: "th_1"}
 		}
@@ -53,16 +53,23 @@ func TestFullAccess(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
+		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi"}); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
 		_ = s.Close(ctx)
 		cancel()
 		b, err := os.ReadFile(reqFile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var req string
+		var req, turnReq string
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.Contains(line, `"method":"`+method+`"`) {
 				req = line
+			}
+			if strings.Contains(line, `"method":"turn/start"`) {
+				turnReq = line
 			}
 		}
 		if req == "" {
@@ -71,10 +78,15 @@ func TestFullAccess(t *testing.T) {
 		for _, want := range []string{
 			`"approvalPolicy":{"granular":{"mcp_elicitations":true,"request_permissions":true,"rules":true,"sandbox_approval":true,"skill_approval":true}}`,
 			`"sandbox":"danger-full-access"`,
+			`"model":"gpt-5.3-codex"`,
+			`"config":{"model_reasoning_effort":"high"}`,
 		} {
 			if !strings.Contains(req, want) {
 				t.Errorf("%s = %s, want %s", method, req, want)
 			}
+		}
+		if !strings.Contains(turnReq, `"effort":"high"`) {
+			t.Errorf("turn/start = %s, want effort=high", turnReq)
 		}
 	}
 }

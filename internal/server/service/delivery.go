@@ -139,7 +139,7 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 	}
 	ens := protocol.SessionEnsure{
 		SessionID: string(ses.ID), Agent: ag.Name, Role: role, Task: string(ses.TaskID),
-		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Options: ag.Options, Resume: ses.Ref,
+		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Effort: ag.Effort, Options: ag.Options, Resume: ses.Ref,
 		Instructions:  ag.Instructions,
 		MaxConcurrent: ag.MaxConcurrent,
 		LastSeq:       uint64(ses.LastSeq),

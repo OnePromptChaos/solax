@@ -57,7 +57,7 @@ solax agent add reviewer --runtime claude \
     --instructions-file review.md
 ```
 
-超级 Agent 根据 `--desc` 为任务选择 Agent，所以要写清楚。指令（`--instructions` 或 `--instructions-file`）是 Agent 的系统提示词：Agent 的会话会在 Solax 角色提示词之后收到它。指令是可选的。用 `solax agent edit reviewer --instructions-file review.md` 修改；修改后启动的会话会使用新的文本。其他选项：`--machine`（默认：本机）、`--model`、`--option KEY=VALUE`（运行时的选项，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（见[并行运行任务](#并行运行任务)）。
+超级 Agent 根据 `--desc` 为任务选择 Agent，所以要写清楚。指令（`--instructions` 或 `--instructions-file`）是 Agent 的系统提示词：Agent 的会话会在 Solax 角色提示词之后收到它。指令是可选的。用 `solax agent edit reviewer --instructions-file review.md` 修改；修改后启动的会话会使用新的文本。其他选项：`--machine`（默认：本机）、`--model`、`--effort`、`--option KEY=VALUE`（运行时的选项，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（见[并行运行任务](#并行运行任务)）。
 
 设置一个项目，即 Agent 工作的目录：
 
@@ -89,10 +89,10 @@ solax task cancel <task-id>
 
 ### 并行运行任务
 
-每个 Agent 默认一次只运行一个任务。该 Agent 的更多任务会保持 `queued`，并在它有空闲会话时按顺序开始。其他 Agent 的任务不用等待。要让一个 Agent 同时运行更多任务：
+每个 Agent 默认最多同时运行 4 个任务。该 Agent 的更多任务会保持 `queued`，并在它有空闲会话时按顺序开始。其他 Agent 的任务不用等待。要修改一个 Agent 同时运行的任务上限：
 
 ```sh
-solax agent edit reviewer --max-concurrent 3
+solax agent edit reviewer --max-concurrent 2
 ```
 
 `solax agent list` 在 `MAX` 列显示这个上限。上限是按 Agent 设置的；一台机器没有总上限。任务结束后，该任务的 Agent 进程会保留。当 Agent 已达到上限又有新任务开始时，守护进程会关闭该 Agent 空闲时间最长的会话。之后再回复该任务时，会恢复它的会话。

@@ -51,6 +51,7 @@ type Agent struct {
 	Runtime       ir.Kind        `json:"runtime"`
 	Role          string         `json:"role,omitempty"`
 	Model         string         `json:"model,omitempty"`
+	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	MaxConcurrent int            `json:"max_concurrent"`
 	SessionID     string         `json:"session_id,omitempty"`
@@ -63,6 +64,7 @@ type CreateAgentRequest struct {
 	Instructions  string         `json:"instructions,omitempty"`
 	Runtime       ir.Kind        `json:"runtime"`
 	Model         string         `json:"model,omitempty"`
+	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	MaxConcurrent int            `json:"max_concurrent,omitempty"`
 	Super         bool           `json:"super,omitempty"`
@@ -72,6 +74,7 @@ type UpdateAgentRequest struct {
 	Description   *string        `json:"description,omitempty"`
 	Instructions  *string        `json:"instructions,omitempty"`
 	Model         *string        `json:"model,omitempty"`
+	Effort        *string        `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	MaxConcurrent *int           `json:"max_concurrent,omitempty"`
 	Super         *bool          `json:"super,omitempty"`

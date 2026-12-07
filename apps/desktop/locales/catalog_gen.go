@@ -2142,6 +2142,56 @@ func (msgs Messages) FieldModelHelp() string {
 	return Catalog.Format(msgs.locale, "fieldModelHelp", nil)
 }
 
+// AgentModelHelp says "Empty uses the runtime's default. A change applies to the sessions that start after it."
+// in the language the app shows.
+func AgentModelHelp() string { return In(i18n.Locale()).AgentModelHelp() }
+
+// AgentModelHelp says "Empty uses the runtime's default. A change applies to the sessions that start after it."
+// in the language of msgs.
+func (msgs Messages) AgentModelHelp() string {
+	return Catalog.Format(msgs.locale, "agentModelHelp", nil)
+}
+
+// FieldEffort says "Effort"
+// in the language the app shows.
+func FieldEffort() string { return In(i18n.Locale()).FieldEffort() }
+
+// FieldEffort says "Effort"
+// in the language of msgs.
+func (msgs Messages) FieldEffort() string {
+	return Catalog.Format(msgs.locale, "fieldEffort", nil)
+}
+
+// FieldEffortHelp says "Optional. Reasoning depth of the agent. Empty uses the runtime's default."
+// in the language the app shows.
+func FieldEffortHelp() string { return In(i18n.Locale()).FieldEffortHelp() }
+
+// FieldEffortHelp says "Optional. Reasoning depth of the agent. Empty uses the runtime's default."
+// in the language of msgs.
+func (msgs Messages) FieldEffortHelp() string {
+	return Catalog.Format(msgs.locale, "fieldEffortHelp", nil)
+}
+
+// AgentEffortHelp says "Reasoning depth of the agent. A change applies to the sessions that start after it."
+// in the language the app shows.
+func AgentEffortHelp() string { return In(i18n.Locale()).AgentEffortHelp() }
+
+// AgentEffortHelp says "Reasoning depth of the agent. A change applies to the sessions that start after it."
+// in the language of msgs.
+func (msgs Messages) AgentEffortHelp() string {
+	return Catalog.Format(msgs.locale, "agentEffortHelp", nil)
+}
+
+// EffortDefault says "Runtime default"
+// in the language the app shows.
+func EffortDefault() string { return In(i18n.Locale()).EffortDefault() }
+
+// EffortDefault says "Runtime default"
+// in the language of msgs.
+func (msgs Messages) EffortDefault() string {
+	return Catalog.Format(msgs.locale, "effortDefault", nil)
+}
+
 // FieldMaxConcurrent says "Max concurrent"
 // in the language the app shows.
 func FieldMaxConcurrent() string { return In(i18n.Locale()).FieldMaxConcurrent() }

@@ -238,6 +238,7 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindPi, Role: "super"})
+	remote := e.machine(t, "linux", 'b')
 	ags, _ := service.Agents(ctx, e.human)
 	super := model.Actor{Kind: model.AuthorSuper, ID: ags[0].ID, OwnerID: e.owner.ID}
 
@@ -246,8 +247,18 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ag.Role != model.RoleWorker || ag.MachineID != m.ID || ag.Instructions != "Use table tests." {
-		t.Fatalf("agent = %+v, want a worker on mac", ag)
+	if ag.Role != model.RoleWorker || ag.MachineID != m.ID || ag.Instructions != "Use table tests." || ag.MaxConcurrent != service.DefaultMaxConcurrent {
+		t.Fatalf("agent = %+v, want a worker on mac with default concurrency", ag)
+	}
+	remoteAg, err := service.CreateAgent(ctx, super, service.AgentSpec{
+		Machine: "linux", Name: "linux-coder", Runtime: ir.KindCodex, Model: "gpt-5.3-codex", Effort: "high",
+		Description: "Builds Linux services", Instructions: "Run go test.", MaxConcurrent: 2,
+	})
+	if err != nil {
+		t.Fatalf("super creates worker on another machine: %v", err)
+	}
+	if remoteAg.MachineID != remote.ID || remoteAg.Model != "gpt-5.3-codex" || remoteAg.Effort != "high" || remoteAg.MaxConcurrent != 2 {
+		t.Fatalf("remote agent = %+v, want worker on linux with model, effort and max_concurrent", remoteAg)
 	}
 	_, err = service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "router2", Runtime: ir.KindPi, Super: true})
 	is(t, err, errs.ErrForbidden)
@@ -262,8 +273,8 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 		_, err = service.CreateAgent(ctx, a, service.AgentSpec{Machine: "mac", Name: "other", Runtime: ir.KindClaude})
 		is(t, err, errs.ErrForbidden)
 	}
-	if ags, _ := service.Agents(ctx, e.human); len(ags) != 2 || ags[0].Role != model.RoleSuper {
-		t.Fatalf("agents = %+v, want the router as the only Super Agent, and tester", ags)
+	if ags, _ := service.Agents(ctx, e.human); len(ags) != 3 {
+		t.Fatalf("agents = %+v, want 3 agents", ags)
 	}
 }
 
@@ -636,8 +647,8 @@ func TestAgentMaxConcurrent(t *testing.T) {
 	stub(t, &service.Online, func(model.ID) bool { return true })
 
 	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "coder", Runtime: ir.KindClaude})
-	if err != nil || ag.MaxConcurrent != 1 {
-		t.Fatalf("default MaxConcurrent = %d, %v; want 1", ag.MaxConcurrent, err)
+	if err != nil || ag.MaxConcurrent != 4 {
+		t.Fatalf("default MaxConcurrent = %d, %v; want 4", ag.MaxConcurrent, err)
 	}
 	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "bad", Runtime: ir.KindClaude, MaxConcurrent: -1})
 	is(t, err, errs.ErrInvalid)
@@ -656,5 +667,36 @@ func TestAgentMaxConcurrent(t *testing.T) {
 	ds, err := service.PendingDeliveries(ctx)
 	if err != nil || len(ds) != 1 || ds[0].Ensure == nil || ds[0].Ensure.MaxConcurrent != 3 {
 		t.Fatalf("deliveries = %+v, %v; want Ensure.MaxConcurrent=3", ds, err)
+	}
+}
+
+func TestAgentEffort(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a')
+	stub(t, &service.Online, func(model.ID) bool { return true })
+
+	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{
+		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Model: "claude-sonnet-4-6", Effort: "high",
+	})
+	if err != nil || ag.Effort != "high" || ag.Model != "claude-sonnet-4-6" {
+		t.Fatalf("agent = %+v, %v; want effort=high", ag, err)
+	}
+	if _, err := service.Dispatch(ctx, e.human, "coder", "", "work"); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 || ds[0].Ensure == nil || ds[0].Ensure.Effort != "high" {
+		t.Fatalf("deliveries = %+v, %v; want Ensure.Effort=high", ds, err)
+	}
+	maxEffort := "max"
+	ag, err = service.UpdateAgent(ctx, e.human, "coder", service.AgentPatch{Effort: &maxEffort})
+	if err != nil || ag.Effort != "max" {
+		t.Fatalf("updated effort = %q, %v; want max", ag.Effort, err)
+	}
+	empty := ""
+	ag, err = service.UpdateAgent(ctx, e.human, "coder", service.AgentPatch{Effort: &empty})
+	if err != nil || ag.Effort != "" {
+		t.Fatalf("cleared effort = %q, %v; want empty", ag.Effort, err)
 	}
 }

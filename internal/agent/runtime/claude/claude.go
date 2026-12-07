@@ -104,6 +104,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if e := spec.EffortValue(); e != "" {
+		args = append(args, "--effort", e)
+	}
 	if len(spec.Tools.Allow) > 0 {
 		args = append(args, "--allowedTools", strings.Join(spec.Tools.Allow, ","))
 	}

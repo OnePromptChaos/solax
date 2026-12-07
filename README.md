@@ -15,8 +15,8 @@ Solax takes ideas from [Multica](https://multica.ai), [Alma](https://alma.now),
 
 ## How it works
 
-Solax has three parts. One binary, `solax`, runs the server, the daemon
-and the CLI.
+Solax has four parts. One binary, `solax`, runs the server, the daemon
+and the CLI. The desktop app is a separate binary.
 
 | Part    | Command                                  | What it does                                                                                                                             |
 | ------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -59,8 +59,8 @@ updated or removed. `solax machine list` shows them.
 Set up a Super Agent and one worker agent:
 
 ```sh
-solax agent add router --runtime pi --dir ~ --super
-solax agent add reviewer --runtime claude --dir ~/src/app \
+solax agent add router --runtime pi --super
+solax agent add reviewer --runtime claude \
     --desc "Reviews Go code and finds bugs" \
     --instructions-file review.md
 ```
@@ -70,23 +70,105 @@ clearly. The instructions (`--instructions` or `--instructions-file`)
 are the system prompt of the agent: its sessions get them after the
 Solax role prompt. They are optional. Change them with
 `solax agent edit reviewer --instructions-file review.md`; a session that
-starts after the change gets the new text.
+starts after the change gets the new text. Other flags: `--machine`
+(default: this machine), `--model`, `--effort`, `--option KEY=VALUE`
+(an option of the runtime, for example `sandbox=danger-full-access`) and
+`--max-concurrent` (see [Run tasks in parallel](#run-tasks-in-parallel)).
+
+The Super Agent can set up worker agents, too: ask it for an agent, or
+let it set one up when no agent fits a task. It runs `solax agent add`
+with the same flags. Only you can edit or remove an agent, or set up the
+Super Agent.
+
+Set up a project, the folder where agents work:
+
+```sh
+solax project add app ~/src/app --desc "The web app: Go API and React UI"
+```
+
+The Super Agent uses `--desc` to choose a project, too. The Super Agent
+itself works in `~/.solax/super`.
 
 Talk to the Super Agent:
 
 ```sh
-solax chat "Review the auth package in ~/src/app"
+solax chat "Review the auth package of the app project"
 ```
 
 Or give a task to an agent yourself:
 
 ```sh
-solax task send reviewer "Find bugs in internal/auth"
+solax task send reviewer --project app "Find bugs in internal/auth"
 solax task list
 solax task show <task-id>
+solax task reply <task-id> "Fix the first bug"
+solax task cancel <task-id>
 ```
 
-To follow everything live, run `solax watch`.
+Without `--project`, Solax launches a new project for the task in
+`~/.solax/projects` on the machine of the agent. `task reply --steer`
+adds the text to the turn that runs now. `solax task events <task-id>`
+prints the stored agent events of a task.
+
+To follow everything live, run `solax watch`. To see any object and the
+IDs of related objects, run `solax recall <id>`.
+
+### Run tasks in parallel
+
+Each agent runs up to 4 tasks at a time by default. More tasks for the
+agent stay `queued`, and they start in order when the agent has a free
+session. Tasks of other agents do not wait. To change how many tasks an
+agent can run at the same time:
+
+```sh
+solax agent edit reviewer --max-concurrent 2
+```
+
+`solax agent list` shows the limit in the `MAX` column. The limit is per
+agent; a machine has no total limit. The agent process of a task stays
+after the task ends. When the agent is at its limit and a new task
+starts, the daemon closes the session of that agent that has been idle
+the longest. A later reply to that task resumes its session.
+
+### Slash commands
+
+Text that starts with `/` is a command when the runtime of the agent
+reports it:
+
+```sh
+solax chat /new                       # the Super Agent starts a new session
+solax task reply <task-id> /compact   # compact the context of a task
+```
+
+`/new` (also `/clear` and `/reset`) is only for the Super Agent.
+`/compact` works for all agents. The skills and commands that a runtime
+reports work, too. Commands that need an interactive terminal give an
+error.
+
+## Workflows
+
+A workflow is a TypeScript script that runs on the server in a sandbox.
+It starts tasks with `wf.task`, runs them at the same time with
+`wf.parallel`, and asks you a question with `wf.ask`.
+
+```sh
+solax workflow run review.ts --args '{"pkg":"internal/auth"}'
+solax workflow list
+solax workflow answer <wfl-id> "<choice>"
+solax workflow cancel <wfl-id>
+```
+
+`solax workflow save review.ts` keeps a script under its `meta.name`;
+`solax workflow run --name <name>` runs it again.
+
+`solax workflow run --resume <wfl-id>` starts a new run that reuses the
+successful steps of an earlier run and does the failed tasks again, for
+example after an agent or its model was down. It uses the script and the
+`--args` of the earlier run. Give a file to run a fixed script, or
+`--args` to change the args.
+
+The Super Agent writes and runs workflows itself with the
+`solax-workflow` skill.
 
 ### Forks of Claude Code
 
@@ -113,6 +195,10 @@ The CLI and the desktop app speak English or Simplified Chinese.
 - Desktop: Settings › Look › Language. It follows the system by default.
 
 ## Add another machine
+
+The server must listen on an address that the new machine can reach.
+`solax setup local` and `solax server start` listen only on
+`127.0.0.1:8740`; give them `--addr :8740` to accept other machines.
 
 On the new machine, point the CLI to your server and start the daemon:
 
@@ -147,7 +233,7 @@ go run .
 | `pkg/`             | Public packages: API client, event format (IR), wire protocol |
 | `api/openapi.yaml` | REST API                                                      |
 | `apps/desktop`     | macOS desktop app                                             |
-| `docs/`            | Design, roadmap and progress reports                          |
+| `tools/`           | Development tools                                             |
 
 ## Development
 
@@ -157,7 +243,12 @@ Each change must pass these checks:
 go build ./...
 go vet ./...
 go test -race ./...
+go run tools/stripcomments/main.go cmd internal pkg
 ```
+
+Go, SQL, JS and TOML sources have no comments. The last command reports
+comments; `-write` removes them. For the desktop app, see
+[`apps/desktop/README.md`](apps/desktop/README.md).
 
 Commit messages use [Conventional Commits](https://www.conventionalcommits.org/).
 

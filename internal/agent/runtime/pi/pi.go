@@ -96,7 +96,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if t := spec.Option("thinking", ""); t != "" {
+	if t := spec.EffortValue(); t != "" {
+		args = append(args, "--thinking", t)
+	} else if t := spec.Option("thinking", ""); t != "" {
 		args = append(args, "--thinking", t)
 	}
 	if len(spec.Tools.Allow) > 0 {

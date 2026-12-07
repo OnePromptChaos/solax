@@ -75,7 +75,7 @@ func idArgs(ids []ID) []any {
 }
 
 func ListPendingSessions(ctx context.Context, db Querier) ([]ID, error) {
-	rows, err := db.QueryContext(ctx, `SELECT session_id FROM inputs WHERE sent = 0 AND mode != 'note' GROUP BY session_id ORDER BY MIN(created_at), session_id`)
+	rows, err := db.QueryContext(ctx, `SELECT session_id FROM inputs WHERE sent = 0 AND mode != 'note' GROUP BY session_id ORDER BY MIN(created_at), MIN(rowid)`)
 	return collect(rows, err, func(s scanner) (ID, error) {
 		var id ID
 		return id, mapErr(s.Scan(&id))

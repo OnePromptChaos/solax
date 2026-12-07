@@ -25,34 +25,69 @@ type Page struct {
 	confirm *widget.Confirm
 	form    form
 	draft   draft
-	limit   limit
+	effort  choice
+	limit   choice
 }
 
 type form struct {
-	name, machine, runtime, model, desc, instructions string
-	limit                                             string
-	super                                             bool
-	open                                              bool
-	busy                                              bool
+	name, machine, runtime, model, effort, desc, instructions string
+	limit                                                     string
+	super                                                     bool
+	open                                                      bool
+	busy                                                      bool
 }
 
-type limit struct {
+type choice struct {
 	agent       string
 	base, value string
 	busy        bool
 }
 
 type draft struct {
-	agent      string
-	base, text string
-	busy       bool
+	agent            string
+	baseModel, model string
+	baseDesc, desc   string
+	baseInstr, instr string
+	busy             bool
+}
+
+func (d *draft) sync(a protocol.Agent) {
+	if d.agent != a.ID {
+		*d = draft{
+			agent:     a.ID,
+			baseModel: a.Model, model: a.Model,
+			baseDesc: a.Description, desc: a.Description,
+			baseInstr: a.Instructions, instr: a.Instructions,
+		}
+		return
+	}
+	if d.busy {
+		return
+	}
+	if d.model == d.baseModel && d.baseModel != a.Model {
+		d.baseModel, d.model = a.Model, a.Model
+	}
+	if d.desc == d.baseDesc && d.baseDesc != a.Description {
+		d.baseDesc, d.desc = a.Description, a.Description
+	}
+	if d.instr == d.baseInstr && d.baseInstr != a.Instructions {
+		d.baseInstr, d.instr = a.Instructions, a.Instructions
+	}
+}
+
+func (d *draft) dirty() bool {
+	return d.model != d.baseModel || d.desc != d.baseDesc || d.instr != d.baseInstr
+}
+
+func (d *draft) revert() {
+	d.model, d.desc, d.instr = d.baseModel, d.baseDesc, d.baseInstr
 }
 
 func New(rem *remote.State, confirm *widget.Confirm) *Page {
 	return &Page{rem: rem, confirm: confirm}
 }
 
-func (p *Page) Reset() { p.form, p.draft, p.limit = form{}, draft{}, limit{} }
+func (p *Page) Reset() { p.form, p.draft, p.effort, p.limit = form{}, draft{}, choice{}, choice{} }
 
 func (p *Page) View(c *ui.Context, r *ui.Route) {
 	r.Title(locales.NavAgents())
@@ -116,6 +151,7 @@ func (p *Page) item(c *ui.Context, pal *theme.Palette, rt *ui.Router, a protocol
 }
 
 func (p *Page) detail(c *ui.Context, a protocol.Agent) {
+	p.draft.sync(a)
 	svg, m := icon.Agent, widget.MarkQuiet
 	if a.Role == "super" {
 		svg, m = icon.Sparkles, widget.MarkAccent
@@ -124,7 +160,7 @@ func (p *Page) detail(c *ui.Context, a protocol.Agent) {
 	if desc == "" {
 		desc = locales.AgentNoDesc()
 	}
-	widget.Section(c, "detail-"+a.ID, widget.SectionSpec{
+	spec := widget.SectionSpec{
 		Title: a.Name, Count: string(a.Runtime), Desc: desc,
 		Lead: func() { widget.Avatar(c, svg, m) },
 		Actions: func() {
@@ -135,25 +171,42 @@ func (p *Page) detail(c *ui.Context, a protocol.Agent) {
 				p.askRemove(a.Name)
 			}
 		},
-	}, func() {
+	}
+	if p.draft.dirty() {
+		spec.Footer = func() {
+			if widget.Button(c, "detail-cancel", locales.Cancel(), widget.PlainButton, p.draft.busy) {
+				p.draft.revert()
+			}
+			if widget.Button(c, "detail-save", locales.Save(), widget.PrimaryButton, p.draft.busy) {
+				p.saveDraft(a)
+			}
+		}
+	}
+	widget.Section(c, "detail-"+a.ID, spec, func() {
 		m, word := widget.OnOff(a.Online)
 		widget.Row(c, "status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
 			widget.Dot(c, m)
 			widget.ValueText(c, word, false)
 		})
 		widget.Row(c, "machine", locales.FieldMachine(), "", func() { widget.ValueText(c, a.Machine, false) })
-		model := a.Model
-		if model == "" {
-			model = locales.ModelDefault()
-		}
-		widget.Row(c, "model", locales.FieldModel(), "", func() { widget.ValueText(c, model, a.Model != "") })
+		widget.Row(c, "model", locales.FieldModel(), locales.AgentModelHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() {
+				widget.TextField(c, "model", &p.draft.model, locales.ModelDefault())
+			})
+		})
+		p.effortSelect(c, a)
 		if a.Role != "super" {
 			p.maxConcurrent(c, a)
 		}
 		if a.Role == "super" {
 			widget.Row(c, "role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(c, locales.NavChat(), widget.MarkAccent) })
 		}
-		p.instructions(c, a)
+		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+			widget.TextArea(c, "desc", &p.draft.desc, locales.FieldDescPlaceholder(), 72)
+		})
+		widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
+			widget.TextArea(c, "instructions", &p.draft.instr, locales.FieldInstructionsPlaceholder(), 120)
+		})
 	})
 }
 
@@ -177,11 +230,52 @@ func (p *Page) askRemove(name string) {
 	})
 }
 
+func (p *Page) effortSelect(c *ui.Context, a protocol.Agent) {
+	ef := &p.effort
+	cur := agentEffort(a)
+	if ef.agent != a.ID || (ef.value == ef.base && ef.base != cur && !ef.busy) {
+		*ef = choice{agent: a.ID, base: cur, value: cur}
+	}
+	widget.Row(c, "effort", locales.FieldEffort(), locales.AgentEffortHelp(), func() {
+		ui.Row(c).Width(widget.FieldW).Children(func() {
+			if next, changed := widget.Choose(c, "effort", ef.value, effortChoices(a.Runtime, cur), effortLabel); changed {
+				ef.value = next
+			}
+		})
+	})
+	if ef.value != ef.base && !ef.busy {
+		p.saveEffort(a)
+	}
+}
+
+func (p *Page) saveEffort(a protocol.Agent) {
+	ef := &p.effort
+	name, id, value := a.Name, a.ID, ef.value
+	ef.busy = true
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Effort: &value})
+		return func() {
+			p.rem.UpsertAgent(updated)
+			if p.effort.agent == id {
+				p.effort = choice{agent: id, base: value, value: value}
+			}
+		}, err
+	}, func(err error) {
+		if p.effort.agent != id {
+			return
+		}
+		p.effort.busy = false
+		if err != nil {
+			p.effort.value = p.effort.base
+		}
+	})
+}
+
 func (p *Page) maxConcurrent(c *ui.Context, a protocol.Agent) {
 	lim := &p.limit
 	cur := strconv.Itoa(a.MaxConcurrent)
 	if lim.agent != a.ID || (lim.value == lim.base && lim.base != cur && !lim.busy) {
-		*lim = limit{agent: a.ID, base: cur, value: cur}
+		*lim = choice{agent: a.ID, base: cur, value: cur}
 	}
 	widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
 		ui.Row(c).Width(widget.FieldW).Children(func() {
@@ -207,7 +301,7 @@ func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.limit.agent == id {
-				p.limit = limit{agent: id, base: value, value: value}
+				p.limit = choice{agent: id, base: value, value: value}
 			}
 		}, err
 	}, func(err error) {
@@ -232,37 +326,34 @@ func limits(cur int) []string {
 	return out
 }
 
-func (p *Page) instructions(c *ui.Context, a protocol.Agent) {
+func (p *Page) saveDraft(a protocol.Agent) {
 	ed := &p.draft
-	if ed.agent != a.ID || (ed.text == ed.base && ed.base != a.Instructions && !ed.busy) {
-		*ed = draft{agent: a.ID, base: a.Instructions, text: a.Instructions}
+	name, id := a.Name, a.ID
+	model := strings.TrimSpace(ed.model)
+	desc := strings.TrimSpace(ed.desc)
+	instr := strings.TrimSpace(ed.instr)
+	var req protocol.UpdateAgentRequest
+	if ed.model != ed.baseModel {
+		req.Model = &model
 	}
-	widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
-		widget.TextArea(c, "instructions", &ed.text, locales.FieldInstructionsPlaceholder(), 120)
-		if ed.text == ed.base {
-			return
-		}
-		ui.Row(c.Key("instructions-actions")).Gap(8).Justify(ui.End).Children(func() {
-			if widget.Button(c, "instructions-cancel", locales.Cancel(), widget.PlainButton, ed.busy) {
-				ed.text = ed.base
-			}
-			if widget.Button(c, "instructions-save", locales.Save(), widget.PrimaryButton, ed.busy) {
-				p.saveInstructions(a)
-			}
-		})
-	})
-}
-
-func (p *Page) saveInstructions(a protocol.Agent) {
-	ed := &p.draft
-	name, id, text := a.Name, a.ID, strings.TrimSpace(ed.text)
+	if ed.desc != ed.baseDesc {
+		req.Description = &desc
+	}
+	if ed.instr != ed.baseInstr {
+		req.Instructions = &instr
+	}
 	ed.busy = true
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Instructions: &text})
+		updated, err := c.UpdateAgent(ctx, name, req)
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.draft.agent == id {
-				p.draft = draft{agent: id, base: text, text: text}
+				p.draft = draft{
+					agent:     id,
+					baseModel: updated.Model, model: updated.Model,
+					baseDesc: updated.Description, desc: updated.Description,
+					baseInstr: updated.Instructions, instr: updated.Instructions,
+				}
 			}
 			p.rem.ReloadSetup()
 		}, err
@@ -278,6 +369,10 @@ func (p *Page) formView(c *ui.Context, rt *ui.Router) {
 	runtimes := runtimesOf(p.rem.Machines(), f.machine)
 	if !slices.Contains(runtimes, f.runtime) && len(runtimes) > 0 {
 		f.runtime = runtimes[0]
+	}
+	efforts := effortChoices(ir.Kind(f.runtime), "")
+	if !slices.Contains(efforts, f.effort) {
+		f.effort = ""
 	}
 	ready := !f.busy && strings.TrimSpace(f.name) != "" && f.machine != "" && f.runtime != ""
 	closable := len(p.rem.Agents()) > 0
@@ -314,12 +409,19 @@ func (p *Page) formView(c *ui.Context, rt *ui.Router) {
 		widget.Row(c, "model", locales.FieldModel(), locales.FieldModelHelp(), func() {
 			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "model", &f.model, "haiku") })
 		})
+		widget.Row(c, "effort", locales.FieldEffort(), locales.FieldEffortHelp(), func() {
+			ui.Row(c).Width(widget.FieldW).Children(func() {
+				if next, changed := widget.Choose(c, "effort", f.effort, efforts, effortLabel); changed {
+					f.effort = next
+				}
+			})
+		})
 		if !f.super {
 			if f.limit == "" {
-				f.limit = "1"
+				f.limit = strconv.Itoa(defaultLimit)
 			}
 			widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-				ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "max-concurrent", &f.limit, limits(1)) })
+				ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "max-concurrent", &f.limit, limits(defaultLimit)) })
 			})
 		}
 		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
@@ -338,7 +440,7 @@ func (p *Page) add(rt *ui.Router) {
 	f := &p.form
 	req := protocol.CreateAgentRequest{
 		Machine: f.machine, Name: strings.TrimSpace(f.name), Runtime: ir.Kind(f.runtime),
-		Model: strings.TrimSpace(f.model), Description: strings.TrimSpace(f.desc), Super: f.super,
+		Model: strings.TrimSpace(f.model), Effort: strings.TrimSpace(f.effort), Description: strings.TrimSpace(f.desc), Super: f.super,
 		Instructions: strings.TrimSpace(f.instructions),
 	}
 	if n, err := strconv.Atoi(f.limit); err == nil && !f.super {
@@ -358,7 +460,46 @@ func (p *Page) add(rt *ui.Router) {
 	}, func(error) { p.form.busy = false })
 }
 
-const maxLimit = 8
+const (
+	defaultLimit = 4
+	maxLimit     = 8
+)
+
+func agentEffort(a protocol.Agent) string {
+	if a.Effort != "" {
+		return a.Effort
+	}
+	if v, ok := a.Options["effort"].(string); ok && v != "" {
+		return v
+	}
+	if v, ok := a.Options["thinking"].(string); ok && v != "" {
+		return v
+	}
+	return ""
+}
+
+func effortChoices(runtime ir.Kind, cur string) []string {
+	var out []string
+	switch runtime {
+	case ir.KindPi:
+		out = []string{"", "off", "minimal", "low", "medium", "high", "xhigh"}
+	case ir.KindCodex:
+		out = []string{"", "minimal", "low", "medium", "high", "xhigh"}
+	default:
+		out = []string{"", "low", "medium", "high", "xhigh", "max"}
+	}
+	if cur != "" && !slices.Contains(out, cur) {
+		out = append(out, cur)
+	}
+	return out
+}
+
+func effortLabel(v string) string {
+	if v == "" {
+		return locales.EffortDefault()
+	}
+	return v
+}
 
 func approved(machines []protocol.Machine) []string {
 	var out []string

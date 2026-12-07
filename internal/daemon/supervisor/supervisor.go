@@ -215,7 +215,7 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 		return err
 	}
 	spec := agent.SessionSpec{
-		SessionID: e.SessionID, Resume: e.Resume, Dir: dir, Model: e.Model,
+		SessionID: e.SessionID, Resume: e.Resume, Dir: dir, Model: e.Model, Effort: e.Effort,
 		Instructions: systemPrompt(prompt, e.Instructions), Options: e.Options,
 	}
 	if s.cfg.Env != nil {

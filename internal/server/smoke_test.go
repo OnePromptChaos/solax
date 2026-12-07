@@ -551,12 +551,21 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 	ctx := context.Background()
 
 	coder, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
-		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Description: "coder",
+		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Description: "coder", MaxConcurrent: 1,
 	})
 	if err != nil || coder.MaxConcurrent != 1 {
 		t.Fatalf("coder = %+v, %v; want MaxConcurrent=1", coder, err)
 	}
 	r.addAgent(t, "reviewer", false)
+	if ags, err := r.client.Agents(ctx); err != nil || len(ags) < 2 {
+		t.Fatalf("Agents = %+v, %v", ags, err)
+	} else {
+		for _, a := range ags {
+			if a.Name == "reviewer" && a.MaxConcurrent != 4 {
+				t.Fatalf("reviewer default MaxConcurrent = %d, want 4", a.MaxConcurrent)
+			}
+		}
+	}
 
 	var coderIDs []string
 	for _, p := range []string{"coder-1", "coder-2", "coder-3", "coder-4", "coder-5"} {

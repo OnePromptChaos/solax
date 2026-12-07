@@ -24,9 +24,9 @@ func sample() remote.Snapshot {
 			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending},
 		},
 		Agents: []protocol.Agent{
-			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "mbp", Description: "Writes code"},
+			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "mbp", Description: "Writes code", MaxConcurrent: 4},
 			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "mbp"},
-			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", Instructions: reviewerText},
+			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", Model: "claude-sonnet-4-6", Effort: "high", Description: "Reviews Go", Instructions: reviewerText, MaxConcurrent: 4},
 		},
 	}
 }
@@ -107,35 +107,44 @@ func TestQuery(t *testing.T) {
 	}
 }
 
-func TestInstructions(t *testing.T) {
+func TestDetailEdits(t *testing.T) {
 	p, rt, tt := open(t, sample(), route.Agent("reviewer"))
-	if p.draft.text != reviewerText || tt.HasText(locales.Save()) {
-		t.Fatalf("draft = %q, Save shown = %v", p.draft.text, tt.HasText(locales.Save()))
+	if p.draft.instr != reviewerText || p.draft.model != "claude-sonnet-4-6" || p.draft.desc != "Reviews Go" || p.effort.value != "high" || tt.HasText(locales.Save()) {
+		t.Fatalf("draft = %+v effort = %+v Save shown = %v", p.draft, p.effort, tt.HasText(locales.Save()))
 	}
-	p.draft.text = "Be brief."
+	p.draft.model = "claude-opus-4-6"
+	p.draft.desc = "Reviews Go and Rust"
+	p.draft.instr = "Be brief."
 	tt.Frame()
 	if !tt.HasText(locales.Save()) || !tt.HasText(locales.Cancel()) {
-		t.Fatalf("changed text: no Save and Cancel in %q", tt.Texts())
+		t.Fatalf("changed draft: no Save and Cancel in %q", tt.Texts())
 	}
 	click(t, tt, locales.Cancel())
 	tt.Frame()
-	if p.draft.text != reviewerText || tt.HasText(locales.Save()) {
-		t.Fatalf("after Cancel: draft = %q, Save shown = %v", p.draft.text, tt.HasText(locales.Save()))
+	if p.draft.model != "claude-sonnet-4-6" || p.draft.desc != "Reviews Go" || p.draft.instr != reviewerText || tt.HasText(locales.Save()) {
+		t.Fatalf("after Cancel: draft = %+v, Save shown = %v", p.draft, tt.HasText(locales.Save()))
 	}
 
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	p.draft.text = "Be brief."
+	p.draft.desc = "Reviews Go and Rust"
 	tt.Frame()
 	click(t, tt, locales.Save())
-	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.busy || p.draft.text != "Be brief." {
+	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.busy || p.draft.desc != "Reviews Go and Rust" {
 		t.Fatalf("offline save: errors %v, draft %+v", errs, p.draft)
+	}
+
+	click(t, tt, "high")
+	click(t, tt, "max")
+	tt.Frame()
+	if len(errs) != 2 || !errors.Is(errs[1], remote.ErrNoClient) || p.effort.busy || p.effort.value != "high" {
+		t.Fatalf("offline effort save: errors %v, effort %+v", errs, p.effort)
 	}
 
 	rt.Replace(route.Agent("coder"))
 	tt.Frame()
-	if p.draft.agent != "a1" || p.draft.text != "" {
-		t.Fatalf("draft of coder = %+v", p.draft)
+	if p.draft.agent != "a1" || p.draft.instr != "" || p.draft.desc != "Writes code" || p.effort.value != "" {
+		t.Fatalf("draft of coder = %+v effort = %+v", p.draft, p.effort)
 	}
 }
 
@@ -155,8 +164,8 @@ func TestRemoveAsks(t *testing.T) {
 func TestNewForm(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Agents())
 	click(t, tt, locales.NewAgent())
-	if p.form.machine != "mbp" || p.form.runtime != "claude" {
-		t.Fatalf("form = %+v, want the approved machine and its ready runtime", p.form)
+	if p.form.machine != "mbp" || p.form.runtime != "claude" || p.form.limit != "4" {
+		t.Fatalf("form = %+v, want the approved machine, ready runtime and default limit 4", p.form)
 	}
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }

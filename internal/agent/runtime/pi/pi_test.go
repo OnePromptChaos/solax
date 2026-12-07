@@ -246,7 +246,7 @@ func TestResumeKeepsSessionDir(t *testing.T) {
 	state := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Resume: &ir.SessionRef{Kind: ir.KindPi, Path: "/old/s.jsonl"}}
+	spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Effort: "high", Resume: &ir.SessionRef{Kind: ir.KindPi, Path: "/old/s.jsonl"}}
 	s, err := New(Config{Binary: bin, StateDir: state}).Start(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestResumeKeepsSessionDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.TrimSpace(string(b))
-	for _, want := range []string{"--session-dir " + state, "--session /old/s.jsonl"} {
+	for _, want := range []string{"--session-dir " + state, "--session /old/s.jsonl", "--thinking high"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args %q have no %q", args, want)
 		}
