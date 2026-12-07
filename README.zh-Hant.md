@@ -121,6 +121,8 @@ solax workflow cancel <wfl-id>
 
 `solax workflow save review.ts` 以腳本的 `meta.name` 儲存它；`solax workflow run --name <name>` 會再次執行它。`--resume <wfl-id>` 會啟動一次新的執行，複用先前某次執行的步驟，例如在你修好腳本之後。超級 Agent 會自己用 `solax-workflow` 技能撰寫並執行工作流程。
 
+`meta.phases` 是腳本的計畫，`wf.phase(title)` 開始其中的每個階段。每次執行都會儲存自己的計畫：`solax workflow list <wfl-id>` 會印出它，桌面應用程式會把每個階段顯示為已完成、執行中、計畫中、已跳過或未到達。
+
 ### Claude Code 的分支
 
 一個 CLI 如果使用 Claude Code 的 stream-json，它就執行在 Claude Code 執行環境上。在 `~/.solax/config.yaml` 中新增一個這樣的 CLI，或讓內建的 `claude` 指向另一個執行檔；執行檔的主檔名就是執行環境名稱。變更後請重新啟動守護程式。

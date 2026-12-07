@@ -65,6 +65,12 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 ## Plan with structured data, then fan out
 
 ```ts
+export const meta = {
+  name: "plan-and-build",
+  description: "An architect splits the work; coders build the parts at once",
+  phases: [{ title: "Plan" }, { title: "Build", detail: "one coder per part" }],
+};
+
 const PLAN = {
   type: "object",
   properties: { items: { type: "array", items: { type: "string" } } },

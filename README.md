@@ -161,6 +161,11 @@ solax workflow cancel <wfl-id>
 `solax workflow save review.ts` keeps a script under its `meta.name`;
 `solax workflow run --name <name>` runs it again.
 
+`meta.phases` is the plan of a script, and `wf.phase(title)` starts each
+phase. Each run keeps its plan. `solax workflow list <wfl-id>` prints
+it, and the desktop app shows each phase as done, running, planned,
+skipped or not reached.
+
 `solax workflow run --resume <wfl-id>` starts a new run that reuses the
 successful steps of an earlier run and does the failed tasks again, for
 example after an agent or its model was down. It uses the script and the

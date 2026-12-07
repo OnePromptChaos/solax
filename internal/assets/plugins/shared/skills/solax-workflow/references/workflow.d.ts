@@ -3,7 +3,7 @@
 //
 // A script is one TypeScript module:
 //
-//   export const meta: WorkflowMeta = { ... };              // optional; needed to save it
+//   export const meta: WorkflowMeta = { ... };              // names the run and shows its plan; needed to save it
 //   export async function run(wf: Workflow, args: any) {   // required
 //     ...
 //     return result;                                         // any JSON value
@@ -14,7 +14,7 @@ interface WorkflowMeta {
   name: string;                // letters, digits, ".", "_", "-"; never starts with "wfl_"
   description: string;         // one line
   whenToUse?: string;          // shown by `solax workflow list`
-  phases?: { title: string; detail?: string }[];
+  phases?: { title: string; detail?: string }[];  // the plan, in order; wf.phase(title) starts each phase
 }
 
 interface Workflow {

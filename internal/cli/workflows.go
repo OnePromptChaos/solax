@@ -232,6 +232,7 @@ func printRun(w io.Writer, r protocol.Workflow) {
 	if r.ResumeFrom != "" {
 		fmt.Fprintf(w, T("resumes: %s\n"), r.ResumeFrom)
 	}
+	printPhases(w, r.Meta.Phases)
 	if len(r.Steps) > 0 {
 		fmt.Fprintln(w)
 		tw := table(w)
@@ -263,6 +264,12 @@ func printRun(w io.Writer, r protocol.Workflow) {
 	}
 }
 
+func printPhases(w io.Writer, phases []protocol.WorkflowPhase) {
+	for _, p := range phases {
+		fmt.Fprintf(w, T("phase: %s %s\n"), p.Title, p.Detail)
+	}
+}
+
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -276,9 +283,7 @@ func printSaved(w io.Writer, s protocol.SavedWorkflow, runs []protocol.Workflow)
 	if s.Meta.WhenToUse != "" {
 		fmt.Fprintf(w, T("when to use: %s\n"), s.Meta.WhenToUse)
 	}
-	for _, p := range s.Meta.Phases {
-		fmt.Fprintf(w, T("phase: %s %s\n"), p.Title, p.Detail)
-	}
+	printPhases(w, s.Meta.Phases)
 	if len(runs) > 0 {
 		fmt.Fprintln(w)
 		tw := table(w)

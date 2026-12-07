@@ -60,6 +60,7 @@ func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow
 	}
 	if full {
 		out.Source = w.Source
+		_ = json.Unmarshal([]byte(w.MetaJSON), &out.Meta)
 		for _, s := range steps {
 			ws := protocol.WorkflowStep{
 				Key: s.Key, Seq: s.Seq, Kind: s.Kind, Target: s.TargetID, Phase: s.Phase, Label: s.Label,

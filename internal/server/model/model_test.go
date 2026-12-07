@@ -393,3 +393,45 @@ func TestMigrateMakesProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateCopiesSavedMetaToRuns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "solax.db")
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
+	for _, m := range ms[:15] {
+		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
+	}
+	stmts = append(stmts,
+		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 0, 0)`,
+		`INSERT INTO saved_workflows(owner_id, name, meta_json, source, created_at, updated_at)
+			VALUES ('own_1', 'ship', '{"name":"ship","phases":[{"title":"Build"}]}', 'src', 0, 0)`,
+		`INSERT INTO workflows(id, owner_id, requested_by, name, source, state, created_at, updated_at) VALUES
+			('wfl_1', 'own_1', 'human', 'ship', 'src', 'done', 0, 0),
+			('wfl_2', 'own_1', 'super', 'adhoc', 'src', 'done', 0, 0)`,
+	)
+	for _, q := range stmts {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	if err := Open(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	defer Close()
+	for id, want := range map[ID]string{"wfl_1": `{"name":"ship","phases":[{"title":"Build"}]}`, "wfl_2": `{}`} {
+		w, err := GetWorkflow(ctx, ReadDB, id)
+		if err != nil || w.MetaJSON != want {
+			t.Errorf("meta of %s = %q, %v; want %q", id, w.MetaJSON, err, want)
+		}
+	}
+}

@@ -145,6 +145,9 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	if len(done.Steps) != 3 || done.Steps[2].Phase != "Review" || done.Steps[0].Phase != "Code" {
 		t.Fatalf("steps = %+v", done.Steps)
 	}
+	if ph := done.Meta.Phases; len(ph) != 2 || ph[0].Title != "Code" || ph[1].Title != "Review" {
+		t.Fatalf("meta phases = %+v, want the plan of the unsaved script", ph)
+	}
 	if !strings.Contains(done.Logs, "updated 2 packages") || strings.Count(done.Logs, "phase: Code") != 1 {
 		t.Fatalf("logs = %q, want each line once", done.Logs)
 	}

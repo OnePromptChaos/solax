@@ -19,10 +19,16 @@ A workflow is a short TypeScript script that the **server** runs. The script sta
 
    ```bash
    solax workflow run - --args '{"project":"app","pkgs":["internal/auth"]}' <<'EOF'
-   export const meta = { name: "update-and-review", description: "Update packages, then review them" };
+   export const meta = {
+     name: "update-and-review",
+     description: "Update packages, then review them",
+     phases: [{ title: "Update", detail: "one coder per package" }, { title: "Review" }],
+   };
    export async function run(wf, args) {
      const at = { project: args.project };
+     wf.phase("Update");
      const changes = await wf.parallel(args.pkgs.map((p) => () => wf.task("coder", "Update " + p + ". Run its tests.", at)));
+     wf.phase("Review");
      const review = await wf.task("reviewer", "Review these changes:\n" + changes.map((c) => c.result).join("\n\n"), at);
      return review.result;
    }
@@ -41,7 +47,8 @@ Other commands: `solax workflow list <wfl_id>` shows the steps, log, and result 
 ## Script rules
 
 - Export `async function run(wf, args)`. `args` is the JSON of `--args`. Return a JSON value: it is the result you get back.
-- Export `const meta = { name, description }` when you will save the script. `meta` holds plain data only.
+- Always export `const meta = { name, description, phases }`. `meta` holds plain data only.
+- **`meta.phases` is the plan.** Before a phase starts, the user sees it as planned; then as running, done, skipped, or not reached. List the phases in order. At the start of each phase, call `wf.phase(title)` with the same title. Put a loop in one phase and give its limit in `detail`, for example `{ title: "Fix", detail: "up to 5 rounds" }`.
 - The full API is in [references/workflow.d.ts](references/workflow.d.ts). Patterns are in [references/patterns.md](references/patterns.md). Read them before your first workflow.
 - `wf.task` starts a task in a **new** session of the agent, in the folder of `opts.project` (`solax project list`). Without `project`, Solax launches a new empty project for the task; `outcome.project` names it. Agents that must see each other's work need the same project: pass `{ project: outcome.project }` to the next task. `wf.reply(taskId, text)` continues the **same** session, so the agent keeps its context. Reply only to a task that has finished.
 - **Make the next step depend on data, not on words.** When code must read an agent's answer, pass `{ schema }` and read `outcome.data`. The server makes the agent answer with JSON that matches the schema.

@@ -233,6 +233,7 @@ type Workflow struct {
 	Error       string          `json:"error,omitempty"`
 	Logs        string          `json:"logs,omitempty"`
 	Source      string          `json:"source,omitempty"`
+	Meta        WorkflowMeta    `json:"meta,omitzero"`
 	Steps       []WorkflowStep  `json:"steps,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`

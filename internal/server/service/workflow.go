@@ -64,6 +64,10 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	if name == "" {
 		name = meta.Name
 	}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return model.Workflow{}, err
+	}
 	args := "null"
 	switch {
 	case len(r.Args) > 0:
@@ -77,7 +81,8 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	now := clock()
 	w := model.Workflow{
 		ID: model.NewIDAt(model.PrefixWorkflow, now), OwnerID: a.OwnerID, RequestedBy: a.Kind, Name: name, Title: name,
-		Source: source, ArgsJSON: args, ResumeFrom: prev.ID, State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now,
+		Source: source, ArgsJSON: args, MetaJSON: string(metaJSON), ResumeFrom: prev.ID, State: model.WorkflowRunning,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if w.Title == "" {
 		w.Title = "untitled"
