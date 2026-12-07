@@ -35,7 +35,7 @@ func TestPrompt(t *testing.T) {
 	}
 	for role, want := range map[protocol.SessionRole]string{
 		protocol.RoleWorker: "Role: Solax agent",
-		protocol.RoleSuper:  "Super Agent",
+		protocol.RoleSuper:  "solax-manual",
 	} {
 		got, err := Prompt(dir, role)
 		if err != nil {
@@ -76,6 +76,11 @@ func TestReleasePlugins(t *testing.T) {
 			manifest,
 			filepath.Join("skills", "solax-workflow", "SKILL.md"),
 			filepath.Join("skills", "solax-workflow", "references", "workflow.d.ts"),
+			filepath.Join("skills", "solax-manual", "SKILL.md"),
+			filepath.Join("skills", "solax-manual", "references", "agents.md"),
+			filepath.Join("skills", "solax-manual", "references", "machines.md"),
+			filepath.Join("skills", "solax-manual", "references", "projects.md"),
+			filepath.Join("skills", "solax-manual", "references", "config.md"),
 		} {
 			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 				t.Errorf("%s: %s: %v", kind, p, err)
