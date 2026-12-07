@@ -35,6 +35,31 @@ func TestTurnAnswer(t *testing.T) {
 			`{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"c","name":"Read"}]}}`,
 			`{"type":"result","subtype":"success","result":""}`,
 		}, ""},
+		{"claude split tool clears text", claude.NewDecoder(), []string{
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"checking"}]}}`,
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"c","name":"Read"}]}}`,
+			`{"type":"result","subtype":"success","result":""}`,
+		}, ""},
+		{"claude fallback final text", claude.NewDecoder(), []string{
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"c","name":"Read"}]}}`,
+			`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"ok"}]}}`,
+			`{"type":"assistant","message":{"id":"m2","content":[{"type":"thinking","thinking":"private"}]}}`,
+			`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"first"}]}}`,
+			`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"second"}]}}`,
+			`{"type":"result","subtype":"success","result":""}`,
+		}, "first\nsecond"},
+		{"claude thinking only after tool", claude.NewDecoder(), []string{
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"c","name":"Read"}]}}`,
+			`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"ok"}]}}`,
+			`{"type":"assistant","message":{"id":"m2","content":[{"type":"thinking","thinking":"private"}]}}`,
+			`{"type":"result","subtype":"success","result":""}`,
+		}, ""},
+		{"claude ignores subagent text", claude.NewDecoder(), []string{
+			`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"c","name":"Agent"}]}}`,
+			`{"type":"assistant","parent_tool_use_id":"c","message":{"id":"sub1","content":[{"type":"text","text":"subagent answer"}]}}`,
+			`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"ok"}]}}`,
+			`{"type":"result","subtype":"success","result":""}`,
+		}, ""},
 		{"claude tool stop", claude.NewDecoder(), []string{
 			`{"type":"result","subtype":"success","stop_reason":"tool_use","result":"checking"}`,
 		}, ""},

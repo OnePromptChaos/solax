@@ -35,6 +35,10 @@ type Decoder struct {
 	seen  map[string]int
 	tools map[string]*ir.ToolCall
 	paren map[string]string
+
+	answerMsg  string
+	answerTool bool
+	answerText []string
 }
 
 func NewDecoder() *Decoder {
@@ -176,6 +180,7 @@ func (d *Decoder) open() []ir.Event {
 	out := d.takeCommand()
 	d.turns++
 	d.turn = fmt.Sprintf("turn-%d", d.turns)
+	d.resetAnswer()
 	cause := ir.CauseAuto
 	if d.read {
 		cause = ir.CauseInput
@@ -227,6 +232,9 @@ func (d *Decoder) assistant(r record) []ir.Event {
 		return nil
 	}
 	out := d.open()
+	if r.ParentToolUseID == "" {
+		d.trackAnswer(msgID, blocks)
+	}
 	for i, b := range blocks {
 		idx, ok := d.block[msgID]
 		if !ok || len(blocks) > 1 {
@@ -276,6 +284,9 @@ func (d *Decoder) user(r record) []ir.Event {
 	for _, b := range blocks {
 		if b.Type != "tool_result" {
 			continue
+		}
+		if r.ParentToolUseID == "" {
+			d.resetAnswer()
 		}
 		call, ok := d.tools[b.ToolUseID]
 		if !ok {
@@ -327,12 +338,46 @@ func (d *Decoder) result(r record) []ir.Event {
 	clear(d.paren)
 	if status == ir.TurnOK && r.StopReason != "tool_use" {
 		msg = r.Result
+		if msg == "" {
+			msg = d.answer()
+		}
 	}
 	out = append(out, agent.TurnCompleted(d.turn, status, msg, u))
 	d.turn, d.interrupted, d.clearing = "", false, false
+	d.resetAnswer()
 	clear(d.block)
 	clear(d.seen)
 	return out
+}
+
+func (d *Decoder) resetAnswer() {
+	d.answerMsg, d.answerTool, d.answerText = "", false, nil
+}
+
+func (d *Decoder) trackAnswer(msgID string, blocks []block) {
+	if msgID == "" || msgID != d.answerMsg {
+		d.answerMsg = msgID
+		d.answerTool = false
+		d.answerText = nil
+	}
+	for _, b := range blocks {
+		switch b.Type {
+		case "tool_use":
+			d.answerTool = true
+			d.answerText = nil
+		case "text":
+			if !d.answerTool && b.Text != "" {
+				d.answerText = append(d.answerText, b.Text)
+			}
+		}
+	}
+}
+
+func (d *Decoder) answer() string {
+	if d.answerTool {
+		return ""
+	}
+	return strings.Join(d.answerText, "\n")
 }
 
 func (d *Decoder) replay(r record) []ir.Event {
