@@ -36,13 +36,23 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, err
 	}
+	var prev model.Workflow
+	if r.Resume != "" {
+		var err error
+		if prev, err = ownedWorkflow(ctx, model.ReadDB, a, model.ID(r.Resume)); err != nil {
+			return model.Workflow{}, err
+		}
+	}
 	source, name := r.Source, ""
-	if r.Name != "" {
+	switch {
+	case r.Name != "":
 		sw, err := model.GetSavedWorkflow(ctx, model.ReadDB, a.OwnerID, r.Name)
 		if err != nil {
 			return model.Workflow{}, fmt.Errorf("saved workflow %q: %w", r.Name, err)
 		}
 		source, name = sw.Source, sw.Name
+	case source == "" && prev.ID != "":
+		source = prev.Source
 	}
 	if strings.TrimSpace(source) == "" {
 		return model.Workflow{}, fmt.Errorf("%w: no script", errs.ErrInvalid)
@@ -55,31 +65,24 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 		name = meta.Name
 	}
 	args := "null"
-	if len(r.Args) > 0 {
+	switch {
+	case len(r.Args) > 0:
 		if !json.Valid(r.Args) {
 			return model.Workflow{}, fmt.Errorf("%w: args are not JSON", errs.ErrInvalid)
 		}
 		args = string(r.Args)
+	case prev.ArgsJSON != "":
+		args = prev.ArgsJSON
 	}
-	var w model.Workflow
-	err = model.Atomic(ctx, func(tx *sql.Tx) error {
-		now := clock()
-		w = model.Workflow{
-			ID: model.NewIDAt(model.PrefixWorkflow, now), OwnerID: a.OwnerID, RequestedBy: a.Kind, Name: name, Title: name,
-			Source: source, ArgsJSON: args, State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now,
-		}
-		if w.Title == "" {
-			w.Title = "untitled"
-		}
-		if r.Resume != "" {
-			old, err := ownedWorkflow(ctx, tx, a, model.ID(r.Resume))
-			if err != nil {
-				return err
-			}
-			w.ResumeFrom = old.ID
-		}
-		return model.SaveWorkflow(ctx, tx, w)
-	})
+	now := clock()
+	w := model.Workflow{
+		ID: model.NewIDAt(model.PrefixWorkflow, now), OwnerID: a.OwnerID, RequestedBy: a.Kind, Name: name, Title: name,
+		Source: source, ArgsJSON: args, ResumeFrom: prev.ID, State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now,
+	}
+	if w.Title == "" {
+		w.Title = "untitled"
+	}
+	err = model.Atomic(ctx, func(tx *sql.Tx) error { return model.SaveWorkflow(ctx, tx, w) })
 	if err != nil {
 		return model.Workflow{}, err
 	}

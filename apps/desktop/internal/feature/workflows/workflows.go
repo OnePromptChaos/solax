@@ -242,11 +242,7 @@ func (p *Page) startSaved(rt *ui.Router, name string) {
 }
 
 func (p *Page) resume(rt *ui.Router, w protocol.Workflow) {
-	req := protocol.StartWorkflowRequest{Source: w.Source, Resume: w.ID}
-	if req.Source == "" {
-		req.Name = w.Name
-	}
-	p.start(rt, req)
+	p.start(rt, protocol.StartWorkflowRequest{Resume: w.ID})
 }
 
 func (p *Page) start(rt *ui.Router, req protocol.StartWorkflowRequest) {

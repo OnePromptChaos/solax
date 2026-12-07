@@ -149,7 +149,7 @@ func (rn *run) step(ctx context.Context, sp stepSpec, seq int, do func(model.Wor
 	}
 	if rn.w.ResumeFrom != "" {
 		old, err := model.GetStep(ctx, model.ReadDB, rn.w.ResumeFrom, key)
-		if err == nil && old.Fingerprint == fp && old.State != model.StepPending {
+		if err == nil && old.Fingerprint == fp && reusable(old) {
 			old.WorkflowID, old.Seq, old.CreatedAt = rn.id, seq, time.Time{}
 			if err := service.RecordStep(ctx, old); err != nil {
 				return nil, err
@@ -178,6 +178,17 @@ func done(ctx context.Context, st model.WorkflowStep, v any) (json.RawMessage, e
 	}
 	st.State, st.OutputJSON = model.StepDone, string(b)
 	return b, service.RecordStep(ctx, st)
+}
+
+func reusable(st model.WorkflowStep) bool {
+	if st.State != model.StepDone {
+		return false
+	}
+	if st.Kind != "task" && st.Kind != "reply" {
+		return true
+	}
+	var oc outcome
+	return json.Unmarshal([]byte(st.OutputJSON), &oc) == nil && oc.State == string(model.TaskDone)
 }
 
 func saved(st model.WorkflowStep) (json.RawMessage, error) {

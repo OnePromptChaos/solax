@@ -29,13 +29,16 @@ func workflowRunCmd(g *globals) *cobra.Command {
 command prints the workflow ID and returns at once; the server runs the
 script and reports when it ends.
 
---name runs a saved workflow instead of a file. --resume reuses the
-finished steps of an earlier run, for example after you fix the script.`),
+--name runs a saved workflow instead of a file. --resume starts a new run
+that reuses the successful steps of an earlier run and does the failed
+steps again. Without a file or --name, it runs the script of the earlier
+run again; without --args, it uses the args of the earlier run.`),
 		Example: `  solax workflow run review.ts --args '{"pkg":"internal/auth"}'
   solax workflow run - <<'EOF'
   export async function run(wf) { return (await wf.task("coder", "fix the build")).result; }
   EOF
   solax workflow run --name fix-until-pass --args '{"goal":"add tests"}'
+  solax workflow run --resume wfl_01J...
   solax workflow run --resume wfl_01J... review.ts`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
@@ -43,8 +46,8 @@ finished steps of an earlier run, for example after you fix the script.`),
 			switch {
 			case name != "" && len(a) > 0:
 				return errors.New(T("give a file or --name, not both"))
-			case name == "" && len(a) == 0:
-				return errors.New(T("give a script file (\"-\": stdin) or --name"))
+			case name == "" && len(a) == 0 && resume == "":
+				return errors.New(T("give a script file (\"-\": stdin), --name or --resume"))
 			case len(a) > 0:
 				src, err := readSource(cmd, a[0])
 				if err != nil {
@@ -74,7 +77,7 @@ finished steps of an earlier run, for example after you fix the script.`),
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", T("run the saved workflow with this name"))
 	f.StringVar(&args, "args", "", T("the args of run(wf, args), as JSON"))
-	f.StringVar(&resume, "resume", "", T("a workflow ID whose finished steps this run reuses"))
+	f.StringVar(&resume, "resume", "", T("a workflow ID whose successful steps this run reuses"))
 	return cmd
 }
 

@@ -3,10 +3,12 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/server/workflow"
+	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -277,6 +280,59 @@ export async function run(wf: any) {
 	}
 	if n != 1 {
 		t.Fatalf("the coder got the prompt %d times, want 1", n)
+	}
+}
+
+func TestWorkflowResumeAfterFailedTask(t *testing.T) {
+	reply, prompts := workers(t)
+	var outage atomic.Bool
+	outage.Store(true)
+	r := newRig(t, reply, func(f *agenttest.FakeRuntime) {
+		f.RefuseTurn = true
+		f.Reject = func(in ir.Input) error {
+			if outage.Load() && strings.HasPrefix(in.Text, "fix ") {
+				return errors.New("API Error: the model can't help with this")
+			}
+			return nil
+		}
+	})
+	r.addAgent(t, "coder", false)
+	ctx := context.Background()
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `
+export async function run(wf: any, args: { groups: { card: string }[] }) {
+  const a = await wf.task("coder", "update " + args.groups[0].card);
+  const b = await wf.task("coder", "fix " + a.result);
+  return b.result;
+}`, Args: json.RawMessage(`{"groups":[{"card":"auth"}]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitWorkflow(t, r, w.ID, "failed")
+	if !strings.Contains(failed.Error, "API Error") {
+		t.Fatalf("error = %q, want the task error", failed.Error)
+	}
+
+	outage.Store(false)
+	w2, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Resume: w.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w2.ID, "done")
+	if done.ResumeFrom != w.ID || string(done.Result) != `"ok: fix updated auth"` {
+		t.Fatalf("resumed run = %+v, want the result of the fix task", done)
+	}
+	n := 0
+	for _, p := range prompts() {
+		if p == "update auth" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the coder got %q %d times, want 1: a successful step is reused", "update auth", n)
+	}
+	ts, _ := r.client.Tasks(ctx, 10)
+	if len(ts) != 3 {
+		t.Fatalf("tasks = %d, want 3: update, the failed fix, and the fix again", len(ts))
 	}
 }
 

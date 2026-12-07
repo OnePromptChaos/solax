@@ -34,7 +34,9 @@ A workflow is a short TypeScript script that the **server** runs. The script sta
 4. **Answer questions.** A script can call `wf.ask`. You then get `[workflow wfl_...] <name> asks: ...`. Answer yourself, or ask the user, then run `solax workflow answer <wfl_id> "<choice>" ["<text>"]`.
 5. **Save a useful script** for next time: put it in a file and run `solax workflow save <file>`. It needs `meta.name` and `meta.description`.
 
-Other commands: `solax workflow list <wfl_id>` shows the steps, log, and result of a run. `solax workflow cancel <wfl_id>` stops a run and its tasks. A failed run can start again with a fixed script and reuse its finished steps: `solax workflow run --resume <wfl_id> - <<'EOF' ... EOF`.
+Other commands: `solax workflow list <wfl_id>` shows the steps, log, and result of a run. `solax workflow cancel <wfl_id>` stops a run and its tasks.
+
+**Resume a failed run.** `solax workflow run --resume <wfl_id>` starts a new run with the same script and the same args. It reuses the successful steps and does the failed tasks again, for example after an agent or its model was down. To fix the script first, give the fixed script: `solax workflow run --resume <wfl_id> - <<'EOF' ... EOF`. `--args` replaces the args. Always resume from the run that did the work, not from a run that failed before its first step.
 
 ## Script rules
 
