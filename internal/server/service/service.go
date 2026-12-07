@@ -30,6 +30,13 @@ func requireManager(a model.Actor) error {
 	return nil
 }
 
+func requireCaller(a model.Actor) error {
+	if a.Kind != model.AuthorHuman && a.Kind != model.AuthorSuper {
+		return errs.ErrForbidden
+	}
+	return nil
+}
+
 func requireHuman(a model.Actor) error {
 	if a.Kind != model.AuthorHuman {
 		return errs.ErrForbidden

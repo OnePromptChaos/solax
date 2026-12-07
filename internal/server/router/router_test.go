@@ -123,6 +123,28 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if _, err := worker.Tasks(ctx, 0); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker tasks: %v", err)
 	}
+	if _, err := worker.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "w2", Runtime: ir.KindClaude}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("worker creates an agent: %v", err)
+	}
+
+	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Super: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	super := client.New(srv.URL, superToken)
+	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "tester", Runtime: ir.KindClaude, Description: "Go tests"}); err != nil {
+		t.Fatalf("super creates a worker agent: %v", err)
+	}
+	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "router", Runtime: ir.KindClaude, Super: true}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("super creates a Super Agent: %v", err)
+	}
+	desc := "x"
+	if _, err := super.UpdateAgent(ctx, "tester", protocol.UpdateAgentRequest{Description: &desc}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("super edits an agent: %v", err)
+	}
+	if err := super.DeleteAgent(ctx, "tester"); status(t, err) != http.StatusForbidden {
+		t.Fatalf("super removes an agent: %v", err)
+	}
 
 	res, err := http.Post(srv.URL+"/v1/machines/enroll", "application/json", strings.NewReader("{"))
 	if err != nil {

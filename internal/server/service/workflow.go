@@ -458,13 +458,6 @@ func publishWorkflow(ctx context.Context, w model.Workflow) {
 	Publish(ctx, w.OwnerID, PushWorkflow, model.WireWorkflow(w, nil, false))
 }
 
-func requireCaller(a model.Actor) error {
-	if a.Kind != model.AuthorHuman && a.Kind != model.AuthorSuper {
-		return errs.ErrForbidden
-	}
-	return nil
-}
-
 func scriptError(err error) error {
 	if errors.Is(err, errs.ErrUnavailable) {
 		return err

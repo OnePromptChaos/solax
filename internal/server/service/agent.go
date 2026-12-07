@@ -38,8 +38,11 @@ type AgentPatch struct {
 var agentName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agent, error) {
-	if err := requireHuman(a); err != nil {
+	if err := requireCaller(a); err != nil {
 		return model.Agent{}, err
+	}
+	if spec.Super && a.Kind != model.AuthorHuman {
+		return model.Agent{}, fmt.Errorf("%w: only the user can set up the Super Agent", errs.ErrForbidden)
 	}
 	spec.Name = strings.TrimSpace(spec.Name)
 	if !agentName.MatchString(spec.Name) {

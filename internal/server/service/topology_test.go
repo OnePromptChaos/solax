@@ -234,6 +234,39 @@ func TestCreateAgentRuntimes(t *testing.T) {
 		t.Fatalf("mycc after the report: %v", err)
 	}
 }
+func TestSuperCreatesWorkerAgents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindPi, Role: "super"})
+	ags, _ := service.Agents(ctx, e.human)
+	super := model.Actor{Kind: model.AuthorSuper, ID: ags[0].ID, OwnerID: e.owner.ID}
+
+	ag, err := service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "tester", Runtime: ir.KindClaude,
+		Description: "Writes Go tests", Instructions: "Use table tests."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ag.Role != model.RoleWorker || ag.MachineID != m.ID || ag.Instructions != "Use table tests." {
+		t.Fatalf("agent = %+v, want a worker on mac", ag)
+	}
+	_, err = service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "router2", Runtime: ir.KindPi, Super: true})
+	is(t, err, errs.ErrForbidden)
+	desc := "x"
+	_, err = service.UpdateAgent(ctx, super, "tester", service.AgentPatch{Description: &desc})
+	is(t, err, errs.ErrForbidden)
+	is(t, service.DeleteAgent(ctx, super, "tester"), errs.ErrForbidden)
+
+	workflow := model.Actor{Kind: model.AuthorWorkflow, ID: "wfl_1", OwnerID: e.owner.ID}
+	worker := model.Actor{Kind: model.AuthorAgent, ID: ag.ID, OwnerID: e.owner.ID}
+	for _, a := range []model.Actor{workflow, worker} {
+		_, err = service.CreateAgent(ctx, a, service.AgentSpec{Machine: "mac", Name: "other", Runtime: ir.KindClaude})
+		is(t, err, errs.ErrForbidden)
+	}
+	if ags, _ := service.Agents(ctx, e.human); len(ags) != 2 || ags[0].Role != model.RoleSuper {
+		t.Fatalf("agents = %+v, want the router as the only Super Agent, and tester", ags)
+	}
+}
+
 func TestScopesAndRecall(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
