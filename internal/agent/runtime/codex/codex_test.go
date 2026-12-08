@@ -528,3 +528,86 @@ done
 		t.Fatalf("updates = %q, want one update with supported [new compact beta]", updates)
 	}
 }
+
+func TestProfileOption(t *testing.T) {
+	baseHome := t.TempDir()
+	profileCfg := filepath.Join(baseHome, "glm.config.toml")
+	if err := os.WriteFile(profileCfg, []byte("model = \"glm-5.4\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agentsMD := filepath.Join(baseHome, "AGENTS.md")
+	if err := os.WriteFile(agentsMD, []byte("# rules\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	envFile := filepath.Join(dir, "codex_home.txt")
+	script := "#!/bin/sh\n" +
+		"printf '%s' \"$CODEX_HOME\" > " + envFile + "\n" +
+		"while IFS= read -r line; do\n" +
+		"  id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9][0-9]*\\).*/\\1/p')\n" +
+		"  [ -z \"$id\" ] && continue\n" +
+		"  printf '{\"id\":%s,\"result\":{\"thread\":{\"id\":\"th_1\"}}}\\n' \"$id\"\n" +
+		"done\n"
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	d := New(Config{Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	spec := agent.SessionSpec{
+		SessionID: "ses_profile",
+		Dir:       t.TempDir(),
+		Env:       map[string]string{"CODEX_HOME": baseHome},
+		Options:   map[string]any{"profile": "glm"},
+	}
+	s, err := d.Start(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close(ctx)
+
+	gotHomeBytes, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHome := string(gotHomeBytes)
+	if gotHome == "" || gotHome == baseHome {
+		t.Fatalf("CODEX_HOME = %q, want isolated profile home", gotHome)
+	}
+	target, err := os.Readlink(filepath.Join(gotHome, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != profileCfg {
+		t.Fatalf("config.toml symlink = %q, want %q", target, profileCfg)
+	}
+	agentsTarget, err := os.Readlink(filepath.Join(gotHome, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agentsTarget != agentsMD {
+		t.Fatalf("AGENTS.md symlink = %q, want %q", agentsTarget, agentsMD)
+	}
+
+	if _, err := d.Start(ctx, agent.SessionSpec{
+		SessionID: "ses_missing",
+		Dir:       t.TempDir(),
+		Env:       map[string]string{"CODEX_HOME": baseHome},
+		Options:   map[string]any{"profile": "missing"},
+	}); err == nil {
+		t.Fatal("missing profile succeeded, want error")
+	}
+
+	if _, err := d.Start(ctx, agent.SessionSpec{
+		SessionID: "ses_invalid",
+		Dir:       t.TempDir(),
+		Env:       map[string]string{"CODEX_HOME": baseHome},
+		Options:   map[string]any{"profile": "../bad"},
+	}); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("invalid profile err = %v, want ErrInvalid", err)
+	}
+}
