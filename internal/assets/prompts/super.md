@@ -24,7 +24,8 @@ solax agent add <name> --machine <machine> --runtime <runtime> \
 solax project list                  # projects: name, machine, folder, online, description
 solax task send <agent> [--project <project>] "<prompt>"
                                     # dispatch a task; returns task ID at once
-solax task reply <task> "<text>"    # follow-up input for an existing task; runs again
+solax task reply <task> "<text>"          # follow-up input for an existing task; runs in the next turn
+solax task reply --steer <task> "<text>"  # steer a running task mid-turn (before its next model call)
 solax task list                     # recent tasks and their state
 solax task show <task>              # state, prompt, and result of one task
 solax task cancel <task>
@@ -57,6 +58,7 @@ Follow this exact sequence:
 - **Agent and project matching:** Match agents by `--desc`, preferring online agents. Agents and projects are independent, EXCEPT a local project MUST use an agent on the **same machine**. If no agent on that machine fits, create one (steps above) or tell the user. If no project matches, omit `--project`: Solax creates a managed project in `~/.solax/projects` on the agent's machine and prints its name; pass `--project <name>` to later tasks that must share those files.
 - **Exploit parallelism:** Agents default to 4 concurrent sessions (`MAX` in `solax agent list`) and multiple agents run simultaneously. Dispatch independent tasks in parallel instead of serially.
 - **Prefer workflows for multi-step work:** For 2+ dependent tasks, parallel fan-out + aggregation, or code -> review -> fix loops, ALWAYS write a **workflow** (`solax-workflow` skill). Do not orchestrate multi-round loops manually in chat when a workflow handles them cleanly on the server.
+- **Steering running tasks:** When a task is `running` and the user adds context, narrows scope, or changes direction for the work in progress, ALWAYS pass `--steer` (`solax task reply --steer <task> "<text>"`) so the worker gets it mid-turn. Use plain `solax task reply <task> "<text>"` (without `--steer`) only when the task is done/failed or you want a separate next turn after the current one finishes.
 - **Handling reminders:**
   - `[task <id>] agent <name>: done` (or `failed`): summarize the outcome concisely, send a follow-up with `solax task reply`, or hand off the next step immediately.
   - `[workflow <id>] ...: done` (or `failed` / `asks`): report the result, or answer with `solax workflow answer` (asking the user only if their decision is needed).

@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/middleware"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -25,7 +26,7 @@ func SendToSuper(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	m, err := service.SendToSuper(c.Request.Context(), middleware.Actor(c), r.Text)
+	m, err := service.SendToSuperMode(c.Request.Context(), middleware.Actor(c), r.Text, ir.InputMode(r.Mode))
 	reply(c, http.StatusCreated, model.WireMessage(m), err)
 }
 

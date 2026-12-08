@@ -127,6 +127,11 @@ func (c *Client) SendToSuper(ctx context.Context, text string) (protocol.Message
 	return out, c.do(ctx, http.MethodPost, "/v1/super/messages", nil, protocol.TextRequest{Text: text}, &out)
 }
 
+func (c *Client) SteerSuper(ctx context.Context, text string) (protocol.Message, error) {
+	var out protocol.Message
+	return out, c.do(ctx, http.MethodPost, "/v1/super/messages", nil, protocol.TextRequest{Text: text, Mode: "steer"}, &out)
+}
+
 func (c *Client) InterruptSuper(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/v1/super/interrupt", nil, nil, nil)
 }

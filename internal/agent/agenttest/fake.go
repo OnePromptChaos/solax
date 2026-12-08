@@ -86,7 +86,7 @@ type fakeSession struct {
 	turns      int
 	busy       bool
 	compacting bool
-	steered    []string
+	steered    []ir.Input
 	closed     bool
 }
 
@@ -129,8 +129,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		if !s.busy {
 			return agent.Accepted{}, fmt.Errorf("fake: %s while idle", in.Mode)
 		}
-		s.steered = append(s.steered, agent.InlineReminders(in))
-		s.em.Emit(agent.UserMessage(in.Ref, in.Text))
+		s.steered = append(s.steered, in)
 		return agent.Accepted{}, nil
 	case in.Mode == ir.ModeCommand:
 		if s.busy || s.compacting {
@@ -185,9 +184,15 @@ func (s *fakeSession) run(turn string, in ir.Input) {
 	s.em.Emit(agent.TurnStarted(turn, ir.CauseInput))
 	time.Sleep(s.d.TurnDelay)
 	s.mu.Lock()
-	prompt := strings.Join(append([]string{agent.InlineReminders(in)}, s.steered...), "\n\n")
+	steered := s.steered
 	s.steered = nil
 	s.mu.Unlock()
+	parts := []string{agent.InlineReminders(in)}
+	for _, st := range steered {
+		parts = append(parts, agent.InlineReminders(st))
+		s.em.Emit(agent.ItemCompleted(turn, ir.Item{ID: st.Ref, Kind: ir.ItemUserMessage, Text: st.Text}))
+	}
+	prompt := strings.Join(parts, "\n\n")
 	text := "ok"
 	if s.d.Reply != nil {
 		text = s.d.Reply(s.spec, prompt)

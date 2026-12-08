@@ -23,7 +23,7 @@ import (
 var Caps = ir.Caps{
 	Native: map[ir.InputMode]bool{
 		ir.ModePrompt:    true,
-		ir.ModeSteer:     false,
+		ir.ModeSteer:     true,
 		ir.ModeFollowUp:  true,
 		ir.ModeNote:      false,
 		ir.ModeInterrupt: true,
@@ -202,6 +202,21 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		return agent.Accepted{}, err
 	case ir.ModeCommand:
 		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+	case ir.ModeSteer:
+		if !s.dec.Busy() {
+			return agent.Accepted{}, fmt.Errorf("claude: steer with no open turn: %w", errs.ErrConflict)
+		}
+		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		}
+		id := s.nextIDLocked(in.Ref)
+		uuid := newUUID()
+		if err := s.w.Write(steerMessage(in, uuid)); err != nil {
+			return agent.Accepted{}, err
+		}
+		s.dec.NoteSteer(id, in.Text, uuid)
+		s.markSeenLocked(in.Ref)
+		return agent.Accepted{}, nil
 	case ir.ModePrompt, ir.ModeFollowUp:
 		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
 			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
@@ -266,6 +281,13 @@ func userMessage(in ir.Input) map[string]any {
 		content = append(content, map[string]any{"type": "text", "text": in.Text})
 	}
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
+}
+
+func steerMessage(in ir.Input, uuid string) map[string]any {
+	msg := userMessage(in)
+	msg["priority"] = "next"
+	msg["uuid"] = uuid
+	return msg
 }
 
 func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {

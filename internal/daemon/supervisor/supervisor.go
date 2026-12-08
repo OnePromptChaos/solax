@@ -274,6 +274,13 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	defer cancel()
 	waiting := r.await != awaitNothing
 	err := r.send(ctx, in)
+	if err != nil && in.Mode == ir.ModeSteer && errors.Is(err, errs.ErrConflict) {
+		in.Mode, queue = r.route(ir.ModeFollowUp)
+		if queue {
+			return r.queue.Push(in)
+		}
+		err = r.send(ctx, in)
+	}
 	if !waiting {
 		s.arm(r)
 	}

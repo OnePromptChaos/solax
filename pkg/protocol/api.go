@@ -148,6 +148,35 @@ type UpdateProjectRequest struct {
 	Path        *string `json:"path,omitempty"`
 }
 
+type PendingInputState string
+
+const (
+	InputQueued   PendingInputState = "queued"
+	InputSteering PendingInputState = "steering"
+)
+
+type PendingInput struct {
+	ID        string            `json:"id"`
+	SessionID string            `json:"session_id"`
+	Mode      ir.InputMode      `json:"mode"`
+	State     PendingInputState `json:"state"`
+	Author    string            `json:"author,omitempty"`
+	MessageID string            `json:"message_id,omitempty"`
+	Text      string            `json:"text"`
+	CreatedAt time.Time         `json:"created_at"`
+}
+
+type SessionInputsNote struct {
+	SessionID string         `json:"session_id"`
+	TaskID    string         `json:"task_id,omitempty"`
+	Super     bool           `json:"super,omitempty"`
+	Inputs    []PendingInput `json:"inputs"`
+}
+
+type MessageDeleted struct {
+	ID string `json:"id"`
+}
+
 type SessionEventNote struct {
 	SessionID string   `json:"session_id"`
 	Agent     string   `json:"agent"`
@@ -177,6 +206,7 @@ type Author struct {
 
 type TextRequest struct {
 	Text string `json:"text"`
+	Mode string `json:"mode,omitempty"`
 }
 
 type SuperMessagesQuery struct {

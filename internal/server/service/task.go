@@ -68,7 +68,7 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	if err := model.SaveTask(ctx, tx, j); err != nil {
 		return model.Task{}, false, err
 	}
-	return j, launched, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Text: prompt, CreatedAt: now})
+	return j, launched, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: ir.ModePrompt, Author: a.Kind, Text: prompt, CreatedAt: now})
 }
 
 func projectFor(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agent, projectRef string) (model.Project, error) {
@@ -102,20 +102,25 @@ func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, 
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
-	var j model.Task
+	var (
+		j    model.Task
+		post afterCommit
+	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
-		j, err = followUp(ctx, tx, a, taskID, text, mode)
+		post = nil
+		j, err = followUp(ctx, tx, a, taskID, text, mode, &post)
 		return err
 	})
 	if err != nil {
 		return model.Task{}, err
 	}
+	post.run()
 	publishTask(ctx, j)
 	Wake()
 	return j, nil
 }
 
-func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, text string, mode ir.InputMode) (model.Task, error) {
+func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, text string, mode ir.InputMode, post *afterCommit) (model.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return model.Task{}, fmt.Errorf("%w: empty text", errs.ErrInvalid)
@@ -154,7 +159,14 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 	if err := model.SaveTask(ctx, tx, j); err != nil {
 		return model.Task{}, err
 	}
-	return j, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: mode, Text: text, CreatedAt: now})
+	if err := model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: mode, Author: a.Kind, Text: text, CreatedAt: now}); err != nil {
+		return model.Task{}, err
+	}
+	ses, err := model.GetSession(ctx, tx, j.SessionID)
+	if err != nil {
+		return model.Task{}, err
+	}
+	return j, queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post)
 }
 
 func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID, text string) error {
@@ -234,6 +246,12 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 	if err := model.MarkInputsSent(ctx, tx, ids); err != nil {
 		return j, err
 	}
+	if err := model.MarkInputsConsumed(ctx, tx, ids); err != nil {
+		return j, err
+	}
+	if _, err := model.ConsumeSentInputs(ctx, tx, j.SessionID); err != nil {
+		return j, err
+	}
 	j.State, j.UpdatedAt = model.TaskCancelled, clock()
 	if err := model.SaveTask(ctx, tx, j); err != nil {
 		return j, err
@@ -244,6 +262,9 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 	}
 	ag, err := model.GetAgent(ctx, tx, j.AgentID)
 	if err != nil {
+		return j, err
+	}
+	if err := queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post); err != nil {
 		return j, err
 	}
 	cancelled := j

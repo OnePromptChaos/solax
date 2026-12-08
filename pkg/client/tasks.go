@@ -99,6 +99,19 @@ func (c *Client) SessionEvents(ctx context.Context, session string, after int64)
 	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+esc(session)+"/events", v, nil, &out)
 }
 
+func (c *Client) SessionInputs(ctx context.Context, session string) ([]protocol.PendingInput, error) {
+	var out []protocol.PendingInput
+	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+esc(session)+"/inputs", nil, nil, &out)
+}
+
+func (c *Client) CancelSessionInput(ctx context.Context, session, input string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/sessions/"+esc(session)+"/inputs/"+esc(input), nil, nil, nil)
+}
+
+func (c *Client) SteerSessionInput(ctx context.Context, session, input string) error {
+	return c.do(ctx, http.MethodPost, "/v1/sessions/"+esc(session)+"/inputs/"+esc(input)+"/steer", nil, nil, nil)
+}
+
 func (c *Client) Stream(ctx context.Context, fn func(protocol.Push)) error {
 	return c.StreamReady(ctx, nil, fn)
 }

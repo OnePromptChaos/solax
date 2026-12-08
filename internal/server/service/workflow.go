@@ -296,9 +296,13 @@ func StepTask(ctx context.Context, w model.Workflow, st model.WorkflowStep, agen
 }
 
 func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, text string) (model.Task, error) {
-	var j model.Task
+	var (
+		j    model.Task
+		post afterCommit
+	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
-		if j, err = followUp(ctx, tx, WorkflowActor(w), model.ID(st.TargetID), text, ir.ModeFollowUp); err != nil {
+		post = nil
+		if j, err = followUp(ctx, tx, WorkflowActor(w), model.ID(st.TargetID), text, ir.ModeFollowUp, &post); err != nil {
 			return err
 		}
 		st.State = model.StepPending
@@ -307,6 +311,7 @@ func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, tex
 	if err != nil {
 		return model.Task{}, err
 	}
+	post.run()
 	publishTask(ctx, j)
 	Wake()
 	return j, nil

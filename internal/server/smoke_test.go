@@ -633,3 +633,139 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 		t.Fatalf("coder peak concurrency after update = %d, want 2", gotPeak)
 	}
 }
+
+func TestSessionStagingQueueAndSteer(t *testing.T) {
+	var (
+		mu         sync.Mutex
+		superTurns []string
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		if spec.Env["SOLAX_TASK"] != "" {
+			return "worker did: " + text
+		}
+		mu.Lock()
+		superTurns = append(superTurns, text)
+		mu.Unlock()
+		return "super did: " + text
+	}, func(f *agenttest.FakeRuntime) {
+		f.Steer = true
+		f.TurnDelay = 500 * time.Millisecond
+	})
+	r.addAgent(t, "router", true)
+	r.addAgent(t, "coder", false)
+	ctx := context.Background()
+
+	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "initial work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "task running", func() bool {
+		got, _ := r.client.Task(ctx, j.ID)
+		return got.State == protocol.TaskRunning
+	})
+
+	if _, err := r.client.FollowUp(ctx, j.ID, "cancel me"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.client.FollowUp(ctx, j.ID, "promote me"); err != nil {
+		t.Fatal(err)
+	}
+	ins, err := r.client.SessionInputs(ctx, j.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ins) != 2 || ins[0].Text != "cancel me" || ins[0].State != protocol.InputQueued || ins[1].Text != "promote me" || ins[1].State != protocol.InputQueued {
+		t.Fatalf("queued task inputs = %+v, want 2 queued inputs", ins)
+	}
+
+	if err := r.client.CancelSessionInput(ctx, j.SessionID, ins[0].ID); err != nil {
+		t.Fatalf("cancel queued input: %v", err)
+	}
+	if err := r.client.SteerSessionInput(ctx, j.SessionID, ins[1].ID); err != nil {
+		t.Fatalf("promote queued input to steer: %v", err)
+	}
+	waitFor(t, "promoted input transitions to steering", func() bool {
+		cur, _ := r.client.SessionInputs(ctx, j.SessionID)
+		return len(cur) == 1 && cur[0].ID == ins[1].ID && cur[0].State == protocol.InputSteering
+	})
+	if err := r.client.CancelSessionInput(ctx, j.SessionID, ins[1].ID); err == nil {
+		t.Fatal("cancelling already-sent steer input succeeded, want conflict error")
+	}
+
+	waitFor(t, "task finishes with steered input and empty staging", func() bool {
+		got, _ := r.client.Task(ctx, j.ID)
+		cur, _ := r.client.SessionInputs(ctx, j.SessionID)
+		return got.State == protocol.TaskDone && len(cur) == 0
+	})
+	gotTask, err := r.client.Task(ctx, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gotTask.Result, "promote me") || strings.Contains(gotTask.Result, "cancel me") {
+		t.Fatalf("task result = %q, want promote me and not cancel me", gotTask.Result)
+	}
+
+	if _, err := r.client.SendToSuper(ctx, "super start"); err != nil {
+		t.Fatal(err)
+	}
+	var superSes string
+	waitFor(t, "super session busy", func() bool {
+		ags, _ := r.client.Agents(ctx)
+		for _, a := range ags {
+			if a.Role == "super" && a.SessionID != "" {
+				superSes = a.SessionID
+			}
+		}
+		if superSes == "" {
+			return false
+		}
+		evs, _ := r.client.SessionEvents(ctx, superSes, 0)
+		for _, e := range evs {
+			if e.Type == ir.TurnStarted {
+				return true
+			}
+		}
+		return false
+	})
+
+	dropped, err := r.client.SendToSuper(ctx, "drop super msg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sins, err := r.client.SessionInputs(ctx, superSes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sins) != 1 || sins[0].State != protocol.InputQueued || sins[0].MessageID != dropped.ID {
+		t.Fatalf("super queued inputs = %+v, want 1 queued input linked to %s", sins, dropped.ID)
+	}
+	if err := r.client.CancelSessionInput(ctx, superSes, sins[0].ID); err != nil {
+		t.Fatalf("cancel super queued input: %v", err)
+	}
+	msgs, err := r.client.SuperMessages(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.ID == dropped.ID {
+			t.Fatalf("cancelled super message %s still present in messages", dropped.ID)
+		}
+	}
+
+	if _, err := r.client.SteerSuper(ctx, "steer super"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "super finishes with steer and clears staging", func() bool {
+		mu.Lock()
+		n := len(superTurns)
+		mu.Unlock()
+		cur, _ := r.client.SessionInputs(ctx, superSes)
+		return n == 1 && len(cur) == 0
+	})
+	mu.Lock()
+	gotSuper := superTurns[0]
+	mu.Unlock()
+	if !strings.Contains(gotSuper, "steer super") || strings.Contains(gotSuper, "drop super msg") {
+		t.Fatalf("super turn = %q, want steer super and not drop super msg", gotSuper)
+	}
+}

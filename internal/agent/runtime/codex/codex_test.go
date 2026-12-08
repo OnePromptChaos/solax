@@ -528,3 +528,81 @@ done
 		t.Fatalf("updates = %q, want one update with supported [new compact beta]", updates)
 	}
 }
+
+func TestSteerEmitsUserMessageOnConsumption(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1"}}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","item":{"type":"userMessage","id":"um_1","content":[{"type":"text","text":"first"}]}}}\n'
+      ;;
+    *'"method":"turn/steer"'*)
+      printf '{"id":%s,"result":{"turnId":"turn_1"}}\n' "$id"
+      sleep 0.15
+      printf '{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","item":{"type":"userMessage","id":"um_2","content":[{"type":"text","text":"focus on BiuBot"}]}}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	<-s.Events()
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+		t.Fatal(err)
+	}
+	var sawPromptMsg, sawTurnStart bool
+	for !(sawPromptMsg && sawTurnStart) {
+		e := <-s.Events()
+		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "in_1" {
+			sawPromptMsg = true
+		}
+		if e.Type == ir.TurnStarted {
+			sawTurnStart = true
+		}
+	}
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus on BiuBot", Ref: "in_2"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-s.Events():
+		t.Fatalf("unexpected immediate event after steer: %+v", e)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	var userMsgs []ir.Item
+	for {
+		e := <-s.Events()
+		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
+			userMsgs = append(userMsgs, *e.Item)
+		}
+		if e.Type == ir.TurnCompleted {
+			break
+		}
+	}
+	if len(userMsgs) != 1 || userMsgs[0].ID != "in_2" || userMsgs[0].Text != "focus on BiuBot" {
+		t.Fatalf("steer user messages = %+v, want single in_2", userMsgs)
+	}
+}

@@ -13,6 +13,10 @@ import (
 )
 
 func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message, error) {
+	return SendToSuperMode(ctx, a, text, "")
+}
+
+func SendToSuperMode(ctx context.Context, a model.Actor, text string, mode ir.InputMode) (model.Message, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Message{}, err
 	}
@@ -20,8 +24,17 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 	if text == "" {
 		return model.Message{}, fmt.Errorf("%w: empty message", errs.ErrInvalid)
 	}
-	var m model.Message
+	switch mode {
+	case "", ir.ModeFollowUp, ir.ModeSteer:
+	default:
+		return model.Message{}, fmt.Errorf("%w: mode %q: want follow_up or steer", errs.ErrInvalid, mode)
+	}
+	var (
+		m    model.Message
+		post afterCommit
+	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post = nil
 		ag, err := superAgent(ctx, tx)
 		if err != nil {
 			return err
@@ -33,6 +46,13 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 		if err := permitCommand(ctx, tx, ag, ses.ID, text); err != nil {
 			return err
 		}
+		inMode := ir.ModePrompt
+		if ses.Live && ses.State == ir.SessionBusy {
+			inMode = ir.ModeFollowUp
+			if mode == ir.ModeSteer {
+				inMode = ir.ModeSteer
+			}
+		}
 		now := clock()
 		m, err = model.AppendMessage(ctx, tx, model.Message{
 			ID: model.NewIDAt(model.PrefixMessage, now), OwnerID: a.OwnerID, Author: a.Author(), Kind: model.MessageChat, Text: text, CreatedAt: now,
@@ -40,11 +60,17 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 		if err != nil {
 			return err
 		}
-		return model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Text: text, CreatedAt: now})
+		if err := model.AddInput(ctx, tx, model.Input{
+			ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: inMode, Author: a.Kind, Text: text, MessageID: m.ID, CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		return queueSessionInputsFor(ctx, tx, a.OwnerID, ses, ag, &post)
 	})
 	if err != nil {
 		return model.Message{}, err
 	}
+	post.run()
 	Publish(ctx, a.OwnerID, PushMessage, model.WireMessage(m))
 	Wake()
 	return m, nil
