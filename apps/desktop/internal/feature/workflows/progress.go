@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
@@ -19,27 +20,25 @@ const (
 	runFPS    = 30
 )
 
-func (p *Page) progress(c *ui.Context, tl timeline) {
-	pal := theme.For(c)
-	view := p.view
-	if view != viewRail {
-		view = viewGraph
-	}
-	widget.Section(c, "progress", widget.SectionSpec{Title: locales.WorkflowProgress(), Actions: func() {
-		segs := []widget.Segment{{Value: viewGraph, Label: locales.WorkflowGraph()}, {Value: viewRail, Label: locales.WorkflowRail()}}
-		if v, ok := widget.Segmented(c, "view", view, segs); ok {
-			p.setView(v)
-		}
-	}}, func() {
-		ui.Column(c).Dividers(1, pal.Divider).Children(func() {
+func (p *Page) progress(tl timeline, rt *ui.Router, scroll *ui.ScrollState, lastFocus *string) {
+	widget.Section("progress", widget.SectionSpec{
+		Title: locales.WorkflowProgress(),
+		Actions: func() {
+			segs := []widget.Segment{{Value: viewGraph, Label: locales.WorkflowGraph()}, {Value: viewRail, Label: locales.WorkflowRail()}}
+			widget.Segmented(p.view, segs, p.setView)
+		},
+	}, func() {
+		ui.Column().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Children(func() {
 			if len(tl.phases) > 1 {
-				phaseStrip(c, pal, tl)
+				phaseStrip(tl)
 			}
-			if view == viewRail {
-				p.railView(c, pal, tl)
-				return
-			}
-			p.graphView(c, pal, tl)
+			ui.Dynamic(func() {
+				if p.view.Get() == viewRail {
+					p.railView(tl, rt)
+					return
+				}
+				p.graphView(tl, rt, scroll, lastFocus)
+			})
 		})
 	})
 }
@@ -55,8 +54,8 @@ func phaseState(tl timeline, ph tlPhase) string {
 		return "unreached"
 	}
 	st := "done"
-	for _, s := range ph.steps {
-		switch s.state {
+	for _, step := range ph.steps {
+		switch step.state {
 		case "failed":
 			return "failed"
 		case "ask":
@@ -74,7 +73,7 @@ func phaseState(tl timeline, ph tlPhase) string {
 	return st
 }
 
-func stateColor(pal *theme.Palette, state string) ui.Color {
+func stateColor(pal *theme.Palette, state string) s.Color {
 	switch state {
 	case "live":
 		return pal.Accent
@@ -145,15 +144,15 @@ func kindIcon(kind string) *ui.SVG {
 	return icon.Tool
 }
 
-func stepTime(tl timeline, s tlStep) string { return span(tl.to(s, time.Now()) - s.from) }
+func stepTime(tl timeline, st tlStep) string { return span(tl.to(st, time.Now()) - st.from) }
 
-func stepError(s tlStep) string {
+func stepError(st tlStep) string {
 	var msg string
-	_ = json.Unmarshal(s.Output, &msg)
+	_ = json.Unmarshal(st.Output, &msg)
 	return msg
 }
 
-func halo(p *ui.Painter, cx, cy, r float32, col ui.Color) {
+func halo(p *ui.Painter, cx, cy, r float32, col s.Color) {
 	p.AnimationFrameRate(runFPS)
 	t := float32(p.Now().UnixMilli()%2400) / 2400
 	var ring ui.Path
@@ -161,7 +160,7 @@ func halo(p *ui.Painter, cx, cy, r float32, col ui.Color) {
 	p.FillPath(&ring, col.Alpha(0.4*(1-t)))
 }
 
-func comet(p *ui.Painter, x0, y0, x1, y1 float32, col ui.Color) {
+func comet(p *ui.Painter, x0, y0, x1, y1 float32, col s.Color) {
 	p.AnimationFrameRate(runFPS)
 	t := float32(p.Now().UnixMilli()%1600) / 1600
 	t = 1 - float32(math.Pow(float64(1-t), 2))
@@ -171,8 +170,9 @@ func comet(p *ui.Painter, x0, y0, x1, y1 float32, col ui.Color) {
 	p.Line(x0+(x1-x0)*(b-tail/4), y0+(y1-y0)*(b-tail/4), x0+(x1-x0)*b, y0+(y1-y0)*b, 2.5, col)
 }
 
-func diamondMark(c *ui.Context, col ui.Color, planned bool) ui.Element {
-	return ui.Box(c).Size(12, 12).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func diamondMark(state string, planned bool) ui.Element {
+	return ui.Box().Style(s.Width(12), s.Height(12), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		col := stateColor(theme.Peek(p.Theme()), state)
 		cx, cy, k := r.X+r.W/2, r.Y+r.H/2, float32(5)
 		shape := (&ui.Path{}).MoveTo(cx, cy-k).LineTo(cx+k, cy).LineTo(cx, cy+k).LineTo(cx-k, cy).Close()
 		if planned {

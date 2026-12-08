@@ -69,6 +69,7 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 		d.markItem(w.Name)
 	}
 	s.changed()
+	s.notify()
 }
 
 func stopTransition(was, now protocol.WorkflowState) bool {

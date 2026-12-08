@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
@@ -133,15 +134,43 @@ func TestChatBlocks(t *testing.T) {
 
 func TestFolds(t *testing.T) {
 	var v Viewer
-	if f := v.foldFor("g", true); !f.open {
+	f := v.foldFor("g", true)
+	if !f.open.Peek() {
 		t.Fatal("a live group is closed")
 	}
-	if f := v.foldFor("g", false); f.open {
+	blocks := ui.NewSignalFunc([]Block{
+		{kind: blockSteps, key: "g", live: true, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusInProgress}}},
+	}, nil)
+	tt := ui.NewTester(func() {
+		v.View(blocks.Get, nil)
+	}, 800, 400)
+	if !f.open.Peek() {
+		t.Fatal("a live group closed on mount")
+	}
+	blocks.Set([]Block{
+		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusCompleted}}},
+	})
+	tt.Frame()
+	if f.open.Peek() {
 		t.Fatal("a done group stays open")
 	}
-	v.folds["g"].open, v.folds["g"].set = true, true
-	if f := v.foldFor("g", false); !f.open {
+	f.open.Set(true)
+	f.set = true
+	blocks.Set([]Block{
+		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusCompleted}}},
+	})
+	tt.Frame()
+	if !f.open.Peek() {
 		t.Fatal("the user's choice did not hold")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
 	}
 }
 
@@ -348,5 +377,41 @@ func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
 	}
 	if got := chatInputEvents(msgs, evs); got["m1"] != 1 || got["m2"] != 2 || got["m3"] != 3 {
 		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
+	}
+}
+
+func TestChatBlocksHidesStagedPendingMessageAndOrdersSteerByEcho(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+	msgs := []protocol.Message{
+		{ID: "m1", Author: protocol.Author{Kind: "human"}, Text: "start", CreatedAt: at(0)},
+		{ID: "m2", Author: protocol.Author{Kind: "human"}, Text: "steer later", CreatedAt: at(2)},
+		{ID: "m3", Author: protocol.Author{Kind: "super"}, Text: "done", CreatedAt: at(6)},
+	}
+	evs := []ir.Event{
+		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "start"}, at(0)),
+		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
+		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("step1")}, at(3)),
+		done(4, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "steer later"}, at(4)),
+		done(5, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("step2")}, at(5)),
+		done(6, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "done"}, at(6)),
+	}
+	pending := []protocol.PendingInput{{ID: "in_2", MessageID: "m2", Text: "steer later", State: protocol.InputSteering}}
+	bs := ChatBlocks(msgs[:2], evs[:3], nil, true, pending...)
+	var keys []string
+	for _, b := range bs {
+		keys = append(keys, b.key)
+	}
+	if !slices.Equal(keys, []string{"m1", "steps-t1"}) {
+		t.Fatalf("while staged: blocks = %v, want [m1 steps-t1]", keys)
+	}
+
+	bs = ChatBlocks(msgs, evs, nil, false)
+	keys = nil
+	for _, b := range bs {
+		keys = append(keys, b.key)
+	}
+	if !slices.Equal(keys, []string{"m1", "steps-t1", "m2", "steps-t2", "m3"}) {
+		t.Fatalf("after consumed: blocks = %v, want [m1 steps-t1 m2 steps-t2 m3]", keys)
 	}
 }

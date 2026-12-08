@@ -110,6 +110,7 @@ func TestActions(t *testing.T) {
 	if cn.sh.Location() != route.Chat() || !tt.HasText(locales.ChatNoSolaxTitle()) {
 		t.Fatalf("nav.back opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
+	checkClean(t, tt)
 }
 
 func TestUnreadTasks(t *testing.T) {
@@ -157,6 +158,20 @@ func TestLauncher(t *testing.T) {
 	tt.Frame()
 	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines() {
 		t.Fatalf("the launcher opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
+	}
+	checkClean(t, tt)
+}
+
+func checkClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
 	}
 }
 

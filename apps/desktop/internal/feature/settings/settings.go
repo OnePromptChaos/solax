@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
@@ -26,94 +27,130 @@ type Actions struct {
 	CheckLocal    func()
 }
 
+type localState struct {
+	local profile.Local
+	err   error
+}
+
 type Page struct {
 	rem      *remote.State
 	profiles *profile.Store
 	errText  func(error) string
 	acts     Actions
 
-	sections            []section
-	name, server, token string
-	local               profile.Local
-	localErr            error
+	sections   *ui.Signal[[]section]
+	profileRev *ui.Signal[uint64]
+	name       *ui.Signal[string]
+	server     *ui.Signal[string]
+	token      *ui.Signal[string]
+	local      *ui.Signal[localState]
 }
 
 type section struct {
 	key   string
 	title func() string
-	view  func(c *ui.Context)
+	view  func()
 }
 
 func New(rem *remote.State, profiles *profile.Store, errText func(error) string, acts Actions) *Page {
-	p := &Page{rem: rem, profiles: profiles, errText: errText, acts: acts, localErr: profile.ErrNoLocal}
+	p := &Page{
+		rem: rem, profiles: profiles, errText: errText, acts: acts,
+		sections:   ui.NewSignalFunc([]section(nil), nil),
+		profileRev: ui.NewSignal[uint64](0),
+		name:       ui.NewSignal(""),
+		server:     ui.NewSignal(""),
+		token:      ui.NewSignal(""),
+		local:      ui.NewSignalFunc(localState{err: profile.ErrNoLocal}, nil),
+	}
 	p.Reset()
 	return p
 }
 
-func (p *Page) AddSection(key string, title func() string, view func(c *ui.Context)) {
-	p.sections = append(p.sections, section{key: key, title: title, view: view})
+func (p *Page) AddSection(key string, title func() string, view func()) {
+	p.sections.Update(func(xs []section) []section {
+		return append(xs, section{key: key, title: title, view: view})
+	})
 }
 
-func (p *Page) SetLocal(l profile.Local, err error) { p.local, p.localErr = l, err }
+func (p *Page) SetLocal(l profile.Local, err error) {
+	p.local.Set(localState{local: l, err: err})
+}
 
 func (p *Page) Reset() {
 	active, _ := p.profiles.Active()
-	p.name, p.server, p.token = active.Name, active.Server, ""
+	p.name.Set(active.Name)
+	p.server.Set(active.Server)
+	p.token.Set("")
+	p.profileRev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
-func (p *Page) View(c *ui.Context, r *ui.Route) {
+func (p *Page) View(r *ui.Route) {
 	r.Title(locales.Settings())
-	widget.ShowPage(c, widget.PageSpec{Icon: icon.Gear, Title: locales.Settings(), Sub: locales.SettingsSubtitle()}, func() {
-		for _, s := range p.sections {
-			widget.Section(c, s.key, widget.SectionSpec{Title: s.title()}, func() { s.view(c) })
-		}
-		p.localView(c)
-		p.serverView(c)
-		p.profilesView(c)
+	rev := widget.Track(p.rem)
+	widget.ShowPage(widget.PageSpec{Icon: icon.Gear, Title: locales.Settings(), Sub: locales.SettingsSubtitle()}, func() {
+		ui.Dynamic(func() {
+			for _, sec := range p.sections.Get() {
+				sc := sec
+				widget.Section(sc.key, widget.SectionSpec{TitleFunc: sc.title}, sc.view)
+			}
+		})
+		p.localView()
+		p.serverView(rev)
+		p.profilesView()
 	})
 }
 
-func (p *Page) serverView(c *ui.Context) {
-	ready := strings.TrimSpace(p.name) != "" && strings.TrimSpace(p.server) != ""
-	widget.Section(c, "server", widget.SectionSpec{
+func (p *Page) serverView(rev *ui.Signal[uint64]) {
+	ready := func() bool {
+		return strings.TrimSpace(p.name.Get()) != "" && strings.TrimSpace(p.server.Get()) != ""
+	}
+	widget.Section("server", widget.SectionSpec{
 		Title: locales.SettingsServer(), Desc: locales.ServerHelp(),
-		Actions: func() { p.connChip(c) },
+		Actions: func() { p.connChip(rev) },
 		Footer: func() {
-			if widget.Button(c, "save", locales.SaveConnect(), widget.PrimaryButton, !ready) {
-				p.save()
-			}
+			widget.Button(locales.SaveConnect(), widget.PrimaryButton, func() bool { return !ready() }, p.save)
 		},
 	}, func() {
-		widget.Row(c, "profile", locales.FieldProfile(), locales.ProfileHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "profile", &p.name, "local") })
+		widget.Row("profile", locales.FieldProfile(), locales.ProfileHelp(), func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(p.name, "local") })
 		})
-		widget.Row(c, "url", locales.FieldServerURL(), "", func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "url", &p.server, "http://127.0.0.1:8740") })
+		widget.Row("url", locales.FieldServerURL(), "", func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(p.server, "http://127.0.0.1:8740") })
 		})
-		widget.Row(c, "token", locales.FieldToken(), locales.TokenHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "token", &p.token, "sxc_…").Password() })
+		widget.Row("token", locales.FieldToken(), locales.TokenHelp(), func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(p.token, "sxc_…").Password(true) })
 		})
 	})
 }
 
-func (p *Page) connChip(c *ui.Context) {
-	conn := p.rem.Conn()
-	m := widget.MarkBad
-	switch conn.State {
-	case remote.Connected:
-		m = widget.MarkGood
-	case remote.Connecting:
-		m = widget.MarkWarn
+func (p *Page) connChip(rev *ui.Signal[uint64]) {
+	conn := ui.NewMemo(func() remote.Conn {
+		_ = rev.Get()
+		return p.rem.Conn()
+	})
+	mark := func() widget.Mark {
+		switch conn.Get().State {
+		case remote.Connected:
+			return widget.MarkGood
+		case remote.Connecting:
+			return widget.MarkWarn
+		}
+		return widget.MarkBad
 	}
-	ui.Row(c.Key("conn")).Gap(6).AlignItems(ui.Center).Tooltip(strings.TrimSpace(conn.Server + "\n" + p.errText(conn.Err))).Children(func() {
-		widget.Dot(c, m)
-		ui.Text(c, text.StateWord(conn.State)).FontSize(12.5).TextColor(theme.For(c).TextMuted).SingleLine()
+	ui.Row().Key("conn").Tooltip(func() string {
+		cn := conn.Get()
+		return strings.TrimSpace(cn.Server + "\n" + p.errText(cn.Err))
+	}).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		widget.DotDynamic(mark)
+		ui.Text(func() string { return text.StateWord(conn.Get().State) }).Style(
+			s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true),
+		)
 	})
 }
 
 func (p *Page) save() {
-	st, pr, token := p.profiles, profile.Profile{Name: p.name, Server: p.server}, p.token
-	p.token = ""
+	st, pr, token := p.profiles, profile.Profile{Name: p.name.Peek(), Server: p.server.Peek()}, p.token.Peek()
+	p.token.Set("")
 	p.acts.ChangeProfile(func() error { return saveServer(st, pr, token) })
 }
 
@@ -132,50 +169,56 @@ func saveServer(st *profile.Store, pr profile.Profile, token string) error {
 	return nil
 }
 
-func (p *Page) profilesView(c *ui.Context) {
-	ps := p.profiles.List()
-	if len(ps) == 0 {
-		return
-	}
-	widget.Section(c, "profiles", widget.SectionSpec{Title: locales.SavedProfiles(), Count: text.Count(len(ps))}, func() {
-		for _, pr := range ps {
-			widget.Row(c, pr.Name, pr.Name, pr.Server, func() {
-				if widget.Button(c, "use", locales.Use(), widget.PlainButton, false) {
-					st, name := p.profiles, pr.Name
-					p.acts.ChangeProfile(func() error { return st.Use(name) })
-				}
-			})
+func (p *Page) profilesView() {
+	ui.Dynamic(func() {
+		_ = p.profileRev.Get()
+		ps := p.profiles.List()
+		if len(ps) == 0 {
+			return
 		}
+		widget.Section("profiles", widget.SectionSpec{Title: locales.SavedProfiles(), Count: text.Count(len(ps))}, func() {
+			for _, pr := range ps {
+				name := pr.Name
+				widget.Row(name, name, pr.Server, func() {
+					widget.Button(locales.Use(), widget.PlainButton, false, func() {
+						st := p.profiles
+						p.acts.ChangeProfile(func() error { return st.Use(name) })
+					})
+				})
+			}
+		})
 	})
 }
 
-func (p *Page) localView(c *ui.Context) {
-	widget.Section(c, "local", widget.SectionSpec{Title: locales.ThisMac()}, func() {
-		if p.localErr != nil {
-			help := locales.LocalHint()
-			if !errors.Is(p.localErr, profile.ErrNoLocal) {
-				help += " " + p.localErr.Error()
-			}
-			widget.Row(c, "setup", locales.LocalNotSetUp(), help, func() {
-				if widget.Button(c, "local-check", locales.CheckAgain(), widget.PlainButton, false) {
-					p.acts.CheckLocal()
+func (p *Page) localView() {
+	widget.Section("local", widget.SectionSpec{Title: locales.ThisMac()}, func() {
+		ui.Dynamic(func() {
+			st := p.local.Get()
+			if st.err != nil {
+				help := locales.LocalHint()
+				if !errors.Is(st.err, profile.ErrNoLocal) {
+					help += " " + st.err.Error()
 				}
-			})
-			return
-		}
-		if !p.local.Loopback() {
-			widget.Row(c, "remote", locales.AnotherHost(), locales.LocalRemote(p.local.Server), nil)
-			return
-		}
-		inUse := p.name == profile.LocalName && p.server == p.local.Server
-		label := locales.UseThisServer()
-		if inUse {
-			label = locales.InUse()
-		}
-		widget.Row(c, "local", locales.LocalServer(), locales.LocalRuns(p.local.Server), func() {
-			if widget.Button(c, "local-use", label, widget.PlainButton, inUse) {
-				p.acts.UseLocal()
+				widget.Row("setup", locales.LocalNotSetUp(), help, func() {
+					widget.Button(locales.CheckAgain(), widget.PlainButton, false, p.acts.CheckLocal)
+				})
+				return
 			}
+			if !st.local.Loopback() {
+				widget.Row("remote", locales.AnotherHost(), locales.LocalRemote(st.local.Server), nil)
+				return
+			}
+			srv := st.local.Server
+			inUse := func() bool { return p.name.Get() == profile.LocalName && p.server.Get() == srv }
+			label := func() string {
+				if inUse() {
+					return locales.InUse()
+				}
+				return locales.UseThisServer()
+			}
+			widget.Row("local", locales.LocalServer(), locales.LocalRuns(srv), func() {
+				widget.Button(label, widget.PlainButton, inUse, p.acts.UseLocal)
+			})
 		})
 	})
 }

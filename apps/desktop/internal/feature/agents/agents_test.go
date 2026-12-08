@@ -38,16 +38,18 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	confirm := &widget.Confirm{}
 	p := New(rem, confirm)
 	rt := ui.NewRouter(loc)
-	rt.Transition = ui.TransitionNone
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) {
+	rt.Transition = ui.PageNone
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
 			if r.Match(route.Agents()) {
-				p.View(c, r)
+				p.View(r)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
-		confirm.View(c)
+		confirm.View()
 	}, 1240, 1400)
 	return p, rt, tt
 }
@@ -65,11 +67,11 @@ func TestPage(t *testing.T) {
 		t.Fatalf("want the detail of coder: %q", tt.Texts())
 	}
 	click(t, tt, locales.NewAgent())
-	if !p.form.open || !tt.HasText(locales.AgentAdd()) {
+	if !p.form.open.Peek() || !tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("the form did not open: %q", tt.Texts())
 	}
 	click(t, tt, locales.Close())
-	if p.form.open {
+	if p.form.open.Peek() {
 		t.Fatal("the form did not close")
 	}
 	click(t, tt, "solax")
@@ -109,42 +111,42 @@ func TestQuery(t *testing.T) {
 
 func TestDetailEdits(t *testing.T) {
 	p, rt, tt := open(t, sample(), route.Agent("reviewer"))
-	if p.draft.instr != reviewerText || p.draft.model != "claude-sonnet-4-6" || p.draft.desc != "Reviews Go" || p.effort.value != "high" || tt.HasText(locales.Save()) {
-		t.Fatalf("draft = %+v effort = %+v Save shown = %v", p.draft, p.effort, tt.HasText(locales.Save()))
+	if p.draft.instr.Peek() != reviewerText || p.draft.model.Peek() != "claude-sonnet-4-6" || p.draft.desc.Peek() != "Reviews Go" || p.effort.value.Peek() != "high" || tt.HasText(locales.Save()) {
+		t.Fatalf("draft = %q/%q/%q effort = %q Save shown = %v", p.draft.model.Peek(), p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek(), tt.HasText(locales.Save()))
 	}
-	p.draft.model = "claude-opus-4-6"
-	p.draft.desc = "Reviews Go and Rust"
-	p.draft.instr = "Be brief."
+	p.draft.model.Set("claude-opus-4-6")
+	p.draft.desc.Set("Reviews Go and Rust")
+	p.draft.instr.Set("Be brief.")
 	tt.Frame()
 	if !tt.HasText(locales.Save()) || !tt.HasText(locales.Cancel()) {
 		t.Fatalf("changed draft: no Save and Cancel in %q", tt.Texts())
 	}
 	click(t, tt, locales.Cancel())
 	tt.Frame()
-	if p.draft.model != "claude-sonnet-4-6" || p.draft.desc != "Reviews Go" || p.draft.instr != reviewerText || tt.HasText(locales.Save()) {
-		t.Fatalf("after Cancel: draft = %+v, Save shown = %v", p.draft, tt.HasText(locales.Save()))
+	if p.draft.model.Peek() != "claude-sonnet-4-6" || p.draft.desc.Peek() != "Reviews Go" || p.draft.instr.Peek() != reviewerText || tt.HasText(locales.Save()) {
+		t.Fatalf("after Cancel: draft = %q/%q/%q, Save shown = %v", p.draft.model.Peek(), p.draft.desc.Peek(), p.draft.instr.Peek(), tt.HasText(locales.Save()))
 	}
 
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	p.draft.desc = "Reviews Go and Rust"
+	p.draft.desc.Set("Reviews Go and Rust")
 	tt.Frame()
 	click(t, tt, locales.Save())
-	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.busy || p.draft.desc != "Reviews Go and Rust" {
-		t.Fatalf("offline save: errors %v, draft %+v", errs, p.draft)
+	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.busy.Peek() || p.draft.desc.Peek() != "Reviews Go and Rust" {
+		t.Fatalf("offline save: errors %v, busy %v, desc %q", errs, p.draft.busy.Peek(), p.draft.desc.Peek())
 	}
 
 	click(t, tt, "high")
 	click(t, tt, "max")
 	tt.Frame()
-	if len(errs) != 2 || !errors.Is(errs[1], remote.ErrNoClient) || p.effort.busy || p.effort.value != "high" {
-		t.Fatalf("offline effort save: errors %v, effort %+v", errs, p.effort)
+	if len(errs) != 2 || !errors.Is(errs[1], remote.ErrNoClient) || p.effort.busy.Peek() || p.effort.value.Peek() != "high" {
+		t.Fatalf("offline effort save: errors %v, busy %v, effort %q", errs, p.effort.busy.Peek(), p.effort.value.Peek())
 	}
 
 	rt.Replace(route.Agent("coder"))
 	tt.Frame()
-	if p.draft.agent != "a1" || p.draft.instr != "" || p.draft.desc != "Writes code" || p.effort.value != "" {
-		t.Fatalf("draft of coder = %+v effort = %+v", p.draft, p.effort)
+	if p.draft.agent != "a1" || p.draft.instr.Peek() != "" || p.draft.desc.Peek() != "Writes code" || p.effort.value.Peek() != "" {
+		t.Fatalf("draft of coder = %q/%q/%q effort = %q", p.draft.agent, p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek())
 	}
 }
 
@@ -164,22 +166,22 @@ func TestRemoveAsks(t *testing.T) {
 func TestNewForm(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Agents())
 	click(t, tt, locales.NewAgent())
-	if p.form.machine != "mbp" || p.form.runtime != "claude" || p.form.limit != "4" {
-		t.Fatalf("form = %+v, want the approved machine, ready runtime and default limit 4", p.form)
+	if p.form.machine.Peek() != "mbp" || p.form.runtime.Peek() != "claude" || p.form.limit.Peek() != "4" {
+		t.Fatalf("form = %q/%q/%q, want the approved machine, ready runtime and default limit 4", p.form.machine.Peek(), p.form.runtime.Peek(), p.form.limit.Peek())
 	}
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	p.form.name = "writer"
+	p.form.name.Set("writer")
 	tt.Frame()
 	click(t, tt, locales.AgentAdd())
-	if len(errs) != 1 || p.form.busy || !p.form.open || p.form.name != "writer" {
-		t.Fatalf("offline add: errors %v, form %+v", errs, p.form)
+	if len(errs) != 1 || p.form.busy.Peek() || !p.form.open.Peek() || p.form.name.Peek() != "writer" {
+		t.Fatalf("offline add: errors %v, open %v, busy %v, name %q", errs, p.form.open.Peek(), p.form.busy.Peek(), p.form.name.Peek())
 	}
 
 	p.Reset()
 	tt.Frame()
-	if p.form.open || p.form.name != "" || p.draft.agent != "a1" || tt.HasText(locales.AgentAdd()) {
-		t.Fatalf("after Reset: form %+v draft %+v", p.form, p.draft)
+	if p.form.open.Peek() || p.form.name.Peek() != "" || p.draft.agent != "a1" || tt.HasText(locales.AgentAdd()) {
+		t.Fatalf("after Reset: open %v, name %q, draft agent %q", p.form.open.Peek(), p.form.name.Peek(), p.draft.agent)
 	}
 }
 

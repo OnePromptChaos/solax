@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
@@ -33,10 +34,10 @@ type Overlay struct {
 	inb  *inbox.State
 	acts Actions
 
-	open   bool
-	query  string
-	index  int
-	reveal bool
+	open      *ui.Signal[bool]
+	query     *ui.Signal[string]
+	index     *ui.Signal[int]
+	revealSeq *ui.Signal[int]
 }
 
 type item struct {
@@ -51,16 +52,25 @@ type item struct {
 }
 
 func New(rem *remote.State, inb *inbox.State, acts Actions) *Overlay {
-	return &Overlay{rem: rem, inb: inb, acts: acts}
+	return &Overlay{
+		rem: rem, inb: inb, acts: acts,
+		open:      ui.NewSignal(false),
+		query:     ui.NewSignal(""),
+		index:     ui.NewSignal(0),
+		revealSeq: ui.NewSignal(0),
+	}
 }
 
 func (o *Overlay) Open() {
 	o.Reset()
-	o.open, o.reveal = true, true
+	o.open.Set(true)
+	o.revealSeq.Update(func(n int) int { return n + 1 })
 }
 
 func (o *Overlay) Reset() {
-	o.open, o.query, o.index, o.reveal = false, "", 0, false
+	o.open.Set(false)
+	o.query.Set("")
+	o.index.Set(0)
 }
 
 func (o *Overlay) items() []item {
@@ -73,8 +83,11 @@ func (o *Overlay) taskItems() []item {
 	for i := range tasks {
 		j := &tasks[i]
 		id := j.ID
-		out = append(out, item{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
-			task: j, run: func() { o.acts.Open(route.Task(id)) }})
+		out = append(out, item{
+			group: locales.NavTasks(), title: j.Title,
+			detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
+			task:   j, run: func() { o.acts.Open(route.Task(id)) },
+		})
 	}
 	return out
 }
@@ -86,8 +99,12 @@ func (o *Overlay) actionItems() []item {
 		if id == "palette.open" || !o.acts.Handles(id) {
 			continue
 		}
-		out = append(out, item{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
-			keys: actions.Glyphs(a.Keys), icon: cmp.Or(icon.Action(id), icon.Return), run: func() { o.acts.Run(id) }})
+		out = append(out, item{
+			group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"),
+			detail: text.MenuTitle(a.Menu),
+			keys:   actions.Glyphs(a.Keys), icon: cmp.Or(icon.Action(id), icon.Return),
+			run: func() { o.acts.Run(id) },
+		})
 	}
 	return out
 }
@@ -100,8 +117,10 @@ func (o *Overlay) agentItems() []item {
 			detail = locales.NavChat() + " · " + detail
 		}
 		name := a.Name
-		out = append(out, item{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
-			run: func() { o.acts.Open(route.Agent(name)) }})
+		out = append(out, item{
+			group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
+			run: func() { o.acts.Open(route.Agent(name)) },
+		})
 	}
 	return out
 }
@@ -135,12 +154,12 @@ func matches(items []item, query string) []item {
 	return out
 }
 
-func fuzzy(query, s string) int {
+func fuzzy(query, str string) int {
 	if query == "" {
 		return 0
 	}
 	q := []rune(strings.ToLower(query))
-	r := []rune(strings.ToLower(s))
+	r := []rune(strings.ToLower(str))
 	score, qi, run := 0, 0, 0
 	for i := 0; i < len(r) && qi < len(q); i++ {
 		if q[qi] == ' ' {
@@ -168,85 +187,131 @@ func fuzzy(query, s string) int {
 	return score*10 - len(r)
 }
 
-func (o *Overlay) View(c *ui.Context) {
-	if !o.open {
-		return
-	}
-	pal := theme.For(c)
-	items := matches(o.items(), o.query)
-	o.index = min(max(o.index, 0), max(len(items)-1, 0))
-	var chosen func()
-	ui.DialogBase(c.Key("palette"), &o.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.Overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
-		theme.Floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.Popover), pal).Clip().Label(locales.GoTo())
-		ui.Row(c).Height(46).Shrink(0).Padding(0, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon.Search).Size(15, 15).TextColor(pal.TextFaint)
-			in := ui.TextInputBase(c.Key("q"), &o.query).Grow(1).FontSize(14).
-				Placeholder(locales.PalettePlaceholder()).Label(locales.PaletteSearch()).AutoFocus()
-			if in.Changed() {
-				o.index, o.reveal = 0, true
+func (o *Overlay) View() {
+	ui.DialogBase(o.open, func(backdrop, panel ui.Element) {
+		remRev := widget.Track(o.rem)
+		inbRev := widget.Track(o.inb)
+
+		results := ui.NewMemoFunc(func() []item {
+			_ = remRev.Get()
+			return matches(o.items(), o.query.Get())
+		}, nil)
+
+		choose := func(fn func()) {
+			if fn == nil {
+				return
 			}
-			if c.Shortcut(0, ui.KeyDown) || c.Shortcut(ui.Ctrl, ui.KeyN) {
-				o.index, o.reveal = min(o.index+1, len(items)-1), true
+			o.open.Set(false)
+			fn()
+		}
+		chooseCurrent := func() {
+			its := results.Peek()
+			if len(its) == 0 {
+				return
 			}
-			if c.Shortcut(0, ui.KeyUp) || c.Shortcut(ui.Ctrl, ui.KeyP) {
-				o.index, o.reveal = max(o.index-1, 0), true
+			idx := min(max(o.index.Peek(), 0), len(its)-1)
+			choose(its[idx].run)
+		}
+		move := func(delta int) {
+			its := results.Peek()
+			if len(its) == 0 {
+				return
 			}
-			if (in.Submitted() || c.Shortcut(0, ui.KeyEnter)) && len(items) > 0 {
-				chosen = items[o.index].run
-			}
+			idx := min(max(o.index.Peek()+delta, 0), len(its)-1)
+			o.index.Set(idx)
+			o.revealSeq.Update(func(n int) int { return n + 1 })
+		}
+
+		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
+		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
+		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
+		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
+		ui.Shortcut(0, ui.KeyEnter, chooseCurrent)
+
+		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(96, 0, 0, 0))
+		panel.Label(locales.GoTo()).Style(
+			s.Width(560), s.MaxHeight(440), s.Radius(14),
+			s.Background(theme.Popover), s.Overflow(s.Clip),
+			theme.Floating(),
+		)
+
+		ui.Row().Style(s.Height(46), s.NoShrink(true), s.Padding(0, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon.Search).Style(s.Width(15), s.Height(15), s.TextColor(theme.TextFaint))
+			in := ui.TextInputBase(o.query).Placeholder(locales.PalettePlaceholder()).
+				OnChange(func() {
+					o.index.Set(0)
+					o.revealSeq.Update(func(n int) int { return n + 1 })
+				}).
+				OnSubmit(chooseCurrent)
+			in.Key("q").Label(locales.PaletteSearch()).AutoFocus().Style(s.Grow(1), s.FontSize(14))
 		})
-		ui.Box(c).Height(1).Shrink(0).Background(pal.Divider)
-		reveal := o.reveal
-		o.reveal = false
-		ui.Scroll(c.Key("results")).Grow(1).MinHeight(0).Padding(6).Children(func() {
-			if len(items) == 0 {
-				ui.Text(c, locales.PaletteNoMatches()).FontSize(13).TextColor(pal.TextFaint).Padding(12)
-			}
-			group := ""
-			for i, it := range items {
-				if o.query == "" && it.group != group {
-					group = it.group
-					ui.Text(c, group).FontSize(12).FontWeight(500).TextColor(pal.TextFaint).Padding(10, 10, 4, 10)
+		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
+
+		ui.ScrollView().Key("results").Style(s.Grow(1), s.MinHeight(0), s.Padding(6)).Children(func() {
+			ui.Dynamic(func() {
+				_ = inbRev.Get()
+				its := results.Get()
+				if len(its) == 0 {
+					ui.Text(locales.PaletteNoMatches()).Style(s.FontSize(13), s.TextColor(theme.TextFaint), s.Padding(12))
+					return
 				}
-				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8).Label(it.title)
-				if i == o.index {
-					row.Background(pal.RowSelected)
-					if reveal {
-						row.ScrollIntoView()
+				showGroups := o.query.Get() == ""
+				group := ""
+				for i, it := range its {
+					idx, cur := i, it
+					if showGroups && cur.group != group {
+						group = cur.group
+						ui.Text(group).Style(
+							s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextFaint), s.Padding(10, 10, 4, 10),
+						)
 					}
-				} else if row.Hovered() {
-					row.Background(pal.RowHover)
+					row := ui.Row().Key(idx).Label(cur.title).Style(
+						s.Height(34), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(8),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							if o.index.Get() == idx {
+								return s.Background(pal.RowSelected)
+							}
+							return s.Hover(s.Background(pal.RowHover))
+						}),
+					)
+					ui.Effect(func() {
+						_ = o.revealSeq.Get()
+						if o.index.Get() == idx {
+							row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						}
+					})
+					row.OnClick(func() { choose(cur.run) })
+					row.Children(func() {
+						if cur.task != nil {
+							widget.StatusIcon(string(cur.task.State), o.inb.Unread(cur.task.ID), 14)
+						} else {
+							ui.Icon(cur.icon).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextFaint))
+						}
+						ui.Text(cur.title).Style(
+							s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(300),
+						)
+						ui.Text(cur.detail).Style(
+							s.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+						)
+						if cur.keys != "" {
+							widget.Kbd(cur.keys)
+						}
+					})
 				}
-				if row.Clicked() {
-					chosen = it.run
-				}
-				row.Children(func() {
-					if it.task != nil {
-						widget.StatusIcon(c, string(it.task.State), o.inb.Unread(it.task.ID), 14)
-					} else {
-						ui.Icon(c, it.icon).Size(14, 14).TextColor(pal.TextFaint)
-					}
-					ui.Text(c, it.title).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(300)
-					ui.Text(c, it.detail).FontSize(12.5).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if it.keys != "" {
-						widget.Kbd(c, it.keys)
-					}
-				})
-			}
+			})
 		})
-		ui.Row(c).Height(34).Shrink(0).Padding(0, 14).Gap(14).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(pal.Divider).Children(func() {
+
+		ui.Row().Style(
+			s.Height(34), s.NoShrink(true), s.Padding(0, 14), s.Gap(14), s.Align(s.Center),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
+		).Children(func() {
 			for _, k := range [][2]string{{"↑↓", locales.PaletteMove()}, {"↩", locales.PaletteOpen()}, {"esc", locales.Close()}} {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					widget.Kbd(c, k[0])
-					ui.Text(c, k[1]).FontSize(12).TextColor(pal.TextFaint).SingleLine()
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					widget.Kbd(k[0])
+					ui.Text(k[1]).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
 				})
 			}
 		})
 	})
-	if chosen != nil {
-		o.open = false
-		chosen()
-	}
 }

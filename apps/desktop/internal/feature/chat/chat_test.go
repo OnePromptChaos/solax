@@ -53,14 +53,14 @@ func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *[]string, 
 	opened := &[]string{}
 	p := New(rem, func(loc string) { *opened = append(*opened, loc) })
 	rt := ui.NewRouter(route.Chat())
-	rt.Transition = ui.TransitionNone
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) {
+	rt.Transition = ui.PageNone
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
 			if r.Match(route.Chat()) {
-				p.View(c, r)
+				p.View(r)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
 	}, 1000, 900)
 	tt.Advance(time.Second)
@@ -97,19 +97,19 @@ func TestDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a, ok := tt.Access(locales.ChatPlaceholder()); !ok || a.Value != idea {
+	if a, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || a.Value != idea {
 		t.Fatalf("the suggestion did not fill the draft: %+v", a)
 	}
 	if err := tt.Click(locales.Send()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p.sending || rem.Super().Waiting || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft != idea {
-		t.Fatalf("a failed send: sending %v waiting %v errors %v draft %q", p.sending, rem.Super().Waiting, errs, p.draft)
+	if p.sending.Peek() || rem.Super().Waiting || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.draft.Peek() != idea {
+		t.Fatalf("a failed send: sending %v waiting %v errors %v draft %q", p.sending.Peek(), rem.Super().Waiting, errs, p.draft.Peek())
 	}
 	p.Reset()
 	tt.Frame()
-	if a, _ := tt.Access(locales.ChatPlaceholder()); a.Value != "" {
+	if a, _ := tt.AccessNamed(locales.ChatPlaceholder()); a.Value != "" {
 		t.Fatalf("Reset kept the draft %q", a.Value)
 	}
 }
@@ -135,8 +135,8 @@ func TestStatus(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(sample())
 	p := New(rem, nil)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Children(func() { p.Status(c) })
+	tt := ui.NewTester(func() {
+		ui.Row().Children(func() { p.Status() })
 	}, 200, 100)
 	if len(tt.Texts()) != 0 {
 		t.Fatalf("an idle Solax shows %q", tt.Texts())
@@ -148,5 +148,33 @@ func TestSuggestionsFollowLocale(t *testing.T) {
 	t.Cleanup(func() { setTestLocale("en") })
 	if got := suggestions[0].text(); got != "让 coder 给仓库加一个 README" {
 		t.Fatalf("suggestion = %q", got)
+	}
+}
+
+func TestChatStagingTrayHidesPendingFromTranscript(t *testing.T) {
+	snap := sample()
+	snap.Agents[0].SessionID = "ses_sup"
+	snap.Messages = append(snap.Messages, protocol.Message{
+		ID: "m_staged", Seq: 4, Author: protocol.Author{Kind: "human"}, Text: "focus BiuBot", CreatedAt: time.Now(),
+	})
+	snap.Sessions = map[string]remote.Session{
+		"ses_sup": {
+			Inputs: []protocol.PendingInput{
+				{ID: "in_s1", SessionID: "ses_sup", State: protocol.InputSteering, MessageID: "m_staged", Text: "focus BiuBot"},
+			},
+		},
+	}
+	_, _, _, tt := open(t, snap)
+	if !tt.HasText(locales.StagedSteering()) || !tt.HasText("focus BiuBot") {
+		t.Fatalf("chat staging tray missing staged steer: %q", tt.Texts())
+	}
+	count := 0
+	for _, s := range tt.Texts() {
+		if s == "focus BiuBot" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("staged message rendered %d times, want 1 (tray only): %q", count, tt.Texts())
 	}
 }

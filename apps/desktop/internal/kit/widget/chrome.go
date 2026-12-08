@@ -1,39 +1,57 @@
 package widget
 
-import (
-	"sync/atomic"
-
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 type Chrome struct {
-	SidebarShown  float32
+	SidebarShown  func() float32
 	ToggleSidebar func()
 
+	Main       *ui.Router
 	Panel      *ui.Router
-	PanelShown bool
-	PanelWide  bool
+	PanelShown func() bool
+	PanelWide  func() bool
 	ShowPanel  func()
 	WidenPanel func()
 	ClosePanel func()
 }
 
-var chrome atomic.Pointer[Chrome]
+var (
+	chrome       = ui.NewSignalFunc(Chrome{}, nil)
+	inPanelScope bool
+)
 
-func SetChrome(ch Chrome) { chrome.Store(&ch) }
+func SetChrome(ch Chrome) { chrome.Set(ch) }
 
-func currentChrome() Chrome {
-	if ch := chrome.Load(); ch != nil {
-		return *ch
-	}
-	return Chrome{}
+func currentChrome() Chrome { return chrome.Get() }
+
+// WithPanel runs fn marked as inside the detail panel so Header and ShowPage
+// render panel chrome instead of main-pane chrome.
+func WithPanel(fn func()) {
+	WithPanelIf(true, fn)
 }
 
-func (ch Chrome) inPanel(c *ui.Context) bool {
-	return ch.Panel != nil && c.Router() == ch.Panel
+// WithPanelIf runs fn with the detail-panel scope flag set to on.
+func WithPanelIf(on bool, fn func()) {
+	prev := inPanelScope
+	inPanelScope = on
+	defer func() { inPanelScope = prev }()
+	fn()
+}
+
+// InPanel reports whether the current component is mounting inside the detail panel.
+func InPanel() bool { return inPanelScope }
+
+// Router returns the active router for the current pane (detail panel if
+// mounting inside WithPanel, otherwise the main pane).
+func Router() *ui.Router {
+	ch := chrome.Peek()
+	if inPanelScope {
+		return ch.Panel
+	}
+	return ch.Main
 }
 
 func PanelShows(loc string) bool {
-	ch := currentChrome()
-	return ch.PanelShown && ch.Panel != nil && ch.Panel.Location() == loc
+	ch := chrome.Get()
+	return ch.PanelShown != nil && ch.PanelShown() && ch.Panel != nil && ch.Panel.Location() == loc
 }

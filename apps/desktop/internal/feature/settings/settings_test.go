@@ -62,8 +62,8 @@ func open(t *testing.T, st *profile.Store) (*Page, *calls, *ui.Tester) {
 		CheckLocal:    func() { k.checked++ },
 	})
 	rt := ui.NewRouter(route.Settings())
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) { p.View(c, r) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) { p.View(r) })
 	}, 1240, 1400)
 	return p, k, tt
 }
@@ -77,7 +77,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 
 func value(t *testing.T, tt *ui.Tester, field string) string {
 	t.Helper()
-	a, ok := tt.Access(field)
+	a, ok := tt.AccessNamed(field)
 	if !ok {
 		t.Fatalf("no field %q: %q", field, tt.Texts())
 	}
@@ -86,9 +86,9 @@ func value(t *testing.T, tt *ui.Tester, field string) string {
 
 func TestSections(t *testing.T) {
 	p, _, tt := open(t, store(t))
-	title := "First"
-	p.AddSection("one", func() string { return title }, func(c *ui.Context) { ui.Text(c, "row one") })
-	p.AddSection("two", func() string { return "Second" }, func(c *ui.Context) { ui.Text(c, "row two") })
+	title := ui.NewSignal("First")
+	p.AddSection("one", title.Get, func() { ui.Text("row one") })
+	p.AddSection("two", func() string { return "Second" }, func() { ui.Text("row two") })
 	tt.Frame()
 	texts := tt.Texts()
 	at := func(s string) int { return slices.Index(texts, s) }
@@ -96,7 +96,7 @@ func TestSections(t *testing.T) {
 	if slices.Contains(order, -1) || !slices.IsSorted(order) {
 		t.Fatalf("sections out of order %v: %q", order, texts)
 	}
-	title = "Premier"
+	title.Set("Premier")
 	tt.Frame()
 	if !tt.HasText("Premier") || tt.HasText("First") {
 		t.Fatalf("the title was not read again: %q", tt.Texts())
@@ -119,8 +119,8 @@ func TestSave(t *testing.T) {
 	tt.Type("sxc_1")
 	tt.Frame()
 	click(t, tt, locales.SaveConnect())
-	if len(k.edits) != 1 || p.token != "" {
-		t.Fatalf("Save: %d changes, token %q", len(k.edits), p.token)
+	if len(k.edits) != 1 || p.token.Peek() != "" {
+		t.Fatalf("Save: %d changes, token %q", len(k.edits), p.token.Peek())
 	}
 	if err := k.edits[0](); err != nil {
 		t.Fatal(err)
@@ -193,9 +193,10 @@ func TestLocal(t *testing.T) {
 	if k.useLocal != 1 {
 		t.Fatalf("useLocal ran %d times", k.useLocal)
 	}
-	p.name, p.server = profile.LocalName, urlField
+	p.name.Set(profile.LocalName)
+	p.server.Set(urlField)
 	tt.Frame()
-	if a, ok := tt.Access(locales.InUse()); !ok || !a.Disabled {
+	if a, ok := tt.AccessNamed(locales.InUse()); !ok || !a.Disabled {
 		t.Fatalf("In use: %+v %v", a, ok)
 	}
 }
@@ -206,13 +207,14 @@ func TestReset(t *testing.T) {
 	if value(t, tt, nameField) != "home" || value(t, tt, urlField) != "http://home" {
 		t.Fatalf("form = %q %q, want the active profile", value(t, tt, nameField), value(t, tt, urlField))
 	}
-	p.name, p.token = "edited", "sxc_typed"
+	p.name.Set("edited")
+	p.token.Set("sxc_typed")
 	if err := st.Use("work"); err != nil {
 		t.Fatal(err)
 	}
 	p.Reset()
 	tt.Frame()
-	if p.token != "" || value(t, tt, nameField) != "work" || value(t, tt, urlField) != "http://work" {
-		t.Fatalf("after Reset: form %q %q token %q", value(t, tt, nameField), value(t, tt, urlField), p.token)
+	if p.token.Peek() != "" || value(t, tt, nameField) != "work" || value(t, tt, urlField) != "http://work" {
+		t.Fatalf("after Reset: form %q %q token %q", value(t, tt, nameField), value(t, tt, urlField), p.token.Peek())
 	}
 }

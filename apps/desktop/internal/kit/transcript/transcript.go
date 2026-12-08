@@ -217,7 +217,7 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, busy bool) []Block {
+func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, busy bool, stagedInputs ...protocol.PendingInput) []Block {
 	type lead struct {
 		start *ir.Event
 		text  string
@@ -248,6 +248,12 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 		}
 	}
 
+	staged := make(map[string]bool, len(stagedInputs))
+	for _, in := range stagedInputs {
+		if in.MessageID != "" {
+			staged[in.MessageID] = true
+		}
+	}
 	var out []Block
 	inputs := chatInputEvents(msgs, evs)
 	received := make(map[string]time.Time)
@@ -255,13 +261,12 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 		at := len(out)
 		for start != nil && at > 0 && out[at-1].kind == blockUser {
 			id := out[at-1].key
-			if !start.At.IsZero() && !received[id].IsZero() && !received[id].After(start.At) {
-				break
-			}
 			if echo, ok := inputs[id]; ok {
 				if echo <= start.Seq {
 					break
 				}
+			} else if !start.At.IsZero() && !received[id].IsZero() && !received[id].After(start.At) {
+				break
 			} else if received[id].IsZero() || start.At.IsZero() {
 				break
 			}
@@ -298,6 +303,9 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 	for _, m := range msgs {
 		switch m.Author.Kind {
 		case "human":
+			if staged[m.ID] {
+				continue
+			}
 			received[m.ID] = m.CreatedAt
 			out = append(out, Block{kind: blockUser, key: m.ID, text: m.Text})
 		case "system":

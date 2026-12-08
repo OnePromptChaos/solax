@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
@@ -118,6 +117,6 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	return cn
 }
 
-func nav(path, action string, status func(*ui.Context)) shell.NavItem {
+func nav(path, action string, status func()) shell.NavItem {
 	return shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
 }

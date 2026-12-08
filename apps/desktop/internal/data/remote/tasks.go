@@ -46,7 +46,10 @@ func (s *State) UpsertTask(j protocol.Task) {
 	if j.WorkflowID != "" {
 		d.markItem(j.WorkflowID)
 	}
-	defer s.changed()
+	defer func() {
+		s.changed()
+		s.notify()
+	}()
 	if i := slices.IndexFunc(d.tasks, func(t protocol.Task) bool { return t.ID == j.ID }); i >= 0 {
 		s.replaceTask(&d.tasks[i], j)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -35,11 +36,13 @@ func (s *State) Seed(snap Snapshot) {
 		x := &session{live: map[string]Live{}, used: d.tick}
 		x.setEvents(ses.Events)
 		maps.Copy(x.live, ses.Live)
+		x.inputs = slices.Clone(ses.Inputs)
 		x.finish()
 		x.upTo = lastSeq(x.events)
 		d.sessions[id] = x
 	}
 	s.report(true, nil, nil)
+	s.notify()
 }
 
 func (s *State) Reload() {
@@ -108,6 +111,7 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 	for _, p := range held {
 		s.apply(p)
 	}
+	s.notify()
 }
 
 func (s *State) fill(snap Snapshot) {
@@ -197,6 +201,11 @@ func (s *State) apply(p protocol.Push) {
 		if json.Unmarshal(p.Payload, &m) == nil {
 			s.AddMessage(m)
 		}
+	case "super.message.deleted":
+		var d protocol.MessageDeleted
+		if json.Unmarshal(p.Payload, &d) == nil {
+			s.RemoveMessage(d.ID)
+		}
 	case "task":
 		var j protocol.Task
 		if json.Unmarshal(p.Payload, &j) == nil {
@@ -211,6 +220,11 @@ func (s *State) apply(p protocol.Push) {
 		var n protocol.SessionEventNote
 		if json.Unmarshal(p.Payload, &n) == nil {
 			s.sessionEvent(n)
+		}
+	case "session.inputs":
+		var n protocol.SessionInputsNote
+		if json.Unmarshal(p.Payload, &n) == nil {
+			s.sessionInputs(n)
 		}
 	case "agents.changed", "projects.changed", "machines.changed":
 		s.ReloadSetup()

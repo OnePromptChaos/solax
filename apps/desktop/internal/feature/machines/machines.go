@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -20,40 +21,66 @@ import (
 
 type Page struct {
 	rem  *remote.State
-	code string
+	code *ui.Signal[string]
 }
 
-func New(rem *remote.State) *Page { return &Page{rem: rem} }
+func New(rem *remote.State) *Page { return &Page{rem: rem, code: ui.NewSignal("")} }
 
-func (p *Page) Reset() { p.code = "" }
+func (p *Page) Reset() { p.code.Set("") }
 
-func (p *Page) View(c *ui.Context, r *ui.Route) {
+func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavMachines())
-	pal := theme.For(c)
-	rt := c.Router()
-	machines := p.rem.Machines()
-	id := r.Query("id")
-	cur, ok, exact := pick(machines, func(m protocol.Machine) bool { return m.ID == id })
-	if id != "" && !exact && p.rem.Loaded() {
-		rt.Replace(route.Machines())
+	rev := widget.Track(p.rem)
+	rt := widget.Router()
+	queryID := func() string {
+		if rt != nil && rt.Path() == route.Machines() {
+			return rt.Query("id")
+		}
+		return r.Query("id")
 	}
-	widget.ShowPage(c, widget.PageSpec{Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesSubtitle()}, func() {
-		widget.Section(c, "machines", widget.SectionSpec{
-			Title: locales.NavMachines(), Count: text.Count(len(machines)),
-			Desc:    locales.MachinesHelp(),
-			Actions: func() { widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), p.rem.ReloadSetup) },
+
+	type syncKey struct {
+		rev uint64
+		id  string
+	}
+	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: queryID()} }, func(sk, _ syncKey) {
+		_, _, exact := pick(p.rem.Machines(), func(m protocol.Machine) bool { return m.ID == sk.id })
+		if sk.id != "" && !exact && p.rem.Loaded() && rt != nil {
+			rt.Replace(route.Machines())
+		}
+	})
+
+	widget.ShowPage(widget.PageSpec{Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesSubtitle()}, func() {
+		widget.Section("machines", widget.SectionSpec{
+			Title:     locales.NavMachines(),
+			CountFunc: func() string { _ = rev.Get(); return text.Count(len(p.rem.Machines())) },
+			Desc:      locales.MachinesHelp(),
+			Actions:   func() { widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup) },
 		}, func() {
-			if len(machines) == 0 {
-				widget.Note(c, locales.MachinesEmpty())
-			}
-			for _, m := range machines {
-				item(c, pal, rt, m, ok && m.ID == cur.ID)
+			ui.Dynamic(func() {
+				_ = rev.Get()
+				machines := p.rem.Machines()
+				if len(machines) == 0 {
+					widget.Note(locales.MachinesEmpty())
+					return
+				}
+				cur, ok, _ := pick(machines, func(m protocol.Machine) bool { return m.ID == queryID() })
+				for _, m := range machines {
+					mc := m
+					item(rt, mc, func() bool { return ok && mc.ID == cur.ID })
+				}
+			})
+		})
+
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			cur, ok, _ := pick(p.rem.Machines(), func(m protocol.Machine) bool { return m.ID == queryID() })
+			if ok {
+				detail(cur)
 			}
 		})
-		if ok {
-			detail(c, cur)
-		}
-		p.pairView(c)
+
+		p.pairView()
 	})
 }
 
@@ -67,16 +94,18 @@ func pick[T any](items []T, is func(T) bool) (item T, ok, exact bool) {
 	return item, false, false
 }
 
-func (p *Page) pairView(c *ui.Context) {
-	widget.Section(c, "pair", widget.SectionSpec{
+func (p *Page) pairView() {
+	widget.Section("pair", widget.SectionSpec{
 		Title: locales.MachineApproveTitle(),
 		Desc:  locales.PairHelp(),
 	}, func() {
-		widget.Row(c, "code", locales.PairCode(), "", func() {
-			ui.Row(c).Width(200).Children(func() { widget.TextField(c, "pair-code", &p.code, "K7QM-2XRP") })
-			if widget.Button(c, "approve", locales.Approve(), widget.PrimaryButton, strings.TrimSpace(p.code) == "") {
-				p.approve(strings.TrimSpace(p.code))
-			}
+		widget.Row("code", locales.PairCode(), "", func() {
+			ui.Row().Style(s.Width(200)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
+			widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
+				return strings.TrimSpace(p.code.Get()) == ""
+			}, func() {
+				p.approve(strings.TrimSpace(p.code.Peek()))
+			})
 		})
 	})
 }
@@ -85,24 +114,28 @@ func (p *Page) approve(code string) {
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		_, err := c.ApproveMachine(ctx, code)
 		return func() {
-			p.code = ""
+			p.code.Set("")
 			p.rem.ReloadSetup()
 		}, err
 	}, nil)
 }
 
-func item(c *ui.Context, pal *theme.Palette, rt *ui.Router, m protocol.Machine, selected bool) {
+func item(rt *ui.Router, m protocol.Machine, selected func() bool) {
 	mk, _ := widget.OnOff(m.Online)
-	it := widget.ListItem(c, m.ID, selected, m.Name, func() {
-		widget.Dot(c, mk)
-		ui.Text(c, m.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		if m.State != protocol.MachineApproved {
-			widget.Chip(c, text.StateWord(string(m.State)), stateMark(m.State))
+	widget.ListItem(m.ID, selected, m.Name, func() {
+		if rt != nil {
+			rt.Replace(route.Machine(m.ID))
 		}
-		ui.Spacer(c)
+	}, func() {
+		widget.Dot(mk)
+		ui.Text(m.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		if m.State != protocol.MachineApproved {
+			widget.Chip(text.StateWord(string(m.State)), stateMark(m.State))
+		}
+		ui.Spacer()
 		for _, dr := range m.Runtimes {
 			if dr.OK {
-				widget.Chip(c, string(dr.Kind), widget.MarkQuiet)
+				widget.Chip(string(dr.Kind), widget.MarkQuiet)
 			}
 		}
 		when := locales.SeenOnline()
@@ -111,15 +144,12 @@ func item(c *ui.Context, pal *theme.Palette, rt *ui.Router, m protocol.Machine, 
 		} else if !m.Online {
 			when = locales.NeverSeen()
 		}
-		ui.Text(c, when).FontSize(12).TextColor(pal.TextFaint).SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
+		ui.Text(when).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.TextAlign(s.End), s.Width(80), s.NoShrink(true))
 	})
-	if it.Clicked() {
-		rt.Replace(route.Machine(m.ID))
-	}
 }
 
-func stateMark(s protocol.MachineState) widget.Mark {
-	switch s {
+func stateMark(st protocol.MachineState) widget.Mark {
+	switch st {
 	case protocol.MachinePending:
 		return widget.MarkWarn
 	case protocol.MachineRevoked:
@@ -128,33 +158,34 @@ func stateMark(s protocol.MachineState) widget.Mark {
 	return widget.MarkQuiet
 }
 
-func detail(c *ui.Context, m protocol.Machine) {
+func detail(m protocol.Machine) {
 	mk, word := widget.OnOff(m.Online)
-	widget.Section(c, "detail-"+m.ID, widget.SectionSpec{
+	widget.Section("detail-"+m.ID, widget.SectionSpec{
 		Title: m.Name, Count: text.StateWord(string(m.State)),
-		Lead: func() { widget.Avatar(c, icon.Machine, mk) },
+		Lead: func() { widget.Avatar(icon.Machine, mk) },
 	}, func() {
-		widget.Row(c, "status", locales.FieldStatus(), "", func() {
-			widget.Dot(c, mk)
-			widget.ValueText(c, word, false)
+		widget.Row("status", locales.FieldStatus(), "", func() {
+			widget.Dot(mk)
+			widget.ValueText(word, false)
 		})
 		if !m.LastSeen.IsZero() {
-			widget.Row(c, "seen", locales.FieldLastSeen(), "", func() { widget.ValueText(c, text.Ago(m.LastSeen), false) })
+			widget.Row("seen", locales.FieldLastSeen(), "", func() { widget.ValueText(text.Ago(m.LastSeen), false) })
 		}
-		widget.Row(c, "id", locales.FieldMachineID(), "", func() { widget.ValueText(c, m.ID, true) })
+		widget.Row("id", locales.FieldMachineID(), "", func() { widget.ValueText(m.ID, true) })
 		if len(m.Runtimes) == 0 {
-			widget.Row(c, "runtimes", locales.FieldAgentCLIs(), locales.RuntimesNotReported(), nil)
+			widget.Row("runtimes", locales.FieldAgentCLIs(), locales.RuntimesNotReported(), nil)
 		}
 		for _, dr := range m.Runtimes {
 			help := dr.Version
 			if !dr.OK {
 				help = dr.Problem
 			}
-			widget.Row(c, "runtime-"+string(dr.Kind), string(dr.Kind), help, func() {
-				if dr.OK {
-					widget.Chip(c, locales.RuntimeReady(), widget.MarkGood)
+			ok := dr.OK
+			widget.Row("runtime-"+string(dr.Kind), string(dr.Kind), help, func() {
+				if ok {
+					widget.Chip(locales.RuntimeReady(), widget.MarkGood)
 				} else {
-					widget.Chip(c, locales.RuntimeNotAvailable(), widget.MarkBad)
+					widget.Chip(locales.RuntimeNotAvailable(), widget.MarkBad)
 				}
 			})
 		}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -21,105 +22,277 @@ import (
 )
 
 type Page struct {
-	rem     *remote.State
-	confirm *widget.Confirm
-	form    form
-	draft   draft
-	effort  choice
-	limit   choice
+	rem      *remote.State
+	confirm  *widget.Confirm
+	resetSeq *ui.Signal[int]
+	form     form
+	draft    draft
+	effort   choice
+	limit    choice
 }
 
 type form struct {
-	name, machine, runtime, model, effort, desc, instructions string
-	limit                                                     string
-	super                                                     bool
-	open                                                      bool
-	busy                                                      bool
+	name, machine, runtime, model, effort, desc, instructions *ui.Signal[string]
+	limit                                                     *ui.Signal[string]
+	super                                                     *ui.Signal[bool]
+	open                                                      *ui.Signal[bool]
+	busy                                                      *ui.Signal[bool]
+}
+
+func newForm() form {
+	return form{
+		name:         ui.NewSignal(""),
+		machine:      ui.NewSignal(""),
+		runtime:      ui.NewSignal(""),
+		model:        ui.NewSignal(""),
+		effort:       ui.NewSignal(""),
+		desc:         ui.NewSignal(""),
+		instructions: ui.NewSignal(""),
+		limit:        ui.NewSignal(strconv.Itoa(defaultLimit)),
+		super:        ui.NewSignal(false),
+		open:         ui.NewSignal(false),
+		busy:         ui.NewSignal(false),
+	}
+}
+
+func (f *form) clear(keepMachine string) {
+	f.name.Set("")
+	f.machine.Set(keepMachine)
+	f.runtime.Set("")
+	f.model.Set("")
+	f.effort.Set("")
+	f.desc.Set("")
+	f.instructions.Set("")
+	f.limit.Set(strconv.Itoa(defaultLimit))
+	f.super.Set(false)
+	f.open.Set(false)
+	f.busy.Set(false)
 }
 
 type choice struct {
-	agent       string
-	base, value string
-	busy        bool
+	agent string
+	base  *ui.Signal[string]
+	value *ui.Signal[string]
+	busy  *ui.Signal[bool]
+}
+
+func newChoice() choice {
+	return choice{
+		base:  ui.NewSignal(""),
+		value: ui.NewSignal(""),
+		busy:  ui.NewSignal(false),
+	}
+}
+
+func (ch *choice) reset() {
+	ch.agent = ""
+	ch.base.Set("")
+	ch.value.Set("")
+	ch.busy.Set(false)
+}
+
+func (ch *choice) sync(agentID, cur string) {
+	if ch.agent != agentID || (ch.value.Peek() == ch.base.Peek() && ch.base.Peek() != cur && !ch.busy.Peek()) {
+		ch.agent = agentID
+		ch.base.Set(cur)
+		ch.value.Set(cur)
+	}
 }
 
 type draft struct {
-	agent            string
-	baseModel, model string
-	baseDesc, desc   string
-	baseInstr, instr string
-	busy             bool
+	agent     string
+	baseModel *ui.Signal[string]
+	model     *ui.Signal[string]
+	baseDesc  *ui.Signal[string]
+	desc      *ui.Signal[string]
+	baseInstr *ui.Signal[string]
+	instr     *ui.Signal[string]
+	busy      *ui.Signal[bool]
+}
+
+func newDraft() draft {
+	return draft{
+		baseModel: ui.NewSignal(""),
+		model:     ui.NewSignal(""),
+		baseDesc:  ui.NewSignal(""),
+		desc:      ui.NewSignal(""),
+		baseInstr: ui.NewSignal(""),
+		instr:     ui.NewSignal(""),
+		busy:      ui.NewSignal(false),
+	}
+}
+
+func (d *draft) reset() {
+	d.agent = ""
+	d.baseModel.Set("")
+	d.model.Set("")
+	d.baseDesc.Set("")
+	d.desc.Set("")
+	d.baseInstr.Set("")
+	d.instr.Set("")
+	d.busy.Set(false)
 }
 
 func (d *draft) sync(a protocol.Agent) {
 	if d.agent != a.ID {
-		*d = draft{
-			agent:     a.ID,
-			baseModel: a.Model, model: a.Model,
-			baseDesc: a.Description, desc: a.Description,
-			baseInstr: a.Instructions, instr: a.Instructions,
-		}
+		d.agent = a.ID
+		d.baseModel.Set(a.Model)
+		d.model.Set(a.Model)
+		d.baseDesc.Set(a.Description)
+		d.desc.Set(a.Description)
+		d.baseInstr.Set(a.Instructions)
+		d.instr.Set(a.Instructions)
+		d.busy.Set(false)
 		return
 	}
-	if d.busy {
+	if d.busy.Peek() {
 		return
 	}
-	if d.model == d.baseModel && d.baseModel != a.Model {
-		d.baseModel, d.model = a.Model, a.Model
+	if d.model.Peek() == d.baseModel.Peek() && d.baseModel.Peek() != a.Model {
+		d.baseModel.Set(a.Model)
+		d.model.Set(a.Model)
 	}
-	if d.desc == d.baseDesc && d.baseDesc != a.Description {
-		d.baseDesc, d.desc = a.Description, a.Description
+	if d.desc.Peek() == d.baseDesc.Peek() && d.baseDesc.Peek() != a.Description {
+		d.baseDesc.Set(a.Description)
+		d.desc.Set(a.Description)
 	}
-	if d.instr == d.baseInstr && d.baseInstr != a.Instructions {
-		d.baseInstr, d.instr = a.Instructions, a.Instructions
+	if d.instr.Peek() == d.baseInstr.Peek() && d.baseInstr.Peek() != a.Instructions {
+		d.baseInstr.Set(a.Instructions)
+		d.instr.Set(a.Instructions)
 	}
 }
 
 func (d *draft) dirty() bool {
-	return d.model != d.baseModel || d.desc != d.baseDesc || d.instr != d.baseInstr
+	return d.model.Get() != d.baseModel.Get() ||
+		d.desc.Get() != d.baseDesc.Get() ||
+		d.instr.Get() != d.baseInstr.Get()
 }
 
 func (d *draft) revert() {
-	d.model, d.desc, d.instr = d.baseModel, d.baseDesc, d.baseInstr
+	d.model.Set(d.baseModel.Peek())
+	d.desc.Set(d.baseDesc.Peek())
+	d.instr.Set(d.baseInstr.Peek())
 }
 
 func New(rem *remote.State, confirm *widget.Confirm) *Page {
-	return &Page{rem: rem, confirm: confirm}
+	return &Page{
+		rem:      rem,
+		confirm:  confirm,
+		resetSeq: ui.NewSignal(0),
+		form:     newForm(),
+		draft:    newDraft(),
+		effort:   newChoice(),
+		limit:    newChoice(),
+	}
 }
 
-func (p *Page) Reset() { p.form, p.draft, p.effort, p.limit = form{}, draft{}, choice{}, choice{} }
+func (p *Page) Reset() {
+	p.form.clear("")
+	p.draft.reset()
+	p.effort.reset()
+	p.limit.reset()
+	p.resetSeq.Update(func(n int) int { return n + 1 })
+}
 
-func (p *Page) View(c *ui.Context, r *ui.Route) {
+func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavAgents())
-	pal := theme.For(c)
-	rt := c.Router()
-	agents := p.rem.Agents()
-	name := r.Query("name")
-	cur, ok, exact := pick(agents, func(a protocol.Agent) bool { return a.Name == name })
-	if name != "" && !exact && p.rem.Loaded() {
-		rt.Replace(route.Agents())
+	rev := widget.Track(p.rem)
+	rt := widget.Router()
+	queryName := func() string {
+		if rt != nil && rt.Path() == route.Agents() {
+			return rt.Query("name")
+		}
+		return r.Query("name")
 	}
-	widget.ShowPage(c, widget.PageSpec{Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.AgentsSubtitle()}, func() {
-		widget.Section(c, "roster", widget.SectionSpec{
-			Title: locales.Roster(), Count: text.Count(len(agents)),
-			Desc: locales.RosterHelp(),
+
+	type syncKey struct {
+		rev   uint64
+		reset int
+		open  bool
+		name  string
+	}
+	ui.Watch(func() syncKey {
+		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), open: p.form.open.Get(), name: queryName()}
+	}, func(sk, _ syncKey) {
+		agents := p.rem.Agents()
+		cur, ok, exact := pick(agents, func(a protocol.Agent) bool { return a.Name == sk.name })
+		if sk.name != "" && !exact && p.rem.Loaded() && rt != nil {
+			rt.Replace(route.Agents())
+		}
+		if ok && !sk.open {
+			p.draft.sync(cur)
+			p.effort.sync(cur.ID, agentEffort(cur))
+			p.limit.sync(cur.ID, strconv.Itoa(cur.MaxConcurrent))
+		}
+	})
+
+	type formKey struct {
+		rev     uint64
+		open    bool
+		machine string
+		runtime string
+	}
+	ui.Watch(func() formKey {
+		return formKey{
+			rev:     rev.Get(),
+			open:    p.form.open.Get(),
+			machine: p.form.machine.Get(),
+			runtime: p.form.runtime.Get(),
+		}
+	}, func(fk, _ formKey) {
+		machines := approved(p.rem.Machines())
+		machine := fk.machine
+		if machine == "" && len(machines) > 0 {
+			machine = machines[0]
+			p.form.machine.Set(machine)
+		}
+		runtimes := runtimesOf(p.rem.Machines(), machine)
+		runtime := fk.runtime
+		if !slices.Contains(runtimes, runtime) && len(runtimes) > 0 {
+			runtime = runtimes[0]
+			p.form.runtime.Set(runtime)
+		}
+		efforts := effortChoices(ir.Kind(runtime), "")
+		if !slices.Contains(efforts, p.form.effort.Peek()) {
+			p.form.effort.Set("")
+		}
+	})
+
+	widget.ShowPage(widget.PageSpec{Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.AgentsSubtitle()}, func() {
+		widget.Section("roster", widget.SectionSpec{
+			Title:     locales.Roster(),
+			CountFunc: func() string { _ = rev.Get(); return text.Count(len(p.rem.Agents())) },
+			Desc:      locales.RosterHelp(),
 			Actions: func() {
-				widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
-				widget.IconButton(c, "new", icon.Plus, locales.NewAgent(), func() { p.form.open = true })
+				widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
+				widget.IconButton(icon.Plus, locales.NewAgent(), func() { p.form.open.Set(true) })
 			},
 		}, func() {
-			if len(agents) == 0 {
-				widget.Note(c, locales.AgentsEmpty())
-			}
-			for _, a := range agents {
-				p.item(c, pal, rt, a, ok && !p.form.open && a.Name == cur.Name)
+			ui.Dynamic(func() {
+				_ = rev.Get()
+				agents := p.rem.Agents()
+				if len(agents) == 0 {
+					widget.Note(locales.AgentsEmpty())
+					return
+				}
+				cur, ok, _ := pick(agents, func(a protocol.Agent) bool { return a.Name == queryName() })
+				for _, a := range agents {
+					ag := a
+					p.item(rt, ag, func() bool { return ok && !p.form.open.Get() && ag.Name == cur.Name })
+				}
+			})
+		})
+
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			agents := p.rem.Agents()
+			cur, ok, _ := pick(agents, func(a protocol.Agent) bool { return a.Name == queryName() })
+			if ok && !p.form.open.Get() {
+				p.detail(cur)
+			} else {
+				p.formView(rt, rev)
 			}
 		})
-		if ok && !p.form.open {
-			p.detail(c, cur)
-		} else {
-			p.formView(c, rt)
-		}
 	})
 }
 
@@ -133,25 +306,25 @@ func pick[T any](items []T, is func(T) bool) (item T, ok, exact bool) {
 	return item, false, false
 }
 
-func (p *Page) item(c *ui.Context, pal *theme.Palette, rt *ui.Router, a protocol.Agent, selected bool) {
+func (p *Page) item(rt *ui.Router, a protocol.Agent, selected func() bool) {
 	m, _ := widget.OnOff(a.Online)
-	it := widget.ListItem(c, a.ID, selected, a.Name, func() {
-		widget.Dot(c, m)
-		ui.Text(c, a.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
-		if a.Role == "super" {
-			widget.Chip(c, locales.NavChat(), widget.MarkAccent)
+	widget.ListItem(a.ID, selected, a.Name, func() {
+		p.form.open.Set(false)
+		if rt != nil {
+			rt.Replace(route.Agent(a.Name))
 		}
-		ui.Text(c, a.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		widget.Chip(c, string(a.Runtime), widget.MarkQuiet)
+	}, func() {
+		widget.Dot(m)
+		ui.Text(a.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
+		if a.Role == "super" {
+			widget.Chip(locales.NavChat(), widget.MarkAccent)
+		}
+		ui.Text(a.Description).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		widget.Chip(string(a.Runtime), widget.MarkQuiet)
 	})
-	if it.Clicked() {
-		p.form.open = false
-		rt.Replace(route.Agent(a.Name))
-	}
 }
 
-func (p *Page) detail(c *ui.Context, a protocol.Agent) {
-	p.draft.sync(a)
+func (p *Page) detail(a protocol.Agent) {
 	svg, m := icon.Agent, widget.MarkQuiet
 	if a.Role == "super" {
 		svg, m = icon.Sparkles, widget.MarkAccent
@@ -162,50 +335,44 @@ func (p *Page) detail(c *ui.Context, a protocol.Agent) {
 	}
 	spec := widget.SectionSpec{
 		Title: a.Name, Count: string(a.Runtime), Desc: desc,
-		Lead: func() { widget.Avatar(c, svg, m) },
+		Lead: func() { widget.Avatar(svg, m) },
 		Actions: func() {
-			if a.Role != "super" && widget.Button(c, "make-super", locales.AgentMakeSolax(), widget.PlainButton, false) {
-				p.makeSuper(a.Name)
+			if a.Role != "super" {
+				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(a.Name) })
 			}
-			if widget.Button(c, "remove", locales.AgentRemove(), widget.RemoveButton, false) {
-				p.askRemove(a.Name)
-			}
+			widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(a.Name) })
+		},
+		Footer: func() {
+			ui.Show(p.draft.dirty, func() {
+				widget.Button(locales.Cancel(), widget.PlainButton, p.draft.busy, p.draft.revert)
+				widget.Button(locales.Save(), widget.PrimaryButton, p.draft.busy, func() { p.saveDraft(a) })
+			})
 		},
 	}
-	if p.draft.dirty() {
-		spec.Footer = func() {
-			if widget.Button(c, "detail-cancel", locales.Cancel(), widget.PlainButton, p.draft.busy) {
-				p.draft.revert()
-			}
-			if widget.Button(c, "detail-save", locales.Save(), widget.PrimaryButton, p.draft.busy) {
-				p.saveDraft(a)
-			}
-		}
-	}
-	widget.Section(c, "detail-"+a.ID, spec, func() {
-		m, word := widget.OnOff(a.Online)
-		widget.Row(c, "status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
-			widget.Dot(c, m)
-			widget.ValueText(c, word, false)
+	widget.Section("detail-"+a.ID, spec, func() {
+		mk, word := widget.OnOff(a.Online)
+		widget.Row("status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
+			widget.Dot(mk)
+			widget.ValueText(word, false)
 		})
-		widget.Row(c, "machine", locales.FieldMachine(), "", func() { widget.ValueText(c, a.Machine, false) })
-		widget.Row(c, "model", locales.FieldModel(), locales.AgentModelHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() {
-				widget.TextField(c, "model", &p.draft.model, locales.ModelDefault())
+		widget.Row("machine", locales.FieldMachine(), "", func() { widget.ValueText(a.Machine, false) })
+		widget.Row("model", locales.FieldModel(), locales.AgentModelHelp(), func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+				widget.TextField(p.draft.model, locales.ModelDefault())
 			})
 		})
-		p.effortSelect(c, a)
+		p.effortSelect(a)
 		if a.Role != "super" {
-			p.maxConcurrent(c, a)
+			p.maxConcurrent(a)
 		}
 		if a.Role == "super" {
-			widget.Row(c, "role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(c, locales.NavChat(), widget.MarkAccent) })
+			widget.Row("role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(locales.NavChat(), widget.MarkAccent) })
 		}
-		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-			widget.TextArea(c, "desc", &p.draft.desc, locales.FieldDescPlaceholder(), 72)
+		widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+			widget.TextArea(p.draft.desc, locales.FieldDescPlaceholder(), 72)
 		})
-		widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
-			widget.TextArea(c, "instructions", &p.draft.instr, locales.FieldInstructionsPlaceholder(), 120)
+		widget.StackRow("instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
+			widget.TextArea(p.draft.instr, locales.FieldInstructionsPlaceholder(), 120)
 		})
 	})
 }
@@ -230,87 +397,80 @@ func (p *Page) askRemove(name string) {
 	})
 }
 
-func (p *Page) effortSelect(c *ui.Context, a protocol.Agent) {
-	ef := &p.effort
+func (p *Page) effortSelect(a protocol.Agent) {
 	cur := agentEffort(a)
-	if ef.agent != a.ID || (ef.value == ef.base && ef.base != cur && !ef.busy) {
-		*ef = choice{agent: a.ID, base: cur, value: cur}
-	}
-	widget.Row(c, "effort", locales.FieldEffort(), locales.AgentEffortHelp(), func() {
-		ui.Row(c).Width(widget.FieldW).Children(func() {
-			if next, changed := widget.Choose(c, "effort", ef.value, effortChoices(a.Runtime, cur), effortLabel); changed {
-				ef.value = next
-			}
+	widget.Row("effort", locales.FieldEffort(), locales.AgentEffortHelp(), func() {
+		ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+			widget.Choose(p.effort.value, effortChoices(a.Runtime, cur), effortLabel, func(next string) {
+				if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
+					p.saveEffort(a)
+				}
+			})
 		})
 	})
-	if ef.value != ef.base && !ef.busy {
-		p.saveEffort(a)
-	}
 }
 
 func (p *Page) saveEffort(a protocol.Agent) {
 	ef := &p.effort
-	name, id, value := a.Name, a.ID, ef.value
-	ef.busy = true
+	name, id, value := a.Name, a.ID, ef.value.Peek()
+	ef.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Effort: &value})
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.effort.agent == id {
-				p.effort = choice{agent: id, base: value, value: value}
+				p.effort.base.Set(value)
+				p.effort.value.Set(value)
 			}
 		}, err
 	}, func(err error) {
 		if p.effort.agent != id {
 			return
 		}
-		p.effort.busy = false
+		p.effort.busy.Set(false)
 		if err != nil {
-			p.effort.value = p.effort.base
+			p.effort.value.Set(p.effort.base.Peek())
 		}
 	})
 }
 
-func (p *Page) maxConcurrent(c *ui.Context, a protocol.Agent) {
-	lim := &p.limit
-	cur := strconv.Itoa(a.MaxConcurrent)
-	if lim.agent != a.ID || (lim.value == lim.base && lim.base != cur && !lim.busy) {
-		*lim = choice{agent: a.ID, base: cur, value: cur}
-	}
-	widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-		ui.Row(c).Width(widget.FieldW).Children(func() {
-			widget.Select(c, "max-concurrent", &lim.value, limits(a.MaxConcurrent))
+func (p *Page) maxConcurrent(a protocol.Agent) {
+	widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+		ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+			widget.Select(p.limit.value, limits(a.MaxConcurrent), func(next string) {
+				if next != p.limit.base.Peek() && !p.limit.busy.Peek() {
+					p.saveMaxConcurrent(a)
+				}
+			})
 		})
 	})
-	if lim.value != lim.base && !lim.busy {
-		p.saveMaxConcurrent(a)
-	}
 }
 
 func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 	lim := &p.limit
-	n, err := strconv.Atoi(lim.value)
+	n, err := strconv.Atoi(lim.value.Peek())
 	if err != nil {
-		lim.value = lim.base
+		lim.value.Set(lim.base.Peek())
 		return
 	}
-	name, id, value := a.Name, a.ID, lim.value
-	lim.busy = true
+	name, id, value := a.Name, a.ID, lim.value.Peek()
+	lim.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{MaxConcurrent: &n})
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.limit.agent == id {
-				p.limit = choice{agent: id, base: value, value: value}
+				p.limit.base.Set(value)
+				p.limit.value.Set(value)
 			}
 		}, err
 	}, func(err error) {
 		if p.limit.agent != id {
 			return
 		}
-		p.limit.busy = false
+		p.limit.busy.Set(false)
 		if err != nil {
-			p.limit.value = p.limit.base
+			p.limit.value.Set(p.limit.base.Peek())
 		}
 	})
 }
@@ -329,109 +489,105 @@ func limits(cur int) []string {
 func (p *Page) saveDraft(a protocol.Agent) {
 	ed := &p.draft
 	name, id := a.Name, a.ID
-	model := strings.TrimSpace(ed.model)
-	desc := strings.TrimSpace(ed.desc)
-	instr := strings.TrimSpace(ed.instr)
+	model := strings.TrimSpace(ed.model.Peek())
+	desc := strings.TrimSpace(ed.desc.Peek())
+	instr := strings.TrimSpace(ed.instr.Peek())
 	var req protocol.UpdateAgentRequest
-	if ed.model != ed.baseModel {
+	if ed.model.Peek() != ed.baseModel.Peek() {
 		req.Model = &model
 	}
-	if ed.desc != ed.baseDesc {
+	if ed.desc.Peek() != ed.baseDesc.Peek() {
 		req.Description = &desc
 	}
-	if ed.instr != ed.baseInstr {
+	if ed.instr.Peek() != ed.baseInstr.Peek() {
 		req.Instructions = &instr
 	}
-	ed.busy = true
+	ed.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		updated, err := c.UpdateAgent(ctx, name, req)
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.draft.agent == id {
-				p.draft = draft{
-					agent:     id,
-					baseModel: updated.Model, model: updated.Model,
-					baseDesc: updated.Description, desc: updated.Description,
-					baseInstr: updated.Instructions, instr: updated.Instructions,
-				}
+				p.draft.baseModel.Set(updated.Model)
+				p.draft.model.Set(updated.Model)
+				p.draft.baseDesc.Set(updated.Description)
+				p.draft.desc.Set(updated.Description)
+				p.draft.baseInstr.Set(updated.Instructions)
+				p.draft.instr.Set(updated.Instructions)
 			}
 			p.rem.ReloadSetup()
 		}, err
-	}, func(error) { p.draft.busy = false })
+	}, func(error) { p.draft.busy.Set(false) })
 }
 
-func (p *Page) formView(c *ui.Context, rt *ui.Router) {
+func (p *Page) formView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	f := &p.form
-	machines := approved(p.rem.Machines())
-	if f.machine == "" && len(machines) > 0 {
-		f.machine = machines[0]
+	closable := func() bool { _ = rev.Get(); return len(p.rem.Agents()) > 0 }
+	ready := func() bool {
+		return !f.busy.Get() && strings.TrimSpace(f.name.Get()) != "" && f.machine.Get() != "" && f.runtime.Get() != ""
 	}
-	runtimes := runtimesOf(p.rem.Machines(), f.machine)
-	if !slices.Contains(runtimes, f.runtime) && len(runtimes) > 0 {
-		f.runtime = runtimes[0]
-	}
-	efforts := effortChoices(ir.Kind(f.runtime), "")
-	if !slices.Contains(efforts, f.effort) {
-		f.effort = ""
-	}
-	ready := !f.busy && strings.TrimSpace(f.name) != "" && f.machine != "" && f.runtime != ""
-	closable := len(p.rem.Agents()) > 0
-	widget.Section(c, "new-agent", widget.SectionSpec{
+	widget.Section("new-agent", widget.SectionSpec{
 		Title: locales.NewAgent(), Desc: locales.NewAgentHelp(),
-		Lead: func() { widget.Avatar(c, icon.Plus, widget.MarkAccent) },
+		Lead: func() { widget.Avatar(icon.Plus, widget.MarkAccent) },
 		Actions: func() {
-			if closable {
-				widget.IconButton(c, "close", icon.Close, locales.Close(), func() { f.open = false })
-			}
+			ui.Show(closable, func() {
+				widget.IconButton(icon.Close, locales.Close(), func() { f.open.Set(false) })
+			})
 		},
 		Footer: func() {
-			if closable && widget.Button(c, "cancel", locales.Cancel(), widget.PlainButton, false) {
-				p.form = form{machine: f.machine}
-			}
-			if widget.Button(c, "add-agent", locales.AgentAdd(), widget.PrimaryButton, !ready) {
+			ui.Show(closable, func() {
+				widget.Button(locales.Cancel(), widget.PlainButton, false, func() {
+					f.clear(f.machine.Peek())
+				})
+			})
+			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() {
 				p.add(rt)
-			}
+			})
 		},
 	}, func() {
-		widget.Row(c, "name", locales.FieldName(), locales.FieldNameHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "name", &f.name, "coder") })
+		widget.Row("name", locales.FieldName(), locales.FieldNameHelp(), func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "coder") })
 		})
-		widget.Row(c, "machine", locales.FieldMachine(), locales.FieldMachineHelp(), func() {
-			if len(machines) == 0 {
-				widget.ValueText(c, locales.NoMachinesYet(), false)
-				return
-			}
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "machine", &f.machine, machines) })
-		})
-		widget.Row(c, "runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "runtime", &f.runtime, runtimes) })
-		})
-		widget.Row(c, "model", locales.FieldModel(), locales.FieldModelHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() { widget.TextField(c, "model", &f.model, "haiku") })
-		})
-		widget.Row(c, "effort", locales.FieldEffort(), locales.FieldEffortHelp(), func() {
-			ui.Row(c).Width(widget.FieldW).Children(func() {
-				if next, changed := widget.Choose(c, "effort", f.effort, efforts, effortLabel); changed {
-					f.effort = next
+		widget.Row("machine", locales.FieldMachine(), locales.FieldMachineHelp(), func() {
+			ui.Dynamic(func() {
+				_ = rev.Get()
+				machines := approved(p.rem.Machines())
+				if len(machines) == 0 {
+					widget.ValueText(locales.NoMachinesYet(), false)
+					return
 				}
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.machine, machines) })
 			})
 		})
-		if !f.super {
-			if f.limit == "" {
-				f.limit = strconv.Itoa(defaultLimit)
-			}
-			widget.Row(c, "max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-				ui.Row(c).Width(widget.FieldW).Children(func() { widget.Select(c, "max-concurrent", &f.limit, limits(defaultLimit)) })
+		widget.Row("runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
+			ui.Dynamic(func() {
+				_ = rev.Get()
+				runtimes := runtimesOf(p.rem.Machines(), f.machine.Get())
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.runtime, runtimes) })
 			})
-		}
-		widget.StackRow(c, "desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-			widget.TextArea(c, "desc", &f.desc, locales.FieldDescPlaceholder(), 72)
 		})
-		widget.StackRow(c, "instructions", locales.FieldInstructions(), locales.FieldInstructionsHelp(), func() {
-			widget.TextArea(c, "instructions", &f.instructions, locales.FieldInstructionsPlaceholder(), 120)
+		widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
+			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.model, "haiku") })
 		})
-		widget.Row(c, "super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
-			ui.Switch(c, &f.super).Label(locales.AgentMakeSolax())
+		widget.Row("effort", locales.FieldEffort(), locales.FieldEffortHelp(), func() {
+			ui.Dynamic(func() {
+				efforts := effortChoices(ir.Kind(f.runtime.Get()), "")
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Choose(f.effort, efforts, effortLabel) })
+			})
+		})
+		ui.Show(func() bool { return !f.super.Get() }, func() {
+			widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.limit, limits(defaultLimit)) })
+			})
+		})
+		widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+			widget.TextArea(f.desc, locales.FieldDescPlaceholder(), 72)
+		})
+		widget.StackRow("instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
+			widget.TextArea(f.instructions, locales.FieldInstructionsPlaceholder(), 120)
+		})
+		widget.Row("super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
+			ui.Switch(f.super, locales.AgentMakeSolax())
 		})
 	})
 }
@@ -439,25 +595,26 @@ func (p *Page) formView(c *ui.Context, rt *ui.Router) {
 func (p *Page) add(rt *ui.Router) {
 	f := &p.form
 	req := protocol.CreateAgentRequest{
-		Machine: f.machine, Name: strings.TrimSpace(f.name), Runtime: ir.Kind(f.runtime),
-		Model: strings.TrimSpace(f.model), Effort: strings.TrimSpace(f.effort), Description: strings.TrimSpace(f.desc), Super: f.super,
-		Instructions: strings.TrimSpace(f.instructions),
+		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: ir.Kind(f.runtime.Peek()),
+		Model: strings.TrimSpace(f.model.Peek()), Effort: strings.TrimSpace(f.effort.Peek()),
+		Description: strings.TrimSpace(f.desc.Peek()), Super: f.super.Peek(),
+		Instructions: strings.TrimSpace(f.instructions.Peek()),
 	}
-	if n, err := strconv.Atoi(f.limit); err == nil && !f.super {
+	if n, err := strconv.Atoi(f.limit.Peek()); err == nil && !f.super.Peek() {
 		req.MaxConcurrent = n
 	}
-	f.busy = true
+	f.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		a, err := c.CreateAgent(ctx, req)
 		return func() {
-			p.form = form{machine: req.Machine}
+			f.clear(req.Machine)
 			p.rem.UpsertAgent(a)
-			if rt.Path() == route.Agents() {
+			if rt != nil && ui.Untrack(rt.Path) == route.Agents() {
 				rt.Replace(route.Agent(a.Name))
 			}
 			p.rem.ReloadSetup()
 		}, err
-	}, func(error) { p.form.busy = false })
+	}, func(error) { f.busy.Set(false) })
 }
 
 const (

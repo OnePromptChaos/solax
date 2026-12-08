@@ -22,8 +22,24 @@ func (s *State) AddMessage(m protocol.Message) {
 	}
 	d.messages = append(d.messages, m)
 	slices.SortStableFunc(d.messages, func(a, b protocol.Message) int { return cmp.Compare(a.Seq, b.Seq) })
+	s.notify()
+}
+
+func (s *State) RemoveMessage(id string) {
+	d := &s.data
+	n := len(d.messages)
+	d.messages = slices.DeleteFunc(d.messages, func(m protocol.Message) bool { return m.ID == id })
+	if len(d.messages) != n {
+		s.notify()
+	}
 }
 
 func (s *State) Super() Super { return s.data.super }
 
-func (s *State) SetSuperWaiting(waiting bool) { s.data.super.Waiting = waiting }
+func (s *State) SetSuperWaiting(waiting bool) {
+	if s.data.super.Waiting == waiting {
+		return
+	}
+	s.data.super.Waiting = waiting
+	s.notify()
+}

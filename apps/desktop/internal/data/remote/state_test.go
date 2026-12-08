@@ -90,6 +90,7 @@ type server struct {
 	tasks  map[string]protocol.Task
 	items  map[string]protocol.WorkflowItem
 	events map[string][]ir.Event
+	inputs map[string][]protocol.PendingInput
 	hits   map[string]int
 	afters []string
 	fails  map[string]int
@@ -102,7 +103,7 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 	t.Helper()
 	sv := &server{
 		tasks: map[string]protocol.Task{}, items: map[string]protocol.WorkflowItem{},
-		events: map[string][]ir.Event{}, hits: map[string]int{}, fails: map[string]int{},
+		events: map[string][]ir.Event{}, inputs: map[string][]protocol.PendingInput{}, hits: map[string]int{}, fails: map[string]int{},
 		gates: map[string]chan struct{}{}, ws: make(chan net.Conn, 8), done: make(chan struct{}),
 	}
 	if init != nil {
@@ -131,6 +132,13 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 			if e.Seq > after {
 				out = append(out, e)
 			}
+		}
+		return out, true
+	}))
+	mux.HandleFunc("GET /v1/sessions/{id}/inputs", sv.one(func(r *http.Request) (any, bool) {
+		out := sv.inputs[r.PathValue("id")]
+		if out == nil {
+			out = []protocol.PendingInput{}
 		}
 		return out, true
 	}))

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
@@ -141,12 +142,10 @@ func TestLocalizedSelectValues(t *testing.T) {
 		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			value := tc.initial
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Width(180).Children(func() {
-					if next, changed := widget.Choose(c, tc.name, value, tc.values, tc.label); changed {
-						value = next
-					}
+			value := ui.NewSignal(tc.initial)
+			tt := ui.NewTester(func() {
+				ui.Row().Style(s.Width(180)).Children(func() {
+					widget.Choose(value, tc.values, tc.label)
 				})
 			}, 500, 400)
 			if err := tt.Click(tc.shown); err != nil {
@@ -155,8 +154,8 @@ func TestLocalizedSelectValues(t *testing.T) {
 			if err := tt.Click(tc.click); err != nil {
 				t.Fatal(err)
 			}
-			if value != tc.want {
-				t.Fatalf("value = %q, want %q", value, tc.want)
+			if value.Peek() != tc.want {
+				t.Fatalf("value = %q, want %q", value.Peek(), tc.want)
 			}
 		})
 	}

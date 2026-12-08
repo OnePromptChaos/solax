@@ -18,6 +18,7 @@ func (s *Shell) Start(ready func()) {
 	mygo.App.OnLocaleChanged(func(string) { mygo.App.SetMenu(s.menu()) })
 	mygo.App.WhenReady(func() {
 		s.lang = mygo.App.ChosenLocale()
+		s.langSig.Set(s.lang)
 		s.sendNote, s.setBadge, s.badge = s.systemNote, mygo.App.SetBadgeCount, -1
 		s.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title: "Solax", Width: 1360, Height: 860, MinWidth: 960, MinHeight: 520,

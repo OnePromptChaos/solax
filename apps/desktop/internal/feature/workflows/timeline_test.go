@@ -160,7 +160,7 @@ func TestRailItems(t *testing.T) {
 	if !items[0].folded || items[3].in != "live" || items[2].out != "done" || items[3].out != "future" || items[4].in != "future" {
 		t.Fatalf("items = %+v", items)
 	}
-	if items := railItems(tl, map[string]bool{"Code": true}); items[0].folded || len(items) != 7 {
+	if items := railItems(tl, func(name string) bool { return name == "Code" }); items[0].folded || len(items) != 7 {
 		t.Fatalf("open Code: items = %+v", items)
 	}
 }

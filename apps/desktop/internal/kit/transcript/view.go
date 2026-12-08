@@ -1,9 +1,11 @@
 package transcript
 
 import (
+	"slices"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -25,15 +27,13 @@ const (
 )
 
 var fadeEnds = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-	{Color: ui.Transparent, At: 0}, {Color: ui.RGB(0, 0, 0), At: 0.025},
-	{Color: ui.RGB(0, 0, 0), At: 0.95}, {Color: ui.Transparent, At: 1},
+	{Color: s.Transparent, At: 0}, {Color: s.RGB(0, 0, 0), At: 0.025},
+	{Color: s.RGB(0, 0, 0), At: 0.95}, {Color: s.Transparent, At: 1},
 }}
 
 type fold struct {
-	open bool
+	open *ui.Signal[bool]
 	set  bool
-
-	steps ui.ListState
 }
 
 type Viewer struct {
@@ -47,13 +47,9 @@ type Viewer struct {
 
 func (v *Viewer) Reset() { v.folds = nil }
 
-func (v *Viewer) open(c *ui.Context, loc string) {
+func (v *Viewer) open(loc string) {
 	if v.Open != nil {
 		v.Open(loc)
-		return
-	}
-	if rt := c.Router(); rt != nil {
-		rt.Push(loc)
 	}
 }
 
@@ -63,147 +59,223 @@ func (v *Viewer) foldFor(key string, auto bool) *fold {
 		if v.folds == nil {
 			v.folds = map[string]*fold{}
 		}
-		f = &fold{}
+		f = &fold{open: ui.NewSignal(auto)}
 		v.folds[key] = f
-	}
-	if !f.set {
-		f.open = auto
 	}
 	return f
 }
 
-func (v *Viewer) View(c *ui.Context, list *ui.ListState, blocks []Block, empty func()) {
-	pal := theme.For(c)
-	list.Key = func(i int) any { return blocks[i].key }
-	list.FollowEnd = true
-	list.FollowAnimation = &ui.Smooth
-	if len(blocks) == 0 && empty != nil {
-		ui.Column(c.Key("transcript")).Grow(1).MinHeight(0).Children(empty)
-		return
-	}
-	ui.Column(c.Key("transcript")).Grow(1).MinHeight(0).Children(func() {
-		ui.List(c, list, len(blocks), func(i int) {
-			ui.Row(c).Justify(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).MaxWidth(widget.ReadW).Children(func() {
-					v.blockView(c, pal, blocks[i])
+func (v *Viewer) View(blocks func() []Block, empty func()) {
+	all := ui.NewMemoFunc(blocks, blocksEqual)
+	byKey := ui.NewMemoFunc(func() map[string]Block {
+		bs := all.Get()
+		m := make(map[string]Block, len(bs))
+		for _, b := range bs {
+			m[b.key] = b
+		}
+		return m
+	}, nil)
+	keys := ui.NewMemoFunc(func() []string {
+		bs := all.Get()
+		out := make([]string, len(bs))
+		for i, b := range bs {
+			out[i] = b.key
+		}
+		return out
+	}, slices.Equal)
+
+	ui.Column().Key("transcript").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Show(func() bool { return len(keys.Get()) == 0 && empty != nil }, func() {
+			empty()
+		}, func() {
+			list := ui.List(keys, func(k string) string { return k }, func(k string, _ ui.ListRow) {
+				blk := ui.NewMemoFunc(func() Block { return byKey.Get()[k] }, blockEqual)
+				ui.Row().Style(s.Justify(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW)).Children(func() {
+						v.blockView(k, blk)
+					})
+				})
+			}).FollowEnd().FollowAnimation(ui.Smooth).Style(
+				s.Grow(1), s.Padding(12, widget.Gutter, 28, widget.Gutter), s.Gap(18),
+			)
+			list.Mask(ui.Mask{Image: fadeEnds})
+
+			ui.Show(func() bool { return len(keys.Get()) > 0 && !list.AtEnd() }, func() {
+				ui.Row().Key("to-end").Style(
+					s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(10), s.Justify(s.Center),
+				).Children(func() {
+					ui.ButtonBase().Key("end").Label(locales.ScrollToEnd()).Style(
+						s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center),
+						s.Background(theme.Popover),
+						theme.Floating(),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.TextColor(pal.Text)))
+						}),
+					).Children(func() {
+						ui.Icon(icon.ArrowDown).Style(s.Width(14), s.Height(14))
+					}).OnClick(func() { list.ScrollToEnd() })
 				})
 			})
-		}).Grow(1).Padding(12, widget.Gutter, 28, widget.Gutter).Gap(18).MaskLinearGradient(fadeEnds)
-		if len(blocks) > 0 && !list.AtEnd() {
-			ui.Row(c.Key("to-end")).Absolute().Left(0).Right(0).Bottom(10).Justify(ui.Center).Children(func() {
-				b := ui.ButtonBase(c.Key("end")).Size(32, 32).Radius(16).Center().Label(locales.ScrollToEnd()).TextColor(pal.TextMuted)
-				theme.Floating(b.Background(pal.Popover), pal)
-				if b.Hovered() {
-					b.TextColor(pal.Text)
-				}
-				b.Children(func() { ui.Icon(c, icon.ArrowDown).Size(14, 14) })
-				if b.Clicked() {
-					list.ScrollToEnd()
-				}
-			})
-		}
+		})
 	})
 }
 
-func (v *Viewer) blockView(c *ui.Context, pal *theme.Palette, b Block) {
-	switch b.kind {
+func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
+	switch blk.Peek().kind {
 	case blockUser:
-		ui.Row(c).Justify(ui.End).Padding(0, 0, 0, 96).Children(func() {
-			ui.Text(c, b.text).Selectable().FontSize(14).LineHeight(1.5).TextColor(pal.Text).
-				Padding(8, 14).Radius(16).Background(pal.Chip).MinWidth(0)
+		ui.Row().Style(s.Justify(s.End), s.Padding(0, 0, 0, 96)).Children(func() {
+			ui.Text(func() string { return blk.Get().text }).Selectable().Style(
+				s.FontSize(14), s.LineHeight(1.5), s.TextColor(theme.Text),
+				s.Padding(8, 14), s.Radius(16), s.Background(theme.Chip), s.MinWidth(0),
+			)
 		})
 	case blockReply:
-		ui.Column(c).Selectable().Children(func() {
-			if b.live {
-				markdown.Stream(c, b.text, &v.md)
-			} else {
-				markdown.View(c, b.text, &v.md)
+		ui.Column().Selectable().Children(func() {
+			if blk.Peek().live {
+				markdown.Stream(
+					func() string { return blk.Get().text },
+					func() bool { return !blk.Get().live },
+					&v.md,
+				)
+				return
 			}
+			markdown.View(func() string { return blk.Get().text }, &v.md)
 		})
 	case blockSteps:
-		v.stepsView(c, pal, b)
+		v.stepsView(key, blk)
 	case blockNote:
-		noteView(c, pal, b)
+		noteView(blk)
 	case blockEvent:
-		v.eventView(c, pal, b)
+		v.eventView(blk)
 	case blockWorking:
-		workingView(c, pal)
+		workingView()
 	}
 }
 
-func noteView(c *ui.Context, pal *theme.Palette, b Block) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		col := pal.TextMuted
-		if b.warn {
-			widget.StatusIcon(c, "failed", true, 14)
-			col = pal.Danger
-		}
-		ui.Text(c, b.text).FontSize(12.5).TextColor(col).MinWidth(0).Selectable()
+func noteView(blk *ui.Memo[Block]) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Show(func() bool { return blk.Get().warn }, func() {
+			widget.StatusIcon("failed", true, 14)
+		})
+		ui.Text(func() string { return blk.Get().text }).Selectable().Style(
+			s.FontSize(12.5), s.MinWidth(0),
+			s.TextColor(func() s.Color {
+				pal := theme.For()
+				if blk.Get().warn {
+					return pal.Danger
+				}
+				return pal.TextMuted
+			}),
+		)
 	})
 }
 
-func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
-	ev := b.ev
-	svg, state, detail, action := icon.Agent, ev.state, "", locales.OpenTask()
-	target := route.Task(ev.id)
-	switch ev.kind {
-	case "task":
-		if j, ok := v.Task(ev.id); ok {
-			detail = j.Title
+func (v *Viewer) eventView(blk *ui.Memo[Block]) {
+	type eventInfo struct {
+		svg      *ui.SVG
+		name     string
+		state    string
+		detail   string
+		action   string
+		target   string
+		question bool
+	}
+	info := ui.NewMemo(func() eventInfo {
+		ev := blk.Get().ev
+		out := eventInfo{
+			svg:    icon.Agent,
+			name:   ev.name,
+			state:  ev.state,
+			action: locales.OpenTask(),
+			target: route.Task(ev.id),
 		}
-	case "workflow":
-		svg, action, target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
-		w, known := v.Run(ev.id)
-		switch {
-		case ev.question != "":
-			svg, detail = icon.Question, ev.question
-			if !known || w.State == protocol.WorkflowWaiting {
-				action = locales.WorkflowAnswer()
-			} else {
-				state = ""
+		switch ev.kind {
+		case "task":
+			if v.Task != nil {
+				if j, ok := v.Task(ev.id); ok {
+					out.detail = j.Title
+				}
 			}
-		case ev.state == "failed" && w.Error != "":
-			detail = w.Error
+		case "workflow":
+			out.svg, out.action, out.target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
+			var w protocol.Workflow
+			var known bool
+			if v.Run != nil {
+				w, known = v.Run(ev.id)
+			}
+			switch {
+			case ev.question != "":
+				out.svg, out.detail, out.question = icon.Question, ev.question, true
+				if !known || w.State == protocol.WorkflowWaiting {
+					out.action = locales.WorkflowAnswer()
+				} else {
+					out.state = ""
+				}
+			case ev.state == "failed" && w.Error != "":
+				out.detail = w.Error
+			}
 		}
-	}
-	m := runMark(state)
-	card := ui.ButtonBase(c.Key("event")).AlignSelf(ui.Stretch).MaxWidth(eventW).
-		Padding(10, 14, 10, 10).Gap(10).AlignItems(ui.Center).Radius(12).Border(1, pal.Divider).
-		Label(ev.name + " " + text.StateWord(state) + " " + action)
-	switch {
-	case widget.PanelShows(target):
-		card.Background(pal.RowSelected).BorderColor(ui.Transparent)
-	case card.Hovered():
-		card.Background(pal.RowHover)
-	}
+		return out
+	})
+
+	card := ui.ButtonBase().Key("event").Group().Label(func() string {
+		in := info.Get()
+		return in.name + " " + text.StateWord(in.state) + " " + in.action
+	}).Style(
+		s.AlignSelf(s.Stretch), s.MaxWidth(eventW),
+		s.Padding(10, 14, 10, 10), s.Gap(10), s.Align(s.Center), s.Radius(12), s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if widget.PanelShows(info.Get().target) {
+				return s.Of(s.Background(pal.RowSelected), s.BorderColor(s.Transparent))
+			}
+			return s.Of(s.BorderColor(pal.Divider), s.Hover(s.Background(pal.RowHover)))
+		}),
+	)
 	card.Children(func() {
-		widget.Avatar(c, svg, m)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, ev.name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0)
-				if state != "" {
-					widget.Chip(c, text.StateWord(state), m)
-				}
+		widget.AvatarDynamic(
+			func() *ui.SVG { return info.Get().svg },
+			func() widget.Mark { return runMark(info.Get().state) },
+		)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return info.Get().name }).Style(
+					s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				)
+				ui.Show(func() bool { return info.Get().state != "" }, func() {
+					widget.ChipDynamic(
+						func() string { return text.StateWord(info.Get().state) },
+						func() widget.Mark { return runMark(info.Get().state) },
+					)
+				})
 			})
-			if detail != "" {
-				t := ui.Text(c, detail).FontSize(12.5).LineHeight(1.4).TextColor(pal.TextMuted).MaxLines(1).Ellipsis("…").MinWidth(0)
-				if ev.question != "" {
-					t.MaxLines(2)
-				}
-			}
+			ui.Show(func() bool { return info.Get().detail != "" }, func() {
+				ui.Text(func() string { return info.Get().detail }).Style(
+					s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
+					s.Ellipsis("…"), s.MinWidth(0),
+					s.MaxLines(func() int {
+						if info.Get().question {
+							return 2
+						}
+						return 1
+					}),
+				)
+			})
 		})
-		fg := pal.TextMuted
-		if card.Hovered() {
-			fg = pal.Text
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Margin(0, 0, 0, 16).Children(func() {
-			ui.Text(c, action).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
-			ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 16)).Children(func() {
+			ui.Text(func() string { return info.Get().action }).Style(
+				s.FontSize(12.5), s.FontWeight(500), s.SingleLine(true),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
+				}),
+			)
+			ui.Icon(icon.Chevron).Style(s.Width(8), s.Height(8), s.TextColor(theme.TextFaint))
 		})
 	})
-	if card.Clicked() {
-		v.open(c, target)
-	}
+	card.OnClick(func() { v.open(info.Peek().target) })
 }
 
 func runMark(state string) widget.Mark {
@@ -220,101 +292,126 @@ func runMark(state string) widget.Mark {
 	return widget.MarkQuiet
 }
 
-func (v *Viewer) stepsView(c *ui.Context, pal *theme.Palette, b Block) {
-	f := v.foldFor(b.key, b.live)
-	p := ui.CollapsibleBase(c.Key(b.key), &f.open)
-	tr := p.Trigger.Gap(8).AlignItems(ui.Center).Padding(2, 0).AlignSelf(ui.Start).
-		Label(stepsTitle(b)).Cursor(ui.CursorPointer)
-	fg := pal.TextMuted
-	if tr.Hovered() {
-		fg = pal.Text
-	}
-	tr.Children(func() {
-		stepIcons(c, pal, b)
-		ui.Text(c, stepsTitle(b)).FontSize(13).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0)
-		ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint).Rotate(90 * p.Progress()).Shrink(0)
+func (v *Viewer) stepsView(key string, blk *ui.Memo[Block]) {
+	f := v.foldFor(key, blk.Peek().live)
+	ui.Watch(func() bool { return blk.Get().live }, func(live, _ bool) {
+		if !f.set {
+			f.open.Set(live)
+		}
 	})
-	if tr.Changed() {
-		f.set = true
-	}
-	if !f.open && p.Progress() == 0 {
-		return
-	}
-	p.Panel(func() {
-		w := &f.steps
-		w.Key = func(i int) any { return b.steps[i].id }
-		w.FollowEnd = b.live
-		w.FollowAnimation = &ui.Smooth
-		ui.Column(c).Margin(8, 0, 2, 5).MaxWidth(stepsW).BorderWidth(0, 0, 0, 1).BorderColor(pal.Divider).Children(func() {
-			l := ui.List(c, w, len(b.steps), func(i int) {
-				ui.Column(c).Padding(5, 12, 5, 14).Children(func() { v.stepView(c, pal, b.steps[i]) })
-			}).MaxHeight(stepsH).Shrink(0)
-			first, _ := w.Visible()
-			if m, ok := windowFade(first > 0, !w.AtEnd()); ok {
-				l.MaskLinearGradient(m)
+
+	p := ui.CollapsibleBase(f.open)
+	tr := p.Trigger.Key(key).Group().Label(func() string { return stepsTitle(blk.Get()) }).Style(
+		s.Gap(8), s.Align(s.Center), s.Padding(2, 0), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer),
+	)
+	tr.OnChange(func() { f.set = true })
+	tr.Children(func() {
+		stepIcons(blk)
+		ui.Text(func() string { return stepsTitle(blk.Get()) }).Style(
+			s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
+			}),
+		)
+		ui.Icon(icon.Chevron).Style(
+			s.Width(8), s.Height(8), s.TextColor(theme.TextFaint), s.NoShrink(true),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}),
+			s.Dynamic(func() s.Attr {
+				if f.open.Get() {
+					return s.Rotate(90)
+				}
+				return s.Rotate(0)
+			}),
+		)
+	})
+	p.Panel(func(panel ui.Element) {
+		stepByID := ui.NewMemoFunc(func() map[string]step {
+			ss := blk.Get().steps
+			m := make(map[string]step, len(ss))
+			for _, st := range ss {
+				m[st.id] = st
+			}
+			return m
+		}, nil)
+		stepIDs := ui.NewMemoFunc(func() []string {
+			ss := blk.Get().steps
+			out := make([]string, len(ss))
+			for i, st := range ss {
+				out[i] = st.id
+			}
+			return out
+		}, slices.Equal)
+		ui.Column().Style(
+			s.Margin(8, 0, 2, 5), s.MaxWidth(stepsW),
+			s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider),
+		).Children(func() {
+			l := ui.List(stepIDs, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+				st := ui.NewMemoFunc(func() step { return stepByID.Get()[id] }, stepEqual)
+				ui.Column().Style(s.Padding(5, 12, 5, 14)).Children(func() { v.stepView(id, st) })
+			}).Style(s.MaxHeight(stepsH), s.NoShrink(true))
+			if blk.Peek().live {
+				l.FollowEnd().FollowAnimation(ui.Smooth)
 			}
 		})
 	})
 }
 
-func windowFade(top, bottom bool) (ui.LinearGradient, bool) {
-	if !top && !bottom {
-		return ui.LinearGradient{}, false
+func stepIcons(blk *ui.Memo[Block]) {
+	type iconBar struct {
+		live  bool
+		icons []*ui.SVG
 	}
-	at := float32(fadeH) / stepsH
-	opaque := ui.RGB(0, 0, 0)
-	g := ui.LinearGradient{Angle: 180}
-	if top {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: ui.Transparent, At: 0}, ui.GradientStop{Color: opaque, At: at})
-	} else {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: opaque, At: 0})
-	}
-	if bottom {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: opaque, At: 1 - at}, ui.GradientStop{Color: ui.Transparent, At: 1})
-	} else {
-		g.Stops = append(g.Stops, ui.GradientStop{Color: opaque, At: 1})
-	}
-	return g, true
-}
+	bar := ui.NewMemoFunc(func() iconBar {
+		b := blk.Get()
+		var icons []*ui.SVG
+		for _, st := range b.steps {
+			ic := stepIcon(st)
+			if len(icons) == 0 || icons[len(icons)-1] != ic {
+				icons = append(icons, ic)
+			}
+		}
+		if len(icons) > 4 {
+			icons = icons[len(icons)-4:]
+		}
+		return iconBar{live: b.live, icons: icons}
+	}, func(a, b iconBar) bool {
+		return a.live == b.live && slices.Equal(a.icons, b.icons)
+	})
 
-func stepIcons(c *ui.Context, pal *theme.Palette, b Block) {
-	var icons []*ui.SVG
-	for _, s := range b.steps {
-		i := stepIcon(s)
-		if len(icons) == 0 || icons[len(icons)-1] != i {
-			icons = append(icons, i)
-		}
-	}
-	if len(icons) > 4 {
-		icons = icons[len(icons)-4:]
-	}
-	ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-		coin := func(i int) ui.Element {
-			e := ui.Box(c).Size(24, 24).Radius(12).Center().Shrink(0).Background(pal.Card).
-				Border(1, pal.Divider).TextColor(pal.TextMuted)
-			if i > 0 {
-				e.Margin(0, 0, 0, -10)
+	ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		ui.Dynamic(func() {
+			ib := bar.Get()
+			coin := func(i int) ui.Element {
+				attrs := []s.Attr{
+					s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Background(theme.Card), s.BorderWidth(1), s.BorderColor(theme.Divider), s.TextColor(theme.TextMuted),
+				}
+				if i > 0 {
+					attrs = append(attrs, s.Margin(0, 0, 0, -10))
+				}
+				return ui.Box().Style(attrs...)
 			}
-			return e
-		}
-		if b.live {
-			coin(0).Children(func() { widget.StatusIcon(c, "running", false, 12) })
-		}
-		for i, svg := range icons {
-			n := i
-			if b.live {
-				n++
+			if ib.live {
+				coin(0).Children(func() { widget.StatusIcon("running", false, 12) })
 			}
-			coin(n).Children(func() { ui.Icon(c, svg).Size(12, 12) })
-		}
+			for i, svg := range ib.icons {
+				n := i
+				if ib.live {
+					n++
+				}
+				ic := svg
+				coin(n).Children(func() { ui.Icon(ic).Style(s.Width(12), s.Height(12)) })
+			}
+		})
 	})
 }
 
-func stepIcon(s step) *ui.SVG {
-	if s.kind == ir.ItemReasoning {
+func stepIcon(st step) *ui.SVG {
+	if st.kind == ir.ItemReasoning {
 		return icon.Thought
 	}
-	switch s.tool.Class {
+	switch st.tool.Class {
 	case ir.ToolShell, ir.ToolScript:
 		return icon.Agent
 	case ir.ToolFileRead:
@@ -331,80 +428,162 @@ func stepIcon(s step) *ui.SVG {
 	return icon.Tool
 }
 
-func workingView(c *ui.Context, pal *theme.Palette) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
-		widget.StatusIcon(c, "running", false, 12)
-		ui.Text(c, locales.ChatWorking()).FontSize(13).TextColor(pal.TextMuted).SingleLine()
+func workingView() {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(2, 0)).Children(func() {
+		widget.StatusIcon("running", false, 12)
+		ui.Text(locales.ChatWorking()).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true))
 	})
 }
 
-func (v *Viewer) stepView(c *ui.Context, pal *theme.Palette, s step) {
-	if s.kind == ir.ItemReasoning {
-		ui.Column(c).Gap(3).Children(func() {
-			head := thoughtFor(s.took)
-			if s.running() {
-				head = locales.ThinkingNow()
-			}
-			ui.Text(c, head).FontSize(13).FontWeight(500).TextColor(pal.Text)
-			if s.text != "" {
-				ui.Text(c, s.text).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted).Selectable()
-			}
+func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
+	if st.Peek().kind == ir.ItemReasoning {
+		ui.Column().Style(s.Gap(3)).Children(func() {
+			ui.Text(func() string {
+				cur := st.Get()
+				if cur.running() {
+					return locales.ThinkingNow()
+				}
+				return thoughtFor(cur.took)
+			}).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text))
+			ui.Show(func() bool { return st.Get().text != "" }, func() {
+				ui.Text(func() string { return st.Get().text }).Selectable().Style(
+					s.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted),
+				)
+			})
 		})
 		return
 	}
-	t := s.tool
-	out := strings.TrimSpace(t.Output)
-	more := out != "" || len(t.Files) > 0
-	head := func(progress float32) {
-		ui.Text(c, toolVerb(t)).FontSize(13).FontWeight(500).TextColor(pal.Text).SingleLine().Shrink(0)
-		ui.Text(c, toolArg(t)).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
-		switch {
-		case s.running():
-			widget.StatusIcon(c, "running", false, 11)
-		case s.status == ir.StatusFailed || s.status == ir.StatusDeclined || exitFailed(t):
-			ui.Text(c, failure(s)).FontSize(11.5).TextColor(pal.Danger).SingleLine().Shrink(0)
+
+	hasMore := ui.NewMemo(func() bool {
+		t := st.Get().tool
+		if t == nil {
+			return false
 		}
-		if s.took >= time.Second && !s.running() {
-			ui.Text(c, seconds(s.took)).FontSize(11.5).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
-		}
-		if more {
-			ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint).Rotate(90 * progress).Shrink(0)
-		}
-	}
-	if !more {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).MinHeight(20).Children(func() { head(0) })
-		return
-	}
-	f := v.foldFor("step-"+s.id, false)
-	p := ui.CollapsibleBase(c.Key("step-"+s.id), &f.open)
-	tr := p.Trigger.Gap(6).AlignItems(ui.Center).MinHeight(20).Label(toolVerb(t) + " " + toolArg(t)).Cursor(ui.CursorPointer)
-	tr.Children(func() { head(p.Progress()) })
-	if tr.Changed() {
-		f.set = true
-	}
-	if !f.open && p.Progress() == 0 {
-		return
-	}
-	p.Panel(func() {
-		ui.Column(c).Gap(4).Margin(6, 0, 0, 0).Padding(8, 10).Radius(8).Background(pal.Chip).Children(func() {
-			for _, fc := range t.Files {
-				ui.Text(c, fc.Op+" "+fc.Path).Font("monospace").FontSize(11.5).TextColor(pal.TextMuted).Selectable()
-			}
-			if out != "" {
-				ui.Text(c, out).Font("monospace").FontSize(11.5).LineHeight(1.4).TextColor(pal.Text).MaxLines(24).Selectable()
-			}
+		return strings.TrimSpace(t.Output) != "" || len(t.Files) > 0
+	})
+
+	head := func(open *ui.Signal[bool]) {
+		ui.Text(func() string { return toolVerb(st.Get().tool) }).Style(
+			s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
+		)
+		ui.Text(func() string { return toolArg(st.Get().tool) }).Style(
+			s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+		)
+		ui.Show(func() bool { return st.Get().running() }, func() {
+			widget.StatusIcon("running", false, 11)
+		}, func() {
+			ui.Show(func() bool {
+				cur := st.Get()
+				return cur.status == ir.StatusFailed || cur.status == ir.StatusDeclined || exitFailed(cur.tool)
+			}, func() {
+				ui.Text(func() string { return failure(st.Get()) }).Style(
+					s.FontSize(11.5), s.TextColor(theme.Danger), s.SingleLine(true), s.NoShrink(true),
+				)
+			})
 		})
+		ui.Show(func() bool {
+			cur := st.Get()
+			return cur.took >= time.Second && !cur.running()
+		}, func() {
+			ui.Text(func() string { return seconds(st.Get().took) }).Style(
+				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+			)
+		})
+		if open != nil {
+			ui.Icon(icon.Chevron).Style(
+				s.Width(8), s.Height(8), s.TextColor(theme.TextFaint), s.NoShrink(true),
+				ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}),
+				s.Dynamic(func() s.Attr {
+					if open.Get() {
+						return s.Rotate(90)
+					}
+					return s.Rotate(0)
+				}),
+			)
+		}
+	}
+
+	ui.Show(hasMore, func() {
+		f := v.foldFor("step-"+id, false)
+		p := ui.CollapsibleBase(f.open)
+		tr := p.Trigger.Key("step-" + id).Label(func() string {
+			t := st.Get().tool
+			return toolVerb(t) + " " + toolArg(t)
+		}).Style(s.Gap(6), s.Align(s.Center), s.MinHeight(20), s.Cursor(s.CursorPointer))
+		tr.OnChange(func() { f.set = true })
+		tr.Children(func() { head(f.open) })
+		p.Panel(func(panel ui.Element) {
+			ui.Column().Style(
+				s.Gap(4), s.Margin(6, 0, 0, 0), s.Padding(8, 10), s.Radius(8), s.Background(theme.Chip),
+			).Children(func() {
+				ui.Dynamic(func() {
+					t := st.Get().tool
+					if t == nil {
+						return
+					}
+					for _, fc := range t.Files {
+						ui.Text(fc.Op + " " + fc.Path).Selectable().Style(
+							s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextMuted),
+						)
+					}
+					if out := strings.TrimSpace(t.Output); out != "" {
+						ui.Text(out).Selectable().Style(
+							s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.4), s.TextColor(theme.Text), s.MaxLines(24),
+						)
+					}
+				})
+			})
+		})
+	}, func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinHeight(20)).Children(func() { head(nil) })
 	})
 }
 
-func exitFailed(t *ir.ToolCall) bool { return t.ExitCode != nil && *t.ExitCode != 0 }
+func blocksEqual(a, b []Block) bool {
+	return slices.EqualFunc(a, b, blockEqual)
+}
 
-func failure(s step) string {
+func blockEqual(a, b Block) bool {
+	if a.kind != b.kind || a.key != b.key || a.text != b.text || a.live != b.live || a.warn != b.warn || a.ev != b.ev {
+		return false
+	}
+	return slices.EqualFunc(a.steps, b.steps, stepEqual)
+}
+
+func stepEqual(a, b step) bool {
+	if a.id != b.id || a.kind != b.kind || a.text != b.text || a.status != b.status || a.took != b.took {
+		return false
+	}
+	return toolEqual(a.tool, b.tool)
+}
+
+func toolEqual(a, b *ir.ToolCall) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.Name != b.Name || a.Class != b.Class || a.Output != b.Output || string(a.Input) != string(b.Input) {
+		return false
+	}
+	if (a.ExitCode == nil) != (b.ExitCode == nil) {
+		return false
+	}
+	if a.ExitCode != nil && *a.ExitCode != *b.ExitCode {
+		return false
+	}
+	return slices.Equal(a.Files, b.Files)
+}
+
+func exitFailed(t *ir.ToolCall) bool { return t != nil && t.ExitCode != nil && *t.ExitCode != 0 }
+
+func failure(st step) string {
 	switch {
-	case s.status == ir.StatusDeclined:
+	case st.status == ir.StatusDeclined:
 		return locales.StepDeclined()
-	case s.tool.ExitCode != nil && *s.tool.ExitCode != 0:
-		return locales.StepExit(*s.tool.ExitCode)
+	case st.tool != nil && st.tool.ExitCode != nil && *st.tool.ExitCode != 0:
+		return locales.StepExit(*st.tool.ExitCode)
 	}
 	return locales.StateFailed()
 }

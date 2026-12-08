@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -13,6 +14,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
+	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -22,80 +24,148 @@ type Page struct {
 	errText func(error) string
 	open    func(loc string)
 
-	viewer      transcript.Viewer
-	list        ui.ListState
-	followTask  string
-	followDraft string
-	stopping    bool
+	viewer   transcript.Viewer
+	draft    *ui.Signal[string]
+	stopping bool
 }
 
 func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string, open func(loc string)) *Page {
 	return &Page{
 		rem: rem, confirm: confirm, errText: errText, open: open,
 		viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run},
+		draft:  ui.NewSignal(""),
 	}
 }
 
 func (p *Page) Reset() {
-	p.followTask, p.followDraft = "", ""
-	p.list = ui.ListState{}
+	p.draft.Set("")
 	p.viewer.Reset()
 }
 
-func (p *Page) View(c *ui.Context, r *ui.Route) {
+func (p *Page) View(r *ui.Route) {
 	id := r.Param("id")
-	j, ok := p.rem.Task(id)
-	if !ok {
-		r.Title(id)
-		conn := p.rem.Conn()
-		widget.Missing(c, widget.MissingSpec{
-			Icon: icon.Tasks, ID: id,
-			Loaded: p.rem.Loaded(), Offline: conn.State == remote.Disconnected, Gone: p.rem.TaskNotFound(id), Error: p.errText(conn.Err),
-			Title: locales.TaskNotFound(), Open: p.open,
-		})
-		return
+	inPanel := widget.InPanel()
+	rev := widget.Track(p.rem)
+
+	// Each route page is mounted once per task ID, so reset the draft for a newly opened task.
+	draft := p.draft
+	if draft.Peek() != "" {
+		c := ui.Current()
+		c.Post(func() { draft.Set("") })
 	}
-	r.Title(j.Title)
-	p.detail(c, j)
+
+	r.Title(func() string {
+		_ = rev.Get()
+		if j, ok := p.rem.Task(id); ok {
+			return j.Title
+		}
+		return id
+	})
+
+	found := ui.NewMemo(func() bool {
+		_ = rev.Get()
+		_, ok := p.rem.Task(id)
+		return ok
+	})
+
+	ui.Show(found, func() {
+		widget.WithPanelIf(inPanel, func() { p.detail(id, rev) })
+	}, func() {
+		widget.WithPanelIf(inPanel, func() {
+			widget.Missing(func() widget.MissingSpec {
+				_ = rev.Get()
+				conn := p.rem.Conn()
+				return widget.MissingSpec{
+					Icon: icon.Tasks, ID: id,
+					Loaded: p.rem.Loaded(), Offline: conn.State == remote.Disconnected,
+					Gone: p.rem.TaskNotFound(id), Error: p.errText(conn.Err),
+					Title: locales.TaskNotFound(), Open: p.open,
+				}
+			})
+		})
+	})
 }
 
-func (p *Page) detail(c *ui.Context, j protocol.Task) {
-	pal := theme.For(c)
-	if p.followTask != j.ID {
-		p.followTask, p.followDraft = j.ID, ""
+func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
+	task := func() protocol.Task {
+		_ = rev.Get()
+		j, _ := p.rem.Task(id)
+		return j
 	}
-	widget.Header(c, widget.PageSpec{Title: j.Title, Sub: j.Agent + " · " + text.StateWord(string(j.State)), Actions: func() {
-		if j.State.Active() && widget.Button(c, "cancel", locales.TaskCancel(), widget.PlainButton, false) {
-			p.askCancel(j)
-		}
-	}})
-	ses := p.rem.Session(j.SessionID)
-	blocks := transcript.WithWorking(transcript.TaskBlocks(j, ses.Events, transcript.LiveItems(ses.Live)), j.State.Active())
-	p.viewer.View(c, &p.list, blocks, nil)
-	closed := j.State == protocol.TaskCancelled
-	steer := j.State == protocol.TaskRunning
-	placeholder := locales.TaskFollowUp(j.Agent)
-	switch {
-	case closed:
-		placeholder = locales.TaskWasCancelled()
-	case steer:
-		placeholder = locales.TaskSteer(j.Agent)
+	peekTask := func() protocol.Task {
+		j, _ := p.rem.Task(id)
+		return j
 	}
-	cm := widget.Composer{
-		Key: "follow-up", Placeholder: placeholder, Draft: &p.followDraft,
-		Commands: p.rem.TaskCommands(j), Disabled: closed,
-		Info: func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				p.place(c, pal, j)
+
+	widget.Header(widget.PageSpec{
+		TitleFunc: func() string { return task().Title },
+		SubFunc: func() string {
+			j := task()
+			return j.Agent + " · " + text.StateWord(string(j.State))
+		},
+		Actions: func() {
+			ui.Show(func() bool { return task().State.Active() }, func() {
+				widget.Button(locales.TaskCancel(), widget.PlainButton, false, func() {
+					p.askCancel(peekTask())
+				})
 			})
 		},
-		Send: func(text string) { p.followUp(j.ID, text, steer) },
+	})
+
+	p.viewer.View(func() []transcript.Block {
+		j := task()
+		ses := p.rem.Session(j.SessionID)
+		return transcript.WithWorking(
+			transcript.TaskBlocks(j, ses.Events, transcript.LiveItems(ses.Live)),
+			j.State.Active(),
+		)
+	}, nil)
+
+	canSteer := func() bool {
+		j := task()
+		return j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
 	}
-	if steer {
-		id := j.ID
-		cm.Stop = func() { p.interrupt(id) }
-	}
-	cm.View(c)
+
+	widget.PendingTray(widget.PendingSpec{
+		Inputs: func() []protocol.PendingInput {
+			return p.rem.Session(task().SessionID).Inputs
+		},
+		CanSteer: canSteer,
+		ShowFrom: true,
+		Steer:    func(inputID string) { p.steerInput(peekTask().SessionID, inputID) },
+		Cancel:   func(inputID string) { p.cancelInput(peekTask().SessionID, inputID) },
+	})
+
+	widget.Composer{
+		Key: "follow-up",
+		PlaceholderFunc: func() string {
+			j := task()
+			switch {
+			case j.State == protocol.TaskCancelled:
+				return locales.TaskWasCancelled()
+			case j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j):
+				return locales.TaskSteer(j.Agent)
+			case j.State == protocol.TaskRunning:
+				return locales.TaskQueue(j.Agent)
+			}
+			return locales.TaskFollowUp(j.Agent)
+		},
+		Draft:    p.draft,
+		Commands: func() []ir.Command { return p.rem.TaskCommands(task()) },
+		Disabled: func() bool { return task().State == protocol.TaskCancelled },
+		CanStop:  func() bool { return task().State == protocol.TaskRunning },
+		Info: func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				p.place(task)
+			})
+		},
+		Send: func(body string) {
+			j := peekTask()
+			steer := j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
+			p.followUp(j.ID, body, steer)
+		},
+		Stop: func() { p.interrupt(id) },
+	}.View()
 }
 
 func (p *Page) askCancel(j protocol.Task) {
@@ -112,14 +182,14 @@ func (p *Page) askCancel(j protocol.Task) {
 	})
 }
 
-func (p *Page) followUp(id, text string, steer bool) {
-	p.followDraft = ""
+func (p *Page) followUp(id, body string, steer bool) {
+	p.draft.Set("")
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		send := c.FollowUp
 		if steer {
 			send = c.Steer
 		}
-		nj, err := send(ctx, id, text)
+		nj, err := send(ctx, id, body)
 		return func() { p.rem.UpsertTask(nj) }, err
 	}, nil)
 }
@@ -135,18 +205,37 @@ func (p *Page) interrupt(id string) {
 	}, func(error) { p.stopping = false })
 }
 
-func (p *Page) place(c *ui.Context, pal *theme.Palette, j protocol.Task) {
-	part := func(svg *ui.SVG, text string) {
-		ui.Icon(c, svg).Size(13, 13).TextColor(pal.TextMuted).Shrink(0)
-		ui.Text(c, text).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
+func (p *Page) steerInput(sessionID, inputID string) {
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		return nil, c.SteerSessionInput(ctx, sessionID, inputID)
+	}, nil)
+}
+
+func (p *Page) cancelInput(sessionID, inputID string) {
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		return nil, c.CancelSessionInput(ctx, sessionID, inputID)
+	}, nil)
+}
+
+func (p *Page) place(task func() protocol.Task) {
+	part := func(svg *ui.SVG, label func() string) {
+		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	}
-	part(icon.Agent, j.Agent)
-	if j.Project != "" {
-		part(icon.Folder, j.Project)
-	}
-	if a, ok := agentOf(j, p.rem.Agents()); ok && a.Machine != "" {
-		part(icon.Machine, a.Machine)
-	}
+	part(icon.Agent, func() string { return task().Agent })
+	ui.Show(func() bool { return task().Project != "" }, func() {
+		part(icon.Folder, func() string { return task().Project })
+	})
+	machine := ui.NewMemo(func() string {
+		j := task()
+		if a, ok := agentOf(j, p.rem.Agents()); ok {
+			return a.Machine
+		}
+		return ""
+	})
+	ui.Show(func() bool { return machine.Get() != "" }, func() {
+		part(icon.Machine, machine.Get)
+	})
 }
 
 func agentOf(j protocol.Task, agents []protocol.Agent) (protocol.Agent, bool) {

@@ -30,14 +30,16 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	rem.Seed(snap)
 	p := New(rem)
 	rt := ui.NewRouter(loc)
-	rt.Transition = ui.TransitionNone
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) {
+	rt.Transition = ui.PageNone
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
 			if r.Match(route.Machines()) {
-				p.View(c, r)
+				p.View(r)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
 	}, 1240, 1400)
 	return p, rt, tt
@@ -79,25 +81,25 @@ func TestPage(t *testing.T) {
 
 func TestApprove(t *testing.T) {
 	p, _, tt := open(t, sample(), route.Machines())
-	if a, ok := tt.Access(locales.Approve()); !ok || !a.Disabled {
+	if a, ok := tt.AccessNamed(locales.Approve()); !ok || !a.Disabled {
 		t.Fatalf("Approve with no code: %+v", a)
 	}
 	click(t, tt, codeField)
 	tt.Type(" ABCD-1234 ")
 	tt.Frame()
-	if a, _ := tt.Access(locales.Approve()); a.Disabled {
+	if a, _ := tt.AccessNamed(locales.Approve()); a.Disabled {
 		t.Fatal("Approve stays off with a code")
 	}
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	click(t, tt, locales.Approve())
-	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.code != " ABCD-1234 " {
-		t.Fatalf("offline approve: errors %v, code %q", errs, p.code)
+	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.code.Peek() != " ABCD-1234 " {
+		t.Fatalf("offline approve: errors %v, code %q", errs, p.code.Peek())
 	}
 
 	p.Reset()
 	tt.Frame()
-	if a, _ := tt.Access(codeField); a.Value != "" {
+	if a, _ := tt.AccessNamed(codeField); a.Value != "" {
 		t.Fatalf("code after Reset = %q", a.Value)
 	}
 }

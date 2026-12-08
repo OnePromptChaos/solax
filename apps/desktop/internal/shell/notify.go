@@ -80,7 +80,7 @@ func (s *Shell) TasksSynced(first bool) {
 }
 
 func (s *Shell) openItem() (string, bool) {
-	path := s.detailPath()
+	path := s.peekDetailPath()
 	if id, ok := route.TaskID(path); ok {
 		return id, true
 	}
@@ -117,11 +117,11 @@ func (s *Shell) systemNote(loc, title, body string) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
-	gen := s.gen
+	gen := s.gen.Peek()
 	n := mygo.NewNotification(mygo.NotificationOptions{ID: loc, Group: "solax", Title: title, Body: body})
 	n.OnClick(func() {
 		s.Update(func() {
-			if s.gen == gen {
+			if s.gen.Peek() == gen {
 				s.Open(loc)
 			}
 			s.show()
