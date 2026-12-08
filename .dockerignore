@@ -1,0 +1,4 @@
+*
+!dist/
+!dist/solax-linux-*
+!docker-entrypoint.sh
