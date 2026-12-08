@@ -65,6 +65,7 @@ func (s step) running() bool { return s.status == ir.StatusInProgress }
 func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 	var t builder
 	started := map[string]time.Time{}
+	itemWork := map[string]*ir.Event{}
 	var work *ir.Event
 	for i := range evs {
 		e := &evs[i]
@@ -72,17 +73,21 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 			work = e
 		}
 		before := len(t.blocks)
+		var origin *ir.Event
 		switch e.Type {
 		case ir.ItemStarted:
 			if e.Item == nil {
 				continue
 			}
 			started[e.Item.ID] = e.At
+			itemWork[e.Item.ID] = work
 			if e.Item.Kind == ir.ItemToolCall && e.Item.Tool != nil {
 				t.addStep(step{id: e.Item.ID, kind: ir.ItemToolCall, tool: e.Item.Tool, status: ir.StatusInProgress})
+				origin = itemWork[e.Item.ID]
 			}
 		case ir.ItemCompleted:
 			if e.Item != nil {
+				origin = itemWork[e.Item.ID]
 				t.item(e.Item, took(started[e.Item.ID], e.At))
 			}
 		case ir.TurnCompleted:
@@ -97,7 +102,9 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 		}
 		if len(t.blocks) > before {
 			b := &t.blocks[before]
-			b.start = work
+			if b.kind != blockUser {
+				b.start = earlierEvent(origin, work)
+			}
 			if b.kind == blockReply {
 				work = nil
 			}
@@ -111,16 +118,17 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 	}
 	for _, id := range slices.Sorted(maps.Keys(live)) {
 		l := live[id]
+		start := earlierEvent(itemWork[id], work)
 		switch l.Kind {
 		case "reasoning":
 			before := len(t.blocks)
 			t.addStep(step{id: id, kind: ir.ItemReasoning, text: l.Text, status: ir.StatusInProgress})
 			if len(t.blocks) > before {
-				t.blocks[before].start = work
+				t.blocks[before].start = start
 			}
 		case "text":
 			if strings.TrimSpace(l.Text) != "" {
-				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: work})
+				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: start})
 			}
 		}
 	}
@@ -241,7 +249,7 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 				pending = lead{}
 			}
 		case b.kind == blockReply && !b.live:
-			leads = append(leads, lead{b.start, b.text, pending.steps})
+			leads = append(leads, lead{earlierEvent(pending.start, b.start), b.text, pending.steps})
 			pending = lead{}
 		case b.kind == blockReply:
 			tail = append(tail, b)
@@ -328,7 +336,8 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 			walk(leads[next : next+k])
 			carry(l)
 			next += k + 1
-			insertWork(l.start, append(take(false), reply)...)
+			start := earlierEvent(carried.start, l.start)
+			insertWork(start, append(take(false), reply)...)
 		}
 	}
 	walk(leads[next:])
@@ -336,9 +345,30 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 	start := carried.start
 	insertWork(start, take(busy)...)
 	for _, b := range tail {
-		insertWork(b.start, b)
+		insertWork(earlierEvent(start, b.start), b)
 	}
 	return out
+}
+
+func earlierEvent(a, b *ir.Event) *ir.Event {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	case a.Seq != 0 && b.Seq != 0:
+		if a.Seq <= b.Seq {
+			return a
+		}
+		return b
+	case !a.At.IsZero() && !b.At.IsZero():
+		if !b.At.Before(a.At) {
+			return a
+		}
+		return b
+	default:
+		return a
+	}
 }
 
 const legacyUserPrefix = "[user] "

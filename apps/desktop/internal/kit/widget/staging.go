@@ -41,7 +41,7 @@ func PendingTray(spec PendingSpec) {
 			ui.ScrollView().Key("staging-scroll").Style(
 				s.Grow(1), s.MinWidth(0), s.MaxWidth(ReadW), s.MaxHeight(168),
 				s.Radius(14), s.BorderWidth(1), s.BorderColor(theme.Divider),
-				s.Background(theme.Panel), s.Overflow(s.Clip),
+				s.Background(theme.Panel),
 			).Children(func() {
 				ui.Column().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Children(func() {
 					ui.Dynamic(func() {

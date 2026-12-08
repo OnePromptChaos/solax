@@ -203,16 +203,12 @@ func (p *Page) suggestionCard(i int, sg suggestion) {
 }
 
 func (p *Page) send(text string) {
-	wasBusy := p.rem.Super().Busy
-	steer := wasBusy && p.rem.SuperCanSteer()
+	sup := p.rem.Super()
+	wasBusy := sup.Busy || sup.Waiting
 	p.sending.Set(true)
 	p.rem.SetSuperWaiting(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		send := c.SendToSuper
-		if steer {
-			send = c.SteerSuper
-		}
-		m, err := send(ctx, text)
+		m, err := c.SendToSuper(ctx, text)
 		return func() {
 			p.draft.Set("")
 			if !wasBusy {

@@ -143,8 +143,6 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			switch {
 			case j.State == protocol.TaskCancelled:
 				return locales.TaskWasCancelled()
-			case j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j):
-				return locales.TaskSteer(j.Agent)
 			case j.State == protocol.TaskRunning:
 				return locales.TaskQueue(j.Agent)
 			}
@@ -159,11 +157,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 				p.place(task)
 			})
 		},
-		Send: func(body string) {
-			j := peekTask()
-			steer := j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
-			p.followUp(j.ID, body, steer)
-		},
+		Send: func(body string) { p.followUp(id, body) },
 		Stop: func() { p.interrupt(id) },
 	}.View()
 }
@@ -182,14 +176,10 @@ func (p *Page) askCancel(j protocol.Task) {
 	})
 }
 
-func (p *Page) followUp(id, body string, steer bool) {
+func (p *Page) followUp(id, body string) {
 	p.draft.Set("")
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		send := c.FollowUp
-		if steer {
-			send = c.Steer
-		}
-		nj, err := send(ctx, id, body)
+		nj, err := c.FollowUp(ctx, id, body)
 		return func() { p.rem.UpsertTask(nj) }, err
 	}, nil)
 }

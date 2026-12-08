@@ -281,3 +281,40 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 		t.Fatalf("messages after delete = %+v, want only m1", msgs)
 	}
 }
+
+func TestSuperBusySyncOnLoad(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
+		sv.events["ses_s"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
+	})
+	s, l, _ := connected(t, sv)
+	if s.Super().Busy {
+		t.Fatal("Super.Busy = true before session load")
+	}
+
+	s.Session("ses_s")
+	l.until("super session loaded", func() bool { return s.data.sessions["ses_s"].loaded })
+	if !s.Super().Busy {
+		t.Fatal("Super.Busy = false after loading an active turn, want true")
+	}
+
+	s.SetSuperWaiting(true)
+	sv.with(func() { sv.events["ses_s"] = append(sv.events["ses_s"], ev(3, ir.TurnCompleted)) })
+	s.Reload()
+	l.until("resync", func() bool { return !s.data.syncing })
+	s.Session("ses_s")
+	l.until("super session reloaded", func() bool { return !s.data.sessions["ses_s"].loading })
+	if s.Super().Busy || s.Super().Waiting {
+		t.Fatalf("Super = %+v after TurnCompleted reload, want idle", s.Super())
+	}
+
+	// Sending a new prompt sets Waiting while the last loaded event is still the previous TurnCompleted.
+	s.SetSuperWaiting(true)
+	s.Reload()
+	l.until("resync waiting", func() bool { return !s.data.syncing })
+	s.Session("ses_s")
+	l.until("super session reloaded while waiting", func() bool { return !s.data.sessions["ses_s"].loading })
+	if !s.Super().Waiting {
+		t.Fatal("Super.Waiting cleared by stale TurnCompleted while waiting for a new turn")
+	}
+}

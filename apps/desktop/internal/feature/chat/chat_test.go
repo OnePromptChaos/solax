@@ -177,4 +177,49 @@ func TestChatStagingTrayHidesPendingFromTranscript(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("staged message rendered %d times, want 1 (tray only): %q", count, tt.Texts())
 	}
+	info, ok := tt.AccessNamed(locales.StagedSteering())
+	if !ok || info.Bounds.H <= 0 || info.Bounds.W <= 0 {
+		t.Fatalf("staging tray chip not visibly laid out: ok=%v bounds=%+v", ok, info.Bounds)
+	}
+}
+
+func TestChatStagingTrayAppearsDynamicallyWithVisibleBounds(t *testing.T) {
+	snap := sample()
+	snap.Agents[0].SessionID = "ses_sup"
+	snap.Sessions = map[string]remote.Session{"ses_sup": {}}
+	_, rem, _, tt := open(t, snap)
+	if tt.HasText(locales.StagedSteering()) {
+		t.Fatalf("tray shown while empty: %q", tt.Texts())
+	}
+
+	// Simulate live session.inputs + super.message push while Super is busy.
+	rem.AddMessage(protocol.Message{
+		ID: "m_live_steer", Seq: 4, Author: protocol.Author{Kind: "human"}, Text: "steer live now", CreatedAt: time.Now(),
+	})
+	rem.Seed(func() remote.Snapshot {
+		s := snap
+		s.Messages = append(slices.Clone(snap.Messages), protocol.Message{
+			ID: "m_live_steer", Seq: 4, Author: protocol.Author{Kind: "human"}, Text: "steer live now", CreatedAt: time.Now(),
+		})
+		s.Sessions = map[string]remote.Session{
+			"ses_sup": {
+				Inputs: []protocol.PendingInput{
+					{ID: "in_live", SessionID: "ses_sup", State: protocol.InputSteering, MessageID: "m_live_steer", Text: "steer live now"},
+				},
+			},
+		}
+		return s
+	}())
+	tt.Frame()
+	if !tt.HasText(locales.StagedSteering()) || !tt.HasText("steer live now") {
+		t.Fatalf("dynamic staging tray missing text: %q", tt.Texts())
+	}
+	info, ok := tt.AccessNamed(locales.StagedSteering())
+	if !ok || info.Bounds.H <= 0 || info.Bounds.W <= 0 {
+		t.Fatalf("dynamic staging tray chip has zero bounds: ok=%v bounds=%+v", ok, info.Bounds)
+	}
+	row, ok := tt.AccessNamed("steer live now")
+	if !ok || row.Bounds.H <= 0 || row.Bounds.W <= 0 {
+		t.Fatalf("dynamic staging tray row has zero bounds: ok=%v bounds=%+v", ok, row.Bounds)
+	}
 }

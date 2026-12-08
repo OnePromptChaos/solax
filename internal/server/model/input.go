@@ -39,14 +39,20 @@ func GetInput(ctx context.Context, db Querier, id ID) (Input, error) {
 
 func ListPendingInputs(ctx context.Context, db Querier, sessionID ID) ([]Input, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+inputCols+` FROM inputs
-		WHERE session_id = ? AND sent = 0 ORDER BY created_at, id`, sessionID)
+		WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid`, sessionID)
 	return collect(rows, err, scanInput)
 }
 
 func ListStagedInputs(ctx context.Context, db Querier, sessionID ID) ([]Input, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+inputCols+` FROM inputs
-		WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt') ORDER BY created_at, id`, sessionID)
+		WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt') ORDER BY created_at, rowid`, sessionID)
 	return collect(rows, err, scanInput)
+}
+
+func HasActiveInput(ctx context.Context, db Querier, sessionID ID) (bool, error) {
+	var has int
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM inputs WHERE session_id = ? AND consumed = 0 AND mode != 'note')`, sessionID).Scan(&has)
+	return has != 0, mapErr(err)
 }
 
 func scanInput(s scanner) (Input, error) {

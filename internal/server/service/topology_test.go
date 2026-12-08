@@ -700,3 +700,37 @@ func TestAgentEffort(t *testing.T) {
 		t.Fatalf("cleared effort = %q, %v; want empty", ag.Effort, err)
 	}
 }
+
+func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a')
+	stub(t, &service.Online, func(model.ID) bool { return true })
+	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "solax", Runtime: ir.KindPi, Super: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := service.SendToSuper(ctx, e.human, "first"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.SendToSuper(ctx, e.human, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ds, err := service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 {
+		t.Fatalf("deliveries = %+v, %v; want 1", ds, err)
+	}
+	if len(ds[0].InputIDs) != 1 || ds[0].Input.Text != "first" {
+		t.Fatalf("first delivery = %+v, want only 'first'", ds[0])
+	}
+
+	ins, err := service.SessionInputs(ctx, e.human, ds[0].SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ins) != 1 || ins[0].Text != "second" || ins[0].MessageID != string(second.ID) || ins[0].State != protocol.InputQueued {
+		t.Fatalf("staged inputs = %+v, want queued 'second' linked to %s", ins, second.ID)
+	}
+}

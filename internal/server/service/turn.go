@@ -57,6 +57,7 @@ func inputNote(j model.Task, agent string, mode ir.InputMode, text string) strin
 func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.ID, ok bool) {
 	var notes, events, texts []string
 	wake := false
+	hasPrompt := false
 	in.Mode = ir.ModeSteer
 	for _, p := range pending {
 		if !p.System && isCommand(cmds, p.Mode, p.Text) {
@@ -65,12 +66,18 @@ func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.
 			}
 			break
 		}
+		if hasPrompt && p.Mode != ir.ModeNote {
+			break
+		}
 		used = append(used, p.ID)
 		if p.Mode == ir.ModeNote {
 			notes = append(notes, "- "+strings.ReplaceAll(p.Text, "\n", "\n  "))
 			continue
 		}
 		wake = true
+		if p.Mode == ir.ModePrompt {
+			hasPrompt = true
+		}
 		if p.Mode != ir.ModeSteer {
 			in.Mode = ir.ModeFollowUp
 		}

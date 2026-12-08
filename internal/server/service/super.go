@@ -46,8 +46,15 @@ func SendToSuperMode(ctx context.Context, a model.Actor, text string, mode ir.In
 		if err := permitCommand(ctx, tx, ag, ses.ID, text); err != nil {
 			return err
 		}
+		busy := ses.Live && ses.State == ir.SessionBusy
+		if !busy {
+			busy, err = model.HasActiveInput(ctx, tx, ses.ID)
+			if err != nil {
+				return err
+			}
+		}
 		inMode := ir.ModePrompt
-		if ses.Live && ses.State == ir.SessionBusy {
+		if busy {
 			inMode = ir.ModeFollowUp
 			if mode == ir.ModeSteer {
 				inMode = ir.ModeSteer

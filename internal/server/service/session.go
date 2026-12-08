@@ -136,10 +136,10 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 	if err != nil {
 		return err
 	}
-	post.run()
 	if fresh {
 		Publish(ctx, owner, PushSession, note)
 	}
+	post.run()
 	if task != nil {
 		Publish(ctx, owner, PushTask, wireTask(ctx, *task))
 		if task.State.Terminal() {

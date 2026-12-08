@@ -203,6 +203,9 @@ func (s *State) loadSession(id string, ses *session) {
 			if ses.inputsGen == gen {
 				ses.inputs = ins
 			}
+			if id == s.data.super.Session {
+				s.syncSuperBusy(ses.events)
+			}
 		}, nil
 	}, ses.settle)
 }
@@ -250,6 +253,22 @@ func (ses *session) prune(batches ...[]ir.Event) {
 	}
 	if turn == ir.TurnCompleted || turn == ir.SessionExitedEvent {
 		clear(ses.live)
+	}
+}
+
+func (s *State) syncSuperBusy(evs []ir.Event) {
+	for i := len(evs) - 1; i >= 0; i-- {
+		switch evs[i].Type {
+		case ir.TurnStarted:
+			s.data.super.Busy = true
+			return
+		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+			if s.data.super.Busy {
+				s.data.super.Busy = false
+				s.data.super.Waiting = false
+			}
+			return
+		}
 	}
 }
 
