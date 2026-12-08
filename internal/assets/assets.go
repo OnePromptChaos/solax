@@ -24,6 +24,7 @@ var pluginOf = map[ir.Kind]string{
 	ir.KindPi:     "pi",
 	ir.KindClaude: "claudecode",
 	ir.KindCodex:  "codex",
+	ir.KindAgy:    "agy",
 }
 
 func Release(dir string) error {
