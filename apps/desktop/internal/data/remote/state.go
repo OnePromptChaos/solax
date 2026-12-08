@@ -31,9 +31,11 @@ type Conn struct {
 }
 
 type State struct {
-	OnTaskEnded func(j protocol.Task, notify bool)
-	OnSynced    func(first bool)
-	OnError     func(error)
+	OnTaskEnded  func(j protocol.Task, notify bool)
+	OnRunStopped func(w protocol.Workflow, notify bool)
+	OnChanged    func()
+	OnSynced     func(first bool)
+	OnError      func(error)
 
 	post   func(func())
 	client *client.Client

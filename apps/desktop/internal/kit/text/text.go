@@ -53,6 +53,15 @@ func Since(at time.Time) string {
 	return at.Local().Format(locales.SinceLayout())
 }
 
+func Elapsed(d time.Duration) string {
+	d = max(d, 0).Truncate(time.Second)
+	h, m, sec := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, sec)
+	}
+	return fmt.Sprintf("%d:%02d", m, sec)
+}
+
 func StateWord(state string) string {
 	switch state {
 	case "queued":
@@ -87,7 +96,6 @@ var actionTitles = map[string]func() string{
 	"settings.open":  locales.ActionSettings,
 	"palette.open":   locales.ActionGoTo,
 	"nav.chat":       locales.NavChat,
-	"nav.tasks":      locales.NavTasks,
 	"nav.workflows":  locales.NavWorkflows,
 	"nav.agents":     locales.NavAgents,
 	"nav.projects":   locales.NavProjects,
@@ -95,6 +103,7 @@ var actionTitles = map[string]func() string{
 	"nav.back":       locales.ActionBack,
 	"nav.forward":    locales.ActionForward,
 	"sidebar.toggle": locales.ActionToggleSidebar,
+	"panel.toggle":   locales.ActionTogglePanel,
 	"theme.toggle":   locales.ActionToggleDark,
 	"data.reload":    locales.ActionReload,
 }

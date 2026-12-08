@@ -176,7 +176,7 @@ func (p *Page) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
 				}
 			}
 			if widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy) {
-				p.resume(c.Router(), w)
+				p.resume(w)
 			}
 		})
 	})

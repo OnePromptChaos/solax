@@ -51,15 +51,33 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 			if d.workflows.Runs[i].UpdatedAt.After(w.UpdatedAt) {
 				return
 			}
+			old := d.workflows.Runs[i]
 			d.workflows.Runs[i], found = w, true
+			if stopTransition(old.State, w.State) {
+				s.stopped(w, true)
+			}
 		}
 	}
 	if !found {
 		d.workflows.Runs = append([]protocol.Workflow{w}, d.workflows.Runs...)
+		if w.State != protocol.WorkflowRunning {
+			s.stopped(w, true)
+		}
 	}
 	d.markItem(w.ID)
 	if w.Name != "" {
 		d.markItem(w.Name)
+	}
+	s.changed()
+}
+
+func stopTransition(was, now protocol.WorkflowState) bool {
+	return was.Active() && was != now && now != protocol.WorkflowRunning
+}
+
+func (s *State) stopped(w protocol.Workflow, notify bool) {
+	if s.OnRunStopped != nil {
+		s.OnRunStopped(w, notify)
 	}
 }
 
@@ -71,10 +89,13 @@ func (s *State) ReloadWorkflows() {
 		l, err := c.Workflows(ctx)
 		return func() {
 			d := &s.data
+			old := d.workflows.Runs
 			d.workflows = l
 			for _, e := range d.items {
 				e.dirty = true
 			}
+			s.reportRuns(false, old)
+			s.changed()
 		}, err
 	}, nil)
 }

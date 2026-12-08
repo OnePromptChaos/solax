@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/activity"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/agents"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/chat"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/launcher"
@@ -53,6 +54,8 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn := newConnector(profiles, store, readLocal)
 	sh, rem, inb := cn.sh, cn.rem, cn.inb
 	rem.OnTaskEnded = sh.TaskEnded
+	rem.OnRunStopped = sh.RunStopped
+	rem.OnChanged = sh.DataChanged
 	rem.OnSynced = sh.TasksSynced
 	rem.OnError = func(err error) {
 		if !errors.Is(err, remote.ErrStale) {
@@ -61,30 +64,39 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	}
 	confirm := &widget.Confirm{}
 
-	chatPage := chat.New(rem)
-	sh.Add("/chat", chatPage, nav(route.Chat(), "nav.chat", chatPage.Status))
+	chatPage := chat.New(rem, sh.Open)
+	sh.Add(shell.Main, "/chat", chatPage.View)
+	sh.AddNav(nav(route.Chat(), "nav.chat", chatPage.Status))
 	cn.onSwitch(chatPage.Reset)
 
-	tasksPage := tasks.New(rem, inb, store, confirm, shell.ErrorText)
-	sh.Add("/tasks/{id...}", tasksPage, nav(route.Tasks(), "nav.tasks", tasksPage.Status))
-	sh.AddSection(shell.Section{Sidebar: tasksPage.Sidebar, Footer: tasksPage.Footer})
+	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
 
-	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError)
-	sh.Add("/workflows/{ref...}", workflowsPage, nav(route.Workflows(), "nav.workflows", workflowsPage.Status))
+	side := activity.New(rem, inb, store, sh.Open)
+	sh.AddSection(side.View)
+	cn.onSwitch(side.Reset)
+
+	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
+	sh.Add(shell.Main, "/workflows", workflowsPage.List)
+	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
+	sh.AddNav(nav(route.Workflows(), "nav.workflows", workflowsPage.Status))
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
 	agentsPage := agents.New(rem, confirm)
-	sh.Add("/agents", agentsPage, nav(route.Agents(), "nav.agents", nil))
+	sh.Add(shell.Main, "/agents", agentsPage.View)
+	sh.AddNav(nav(route.Agents(), "nav.agents", nil))
 	cn.onSwitch(agentsPage.Reset)
 
 	projectsPage := projects.New(rem, confirm)
-	sh.Add("/projects", projectsPage, nav(route.Projects(), "nav.projects", nil))
+	sh.Add(shell.Main, "/projects", projectsPage.View)
+	sh.AddNav(nav(route.Projects(), "nav.projects", nil))
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem)
-	sh.Add("/machines", machinesPage, nav(route.Machines(), "nav.machines", nil))
+	sh.Add(shell.Main, "/machines", machinesPage.View)
+	sh.AddNav(nav(route.Machines(), "nav.machines", nil))
 	cn.onSwitch(machinesPage.Reset)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
@@ -93,20 +105,19 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		CheckLocal:    func() { go cn.checkLocal() },
 	})
 	cn.settings.AddSection("look", locales.Look, sh.LookView)
-	cn.settings.AddSection("sidebar", locales.SidebarSection, tasksPage.GroupingView)
-	sh.Add("/settings", cn.settings, nil)
+	sh.Add(shell.Main, "/settings", cn.settings.View)
 	cn.onSwitch(cn.settings.Reset)
 
-	launch := launcher.New(rem, inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles})
+	launch := launcher.New(rem, inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles, Open: sh.Open})
 	sh.AddOverlay(launch.View)
-	sh.Handle("palette.open", func(*ui.Router) { launch.Open() })
+	sh.Handle("palette.open", launch.Open)
 	cn.onSwitch(launch.Reset)
 
-	sh.AddOverlay(func(c *ui.Context, _ *ui.Router) { confirm.View(c) })
+	sh.AddOverlay(confirm.View)
 	cn.onSwitch(confirm.Reset)
 	return cn
 }
 
-func nav(path, action string, status func(*ui.Context)) *shell.NavItem {
-	return &shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
+func nav(path, action string, status func(*ui.Context)) shell.NavItem {
+	return shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
 }

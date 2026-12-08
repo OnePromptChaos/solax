@@ -65,7 +65,8 @@ func (cn *connector) connected(p profile.Profile, token string, err error) {
 		cn.rem.Disconnect()
 		cn.store.SetProfile("", "")
 		cn.inb.Reload()
-		cn.sh.SwitchProfile(route.Settings())
+		cn.sh.SwitchProfile()
+		cn.sh.Replace(route.Settings())
 		cn.reset()
 		return
 	}
@@ -90,7 +91,7 @@ func (cn *connector) markSeen() {
 func (cn *connector) switchProfile(name, server string) {
 	cn.store.SetProfile(name, server)
 	cn.inb.Reload()
-	cn.sh.SwitchProfile(cn.sh.SavedLocation())
+	cn.sh.SwitchProfile()
 	cn.reset()
 }
 
@@ -124,7 +125,7 @@ func (cn *connector) changeProfile(edit func() error) {
 				cn.sh.ReportError(locales.SettingsError(shell.ErrorText(err)))
 				return
 			}
-			cn.sh.Push(route.Chat())
+			cn.sh.Open(route.Chat())
 		})
 		if err == nil {
 			cn.connect()

@@ -246,56 +246,6 @@ func (msgs Messages) GoTo() string {
 	return Catalog.Format(msgs.locale, "goTo", nil)
 }
 
-// RecentTasks says "Recent tasks"
-// in the language the app shows.
-func RecentTasks() string { return In(i18n.Locale()).RecentTasks() }
-
-// RecentTasks says "Recent tasks"
-// in the language of msgs.
-func (msgs Messages) RecentTasks() string {
-	return Catalog.Format(msgs.locale, "recentTasks", nil)
-}
-
-// FooterLive says "{count} queued or running"
-// in the language the app shows.
-func FooterLive(count int) string { return In(i18n.Locale()).FooterLive(count) }
-
-// FooterLive says "{count} queued or running"
-// in the language of msgs.
-func (msgs Messages) FooterLive(count int) string {
-	return Catalog.Format(msgs.locale, "footerLive", map[string]any{"count": count})
-}
-
-// FooterFailed says "{count} failed"
-// in the language the app shows.
-func FooterFailed(count int) string { return In(i18n.Locale()).FooterFailed(count) }
-
-// FooterFailed says "{count} failed"
-// in the language of msgs.
-func (msgs Messages) FooterFailed(count int) string {
-	return Catalog.Format(msgs.locale, "footerFailed", map[string]any{"count": count})
-}
-
-// FooterDone says "{count} done, unread"
-// in the language the app shows.
-func FooterDone(count int) string { return In(i18n.Locale()).FooterDone(count) }
-
-// FooterDone says "{count} done, unread"
-// in the language of msgs.
-func (msgs Messages) FooterDone(count int) string {
-	return Catalog.Format(msgs.locale, "footerDone", map[string]any{"count": count})
-}
-
-// FooterOpenNext says "{what} · open the next"
-// in the language the app shows.
-func FooterOpenNext(what string) string { return In(i18n.Locale()).FooterOpenNext(what) }
-
-// FooterOpenNext says "{what} · open the next"
-// in the language of msgs.
-func (msgs Messages) FooterOpenNext(what string) string {
-	return Catalog.Format(msgs.locale, "footerOpenNext", map[string]any{"what": what})
-}
-
 // ConnConnecting says "connecting"
 // in the language the app shows.
 func ConnConnecting() string { return In(i18n.Locale()).ConnConnecting() }
@@ -610,36 +560,6 @@ func ChatEmptyDetail() string { return In(i18n.Locale()).ChatEmptyDetail() }
 // in the language of msgs.
 func (msgs Messages) ChatEmptyDetail() string {
 	return Catalog.Format(msgs.locale, "chatEmptyDetail", nil)
-}
-
-// TasksCount says "{count, plural, one {# task} other {# tasks}}, {running} running"
-// in the language the app shows.
-func TasksCount(count int, running int) string { return In(i18n.Locale()).TasksCount(count, running) }
-
-// TasksCount says "{count, plural, one {# task} other {# tasks}}, {running} running"
-// in the language of msgs.
-func (msgs Messages) TasksCount(count int, running int) string {
-	return Catalog.Format(msgs.locale, "tasksCount", map[string]any{"count": count, "running": running})
-}
-
-// TasksEmptyTitle says "No tasks yet"
-// in the language the app shows.
-func TasksEmptyTitle() string { return In(i18n.Locale()).TasksEmptyTitle() }
-
-// TasksEmptyTitle says "No tasks yet"
-// in the language of msgs.
-func (msgs Messages) TasksEmptyTitle() string {
-	return Catalog.Format(msgs.locale, "tasksEmptyTitle", nil)
-}
-
-// TasksEmptyDetail says "Ask Solax for work, and it gives tasks to your agents. You can also send a task from a shell:"
-// in the language the app shows.
-func TasksEmptyDetail() string { return In(i18n.Locale()).TasksEmptyDetail() }
-
-// TasksEmptyDetail says "Ask Solax for work, and it gives tasks to your agents. You can also send a task from a shell:"
-// in the language of msgs.
-func (msgs Messages) TasksEmptyDetail() string {
-	return Catalog.Format(msgs.locale, "tasksEmptyDetail", nil)
 }
 
 // TaskCancel says "Cancel task"
@@ -1862,26 +1782,6 @@ func (msgs Messages) AgentStatusHelp() string {
 	return Catalog.Format(msgs.locale, "agentStatusHelp", nil)
 }
 
-// AllTasks says "All tasks"
-// in the language the app shows.
-func AllTasks() string { return In(i18n.Locale()).AllTasks() }
-
-// AllTasks says "All tasks"
-// in the language of msgs.
-func (msgs Messages) AllTasks() string {
-	return Catalog.Format(msgs.locale, "allTasks", nil)
-}
-
-// AllWorkflows says "All workflows"
-// in the language the app shows.
-func AllWorkflows() string { return In(i18n.Locale()).AllWorkflows() }
-
-// AllWorkflows says "All workflows"
-// in the language of msgs.
-func (msgs Messages) AllWorkflows() string {
-	return Catalog.Format(msgs.locale, "allWorkflows", nil)
-}
-
 // Loading says "Loading…"
 // in the language the app shows.
 //
@@ -2232,96 +2132,6 @@ func (msgs Messages) FieldSuperHelp() string {
 	return Catalog.Format(msgs.locale, "fieldSuperHelp", nil)
 }
 
-// GroupTasks says "Group tasks"
-// in the language the app shows.
-func GroupTasks() string { return In(i18n.Locale()).GroupTasks() }
-
-// GroupTasks says "Group tasks"
-// in the language of msgs.
-func (msgs Messages) GroupTasks() string {
-	return Catalog.Format(msgs.locale, "groupTasks", nil)
-}
-
-// GroupTasksBy says "Group tasks by"
-// in the language the app shows.
-func GroupTasksBy() string { return In(i18n.Locale()).GroupTasksBy() }
-
-// GroupTasksBy says "Group tasks by"
-// in the language of msgs.
-func (msgs Messages) GroupTasksBy() string {
-	return Catalog.Format(msgs.locale, "groupTasksBy", nil)
-}
-
-// GroupTasksHelp says "How the sidebar lists the recent tasks. A project is the folder that a task works in."
-// in the language the app shows.
-func GroupTasksHelp() string { return In(i18n.Locale()).GroupTasksHelp() }
-
-// GroupTasksHelp says "How the sidebar lists the recent tasks. A project is the folder that a task works in."
-// in the language of msgs.
-func (msgs Messages) GroupTasksHelp() string {
-	return Catalog.Format(msgs.locale, "groupTasksHelp", nil)
-}
-
-// GroupProject says "Project"
-// in the language the app shows.
-func GroupProject() string { return In(i18n.Locale()).GroupProject() }
-
-// GroupProject says "Project"
-// in the language of msgs.
-func (msgs Messages) GroupProject() string {
-	return Catalog.Format(msgs.locale, "groupProject", nil)
-}
-
-// GroupAgent says "Agent"
-// in the language the app shows.
-func GroupAgent() string { return In(i18n.Locale()).GroupAgent() }
-
-// GroupAgent says "Agent"
-// in the language of msgs.
-func (msgs Messages) GroupAgent() string {
-	return Catalog.Format(msgs.locale, "groupAgent", nil)
-}
-
-// GroupNone says "None"
-// in the language the app shows.
-func GroupNone() string { return In(i18n.Locale()).GroupNone() }
-
-// GroupNone says "None"
-// in the language of msgs.
-func (msgs Messages) GroupNone() string {
-	return Catalog.Format(msgs.locale, "groupNone", nil)
-}
-
-// GroupByProject says "By project"
-// in the language the app shows.
-func GroupByProject() string { return In(i18n.Locale()).GroupByProject() }
-
-// GroupByProject says "By project"
-// in the language of msgs.
-func (msgs Messages) GroupByProject() string {
-	return Catalog.Format(msgs.locale, "groupByProject", nil)
-}
-
-// GroupByAgent says "By agent"
-// in the language the app shows.
-func GroupByAgent() string { return In(i18n.Locale()).GroupByAgent() }
-
-// GroupByAgent says "By agent"
-// in the language of msgs.
-func (msgs Messages) GroupByAgent() string {
-	return Catalog.Format(msgs.locale, "groupByAgent", nil)
-}
-
-// GroupByNone says "By none"
-// in the language the app shows.
-func GroupByNone() string { return In(i18n.Locale()).GroupByNone() }
-
-// GroupByNone says "By none"
-// in the language of msgs.
-func (msgs Messages) GroupByNone() string {
-	return Catalog.Format(msgs.locale, "groupByNone", nil)
-}
-
 // LocalNotSetUp says "Not set up"
 // in the language the app shows.
 func LocalNotSetUp() string { return In(i18n.Locale()).LocalNotSetUp() }
@@ -2530,16 +2340,6 @@ func ServerHelp() string { return In(i18n.Locale()).ServerHelp() }
 // in the language of msgs.
 func (msgs Messages) ServerHelp() string {
 	return Catalog.Format(msgs.locale, "serverHelp", nil)
-}
-
-// SidebarSection says "Sidebar"
-// in the language the app shows.
-func SidebarSection() string { return In(i18n.Locale()).SidebarSection() }
-
-// SidebarSection says "Sidebar"
-// in the language of msgs.
-func (msgs Messages) SidebarSection() string {
-	return Catalog.Format(msgs.locale, "sidebarSection", nil)
 }
 
 // SinceLayout says "Jan 2"
@@ -3422,26 +3222,6 @@ func (msgs Messages) FieldProjectMachineHelp() string {
 	return Catalog.Format(msgs.locale, "fieldProjectMachineHelp", nil)
 }
 
-// GroupNoProject says "No project"
-// in the language the app shows.
-func GroupNoProject() string { return In(i18n.Locale()).GroupNoProject() }
-
-// GroupNoProject says "No project"
-// in the language of msgs.
-func (msgs Messages) GroupNoProject() string {
-	return Catalog.Format(msgs.locale, "groupNoProject", nil)
-}
-
-// GroupNoProjectTip says "Tasks from before projects"
-// in the language the app shows.
-func GroupNoProjectTip() string { return In(i18n.Locale()).GroupNoProjectTip() }
-
-// GroupNoProjectTip says "Tasks from before projects"
-// in the language of msgs.
-func (msgs Messages) GroupNoProjectTip() string {
-	return Catalog.Format(msgs.locale, "groupNoProjectTip", nil)
-}
-
 // ProjectManagedHelp says "Solax made this folder. It does not move."
 // in the language the app shows.
 func ProjectManagedHelp() string { return In(i18n.Locale()).ProjectManagedHelp() }
@@ -3450,4 +3230,322 @@ func ProjectManagedHelp() string { return In(i18n.Locale()).ProjectManagedHelp()
 // in the language of msgs.
 func (msgs Messages) ProjectManagedHelp() string {
 	return Catalog.Format(msgs.locale, "projectManagedHelp", nil)
+}
+
+// ActionTogglePanel says "Toggle Panel"
+// in the language the app shows.
+//
+// Menu item that shows or hides the panel on the right, which shows a task
+// or a workflow run.
+func ActionTogglePanel() string { return In(i18n.Locale()).ActionTogglePanel() }
+
+// ActionTogglePanel says "Toggle Panel"
+// in the language of msgs.
+//
+// Menu item that shows or hides the panel on the right, which shows a task
+// or a workflow run.
+func (msgs Messages) ActionTogglePanel() string {
+	return Catalog.Format(msgs.locale, "actionTogglePanel", nil)
+}
+
+// ShowPanel says "Show Panel"
+// in the language the app shows.
+//
+// Button that shows the panel on the right again.
+func ShowPanel() string { return In(i18n.Locale()).ShowPanel() }
+
+// ShowPanel says "Show Panel"
+// in the language of msgs.
+//
+// Button that shows the panel on the right again.
+func (msgs Messages) ShowPanel() string {
+	return Catalog.Format(msgs.locale, "showPanel", nil)
+}
+
+// ClosePanel says "Close Panel"
+// in the language the app shows.
+//
+// Button that closes the panel on the right.
+func ClosePanel() string { return In(i18n.Locale()).ClosePanel() }
+
+// ClosePanel says "Close Panel"
+// in the language of msgs.
+//
+// Button that closes the panel on the right.
+func (msgs Messages) ClosePanel() string {
+	return Catalog.Format(msgs.locale, "closePanel", nil)
+}
+
+// WidenPanel says "Widen Panel"
+// in the language the app shows.
+//
+// Button that makes the panel on the right as wide as it can be.
+func WidenPanel() string { return In(i18n.Locale()).WidenPanel() }
+
+// WidenPanel says "Widen Panel"
+// in the language of msgs.
+//
+// Button that makes the panel on the right as wide as it can be.
+func (msgs Messages) WidenPanel() string {
+	return Catalog.Format(msgs.locale, "widenPanel", nil)
+}
+
+// NarrowPanel says "Narrow Panel"
+// in the language the app shows.
+//
+// Button that makes the wide panel on the right narrow again.
+func NarrowPanel() string { return In(i18n.Locale()).NarrowPanel() }
+
+// NarrowPanel says "Narrow Panel"
+// in the language of msgs.
+//
+// Button that makes the wide panel on the right narrow again.
+func (msgs Messages) NarrowPanel() string {
+	return Catalog.Format(msgs.locale, "narrowPanel", nil)
+}
+
+// NotifyRunAsks says "A workflow asks you"
+// in the language the app shows.
+//
+// Notification title when a workflow run waits for an answer. The body is
+// the name of the run.
+func NotifyRunAsks() string { return In(i18n.Locale()).NotifyRunAsks() }
+
+// NotifyRunAsks says "A workflow asks you"
+// in the language of msgs.
+//
+// Notification title when a workflow run waits for an answer. The body is
+// the name of the run.
+func (msgs Messages) NotifyRunAsks() string {
+	return Catalog.Format(msgs.locale, "notifyRunAsks", nil)
+}
+
+// NotifyRunDone says "A workflow finished"
+// in the language the app shows.
+//
+// Notification title when a workflow run ends well. The body is the name of
+// the run.
+func NotifyRunDone() string { return In(i18n.Locale()).NotifyRunDone() }
+
+// NotifyRunDone says "A workflow finished"
+// in the language of msgs.
+//
+// Notification title when a workflow run ends well. The body is the name of
+// the run.
+func (msgs Messages) NotifyRunDone() string {
+	return Catalog.Format(msgs.locale, "notifyRunDone", nil)
+}
+
+// NotifyRunFailed says "A workflow failed"
+// in the language the app shows.
+//
+// Notification title when a workflow run fails. The body is the name of the
+// run.
+func NotifyRunFailed() string { return In(i18n.Locale()).NotifyRunFailed() }
+
+// NotifyRunFailed says "A workflow failed"
+// in the language of msgs.
+//
+// Notification title when a workflow run fails. The body is the name of the
+// run.
+func (msgs Messages) NotifyRunFailed() string {
+	return Catalog.Format(msgs.locale, "notifyRunFailed", nil)
+}
+
+// SideWorkspaces says "Workspaces"
+// in the language the app shows.
+//
+// Sidebar heading over the project tiles that filter the lists below.
+func SideWorkspaces() string { return In(i18n.Locale()).SideWorkspaces() }
+
+// SideWorkspaces says "Workspaces"
+// in the language of msgs.
+//
+// Sidebar heading over the project tiles that filter the lists below.
+func (msgs Messages) SideWorkspaces() string {
+	return Catalog.Format(msgs.locale, "sideWorkspaces", nil)
+}
+
+// SideAll says "All"
+// in the language the app shows.
+//
+// Sidebar tile that shows the tasks of all projects.
+func SideAll() string { return In(i18n.Locale()).SideAll() }
+
+// SideAll says "All"
+// in the language of msgs.
+//
+// Sidebar tile that shows the tasks of all projects.
+func (msgs Messages) SideAll() string {
+	return Catalog.Format(msgs.locale, "sideAll", nil)
+}
+
+// SideTasks says "{count, plural, one {# task} other {# tasks}}"
+// in the language the app shows.
+//
+// Line on a project tile: how many tasks the project has.
+func SideTasks(count int) string { return In(i18n.Locale()).SideTasks(count) }
+
+// SideTasks says "{count, plural, one {# task} other {# tasks}}"
+// in the language of msgs.
+//
+// Line on a project tile: how many tasks the project has.
+func (msgs Messages) SideTasks(count int) string {
+	return Catalog.Format(msgs.locale, "sideTasks", map[string]any{"count": count})
+}
+
+// SideWorkingCount says "{count, plural, one {# task works} other {# tasks work}} now"
+// in the language the app shows.
+//
+// Tooltip of the spinner on a project tile.
+func SideWorkingCount(count int) string { return In(i18n.Locale()).SideWorkingCount(count) }
+
+// SideWorkingCount says "{count, plural, one {# task works} other {# tasks work}} now"
+// in the language of msgs.
+//
+// Tooltip of the spinner on a project tile.
+func (msgs Messages) SideWorkingCount(count int) string {
+	return Catalog.Format(msgs.locale, "sideWorkingCount", map[string]any{"count": count})
+}
+
+// SideNeedsYou says "Needs you"
+// in the language the app shows.
+//
+// Sidebar heading: runs that ask a question, and failed tasks or runs that
+// you did not open yet.
+func SideNeedsYou() string { return In(i18n.Locale()).SideNeedsYou() }
+
+// SideNeedsYou says "Needs you"
+// in the language of msgs.
+//
+// Sidebar heading: runs that ask a question, and failed tasks or runs that
+// you did not open yet.
+func (msgs Messages) SideNeedsYou() string {
+	return Catalog.Format(msgs.locale, "sideNeedsYou", nil)
+}
+
+// SideWorking says "Working"
+// in the language the app shows.
+//
+// Sidebar heading: tasks and workflow runs that run now.
+func SideWorking() string { return In(i18n.Locale()).SideWorking() }
+
+// SideWorking says "Working"
+// in the language of msgs.
+//
+// Sidebar heading: tasks and workflow runs that run now.
+func (msgs Messages) SideWorking() string {
+	return Catalog.Format(msgs.locale, "sideWorking", nil)
+}
+
+// SideToday says "Today"
+// in the language the app shows.
+//
+// Sidebar heading: tasks and runs that ended today.
+func SideToday() string { return In(i18n.Locale()).SideToday() }
+
+// SideToday says "Today"
+// in the language of msgs.
+//
+// Sidebar heading: tasks and runs that ended today.
+func (msgs Messages) SideToday() string {
+	return Catalog.Format(msgs.locale, "sideToday", nil)
+}
+
+// SideYesterday says "Yesterday"
+// in the language the app shows.
+//
+// Sidebar heading: tasks and runs that ended yesterday.
+func SideYesterday() string { return In(i18n.Locale()).SideYesterday() }
+
+// SideYesterday says "Yesterday"
+// in the language of msgs.
+//
+// Sidebar heading: tasks and runs that ended yesterday.
+func (msgs Messages) SideYesterday() string {
+	return Catalog.Format(msgs.locale, "sideYesterday", nil)
+}
+
+// SideEarlier says "Earlier"
+// in the language the app shows.
+//
+// Sidebar heading: tasks and runs that ended before yesterday.
+func SideEarlier() string { return In(i18n.Locale()).SideEarlier() }
+
+// SideEarlier says "Earlier"
+// in the language of msgs.
+//
+// Sidebar heading: tasks and runs that ended before yesterday.
+func (msgs Messages) SideEarlier() string {
+	return Catalog.Format(msgs.locale, "sideEarlier", nil)
+}
+
+// SideEmptyIn says "No tasks in {project} yet"
+// in the language the app shows.
+//
+// Sidebar note when the chosen project has no tasks.
+func SideEmptyIn(project string) string { return In(i18n.Locale()).SideEmptyIn(project) }
+
+// SideEmptyIn says "No tasks in {project} yet"
+// in the language of msgs.
+//
+// Sidebar note when the chosen project has no tasks.
+func (msgs Messages) SideEmptyIn(project string) string {
+	return Catalog.Format(msgs.locale, "sideEmptyIn", map[string]any{"project": project})
+}
+
+// TagAsks says "Asks you"
+// in the language the app shows.
+//
+// Tag on a sidebar row: the workflow run waits for your answer.
+func TagAsks() string { return In(i18n.Locale()).TagAsks() }
+
+// TagAsks says "Asks you"
+// in the language of msgs.
+//
+// Tag on a sidebar row: the workflow run waits for your answer.
+func (msgs Messages) TagAsks() string {
+	return Catalog.Format(msgs.locale, "tagAsks", nil)
+}
+
+// TagFailed says "Failed"
+// in the language the app shows.
+//
+// Tag on a sidebar row: the task or run failed.
+func TagFailed() string { return In(i18n.Locale()).TagFailed() }
+
+// TagFailed says "Failed"
+// in the language of msgs.
+//
+// Tag on a sidebar row: the task or run failed.
+func (msgs Messages) TagFailed() string {
+	return Catalog.Format(msgs.locale, "tagFailed", nil)
+}
+
+// ShowMore says "{count} more"
+// in the language the app shows.
+//
+// Button under a sidebar list that shows the rows it hides.
+func ShowMore(count int) string { return In(i18n.Locale()).ShowMore(count) }
+
+// ShowMore says "{count} more"
+// in the language of msgs.
+//
+// Button under a sidebar list that shows the rows it hides.
+func (msgs Messages) ShowMore(count int) string {
+	return Catalog.Format(msgs.locale, "showMore", map[string]any{"count": count})
+}
+
+// ShowLess says "Show less"
+// in the language the app shows.
+//
+// Button under a long sidebar list that hides the rows again.
+func ShowLess() string { return In(i18n.Locale()).ShowLess() }
+
+// ShowLess says "Show less"
+// in the language of msgs.
+//
+// Button under a long sidebar list that hides the rows again.
+func (msgs Messages) ShowLess() string {
+	return Catalog.Format(msgs.locale, "showLess", nil)
 }

@@ -3,20 +3,44 @@
 Native macOS app, written entirely in Go with `github.com/egoist/mygo/ui`.
 No webview, no JavaScript.
 
+The window has three columns. The sidebar is on the left. The middle
+shows the chat with Solax, or the page you pick in the sidebar. A task
+or a workflow run opens in the panel on the right, so the page in the
+middle stays.
+
+Under the pages, the sidebar lists your tasks and workflow runs:
+
+- **Workspaces**: a tile for all projects and a tile for each project,
+  with its number of tasks, the tasks that run now, and a dot when one
+  needs you. A click on a tile shows only the tasks and runs of that
+  project. Each profile keeps its choice.
+- **Needs you**: workflow runs that ask a question, and failed tasks or
+  runs that you did not open yet. This list shows all projects, whatever
+  the workspace tile; the Dock badge counts the same rows.
+- **Working**: tasks and runs that run now, with the time since they
+  started. The tasks of a run show under it.
+- **Today**, **Yesterday** and **Earlier**: the other tasks and runs.
+  The tasks of a run do not show here; open the run to see them.
+
+The panel has its own Back button: from a step of a run to the run.
+Widen makes the panel as wide as it can be, and Close hides it. Drag
+its left edge to resize it.
+
 Pages:
 
 - **Solax**: chat with Solax, the agent you talk to (the "Super Agent"
   role on the server). It gives tasks to your other agents. Between its
   replies, what it did (reasoning and tool calls) folds into a group:
   "4 tools used". A task that ends, or a workflow that ends or asks a
-  question, shows as a card; a click opens it. Return sends, Shift+Return
+  question, shows as a card; a click opens it in the panel. Return sends, Shift+Return
   breaks the line, `/` opens the slash commands of the agent, and Stop
   ends the running turn.
-- **Tasks**: the list of all tasks, or one task as a transcript: its
-  prompt, the steps of the agent, its replies and live text. It looks the
-  same for Claude Code, Codex and pi. Send a follow-up or a slash
-  command, stop the running turn, or cancel the task.
-- **Workflows**: the runs and the saved workflows. A run shows its
+- **Task** (in the panel): one task as a transcript: its prompt, the
+  steps of the agent, its replies and live text. It looks the same for
+  Claude Code, Codex and pi. Send a follow-up or a slash command, stop
+  the running turn, or cancel the task.
+- **Workflows**: the runs and the saved workflows. A run or a saved
+  workflow opens in the panel. A run shows its
   progress first: the phases of its plan (done, running, planned,
   skipped or not reached) and a graph or a rail (loops with their
   rounds, and steps that run at the same time). The plan shows as soon
@@ -32,16 +56,19 @@ Pages:
   keychain (service `dev.austiecodes.solax`). The profiles are in
   `~/Library/Application Support/solax/desktop/profiles.json`.
 
-Shortcuts: ⌘K finds a task, an agent or an action. ⌘1–⌘6 open the pages,
-⌘[ and ⌘] go back and forward, ⌘, opens Settings, ⌘B hides the sidebar,
-⇧⌘L toggles dark mode, ⌘R reloads. The app keeps its preferences, the
-page of each profile and the unread tasks in `app.json`, next to
-`profiles.json`.
+Shortcuts: ⌘K finds a task, an agent or an action. ⌘1–⌘5 open Solax,
+Workflows, Agents, Projects and Machines, ⌘[ and ⌘] go back and forward
+in the middle, ⌘, opens Settings, ⌘B hides the sidebar, ⌥⌘B hides or
+shows the panel, ⇧⌘L toggles dark mode, ⌘R reloads. The app keeps its
+preferences, the page, the panel and the workspace of each profile, and
+the unread tasks and runs in `app.json`, next to `profiles.json`.
 
-A task that ends while you do not look at it is unread (bold in the
-sidebar). While the window is in the back, a finished or failed task
-also shows a notification; a click opens it. The Dock badge counts the
-unread failed tasks.
+A task or a run that ends while you do not look at it is unread (bold
+in the sidebar). While the window is in the back, a finished or failed
+task also shows a notification, and so does a run that finishes, fails
+or asks a question; a click opens it in the panel. The tasks of a run
+send no notifications of their own: the run does. The Dock badge
+counts the rows in Needs you.
 
 ## Code map
 
@@ -51,10 +78,10 @@ these rules for all packages, tests included.
 | Package | Contents | Can import |
 | --- | --- | --- |
 | `main` | `main.go`: the composition root. It opens the data, makes the shell and the features, and registers each feature in one block. `connector.go`: startup, connection, profile switch and quit | everything |
-| `internal/data/*` | I/O and state that stays after a frame. `remote`: the copy of the server. `remote/remotetest`: sample server data for tests. `profile`: profiles and keychain tokens. `local`: `app.json`. `inbox`: unread tasks | `pkg/*`, other `data/*`. No UI |
+| `internal/data/*` | I/O and state that stays after a frame. `remote`: the copy of the server. `remote/remotetest`: sample server data for tests. `profile`: profiles and keychain tokens. `local`: `app.json`. `inbox`: unread tasks and runs. `work`: sorts the tasks and runs into Needs you, Working and the rest | `pkg/*`, other `data/*`. No UI |
 | `internal/kit/*` | shared presentation. `theme`, `icon`, `text` (words and formats), `widget` (controls, page layout, `Confirm`), `transcript` (session events to blocks) | MyGo, `locales`, `pkg/protocol`, `pkg/ir`, `actions`, `route`, other `kit/*` |
-| `internal/shell` | the window, the router of each profile, sidebar, menu, status banner, notifications and badge | MyGo, `locales`, `pkg/protocol`, `data`, `kit`, `actions`, `route` |
-| `internal/feature/*` | one package for each page: `chat`, `tasks`, `workflows`, `agents`, `projects`, `machines`, `settings`, and `launcher` (⌘K) | MyGo, `locales`, `pkg/*`, `data`, `kit`, `actions`, `route` |
+| `internal/shell` | the window, the two panes of each profile (`Main` in the middle and `Detail` in the panel, each with its router), sidebar, menu, status banner, notifications and badge | MyGo, `locales`, `pkg/protocol`, `data`, `kit`, `actions`, `route` |
+| `internal/feature/*` | one package for each page: `chat`, `tasks`, `workflows`, `agents`, `projects`, `machines`, `settings`, and `launcher` (⌘K). `activity`: the task and run lists of the sidebar | MyGo, `locales`, `pkg/*`, `data`, `kit`, `actions`, `route` |
 | `internal/actions` | the list of actions (menu bar, shortcuts, tooltips) | standard library only |
 | `internal/route` | the paths of the pages, for example `route.Task(id)` | standard library only |
 
@@ -62,13 +89,21 @@ Rules:
 
 - The shell does not know the features, and a feature does not import
   the shell or another feature. A feature plugs in through the shell:
-  `Add` (a page and its sidebar row), `AddSection`, `AddOverlay`,
-  `Handle` (an action) and `OnRoute` (a route change). A feature goes to
+  `Add` (a page in the `Main` or the `Detail` pane), `AddNav` (a sidebar
+  row and its action), `AddSection`, `AddOverlay`, `Handle` (an action)
+  and `OnRoute` (a route change in the middle). A feature goes to
   another page with a path from `route`.
+- To open a page, a feature calls the `open` func that `main` gives it
+  (`Shell.Open`). The shell finds the pane from the path. A task or a run
+  opens in a new panel, with an empty history.
+- A page reads the router of its pane with `c.Router()` in its view. It
+  uses it only to stay in the same pane: to change the query of the page,
+  or to go from a run to a step in the panel, with Back to the run. It
+  does not keep a `*ui.Router`, not even for the end of a request: the
+  panel gets a new router when another item opens. To show the result
+  of a request, call `open`.
 - A feature keeps its screen state and clears it in `Reset()`. `main`
   calls each `Reset()` when the profile changes.
-- A page reads the router with `c.Router()` in its view. It does not
-  keep a `*ui.Router`.
 - To add a page: make a package in `internal/feature`, add a path in
   `route` and an action in `actions`, then register the page in
   `main.go`.
@@ -102,7 +137,7 @@ cannot parse it.
 ## Credits
 
 The look follows the Codex app: flat panes, neutral grays, the
-composer, the tasks grouped by project, and the settings pages.
+composer, and the settings pages.
 
 The code started from [Kero](https://github.com/egoist/kero) by EGOIST,
 the author of MyGo (MIT). Solax takes from Kero:

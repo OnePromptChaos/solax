@@ -2,9 +2,11 @@ package shell
 
 import (
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/work"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -12,18 +14,10 @@ import (
 )
 
 func (s *Shell) TaskEnded(j protocol.Task, notify bool) {
-	if !notify {
-		if seen := s.inb.SeenAt(); seen.IsZero() || !j.UpdatedAt.After(seen) {
-			return
-		}
-	}
-	if s.watching(j.ID) {
+	if j.WorkflowID != "" {
 		return
 	}
-	if s.inb.MarkUnread(j.ID) {
-		s.updateBadge()
-	}
-	if !notify || s.focused || j.State == protocol.TaskCancelled {
+	if !s.mark(j.ID, j.UpdatedAt, notify) || !notify || s.focused || j.State == protocol.TaskCancelled {
 		return
 	}
 	title, body := locales.NotifyDone(j.Agent), j.Title
@@ -33,28 +27,73 @@ func (s *Shell) TaskEnded(j protocol.Task, notify bool) {
 			body += ": " + text.Clip(j.Error, 140)
 		}
 	}
-	s.sendNote(j.ID, title, body)
+	s.sendNote(route.Task(j.ID), title, body)
 }
 
+func (s *Shell) RunStopped(w protocol.Workflow, notify bool) {
+	if !s.mark(w.ID, w.UpdatedAt, notify) || !notify || s.focused {
+		return
+	}
+	title, body := "", w.Title
+	switch w.State {
+	case protocol.WorkflowWaiting:
+		title = locales.NotifyRunAsks()
+	case protocol.WorkflowDone:
+		title = locales.NotifyRunDone()
+	case protocol.WorkflowFailed:
+		title = locales.NotifyRunFailed()
+		if w.Error != "" {
+			body += ": " + text.Clip(w.Error, 140)
+		}
+	default:
+		return
+	}
+	s.sendNote(route.Workflow(w.ID), title, body)
+}
+
+func (s *Shell) mark(id string, at time.Time, notify bool) bool {
+	if !notify {
+		if seen := s.inb.SeenAt(); seen.IsZero() || !at.After(seen) {
+			return false
+		}
+	}
+	if s.watching(id) {
+		return false
+	}
+	if s.inb.MarkUnread(id) {
+		s.updateBadge()
+	}
+	return true
+}
+
+func (s *Shell) DataChanged() { s.updateBadge() }
+
 func (s *Shell) TasksSynced(first bool) {
-	tasks := s.rem.Tasks()
+	tasks, runs := s.rem.Tasks(), s.rem.Workflows().Runs
 	gone := s.inb.Keep(func(id string) bool {
-		return slices.ContainsFunc(tasks, func(j protocol.Task) bool { return j.ID == id })
+		return slices.ContainsFunc(tasks, func(j protocol.Task) bool { return j.ID == id }) ||
+			slices.ContainsFunc(runs, func(w protocol.Workflow) bool { return w.ID == id })
 	})
 	if gone || first {
 		s.updateBadge()
 	}
 }
 
-func (s *Shell) openTask() (string, bool) { return route.TaskID(s.router.Path()) }
+func (s *Shell) openItem() (string, bool) {
+	path := s.detailPath()
+	if id, ok := route.TaskID(path); ok {
+		return id, true
+	}
+	return route.WorkflowRef(path)
+}
 
 func (s *Shell) watching(id string) bool {
-	open, ok := s.openTask()
+	open, ok := s.openItem()
 	return s.focused && ok && open == id
 }
 
 func (s *Shell) markRead() {
-	if id, ok := s.openTask(); ok && s.inb.MarkRead(id) {
+	if id, ok := s.openItem(); ok && s.inb.MarkRead(id) {
 		s.updateBadge()
 	}
 }
@@ -67,25 +106,23 @@ func (s *Shell) setFocused(f bool) {
 }
 
 func (s *Shell) updateBadge() {
-	n := 0
-	for _, j := range s.rem.Tasks() {
-		if j.State == protocol.TaskFailed && s.inb.Unread(j.ID) {
-			n++
-		}
+	n := len(work.Split(s.rem.Tasks(), s.rem.Workflows().Runs, s.inb.Unread).Needs)
+	if n != s.badge {
+		s.badge = n
+		s.setBadge(n)
 	}
-	s.setBadge(n)
 }
 
-func (s *Shell) systemNote(taskID, title, body string) {
+func (s *Shell) systemNote(loc, title, body string) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
 	gen := s.gen
-	n := mygo.NewNotification(mygo.NotificationOptions{ID: "task/" + taskID, Group: "tasks", Title: title, Body: body})
+	n := mygo.NewNotification(mygo.NotificationOptions{ID: loc, Group: "solax", Title: title, Body: body})
 	n.OnClick(func() {
 		s.Update(func() {
 			if s.gen == gen {
-				s.router.Push(route.Task(taskID))
+				s.Open(loc)
 			}
 			s.show()
 		})

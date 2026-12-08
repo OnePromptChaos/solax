@@ -28,15 +28,13 @@ func (p *Page) runDetail(c *ui.Context, w protocol.Workflow) {
 	if r := tl.liveRound(); r != "" {
 		sub += " · " + r
 	}
-	rt := c.Router()
 	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: w.Title, Sub: sub, Wide: true, Actions: func() {
 		if w.State == protocol.WorkflowCancelled && widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PlainButton, p.busy) {
-			p.resume(rt, w)
+			p.resume(w)
 		}
 		if w.State.Active() && widget.Button(c, "cancel", locales.WorkflowCancel(), widget.PlainButton, false) {
 			p.cancel(w.ID)
 		}
-		closeButton(c)()
 	}}, func() {
 		if len(tl.phases) > 0 {
 			p.progress(c, tl)

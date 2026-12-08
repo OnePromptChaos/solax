@@ -18,9 +18,9 @@ func (s *Shell) Start(ready func()) {
 	mygo.App.OnLocaleChanged(func(string) { mygo.App.SetMenu(s.menu()) })
 	mygo.App.WhenReady(func() {
 		s.lang = mygo.App.ChosenLocale()
-		s.sendNote, s.setBadge = s.systemNote, mygo.App.SetBadgeCount
+		s.sendNote, s.setBadge, s.badge = s.systemNote, mygo.App.SetBadgeCount, -1
 		s.win = mygo.NewWindow(framed(mygo.WindowOptions{
-			Title: "Solax", Width: 1240, Height: 820, MinWidth: 720, MinHeight: 480,
+			Title: "Solax", Width: 1360, Height: 860, MinWidth: 960, MinHeight: 520,
 			StateKey: "main", Vibrancy: mygo.VibrancySidebar, Content: ui.View(s.View),
 		}))
 		s.win.OnFocus(func() { s.Update(func() { s.setFocused(true) }) })

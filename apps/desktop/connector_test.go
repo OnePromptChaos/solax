@@ -23,29 +23,26 @@ func TestPrefsRoundTrip(t *testing.T) {
 		t.Fatalf("default location %q", cn.sh.Location())
 	}
 	seedSample(cn, nil)
-	tt := ui.NewTester(cn.sh.View, 1240, 820)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
 	cn.sh.Replace(route.Workflow("wfl_1"))
-	tt.Frame()
+	settle(tt)
 	if !selectedTab(tt, locales.WorkflowGraph()) {
 		t.Fatalf("the default run view is not the graph: %q", tt.Texts())
 	}
 	mustClick(t, tt, locales.WorkflowRail())
 	cn.sh.Replace(route.Task("tsk_7"))
-	tt.Frame()
-	if err := groupBy(locales.GroupByAgent())(cn, tt); err != nil {
-		t.Fatal(err)
-	}
-	mustClick(t, tt, "coder")
+	settle(tt)
+	mustClick(t, tt, "app")
 	cn.quit()
 
 	cn2 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn2, nil)
-	tt = ui.NewTester(cn2.sh.View, 1240, 820)
-	if cn2.sh.Location() != route.Task("tsk_7") || !tt.HasText("reviewer") || tt.HasText("Add a README to the repo") {
-		t.Fatalf("restored location %q: %q", cn2.sh.Location(), tt.Texts())
+	tt = ui.NewTester(cn2.sh.View, 1360, 860)
+	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.Chat() || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
+		t.Fatalf("restored %q beside %q: %q", loc, cn2.sh.Location(), tt.Texts())
 	}
-	cn2.sh.Push(route.Workflow("wfl_1"))
-	tt.Frame()
+	cn2.sh.Open(route.Workflow("wfl_1"))
+	settle(tt)
 	if !selectedTab(tt, locales.WorkflowRail()) {
 		t.Fatalf("the run view was not restored: %q", tt.Texts())
 	}
@@ -55,8 +52,8 @@ func TestPrefsRoundTrip(t *testing.T) {
 	}
 	cn3 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn3, nil)
-	tt = ui.NewTester(cn3.sh.View, 1240, 820)
-	if cn3.sh.Location() != route.Chat() || !tt.HasText("reviewer") || !tt.HasText("Add a README to the repo") {
+	tt = ui.NewTester(cn3.sh.View, 1360, 860)
+	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.Chat() || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
 		t.Fatalf("after the server moved: location %q: %q", cn3.sh.Location(), tt.Texts())
 	}
 }
@@ -68,26 +65,26 @@ func TestProfileSwitch(t *testing.T) {
 		{ID: "tsk_1", Agent: "coder", State: "done", Title: "One"},
 		{ID: "tsk_2", Agent: "coder", State: "failed", Title: "Two"},
 	}})
-	cn.sh.Replace(route.Tasks())
-	tt := ui.NewTester(cn.sh.View, 1240, 820)
-	cn.sh.Push(route.Task("tsk_1"))
+	cn.sh.Replace(route.Workflows())
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	cn.sh.Open(route.Task("tsk_1"))
 	tt.Frame()
 	cn.inb.MarkUnread("tsk_2")
 
 	cn.switchProfile(work.Name, work.Server)
 	tt.Frame()
-	if cn.sh.Location() != route.Chat() || cn.inb.Unread("tsk_2") {
-		t.Fatalf("work: location %q unread %v", cn.sh.Location(), cn.inb.IDs())
+	if loc, _ := cn.sh.Panel(); cn.sh.Location() != route.Chat() || loc != "" || cn.inb.Unread("tsk_2") {
+		t.Fatalf("work: %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 
 	cn.switchProfile(home.Name, home.Server)
 	tt.Frame()
-	if cn.sh.Location() != route.Task("tsk_1") || !cn.inb.Unread("tsk_2") {
-		t.Fatalf("home: location %q unread %v", cn.sh.Location(), cn.inb.IDs())
+	if loc, _ := cn.sh.Panel(); cn.sh.Location() != route.Workflows() || loc != route.Task("tsk_1") || !cn.inb.Unread("tsk_2") {
+		t.Fatalf("home: %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()
-	if cn.sh.Location() != route.Task("tsk_1") {
+	if cn.sh.Location() != route.Workflows() {
 		t.Fatalf("the switch kept the history of the last profile: back opened %q", cn.sh.Location())
 	}
 
@@ -113,11 +110,11 @@ func TestSwitchResetsPages(t *testing.T) {
 	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
 	cn := build(testProfiles(t, home, work), local.New("", nil), noLocal)
 	seedSample(cn, nil)
-	tt := ui.NewTester(cn.sh.View, 1240, 820)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
 	open := func(loc string) {
 		t.Helper()
 		cn.sh.Replace(loc)
-		tt.Frame()
+		settle(tt)
 	}
 	click := func(label string) {
 		t.Helper()
@@ -145,9 +142,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.Task("tsk_3"))
 	click(more)
 	tt.Type("more")
-	click("app")
+	click("solax")
 	tt.Frame()
-	if value(more) != "more" || tt.HasText("Review the auth change") {
+	if value(more) != "more" || tt.HasText("update-and-review") {
 		t.Fatalf("follow-up draft %q before the switch: %q", value(more), tt.Texts())
 	}
 	open(route.Workflow("fix-until-pass"))
@@ -195,7 +192,7 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
 	open(route.Chat())
-	if value(ask) != "" || !tt.HasText("Review the auth change") {
+	if value(ask) != "" || !tt.HasText("update-and-review") {
 		t.Fatalf("after the switch: draft %q: %q", value(ask), tt.Texts())
 	}
 	open(route.Task("tsk_3"))

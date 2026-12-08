@@ -25,8 +25,8 @@ type Page struct {
 	stopping bool
 }
 
-func New(rem *remote.State) *Page {
-	return &Page{rem: rem, viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run}}
+func New(rem *remote.State, open func(loc string)) *Page {
+	return &Page{rem: rem, viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open}}
 }
 
 func (p *Page) Reset() {

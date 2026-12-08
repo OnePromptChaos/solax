@@ -33,32 +33,53 @@ type PageSpec struct {
 }
 
 func ShowPage(c *ui.Context, p PageSpec, body func()) {
-	Header(c, p)
+	pal := theme.For(c)
+	ch := currentChrome()
+	if ch.inPanel(c) {
+		Header(c, p)
+		ui.Scroll(c.Key("page")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(8, 16, 32, 16).Gap(28).Children(body)
+		})
+		return
+	}
+	bar(c, ch, false, func() { ui.Spacer(c) })
 	ui.Scroll(c.Key("page")).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c).Justify(ui.Center).Padding(8, Gutter, 32, Gutter).Children(func() {
+		ui.Row(c).Justify(ui.Center).Padding(4, Gutter, 32, Gutter).Children(func() {
 			w := float32(pageW)
 			if p.Wide {
 				w = wideW
 			}
-			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(w).Gap(28).Children(body)
+			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(w).Gap(28).Children(func() {
+				ui.Column(c.Key("title")).Gap(6).Padding(0, 2).Children(func() {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).MinHeight(30).Children(func() {
+						ui.Text(c, p.Title).FontSize(22).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						if p.Actions != nil {
+							ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Actions)
+						}
+					})
+					if p.Sub != "" {
+						ui.Text(c, p.Sub).FontSize(13).LineHeight(1.45).TextColor(pal.TextMuted)
+					}
+				})
+				body()
+			})
 		})
+	})
+}
+
+func TopBar(c *ui.Context, actions func()) {
+	bar(c, currentChrome(), false, func() {
+		ui.Spacer(c)
+		if actions != nil {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(actions)
+		}
 	})
 }
 
 func Header(c *ui.Context, p PageSpec) {
 	pal := theme.For(c)
 	ch := currentChrome()
-	bar := c.TitleBar()
-	ui.Row(c.Key("header")).Height(HeaderH).Shrink(0).Gap(8).AlignItems(ui.Center).Padding(0, 12, 0, Gutter).
-		DragWindow().Children(func() {
-		if ch.SidebarShown < 0.5 {
-			if bar.Left > 0 {
-				ui.Box(c).Width(max(bar.Left-Gutter, 0)).Shrink(0)
-			}
-			if ch.ToggleSidebar != nil {
-				IconButton(c, "show-sidebar", icon.Sidebar, text.Tip(locales.ShowSidebar(), "sidebar.toggle"), ch.ToggleSidebar)
-			}
-		}
+	bar(c, ch, ch.inPanel(c), func() {
 		if p.Icon != nil {
 			ui.Icon(c, p.Icon).Size(14, 14).TextColor(pal.TextMuted).Shrink(0)
 		}
@@ -66,6 +87,47 @@ func Header(c *ui.Context, p PageSpec) {
 		ui.Text(c, p.Sub).FontSize(13).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).Shrink(2).MinWidth(0)
 		if p.Actions != nil {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Actions)
+		}
+	})
+}
+
+func bar(c *ui.Context, ch Chrome, panel bool, body func()) {
+	left := float32(Gutter)
+	back := panel && ch.Panel.CanGoBack()
+	switch {
+	case back:
+		left = 8
+	case panel:
+		left = 16
+	}
+	ui.Row(c.Key("header")).Height(HeaderH).Shrink(0).Gap(8).AlignItems(ui.Center).Padding(0, 10, 0, left).
+		DragWindow().Children(func() {
+		switch {
+		case back:
+			IconButton(c, "panel-back", icon.Back, locales.ActionBack(), ch.Panel.Back)
+		case !panel && ch.SidebarShown < 0.5:
+			if bar := c.TitleBar(); bar.Left > 0 {
+				ui.Box(c).Width(max(bar.Left-Gutter, 0)).Shrink(0)
+			}
+			if ch.ToggleSidebar != nil {
+				IconButton(c, "show-sidebar", icon.Sidebar, text.Tip(locales.ShowSidebar(), "sidebar.toggle"), ch.ToggleSidebar)
+			}
+		}
+		body()
+		switch {
+		case panel:
+			if ch.WidenPanel != nil {
+				svg, label := icon.Widen, locales.WidenPanel()
+				if ch.PanelWide {
+					svg, label = icon.Narrow, locales.NarrowPanel()
+				}
+				IconButton(c, "panel-widen", svg, label, ch.WidenPanel)
+			}
+			if ch.ClosePanel != nil {
+				IconButton(c, "panel-close", icon.Close, text.Tip(locales.ClosePanel(), "panel.toggle"), ch.ClosePanel)
+			}
+		case !ch.PanelShown && ch.ShowPanel != nil:
+			IconButton(c, "panel-show", icon.Panel, text.Tip(locales.ShowPanel(), "panel.toggle"), ch.ShowPanel)
 		}
 	})
 }

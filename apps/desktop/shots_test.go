@@ -54,8 +54,11 @@ func TestShots(t *testing.T) {
 					)
 				})
 			},
-			"tasks": func(cn *connector) { cn.sh.Replace(route.Tasks()) },
-			"task":  func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },
+			"task": func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },
+			"agents-task": func(cn *connector) {
+				cn.sh.Replace(route.Agents())
+				cn.sh.Replace(route.Task("tsk_3"))
+			},
 			"task-live": func(cn *connector) {
 				cn.sh.Replace(route.Task("tsk_1"))
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
@@ -67,9 +70,9 @@ func TestShots(t *testing.T) {
 			"project-managed": func(cn *connector) { cn.sh.Replace(route.Project("prj_3")) },
 			"machines":        func(cn *connector) { cn.sh.Replace(route.Machines()) },
 			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings()) },
-			"tasks-agent":     func(cn *connector) { cn.sh.Replace(route.Tasks()) },
+			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat()) },
 			"tasks-empty": func(cn *connector) {
-				cn.sh.Replace(route.Tasks())
+				cn.sh.Replace(route.Chat())
 				seedSample(cn, func(s *remote.Snapshot) { s.Tasks = nil })
 			},
 			"chat-unset": func(cn *connector) {
@@ -78,7 +81,6 @@ func TestShots(t *testing.T) {
 			},
 			"palette":       func(cn *connector) { cn.sh.Run("palette.open") },
 			"confirm":       func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) },
-			"tasks-flat":    func(cn *connector) { cn.sh.Replace(route.Tasks()) },
 			"workflows":     func(cn *connector) { cn.sh.Replace(route.Workflows()) },
 			"workflow-run":  func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
 			"workflow-done": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
@@ -101,8 +103,7 @@ func TestShots(t *testing.T) {
 			"agent-new":   click(locales.NewAgent()),
 			"project-new": click(locales.NewProject()),
 			"confirm":     click(locales.TaskCancel()),
-			"tasks-agent": groupBy(locales.GroupByAgent()),
-			"tasks-flat":  groupBy(locales.GroupByNone()),
+			"workspace":   click("solax"),
 
 			"workflow-live-rail":   railThen(route.Workflow("wfl_3")),
 			"workflow-run-rail":    railThen(route.Workflow("wfl_1")),
@@ -111,7 +112,7 @@ func TestShots(t *testing.T) {
 		for page, setup := range shots {
 			cn := sampleConnector(t)
 			setup(cn)
-			tt := ui.NewTester(cn.sh.View, 1000, 640)
+			tt := ui.NewTester(cn.sh.View, 1360, 860)
 			tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
 			tt.SetDark(dark)
 			tt.SetScale(2)
@@ -143,15 +144,6 @@ func railThen(loc string) func(*connector, *ui.Tester) error {
 		}
 		cn.sh.Replace(loc)
 		return nil
-	}
-}
-
-func groupBy(item string) func(*connector, *ui.Tester) error {
-	return func(_ *connector, tt *ui.Tester) error {
-		if err := tt.Click(locales.GroupTasks()); err != nil {
-			return err
-		}
-		return tt.ChooseMenuItem(item)
 	}
 }
 

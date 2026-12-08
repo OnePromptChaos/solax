@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Shell) ReportError(msg string) {
-	s.banner, s.errLoc = msg, s.router.Location()
+	s.banner, s.errLoc = msg, s.main.Location()
 }
 
 func ErrorText(err error) string {

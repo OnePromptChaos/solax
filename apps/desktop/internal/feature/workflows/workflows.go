@@ -32,6 +32,7 @@ type Page struct {
 	confirm *widget.Confirm
 	errText func(error) string
 	report  func(string)
+	open    func(loc string)
 	code    markdown.Options
 
 	view string
@@ -50,9 +51,9 @@ type pageState struct {
 	scroll ui.ScrollState
 }
 
-func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText func(error) string, report func(string)) *Page {
+func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText func(error) string, report func(string), open func(loc string)) *Page {
 	p := &Page{
-		rem: rem, store: store, confirm: confirm, errText: errText, report: report,
+		rem: rem, store: store, confirm: confirm, errText: errText, report: report, open: open,
 		code: markdown.Options{
 			Theme:     &markdown.Theme{FontSize: 13},
 			CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) { b.Body(c) },
@@ -93,13 +94,13 @@ func (p *Page) Status(c *ui.Context) {
 	}
 }
 
+func (p *Page) List(c *ui.Context, r *ui.Route) {
+	r.Title(locales.NavWorkflows())
+	p.list(c)
+}
+
 func (p *Page) View(c *ui.Context, r *ui.Route) {
 	ref := r.Param("ref")
-	if ref == "" {
-		r.Title(locales.NavWorkflows())
-		p.list(c)
-		return
-	}
 	if p.ref != ref {
 		p.ref, p.answer, p.args = ref, "", ""
 		p.focus, p.scroll = "", ui.ScrollState{}
@@ -117,7 +118,7 @@ func (p *Page) View(c *ui.Context, r *ui.Route) {
 		widget.Missing(c, widget.MissingSpec{
 			Icon: icon.Workflow, ID: ref,
 			Loaded: p.rem.Loaded(), Offline: conn.State == remote.Disconnected, Gone: p.rem.WorkflowNotFound(ref), Error: p.errText(conn.Err),
-			Title: locales.WorkflowNotFound(), Back: locales.AllWorkflows(), List: route.Workflows(),
+			Title: locales.WorkflowNotFound(), Open: p.open,
 		})
 	}
 }
@@ -130,7 +131,7 @@ func (p *Page) list(c *ui.Context) {
 	spec := widget.PageSpec{Icon: icon.Workflow, Title: locales.NavWorkflows(), Sub: locales.WorkflowsSubtitle(),
 		Actions: func() { widget.IconButton(c, "refresh", icon.Reload, locales.Refresh(), p.rem.ReloadWorkflows) }}
 	if len(runs) == 0 && len(saved) == 0 {
-		widget.Header(c, spec)
+		widget.TopBar(c, spec.Actions)
 		widget.EmptyState(c, widget.EmptySpec{
 			Icon: icon.Workflow, Title: locales.WorkflowsEmptyTitle(), Detail: locales.WorkflowsEmptyDetail(),
 			Command: "solax workflow run review.ts",
@@ -144,7 +145,7 @@ func (p *Page) list(c *ui.Context) {
 				widget.Note(c, locales.WorkflowRunsEmpty())
 			}
 			for _, w := range runs {
-				runItem(c, pal, rt, w)
+				runItem(c, pal, p.open, w)
 			}
 		})
 		widget.Section(c, "saved", widget.SectionSpec{
@@ -155,21 +156,14 @@ func (p *Page) list(c *ui.Context) {
 				widget.Note(c, locales.WorkflowSavedEmpty())
 			}
 			for _, s := range saved {
-				savedItem(c, pal, rt, s)
+				savedItem(c, pal, p.open, s)
 			}
 		})
 	})
 }
 
-func closeButton(c *ui.Context) func() {
-	rt := c.Router()
-	return func() {
-		widget.IconButton(c, "close", icon.Close, locales.Close(), func() { rt.Push(route.Workflows()) })
-	}
-}
-
-func runItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, w protocol.Workflow) {
-	it := widget.ListItem(c, w.ID, false, w.Title, func() {
+func runItem(c *ui.Context, pal *theme.Palette, open func(loc string), w protocol.Workflow) {
+	it := widget.ListItem(c, w.ID, widget.PanelShows(route.Workflow(w.ID)), w.Title, func() {
 		widget.StatusIcon(c, string(w.State), false, 15)
 		ui.Text(c, w.Title).FontSize(13.5).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if w.State == protocol.WorkflowWaiting {
@@ -181,29 +175,29 @@ func runItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, w protocol.Workfl
 		ui.Text(c, text.Ago(w.CreatedAt)).FontSize(12).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().TextAlign(ui.End).Width(80).Shrink(0)
 	})
 	if it.Clicked() {
-		rt.Push(route.Workflow(w.ID))
+		open(route.Workflow(w.ID))
 	}
 }
 
-func savedItem(c *ui.Context, pal *theme.Palette, rt *ui.Router, s protocol.SavedWorkflow) {
-	it := widget.ListItem(c, "saved-"+s.Name, false, s.Name, func() {
+func savedItem(c *ui.Context, pal *theme.Palette, open func(loc string), s protocol.SavedWorkflow) {
+	it := widget.ListItem(c, "saved-"+s.Name, widget.PanelShows(route.Workflow(s.Name)), s.Name, func() {
 		ui.Text(c, s.Name).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Shrink(0)
 		ui.Text(c, s.Description).FontSize(13).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
 	if it.Clicked() {
-		rt.Push(route.Workflow(s.Name))
+		open(route.Workflow(s.Name))
 	}
 }
 
 func (p *Page) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []protocol.Workflow) {
 	pal := theme.For(c)
 	rt := c.Router()
-	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: s.Name, Sub: s.Description, Actions: closeButton(c)}, func() {
+	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: s.Name, Sub: s.Description}, func() {
 		widget.Section(c, "start", widget.SectionSpec{
 			Title: locales.WorkflowRunTitle(), Desc: locales.WorkflowRunHelp(),
 			Footer: func() {
 				if widget.Button(c, "run", locales.WorkflowRun(), widget.PrimaryButton, p.busy) {
-					p.startSaved(rt, s.Name)
+					p.startSaved(s.Name)
 				}
 			},
 		}, func() {
@@ -222,7 +216,7 @@ func (p *Page) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []proto
 				widget.Note(c, locales.WorkflowRunsEmpty())
 			}
 			for _, w := range runs {
-				runItem(c, pal, rt, w)
+				runItem(c, pal, rt.Push, w)
 			}
 		})
 		if s.Source != "" {
@@ -231,7 +225,7 @@ func (p *Page) savedDetail(c *ui.Context, s protocol.SavedWorkflow, runs []proto
 	})
 }
 
-func (p *Page) startSaved(rt *ui.Router, name string) {
+func (p *Page) startSaved(name string) {
 	req := protocol.StartWorkflowRequest{Name: name}
 	if a := strings.TrimSpace(p.args); a != "" {
 		if !json.Valid([]byte(a)) {
@@ -240,20 +234,20 @@ func (p *Page) startSaved(rt *ui.Router, name string) {
 		}
 		req.Args = json.RawMessage(a)
 	}
-	p.start(rt, req)
+	p.start(req)
 }
 
-func (p *Page) resume(rt *ui.Router, w protocol.Workflow) {
-	p.start(rt, protocol.StartWorkflowRequest{Resume: w.ID})
+func (p *Page) resume(w protocol.Workflow) {
+	p.start(protocol.StartWorkflowRequest{Resume: w.ID})
 }
 
-func (p *Page) start(rt *ui.Router, req protocol.StartWorkflowRequest) {
+func (p *Page) start(req protocol.StartWorkflowRequest) {
 	p.busy = true
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		w, err := c.StartWorkflow(ctx, req)
 		return func() {
 			p.rem.UpsertWorkflow(w)
-			rt.Push(route.Workflow(w.ID))
+			p.open(route.Workflow(w.ID))
 		}, err
 	}, func(error) { p.busy = false })
 }

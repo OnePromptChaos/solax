@@ -17,6 +17,12 @@ const (
 	defaultSidebar = 268
 	minSidebar     = 200
 	maxSidebar     = 440
+
+	defaultPanel = 460
+	minPanel     = 340
+	maxPanel     = 960
+	minMain      = 380
+	panelShare   = 0.45
 )
 
 type look struct {
@@ -24,6 +30,7 @@ type look struct {
 	Appearance    string  `json:"appearance,omitempty"`
 	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
 	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
+	PanelWidth    float32 `json:"panelWidth,omitempty"`
 }
 
 func loadLook(store *local.Store) look {
@@ -33,6 +40,10 @@ func loadLook(store *local.Store) look {
 		l.SidebarWidth = defaultSidebar
 	}
 	l.SidebarWidth = min(max(l.SidebarWidth, minSidebar), maxSidebar)
+	if l.PanelWidth == 0 {
+		l.PanelWidth = defaultPanel
+	}
+	l.PanelWidth = min(max(l.PanelWidth, minPanel), maxPanel)
 	if !theme.Valid(l.Theme) {
 		l.Theme = theme.Default
 	}

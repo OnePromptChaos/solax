@@ -24,15 +24,15 @@ var All = []Action{
 
 	{ID: "palette.open", Title: "Go to…", Menu: MenuGo, Keys: "CmdOrCtrl+K"},
 	{ID: "nav.chat", Title: "Solax", Menu: MenuGo, Keys: "CmdOrCtrl+1"},
-	{ID: "nav.tasks", Title: "Tasks", Menu: MenuGo, Keys: "CmdOrCtrl+2"},
-	{ID: "nav.workflows", Title: "Workflows", Menu: MenuGo, Keys: "CmdOrCtrl+3"},
-	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
-	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+5"},
-	{ID: "nav.machines", Title: "Machines", Menu: MenuGo, Keys: "CmdOrCtrl+6"},
+	{ID: "nav.workflows", Title: "Workflows", Menu: MenuGo, Keys: "CmdOrCtrl+2"},
+	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+3"},
+	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
+	{ID: "nav.machines", Title: "Machines", Menu: MenuGo, Keys: "CmdOrCtrl+5"},
 	{ID: "nav.back", Title: "Back", Menu: MenuGo, Keys: "CmdOrCtrl+[", NewGroup: true},
 	{ID: "nav.forward", Title: "Forward", Menu: MenuGo, Keys: "CmdOrCtrl+]"},
 
 	{ID: "sidebar.toggle", Title: "Toggle Sidebar", Menu: MenuView, Keys: "CmdOrCtrl+B"},
+	{ID: "panel.toggle", Title: "Toggle Panel", Menu: MenuView, Keys: "CmdOrCtrl+Alt+B"},
 	{ID: "theme.toggle", Title: "Toggle Dark Mode", Menu: MenuView, Keys: "CmdOrCtrl+Shift+L"},
 	{ID: "data.reload", Title: "Reload", Menu: MenuView, Keys: "CmdOrCtrl+R"},
 }

@@ -56,14 +56,18 @@ func open(t *testing.T, store *local.Store, snap remote.Snapshot, loc string) *f
 	rem := remote.New(func(fn func()) { fn() })
 	confirm := &widget.Confirm{}
 	f := &fixture{rem: rem}
-	f.p = New(rem, store, confirm, errText, func(msg string) { f.reports = append(f.reports, msg) })
+	f.p = New(rem, store, confirm, errText, func(msg string) { f.reports = append(f.reports, msg) }, func(loc string) { f.rt.Push(loc) })
 	rem.OnError = func(err error) { f.errs = append(f.errs, err) }
 	rem.Seed(snap)
 	f.rt = ui.NewRouter(loc)
 	f.rt.Transition = ui.TransitionNone
 	f.tt = ui.NewTester(func(c *ui.Context) {
 		f.rt.View(c, func(r *ui.Route) {
-			if r.Match("/workflows/{ref...}") {
+			switch {
+			case r.Match("/workflows"):
+				f.p.List(c, r)
+				return
+			case r.Match("/workflows/{ref}"):
 				f.p.View(c, r)
 				return
 			}
@@ -148,7 +152,7 @@ func TestPushes(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
-	p := New(rem, local.New("", nil), &widget.Confirm{}, errText, func(string) {})
+	p := New(rem, local.New("", nil), &widget.Confirm{}, errText, func(string) {}, nil)
 	rem.Seed(remote.Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
 		{ID: "wfl_1", State: "running"}, {ID: "wfl_2", State: "running"}, {ID: "wfl_3", State: "done"},
 	}}})
@@ -180,15 +184,7 @@ func TestRun(t *testing.T) {
 
 func TestMissing(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_9"))
-	f.want(t, locales.WorkflowNotFound(), locales.AllWorkflows())
-	f.click(t, locales.AllWorkflows())
-	if f.rt.Location() != route.Workflows() {
-		t.Fatalf("the action opened %q", f.rt.Location())
-	}
-	f.back()
-	if f.rt.Location() == route.Workflow("wfl_9") {
-		t.Fatal("the action pushed the list over the missing run")
-	}
+	f.want(t, locales.WorkflowNotFound(), "wfl_9")
 }
 
 func TestCancel(t *testing.T) {

@@ -25,6 +25,7 @@ const recentTasks = 6
 type Actions struct {
 	Run     func(id string) bool
 	Handles func(id string) bool
+	Open    func(loc string)
 }
 
 type Overlay struct {
@@ -45,7 +46,7 @@ type item struct {
 	keys   string
 	icon   *ui.SVG
 	task   *protocol.Task
-	run    func(r *ui.Router)
+	run    func()
 	score  int
 }
 
@@ -73,7 +74,7 @@ func (o *Overlay) taskItems() []item {
 		j := &tasks[i]
 		id := j.ID
 		out = append(out, item{group: locales.NavTasks(), title: j.Title, detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
-			task: j, run: func(r *ui.Router) { r.Push(route.Task(id)) }})
+			task: j, run: func() { o.acts.Open(route.Task(id)) }})
 	}
 	return out
 }
@@ -86,7 +87,7 @@ func (o *Overlay) actionItems() []item {
 			continue
 		}
 		out = append(out, item{group: locales.PaletteActions(), title: strings.TrimSuffix(text.ActionTitle(id), "…"), detail: text.MenuTitle(a.Menu),
-			keys: actions.Glyphs(a.Keys), icon: cmp.Or(icon.Action(id), icon.Return), run: func(*ui.Router) { o.acts.Run(id) }})
+			keys: actions.Glyphs(a.Keys), icon: cmp.Or(icon.Action(id), icon.Return), run: func() { o.acts.Run(id) }})
 	}
 	return out
 }
@@ -100,7 +101,7 @@ func (o *Overlay) agentItems() []item {
 		}
 		name := a.Name
 		out = append(out, item{group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
-			run: func(r *ui.Router) { r.Push(route.Agent(name)) }})
+			run: func() { o.acts.Open(route.Agent(name)) }})
 	}
 	return out
 }
@@ -167,14 +168,14 @@ func fuzzy(query, s string) int {
 	return score*10 - len(r)
 }
 
-func (o *Overlay) View(c *ui.Context, r *ui.Router) {
+func (o *Overlay) View(c *ui.Context) {
 	if !o.open {
 		return
 	}
 	pal := theme.For(c)
 	items := matches(o.items(), o.query)
 	o.index = min(max(o.index, 0), max(len(items)-1, 0))
-	var chosen func(r *ui.Router)
+	var chosen func()
 	ui.DialogBase(c.Key("palette"), &o.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(pal.Overlay).Justify(ui.Start).Padding(96, 0, 0, 0)
 		theme.Floating(panel.Width(560).MaxHeight(440).Radius(14).Background(pal.Popover), pal).Clip().Label(locales.GoTo())
@@ -246,6 +247,6 @@ func (o *Overlay) View(c *ui.Context, r *ui.Router) {
 	})
 	if chosen != nil {
 		o.open = false
-		chosen(r)
+		chosen()
 	}
 }

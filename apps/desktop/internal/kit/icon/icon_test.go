@@ -3,7 +3,7 @@ package icon
 import "testing"
 
 func TestAction(t *testing.T) {
-	if Action("nav.tasks") != Tasks || Action("nav.chat") != Sparkles {
+	if Action("nav.workflows") != Workflow || Action("nav.chat") != Sparkles {
 		t.Fatal("a nav action has the wrong icon")
 	}
 	if Action("data.reload") != nil {

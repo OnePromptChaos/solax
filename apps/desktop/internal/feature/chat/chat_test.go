@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,11 +46,12 @@ func sample() remote.Snapshot {
 	}
 }
 
-func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *ui.Router, *ui.Tester) {
+func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *[]string, *ui.Tester) {
 	t.Helper()
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
-	p := New(rem)
+	opened := &[]string{}
+	p := New(rem, func(loc string) { *opened = append(*opened, loc) })
 	rt := ui.NewRouter(route.Chat())
 	rt.Transition = ui.TransitionNone
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -62,26 +64,25 @@ func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *ui.Router,
 		})
 	}, 1000, 900)
 	tt.Advance(time.Second)
-	return p, rem, rt, tt
+	return p, rem, opened, tt
 }
 
 func TestEventCardsOpen(t *testing.T) {
-	_, _, rt, tt := open(t, sample())
+	_, _, opened, tt := open(t, sample())
 	if !tt.HasText(locales.WorkflowAnswer()) || !tt.HasText("You are doing a README pass") || !tt.HasText("Ship it?") {
 		t.Fatalf("the cards lack their lines: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.WorkflowAnswer()); err != nil || rt.Location() != route.Workflow("wfl_1") {
-		t.Fatalf("the workflow card opens %q: %v", rt.Location(), err)
+	if err := tt.Click(locales.WorkflowAnswer()); err != nil {
+		t.Fatal(err)
 	}
-	rt.Back()
-	tt.Frame()
-	if err := tt.Click("You are doing a README pass"); err != nil || rt.Location() != route.Task("tsk_3") {
-		t.Fatalf("the task card opens %q: %v", rt.Location(), err)
+	if err := tt.Click("You are doing a README pass"); err != nil {
+		t.Fatal(err)
 	}
-	rt.Back()
-	tt.Frame()
-	if rt.Location() != route.Chat() {
-		t.Fatalf("the task card replaced the chat: back opened %q", rt.Location())
+	if want := []string{route.Workflow("wfl_1"), route.Task("tsk_3")}; !slices.Equal(*opened, want) {
+		t.Fatalf("the cards opened %q, want %q", *opened, want)
+	}
+	if !tt.HasText("hello") {
+		t.Fatalf("a card click left the chat: %q", tt.Texts())
 	}
 }
 
@@ -133,7 +134,7 @@ func TestStop(t *testing.T) {
 func TestStatus(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(sample())
-	p := New(rem)
+	p := New(rem, nil)
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Row(c).Children(func() { p.Status(c) })
 	}, 200, 100)

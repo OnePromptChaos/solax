@@ -39,7 +39,7 @@ func (s *State) Seed(snap Snapshot) {
 		x.upTo = lastSeq(x.events)
 		d.sessions[id] = x
 	}
-	s.report(true, nil)
+	s.report(true, nil, nil)
 }
 
 func (s *State) Reload() {
@@ -98,10 +98,10 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 			}
 		}
 	} else {
-		first, old := !d.loaded, d.tasks
+		first, old, oldRuns := !d.loaded, d.tasks, d.workflows.Runs
 		s.fill(snap)
 		d.markDirty()
-		s.report(first, old)
+		s.report(first, old, oldRuns)
 	}
 	held := d.held
 	d.syncing, d.held = false, nil
@@ -134,7 +134,7 @@ func (d *data) markDirty() {
 	}
 }
 
-func (s *State) report(first bool, old []protocol.Task) {
+func (s *State) report(first bool, old []protocol.Task, oldRuns []protocol.Workflow) {
 	active := make(map[string]bool, len(old))
 	for _, j := range old {
 		active[j.ID] = j.State.Active()
@@ -151,8 +151,34 @@ func (s *State) report(first bool, old []protocol.Task) {
 			s.ended(j, true)
 		}
 	}
+	s.reportRuns(first, oldRuns)
 	if s.OnSynced != nil {
 		s.OnSynced(first)
+	}
+}
+
+func (s *State) reportRuns(first bool, old []protocol.Workflow) {
+	states := make(map[string]protocol.WorkflowState, len(old))
+	for _, w := range old {
+		states[w.ID] = w.State
+	}
+	for _, w := range s.data.workflows.Runs {
+		if w.State == protocol.WorkflowRunning {
+			continue
+		}
+		was, ok := states[w.ID]
+		switch {
+		case first:
+			s.stopped(w, false)
+		case !ok || stopTransition(was, w.State):
+			s.stopped(w, true)
+		}
+	}
+}
+
+func (s *State) changed() {
+	if s.OnChanged != nil {
+		s.OnChanged()
 	}
 }
 

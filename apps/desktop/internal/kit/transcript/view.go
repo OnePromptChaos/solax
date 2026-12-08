@@ -39,12 +39,23 @@ type fold struct {
 type Viewer struct {
 	Task func(id string) (protocol.Task, bool)
 	Run  func(id string) (protocol.Workflow, bool)
+	Open func(loc string)
 
 	folds map[string]*fold
 	md    markdown.Options
 }
 
 func (v *Viewer) Reset() { v.folds = nil }
+
+func (v *Viewer) open(c *ui.Context, loc string) {
+	if v.Open != nil {
+		v.Open(loc)
+		return
+	}
+	if rt := c.Router(); rt != nil {
+		rt.Push(loc)
+	}
+}
 
 func (v *Viewer) foldFor(key string, auto bool) *fold {
 	f := v.folds[key]
@@ -134,7 +145,7 @@ func noteView(c *ui.Context, pal *theme.Palette, b Block) {
 func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 	ev := b.ev
 	svg, state, detail, action := icon.Agent, ev.state, "", locales.OpenTask()
-	rt, target := c.Router(), route.Task(ev.id)
+	target := route.Task(ev.id)
 	switch ev.kind {
 	case "task":
 		if j, ok := v.Task(ev.id); ok {
@@ -159,7 +170,10 @@ func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 	card := ui.ButtonBase(c.Key("event")).AlignSelf(ui.Stretch).MaxWidth(eventW).
 		Padding(10, 14, 10, 10).Gap(10).AlignItems(ui.Center).Radius(12).Border(1, pal.Divider).
 		Label(ev.name + " " + text.StateWord(state) + " " + action)
-	if card.Hovered() {
+	switch {
+	case widget.PanelShows(target):
+		card.Background(pal.RowSelected).BorderColor(ui.Transparent)
+	case card.Hovered():
 		card.Background(pal.RowHover)
 	}
 	card.Children(func() {
@@ -187,8 +201,8 @@ func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 			ui.Icon(c, icon.Chevron).Size(8, 8).TextColor(pal.TextFaint)
 		})
 	})
-	if card.Clicked() && rt != nil {
-		rt.Push(target)
+	if card.Clicked() {
+		v.open(c, target)
 	}
 }
 

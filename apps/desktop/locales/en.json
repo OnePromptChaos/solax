@@ -42,32 +42,6 @@
   "hideSidebar": "Hide Sidebar",
   "settings": "Settings",
   "goTo": "Go to",
-  "recentTasks": "Recent tasks",
-  "footerLive": "{count} queued or running",
-  "@footerLive": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "footerFailed": "{count} failed",
-  "@footerFailed": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "footerDone": "{count} done, unread",
-  "@footerDone": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "footerOpenNext": "{what} · open the next",
   "connConnecting": "connecting",
   "connConnected": "connected",
   "connDisconnected": "disconnected",
@@ -128,19 +102,6 @@
   "chatNoSolaxDetail": "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your machines, or choose the agent that is Solax.",
   "chatEmptyTitle": "What should your agents do?",
   "chatEmptyDetail": "Solax gives tasks to your agents and tells you when they are done.",
-  "tasksCount": "{count, plural, one {# task} other {# tasks}}, {running} running",
-  "@tasksCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "running": {
-        "type": "int"
-      }
-    }
-  },
-  "tasksEmptyTitle": "No tasks yet",
-  "tasksEmptyDetail": "Ask Solax for work, and it gives tasks to your agents. You can also send a task from a shell:",
   "taskCancel": "Cancel task",
   "taskCancelQuestion": "Cancel this task?",
   "taskCancelDetail": "{agent} stops work on \"{title}\". You cannot resume it.",
@@ -327,8 +288,6 @@
   "agentNoDesc": "No description. Solax routes by the description, so it does not give tasks to this agent by itself.",
   "agentRoleHelp": "You talk to this agent. It gives tasks to the others.",
   "agentStatusHelp": "Online when its machine is connected and has the runtime.",
-  "allTasks": "All tasks",
-  "allWorkflows": "All workflows",
   "loading": "Loading…",
   "@loading": {
     "description": "Shows in the page header while the app gets an item from the server."
@@ -369,15 +328,6 @@
   "fieldMaxConcurrentHelp": "How many tasks this agent can run at once. More tasks wait in queue.",
   "fieldStatus": "Status",
   "fieldSuperHelp": "You talk to Solax. It gives tasks to the other agents.",
-  "groupTasks": "Group tasks",
-  "groupTasksBy": "Group tasks by",
-  "groupTasksHelp": "How the sidebar lists the recent tasks. A project is the folder that a task works in.",
-  "groupProject": "Project",
-  "groupAgent": "Agent",
-  "groupNone": "None",
-  "groupByProject": "By project",
-  "groupByAgent": "By agent",
-  "groupByNone": "By none",
   "localNotSetUp": "Not set up",
   "localServer": "Local server",
   "machinesHelp": "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds.",
@@ -399,7 +349,6 @@
   "seenOnline": "online",
   "sendTip": "Send (Return)\nNew line (Shift+Return)",
   "serverHelp": "The Solax server this app talks to.",
-  "sidebarSection": "Sidebar",
   "sinceLayout": "Jan 2",
   "sinceNow": "now",
   "sinceDays": "{n}d",
@@ -621,7 +570,108 @@
   "fieldProjectNameHelp": "Letters, digits, dots, dashes and underscores.",
   "fieldProjectDescHelp": "Optional. What is in the project. Solax reads it to choose the project for a task.",
   "fieldProjectMachineHelp": "The machine with the folder. Only the agents on it can work in the project.",
-  "groupNoProject": "No project",
-  "groupNoProjectTip": "Tasks from before projects",
-  "projectManagedHelp": "Solax made this folder. It does not move."
+  "projectManagedHelp": "Solax made this folder. It does not move.",
+  "actionTogglePanel": "Toggle Panel",
+  "@actionTogglePanel": {
+    "description": "Menu item that shows or hides the panel on the right, which shows a task or a workflow run."
+  },
+  "showPanel": "Show Panel",
+  "@showPanel": {
+    "description": "Button that shows the panel on the right again."
+  },
+  "closePanel": "Close Panel",
+  "@closePanel": {
+    "description": "Button that closes the panel on the right."
+  },
+  "widenPanel": "Widen Panel",
+  "@widenPanel": {
+    "description": "Button that makes the panel on the right as wide as it can be."
+  },
+  "narrowPanel": "Narrow Panel",
+  "@narrowPanel": {
+    "description": "Button that makes the wide panel on the right narrow again."
+  },
+  "notifyRunAsks": "A workflow asks you",
+  "@notifyRunAsks": {
+    "description": "Notification title when a workflow run waits for an answer. The body is the name of the run."
+  },
+  "notifyRunDone": "A workflow finished",
+  "@notifyRunDone": {
+    "description": "Notification title when a workflow run ends well. The body is the name of the run."
+  },
+  "notifyRunFailed": "A workflow failed",
+  "@notifyRunFailed": {
+    "description": "Notification title when a workflow run fails. The body is the name of the run."
+  },
+  "sideWorkspaces": "Workspaces",
+  "@sideWorkspaces": {
+    "description": "Sidebar heading over the project tiles that filter the lists below."
+  },
+  "sideAll": "All",
+  "@sideAll": {
+    "description": "Sidebar tile that shows the tasks of all projects."
+  },
+  "sideTasks": "{count, plural, one {# task} other {# tasks}}",
+  "@sideTasks": {
+    "description": "Line on a project tile: how many tasks the project has.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sideWorkingCount": "{count, plural, one {# task works} other {# tasks work}} now",
+  "@sideWorkingCount": {
+    "description": "Tooltip of the spinner on a project tile.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sideNeedsYou": "Needs you",
+  "@sideNeedsYou": {
+    "description": "Sidebar heading: runs that ask a question, and failed tasks or runs that you did not open yet."
+  },
+  "sideWorking": "Working",
+  "@sideWorking": {
+    "description": "Sidebar heading: tasks and workflow runs that run now."
+  },
+  "sideToday": "Today",
+  "@sideToday": {
+    "description": "Sidebar heading: tasks and runs that ended today."
+  },
+  "sideYesterday": "Yesterday",
+  "@sideYesterday": {
+    "description": "Sidebar heading: tasks and runs that ended yesterday."
+  },
+  "sideEarlier": "Earlier",
+  "@sideEarlier": {
+    "description": "Sidebar heading: tasks and runs that ended before yesterday."
+  },
+  "sideEmptyIn": "No tasks in {project} yet",
+  "@sideEmptyIn": {
+    "description": "Sidebar note when the chosen project has no tasks."
+  },
+  "tagAsks": "Asks you",
+  "@tagAsks": {
+    "description": "Tag on a sidebar row: the workflow run waits for your answer."
+  },
+  "tagFailed": "Failed",
+  "@tagFailed": {
+    "description": "Tag on a sidebar row: the task or run failed."
+  },
+  "showMore": "{count} more",
+  "@showMore": {
+    "description": "Button under a sidebar list that shows the rows it hides.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "showLess": "Show less",
+  "@showLess": {
+    "description": "Button under a long sidebar list that hides the rows again."
+  }
 }

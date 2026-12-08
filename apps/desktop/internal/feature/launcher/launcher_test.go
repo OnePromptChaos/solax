@@ -50,10 +50,11 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 			return true
 		},
 		Handles: func(id string) bool { return strings.HasPrefix(id, "nav.") || id == "palette.open" },
+		Open:    func(loc string) { f.rt.Push(loc) },
 	})
 	f.tt = ui.NewTester(func(c *ui.Context) {
 		f.rt.View(c, func(r *ui.Route) { ui.Text(c, "page "+r.Path()) })
-		f.o.View(c, f.rt)
+		f.o.View(c)
 	}, 1240, 820)
 	return f
 }

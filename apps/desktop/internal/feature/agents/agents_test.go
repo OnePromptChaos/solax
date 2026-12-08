@@ -79,7 +79,7 @@ func TestPage(t *testing.T) {
 }
 
 func TestQuery(t *testing.T) {
-	_, rt, tt := open(t, sample(), route.Tasks())
+	_, rt, tt := open(t, sample(), route.Chat())
 	rt.Push(route.Agents())
 	tt.Frame()
 	for _, name := range []string{"reviewer", "coder"} {
@@ -90,7 +90,7 @@ func TestQuery(t *testing.T) {
 	}
 	rt.Back()
 	tt.Frame()
-	if rt.Location() != route.Tasks() {
+	if rt.Location() != route.Chat() {
 		t.Fatalf("a row click pushed: back opened %q", rt.Location())
 	}
 	rt.Forward()

@@ -19,6 +19,10 @@ func load(name string) *ui.SVG {
 
 var (
 	Sidebar  = load("f7-sidebar-left")
+	Panel    = load("f7-sidebar-right")
+	Back     = load("f7-chevron-left")
+	Widen    = load("f7-arrow-up-left-arrow-down-right")
+	Narrow   = load("f7-arrow-down-right-arrow-up-left")
 	Search   = load("f7-search")
 	Return   = load("f7-return")
 	Gear     = load("f7-gear-alt")
@@ -31,7 +35,7 @@ var (
 	Plus     = load("f7-plus")
 	Close    = load("f7-xmark")
 	Folder   = load("f7-folder")
-	Organize = load("f7-line-horizontal-3-decrease")
+	All      = load("f7-square-grid-2x2")
 
 	Question = load("f7-question-circle")
 	Clock    = load("f7-clock")
@@ -51,7 +55,6 @@ var (
 
 var byAction = map[string]*ui.SVG{
 	"nav.chat":      Sparkles,
-	"nav.tasks":     Tasks,
 	"nav.workflows": Workflow,
 	"nav.agents":    Agent,
 	"nav.projects":  Folder,

@@ -217,7 +217,9 @@ func TestHeaderChrome(t *testing.T) {
 }
 
 func TestMissing(t *testing.T) {
-	spec := MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Title: "Task not found", Back: "All tasks", List: route.Tasks()}
+	var opened []string
+	open := func(loc string) { opened = append(opened, loc) }
+	spec := MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Title: "Task not found", Open: open}
 	rt := ui.NewRouter(route.Task("tsk_9"))
 	rt.Transition = ui.TransitionNone
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -243,22 +245,54 @@ func TestMissing(t *testing.T) {
 	if !tt.HasText("connection refused") || tt.HasText(locales.OfflineDetail()) {
 		t.Fatalf("no error detail: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.OpenSettings()); err != nil || rt.Location() != route.Settings() {
-		t.Fatalf("Open Settings opened %q: %v", rt.Location(), err)
+	if err := tt.Click(locales.OpenSettings()); err != nil || len(opened) != 1 || opened[0] != route.Settings() {
+		t.Fatalf("Open Settings opened %q: %v", opened, err)
 	}
 
-	spec = MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Loaded: true, Gone: true, Offline: true, Title: "Task not found", Back: "All tasks", List: route.Tasks()}
-	rt.Push(route.Task("tsk_9"))
+	spec = MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Loaded: true, Gone: true, Offline: true, Title: "Task not found", Open: open}
 	tt.Frame()
-	if !tt.HasText("Task not found") || !tt.HasText("tsk_9") || tt.HasText(locales.OfflineTitle()) {
+	if !tt.HasText("Task not found") || !tt.HasText("tsk_9") || tt.HasText(locales.OfflineTitle()) || tt.HasText(locales.OpenSettings()) {
 		t.Fatalf("not gone: %q", tt.Texts())
 	}
-	if err := tt.Click("All tasks"); err != nil || rt.Location() != route.Tasks() {
-		t.Fatalf("All tasks opened %q: %v", rt.Location(), err)
+}
+
+func TestPanelChrome(t *testing.T) {
+	t.Cleanup(func() { SetChrome(Chrome{}) })
+	panel := ui.NewRouter(route.Workflow("wfl_1"))
+	panel.Transition = ui.TransitionNone
+	wide, closed, shown := 0, 0, 0
+	view := func(c *ui.Context) {
+		SetChrome(Chrome{SidebarShown: 1, Panel: panel, PanelShown: closed == 0,
+			ShowPanel: func() { shown++ }, WidenPanel: func() { wide++ }, ClosePanel: func() { closed++ }})
+		ui.Row(c).Fill().Children(func() {
+			ui.Column(c).Grow(1).Children(func() { Header(c, PageSpec{Title: "Solax"}) })
+			ui.Column(c).Width(400).Children(func() {
+				panel.View(c, func(r *ui.Route) { Header(c, PageSpec{Title: "page " + r.Path()}) })
+			})
+		})
 	}
-	rt.Back()
+	tt := ui.NewTester(view, 1000, 200)
+	back := locales.ActionBack()
+	closeTip := text.Tip(locales.ClosePanel(), "panel.toggle")
+	if tt.HasText(back) || !tt.HasText("page "+route.Workflow("wfl_1")) {
+		t.Fatalf("a new panel shows %q: %q", back, tt.Texts())
+	}
+	if _, ok := tt.Find(closeTip); !ok {
+		t.Fatalf("no close button: %q", tt.Texts())
+	}
+	panel.Push(route.Task("tsk_1"))
 	tt.Frame()
-	if rt.Location() != route.Settings() {
-		t.Fatalf("the back link pushed: back opened %q", rt.Location())
+	if err := tt.Click(back); err != nil || panel.Location() != route.Workflow("wfl_1") {
+		t.Fatalf("back in the panel opened %q: %v", panel.Location(), err)
+	}
+	if err := tt.Click(locales.WidenPanel()); err != nil || wide != 1 {
+		t.Fatalf("widen: %v, %d", err, wide)
+	}
+	if err := tt.Click(closeTip); err != nil || closed != 1 {
+		t.Fatalf("close: %v, %d", err, closed)
+	}
+	tt.Frame()
+	if err := tt.Click(text.Tip(locales.ShowPanel(), "panel.toggle")); err != nil || shown != 1 {
+		t.Fatalf("show: %v, %d", err, shown)
 	}
 }

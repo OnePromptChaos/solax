@@ -8,7 +8,6 @@ import (
 func TestPaths(t *testing.T) {
 	for _, tc := range []struct{ got, want string }{
 		{Chat(), "/chat"},
-		{Tasks(), "/tasks"},
 		{Task("tsk_1"), "/tasks/tsk_1"},
 		{Task("a/b c"), "/tasks/a%2Fb%20c"},
 		{Workflows(), "/workflows"},
@@ -58,7 +57,10 @@ func TestTaskID(t *testing.T) {
 		ok       bool
 	}{
 		{"/tasks/tsk_1", "tsk_1", true},
-		{"/tasks/a/b c", "a/b c", true},
+		{Task("a/b c"), "a/b c", true},
+		{Task("100%"), "100%", true},
+		{"/tasks/a/b", "", false},
+		{"/tasks/%zz", "", false},
 		{"/tasks", "", false},
 		{"/tasks/", "", false},
 		{"/workflows/wfl_1", "", false},
@@ -67,8 +69,22 @@ func TestTaskID(t *testing.T) {
 			t.Errorf("TaskID(%q) = %q, %v, want %q, %v", tc.path, id, ok, tc.id, tc.ok)
 		}
 	}
-	u, _ := url.Parse(Task("a/b c"))
-	if id, ok := TaskID(u.Path); !ok || id != "a/b c" {
-		t.Errorf("TaskID of Task(%q) = %q, %v", "a/b c", id, ok)
+}
+
+func TestWorkflowRef(t *testing.T) {
+	for _, tc := range []struct {
+		path, ref string
+		ok        bool
+	}{
+		{Workflow("wfl_1"), "wfl_1", true},
+		{Workflow("fix until pass"), "fix until pass", true},
+		{Workflow("../settings"), "../settings", true},
+		{"/workflows", "", false},
+		{"/workflows/", "", false},
+		{Task("tsk_1"), "", false},
+	} {
+		if ref, ok := WorkflowRef(tc.path); ref != tc.ref || ok != tc.ok {
+			t.Errorf("WorkflowRef(%q) = %q, %v, want %q, %v", tc.path, ref, ok, tc.ref, tc.ok)
+		}
 	}
 }

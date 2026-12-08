@@ -51,7 +51,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func TestPage(t *testing.T) {
-	_, rt, tt := open(t, sample(), route.Tasks())
+	_, rt, tt := open(t, sample(), route.Chat())
 	rt.Push(route.Machines())
 	tt.Frame()
 	for _, want := range []string{"mac_1", "2.1.0", "not found in PATH", locales.RuntimeReady(), locales.RuntimeNotAvailable()} {
@@ -65,7 +65,7 @@ func TestPage(t *testing.T) {
 	}
 	rt.Back()
 	tt.Frame()
-	if rt.Location() != route.Tasks() {
+	if rt.Location() != route.Chat() {
 		t.Fatalf("a row click pushed: back opened %q", rt.Location())
 	}
 

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,8 +11,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
-	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -33,12 +30,6 @@ func TestMain(m *testing.M) {
 
 func setTestLocale(tag string) { testLocale.Store(&tag) }
 
-func inLocale(t *testing.T, tag string) {
-	t.Helper()
-	setTestLocale(tag)
-	t.Cleanup(func() { setTestLocale("en") })
-}
-
 func errText(err error) string {
 	if err == nil {
 		return ""
@@ -46,36 +37,20 @@ func errText(err error) string {
 	return err.Error()
 }
 
-func noPost(func()) {}
-
-func profileStore(path string) *local.Store {
-	store := local.New(path, noPost)
-	store.SetProfile("home", "http://home")
-	return store
-}
-
 type fixture struct {
-	p     *Page
-	rem   *remote.State
-	inb   *inbox.State
-	store *local.Store
-	rt    *ui.Router
-	tt    *ui.Tester
-	errs  []error
-}
-
-func newPage(store *local.Store) (*Page, *remote.State, *inbox.State, *widget.Confirm) {
-	rem := remote.New(func(fn func()) { fn() })
-	inb := inbox.New(store)
-	confirm := &widget.Confirm{}
-	return New(rem, inb, store, confirm, errText), rem, inb, confirm
+	p    *Page
+	rem  *remote.State
+	rt   *ui.Router
+	tt   *ui.Tester
+	errs []error
 }
 
 func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 	t.Helper()
-	store := profileStore("")
-	p, rem, inb, confirm := newPage(store)
-	f := &fixture{p: p, rem: rem, inb: inb, store: store}
+	f := &fixture{rem: remote.New(func(fn func()) { fn() })}
+	confirm := &widget.Confirm{}
+	f.p = New(f.rem, confirm, errText, func(loc string) { f.rt.Push(loc) })
+	p, rem := f.p, f.rem
 	rem.OnError = func(err error) { f.errs = append(f.errs, err) }
 	if snap != nil {
 		rem.Seed(*snap)
@@ -83,19 +58,13 @@ func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 	f.rt = ui.NewRouter(loc)
 	f.rt.Transition = ui.TransitionNone
 	f.tt = ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c.Key("side")).Width(260).Shrink(0).Children(func() {
-				ui.Scroll(c.Key("tree")).Grow(1).Children(func() { p.Sidebar(c, f.rt) })
-				ui.Row(c.Key("footer")).Height(44).Shrink(0).AlignItems(ui.Center).Children(func() { p.Footer(c, f.rt) })
-			})
-			ui.Column(c.Key("main")).Grow(1).MinWidth(0).Children(func() {
-				f.rt.View(c, func(r *ui.Route) {
-					if r.Match("/tasks/{id...}") {
-						p.View(c, r)
-						return
-					}
-					ui.Text(c, "page "+r.Path())
-				})
+		ui.Column(c).Fill().Children(func() {
+			f.rt.View(c, func(r *ui.Route) {
+				if r.Match("/tasks/{id}") {
+					p.View(c, r)
+					return
+				}
+				ui.Text(c, "page "+r.Path())
 			})
 		})
 		confirm.View(c)
@@ -108,11 +77,6 @@ func (f *fixture) click(t *testing.T, label string) {
 	if err := f.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	f.tt.Frame()
-}
-
-func (f *fixture) back() {
-	f.rt.Back()
 	f.tt.Frame()
 }
 
@@ -146,56 +110,16 @@ func TestTaskTranscript(t *testing.T) {
 
 	task.State, task.Result = "done", "All tests pass."
 	f.rem.UpsertTask(task)
-	if f.p.count(active) != 0 || len(f.rem.Tasks()) != 1 {
+	if f.rem.Tasks()[0].State.Active() || len(f.rem.Tasks()) != 1 {
 		t.Fatalf("tasks = %+v", f.rem.Tasks())
-	}
-}
-
-func TestTasksOverview(t *testing.T) {
-	snap := remote.Snapshot{Tasks: []protocol.Task{{ID: "tsk_1", Agent: "coder", State: "queued", Title: "Write docs", CreatedAt: time.Now()}}}
-	f := open(t, &snap, route.Tasks(), 1240, 820)
-	if !f.tt.HasText(locales.TasksCount(1, 1)) {
-		t.Fatalf("overview not shown: %q", f.tt.Texts())
-	}
-	if err := f.tt.Click("Write docs"); err != nil {
-		t.Fatal(err)
-	}
-	if f.rt.Location() != route.Task("tsk_1") {
-		t.Fatalf("the list row opened %q", f.rt.Location())
-	}
-	f.back()
-	if f.rt.Location() != route.Tasks() {
-		t.Fatalf("the list row replaced the list: back opened %q", f.rt.Location())
-	}
-}
-
-func TestStatus(t *testing.T) {
-	store := profileStore("")
-	p, rem, _, _ := newPage(store)
-	snap := remotetest.Snapshot(time.Now())
-	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", State: "queued", Title: "Queued"})
-	rem.Seed(snap)
-	tt := ui.NewTester(func(c *ui.Context) { ui.Row(c).Children(func() { p.Status(c) }) }, 200, 100)
-	if !tt.HasText("2") {
-		t.Fatalf("status = %q, want 2 live tasks", tt.Texts())
 	}
 }
 
 func TestMissingTask(t *testing.T) {
 	snap := remotetest.Snapshot(time.Now())
-	f := open(t, &snap, route.Tasks(), 1240, 820)
-	f.rt.Push(route.Task("tsk_gone"))
-	f.tt.Frame()
-	if !f.tt.HasText(locales.TaskNotFound()) || !f.tt.HasText("tsk_gone") {
+	f := open(t, &snap, route.Task("tsk_gone"), 1240, 820)
+	if !f.tt.HasText(locales.TaskNotFound()) || !f.tt.HasText("tsk_gone") || f.tt.HasText(locales.OpenSettings()) {
 		t.Fatalf("no not-found page: %q", f.tt.Texts())
-	}
-	f.click(t, locales.AllTasks())
-	if f.rt.Location() != route.Tasks() || !f.tt.HasText(locales.TasksCount(3, 1)) {
-		t.Fatalf("All tasks opened %q: %q", f.rt.Location(), f.tt.Texts())
-	}
-	f.back()
-	if f.rt.Location() != route.Tasks() {
-		t.Fatalf("All tasks pushed: back opened %q", f.rt.Location())
 	}
 }
 
@@ -245,139 +169,6 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 	}
 }
 
-func TestTreeOpensTasks(t *testing.T) {
-	snap := remotetest.Snapshot(time.Now())
-	f := open(t, &snap, route.Chat(), 1240, 820)
-	f.click(t, "Add a README to the repo")
-	if f.rt.Location() != route.Task("tsk_1") {
-		t.Fatalf("the tree opened %q", f.rt.Location())
-	}
-	f.click(t, "You are doing a README pass")
-	if f.rt.Location() != route.Task("tsk_3") {
-		t.Fatalf("the tree opened %q", f.rt.Location())
-	}
-	f.back()
-	if f.rt.Location() != route.Chat() {
-		t.Fatalf("a lateral pick pushed: back opened %q", f.rt.Location())
-	}
-}
-
-func TestFooterChips(t *testing.T) {
-	snap := remotetest.Snapshot(time.Now())
-	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", Agent: "coder", AgentID: "a1", Project: "solax", ProjectID: "prj_1", State: "failed", Title: "Fix the build"})
-	f := open(t, &snap, route.Chat(), 1240, 820)
-	f.inb.MarkUnread("tsk_2")
-	f.inb.MarkUnread("tsk_4")
-	f.inb.MarkUnread("tsk_3")
-	f.tt.Frame()
-	for _, want := range []string{locales.FooterLive(1), locales.FooterFailed(2), locales.FooterDone(1)} {
-		if _, ok := f.tt.Find(want); !ok {
-			t.Fatalf("no chip %q: %q", want, f.tt.Texts())
-		}
-	}
-	f.click(t, locales.FooterFailed(2))
-	if f.rt.Location() != route.Task("tsk_4") {
-		t.Fatalf("the chip opened %q, want the first failed task of the tree", f.rt.Location())
-	}
-	f.click(t, locales.FooterFailed(2))
-	if f.rt.Location() != route.Task("tsk_2") {
-		t.Fatalf("the chip opened %q, want the next failed task", f.rt.Location())
-	}
-	f.click(t, locales.FooterFailed(2))
-	if f.rt.Location() != route.Task("tsk_4") {
-		t.Fatalf("the chip opened %q, want the cycle to start again", f.rt.Location())
-	}
-	f.back()
-	if f.rt.Location() != route.Chat() {
-		t.Fatalf("the chip pushed a second task: back opened %q", f.rt.Location())
-	}
-
-	f.inb.MarkRead("tsk_2")
-	f.inb.MarkRead("tsk_4")
-	f.tt.Frame()
-	if _, ok := f.tt.Find(locales.FooterFailed(2)); ok {
-		t.Fatalf("read failed tasks keep their chip: %q", f.tt.Texts())
-	}
-}
-
-func TestOpenGroupOf(t *testing.T) {
-	snap := remotetest.Snapshot(time.Now())
-	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", Agent: "coder", Project: "app", ProjectID: "prj_2", State: "done", Title: "Write docs"})
-	f := open(t, &snap, route.Chat(), 1240, 820)
-	f.click(t, "app")
-	if !f.p.groupClosed("project:prj_2") || f.tt.HasText("Write docs") {
-		t.Fatalf("the group did not close: %q", f.tt.Texts())
-	}
-	f.rt.Push(route.Task("tsk_4"))
-	f.tt.Frame()
-	if f.p.groupClosed("project:prj_2") {
-		t.Fatal("opening a task did not open its group")
-	}
-	f.click(t, "app")
-	f.tt.Frame()
-	if !f.p.groupClosed("project:prj_2") {
-		t.Fatal("the group of the open task opened again after the user closed it")
-	}
-	f.rt.Push(route.Task("tsk_2"))
-	f.tt.Frame()
-	if f.p.groupClosed("project:prj_2") {
-		t.Fatal("opening another task did not open its group")
-	}
-
-	f.click(t, "app")
-	f.p.Reset()
-	f.tt.Frame()
-	if f.p.groupClosed("project:prj_2") {
-		t.Fatal("after Reset the open task did not open its group")
-	}
-}
-
-func TestPrefs(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.json")
-	store := profileStore(path)
-	p, rem, _, _ := newPage(store)
-	if p.grouping != defaultGrouping {
-		t.Fatalf("grouping = %q, want the default", p.grouping)
-	}
-	rem.Seed(remotetest.Snapshot(time.Now()))
-	tt := ui.NewTester(func(c *ui.Context) { p.Sidebar(c, ui.NewRouter(route.Chat())) }, 400, 600)
-	if err := tt.Click(locales.GroupTasks()); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.ChooseMenuItem(locales.GroupByAgent()); err != nil {
-		t.Fatal(err)
-	}
-	if p.grouping != "agent" || !tt.HasText("reviewer") {
-		t.Fatalf("grouping = %q: %q", p.grouping, tt.Texts())
-	}
-	p.setGroupClosed("agent:coder", true)
-	if err := store.Flush(); err != nil {
-		t.Fatal(err)
-	}
-
-	store = profileStore(path)
-	p, _, _, _ = newPage(store)
-	if p.grouping != "agent" || !p.groupClosed("agent:coder") {
-		t.Fatalf("restored grouping %q closed %v", p.grouping, p.closedGroups)
-	}
-
-	store.SetProfile("work", "http://work")
-	p.Reset()
-	if p.groupClosed("agent:coder") || p.grouping != "agent" {
-		t.Fatalf("work: grouping %q closed %v", p.grouping, p.closedGroups)
-	}
-	store.SetProfile("home", "http://home")
-	p.Reset()
-	if !p.groupClosed("agent:coder") {
-		t.Fatalf("home lost its closed groups: %v", p.closedGroups)
-	}
-	store.SetProfile("home", "http://moved")
-	p.Reset()
-	if p.groupClosed("agent:coder") || p.grouping != "agent" {
-		t.Fatalf("after the server moved: grouping %q closed %v", p.grouping, p.closedGroups)
-	}
-}
-
 func TestFollowUp(t *testing.T) {
 	snap := remotetest.Snapshot(time.Now())
 	f := open(t, &snap, route.Task("tsk_3"), 1240, 820)
@@ -387,7 +178,8 @@ func TestFollowUp(t *testing.T) {
 	if a, _ := f.tt.Access(field); a.Value != "and tests" {
 		t.Fatalf("draft = %q", a.Value)
 	}
-	f.click(t, "Review the auth change")
+	f.rt.Replace(route.Task("tsk_2"))
+	f.tt.Frame()
 	if a, ok := f.tt.Access(locales.TaskFollowUp("reviewer")); !ok || a.Value != "" {
 		t.Fatalf("another task kept the draft: %+v", a)
 	}
@@ -424,34 +216,5 @@ func TestStopAndCancel(t *testing.T) {
 	f.click(t, locales.TaskCancel())
 	if f.tt.HasText(locales.TaskCancelQuestion()) || len(f.errs) != 3 {
 		t.Fatalf("the cancel did not run: errors %v: %q", f.errs, f.tt.Texts())
-	}
-}
-
-func TestLocalizedGrouping(t *testing.T) {
-	inLocale(t, "zh-Hans")
-	p, _, _, _ := newPage(profileStore(""))
-	tt := ui.NewTester(p.GroupingView, 500, 400)
-	if err := tt.Click("项目"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("不分组"); err != nil {
-		t.Fatal(err)
-	}
-	if p.grouping != "none" {
-		t.Fatalf("grouping = %q, want none", p.grouping)
-	}
-}
-
-func TestGroupLabelsFollowLocale(t *testing.T) {
-	inLocale(t, "en")
-	if got := groupingLabel("project"); got != "Project" {
-		t.Fatalf("English label = %q", got)
-	}
-	setTestLocale("zh-Hans")
-	if got := groupingLabel("project"); got != "项目" {
-		t.Fatalf("Chinese label = %q", got)
-	}
-	if got := groupOf(protocol.Task{}, nil, nil, "project"); got.title != "无项目" || got.key != "project:" {
-		t.Fatalf("no-project task group = %+v", got)
 	}
 }

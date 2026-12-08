@@ -7,21 +7,31 @@ import (
 
 func Chat() string { return "/chat" }
 
-func Tasks() string { return "/tasks" }
+const taskPrefix = "/tasks/"
 
-func Task(id string) string { return "/tasks/" + url.PathEscape(id) }
+func Task(id string) string { return taskPrefix + url.PathEscape(id) }
 
-func TaskID(path string) (string, bool) {
-	id, ok := strings.CutPrefix(path, Tasks()+"/")
-	if !ok || id == "" {
-		return "", false
-	}
-	return id, true
-}
+func TaskID(path string) (string, bool) { return lastPart(path, taskPrefix) }
 
 func Workflows() string { return "/workflows" }
 
-func Workflow(ref string) string { return "/workflows/" + url.PathEscape(ref) }
+const workflowPrefix = "/workflows/"
+
+func Workflow(ref string) string { return workflowPrefix + url.PathEscape(ref) }
+
+func WorkflowRef(path string) (string, bool) { return lastPart(path, workflowPrefix) }
+
+func lastPart(path, prefix string) (string, bool) {
+	part, ok := strings.CutPrefix(path, prefix)
+	if !ok || part == "" || strings.Contains(part, "/") {
+		return "", false
+	}
+	v, err := url.PathUnescape(part)
+	if err != nil {
+		return "", false
+	}
+	return v, true
+}
 
 func Agents() string { return "/agents" }
 

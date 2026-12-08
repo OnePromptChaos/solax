@@ -85,7 +85,6 @@ func TestActionsHaveHandlers(t *testing.T) {
 func TestActions(t *testing.T) {
 	cn := testConnector(t)
 	for _, tc := range []struct{ id, loc string }{
-		{"nav.tasks", route.Tasks()},
 		{"nav.workflows", route.Workflows()},
 		{"nav.agents", route.Agents()},
 		{"nav.projects", route.Projects()},
@@ -119,7 +118,7 @@ func TestUnreadTasks(t *testing.T) {
 	a := protocol.Task{ID: "tsk_a", Agent: "coder", State: "running", Title: "Task A", CreatedAt: now}
 	b := protocol.Task{ID: "tsk_b", Agent: "coder", State: "running", Title: "Task B", CreatedAt: now}
 	cn.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{a, b}})
-	cn.sh.Push(route.Task("tsk_a"))
+	cn.sh.Open(route.Task("tsk_a"))
 
 	a.State, b.State = "done", "failed"
 	cn.rem.UpsertTask(a)
@@ -127,20 +126,16 @@ func TestUnreadTasks(t *testing.T) {
 	if cn.inb.Unread("tsk_a") || !cn.inb.Unread("tsk_b") {
 		t.Fatalf("unread = %v, want only tsk_b", cn.inb.IDs())
 	}
-	tt := ui.NewTester(cn.sh.View, 1240, 820)
-	if !tt.HasText("Task B") || !tt.HasText("1") {
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	if !tt.HasText("Task B") || !tt.HasText(locales.SideNeedsYou()) || !tt.HasText(locales.TagFailed()) {
 		t.Fatalf("sidebar lacks the unread task: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.FooterFailed(1)); err != nil {
+	if err := tt.Click("Task B"); err != nil {
 		t.Fatal(err)
 	}
-	if cn.sh.Location() != route.Task("tsk_b") || cn.inb.Unread("tsk_b") {
-		t.Fatalf("chip opened %q, unread %v", cn.sh.Location(), cn.inb.IDs())
-	}
-	cn.sh.Run("nav.back")
 	tt.Frame()
-	if cn.sh.Location() != route.Chat() {
-		t.Fatalf("the chip pushed a second task: back opened %q", cn.sh.Location())
+	if loc, _ := cn.sh.Panel(); loc != route.Task("tsk_b") || cn.inb.Unread("tsk_b") || cn.sh.Location() != route.Chat() {
+		t.Fatalf("chip opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 }
 
@@ -160,12 +155,12 @@ func TestLauncher(t *testing.T) {
 	tt.Type("review auth")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if cn.sh.Location() != route.Task("tsk_2") || cn.inb.Unread("tsk_2") {
-		t.Fatalf("the launcher opened %q, unread %v", cn.sh.Location(), cn.inb.IDs())
+	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines() {
+		t.Fatalf("the launcher opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
-	cn.sh.Run("nav.back")
+}
+
+func settle(tt *ui.Tester) {
 	tt.Frame()
-	if cn.sh.Location() != route.Machines() {
-		t.Fatalf("the launcher replaced the page: back opened %q", cn.sh.Location())
-	}
+	tt.Advance(time.Second)
 }
