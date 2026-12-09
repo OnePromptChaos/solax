@@ -174,7 +174,13 @@ func tip(it work.Item) string {
 	return taskTip(*it.Task)
 }
 
-func taskTip(j protocol.Task) string { return j.Agent + "\n" + text.Clip(j.Prompt, 300) }
+func taskTip(j protocol.Task) string {
+	head := j.Agent
+	if j.Number > 0 {
+		head = j.Code() + " · " + head
+	}
+	return head + "\n" + text.Clip(j.Prompt, 300)
+}
 
 func (s *Sidebar) item(c *ui.Context, pal *theme.Palette, it work.Item, detail string, lead, tail func()) {
 	target := loc(it)
@@ -182,6 +188,9 @@ func (s *Sidebar) item(c *ui.Context, pal *theme.Palette, it work.Item, detail s
 	row := widget.SideRow(c, it.ID(), selected).Label(it.Title()).Tooltip(tip(it))
 	row.Children(func() {
 		ui.Row(c).Width(14).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(lead)
+		if it.Task != nil && it.Task.Number > 0 {
+			ui.Text(c, it.Task.Code()).FontSize(11.5).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
 		name := ui.Text(c, it.Title()).FontSize(13).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if it.Unread {
 			name.FontWeight(600)
@@ -218,6 +227,9 @@ func (s *Sidebar) step(c *ui.Context, pal *theme.Palette, j protocol.Task, detai
 	row := widget.SideRow(c, j.ID, selected).Height(26).Padding(0, 8, 0, 30).Label(j.Title).Tooltip(taskTip(j))
 	row.Children(func() {
 		widget.StatusIcon(c, string(j.State), false, 11)
+		if j.Number > 0 {
+			ui.Text(c, j.Code()).FontSize(11.5).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
 		ui.Text(c, j.Title).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		ui.Text(c, j.Agent).FontSize(12).TextColor(pal.TextFaint).SingleLine().Shrink(0)
 	})

@@ -2,6 +2,9 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/austiecodes/solax/pkg/ir"
@@ -95,6 +98,7 @@ func (s TaskState) Terminal() bool { return s == TaskDone || s == TaskFailed || 
 
 type Task struct {
 	ID          string    `json:"id"`
+	Number      int       `json:"number,omitempty"`
 	Agent       string    `json:"agent"`
 	AgentID     string    `json:"agent_id"`
 	Project     string    `json:"project,omitempty"`
@@ -110,6 +114,41 @@ type Task struct {
 	Error       string    `json:"error,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func TaskCode(number int, fallback string) string {
+	if number > 0 {
+		return fmt.Sprintf("T-%d", number)
+	}
+	return fallback
+}
+
+func (j Task) Code() string { return TaskCode(j.Number, j.ID) }
+
+func ParseTaskNumber(ref string) (int, bool) {
+	s := strings.TrimSpace(ref)
+	if s == "" {
+		return 0, false
+	}
+	switch {
+	case strings.HasPrefix(s, "T-") || strings.HasPrefix(s, "t-"):
+		s = s[2:]
+	case strings.HasPrefix(s, "#"):
+		s = s[1:]
+	}
+	if s == "" {
+		return 0, false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 type FollowUpRequest struct {

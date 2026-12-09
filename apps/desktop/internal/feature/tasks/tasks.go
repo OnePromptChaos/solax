@@ -55,7 +55,11 @@ func (p *Page) View(c *ui.Context, r *ui.Route) {
 		})
 		return
 	}
-	r.Title(j.Title)
+	title := j.Title
+	if j.Number > 0 {
+		title = j.Code() + " · " + j.Title
+	}
+	r.Title(title)
 	p.detail(c, j)
 }
 
@@ -64,7 +68,11 @@ func (p *Page) detail(c *ui.Context, j protocol.Task) {
 	if p.followTask != j.ID {
 		p.followTask, p.followDraft = j.ID, ""
 	}
-	widget.Header(c, widget.PageSpec{Title: j.Title, Sub: j.Agent + " · " + text.StateWord(string(j.State)), Actions: func() {
+	sub := j.Agent + " · " + text.StateWord(string(j.State))
+	if j.Number > 0 {
+		sub = j.Code() + " · " + sub
+	}
+	widget.Header(c, widget.PageSpec{Title: j.Title, Sub: sub, Actions: func() {
 		if j.State.Active() && widget.Button(c, "cancel", locales.TaskCancel(), widget.PlainButton, false) {
 			p.askCancel(j)
 		}

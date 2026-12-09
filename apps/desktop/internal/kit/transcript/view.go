@@ -148,8 +148,19 @@ func (v *Viewer) eventView(c *ui.Context, pal *theme.Palette, b Block) {
 	target := route.Task(ev.id)
 	switch ev.kind {
 	case "task":
+		code := ev.code
 		if j, ok := v.Task(ev.id); ok {
 			detail = j.Title
+			if j.Number > 0 {
+				code = j.Code()
+			}
+		}
+		if code != "" {
+			if detail != "" {
+				detail = code + " · " + detail
+			} else {
+				detail = code
+			}
 		}
 	case "workflow":
 		svg, action, target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
