@@ -352,7 +352,7 @@ func (p *Page) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s tlS
 			if s.state == "ask" {
 				title = locales.WorkflowWaitsForAnswer()
 			}
-			ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Selectable()
 			if agent != "" {
 				widget.Chip(c, agent, widget.MarkQuiet)
 			}
@@ -364,7 +364,7 @@ func (p *Page) railStepRow(c *ui.Context, pal *theme.Palette, tl timeline, s tlS
 				activityLine(c, pal, act, col)
 			}
 		case "ask":
-			ui.Text(c, label).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted)
+			ui.Text(c, label).FontSize(13).LineHeight(1.5).TextColor(pal.TextMuted).Selectable()
 		case "failed":
 			if msg := stepError(s); msg != "" {
 				ui.Text(c, msg).Font("monospace").FontSize(11.5).LineHeight(1.5).TextColor(pal.Danger).
@@ -394,7 +394,7 @@ func liveTime(c *ui.Context, tl timeline, s tlStep, col ui.Color) {
 
 func activityLine(c *ui.Context, pal *theme.Palette, act string, col ui.Color) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "› "+act).Font("monospace").FontSize(12).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, "› "+act).Font("monospace").FontSize(12).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Selectable()
 		ui.Box(c).Size(6, 13).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.AnimationFrameRate(2)
 			if p.Now().UnixMilli()%1000 < 500 {

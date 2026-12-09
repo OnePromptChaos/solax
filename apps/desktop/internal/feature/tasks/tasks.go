@@ -146,7 +146,7 @@ func (p *Page) interrupt(id string) {
 func (p *Page) place(c *ui.Context, pal *theme.Palette, j protocol.Task) {
 	part := func(svg *ui.SVG, text string) {
 		ui.Icon(c, svg).Size(13, 13).TextColor(pal.TextMuted).Shrink(0)
-		ui.Text(c, text).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
+		ui.Text(c, text).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Selectable()
 	}
 	part(icon.Agent, j.Agent)
 	if j.Project != "" {

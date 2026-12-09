@@ -52,13 +52,13 @@ func ShowPage(c *ui.Context, p PageSpec, body func()) {
 			ui.Column(c).Grow(1).MinWidth(0).MaxWidth(w).Gap(28).Children(func() {
 				ui.Column(c.Key("title")).Gap(6).Padding(0, 2).Children(func() {
 					ui.Row(c).Gap(10).AlignItems(ui.Center).MinHeight(30).Children(func() {
-						ui.Text(c, p.Title).FontSize(22).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Text(c, p.Title).FontSize(22).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Selectable()
 						if p.Actions != nil {
 							ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Actions)
 						}
 					})
 					if p.Sub != "" {
-						ui.Text(c, p.Sub).FontSize(13).LineHeight(1.45).TextColor(pal.TextMuted)
+						ui.Text(c, p.Sub).FontSize(13).LineHeight(1.45).TextColor(pal.TextMuted).Selectable()
 					}
 				})
 				body()
@@ -83,8 +83,8 @@ func Header(c *ui.Context, p PageSpec) {
 		if p.Icon != nil {
 			ui.Icon(c, p.Icon).Size(14, 14).TextColor(pal.TextMuted).Shrink(0)
 		}
-		ui.Text(c, p.Title).FontSize(13).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		ui.Text(c, p.Sub).FontSize(13).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).Shrink(2).MinWidth(0)
+		ui.Text(c, p.Title).FontSize(13).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Selectable()
+		ui.Text(c, p.Sub).FontSize(13).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Grow(1).Shrink(2).MinWidth(0).Selectable()
 		if p.Actions != nil {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Actions)
 		}
@@ -151,7 +151,7 @@ func Section(c *ui.Context, key string, s SectionSpec, body func()) {
 						if s.Lead != nil {
 							s.Lead()
 						}
-						ui.Text(c, s.Title).FontSize(14).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+						ui.Text(c, s.Title).FontSize(14).FontWeight(600).TextColor(pal.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Selectable()
 						if s.Count != "" {
 							ui.Text(c, s.Count).FontSize(13).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Shrink(0)
 						}
@@ -162,7 +162,7 @@ func Section(c *ui.Context, key string, s SectionSpec, body func()) {
 					})
 				}
 				if s.Desc != "" {
-					ui.Text(c, s.Desc).FontSize(12.5).LineHeight(1.45).TextColor(pal.TextMuted)
+					ui.Text(c, s.Desc).FontSize(12.5).LineHeight(1.45).TextColor(pal.TextMuted).Selectable()
 				}
 			})
 		}
@@ -177,9 +177,9 @@ func Row(c *ui.Context, key, label, help string, control func()) {
 	pal := theme.For(c)
 	ui.Row(c.Key(key)).Gap(20).AlignItems(ui.Center).MinHeight(52).Padding(10, SectionPad).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(pal.Text)
+			ui.Text(c, label).FontSize(13).TextColor(pal.Text).Selectable()
 			if help != "" {
-				ui.Text(c, help).FontSize(12).LineHeight(1.4).TextColor(pal.TextMuted)
+				ui.Text(c, help).FontSize(12).LineHeight(1.4).TextColor(pal.TextMuted).Selectable()
 			}
 		})
 		if control != nil {
@@ -192,9 +192,9 @@ func StackRow(c *ui.Context, key, label, help string, control func()) {
 	pal := theme.For(c)
 	ui.Column(c.Key(key)).Gap(8).Padding(12, SectionPad).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(pal.Text)
+			ui.Text(c, label).FontSize(13).TextColor(pal.Text).Selectable()
 			if help != "" {
-				ui.Text(c, help).FontSize(12).LineHeight(1.4).TextColor(pal.TextMuted)
+				ui.Text(c, help).FontSize(12).LineHeight(1.4).TextColor(pal.TextMuted).Selectable()
 			}
 		})
 		control()
@@ -240,7 +240,7 @@ func SideRow(c *ui.Context, key string, selected bool) ui.Element {
 
 func Note(c *ui.Context, text string) {
 	pal := theme.For(c)
-	ui.Text(c, text).FontSize(13).LineHeight(1.45).TextColor(pal.TextMuted).Padding(14, SectionPad)
+	ui.Text(c, text).FontSize(13).LineHeight(1.45).TextColor(pal.TextMuted).Padding(14, SectionPad).Selectable()
 }
 
 type Mark int

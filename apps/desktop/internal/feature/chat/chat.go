@@ -73,7 +73,7 @@ func (p *Page) View(c *ui.Context, r *ui.Route) {
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				ui.Icon(c, icon.Sparkles).Size(13, 13).TextColor(pal.TextMuted)
-				ui.Text(c, locales.ChatAgentOn(sa.Name, sa.Machine)).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
+				ui.Text(c, locales.ChatAgentOn(sa.Name, sa.Machine)).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Selectable()
 			})
 		},
 	}
