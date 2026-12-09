@@ -1,6 +1,9 @@
 package transcript
 
 import (
+	"net/url"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -113,6 +116,9 @@ func (v *Viewer) blockView(c *ui.Context, pal *theme.Palette, b Block) {
 				Padding(8, 14).Radius(16).Background(pal.Chip).MinWidth(0)
 		})
 	case blockReply:
+		if v.md.OnLink == nil {
+			v.md.OnLink = openLink
+		}
 		ui.Column(c).Selectable().Children(func() {
 			if b.live {
 				markdown.Stream(c, b.text, &v.md)
@@ -418,4 +424,46 @@ func failure(s step) string {
 		return locales.StepExit(*s.tool.ExitCode)
 	}
 	return locales.StateFailed()
+}
+
+func linkTarget(dest string) (string, bool) {
+	s := strings.TrimSpace(dest)
+	if s == "" {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+		return s, true
+	case "file":
+		if u.Path == "" {
+			return "", false
+		}
+		return u.Path, true
+	case "":
+		if strings.HasPrefix(u.Path, "/") {
+			return u.Path, true
+		}
+	}
+	return "", false
+}
+
+func openLink(dest string) {
+	target, ok := linkTarget(dest)
+	if !ok {
+		return
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", target)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	_ = cmd.Start()
 }

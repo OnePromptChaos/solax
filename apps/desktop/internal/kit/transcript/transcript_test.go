@@ -351,3 +351,25 @@ func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
 		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
 	}
 }
+
+func TestLinkTarget(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"file:///Users/mengyihua/p900-aistack/README.md", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"file:///Users/mengyihua/p900-aistack/README.md#L277", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"file:///Users/mengyihua/Documents/Obsidian%20Vault/note.md#L10-L20", "/Users/mengyihua/Documents/Obsidian Vault/note.md", true},
+		{"/Users/mengyihua/p900-aistack/README.md#L10", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"https://github.com/myh1222/solax", "https://github.com/myh1222/solax", true},
+		{"mailto:a@b.com", "mailto:a@b.com", true},
+		{"javascript:alert(1)", "", false},
+		{"", "", false},
+	} {
+		got, ok := linkTarget(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("linkTarget(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
