@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -359,5 +361,69 @@ func TestUserMessageReminders(t *testing.T) {
 	got = texts(ir.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
 	if want := []string{"<system-reminder>\n[task tsk_1] agent coder: done\n</system-reminder>"}; !slices.Equal(got, want) {
 		t.Fatalf("content without text = %q, want %q", got, want)
+	}
+}
+
+func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"text\":\"start\"'*)\n"+
+		`      echo '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"start"}]}}'`+"\n"+
+		`      echo '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"working..."}]}}'`+"\n"+
+		"      ;;\n"+
+		"    *'\"priority\":\"next\"'*)\n"+
+		`      echo '{"type":"result","subtype":"error_during_execution","terminal_reason":"aborted_streaming"}'`+"\n"+
+		`      echo '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"focus"}]}}'`+"\n"+
+		`      echo '{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"focused"}]}}'`+"\n"+
+		`      echo '{"type":"result","subtype":"success","result":"focused"}'`+"\n"+
+		"      break\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too early", Ref: "s0"}); !errors.Is(err, errs.ErrConflict) {
+		t.Fatalf("steer while idle = %v, want ErrConflict", err)
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "start", Ref: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range s.Events() {
+		if e.Type == ir.TurnStarted {
+			break
+		}
+	}
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus", Ref: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	var sawSteer, sawDone bool
+	for e := range s.Events() {
+		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "s1" {
+			sawSteer = true
+		}
+		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK && e.Turn.Answer != nil && *e.Turn.Answer == "focused" {
+			sawDone = true
+			break
+		}
+	}
+	if !sawSteer || !sawDone {
+		t.Fatalf("sawSteer=%v sawDone=%v", sawSteer, sawDone)
+	}
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"priority":"next"`) || !strings.Contains(string(b), `"uuid":"`) {
+		t.Fatalf("stdin did not include priority:next and uuid:\n%s", b)
 	}
 }

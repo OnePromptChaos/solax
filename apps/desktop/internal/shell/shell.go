@@ -7,6 +7,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
@@ -19,15 +20,15 @@ const (
 	Detail
 )
 
-type Page func(c *ui.Context, r *ui.Route)
+type Page func(r *ui.Route)
 
-type Section func(c *ui.Context, detail string)
+type Section func(detail func() string)
 
 type NavItem struct {
 	Path   string
 	Action string
 	Icon   *ui.SVG
-	Status func(c *ui.Context)
+	Status func()
 }
 
 type page struct {
@@ -47,24 +48,28 @@ type Shell struct {
 	store *local.Store
 
 	win     *mygo.Window
-	main    *ui.Router
-	gen     int
+	main    *ui.Signal[*ui.Router]
+	gen     *ui.Signal[int]
 	last    place
 	errLoc  string
-	banner  string
+	banner  *ui.Signal[string]
 	focused bool
 
 	panel panel
 
-	look      look
-	drag      float32
-	panelDrag float32
-	lang      string
+	look          look
+	themeSig      *ui.Signal[string]
+	appearanceSig *ui.Signal[string]
+	sidebarWidth  *ui.Signal[float32]
+	sidebarHidden *ui.Signal[bool]
+	panelWidthSig *ui.Signal[float32]
+	lang          string
+	langSig       *ui.Signal[string]
 
 	pages    []page
 	nav      []NavItem
 	sections []Section
-	overlays []func(c *ui.Context)
+	overlays []func()
 	handlers map[string]func()
 	edges    []func(loc string)
 
@@ -74,87 +79,96 @@ type Shell struct {
 }
 
 func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
-	s := &Shell{
+	l := loadLook(store)
+	sh := &Shell{
 		rem: rem, inb: inb, store: store, focused: true, badge: -1,
-		look:     loadLook(store),
-		handlers: map[string]func(){},
-		sendNote: func(string, string, string) {},
-		setBadge: func(int) {},
+		main:          ui.NewSignal[*ui.Router](nil),
+		gen:           ui.NewSignal(0),
+		banner:        ui.NewSignal(""),
+		panel:         newPanel(),
+		look:          l,
+		themeSig:      ui.NewSignal(l.Theme),
+		appearanceSig: ui.NewSignal(l.Appearance),
+		sidebarWidth:  ui.NewSignal(l.SidebarWidth),
+		sidebarHidden: ui.NewSignal(l.SidebarHidden),
+		panelWidthSig: ui.NewSignal(l.PanelWidth),
+		langSig:       ui.NewSignal(""),
+		handlers:      map[string]func(){},
+		sendNote:      func(string, string, string) {},
+		setBadge:      func(int) {},
 	}
-	s.restore()
-	s.Handle("settings.open", func() { s.Open(route.Settings()) })
-	s.Handle("sidebar.toggle", s.toggleSidebar)
-	s.Handle("panel.toggle", s.panel.toggle)
-	s.Handle("theme.toggle", s.toggleDark)
-	s.Handle("data.reload", s.rem.Reload)
-	s.Handle("nav.back", func() { s.main.Back() })
-	s.Handle("nav.forward", func() { s.main.Forward() })
-	return s
+	theme.Set(l.Theme)
+	sh.restore()
+	sh.Handle("settings.open", func() { sh.Open(route.Settings()) })
+	sh.Handle("sidebar.toggle", sh.toggleSidebar)
+	sh.Handle("panel.toggle", sh.panel.toggle)
+	sh.Handle("theme.toggle", sh.toggleDark)
+	sh.Handle("data.reload", sh.rem.Reload)
+	sh.Handle("nav.back", func() { sh.main.Peek().Back() })
+	sh.Handle("nav.forward", func() { sh.main.Peek().Forward() })
+	return sh
 }
 
 func newRouter(loc string) *ui.Router {
 	r := ui.NewRouter(loc)
-	r.Transition = ui.TransitionNone
+	r.Transition = ui.PageNone
 	return r
 }
 
-func (s *Shell) Add(pane Pane, pattern string, view Page) {
-	s.pages = append(s.pages, page{pane: pane, pattern: pattern, view: view})
+func (sh *Shell) Add(pane Pane, pattern string, view Page) {
+	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
 }
 
-func (s *Shell) AddNav(n NavItem) {
-	s.nav = append(s.nav, n)
-	s.Handle(n.Action, func() { s.Open(n.Path) })
+func (sh *Shell) AddNav(n NavItem) {
+	sh.nav = append(sh.nav, n)
+	sh.Handle(n.Action, func() { sh.Open(n.Path) })
 }
 
-func (s *Shell) AddSection(sec Section) { s.sections = append(s.sections, sec) }
+func (sh *Shell) AddSection(sec Section) { sh.sections = append(sh.sections, sec) }
 
-func (s *Shell) AddOverlay(view func(c *ui.Context)) { s.overlays = append(s.overlays, view) }
+func (sh *Shell) AddOverlay(view func()) { sh.overlays = append(sh.overlays, view) }
 
-func (s *Shell) Handle(id string, fn func()) { s.handlers[id] = fn }
+func (sh *Shell) Handle(id string, fn func()) { sh.handlers[id] = fn }
 
-func (s *Shell) Handles(id string) bool {
-	_, ok := s.handlers[id]
+func (sh *Shell) Handles(id string) bool {
+	_, ok := sh.handlers[id]
 	return ok
 }
 
-func (s *Shell) Run(id string) bool {
-	fn, ok := s.handlers[id]
+func (sh *Shell) Run(id string) bool {
+	fn, ok := sh.handlers[id]
 	if !ok {
 		return false
 	}
 	fn()
-	if s.win != nil {
-		s.win.Invalidate()
-	}
 	return true
 }
 
-func (s *Shell) OnRoute(fn func(loc string)) { s.edges = append(s.edges, fn) }
+func (sh *Shell) OnRoute(fn func(loc string)) { sh.edges = append(sh.edges, fn) }
 
-func (s *Shell) Open(loc string) {
-	if s.paneOf(loc) == Detail {
-		s.panel.open(loc)
+func (sh *Shell) Open(loc string) {
+	if sh.paneOf(loc) == Detail {
+		sh.panel.open(loc)
 		return
 	}
-	s.main.Push(loc)
+	sh.main.Peek().Push(loc)
 }
 
-func (s *Shell) Replace(loc string) {
-	if s.paneOf(loc) == Detail {
-		s.panel.open(loc)
+func (sh *Shell) Replace(loc string) {
+	if sh.paneOf(loc) == Detail {
+		sh.panel.open(loc)
 		return
 	}
-	s.main.Replace(loc)
+	sh.main.Peek().Replace(loc)
 }
 
-func (s *Shell) Location() string { return s.main.Location() }
+func (sh *Shell) Location() string { return ui.Untrack(sh.main.Peek().Location) }
 
-func (s *Shell) Panel() (string, bool) { return s.panel.location() }
+func (sh *Shell) Panel() (string, bool) { return sh.panel.peekLocation() }
 
-func (s *Shell) paneOf(loc string) Pane {
+func (sh *Shell) paneOf(loc string) Pane {
 	path := pathOf(loc)
-	for _, p := range s.pages {
+	for _, p := range sh.pages {
 		if match(p.pattern, path) {
 			return p.pane
 		}
@@ -162,54 +176,52 @@ func (s *Shell) paneOf(loc string) Pane {
 	return Main
 }
 
-func (s *Shell) restore() {
+func (sh *Shell) restore() {
 	var p place
-	s.store.ReadProfile(placeSection, &p)
+	sh.store.ReadProfile(placeSection, &p)
 	if p.Location == "" {
 		p.Location = route.Chat()
 	}
-	s.main = newRouter(p.Location)
-	s.panel.clear()
+	sh.main.Set(newRouter(p.Location))
+	sh.panel.clear()
 	if p.Detail != "" {
-		s.panel.open(p.Detail)
+		sh.panel.open(p.Detail)
 	}
 }
 
-func (s *Shell) SwitchProfile() {
-	s.gen++
-	s.banner, s.errLoc, s.last = "", "", place{}
-	s.restore()
+func (sh *Shell) SwitchProfile() {
+	sh.banner.Set("")
+	sh.errLoc, sh.last = "", place{}
+	sh.restore()
+	sh.gen.Update(func(n int) int { return n + 1 })
 }
 
-func (s *Shell) Update(fn func()) {
-	if s.win == nil {
+func (sh *Shell) Update(fn func()) {
+	if sh.win == nil {
 		fn()
 		return
 	}
-	s.win.Update(fn)
+	sh.win.Update(fn)
 }
 
-func (s *Shell) routed() {
-	cur := place{Location: s.main.Location()}
-	if loc, shown := s.panel.location(); shown {
-		cur.Detail = loc
-	}
-	if cur == s.last {
+func (sh *Shell) handleRoute(cur place) {
+	if cur == sh.last {
 		return
 	}
-	prev := s.last
-	s.last = cur
-	s.store.WriteProfile(placeSection, cur)
-	if s.focused {
-		s.markRead()
+	prev := sh.last
+	sh.last = cur
+	sh.store.WriteProfile(placeSection, cur)
+	if sh.focused {
+		sh.markRead()
 	}
 	if cur.Location == prev.Location {
 		return
 	}
-	if cur.Location != s.errLoc {
-		s.banner, s.errLoc = "", ""
+	if cur.Location != sh.errLoc {
+		sh.banner.Set("")
+		sh.errLoc = ""
 	}
-	for _, fn := range s.edges {
+	for _, fn := range sh.edges {
 		fn(cur.Location)
 	}
 }

@@ -3,6 +3,7 @@ package widget
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
@@ -10,13 +11,27 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func checkClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
 
 func TestComposer(t *testing.T) {
 	var sent []string
-	draft := ""
-	view := func(c *ui.Context) {
-		Composer{Key: "c", Placeholder: "Write", Draft: &draft, Focus: true, Send: func(s string) { sent = append(sent, s) }}.View(c)
+	draft := ui.NewSignal("")
+	view := func() {
+		Composer{Key: "c", Placeholder: "Write", Draft: draft, Focus: true, Send: func(s string) { sent = append(sent, s) }}.View()
 	}
 	tt := ui.NewTester(view, 800, 300)
 	tt.Type("hello")
@@ -26,8 +41,9 @@ func TestComposer(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	if len(sent) != 1 || sent[0] != "hello" {
-		t.Fatalf("sent = %q, draft %q", sent, draft)
+		t.Fatalf("sent = %q, draft %q", sent, draft.Peek())
 	}
+	checkClean(t, tt)
 }
 
 func TestComposerEnterWhileBusy(t *testing.T) {
@@ -37,58 +53,69 @@ func TestComposerEnterWhileBusy(t *testing.T) {
 	}{{"busy", true, false}, {"disabled", false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent []string
-			draft := ""
-			view := func(c *ui.Context) {
-				Composer{Key: "c", Placeholder: "Write", Draft: &draft, Focus: true, Busy: tc.busy, Disabled: tc.disabled,
-					Send: func(s string) { sent = append(sent, s) }}.View(c)
+			draft := ui.NewSignal("")
+			view := func() {
+				Composer{
+					Key: "c", Placeholder: "Write", Draft: draft, Focus: true,
+					Busy:     func() bool { return tc.busy },
+					Disabled: func() bool { return tc.disabled },
+					Send:     func(s string) { sent = append(sent, s) },
+				}.View()
 			}
 			tt := ui.NewTester(view, 800, 300)
 			tt.Type("hello")
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
-			if len(sent) != 0 || draft != "hello" {
-				t.Fatalf("Enter: sent = %q, draft = %q; want nothing sent and the draft unchanged", sent, draft)
+			if len(sent) != 0 || draft.Peek() != "hello" {
+				t.Fatalf("Enter: sent = %q, draft = %q; want nothing sent and the draft unchanged", sent, draft.Peek())
 			}
+			checkClean(t, tt)
 		})
 	}
 }
 
 func TestComposerSendsTextThatOnlyMatchesUnsupportedCommands(t *testing.T) {
 	var sent []string
-	draft := ""
+	draft := ui.NewSignal("")
 	cmds := []ir.Command{{Name: "login", Unsupported: ir.UnsupportedTerminal}}
-	view := func(c *ui.Context) {
-		Composer{Key: "c", Placeholder: "Write", Draft: &draft, Commands: cmds, Focus: true,
-			Send: func(s string) { sent = append(sent, s); draft = "" }}.View(c)
+	view := func() {
+		Composer{
+			Key: "c", Placeholder: "Write", Draft: draft,
+			Commands: func() []ir.Command { return cmds }, Focus: true,
+			Send: func(s string) { sent = append(sent, s); draft.Set("") },
+		}.View()
 	}
 	tt := ui.NewTester(view, 800, 300)
 	tt.Type("/log")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if len(sent) != 1 || sent[0] != "/log" {
-		t.Fatalf("sent = %q, draft = %q; want /log sent as text", sent, draft)
+		t.Fatalf("sent = %q, draft = %q; want /log sent as text", sent, draft.Peek())
 	}
 	tt.Type("/login")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(sent) != 1 || draft != "/login" {
-		t.Fatalf("unsupported command: sent = %q, draft = %q; want it held", sent, draft)
+	if len(sent) != 1 || draft.Peek() != "/login" {
+		t.Fatalf("unsupported command: sent = %q, draft = %q; want it held", sent, draft.Peek())
 	}
+	checkClean(t, tt)
 }
 
 func TestComposerStop(t *testing.T) {
 	var sent []string
 	stops := 0
-	draft := ""
-	view := func(c *ui.Context) {
-		Composer{Key: "c", Placeholder: "Write", Draft: &draft, Focus: true,
-			Send: func(s string) { sent = append(sent, s); draft = "" }, Stop: func() { stops++ }}.View(c)
+	draft := ui.NewSignal("")
+	view := func() {
+		Composer{
+			Key: "c", Placeholder: "Write", Draft: draft, Focus: true,
+			Send: func(s string) { sent = append(sent, s); draft.Set("") }, Stop: func() { stops++ },
+		}.View()
 	}
 	tt := ui.NewTester(view, 800, 300)
 	if err := tt.Click("Stop"); err != nil || stops != 1 {
 		t.Fatalf("click Stop: err %v, stops %d", err, stops)
 	}
-	draft = "also do this"
+	draft.Set("also do this")
 	tt.Frame()
 	if err := tt.Click("Send"); err != nil || len(sent) != 1 || sent[0] != "also do this" || stops != 1 {
 		t.Fatalf("click Send: err %v, sent %q, stops %d", err, sent, stops)
@@ -96,21 +123,23 @@ func TestComposerStop(t *testing.T) {
 	if err := tt.Click("Stop"); err != nil || stops != 2 {
 		t.Fatalf("Stop after the steer: err %v, stops %d", err, stops)
 	}
+	checkClean(t, tt)
 }
 
 func TestComposerSlashMenuAndUnsupported(t *testing.T) {
 	var sent []string
-	draft := ""
+	draft := ui.NewSignal("")
 	cmds := []ir.Command{
 		{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Scope: ir.CommandScopeSuper},
 		{Name: "compact", Description: "Compact context", ArgsHint: "[instructions]"},
 		{Name: "vim", Description: "Toggle Vim mode", Unsupported: ir.UnsupportedTerminal},
 	}
-	view := func(c *ui.Context) {
+	view := func() {
 		Composer{
-			Key: "c", Placeholder: "Write", Draft: &draft, Commands: cmds, Focus: true,
-			Send: func(s string) { sent = append(sent, s); draft = "" },
-		}.View(c)
+			Key: "c", Placeholder: "Write", Draft: draft,
+			Commands: func() []ir.Command { return cmds }, Focus: true,
+			Send: func(s string) { sent = append(sent, s); draft.Set("") },
+		}.View()
 	}
 	tt := ui.NewTester(view, 800, 420)
 	tt.Type("/")
@@ -121,21 +150,21 @@ func TestComposerSlashMenuAndUnsupported(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if draft != "/compact " {
-		t.Fatalf("after Down+Tab: draft = %q, want '/compact '", draft)
+	if draft.Peek() != "/compact " {
+		t.Fatalf("after Down+Tab: draft = %q, want '/compact '", draft.Peek())
 	}
 	tt.Type("keep tests")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(sent) != 1 || sent[0] != "/compact keep tests" || draft != "" {
-		t.Fatalf("after compact send: sent = %q, draft = %q", sent, draft)
+	if len(sent) != 1 || sent[0] != "/compact keep tests" || draft.Peek() != "" {
+		t.Fatalf("after compact send: sent = %q, draft = %q", sent, draft.Peek())
 	}
 
 	tt.Type("/new")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if len(sent) != 2 || sent[1] != "/new" {
-		t.Fatalf("exact /new send: sent = %q, draft = %q", sent, draft)
+		t.Fatalf("exact /new send: sent = %q, draft = %q", sent, draft.Peek())
 	}
 
 	tt.Type("/vim")
@@ -145,9 +174,10 @@ func TestComposerSlashMenuAndUnsupported(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(sent) != 2 || draft != "/vim" {
-		t.Fatalf("unsupported command sent or cleared: sent = %q, draft = %q", sent, draft)
+	if len(sent) != 2 || draft.Peek() != "/vim" {
+		t.Fatalf("unsupported command sent or cleared: sent = %q, draft = %q", sent, draft.Peek())
 	}
+	checkClean(t, tt)
 }
 
 func TestConfirm(t *testing.T) {
@@ -186,15 +216,16 @@ func TestConfirm(t *testing.T) {
 	if !tt.HasText("Really?") {
 		t.Fatalf("a question asked from Run did not open: %q", tt.Texts())
 	}
+	checkClean(t, tt)
 }
 
 func TestHeaderChrome(t *testing.T) {
 	t.Cleanup(func() { SetChrome(Chrome{}) })
 	toggles := 0
-	shown := float32(1)
-	view := func(c *ui.Context) {
-		SetChrome(Chrome{SidebarShown: shown, ToggleSidebar: func() { toggles++ }})
-		Header(c, PageSpec{Title: "Tasks", Sub: "3 tasks"})
+	shown := ui.NewSignal(float32(1))
+	SetChrome(Chrome{SidebarShown: shown.Get, ToggleSidebar: func() { toggles++ }})
+	view := func() {
+		Header(PageSpec{Title: "Tasks", Sub: "3 tasks"})
 	}
 	tt := ui.NewTester(view, 800, 200)
 	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
@@ -205,7 +236,7 @@ func TestHeaderChrome(t *testing.T) {
 		t.Fatalf("an open sidebar shows %q: toggles %d", show, toggles)
 	}
 
-	shown = 0.2
+	shown.Set(0.2)
 	tt.Frame()
 	closed, _ := tt.Find("Tasks")
 	if closed.X <= open.X+78-Gutter {
@@ -214,33 +245,37 @@ func TestHeaderChrome(t *testing.T) {
 	if err := tt.Click(show); err != nil || toggles != 1 {
 		t.Fatalf("click %q: err %v, toggles %d", show, err, toggles)
 	}
+	checkClean(t, tt)
 }
 
 func TestMissing(t *testing.T) {
 	var opened []string
 	open := func(loc string) { opened = append(opened, loc) }
-	spec := MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Title: "Task not found", Open: open}
+	spec := ui.NewSignalFunc(MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Title: "Task not found", Open: open}, nil)
 	rt := ui.NewRouter(route.Task("tsk_9"))
-	rt.Transition = ui.TransitionNone
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) {
+	rt.Transition = ui.PageNone
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
 			if r.Path() == route.Task("tsk_9") {
-				Missing(c, spec)
+				Missing(spec.Get)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
 	}, 800, 600)
 	if !tt.HasText(locales.Loading()) || tt.HasText(locales.OfflineTitle()) {
 		t.Fatalf("not loading: %q", tt.Texts())
 	}
 
-	spec.Offline = true
+	cur := spec.Peek()
+	cur.Offline = true
+	spec.Set(cur)
 	tt.Frame()
 	if !tt.HasText(locales.OfflineTitle()) || !tt.HasText(locales.OfflineDetail()) {
 		t.Fatalf("not offline: %q", tt.Texts())
 	}
-	spec.Error = "connection refused"
+	cur.Error = "connection refused"
+	spec.Set(cur)
 	tt.Frame()
 	if !tt.HasText("connection refused") || tt.HasText(locales.OfflineDetail()) {
 		t.Fatalf("no error detail: %q", tt.Texts())
@@ -249,25 +284,37 @@ func TestMissing(t *testing.T) {
 		t.Fatalf("Open Settings opened %q: %v", opened, err)
 	}
 
-	spec = MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Loaded: true, Gone: true, Offline: true, Title: "Task not found", Open: open}
+	spec.Set(MissingSpec{Icon: icon.Tasks, ID: "tsk_9", Loaded: true, Gone: true, Offline: true, Title: "Task not found", Open: open})
 	tt.Frame()
 	if !tt.HasText("Task not found") || !tt.HasText("tsk_9") || tt.HasText(locales.OfflineTitle()) || tt.HasText(locales.OpenSettings()) {
 		t.Fatalf("not gone: %q", tt.Texts())
 	}
+	checkClean(t, tt)
 }
 
 func TestPanelChrome(t *testing.T) {
 	t.Cleanup(func() { SetChrome(Chrome{}) })
 	panel := ui.NewRouter(route.Workflow("wfl_1"))
-	panel.Transition = ui.TransitionNone
+	panel.Transition = ui.PageNone
 	wide, closed, shown := 0, 0, 0
-	view := func(c *ui.Context) {
-		SetChrome(Chrome{SidebarShown: 1, Panel: panel, PanelShown: closed == 0,
-			ShowPanel: func() { shown++ }, WidenPanel: func() { wide++ }, ClosePanel: func() { closed++ }})
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c).Grow(1).Children(func() { Header(c, PageSpec{Title: "Solax"}) })
-			ui.Column(c).Width(400).Children(func() {
-				panel.View(c, func(r *ui.Route) { Header(c, PageSpec{Title: "page " + r.Path()}) })
+	panelOpen := ui.NewSignal(true)
+	SetChrome(Chrome{
+		SidebarShown: func() float32 { return 1 },
+		Panel:        panel,
+		PanelShown:   panelOpen.Get,
+		ShowPanel:    func() { shown++ },
+		WidenPanel:   func() { wide++ },
+		ClosePanel:   func() { closed++; panelOpen.Set(false) },
+	})
+	view := func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Grow(1)).Children(func() { Header(PageSpec{Title: "Solax"}) })
+			ui.Column().Style(s.Width(400)).Children(func() {
+				panel.View(func(r *ui.Route) {
+					WithPanel(func() {
+						Header(PageSpec{Title: "page " + r.Path()})
+					})
+				})
 			})
 		})
 	}
@@ -295,4 +342,35 @@ func TestPanelChrome(t *testing.T) {
 	if err := tt.Click(text.Tip(locales.ShowPanel(), "panel.toggle")); err != nil || shown != 1 {
 		t.Fatalf("show: %v, %d", err, shown)
 	}
+	checkClean(t, tt)
+}
+
+func TestPendingTray(t *testing.T) {
+	var steered, cancelled []string
+	inputs := []protocol.PendingInput{
+		{ID: "in_1", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+		{ID: "in_2", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "check callback"},
+	}
+	spec := PendingSpec{
+		CanSteer: func() bool { return true },
+		ShowFrom: true,
+		Inputs:   func() []protocol.PendingInput { return inputs },
+		Steer:    func(id string) { steered = append(steered, id) },
+		Cancel:   func(id string) { cancelled = append(cancelled, id) },
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { PendingTray(spec) })
+	}, 800, 300)
+	for _, want := range []string{"focus BiuBot", "check callback", locales.StagedQueued(), locales.StagedSteering(), locales.NavChat(), locales.StagedSteerNow()} {
+		if !tt.HasText(want) {
+			t.Fatalf("staging tray missing %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click(locales.StagedSteerNow()); err != nil || len(steered) != 1 || steered[0] != "in_1" {
+		t.Fatalf("click Steer now: err %v, steered %q", err, steered)
+	}
+	if err := tt.Click(locales.StagedCancel()); err != nil || len(cancelled) != 1 || cancelled[0] != "in_1" {
+		t.Fatalf("click Cancel: err %v, cancelled %q", err, cancelled)
+	}
+	checkClean(t, tt)
 }

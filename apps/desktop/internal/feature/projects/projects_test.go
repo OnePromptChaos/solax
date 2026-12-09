@@ -30,16 +30,18 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	confirm := &widget.Confirm{}
 	p := New(rem, confirm)
 	rt := ui.NewRouter(loc)
-	rt.Transition = ui.TransitionNone
-	tt := ui.NewTester(func(c *ui.Context) {
-		rt.View(c, func(r *ui.Route) {
+	rt.Transition = ui.PageNone
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
 			if r.Match(route.Projects()) {
-				p.View(c, r)
+				p.View(r)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
-		confirm.View(c)
+		confirm.View()
 	}, 1240, 1400)
 	return p, rt, tt
 }
@@ -58,31 +60,31 @@ func TestPage(t *testing.T) {
 	}
 	click(t, tt, locales.ProjectEdit())
 	f := p.form
-	if !f.open || f.editing != "prj_1" || f.name != "solax" || f.path != "~/codes/solax" || !tt.HasText(locales.EditProject()) {
-		t.Fatalf("edit form = %+v: %q", f, tt.Texts())
+	if !f.open.Peek() || f.editing.Peek() != "prj_1" || f.name.Peek() != "solax" || f.path.Peek() != "~/codes/solax" || !tt.HasText(locales.EditProject()) {
+		t.Fatalf("edit form = %q/%q/%q open=%v: %q", f.editing.Peek(), f.name.Peek(), f.path.Peek(), f.open.Peek(), tt.Texts())
 	}
 	click(t, tt, locales.Cancel())
 	click(t, tt, locales.NewProject())
-	if !p.form.open || p.form.editing != "" || p.form.machine != "mbp" || !tt.HasText(locales.ProjectAdd()) {
-		t.Fatalf("new form = %+v: %q", p.form, tt.Texts())
+	if !p.form.open.Peek() || p.form.editing.Peek() != "" || p.form.machine.Peek() != "mbp" || !tt.HasText(locales.ProjectAdd()) {
+		t.Fatalf("new form = open=%v editing=%q machine=%q: %q", p.form.open.Peek(), p.form.editing.Peek(), p.form.machine.Peek(), tt.Texts())
 	}
 	click(t, tt, locales.Close())
 	click(t, tt, "app")
-	if rt.Location() != route.Project("prj_2") || p.form.open || !tt.HasText("~/src/app") {
+	if rt.Location() != route.Project("prj_2") || p.form.open.Peek() || !tt.HasText("~/src/app") {
 		t.Fatalf("app not shown at %q: %q", rt.Location(), tt.Texts())
 	}
 
 	rt.Replace(route.Project("prj_3"))
 	tt.Frame()
 	click(t, tt, locales.ProjectEdit())
-	if !p.form.managed || !tt.HasText("~/.solax/projects/notes") || tt.HasText("~/src/my-app") {
-		t.Fatalf("managed edit form = %+v: %q", p.form, tt.Texts())
+	if !p.form.managed.Peek() || !tt.HasText("~/.solax/projects/notes") || tt.HasText("~/src/my-app") {
+		t.Fatalf("managed edit form = %v: %q", p.form.managed.Peek(), tt.Texts())
 	}
 
 	p.Reset()
 	tt.Frame()
-	if p.form.open || tt.HasText(locales.EditProject()) {
-		t.Fatalf("after Reset: form %+v", p.form)
+	if p.form.open.Peek() || tt.HasText(locales.EditProject()) {
+		t.Fatalf("after Reset: open=%v", p.form.open.Peek())
 	}
 }
 
@@ -99,11 +101,11 @@ func TestOfflineSave(t *testing.T) {
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	click(t, tt, locales.ProjectEdit())
-	p.form.path = "~/src/solax"
+	p.form.path.Set("~/src/solax")
 	tt.Frame()
 	click(t, tt, locales.Save())
-	if len(errs) != 1 || p.form.busy || !p.form.open || p.form.path != "~/src/solax" {
-		t.Fatalf("offline save: errors %v, form %+v", errs, p.form)
+	if len(errs) != 1 || p.form.busy.Peek() || !p.form.open.Peek() || p.form.path.Peek() != "~/src/solax" {
+		t.Fatalf("offline save: errors %v, busy %v, open %v, path %q", errs, p.form.busy.Peek(), p.form.open.Peek(), p.form.path.Peek())
 	}
 }
 

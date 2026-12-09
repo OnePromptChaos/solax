@@ -120,7 +120,7 @@ func TestShots(t *testing.T) {
 				if err := fn(cn, tt); err != nil {
 					t.Fatalf("%s: %v", page, err)
 				}
-				tt.Move(0, 0)
+				tt.MoveTo(ui.Point{})
 			}
 			tt.Advance(time.Second)
 			tt.Frame()

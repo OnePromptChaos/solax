@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/austiecodes/solax/pkg/client"
@@ -19,15 +21,19 @@ type Live struct {
 type Session struct {
 	Events []ir.Event
 	Live   map[string]Live
+	Inputs []protocol.PendingInput
 }
 
 type session struct {
 	guard
-	events []ir.Event
-	cmds   []ir.Command
-	live   map[string]Live
-	upTo   uint64
-	used   uint64
+	events    []ir.Event
+	cmds      []ir.Command
+	caps      *ir.Caps
+	live      map[string]Live
+	inputs    []protocol.PendingInput
+	inputsGen uint64
+	upTo      uint64
+	used      uint64
 }
 
 func (s *State) Session(id string) Session {
@@ -35,7 +41,7 @@ func (s *State) Session(id string) Session {
 	if ses == nil {
 		return Session{}
 	}
-	return Session{Events: ses.events, Live: ses.live}
+	return Session{Events: ses.events, Live: ses.live, Inputs: ses.inputs}
 }
 
 func (s *State) touch(id string) *session {
@@ -96,18 +102,78 @@ func (s *State) sessionCommands(id string) []ir.Command {
 	return nil
 }
 
+func (s *State) SuperCanSteer() bool {
+	ag, ok := s.SuperAgent()
+	if !ok {
+		return false
+	}
+	return s.capsFor(ag, s.data.super.Session).Native[ir.ModeSteer]
+}
+
+func (s *State) TaskCanSteer(j protocol.Task) bool {
+	i := slices.IndexFunc(s.data.agents, func(a protocol.Agent) bool {
+		return (j.AgentID != "" && a.ID == j.AgentID) || a.Name == j.Agent
+	})
+	if i < 0 {
+		if ses := s.touch(j.SessionID); ses != nil && ses.caps != nil {
+			return ses.caps.Native[ir.ModeSteer]
+		}
+		return false
+	}
+	return s.capsFor(s.data.agents[i], j.SessionID).Native[ir.ModeSteer]
+}
+
+func (s *State) capsFor(ag protocol.Agent, sessionID string) ir.Caps {
+	if ses := s.touch(sessionID); ses != nil && ses.caps != nil {
+		return *ses.caps
+	}
+	for _, m := range s.data.machines {
+		if (ag.MachineID != "" && m.ID == ag.MachineID) || (ag.MachineID == "" && m.Name == ag.Machine) {
+			for _, rt := range m.Runtimes {
+				if rt.Kind == ag.Runtime {
+					return rt.Caps
+				}
+			}
+		}
+	}
+	return ir.Caps{}
+}
+
 func (ses *session) setEvents(evs []ir.Event) {
-	ses.events, ses.cmds = evs, nil
-	for i := len(evs) - 1; i >= 0 && ses.cmds == nil; i-- {
-		ses.noteCommands(evs[i])
+	ses.events, ses.cmds, ses.caps = evs, nil, nil
+	for i := len(evs) - 1; i >= 0 && (ses.cmds == nil || ses.caps == nil); i-- {
+		ses.noteSession(evs[i])
+	}
+}
+
+func (ses *session) noteSession(e ir.Event) {
+	switch e.Type {
+	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+		if e.Session == nil {
+			return
+		}
+		if ses.cmds == nil && len(e.Session.Commands) > 0 {
+			ses.cmds = e.Session.Commands
+		}
+		if ses.caps == nil && e.Session.Caps != nil {
+			cp := *e.Session.Caps
+			ses.caps = &cp
+		}
 	}
 }
 
 func (ses *session) noteCommands(e ir.Event) {
 	switch e.Type {
 	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
-		if e.Session != nil && len(e.Session.Commands) > 0 {
+		if e.Session == nil {
+			return
+		}
+		if len(e.Session.Commands) > 0 {
 			ses.cmds = e.Session.Commands
+		}
+		if e.Session.Caps != nil {
+			cp := *e.Session.Caps
+			ses.caps = &cp
 		}
 	}
 }
@@ -117,10 +183,30 @@ func (s *State) loadSession(id string, ses *session) {
 	if ses.loaded {
 		after = ses.upTo
 	}
+	gen := ses.inputsGen
 	ses.start()
 	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		evs, err := c.SessionEvents(ctx, id, int64(after))
-		return func() { ses.merge(after, evs) }, err
+		if err != nil {
+			return nil, err
+		}
+		ins, ierr := c.SessionInputs(ctx, id)
+		if ierr != nil {
+			var ce *client.Error
+			if !errors.As(ierr, &ce) || ce.Status != http.StatusNotFound {
+				return nil, ierr
+			}
+			ins = nil
+		}
+		return func() {
+			ses.merge(after, evs)
+			if ses.inputsGen == gen {
+				ses.inputs = ins
+			}
+			if id == s.data.super.Session {
+				s.syncSuperBusy(ses.events)
+			}
+		}, nil
 	}, ses.settle)
 }
 
@@ -170,6 +256,22 @@ func (ses *session) prune(batches ...[]ir.Event) {
 	}
 }
 
+func (s *State) syncSuperBusy(evs []ir.Event) {
+	for i := len(evs) - 1; i >= 0; i-- {
+		switch evs[i].Type {
+		case ir.TurnStarted:
+			s.data.super.Busy = true
+			return
+		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+			if s.data.super.Busy {
+				s.data.super.Busy = false
+				s.data.super.Waiting = false
+			}
+			return
+		}
+	}
+}
+
 func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	d := &s.data
 	e := n.Event
@@ -185,11 +287,17 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 		}
 	}
 	if n.SessionID == "" {
+		if n.Super {
+			s.notify()
+		}
 		return
 	}
 	ses := d.sessions[n.SessionID]
 	if ses == nil || !(ses.loaded || ses.loading) {
 		if n.SessionID != d.super.Session {
+			if n.Super {
+				s.notify()
+			}
 			return
 		}
 		if ses == nil {
@@ -197,6 +305,33 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 		}
 	}
 	ses.add(e)
+	s.notify()
+}
+
+func (s *State) sessionInputs(n protocol.SessionInputsNote) {
+	d := &s.data
+	if n.Super && n.SessionID != "" {
+		d.super.Session = n.SessionID
+	}
+	if n.SessionID == "" {
+		if n.Super {
+			s.notify()
+		}
+		return
+	}
+	ses := d.sessions[n.SessionID]
+	if ses == nil {
+		if n.SessionID != d.super.Session {
+			if n.Super {
+				s.notify()
+			}
+			return
+		}
+		ses = s.addSession(n.SessionID)
+	}
+	ses.inputs = slices.Clone(n.Inputs)
+	ses.inputsGen++
+	s.notify()
 }
 
 func (ses *session) add(e ir.Event) {

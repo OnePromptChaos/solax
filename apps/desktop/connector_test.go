@@ -124,7 +124,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	value := func(field string) string {
 		t.Helper()
-		a, ok := tt.Access(field)
+		a, ok := tt.AccessNamed(field)
 		if !ok {
 			t.Fatalf("no field %q: %q", field, tt.Texts())
 		}

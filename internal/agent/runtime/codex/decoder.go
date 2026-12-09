@@ -9,13 +9,37 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
+type pendingInput struct {
+	id      string
+	text    string
+	emitted bool
+}
+
 type Decoder struct {
 	turnID string
 	answer string
 	usage  *ir.Usage
+	inputs []pendingInput
 }
 
 func NewDecoder() *Decoder { return &Decoder{} }
+
+func (d *Decoder) NotePrompt(id, text string) {
+	d.inputs = append(d.inputs, pendingInput{id: id, text: text, emitted: true})
+}
+
+func (d *Decoder) NoteSteer(id, text string) {
+	d.inputs = append(d.inputs, pendingInput{id: id, text: text})
+}
+
+func (d *Decoder) DropInput(id string) {
+	for i := len(d.inputs) - 1; i >= 0; i-- {
+		if d.inputs[i].id == id {
+			d.inputs = append(d.inputs[:i], d.inputs[i+1:]...)
+			return
+		}
+	}
+}
 
 type envelope struct {
 	Method string          `json:"method"`
@@ -101,11 +125,23 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 				msg = p.Turn.Items[n-1].answer()
 			}
 		}
+		d.inputs = nil
 		return []ir.Event{agent.TurnCompleted(p.Turn.ID, status, msg, d.usage)}, nil
 	case "item/started", "item/completed":
 		var native item
 		if json.Unmarshal(p.Item, &native) != nil || native.ID == "" {
 			return nil, nil
+		}
+		if native.Type == "userMessage" {
+			if method != "item/completed" || len(d.inputs) == 0 {
+				return nil, nil
+			}
+			in := d.inputs[0]
+			d.inputs = d.inputs[1:]
+			if in.emitted {
+				return nil, nil
+			}
+			return []ir.Event{agent.ItemCompleted(p.TurnID, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text})}, nil
 		}
 		if p.TurnID == d.turnID {
 			d.answer = ""

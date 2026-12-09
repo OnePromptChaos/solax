@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
@@ -41,7 +42,7 @@ type fixture struct {
 	inb    *inbox.State
 	store  *local.Store
 	tt     *ui.Tester
-	detail string
+	detail *ui.Signal[string]
 	opened []string
 }
 
@@ -49,15 +50,20 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 	t.Helper()
 	store := local.New("", nil)
 	store.SetProfile("home", "http://home")
-	f := &fixture{rem: remote.New(func(fn func()) { fn() }), inb: inbox.New(store), store: store}
+	f := &fixture{
+		rem:    remote.New(func(fn func()) { fn() }),
+		inb:    inbox.New(store),
+		store:  store,
+		detail: ui.NewSignal(""),
+	}
 	f.rem.Seed(snap)
 	f.s = New(f.rem, f.inb, store, func(loc string) {
 		f.opened = append(f.opened, loc)
-		f.detail = loc
+		f.detail.Set(loc)
 	})
 	f.s.now = midday
-	f.tt = ui.NewTester(func(c *ui.Context) {
-		ui.Scroll(c).Width(300).Fill().Children(func() { f.s.View(c, f.detail) })
+	f.tt = ui.NewTester(func() {
+		ui.ScrollView().Style(s.Width(300), s.Height(s.Fill)).Children(func() { f.s.View(f.detail.Get) })
 	}, 300, 2000)
 	return f
 }
@@ -152,8 +158,8 @@ func TestWorkspaces(t *testing.T) {
 	f.click(t, "solax")
 	f.has(t, "Add a README to the repo", "Fix the build", locales.SideNeedsYou(), "Review the auth change", "fix-until-pass")
 	f.lacks(t, "You are doing a README pass", "update-and-review")
-	if f.s.space != "prj_1" {
-		t.Fatalf("space = %q", f.s.space)
+	if f.s.space.Peek() != "prj_1" {
+		t.Fatalf("space = %q", f.s.space.Peek())
 	}
 
 	f.store.SetProfile("work", "http://work")
@@ -163,8 +169,8 @@ func TestWorkspaces(t *testing.T) {
 	f.store.SetProfile("home", "http://home")
 	f.s.Reset()
 	f.tt.Frame()
-	if f.s.space != "prj_1" {
-		t.Fatalf("home lost its workspace: %q", f.s.space)
+	if f.s.space.Peek() != "prj_1" {
+		t.Fatalf("home lost its workspace: %q", f.s.space.Peek())
 	}
 
 	f.click(t, "app")

@@ -26,18 +26,22 @@ func (s *State) UpsertAgent(a protocol.Agent) {
 	d := &s.data
 	if i := slices.IndexFunc(d.agents, func(x protocol.Agent) bool { return x.ID == a.ID }); i >= 0 {
 		d.agents[i] = a
+		s.notify()
 		return
 	}
 	d.agents = append(d.agents, a)
+	s.notify()
 }
 
 func (s *State) UpsertProject(p protocol.Project) {
 	d := &s.data
 	if i := slices.IndexFunc(d.projects, func(x protocol.Project) bool { return x.ID == p.ID }); i >= 0 {
 		d.projects[i] = p
+		s.notify()
 		return
 	}
 	d.projects = append(d.projects, p)
+	s.notify()
 }
 
 func (s *State) ReloadSetup() {

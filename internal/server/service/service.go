@@ -64,13 +64,15 @@ func mustJSON(v any) json.RawMessage {
 }
 
 const (
-	PushAgents   = "agents.changed"
-	PushProjects = "projects.changed"
-	PushMachines = "machines.changed"
-	PushTask     = "task"
-	PushSession  = "session.event"
-	PushMessage  = "super.message"
-	PushWorkflow = "workflow"
+	PushAgents         = "agents.changed"
+	PushProjects       = "projects.changed"
+	PushMachines       = "machines.changed"
+	PushTask           = "task"
+	PushSession        = "session.event"
+	PushSessionInputs  = "session.inputs"
+	PushMessage        = "super.message"
+	PushMessageDeleted = "super.message.deleted"
+	PushWorkflow       = "workflow"
 )
 
 func firstLine(s string) string {

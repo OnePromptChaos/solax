@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -19,39 +20,74 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (p *Page) runDetail(c *ui.Context, w protocol.Workflow) {
-	tl := buildTimeline(w)
-	sub := text.StateWord(string(w.State))
-	if w.Name != "" && w.Name != w.Title {
-		sub = w.Name + " · " + sub
+func (p *Page) runDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
+	run := func() protocol.Workflow {
+		_ = rev.Get()
+		it, _ := p.rem.Workflow(ref)
+		if it.Run == nil {
+			return protocol.Workflow{}
+		}
+		return *it.Run
 	}
-	if r := tl.liveRound(); r != "" {
-		sub += " · " + r
+	peekRun := func() protocol.Workflow {
+		it, _ := p.rem.Workflow(ref)
+		if it.Run == nil {
+			return protocol.Workflow{}
+		}
+		return *it.Run
 	}
-	widget.ShowPage(c, widget.PageSpec{Icon: icon.Workflow, Title: w.Title, Sub: sub, Wide: true, Actions: func() {
-		if w.State == protocol.WorkflowCancelled && widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PlainButton, p.busy) {
-			p.resume(w)
-		}
-		if w.State.Active() && widget.Button(c, "cancel", locales.WorkflowCancel(), widget.PlainButton, false) {
-			p.cancel(w.ID)
-		}
-	}}, func() {
-		if len(tl.phases) > 0 {
-			p.progress(c, tl)
-		}
-		if q, ok := openQuestion(w); ok && w.State == protocol.WorkflowWaiting {
-			p.questionView(c, w.ID, q)
-		}
-		if w.State == protocol.WorkflowFailed {
-			p.failureCallout(c, w, tl)
-		}
-		summary(c, w, tl)
-		p.outputView(c, w)
+
+	widget.ShowPage(widget.PageSpec{
+		Icon:      icon.Workflow,
+		TitleFunc: func() string { return run().Title },
+		SubFunc: func() string {
+			w := run()
+			tl := buildTimeline(w)
+			sub := text.StateWord(string(w.State))
+			if w.Name != "" && w.Name != w.Title {
+				sub = w.Name + " · " + sub
+			}
+			if r := tl.liveRound(); r != "" {
+				sub += " · " + r
+			}
+			return sub
+		},
+		Wide: true,
+		Actions: func() {
+			ui.Show(func() bool { return run().State == protocol.WorkflowCancelled }, func() {
+				widget.Button(locales.WorkflowResumeRun(), widget.PlainButton, p.busy, func() {
+					p.resume(peekRun())
+				})
+			})
+			ui.Show(func() bool { return run().State.Active() }, func() {
+				widget.Button(locales.WorkflowCancel(), widget.PlainButton, false, func() {
+					p.cancel(peekRun().ID)
+				})
+			})
+		},
+	}, func() {
+		scroll := ui.NewScrollState()
+		var lastFocus string
+		ui.Dynamic(func() {
+			w := run()
+			tl := buildTimeline(w)
+			if len(tl.phases) > 0 {
+				p.progress(tl, rt, scroll, &lastFocus)
+			}
+			if q, ok := openQuestion(w); ok && w.State == protocol.WorkflowWaiting {
+				p.questionView(w.ID, q)
+			}
+			if w.State == protocol.WorkflowFailed {
+				p.failureCallout(w, tl, rt)
+			}
+			summary(w, tl, rt)
+			p.outputView(w)
+		})
 	})
 }
 
-func (p *Page) outputView(c *ui.Context, w protocol.Workflow) {
-	pal := theme.For(c)
+func (p *Page) outputView(w protocol.Workflow) {
+	c := ui.Current()
 	var segs []widget.Segment
 	if len(w.Result) > 0 {
 		segs = append(segs, widget.Segment{Value: "result", Label: locales.WorkflowResult()})
@@ -65,56 +101,76 @@ func (p *Page) outputView(c *ui.Context, w protocol.Workflow) {
 	if len(segs) == 0 {
 		return
 	}
-	tab := segs[0].Value
-	for _, sg := range segs {
-		if sg.Value == p.tab {
-			tab = p.tab
+	activeTab := func() string {
+		cur := p.tab.Get()
+		for _, sg := range segs {
+			if sg.Value == cur {
+				return cur
+			}
 		}
+		return segs[0].Value
 	}
-	out := ""
-	switch tab {
-	case "result":
-		out = resultText(w.Result)
-	case "log":
-		out = strings.TrimRight(w.Logs, "\n")
-	case "script":
-		out = w.Source
+	tabSig := ui.NewSignal(ui.Untrack(activeTab))
+	ui.Watch(activeTab, func(v, _ string) {
+		if tabSig.Peek() != v {
+			tabSig.Set(v)
+		}
+	})
+
+	textFor := func(tab string) string {
+		switch tab {
+		case "result":
+			return resultText(w.Result)
+		case "log":
+			return strings.TrimRight(w.Logs, "\n")
+		case "script":
+			return w.Source
+		}
+		return ""
 	}
-	ui.Column(c.Key("output")).Gap(10).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if t, ok := widget.Segmented(c, "output-tabs", tab, segs); ok {
-				p.tab = t
-			}
-			ui.Spacer(c)
-			widget.IconButton(c, "copy", icon.Doc, locales.WorkflowCopy(), func() { c.WriteClipboard(out) })
+
+	ui.Column().Key("output").Style(s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			widget.Segmented(tabSig, segs, func(t string) { p.tab.Set(t) })
+			ui.Spacer()
+			widget.IconButton(icon.Doc, locales.WorkflowCopy(), func() {
+				c.WriteClipboard(textFor(tabSig.Peek()))
+			})
 		})
-		ui.Column(c).Radius(12).Border(1, pal.Divider).Background(pal.Panel).Clip().Children(func() {
-			switch tab {
-			case "log":
-				logView(c, pal, out)
-			case "result":
-				lang := "json"
-				if !json.Valid([]byte(out)) {
-					lang = ""
+		ui.Column().Style(
+			s.Radius(12), s.BorderWidth(1), s.BorderColor(theme.Divider),
+			s.Background(theme.Panel), s.Overflow(s.Clip),
+		).Children(func() {
+			ui.Dynamic(func() {
+				tab := tabSig.Get()
+				out := textFor(tab)
+				switch tab {
+				case "log":
+					logView(out)
+				case "result":
+					lang := "json"
+					if !json.Valid([]byte(out)) {
+						lang = ""
+					}
+					p.codeView(lang, out)
+				default:
+					p.codeView("ts", out)
 				}
-				p.codeView(c, lang, out)
-			default:
-				p.codeView(c, "ts", out)
-			}
+			})
 		})
 	})
 }
 
-func (p *Page) codeView(c *ui.Context, lang, code string) {
+func (p *Page) codeView(lang, code string) {
 	fence := strings.Repeat("`", max(3, longestRun(code, '`')+1))
-	ui.Column(c).Padding(4, 2).Children(func() {
-		markdown.View(c, fence+lang+"\n"+code+"\n"+fence, &p.code)
+	ui.Column().Style(s.Padding(4, 2)).Children(func() {
+		markdown.View(fence+lang+"\n"+code+"\n"+fence, &p.code)
 	})
 }
 
-func longestRun(s string, r rune) int {
+func longestRun(str string, r rune) int {
 	most, n := 0, 0
-	for _, x := range s {
+	for _, x := range str {
 		if x == r {
 			n++
 			most = max(most, n)
@@ -125,27 +181,27 @@ func longestRun(s string, r rune) int {
 	return most
 }
 
-func logView(c *ui.Context, pal *theme.Palette, log string) {
-	ui.Column(c).Padding(12, widget.SectionPad).Gap(2).Selectable().Children(func() {
+func logView(log string) {
+	ui.Column().Selectable().Style(s.Padding(12, widget.SectionPad), s.Gap(2)).Children(func() {
 		for i, line := range strings.Split(log, "\n") {
-			col := pal.Text
+			col := theme.Text
 			switch {
 			case strings.HasPrefix(line, "phase: "):
-				col = pal.Accent
+				col = theme.Accent
 			case strings.HasPrefix(line, "round: "):
-				col = pal.Attention
+				col = theme.Attention
 			case strings.Contains(line, " failed: "):
-				col = pal.Danger
+				col = theme.Danger
 			}
-			ui.Text(c.Key(i), line).Font("monospace").FontSize(12).LineHeight(1.5).TextColor(col)
+			ui.Text(line).Key(i).Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.5), s.TextColor(col))
 		}
 	})
 }
 
 func resultText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str
 	}
 	var b bytes.Buffer
 	if json.Indent(&b, raw, "", "  ") != nil {
@@ -172,42 +228,50 @@ func openQuestion(w protocol.Workflow) (question, bool) {
 	return question{}, false
 }
 
-func (p *Page) questionView(c *ui.Context, id string, q question) {
-	pal := theme.For(c)
+func (p *Page) questionView(id string, q question) {
 	send := func(choice, note string) {
-		p.busy = true
+		p.busy.Set(true)
 		p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 			nw, err := c.AnswerWorkflow(ctx, id, choice, note)
-			return func() { p.answer = ""; p.rem.UpsertWorkflow(nw) }, err
-		}, func(error) { p.busy = false })
+			return func() {
+				p.answer.Set("")
+				p.rem.UpsertWorkflow(nw)
+			}, err
+		}, func(error) { p.busy.Set(false) })
 	}
-	widget.Section(c, "question", widget.SectionSpec{
-		Title: locales.WorkflowQuestion(), Lead: func() { widget.Avatar(c, icon.Workflow, widget.MarkWarn) },
+	widget.Section("question", widget.SectionSpec{
+		Title: locales.WorkflowQuestion(),
+		Lead:  func() { widget.Avatar(icon.Workflow, widget.MarkWarn) },
 		Footer: func() {
-			answer := strings.TrimSpace(p.answer)
 			if len(q.Options) == 0 {
-				if widget.Button(c, "answer", locales.WorkflowAnswer(), widget.PrimaryButton, p.busy || answer == "") {
-					send(answer, "")
-				}
+				widget.Button(locales.WorkflowAnswer(), widget.PrimaryButton, func() bool {
+					return p.busy.Get() || strings.TrimSpace(p.answer.Get()) == ""
+				}, func() {
+					send(strings.TrimSpace(p.answer.Peek()), "")
+				})
 				return
 			}
-			for i, o := range q.Options {
+			for i, opt := range q.Options {
+				o := opt
 				kind := widget.PlainButton
 				if i == 0 {
 					kind = widget.PrimaryButton
 				}
-				if widget.Button(c, "option-"+o, o, kind, p.busy) {
-					send(o, answer)
-				}
+				widget.Button(o, kind, p.busy, func() {
+					send(o, strings.TrimSpace(p.answer.Peek()))
+				})
 			}
 		},
 	}, func() {
-		ui.Text(c, q.Prompt).FontSize(13.5).LineHeight(1.5).TextColor(pal.Text).Selectable().Padding(14, widget.SectionPad, 6, widget.SectionPad)
+		ui.Text(q.Prompt).Selectable().Style(
+			s.FontSize(13.5), s.LineHeight(1.5), s.TextColor(theme.Text),
+			s.Padding(14, widget.SectionPad, 6, widget.SectionPad),
+		)
 		help := locales.WorkflowAnswerHelp()
 		if len(q.Options) > 0 {
 			help = locales.WorkflowNoteHelp()
 		}
-		widget.StackRow(c, "answer-text", help, "", func() { widget.TextArea(c, "answer-text", &p.answer, "", 56) })
+		widget.StackRow("answer-text", help, "", func() { widget.TextArea(p.answer, "", 56) })
 	})
 }
 

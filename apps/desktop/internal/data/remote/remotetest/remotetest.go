@@ -18,12 +18,12 @@ func Snapshot(now time.Time) remote.Snapshot {
 		Machines: []protocol.Machine{
 			{ID: "mac_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true, LastSeen: now,
 				Runtimes: []protocol.RuntimeProbe{
-					{Kind: "claude", Version: "2.1.0", OK: true, Commands: []ir.Command{
+					{Kind: "claude", Version: "2.1.0", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
 						{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
 						{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
 						{Name: "vim", Description: "Toggle Vim editor mode", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},
 					}},
-					{Kind: "pi", Version: "0.9.2", OK: true, Commands: []ir.Command{
+					{Kind: "pi", Version: "0.9.2", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
 						{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
 						{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
 						{Name: "tree", Description: "Browse conversation tree in TUI", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},

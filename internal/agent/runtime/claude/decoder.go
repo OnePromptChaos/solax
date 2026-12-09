@@ -25,11 +25,15 @@ type Decoder struct {
 	modeSeen     bool
 	resetPending bool
 	clearing     bool
-	turns        int
-	turn         string
-	inputs       []input
-	read         bool
-	interrupted  bool
+	turns         int
+	turn          string
+	inputs        []input
+	read          bool
+	interrupted   bool
+	steered       bool
+	pendingSteers map[string]struct{}
+	heldResult    *record
+	segUsage      ir.Usage
 
 	block map[string]int
 	seen  map[string]int
@@ -44,7 +48,8 @@ type Decoder struct {
 func NewDecoder() *Decoder {
 	return &Decoder{
 		Kind: ir.KindClaude, cmds: slices.Clone(builtinCommands),
-		block: map[string]int{}, seen: map[string]int{}, tools: map[string]*ir.ToolCall{}, paren: map[string]string{},
+		pendingSteers: map[string]struct{}{},
+		block:         map[string]int{}, seen: map[string]int{}, tools: map[string]*ir.ToolCall{}, paren: map[string]string{},
 	}
 }
 
@@ -52,11 +57,21 @@ func (d *Decoder) Commands() []ir.Command { return slices.Clone(d.cmds) }
 
 type input struct {
 	id, text string
+	uuid     string
 	command  bool
+	steer    bool
 }
 
 func (d *Decoder) NoteInput(id, text string) {
 	d.inputs = append(d.inputs, input{id: id, text: text})
+}
+
+func (d *Decoder) NoteSteer(id, text, uuid string) {
+	d.steered = true
+	if uuid != "" {
+		d.pendingSteers[uuid] = struct{}{}
+	}
+	d.inputs = append(d.inputs, input{id: id, text: text, uuid: uuid, steer: true})
 }
 
 func (d *Decoder) NoteCommand(id, text string) {
@@ -73,11 +88,17 @@ func (d *Decoder) Busy() bool { return d.turn != "" }
 func (d *Decoder) TurnID() string { return d.turn }
 
 type record struct {
-	Type            string          `json:"type"`
-	Subtype         string          `json:"subtype"`
-	SessionID       string          `json:"session_id"`
-	ParentToolUseID string          `json:"parent_tool_use_id"`
-	Event           *streamEvent    `json:"event"`
+	Type             string          `json:"type"`
+	Subtype          string          `json:"subtype"`
+	SessionID        string          `json:"session_id"`
+	ParentToolUseID  string          `json:"parent_tool_use_id"`
+	UUID             string          `json:"uuid"`
+	CommandUUID      string          `json:"command_uuid"`
+	State            string          `json:"state"`
+	TerminalReason   string          `json:"terminal_reason"`
+	UserMessageUUID  string          `json:"user_message_uuid"`
+	UserMessageUUIDs []string        `json:"user_message_uuids"`
+	Event            *streamEvent    `json:"event"`
 	Message         json.RawMessage `json:"message"`
 	StopReason      string          `json:"stop_reason"`
 	Result          string          `json:"result"`
@@ -154,6 +175,8 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 		return d.system(r), nil
 	case "control_response":
 		return d.controlResponse(r), nil
+	case "command_lifecycle":
+		return d.commandLifecycle(r), nil
 	case "conversation_reset":
 		d.resetPending = true
 		if d.turn == "" {
@@ -306,15 +329,97 @@ func (d *Decoder) user(r record) []ir.Event {
 	return out
 }
 
+func (d *Decoder) commandLifecycle(r record) []ir.Event {
+	if r.CommandUUID == "" {
+		return nil
+	}
+	switch r.State {
+	case "started":
+		delete(d.pendingSteers, r.CommandUUID)
+		d.absorbHeldResult()
+	case "cancelled", "discarded", "refused":
+		delete(d.pendingSteers, r.CommandUUID)
+		d.dropSteerByUUID(r.CommandUUID)
+		if len(d.pendingSteers) == 0 && d.heldResult != nil {
+			held := *d.heldResult
+			d.heldResult = nil
+			return d.finishResult(held)
+		}
+	}
+	return nil
+}
+
+func (d *Decoder) dropSteerByUUID(uuid string) {
+	for i, in := range d.inputs {
+		if in.uuid == uuid {
+			d.inputs = append(d.inputs[:i], d.inputs[i+1:]...)
+			return
+		}
+	}
+}
+
+func (d *Decoder) absorbHeldResult() {
+	if d.heldResult == nil {
+		return
+	}
+	d.addUsage(d.heldResult.Usage, d.heldResult.TotalCostUSD)
+	d.heldResult = nil
+}
+
+func (d *Decoder) addUsage(u *usage, cost float64) {
+	if u == nil {
+		return
+	}
+	d.segUsage.Input += u.InputTokens
+	d.segUsage.Output += u.OutputTokens
+	d.segUsage.CacheRead += u.CacheReadInputTokens
+	d.segUsage.CacheWrite += u.CacheCreationInputTokens
+	d.segUsage.CostUSD += cost
+}
+
 func (d *Decoder) result(r record) []ir.Event {
 	out := d.open()
-	var u *ir.Usage
-	if r.Usage != nil {
-		u = &ir.Usage{
-			Input: r.Usage.InputTokens, Output: r.Usage.OutputTokens,
-			CacheRead: r.Usage.CacheReadInputTokens, CacheWrite: r.Usage.CacheCreationInputTokens,
-			CostUSD: r.TotalCostUSD,
+	for _, u := range r.UserMessageUUIDs {
+		delete(d.pendingSteers, u)
+	}
+	if r.UserMessageUUID != "" {
+		delete(d.pendingSteers, r.UserMessageUUID)
+	}
+	d.absorbHeldResult()
+	if !d.interrupted && d.steered && (r.TerminalReason == "aborted_streaming" || r.TerminalReason == "aborted_tools") {
+		if r.Usage != nil {
+			d.addUsage(r.Usage, r.TotalCostUSD)
+			cp := d.segUsage
+			out = append(out, agent.UsageUpdated(d.turn, cp))
 		}
+		if r.TerminalReason == "aborted_tools" {
+			for id, call := range d.tools {
+				out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: d.paren[id], Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call}))
+			}
+			clear(d.tools)
+			clear(d.paren)
+		}
+		d.resetAnswer()
+		clear(d.block)
+		clear(d.seen)
+		return out
+	}
+	hasEcho := r.UserMessageUUID != "" || len(r.UserMessageUUIDs) > 0
+	if !d.interrupted && !r.IsError && r.Subtype == "success" && len(d.pendingSteers) > 0 && hasEcho {
+		cp := r
+		d.heldResult = &cp
+		return out
+	}
+	return append(out, d.finishResult(r)...)
+}
+
+func (d *Decoder) finishResult(r record) []ir.Event {
+	var out []ir.Event
+	var u *ir.Usage
+	if r.Usage != nil || d.segUsage != (ir.Usage{}) {
+		d.addUsage(r.Usage, r.TotalCostUSD)
+		cp := d.segUsage
+		u = &cp
 		out = append(out, agent.UsageUpdated(d.turn, *u))
 	}
 	status, msg := ir.TurnOK, ""
@@ -343,7 +448,9 @@ func (d *Decoder) result(r record) []ir.Event {
 		}
 	}
 	out = append(out, agent.TurnCompleted(d.turn, status, msg, u))
-	d.turn, d.interrupted, d.clearing = "", false, false
+	d.turn, d.interrupted, d.clearing, d.steered = "", false, false, false
+	d.heldResult, d.segUsage = nil, ir.Usage{}
+	clear(d.pendingSteers)
 	d.resetAnswer()
 	clear(d.block)
 	clear(d.seen)
@@ -381,6 +488,9 @@ func (d *Decoder) answer() string {
 }
 
 func (d *Decoder) replay(r record) []ir.Event {
+	if r.UUID != "" {
+		delete(d.pendingSteers, r.UUID)
+	}
 	if len(d.inputs) == 0 {
 		return nil
 	}
@@ -391,6 +501,12 @@ func (d *Decoder) replay(r record) []ir.Event {
 	}
 	in := d.inputs[n]
 	d.inputs = d.inputs[n+1:]
+	if in.uuid != "" {
+		delete(d.pendingSteers, in.uuid)
+	}
+	if in.steer {
+		d.absorbHeldResult()
+	}
 	if d.turn == "" {
 		d.read = true
 	}

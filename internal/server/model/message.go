@@ -66,6 +66,11 @@ func ListMessages(ctx context.Context, db Querier, ownerID ID, since int64, limi
 	return collect(rows, err, scanMessage)
 }
 
+func DeleteMessage(ctx context.Context, db Executor, ownerID, id ID) error {
+	_, err := exec(ctx, db, `DELETE FROM messages WHERE owner_id = ? AND id = ?`, ownerID, id)
+	return err
+}
+
 func scanMessage(s scanner) (Message, error) {
 	var m Message
 	var authorKind, kind string

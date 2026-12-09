@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -56,19 +57,19 @@ func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 		rem.Seed(*snap)
 	}
 	f.rt = ui.NewRouter(loc)
-	f.rt.Transition = ui.TransitionNone
-	f.tt = ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			f.rt.View(c, func(r *ui.Route) {
+	f.rt.Transition = ui.PageNone
+	f.tt = ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			f.rt.View(func(r *ui.Route) {
 				if r.Match("/tasks/{id}") {
-					p.View(c, r)
+					p.View(r)
 					return
 				}
-				ui.Text(c, "page "+r.Path())
+				ui.Text("page " + r.Path())
 			})
 		})
-		confirm.View(c)
-	}, w, h)
+		confirm.View()
+	}, float32(w), float32(h))
 	return f
 }
 
@@ -94,6 +95,7 @@ func TestTaskTranscript(t *testing.T) {
 		}},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
+	f.tt.Advance(time.Second)
 	for _, want := range []string{"coder", "Fix the bug", locales.ToolsUsed(1), "Fixed"} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("tasks page lacks %q: %q", want, f.tt.Texts())
@@ -161,7 +163,7 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 	if !ok || r.H == 0 {
 		t.Fatalf("the window does not slide to a new step: %q", f.tt.Texts())
 	}
-	f.tt.Scroll(r.X, r.Y, 0, -400)
+	f.tt.Scroll(ui.Point{X: r.X, Y: r.Y}, 0, -400)
 	f.tt.Advance(time.Second)
 	add("t10", "echo hidden")
 	if f.tt.HasText("echo hidden") {
@@ -175,19 +177,19 @@ func TestFollowUp(t *testing.T) {
 	field := locales.TaskFollowUp("coder")
 	f.click(t, field)
 	f.tt.Type("and tests")
-	if a, _ := f.tt.Access(field); a.Value != "and tests" {
+	if a, _ := f.tt.AccessNamed(field); a.Value != "and tests" {
 		t.Fatalf("draft = %q", a.Value)
 	}
 	f.rt.Replace(route.Task("tsk_2"))
 	f.tt.Frame()
-	if a, ok := f.tt.Access(locales.TaskFollowUp("reviewer")); !ok || a.Value != "" {
+	if a, ok := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); !ok || a.Value != "" {
 		t.Fatalf("another task kept the draft: %+v", a)
 	}
 	f.click(t, locales.TaskFollowUp("reviewer"))
 	f.tt.Type("why")
 	f.p.Reset()
 	f.tt.Frame()
-	if a, _ := f.tt.Access(locales.TaskFollowUp("reviewer")); a.Value != "" {
+	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "" {
 		t.Fatalf("Reset kept the draft %q", a.Value)
 	}
 
@@ -195,7 +197,7 @@ func TestFollowUp(t *testing.T) {
 	f.tt.Type("why")
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
-	if a, _ := f.tt.Access(locales.TaskFollowUp("reviewer")); a.Value != "" || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
+	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "" || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
 		t.Fatalf("send: draft %q errors %v", a.Value, f.errs)
 	}
 }
@@ -216,5 +218,22 @@ func TestStopAndCancel(t *testing.T) {
 	f.click(t, locales.TaskCancel())
 	if f.tt.HasText(locales.TaskCancelQuestion()) || len(f.errs) != 3 {
 		t.Fatalf("the cancel did not run: errors %v: %q", f.errs, f.tt.Texts())
+	}
+}
+
+func TestStagingTrayShowsSuperForwardedAndSteer(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	snap.Tasks[0].SessionID = "ses_live"
+	snap.Sessions["ses_live"] = remote.Session{
+		Inputs: []protocol.PendingInput{
+			{ID: "in_1", SessionID: "ses_live", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "check BiuBot callback"},
+			{ID: "in_2", SessionID: "ses_live", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "only look at BiuBot"},
+		},
+	}
+	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
+	for _, want := range []string{"check BiuBot callback", "only look at BiuBot", locales.StagedQueued(), locales.StagedSteering(), locales.NavChat(), locales.StagedSteerNow()} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("tasks staging tray missing %q: %q", want, f.tt.Texts())
+		}
 	}
 }

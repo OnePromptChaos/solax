@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
@@ -35,11 +36,24 @@ func TestMain(m *testing.M) {
 
 func setTestLocale(tag string) { testLocale.Store(&tag) }
 
+func checkClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
 func sample(title string) Page {
-	return func(c *ui.Context, r *ui.Route) {
+	return func(r *ui.Route) {
 		r.Title(title)
-		widget.Header(c, widget.PageSpec{Title: title})
-		ui.Text(c, "page "+r.Path())
+		widget.Header(widget.PageSpec{Title: title})
+		ui.Text("page " + r.Path())
 	}
 }
 
@@ -124,25 +138,25 @@ func TestRouteEdge(t *testing.T) {
 	if tt.HasText("locked") {
 		t.Fatal("Dismiss left the banner")
 	}
+	checkClean(t, tt)
 }
 
 func TestPanel(t *testing.T) {
 	store := profileStore()
-	s := newShell(store)
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.View(c)
-	}, 1300, 700)
-	s.Add(Detail, "/probe/{id}", func(c *ui.Context, r *ui.Route) {
-		widget.Header(c, widget.PageSpec{Title: "probe " + r.Param("id")})
-		if widget.Button(c, "step", "Open step", widget.PlainButton, false) {
-			c.Router().Push("/probe/7")
-		}
+	sh := newShell(store)
+	sh.Add(Detail, "/probe/{id}", func(r *ui.Route) {
+		rt := widget.Router()
+		widget.Header(widget.PageSpec{Title: "probe " + r.Param("id")})
+		widget.Button("Open step", widget.PlainButton, false, func() {
+			rt.Push("/probe/7")
+		})
 	})
-	if tt.HasText(text.Tip(locales.ShowPanel(), "panel.toggle")) || s.Run("panel.toggle") && s.panel.shown {
+	tt := ui.NewTester(sh.View, 1300, 700)
+	if tt.HasText(text.Tip(locales.ShowPanel(), "panel.toggle")) || sh.Run("panel.toggle") && sh.panel.shown.Peek() {
 		t.Fatalf("an empty panel can show: %q", tt.Texts())
 	}
 
-	s.Open("/probe/1")
+	sh.Open("/probe/1")
 	settle(tt)
 	if !tt.HasText("probe 1") {
 		t.Fatalf("no panel: %q", tt.Texts())
@@ -151,25 +165,25 @@ func TestPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := s.Panel(); loc != "/probe/7" || s.Location() != route.Chat() {
-		t.Fatalf("the step opened %q, the middle shows %q", loc, s.Location())
+	if loc, _ := sh.Panel(); loc != "/probe/7" || sh.Location() != route.Chat() {
+		t.Fatalf("the step opened %q, the middle shows %q", loc, sh.Location())
 	}
 	back := locales.ActionBack()
 	if err := tt.Click(back); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := s.Panel(); loc != "/probe/1" {
+	if loc, _ := sh.Panel(); loc != "/probe/1" {
 		t.Fatalf("back in the panel opened %q", loc)
 	}
 
-	s.Open("/probe/2")
+	sh.Open("/probe/2")
 	tt.Frame()
 	if tt.HasText(back) {
 		t.Fatalf("a panel opened from outside keeps the history of the one before: %q", tt.Texts())
 	}
 
-	if err := tt.Click(locales.WidenPanel()); err != nil || !s.panel.wide {
+	if err := tt.Click(locales.WidenPanel()); err != nil || !sh.panel.wide.Peek() {
 		t.Fatalf("widen: %v", err)
 	}
 	settle(tt)
@@ -183,7 +197,7 @@ func TestPanel(t *testing.T) {
 	if tt.HasText("probe 2") {
 		t.Fatalf("the closed panel shows: %q", tt.Texts())
 	}
-	if loc, shown := s.Panel(); shown || loc != "/probe/2" {
+	if loc, shown := sh.Panel(); shown || loc != "/probe/2" {
 		t.Fatalf("after close: %q %v", loc, shown)
 	}
 	if err := tt.Click(text.Tip(locales.ShowPanel(), "panel.toggle")); err != nil {
@@ -193,11 +207,12 @@ func TestPanel(t *testing.T) {
 	if !tt.HasText("probe 2") {
 		t.Fatalf("show did not bring the panel back: %q", tt.Texts())
 	}
-	s.Run("panel.toggle")
+	sh.Run("panel.toggle")
 	settle(tt)
 	if tt.HasText("probe 2") {
 		t.Fatalf("the action did not hide the panel: %q", tt.Texts())
 	}
+	checkClean(t, tt)
 }
 
 func TestSwitchProfile(t *testing.T) {
@@ -233,25 +248,26 @@ func TestSwitchProfile(t *testing.T) {
 }
 
 func TestUnmatchedPath(t *testing.T) {
-	s := newShell(profileStore())
-	s.main.Replace("/nowhere")
-	tt := ui.NewTester(s.View, 1300, 700)
+	sh := newShell(profileStore())
+	sh.main.Peek().Replace("/nowhere")
+	tt := ui.NewTester(sh.View, 1300, 700)
 	tt.Frame()
-	if s.Location() != route.Chat() || !tt.HasText("page /chat") {
-		t.Fatalf("an unknown path opened %q: %q", s.Location(), tt.Texts())
+	if sh.Location() != route.Chat() || !tt.HasText("page /chat") {
+		t.Fatalf("an unknown path opened %q: %q", sh.Location(), tt.Texts())
 	}
 
-	s.main.Push(route.Task("tsk_1"))
+	sh.main.Peek().Push(route.Task("tsk_1"))
 	settle(tt)
-	if loc, shown := s.Panel(); s.Location() != route.Chat() || loc != route.Task("tsk_1") || !shown {
-		t.Fatalf("a panel path in the middle: %q and %q (%v)", s.Location(), loc, shown)
+	if loc, shown := sh.Panel(); sh.Location() != route.Chat() || loc != route.Task("tsk_1") || !shown {
+		t.Fatalf("a panel path in the middle: %q and %q (%v)", sh.Location(), loc, shown)
 	}
 
-	s.panel.router.Push(route.Settings())
+	sh.panel.router.Peek().Push(route.Settings())
 	settle(tt)
-	if loc, shown := s.Panel(); s.Location() != route.Settings() || shown || loc != "" {
-		t.Fatalf("a middle path in the panel: %q and %q (%v)", s.Location(), loc, shown)
+	if loc, shown := sh.Panel(); sh.Location() != route.Settings() || shown || loc != "" {
+		t.Fatalf("a middle path in the panel: %q and %q (%v)", sh.Location(), loc, shown)
 	}
+	checkClean(t, tt)
 }
 
 func TestMatch(t *testing.T) {
@@ -281,23 +297,24 @@ func TestMatch(t *testing.T) {
 }
 
 func TestSections(t *testing.T) {
-	s := newShell(profileStore())
-	s.AddSection(func(c *ui.Context, detail string) { ui.Text(c, "one at "+detail) })
-	s.AddSection(func(c *ui.Context, _ string) { ui.Text(c, "two") })
-	tt := ui.NewTester(s.View, 1300, 700)
+	sh := newShell(profileStore())
+	sh.AddSection(func(detail func() string) { ui.Text(func() string { return "one at " + detail() }) })
+	sh.AddSection(func(_ func() string) { ui.Text("two") })
+	tt := ui.NewTester(sh.View, 1300, 700)
 	if !tt.HasText("one at ") || !tt.HasText("two") {
 		t.Fatalf("sections: %q", tt.Texts())
 	}
-	s.Open(route.Task("tsk_1"))
+	sh.Open(route.Task("tsk_1"))
 	settle(tt)
 	if !tt.HasText("one at " + route.Task("tsk_1")) {
 		t.Fatalf("the section does not get the panel: %q", tt.Texts())
 	}
-	s.Run("panel.toggle")
+	sh.Run("panel.toggle")
 	settle(tt)
 	if !tt.HasText("one at ") || tt.HasText("one at "+route.Task("tsk_1")) {
 		t.Fatalf("a hidden panel still counts: %q", tt.Texts())
 	}
+	checkClean(t, tt)
 }
 
 func TestMenuGroups(t *testing.T) {
@@ -499,12 +516,10 @@ func TestLanguage(t *testing.T) {
 		t.Fatal("appearance labels are not in Chinese")
 	}
 
-	value := langSystem
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Width(180).Children(func() {
-			if next, changed := widget.Choose(c, "language", value, languages(), languageLabel); changed {
-				value = next
-			}
+	value := ui.NewSignal(langSystem)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(180)).Children(func() {
+			widget.Choose(value, languages(), languageLabel)
 		})
 	}, 500, 400)
 	if err := tt.Click("跟随系统"); err != nil {
@@ -513,11 +528,12 @@ func TestLanguage(t *testing.T) {
 	if err := tt.Click("简体中文"); err != nil {
 		t.Fatal(err)
 	}
-	s := newShell(profileStore())
-	s.setLanguage(value)
-	if s.lang != "zh-Hans" {
-		t.Fatalf("lang = %q", s.lang)
+	sh := newShell(profileStore())
+	sh.setLanguage(value.Peek())
+	if sh.lang != "zh-Hans" {
+		t.Fatalf("lang = %q", sh.lang)
 	}
+	checkClean(t, tt)
 }
 
 func TestEscapedIDRead(t *testing.T) {

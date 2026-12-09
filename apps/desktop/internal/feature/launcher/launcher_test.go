@@ -40,7 +40,7 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	f := &fixture{rt: ui.NewRouter(route.Chat())}
-	f.rt.Transition = ui.TransitionNone
+	f.rt.Transition = ui.PageNone
 	f.o = New(rem, inbox.New(local.New("", nil)), Actions{
 		Run: func(id string) bool {
 			f.runs = append(f.runs, id)
@@ -52,9 +52,9 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 		Handles: func(id string) bool { return strings.HasPrefix(id, "nav.") || id == "palette.open" },
 		Open:    func(loc string) { f.rt.Push(loc) },
 	})
-	f.tt = ui.NewTester(func(c *ui.Context) {
-		f.rt.View(c, func(r *ui.Route) { ui.Text(c, "page "+r.Path()) })
-		f.o.View(c)
+	f.tt = ui.NewTester(func() {
+		f.rt.View(func(r *ui.Route) { ui.Text("page " + r.Path()) })
+		f.o.View()
 	}, 1240, 820)
 	return f
 }
@@ -109,8 +109,8 @@ func TestOverlay(t *testing.T) {
 	f.tt.Type("run tests")
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
-	if f.o.open || f.rt.Location() != route.Task("tsk_2") {
-		t.Fatalf("launcher: open %v location %q", f.o.open, f.rt.Location())
+	if f.o.open.Peek() || f.rt.Location() != route.Task("tsk_2") {
+		t.Fatalf("launcher: open %v location %q", f.o.open.Peek(), f.rt.Location())
 	}
 	f.rt.Back()
 	f.tt.Frame()
@@ -129,8 +129,8 @@ func TestOverlay(t *testing.T) {
 
 	f.o.Open()
 	f.tt.Frame()
-	if f.o.query != "" {
-		t.Fatalf("Open kept the query %q", f.o.query)
+	if f.o.query.Peek() != "" {
+		t.Fatalf("Open kept the query %q", f.o.query.Peek())
 	}
 	f.tt.Key(0, ui.KeyDown)
 	f.tt.Key(0, ui.KeyEnter)

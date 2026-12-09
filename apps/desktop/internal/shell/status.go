@@ -3,6 +3,7 @@ package shell
 import (
 	"errors"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
@@ -12,8 +13,9 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-func (s *Shell) ReportError(msg string) {
-	s.banner, s.errLoc = msg, s.main.Location()
+func (sh *Shell) ReportError(msg string) {
+	sh.errLoc = sh.Location()
+	sh.banner.Set(msg)
 }
 
 func ErrorText(err error) string {
@@ -30,14 +32,16 @@ func ErrorText(err error) string {
 	return err.Error()
 }
 
-func (s *Shell) bannerView(c *ui.Context, pal *theme.Palette) {
-	if s.banner == "" {
-		return
-	}
-	ui.Row(c.Key("status")).Gap(10).Padding(8, 12, 8, 16).AlignItems(ui.Center).Background(pal.DangerBg).Children(func() {
-		ui.Text(c, s.banner).FontSize(12.5).TextColor(pal.Danger).Grow(1).Selectable()
-		if widget.Button(c, "dismiss", locales.Dismiss(), widget.PlainButton, false) {
-			s.banner, s.errLoc = "", ""
-		}
+func (sh *Shell) bannerView() {
+	ui.Show(func() bool { return sh.banner.Get() != "" }, func() {
+		ui.Row().Key("status").Style(
+			s.Gap(10), s.Padding(8, 12, 8, 16), s.Align(s.Center), s.Background(theme.DangerBg),
+		).Children(func() {
+			ui.Text(sh.banner).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.Danger), s.Grow(1))
+			widget.Button(locales.Dismiss(), widget.PlainButton, false, func() {
+				sh.banner.Set("")
+				sh.errLoc = ""
+			})
+		})
 	})
 }

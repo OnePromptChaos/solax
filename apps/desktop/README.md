@@ -96,7 +96,7 @@ Rules:
 - To open a page, a feature calls the `open` func that `main` gives it
   (`Shell.Open`). The shell finds the pane from the path. A task or a run
   opens in a new panel, with an empty history.
-- A page reads the router of its pane with `c.Router()` in its view. It
+- A page reads the router of its pane with `widget.Router()` in its view. It
   uses it only to stay in the same pane: to change the query of the page,
   or to go from a run to a step in the panel, with Back to the run. It
   does not keep a `*ui.Router`, not even for the end of a request: the
@@ -116,10 +116,11 @@ Rules:
 Run from this directory:
 
 ```sh
-go run .                                                # run it
-go run github.com/egoist/mygo/cmd/mygo@v0.11.1 dev      # run with hot reload
-go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build    # build/darwin-arm64/Solax.app
-go run github.com/egoist/mygo/cmd/mygo@v0.11.1 generate # locales/catalog_gen.go
+go run .                                                   # run it
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.7 dev      # run with hot reload
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.7 build    # build/darwin-arm64/Solax.app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.7 generate # locales/catalog_gen.go
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.7 vet      # Go vet + MyGo 1.0 UI checks
 go vet ./... && CGO_ENABLED=0 go test ./...
 SOLAX_SHOTS=../../tmp/shots go test -run TestShots .  # draw each page to a PNG in the repo tmp/
 go run ../../tools/stripcomments/main.go internal *.go  # report comments

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/austiecodes/solax/pkg/client"
@@ -30,6 +31,11 @@ type Conn struct {
 	Err    error
 }
 
+type subscription struct {
+	id uint64
+	fn func()
+}
+
 type State struct {
 	OnTaskEnded  func(j protocol.Task, notify bool)
 	OnRunStopped func(w protocol.Workflow, notify bool)
@@ -37,13 +43,15 @@ type State struct {
 	OnSynced     func(first bool)
 	OnError      func(error)
 
-	post   func(func())
-	client *client.Client
-	ctx    context.Context
-	cancel context.CancelFunc
-	drop   context.CancelFunc
-	conn   Conn
-	data   data
+	post    func(func())
+	client  *client.Client
+	ctx     context.Context
+	cancel  context.CancelFunc
+	drop    context.CancelFunc
+	conn    Conn
+	data    data
+	nextSub uint64
+	subs    []subscription
 }
 
 type data struct {
@@ -77,6 +85,28 @@ func New(post func(func())) *State {
 	return &State{post: post, conn: Conn{State: Disconnected}, data: newData()}
 }
 
+func (s *State) Subscribe(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	s.nextSub++
+	id := s.nextSub
+	s.subs = append(s.subs, subscription{id: id, fn: fn})
+	return func() {
+		s.subs = slices.DeleteFunc(s.subs, func(sub subscription) bool { return sub.id == id })
+	}
+}
+
+func (s *State) notify() {
+	if len(s.subs) == 0 {
+		return
+	}
+	subs := slices.Clone(s.subs)
+	for _, sub := range subs {
+		sub.fn()
+	}
+}
+
 func (s *State) Connect(server, token string) {
 	s.attach(server, token)
 	go s.feed(s.ctx, s.client, s.conn.ID)
@@ -86,10 +116,12 @@ func (s *State) attach(server, token string) {
 	s.reset(Conn{State: Connecting, Server: server})
 	s.client = client.New(server, token)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	s.notify()
 }
 
 func (s *State) Disconnect() {
 	s.reset(Conn{State: Disconnected})
+	s.notify()
 }
 
 func (s *State) reset(c Conn) {
@@ -120,8 +152,9 @@ func (s *State) Do(work func(ctx context.Context, c *client.Client) (apply func(
 		defer cancel()
 		apply, err := work(ctx, c)
 		s.post(func() {
+			stale := s.conn.ID != id
 			switch {
-			case s.conn.ID != id:
+			case stale:
 				err = ErrStale
 			case err != nil:
 				s.fail(err)
@@ -130,6 +163,9 @@ func (s *State) Do(work func(ctx context.Context, c *client.Client) (apply func(
 			}
 			if done != nil {
 				done(err)
+			}
+			if !stale {
+				s.notify()
 			}
 		})
 	}()
@@ -153,7 +189,10 @@ func (s *State) feed(ctx context.Context, c *client.Client, id uint64) {
 	server := c.BaseURL
 	backoff := time.Second
 	for ctx.Err() == nil {
-		s.on(id, func() { s.conn = Conn{ID: id, State: Connecting, Server: server} })
+		s.on(id, func() {
+			s.conn = Conn{ID: id, State: Connecting, Server: server}
+			s.notify()
+		})
 		attempt, drop := context.WithCancel(ctx)
 		ready := false
 		err := c.StreamReady(attempt, func() {
@@ -162,6 +201,7 @@ func (s *State) feed(ctx context.Context, c *client.Client, id uint64) {
 				s.conn = Conn{ID: id, State: Connected, Server: server}
 				s.drop = drop
 				s.Reload()
+				s.notify()
 			})
 		}, func(p protocol.Push) {
 			s.on(id, func() { s.push(p) })
@@ -178,7 +218,10 @@ func (s *State) feed(ctx context.Context, c *client.Client, id uint64) {
 			if err == nil {
 				err = ErrStreamClosed
 			}
-			s.on(id, func() { s.conn = Conn{ID: id, State: Disconnected, Server: server, Err: err} })
+			s.on(id, func() {
+				s.conn = Conn{ID: id, State: Disconnected, Server: server, Err: err}
+				s.notify()
+			})
 		}
 		select {
 		case <-ctx.Done():

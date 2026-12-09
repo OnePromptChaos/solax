@@ -18,22 +18,30 @@ type MissingSpec struct {
 	Open    func(loc string)
 }
 
-func Missing(c *ui.Context, m MissingSpec) {
-	spec := PageSpec{Icon: m.Icon, Title: m.ID}
-	switch {
-	case !m.Loaded && m.Offline:
-		Header(c, spec)
-		detail := m.Error
-		if detail == "" {
-			detail = locales.OfflineDetail()
-		}
-		EmptyState(c, EmptySpec{Icon: m.Icon, Title: locales.OfflineTitle(), Detail: detail,
-			Action: locales.OpenSettings(), Run: func() { m.Open(route.Settings()) }})
-	case m.Loaded && m.Gone:
-		Header(c, spec)
-		EmptyState(c, EmptySpec{Icon: m.Icon, Title: m.Title, Detail: locales.NotFoundDetail(m.ID)})
-	default:
-		spec.Sub = locales.Loading()
-		Header(c, spec)
-	}
+func Missing(spec func() MissingSpec) {
+	inPanel := InPanel()
+	ui.Dynamic(func() {
+		m := spec()
+		WithPanelIf(inPanel, func() {
+			ps := PageSpec{Icon: m.Icon, Title: m.ID}
+			switch {
+			case !m.Loaded && m.Offline:
+				Header(ps)
+				detail := m.Error
+				if detail == "" {
+					detail = locales.OfflineDetail()
+				}
+				EmptyState(EmptySpec{
+					Icon: m.Icon, Title: locales.OfflineTitle(), Detail: detail,
+					Action: locales.OpenSettings(), Run: func() { m.Open(route.Settings()) },
+				})
+			case m.Loaded && m.Gone:
+				Header(ps)
+				EmptyState(EmptySpec{Icon: m.Icon, Title: m.Title, Detail: locales.NotFoundDetail(m.ID)})
+			default:
+				ps.Sub = locales.Loading()
+				Header(ps)
+			}
+		})
+	})
 }

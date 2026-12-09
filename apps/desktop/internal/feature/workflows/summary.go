@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
@@ -16,77 +17,84 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func summary(c *ui.Context, w protocol.Workflow, tl timeline) {
-	pal := theme.For(c)
-	ui.Column(c.Key("summary")).Radius(12).Border(1, pal.Divider).Background(pal.Panel).Clip().Dividers(1, pal.Divider).Children(func() {
-		ui.Row(c).Dividers(1, pal.Divider).Children(func() {
-			col := pal.Text
+func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
+	c := ui.Current()
+	ui.Column().Key("summary").Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Style(
+		s.Radius(12), s.BorderWidth(1), s.BorderColor(theme.Divider),
+		s.Background(theme.Panel), s.Overflow(s.Clip),
+	).Children(func() {
+		ui.Row().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Children(func() {
+			col := theme.Text
 			switch w.State {
 			case protocol.WorkflowFailed:
-				col = pal.Danger
+				col = theme.Danger
 			case protocol.WorkflowWaiting:
-				col = pal.Attention
+				col = theme.Attention
 			}
-			summaryCell(c, pal, locales.FieldStatus(), statusSub(w, tl), func() {
-				widget.StatusIcon(c, string(w.State), false, 15)
-				ui.Text(c, capital(text.StateWord(string(w.State)))).FontSize(16).FontWeight(600).TextColor(col).SingleLine()
+			summaryCell(locales.FieldStatus(), statusSub(w, tl), func() {
+				widget.StatusIcon(string(w.State), false, 15)
+				ui.Text(capital(text.StateWord(string(w.State)))).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(col), s.SingleLine(true))
 			})
 
 			when := clock(w.CreatedAt) + " → " + clock(w.UpdatedAt)
 			if tl.live {
 				when = locales.WorkflowSince(clock(w.CreatedAt))
 			}
-			summaryCell(c, pal, locales.WorkflowDuration(), when, func() {
-				ui.Box(c).Height(20).Grow(1).Draw(func(p *ui.Painter, r ui.Rect) {
+			summaryCell(locales.WorkflowDuration(), when, func() {
+				ui.Box().Style(s.Height(20), s.Grow(1)).Draw(func(p *ui.Painter, r ui.Rect) {
+					pal := theme.Peek(p.Theme())
 					if tl.live {
 						p.AnimationFrameRate(2)
 					}
-					label := ui.Span{Text: span(tl.elapsed(p.Now())), Size: 16, Weight: 600, Color: pal.Text}
-					_, h := p.MeasureText(0, label)
-					p.RichText(r.X, r.Y+(r.H-h)/2, 0, label)
+					l := p.ShapeText(span(tl.elapsed(p.Now())), s.Of(s.FontSize(16), s.FontWeight(600)), 0)
+					p.Text(l, r.X, r.Y+(r.H-l.Height)/2, pal.Text)
 				})
 			})
 
-			summaryCell(c, pal, locales.WorkflowStepsLabel(), stepsSub(w, tl), func() {
-				ui.Textf(c, "%d", len(w.Steps)).FontSize(16).FontWeight(600).TextColor(pal.Text).FontFeatures("tnum").SingleLine()
+			summaryCell(locales.WorkflowStepsLabel(), stepsSub(w, tl), func() {
+				ui.Textf("%d", len(w.Steps)).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"), s.SingleLine(true))
 			})
 
 			by := locales.WorkflowByYou()
 			if w.RequestedBy == "super" {
 				by = locales.NavChat()
 			}
-			summaryCell(c, pal, locales.WorkflowStartedBy(), text.Ago(w.CreatedAt), func() {
-				ui.Text(c, by).FontSize(16).FontWeight(600).TextColor(pal.Text).SingleLine()
+			summaryCell(locales.WorkflowStartedBy(), text.Ago(w.CreatedAt), func() {
+				ui.Text(by).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 			})
 		})
 
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(5, 10, 5, 18).Children(func() {
-			ui.Text(c, w.ID).Font("monospace").FontSize(11.5).TextColor(pal.TextFaint).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Selectable()
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(5, 10, 5, 18)).Children(func() {
+			ui.Text(w.ID).Selectable().Style(
+				s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextFaint),
+				s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+			)
 			id := w.ID
-			widget.IconButton(c, "copy-id", icon.Doc, locales.WorkflowCopy(), func() { c.WriteClipboard(id) })
-			ui.Spacer(c)
+			widget.IconButton(icon.Doc, locales.WorkflowCopy(), func() { c.WriteClipboard(id) })
+			ui.Spacer()
 			if w.ResumeFrom != "" {
-				ui.Text(c, locales.WorkflowResumes()).FontSize(11.5).TextColor(pal.TextFaint).SingleLine().Shrink(0)
-				b := ui.ButtonBase(c.Key("resume-from")).Label(w.ResumeFrom).Padding(2, 4).Radius(5)
-				if b.Hovered() {
-					b.Background(pal.RowHover)
-				}
-				b.Children(func() {
-					ui.Text(c, w.ResumeFrom).Font("monospace").FontSize(11.5).TextColor(pal.Accent).SingleLine()
+				from := w.ResumeFrom
+				ui.Text(locales.WorkflowResumes()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+				ui.ButtonBase().Key("resume-from").Label(from).Style(
+					s.Padding(2, 4), s.Radius(5),
+					s.Dynamic(func() s.Attr { return s.Hover(s.Background(theme.For().RowHover)) }),
+				).Children(func() {
+					ui.Text(from).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.Accent), s.SingleLine(true))
+				}).OnClick(func() {
+					if rt != nil {
+						rt.Push(route.Workflow(from))
+					}
 				})
-				if b.Clicked() {
-					c.Router().Push(route.Workflow(w.ResumeFrom))
-				}
 			}
 		})
 	})
 }
 
-func summaryCell(c *ui.Context, pal *theme.Palette, label, sub string, value func()) {
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(5).Padding(14, 18, 13, 18).Children(func() {
-		ui.Text(c, label).FontSize(11.5).TextColor(pal.TextFaint).SingleLine()
-		ui.Row(c).Height(22).Gap(7).AlignItems(ui.Center).Children(value)
-		ui.Text(c, sub).FontSize(12).TextColor(pal.TextMuted).FontFeatures("tnum").SingleLine().Ellipsis("…")
+func summaryCell(label, sub string, value func()) {
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(5), s.Padding(14, 18, 13, 18)).Children(func() {
+		ui.Text(label).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Row().Style(s.Height(22), s.Gap(7), s.Align(s.Center)).Children(value)
+		ui.Text(sub).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }
 
@@ -113,14 +121,14 @@ func statusSub(w protocol.Workflow, tl timeline) string {
 
 func stepsSub(w protocol.Workflow, tl timeline) string {
 	tasks, failed, working := 0, 0, 0
-	for _, s := range w.Steps {
-		if s.Kind == "task" {
+	for _, st := range w.Steps {
+		if st.Kind == "task" {
 			tasks++
 		}
 		switch {
-		case s.State == protocol.StepFailed:
+		case st.State == protocol.StepFailed:
 			failed++
-		case s.State == protocol.StepPending && (s.Kind == "task" || s.Kind == "reply"):
+		case st.State == protocol.StepPending && (st.Kind == "task" || st.Kind == "reply"):
 			working++
 		}
 	}
@@ -142,8 +150,7 @@ func stepsSub(w protocol.Workflow, tl timeline) string {
 	return out
 }
 
-func (p *Page) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
-	pal := theme.For(c)
+func (p *Page) failureCallout(w protocol.Workflow, tl timeline, rt *ui.Router) {
 	var bad *tlStep
 	for _, ph := range tl.phases {
 		for i := range ph.steps {
@@ -160,31 +167,37 @@ func (p *Page) failureCallout(c *ui.Context, w protocol.Workflow, tl timeline) {
 			title = locales.WorkflowStepFailedIn(bad.round, label)
 		}
 	}
-	ui.Row(c.Key("failure")).Gap(12).AlignItems(ui.Start).Padding(12, 14, 12, 16).Radius(12).
-		Border(1, pal.Danger.Alpha(0.35)).Background(pal.DangerBg).Children(func() {
-		ui.Box(c).Padding(1, 0, 0, 0).Shrink(0).Children(func() { widget.StatusIcon(c, "failed", true, 15) })
-		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(pal.Text)
+	ui.Row().Key("failure").Style(
+		s.Gap(12), s.Align(s.Start), s.Padding(12, 14, 12, 16), s.Radius(12),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { return theme.For().Danger.Alpha(0.35) }),
+		s.Background(theme.DangerBg),
+	).Children(func() {
+		ui.Box().Style(s.Padding(1, 0, 0, 0), s.NoShrink(true)).Children(func() { widget.StatusIcon("failed", true, 15) })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text))
 			if w.Error != "" {
-				ui.Text(c, w.Error).Font("monospace").FontSize(12).LineHeight(1.55).TextColor(pal.Danger).Selectable()
+				ui.Text(w.Error).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.55), s.TextColor(theme.Danger))
 			}
 		})
-		ui.Row(c).Gap(8).Shrink(0).Children(func() {
+		ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
 			if bad != nil && (bad.Kind == "task" || bad.Kind == "reply") && bad.Target != "" {
-				if widget.Button(c, "open-failed", locales.WorkflowOpenTask(), widget.PlainButton, false) {
-					c.Router().Push(route.Task(bad.Target))
-				}
+				target := bad.Target
+				widget.Button(locales.WorkflowOpenTask(), widget.PlainButton, false, func() {
+					if rt != nil {
+						rt.Push(route.Task(target))
+					}
+				})
 			}
-			if widget.Button(c, "resume", locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy) {
+			widget.Button(locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy, func() {
 				p.resume(w)
-			}
+			})
 		})
 	})
 }
 
 func clock(t time.Time) string { return t.Local().Format("15:04") }
 
-func capital(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(r)) + s[n:]
+func capital(str string) string {
+	r, n := utf8.DecodeRuneInString(str)
+	return string(unicode.ToUpper(r)) + str[n:]
 }

@@ -15,16 +15,45 @@ type saved struct {
 	SeenAt time.Time `json:"seenAt,omitzero"`
 }
 
+type subscription struct {
+	id uint64
+	fn func()
+}
+
 type State struct {
-	store  *local.Store
-	unread map[string]bool
-	seenAt time.Time
+	store   *local.Store
+	unread  map[string]bool
+	seenAt  time.Time
+	nextSub uint64
+	subs    []subscription
 }
 
 func New(store *local.Store) *State {
 	s := &State{store: store}
 	s.Reload()
 	return s
+}
+
+func (s *State) Subscribe(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	s.nextSub++
+	id := s.nextSub
+	s.subs = append(s.subs, subscription{id: id, fn: fn})
+	return func() {
+		s.subs = slices.DeleteFunc(s.subs, func(sub subscription) bool { return sub.id == id })
+	}
+}
+
+func (s *State) notify() {
+	if len(s.subs) == 0 {
+		return
+	}
+	subs := slices.Clone(s.subs)
+	for _, sub := range subs {
+		sub.fn()
+	}
 }
 
 func (s *State) Reload() {
@@ -35,6 +64,7 @@ func (s *State) Reload() {
 		s.unread[id] = true
 	}
 	s.seenAt = v.SeenAt
+	s.notify()
 }
 
 func (s *State) Unread(id string) bool {
@@ -84,4 +114,5 @@ func (s *State) SetSeenAt(t time.Time) {
 
 func (s *State) save() {
 	s.store.WriteProfile(section, saved{Unread: s.IDs(), SeenAt: s.seenAt})
+	s.notify()
 }

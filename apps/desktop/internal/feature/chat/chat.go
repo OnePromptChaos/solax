@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -14,73 +15,127 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
+	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Page struct {
 	rem      *remote.State
 	viewer   transcript.Viewer
-	list     ui.ListState
-	draft    string
-	sending  bool
+	draft    *ui.Signal[string]
+	sending  *ui.Signal[bool]
 	stopping bool
 }
 
 func New(rem *remote.State, open func(loc string)) *Page {
-	return &Page{rem: rem, viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open}}
+	return &Page{
+		rem:     rem,
+		viewer:  transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open},
+		draft:   ui.NewSignal(""),
+		sending: ui.NewSignal(false),
+	}
 }
 
 func (p *Page) Reset() {
-	p.draft, p.list = "", ui.ListState{}
+	p.draft.Set("")
 	p.viewer.Reset()
 }
 
-func (p *Page) Status(c *ui.Context) {
-	if p.rem.Super().Busy {
-		widget.StatusIcon(c, "running", false, 12)
-	}
+func (p *Page) Status() {
+	rev := widget.Track(p.rem)
+	ui.Show(func() bool {
+		_ = rev.Get()
+		return p.rem.Super().Busy
+	}, func() {
+		widget.StatusIcon("running", false, 12)
+	})
 }
 
-func (p *Page) View(c *ui.Context, r *ui.Route) {
+func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavChat())
-	pal := theme.For(c)
-	sa, ready := p.rem.SuperAgent()
-	sup := p.rem.Super()
-	msgs := p.rem.Messages()
-	working := sup.Waiting || sup.Busy
-	busy := p.sending || working
-	sub := ""
-	switch {
-	case !ready:
-		sub = locales.ChatNotSetUp()
-	case busy:
-		sub = locales.ChatWorking()
-	case len(msgs) > 0:
-		sub = locales.ChatMessages(len(msgs))
-	}
-	widget.Header(c, widget.PageSpec{Title: locales.NavChat(), Sub: sub})
+	rev := widget.Track(p.rem)
+	rt := widget.Router()
 
-	ses := p.rem.Session(sup.Session)
-	blocks := transcript.WithWorking(transcript.ChatBlocks(msgs, ses.Events, transcript.LiveItems(ses.Live), sup.Busy), busy)
-	p.viewer.View(c, &p.list, blocks, func() { p.empty(c, pal, ready) })
+	ready := ui.NewMemo(func() bool {
+		_ = rev.Get()
+		_, ok := p.rem.SuperAgent()
+		return ok
+	})
+	working := ui.NewMemo(func() bool {
+		_ = rev.Get()
+		sup := p.rem.Super()
+		return sup.Waiting || sup.Busy
+	})
+	busy := ui.NewMemo(func() bool { return p.sending.Get() || working.Get() })
 
-	cm := widget.Composer{
-		Key: "composer", Placeholder: locales.ChatPlaceholder(), Draft: &p.draft,
-		Commands: p.rem.SuperCommands(),
-		Disabled: !ready, Busy: p.sending, Focus: true, Send: p.send,
-		Info: func() {
-			if !ready {
-				return
+	widget.Header(widget.PageSpec{
+		Title: locales.NavChat(),
+		SubFunc: func() string {
+			_ = rev.Get()
+			switch {
+			case !ready.Get():
+				return locales.ChatNotSetUp()
+			case busy.Get():
+				return locales.ChatWorking()
+			case len(p.rem.Messages()) > 0:
+				return locales.ChatMessages(len(p.rem.Messages()))
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Icon(c, icon.Sparkles).Size(13, 13).TextColor(pal.TextMuted)
-				ui.Text(c, locales.ChatAgentOn(sa.Name, sa.Machine)).FontSize(12.5).TextColor(pal.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Selectable()
+			return ""
+		},
+	})
+
+	p.viewer.View(func() []transcript.Block {
+		_ = rev.Get()
+		sup := p.rem.Super()
+		ses := p.rem.Session(sup.Session)
+		return transcript.WithWorking(
+			transcript.ChatBlocks(p.rem.Messages(), ses.Events, transcript.LiveItems(ses.Live), sup.Busy, ses.Inputs...),
+			busy.Get(),
+		)
+	}, func() { p.empty(ready, rt) })
+
+	widget.PendingTray(widget.PendingSpec{
+		Inputs: func() []protocol.PendingInput {
+			_ = rev.Get()
+			return p.rem.Session(p.rem.Super().Session).Inputs
+		},
+		CanSteer: func() bool {
+			_ = rev.Get()
+			return p.rem.Super().Busy && p.rem.SuperCanSteer()
+		},
+		Steer:  func(id string) { p.steerInput(p.rem.Super().Session, id) },
+		Cancel: func(id string) { p.cancelInput(p.rem.Super().Session, id) },
+	})
+
+	widget.Composer{
+		Key:         "composer",
+		Placeholder: locales.ChatPlaceholder(),
+		Draft:       p.draft,
+		Commands: func() []ir.Command {
+			_ = rev.Get()
+			return p.rem.SuperCommands()
+		},
+		Disabled: func() bool { return !ready.Get() },
+		Busy:     p.sending.Get,
+		CanStop:  func() bool { return working.Get() && ready.Get() },
+		Focus:    true,
+		Send:     p.send,
+		Stop:     p.interrupt,
+		Info: func() {
+			ui.Show(ready, func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Icon(icon.Sparkles).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted))
+					ui.Text(func() string {
+						_ = rev.Get()
+						sa, _ := p.rem.SuperAgent()
+						return locales.ChatAgentOn(sa.Name, sa.Machine)
+					}).Selectable().Style(
+						s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+					)
+				})
 			})
 		},
-	}
-	if working && ready {
-		cm.Stop = p.interrupt
-	}
-	cm.View(c)
+	}.View()
 }
 
 type suggestion struct {
@@ -94,64 +149,90 @@ var suggestions = []suggestion{
 	{icon.Tasks, locales.ChatSuggestionFailed},
 }
 
-func (p *Page) empty(c *ui.Context, pal *theme.Palette, ready bool) {
-	if !ready {
-		rt := c.Router()
-		widget.EmptyState(c, widget.EmptySpec{
+func (p *Page) empty(ready *ui.Memo[bool], rt *ui.Router) {
+	ui.Show(func() bool { return !ready.Get() }, func() {
+		widget.EmptyState(widget.EmptySpec{
 			Icon: icon.Sparkles, Title: locales.ChatNoSolaxTitle(),
 			Detail: locales.ChatNoSolaxDetail(),
-			Action: locales.OpenAgents(), Run: func() { rt.Push(route.Agents()) },
-		})
-		return
-	}
-	ui.Column(c.Key("empty")).Fill().Padding(0, widget.Gutter, 14, widget.Gutter).Children(func() {
-		ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-			ui.Icon(c, icon.Sparkles).Size(28, 28).TextColor(pal.Text).Margin(0, 0, 6, 0)
-			ui.Text(c, locales.ChatEmptyTitle()).FontSize(26).FontWeight(600).TextColor(pal.Text).TextAlign(ui.Center)
-			ui.Text(c, locales.ChatEmptyDetail()).
-				FontSize(14).TextColor(pal.TextMuted).MaxWidth(440).TextAlign(ui.Center).LineHeight(1.45)
-		})
-		ui.Row(c).Justify(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).MaxWidth(widget.ReadW).Gap(10).AlignItems(ui.Stretch).Children(func() {
-				for i, s := range suggestions {
-					p.suggestionCard(c, pal, i, s)
+			Action: locales.OpenAgents(), Run: func() {
+				if rt != nil {
+					rt.Push(route.Agents())
 				}
+			},
+		})
+	}, func() {
+		ui.Column().Key("empty").Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, widget.Gutter, 14, widget.Gutter),
+		).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+				ui.Icon(icon.Sparkles).Style(s.Width(28), s.Height(28), s.TextColor(theme.Text), s.Margin(0, 0, 6, 0))
+				ui.Text(locales.ChatEmptyTitle()).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(theme.Text), s.TextAlign(s.Center))
+				ui.Text(locales.ChatEmptyDetail()).Style(
+					s.FontSize(14), s.TextColor(theme.TextMuted), s.MaxWidth(440), s.TextAlign(s.Center), s.LineHeight(1.45),
+				)
+			})
+			ui.Row().Style(s.Justify(s.Center)).Children(func() {
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(10), s.Align(s.Stretch)).Children(func() {
+					for i, sg := range suggestions {
+						p.suggestionCard(i, sg)
+					}
+				})
 			})
 		})
 	})
 }
 
-func (p *Page) suggestionCard(c *ui.Context, pal *theme.Palette, i int, s suggestion) {
-	text := s.text()
-	b := ui.ButtonBase(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Start).Justify(ui.Start).Padding(12, 14).Gap(8).Radius(14).Label(text).
-		Border(1, pal.Divider)
-	if b.Hovered() {
-		b.Background(pal.RowHover)
-	}
-	b.Children(func() {
-		ui.Icon(c, s.icon).Size(14, 14).TextColor(pal.TextMuted)
-		ui.Text(c, text).FontSize(13).LineHeight(1.4).TextColor(pal.Text).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+func (p *Page) suggestionCard(i int, sg suggestion) {
+	txt := sg.text()
+	ui.ButtonBase().Key(i).Label(txt).Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Direction(s.Vertical),
+		s.Align(s.Start), s.Justify(s.Start), s.Padding(12, 14), s.Gap(8), s.Radius(14),
+		s.BorderWidth(1), s.BorderColor(theme.Divider),
+		s.Dynamic(func() s.Attr {
+			return s.Hover(s.Background(theme.For().RowHover))
+		}),
+	).Children(func() {
+		ui.Icon(sg.icon).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted))
+		ui.Text(txt).Style(
+			s.FontSize(13), s.LineHeight(1.4), s.TextColor(theme.Text), s.TextAlign(s.Start),
+			s.MaxLines(2), s.Ellipsis("…"),
+		)
+	}).OnClick(func() {
+		p.draft.Set(txt)
 	})
-	if b.Clicked() {
-		p.draft = text
-	}
 }
 
 func (p *Page) send(text string) {
-	p.sending = true
+	sup := p.rem.Super()
+	wasBusy := sup.Busy || sup.Waiting
+	p.sending.Set(true)
 	p.rem.SetSuperWaiting(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		m, err := c.SendToSuper(ctx, text)
 		return func() {
-			p.draft = ""
-			p.rem.AddMessage(m)
+			p.draft.Set("")
+			if !wasBusy {
+				p.rem.AddMessage(m)
+			}
 		}, err
 	}, func(err error) {
-		p.sending = false
+		p.sending.Set(false)
 		if err != nil && !errors.Is(err, remote.ErrStale) {
 			p.rem.SetSuperWaiting(false)
 		}
 	})
+}
+
+func (p *Page) steerInput(sessionID, inputID string) {
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		return nil, c.SteerSessionInput(ctx, sessionID, inputID)
+	}, nil)
+}
+
+func (p *Page) cancelInput(sessionID, inputID string) {
+	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		return nil, c.CancelSessionInput(ctx, sessionID, inputID)
+	}, nil)
 }
 
 func (p *Page) interrupt() {

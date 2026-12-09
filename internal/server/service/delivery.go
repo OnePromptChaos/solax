@@ -68,7 +68,17 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 	if err != nil {
 		return Delivery{}, false, err
 	}
-	in, used, ok := batch(claimed(pending), cmds)
+	ready := claimed(pending)
+	if ses.Live && ses.State == ir.SessionBusy {
+		if !runtimeCaps(m, ag.Runtime).Native[ir.ModeSteer] {
+			return Delivery{}, false, nil
+		}
+		ready = steerOnly(ready, cmds)
+		if len(ready) == 0 {
+			return Delivery{}, false, nil
+		}
+	}
+	in, used, ok := batch(ready, cmds)
 	if !ok {
 		return Delivery{}, false, nil
 	}
@@ -104,6 +114,25 @@ func claimed(pending []model.Input) []model.Input {
 	}
 	b := pending[i].Batch
 	return slices.DeleteFunc(slices.Clone(pending), func(p model.Input) bool { return p.Batch != b })
+}
+
+func steerOnly(pending []model.Input, cmds []ir.Command) []model.Input {
+	var out []model.Input
+	for _, p := range pending {
+		if p.Mode == ir.ModeSteer && !p.System && !isCommand(cmds, p.Mode, p.Text) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func runtimeCaps(m model.Machine, kind ir.Kind) ir.Caps {
+	for _, rt := range m.Runtimes {
+		if rt.Kind == kind {
+			return rt.Caps
+		}
+	}
+	return ir.Caps{}
 }
 
 var errStale = errors.New("delivery: plan is stale")
@@ -153,7 +182,9 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 }
 
 func Delivered(ctx context.Context, d Delivery) error {
-	return model.Atomic(ctx, func(tx *sql.Tx) error {
+	var post afterCommit
+	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post = nil
 		if err := model.MarkInputsSent(ctx, tx, d.InputIDs); err != nil {
 			return err
 		}
@@ -172,8 +203,15 @@ func Delivered(ctx context.Context, d Delivery) error {
 			return err
 		}
 		ses.Live, ses.UpdatedAt = true, clock()
-		return model.SaveSession(ctx, tx, ses)
+		if err := model.SaveSession(ctx, tx, ses); err != nil {
+			return err
+		}
+		return queueSessionInputs(ctx, tx, ses, &post)
 	})
+	if err == nil {
+		post.run()
+	}
+	return err
 }
 
 func SessionLost(ctx context.Context, sessionID model.ID) error {
@@ -212,6 +250,15 @@ func DeliveryFailed(ctx context.Context, sessionID model.ID, reason string) erro
 			ids[i] = in.ID
 		}
 		if err := model.MarkInputsSent(ctx, tx, ids); err != nil {
+			return err
+		}
+		if err := model.MarkInputsConsumed(ctx, tx, ids); err != nil {
+			return err
+		}
+		if _, err := model.ConsumeSentInputs(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		if err := queueSessionInputs(ctx, tx, ses, &post); err != nil {
 			return err
 		}
 		ag, err := model.GetAgent(ctx, tx, j.AgentID)

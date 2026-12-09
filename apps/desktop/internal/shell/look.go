@@ -3,6 +3,7 @@ package shell
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
@@ -50,44 +51,55 @@ func loadLook(store *local.Store) look {
 	return l
 }
 
-func (s *Shell) saveLook() { s.store.Write(lookSection, s.look) }
-
-func (s *Shell) toggleSidebar() {
-	s.look.SidebarHidden = !s.look.SidebarHidden
-	s.saveLook()
+func (sh *Shell) syncLookSignals() {
+	sh.themeSig.Set(sh.look.Theme)
+	sh.appearanceSig.Set(sh.look.Appearance)
+	sh.sidebarWidth.Set(sh.look.SidebarWidth)
+	sh.sidebarHidden.Set(sh.look.SidebarHidden)
+	sh.panelWidthSig.Set(sh.look.PanelWidth)
+	theme.Set(sh.look.Theme)
 }
 
-func (s *Shell) toggleDark() {
-	s.look.Appearance = "dark"
+func (sh *Shell) saveLook() {
+	sh.syncLookSignals()
+	sh.store.Write(lookSection, sh.look)
+}
+
+func (sh *Shell) toggleSidebar() {
+	sh.look.SidebarHidden = !sh.look.SidebarHidden
+	sh.saveLook()
+}
+
+func (sh *Shell) toggleDark() {
+	sh.look.Appearance = "dark"
 	if mygo.Theme.IsDark() {
-		s.look.Appearance = "light"
+		sh.look.Appearance = "light"
 	}
-	theme.SetAppearance(s.look.Appearance)
-	s.saveLook()
+	theme.SetAppearance(sh.look.Appearance)
+	sh.saveLook()
 }
 
-func (s *Shell) LookView(c *ui.Context) {
-	widget.Row(c, "theme", locales.Theme(), locales.ThemeHelp(), func() {
-		ui.Row(c).Width(180).Children(func() {
-			if widget.Select(c, "theme", &s.look.Theme, theme.Names).Changed() {
-				s.saveLook()
-			}
+func (sh *Shell) LookView() {
+	widget.Row("theme", locales.Theme(), locales.ThemeHelp(), func() {
+		ui.Row().Style(s.Width(180)).Children(func() {
+			widget.Select(sh.themeSig, theme.Names, func(v string) {
+				sh.look.Theme = v
+				sh.saveLook()
+			})
 		})
 	})
-	widget.Row(c, "appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
-		ui.Row(c).Width(180).Children(func() {
-			if a, ok := widget.Choose(c, "appearance", s.look.Appearance, theme.Appearances, theme.AppearanceLabel); ok {
-				s.look.Appearance = a
+	widget.Row("appearance", locales.Appearance(), locales.AppearanceHelp(), func() {
+		ui.Row().Style(s.Width(180)).Children(func() {
+			widget.Choose(sh.appearanceSig, theme.Appearances, theme.AppearanceLabel, func(a string) {
+				sh.look.Appearance = a
 				theme.SetAppearance(a)
-				s.saveLook()
-			}
+				sh.saveLook()
+			})
 		})
 	})
-	widget.Row(c, "language", locales.Language(), locales.LanguageHelp(), func() {
-		ui.Row(c).Width(180).Children(func() {
-			if tag, ok := widget.Choose(c, "language", s.lang, languages(), languageLabel); ok {
-				s.setLanguage(tag)
-			}
+	widget.Row("language", locales.Language(), locales.LanguageHelp(), func() {
+		ui.Row().Style(s.Width(180)).Children(func() {
+			widget.Choose(sh.langSig, languages(), languageLabel, sh.setLanguage)
 		})
 	})
 }
@@ -103,9 +115,10 @@ func languageLabel(tag string) string {
 	return i18n.Autonym(tag)
 }
 
-func (s *Shell) setLanguage(tag string) {
-	s.lang = tag
-	if s.win != nil {
+func (sh *Shell) setLanguage(tag string) {
+	sh.lang = tag
+	sh.langSig.Set(tag)
+	if sh.win != nil {
 		mygo.App.SetLocale(tag)
 	}
 }

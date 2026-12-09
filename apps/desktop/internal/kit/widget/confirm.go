@@ -1,6 +1,7 @@
 package widget
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
@@ -15,49 +16,63 @@ type Question struct {
 }
 
 type Confirm struct {
-	q    Question
-	open bool
+	q    *ui.Signal[Question]
+	open *ui.Signal[bool]
+}
+
+func (cf *Confirm) ensure() {
+	if cf.open == nil {
+		cf.open = ui.NewSignal(false)
+		cf.q = ui.NewSignalFunc(Question{}, nil)
+	}
 }
 
 func (cf *Confirm) Ask(q Question) {
-	cf.q, cf.open = q, true
+	cf.ensure()
+	cf.q.Set(q)
+	cf.open.Set(true)
 }
 
-func (cf *Confirm) Reset() { *cf = Confirm{} }
+func (cf *Confirm) Reset() {
+	cf.ensure()
+	cf.open.Set(false)
+	cf.q.Set(Question{})
+}
 
-func (cf *Confirm) View(c *ui.Context) {
-	if !cf.open {
-		return
-	}
-	pal := theme.For(c)
-	q := cf.q
-	run := false
-	ui.DialogBase(c.Key("confirm"), &cf.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.Overlay)
-		theme.Floating(panel.Width(400).Padding(20).Gap(6).Radius(16).Background(pal.Popover), pal).Label(q.Title)
-		ui.Text(c, q.Title).FontSize(14).FontWeight(600).TextColor(pal.Text)
-		ui.Text(c, q.Detail).FontSize(13).TextColor(pal.TextMuted).LineHeight(1.45)
-		ui.Row(c).Gap(8).Justify(ui.End).Margin(16, 0, 0, 0).Children(func() {
-			keep := q.Keep
-			if keep == "" {
-				keep = locales.Cancel()
+func (cf *Confirm) View() {
+	cf.ensure()
+	ui.DialogBase(cf.open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(theme.Overlay))
+		panel.Label(func() string { return cf.q.Get().Title }).Style(
+			s.Width(400), s.Padding(20), s.Gap(6), s.Radius(16), s.Background(theme.Popover),
+			theme.Floating(),
+		)
+		ui.Dynamic(func() {
+			q := cf.q.Get()
+			if q.Title == "" && q.Action == "" {
+				return
 			}
-			if Button(c, "cancel", keep, PlainButton, false) {
-				cf.open = false
+			accept := func() {
+				cf.Reset()
+				if q.Run != nil {
+					q.Run()
+				}
 			}
-			kind := PrimaryButton
-			if q.Destroy {
-				kind = DangerButton
-			}
-			if buttonBase(c, "ok", q.Action, kind, false).AutoFocus().Clicked() || c.Shortcut(0, ui.KeyEnter) {
-				run = true
-			}
+			ui.Shortcut(0, ui.KeyEnter, accept)
+			ui.Text(q.Title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text))
+			ui.Text(q.Detail).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.LineHeight(1.45))
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(16, 0, 0, 0)).Children(func() {
+				keep := q.Keep
+				if keep == "" {
+					keep = locales.Cancel()
+				}
+				Button(keep, PlainButton, false, cf.Reset)
+				kind := PrimaryButton
+				if q.Destroy {
+					kind = DangerButton
+				}
+				Button(q.Action, kind, false, accept).AutoFocus()
+			})
 		})
 	})
-	if run || !cf.open {
-		cf.Reset()
-	}
-	if run {
-		q.Run()
-	}
 }

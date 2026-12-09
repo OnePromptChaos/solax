@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/work"
@@ -25,15 +26,15 @@ type tile struct {
 	flag           widget.Mark
 }
 
-func (s *Sidebar) tiles(l work.Lists) []tile {
+func (sb *Sidebar) tiles(l work.Lists) []tile {
 	all := tile{name: locales.SideAll()}
 	at := map[string]int{}
 	var out []tile
-	for _, p := range s.rem.Projects() {
+	for _, p := range sb.rem.Projects() {
 		at[p.ID] = len(out)
 		out = append(out, tile{id: p.ID, name: p.Name, tip: locales.DirOn(p.Path, p.Machine)})
 	}
-	for _, j := range s.rem.Tasks() {
+	for _, j := range sb.rem.Tasks() {
 		all.tasks++
 		if j.State.Active() {
 			all.working++
@@ -70,78 +71,93 @@ func (s *Sidebar) tiles(l work.Lists) []tile {
 	return append([]tile{all}, out...)
 }
 
-func (s *Sidebar) workspaces(c *ui.Context, pal *theme.Palette, all work.Lists, space string) {
-	if len(s.rem.Projects()) == 0 {
+func (sb *Sidebar) workspaces(all work.Lists, space string) {
+	if len(sb.rem.Projects()) == 0 {
 		return
 	}
-	heading(c, pal, "spaces", locales.SideWorkspaces(), 0)
-	tiles := s.tiles(all)
+	heading("spaces", locales.SideWorkspaces(), 0)
+	tiles := sb.tiles(all)
+	open := sb.spaces.Get()
 	shown := tiles
-	if !s.spaces && len(tiles) > spacesShown {
+	if !open && len(tiles) > spacesShown {
 		shown = slices.Clone(tiles[:spacesShown])
 		if i := slices.IndexFunc(tiles, func(t tile) bool { return t.id == space }); i >= spacesShown {
 			shown[spacesShown-1] = tiles[i]
 		}
 	}
-	ui.Column(c.Key("tiles")).Gap(6).Padding(2, 2, 0, 2).Children(func() {
+	ui.Column().Key("tiles").Style(s.Gap(6), s.Padding(2, 2, 0, 2)).Children(func() {
 		for i := 0; i < len(shown); i += 2 {
-			ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Stretch).Children(func() {
-				s.tile(c, pal, shown[i], space)
+			ui.Row().Key(i).Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
+				sb.tileView(shown[i], space)
 				if i+1 < len(shown) {
-					s.tile(c, pal, shown[i+1], space)
+					sb.tileView(shown[i+1], space)
 					return
 				}
-				ui.Box(c).Grow(1).Basis(0)
+				ui.Box().Style(s.Grow(1), s.Basis(0))
 			})
 		}
 	})
-	if len(tiles) > spacesShown && moreButton(c, pal, "spaces", len(tiles)-spacesShown, s.spaces) {
-		s.spaces = !s.spaces
+	if len(tiles) > spacesShown {
+		moreButton("spaces", len(tiles)-spacesShown, open, func() { sb.spaces.Set(!sb.spaces.Peek()) })
 	}
 }
 
-func (s *Sidebar) tile(c *ui.Context, pal *theme.Palette, t tile, space string) {
+func (sb *Sidebar) tileView(t tile, space string) {
 	selected := t.id == space
-	b := ui.ButtonBase(c.Key("tile-"+t.id)).Grow(1).Basis(0).MinWidth(0).Padding(7, 8).Gap(8).Radius(10).AlignItems(ui.Center).Label(t.name)
+	b := ui.ButtonBase().Key("tile-" + t.id).Label(t.name).Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(7, 8), s.Gap(8), s.Radius(10), s.Align(s.Center),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if selected {
+				return s.Of(s.Background(pal.RowSelected), s.BorderColor(s.Transparent))
+			}
+			return s.Of(s.Background(pal.Panel), s.BorderColor(pal.Divider), s.Hover(s.Background(pal.RowHover)))
+		}),
+	)
 	if t.tip != "" {
 		b.Tooltip(t.tip)
 	}
-	switch {
-	case selected:
-		b.Background(pal.RowSelected).Border(1, ui.Transparent)
-	case b.Hovered():
-		b.Background(pal.RowHover).Border(1, pal.Divider)
-	default:
-		b.Background(pal.Panel).Border(1, pal.Divider)
-	}
 	b.Children(func() {
-		ui.Box(c).Size(24, 24).Radius(7).Center().Shrink(0).Background(pal.Chip).Children(func() {
+		ui.Box().Style(
+			s.Width(24), s.Height(24), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+			s.NoShrink(true), s.Background(theme.Chip),
+		).Children(func() {
 			if t.id == "" {
-				ui.Icon(c, icon.All).Size(12, 12).TextColor(pal.TextMuted)
+				ui.Icon(icon.All).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted))
 				return
 			}
-			ui.Text(c, initial(t.name)).FontSize(12).FontWeight(600).TextColor(pal.TextMuted)
+			ui.Text(initial(t.name)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(theme.TextMuted))
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, t.name).FontSize(13).FontWeight(500).TextColor(pal.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(t.name).Style(
+					s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				)
 				if t.working > 0 {
-					ui.Row(c).Gap(3).AlignItems(ui.Center).Shrink(0).Tooltip(locales.SideWorkingCount(t.working)).Children(func() {
-						widget.StatusIcon(c, "running", false, 10)
-						ui.Textf(c, "%d", t.working).FontSize(11.5).TextColor(pal.TextMuted).FontFeatures("tnum")
+					ui.Row().Tooltip(locales.SideWorkingCount(t.working)).Style(
+						s.Gap(3), s.Align(s.Center), s.NoShrink(true),
+					).Children(func() {
+						widget.StatusIcon("running", false, 10)
+						ui.Textf("%d", t.working).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
 					})
 				}
 			})
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, locales.SideTasks(t.tasks)).FontSize(11.5).TextColor(pal.TextFaint).FontFeatures("tnum").SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.SideTasks(t.tasks)).Style(
+					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				)
 				if t.flag != widget.MarkQuiet {
-					widget.Dot(c, t.flag).Size(6, 6).Radius(3)
+					widget.Dot(t.flag).Style(s.Width(6), s.Height(6), s.Radius(3))
 				}
 			})
 		})
 	})
-	if b.Clicked() && !selected {
-		s.setSpace(t.id)
+	if !selected {
+		id := t.id
+		b.OnClick(func() { sb.setSpace(id) })
 	}
 }
 

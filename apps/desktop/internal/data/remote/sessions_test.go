@@ -231,3 +231,90 @@ func TestSessionCap(t *testing.T) {
 		t.Fatalf("eviction did not follow recency: s1 %v s2 %v", has("s1"), has("s2"))
 	}
 }
+
+func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{
+			{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindCodex, MachineID: "mac_1", SessionID: "ses_s"},
+			{ID: "a_wrk", Name: "coder", Runtime: ir.KindClaude, MachineID: "mac_1"},
+		}
+		sv.snap.Machines = []protocol.Machine{{
+			ID: "mac_1", Name: "mac",
+			Runtimes: []protocol.RuntimeProbe{
+				{Kind: ir.KindCodex, OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true}}},
+				{Kind: ir.KindClaude, OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeFollowUp: true}}},
+			},
+		}}
+		sv.snap.Messages = []protocol.Message{
+			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hi"},
+			{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "human"}, Text: "queued"},
+		}
+		sv.inputs["ses_1"] = []protocol.PendingInput{
+			{ID: "in_1", SessionID: "ses_1", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+		}
+	})
+	s, l, _ := connected(t, sv)
+
+	if !s.SuperCanSteer() {
+		t.Fatal("SuperCanSteer = false, want true for codex")
+	}
+	if s.TaskCanSteer(protocol.Task{ID: "t1", AgentID: "a_wrk", SessionID: "ses_1"}) {
+		t.Fatal("TaskCanSteer = true, want false for claude probe without steer")
+	}
+
+	s.Session("ses_1")
+	l.until("session inputs loaded", func() bool { return s.data.sessions["ses_1"].loaded })
+	if got := s.Session("ses_1").Inputs; len(got) != 1 || got[0].ID != "in_1" || got[0].Author != "super" {
+		t.Fatalf("loaded inputs = %+v, want in_1 from super", got)
+	}
+
+	s.apply(push(t, "session.inputs", protocol.SessionInputsNote{
+		SessionID: "ses_1",
+		Inputs:    []protocol.PendingInput{{ID: "in_1", SessionID: "ses_1", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "super", Text: "focus BiuBot"}},
+	}))
+	if got := s.Session("ses_1").Inputs; len(got) != 1 || got[0].State != protocol.InputSteering {
+		t.Fatalf("pushed inputs = %+v, want steering", got)
+	}
+
+	s.apply(push(t, "super.message.deleted", protocol.MessageDeleted{ID: "m2"}))
+	if msgs := s.Messages(); len(msgs) != 1 || msgs[0].ID != "m1" {
+		t.Fatalf("messages after delete = %+v, want only m1", msgs)
+	}
+}
+
+func TestSuperBusySyncOnLoad(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
+		sv.events["ses_s"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
+	})
+	s, l, _ := connected(t, sv)
+	if s.Super().Busy {
+		t.Fatal("Super.Busy = true before session load")
+	}
+
+	s.Session("ses_s")
+	l.until("super session loaded", func() bool { return s.data.sessions["ses_s"].loaded })
+	if !s.Super().Busy {
+		t.Fatal("Super.Busy = false after loading an active turn, want true")
+	}
+
+	s.SetSuperWaiting(true)
+	sv.with(func() { sv.events["ses_s"] = append(sv.events["ses_s"], ev(3, ir.TurnCompleted)) })
+	s.Reload()
+	l.until("resync", func() bool { return !s.data.syncing })
+	s.Session("ses_s")
+	l.until("super session reloaded", func() bool { return !s.data.sessions["ses_s"].loading })
+	if s.Super().Busy || s.Super().Waiting {
+		t.Fatalf("Super = %+v after TurnCompleted reload, want idle", s.Super())
+	}
+
+	// Sending a new prompt sets Waiting while the last loaded event is still the previous TurnCompleted.
+	s.SetSuperWaiting(true)
+	s.Reload()
+	l.until("resync waiting", func() bool { return !s.data.syncing })
+	s.Session("ses_s")
+	l.until("super session reloaded while waiting", func() bool { return !s.data.sessions["ses_s"].loading })
+	if !s.Super().Waiting {
+		t.Fatal("Super.Waiting cleared by stale TurnCompleted while waiting for a new turn")
+	}
+}

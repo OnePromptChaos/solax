@@ -50,6 +50,17 @@ func WireMessage(m Message) protocol.Message {
 	}
 }
 
+func WirePendingInput(in Input) protocol.PendingInput {
+	state := protocol.InputQueued
+	if in.Sent {
+		state = protocol.InputSteering
+	}
+	return protocol.PendingInput{
+		ID: string(in.ID), SessionID: string(in.SessionID), Mode: in.Mode, State: state,
+		Author: string(in.Author), MessageID: string(in.MessageID), Text: in.Text, CreatedAt: in.CreatedAt,
+	}
+}
+
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
 		ID: string(w.ID), Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: string(w.ResumeFrom),

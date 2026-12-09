@@ -60,20 +60,22 @@ func open(t *testing.T, store *local.Store, snap remote.Snapshot, loc string) *f
 	rem.OnError = func(err error) { f.errs = append(f.errs, err) }
 	rem.Seed(snap)
 	f.rt = ui.NewRouter(loc)
-	f.rt.Transition = ui.TransitionNone
-	f.tt = ui.NewTester(func(c *ui.Context) {
-		f.rt.View(c, func(r *ui.Route) {
+	f.rt.Transition = ui.PageNone
+	widget.SetChrome(widget.Chrome{Main: f.rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	f.tt = ui.NewTester(func() {
+		f.rt.View(func(r *ui.Route) {
 			switch {
 			case r.Match("/workflows"):
-				f.p.List(c, r)
+				f.p.List(r)
 				return
 			case r.Match("/workflows/{ref}"):
-				f.p.View(c, r)
+				f.p.View(r)
 				return
 			}
-			ui.Text(c, "page "+r.Path())
+			ui.Text("page " + r.Path())
 		})
-		confirm.View(c)
+		confirm.View()
 	}, 1240, 820)
 	return f
 }
@@ -91,13 +93,13 @@ func (f *fixture) click(t *testing.T, label string) {
 	f.tt.Frame()
 }
 
-func (f *fixture) press(t *testing.T, role ui.Role, name string) {
+func (f *fixture) press(t *testing.T, role ui.AccessRole, name string) {
 	t.Helper()
 	a, ok := f.tt.AccessByRole(role, name)
 	if !ok {
 		t.Fatalf("no %v %q: %q", role, name, f.tt.Texts())
 	}
-	f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+	f.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 	f.tt.Frame()
 }
 
@@ -112,7 +114,7 @@ func (f *fixture) want(t *testing.T, texts ...string) {
 
 func (f *fixture) value(t *testing.T, field string) string {
 	t.Helper()
-	a, ok := f.tt.Access(field)
+	a, ok := f.tt.AccessNamed(field)
 	if !ok {
 		t.Fatalf("no field %q: %q", field, f.tt.Texts())
 	}
@@ -156,7 +158,7 @@ func TestStatus(t *testing.T) {
 	rem.Seed(remote.Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
 		{ID: "wfl_1", State: "running"}, {ID: "wfl_2", State: "running"}, {ID: "wfl_3", State: "done"},
 	}}})
-	tt := ui.NewTester(func(c *ui.Context) { ui.Row(c).Children(func() { p.Status(c) }) }, 200, 40)
+	tt := ui.NewTester(func() { ui.Row().Children(func() { p.Status() }) }, 200, 40)
 	if !tt.HasText("2") {
 		t.Fatalf("no live count: %q", tt.Texts())
 	}
@@ -225,14 +227,14 @@ func TestSavedWorkflow(t *testing.T) {
 	f.click(t, argsField)
 	f.tt.Type("{not json")
 	f.click(t, locales.WorkflowRun())
-	if len(f.reports) != 1 || f.reports[0] != locales.WorkflowArgsInvalid() || len(f.errs) != 0 || f.p.busy || f.rt.Location() != loc {
-		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy, f.rt.Location())
+	if len(f.reports) != 1 || f.reports[0] != locales.WorkflowArgsInvalid() || len(f.errs) != 0 || f.p.busy.Peek() || f.rt.Location() != loc {
+		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 
 	f = openSample(t, loc)
 	f.click(t, locales.WorkflowRun())
-	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy || f.rt.Location() != loc {
-		t.Fatalf("no arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy, f.rt.Location())
+	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy.Peek() || f.rt.Location() != loc {
+		t.Fatalf("no arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 }
 
@@ -263,8 +265,8 @@ func TestRunSummary(t *testing.T) {
 func TestPlanFirst(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_5"))
 	f.want(t, locales.WorkflowProgress(), "Code", "Review", "Ship", locales.WorkflowPlanned(), "Open a pull request")
-	progress, ok1 := f.tt.Access(locales.WorkflowProgress())
-	status, ok2 := f.tt.Access(locales.FieldStatus())
+	progress, ok1 := f.tt.AccessNamed(locales.WorkflowProgress())
+	status, ok2 := f.tt.AccessNamed(locales.FieldStatus())
 	if !ok1 || !ok2 || progress.Bounds.Y >= status.Bounds.Y {
 		t.Fatalf("progress at %+v (%v), summary at %+v (%v): want the graph first", progress.Bounds, ok1, status.Bounds, ok2)
 	}

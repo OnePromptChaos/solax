@@ -13,6 +13,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -582,4 +583,29 @@ func TestBlockedSendDoesNotStopOtherSessions(t *testing.T) {
 		t.Fatal("delivery to the Super session stopped while a worker send was blocked")
 	}
 	wait(t, func() bool { return slices.Contains(sk.messages(), "re: hello") })
+}
+
+func TestSteerConflictFallsBackToFollowUp(t *testing.T) {
+	fake := &agenttest.FakeRuntime{
+		KindV:     ir.KindCodex,
+		Steer:     true,
+		TurnDelay: 80 * time.Millisecond,
+		Reply:     func(_ agent.SessionSpec, text string) string { return "re: " + text },
+		Reject: func(in ir.Input) error {
+			if in.Mode == ir.ModeSteer {
+				return errs.ErrConflict
+			}
+			return nil
+		},
+	}
+	_, sk, deliver := startFake(t, fake, protocol.RoleWorker)
+	mustDeliver(t, deliver, ir.ModeFollowUp, "in_1", "first")
+	wait(t, func() bool { return len(fake.Sent()) == 1 })
+	time.Sleep(15 * time.Millisecond)
+	mustDeliver(t, deliver, ir.ModeSteer, "in_2", "late steer")
+	wait(t, func() bool { return len(sk.messages()) == 2 })
+	got := sk.messages()
+	if got[0] != "re: first" || got[1] != "re: late steer" {
+		t.Fatalf("messages = %q, want [re: first, re: late steer]", got)
+	}
 }

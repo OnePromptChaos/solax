@@ -339,12 +339,17 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, i
 		cmd["images"] = imgs
 	}
 	prompt := cmd["type"] == "prompt"
+	s.mu.Lock()
 	if prompt {
-		s.mu.Lock()
 		s.dec.NoteInput()
-		s.mu.Unlock()
+		s.dec.NotePrompt(id, in.Text)
+	} else {
+		s.dec.NotePending(id, in.Text)
 	}
-	s.em.Emit(agent.UserMessage(id, in.Text))
+	s.mu.Unlock()
+	if prompt {
+		s.em.Emit(agent.UserMessage(id, in.Text))
+	}
 
 	var res struct {
 		Disposition string `json:"disposition"`
@@ -354,9 +359,13 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, i
 	var tail []ir.Event
 	s.mu.Lock()
 	switch {
-	case prompt && err != nil:
-		tail = s.dec.Refused(err.Error())
+	case err != nil:
+		s.dec.DropInput(id)
+		if prompt {
+			tail = s.dec.Refused(err.Error())
+		}
 	case handled:
+		s.dec.DropInput(id)
 		s.dec.Handled()
 	}
 	if err == nil && in.Ref != "" {

@@ -354,25 +354,49 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
 			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
 		}
+		id := s.nextInputID(in.Ref)
 		var text string
 		if text, err = s.remind(ctx, th, in); err == nil {
-			err = s.startTurn(ctx, th, input(text, in.Images))
+			items := input(text, in.Images)
+			noted := len(items) > 0
+			if noted {
+				s.mu.Lock()
+				s.dec.NotePrompt(id, in.Text)
+				s.mu.Unlock()
+			}
+			err = s.startTurn(ctx, th, items)
+			if err != nil && noted {
+				s.mu.Lock()
+				s.dec.DropInput(id)
+				s.mu.Unlock()
+			}
 		}
+		if err != nil {
+			return agent.Accepted{}, err
+		}
+		s.markSeen(in.Ref)
+		s.em.Emit(agent.UserMessage(id, in.Text))
+		return agent.Accepted{}, nil
 	case ir.ModeSteer:
 		if turn == "" {
 			return agent.Accepted{}, fmt.Errorf("codex: steer with no open turn: %w", errs.ErrConflict)
 		}
+		id := s.nextInputID(in.Ref)
+		s.mu.Lock()
+		s.dec.NoteSteer(id, in.Text)
+		s.mu.Unlock()
 		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images), "expectedTurnId": turn}, nil)
+		if err != nil {
+			s.mu.Lock()
+			s.dec.DropInput(id)
+			s.mu.Unlock()
+			return agent.Accepted{}, err
+		}
+		s.markSeen(in.Ref)
+		return agent.Accepted{}, nil
 	default:
 		return agent.Accepted{}, fmt.Errorf("codex: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
-	if err != nil {
-		return agent.Accepted{}, err
-	}
-	id := s.nextInputID(in.Ref)
-	s.markSeen(in.Ref)
-	s.em.Emit(agent.UserMessage(id, in.Text))
-	return agent.Accepted{}, nil
 }
 
 func (s *session) nextInputID(ref string) string {
@@ -440,7 +464,18 @@ func (s *session) slash(th string) slash.Router {
 			} else {
 				items = input(call.Input.Text, call.Input.Images)
 			}
+			noted := len(items) > 0
+			if noted {
+				s.mu.Lock()
+				s.dec.NotePrompt(call.ID, call.Input.Text)
+				s.mu.Unlock()
+			}
 			if err := s.startTurn(ctx, th, items); err != nil {
+				if noted {
+					s.mu.Lock()
+					s.dec.DropInput(call.ID)
+					s.mu.Unlock()
+				}
 				return agent.Accepted{}, err
 			}
 			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))

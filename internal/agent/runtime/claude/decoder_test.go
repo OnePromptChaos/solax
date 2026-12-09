@@ -295,3 +295,117 @@ func TestForeignSessionIDIsNotReset(t *testing.T) {
 		t.Fatalf("init after /new = %+v, want a reset to sid-2", evs)
 	}
 }
+
+func TestSteerAbortedStreamingStaysInSameTurn(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput("in_1", "audit everything")
+	var evs []ir.Event
+	decode := func(recs ...string) {
+		t.Helper()
+		for _, rec := range recs {
+			out, err := d.Decode([]byte(rec))
+			if err != nil {
+				t.Fatalf("decode %s: %v", rec, err)
+			}
+			evs = append(evs, out...)
+		}
+	}
+	decode(
+		`{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"audit everything"}]}}`,
+		`{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Starting full audit..."}]}}`,
+	)
+	d.NoteSteer("in_2", "only BiuBot", "uuid-steer-1")
+	decode(
+		`{"type":"result","subtype":"error_during_execution","terminal_reason":"aborted_streaming","usage":{"input_tokens":100,"output_tokens":20},"total_cost_usd":0.01}`,
+		`{"type":"user","isReplay":true,"uuid":"uuid-steer-1","message":{"role":"user","content":[{"type":"text","text":"only BiuBot"}]}}`,
+		`{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Checked BiuBot."}]}}`,
+		`{"type":"result","subtype":"success","result":"Checked BiuBot.","usage":{"input_tokens":150,"output_tokens":30},"total_cost_usd":0.02}`,
+	)
+	agenttest.CheckTurns(t, evs)
+
+	var turnsStarted, turnsEnded int
+	var lastTurn *ir.Turn
+	var steerMsg *ir.Item
+	for _, e := range evs {
+		switch e.Type {
+		case ir.TurnStarted:
+			turnsStarted++
+		case ir.TurnCompleted:
+			turnsEnded++
+			lastTurn = e.Turn
+		case ir.ItemCompleted:
+			if e.Item != nil && e.Item.ID == "in_2" {
+				steerMsg = e.Item
+			}
+		}
+	}
+	if turnsStarted != 1 || turnsEnded != 1 {
+		t.Fatalf("turns started=%d ended=%d, want 1 and 1", turnsStarted, turnsEnded)
+	}
+	if steerMsg == nil || steerMsg.Kind != ir.ItemUserMessage || steerMsg.Text != "only BiuBot" {
+		t.Fatalf("steerMsg = %+v, want in_2 user message", steerMsg)
+	}
+	if lastTurn == nil || lastTurn.Status != ir.TurnOK || lastTurn.Usage == nil || lastTurn.Usage.Input != 250 || lastTurn.Usage.Output != 50 {
+		t.Fatalf("lastTurn = %+v, want OK with combined usage (250/50)", lastTurn)
+	}
+}
+
+func TestSteerHeldResultSettlesOnCancelOrReplay(t *testing.T) {
+	t.Run("cancelled steer releases held result", func(t *testing.T) {
+		d := NewDecoder()
+		d.NoteInput("in_1", "first")
+		var evs []ir.Event
+		decode := func(rec string) {
+			t.Helper()
+			out, err := d.Decode([]byte(rec))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, out...)
+		}
+		decode(`{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"first"}]}}`)
+		decode(`{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"done"}]}}`)
+		d.NoteSteer("in_2", "late steer", "uuid-late")
+		decode(`{"type":"result","subtype":"success","result":"done","user_message_uuids":["uuid-first"]}`)
+		if !d.Busy() {
+			t.Fatal("decoder closed turn before pending steer settled")
+		}
+		decode(`{"type":"command_lifecycle","command_uuid":"uuid-late","state":"cancelled"}`)
+		if d.Busy() {
+			t.Fatal("decoder stayed busy after steer was cancelled")
+		}
+		agenttest.CheckTurns(t, evs)
+		last := evs[len(evs)-1]
+		if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnOK || last.Turn.Answer == nil || *lastTurnAnswer(last) != "done" {
+			t.Fatalf("last event = %+v, want TurnCompleted(OK, done)", last)
+		}
+	})
+
+	t.Run("replayed steer absorbs held result and continues", func(t *testing.T) {
+		d := NewDecoder()
+		d.NoteInput("in_1", "first")
+		var evs []ir.Event
+		decode := func(rec string) {
+			t.Helper()
+			out, err := d.Decode([]byte(rec))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, out...)
+		}
+		decode(`{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"first"}]}}`)
+		decode(`{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"part 1"}]}}`)
+		d.NoteSteer("in_2", "also part 2", "uuid-s2")
+		decode(`{"type":"result","subtype":"success","result":"part 1","user_message_uuids":["uuid-first"],"usage":{"input_tokens":10,"output_tokens":5}}`)
+		decode(`{"type":"user","isReplay":true,"uuid":"uuid-s2","message":{"role":"user","content":[{"type":"text","text":"also part 2"}]}}`)
+		decode(`{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"part 2"}]}}`)
+		decode(`{"type":"result","subtype":"success","result":"part 2","user_message_uuids":["uuid-s2"],"usage":{"input_tokens":20,"output_tokens":7}}`)
+		agenttest.CheckTurns(t, evs)
+		last := evs[len(evs)-1]
+		if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnOK || last.Turn.Usage.Input != 30 || last.Turn.Usage.Output != 12 {
+			t.Fatalf("last event = %+v, want combined usage 30/12", last)
+		}
+	})
+}
+
+func lastTurnAnswer(e ir.Event) *string { return e.Turn.Answer }

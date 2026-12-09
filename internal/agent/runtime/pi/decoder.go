@@ -9,6 +9,12 @@ import (
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
+type pendingInput struct {
+	id      string
+	text    string
+	emitted bool
+}
+
 type Decoder struct {
 	turns      int
 	turn       string
@@ -22,6 +28,7 @@ type Decoder struct {
 	args       map[string]json.RawMessage
 	compact    int
 	compacting bool
+	inputs     []pendingInput
 }
 
 func NewDecoder() *Decoder {
@@ -29,6 +36,23 @@ func NewDecoder() *Decoder {
 }
 
 func (d *Decoder) NoteInput() { d.pending++ }
+
+func (d *Decoder) NotePrompt(id, text string) {
+	d.inputs = append(d.inputs, pendingInput{id: id, text: text, emitted: true})
+}
+
+func (d *Decoder) NotePending(id, text string) {
+	d.inputs = append(d.inputs, pendingInput{id: id, text: text})
+}
+
+func (d *Decoder) DropInput(id string) {
+	for i := len(d.inputs) - 1; i >= 0; i-- {
+		if d.inputs[i].id == id {
+			d.inputs = append(d.inputs[:i], d.inputs[i+1:]...)
+			return
+		}
+	}
+}
 
 func (d *Decoder) Handled() { d.pending = max(d.pending-1, 0) }
 
@@ -204,7 +228,21 @@ func (d *Decoder) update(r record) []ir.Event {
 
 func (d *Decoder) messageEnd(r record) []ir.Event {
 	m := r.Message
-	if m == nil || m.Role != "assistant" {
+	if m == nil {
+		return nil
+	}
+	if m.Role == "user" {
+		if len(d.inputs) == 0 {
+			return nil
+		}
+		in := d.inputs[0]
+		d.inputs = d.inputs[1:]
+		if in.emitted {
+			return nil
+		}
+		return []ir.Event{agent.ItemCompleted(d.turn, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text})}
+	}
+	if m.Role != "assistant" {
 		return nil
 	}
 	out := d.open()
@@ -333,6 +371,7 @@ func (d *Decoder) finish(status ir.TurnStatus, msg string) ir.Event {
 	}
 	done := agent.TurnCompleted(d.turn, status, msg, u)
 	d.turn, d.running, d.answer = "", false, ""
+	d.inputs = nil
 	clear(d.partial)
 	clear(d.args)
 	return done
