@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
+	"github.com/austiecodes/solax/internal/agent/runtime/agy"
 	"github.com/austiecodes/solax/internal/agent/runtime/claude"
 	"github.com/austiecodes/solax/internal/agent/runtime/codex"
 	"github.com/austiecodes/solax/internal/agent/runtime/pi"
@@ -78,6 +79,12 @@ func TestTurnAnswer(t *testing.T) {
 			codexStart,
 			`{"method":"item/completed","params":{"turnId":"t","item":{"type":"agentMessage","id":"m","text":"done"}}}`,
 			codexDone,
+		}, "done"},
+		{"agy result trims trailing newline", agy.NewDecoder(), []string{
+			`{"event":"init","conversation_id":"c1","init":{"cwd":"/tmp"}}`,
+			`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":0,"state":"DONE","step_type":"user_input"}}`,
+			`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"done\n"}}`,
+			`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"done\n"}}`,
 		}, "done"},
 	}
 	for _, tc := range cases {

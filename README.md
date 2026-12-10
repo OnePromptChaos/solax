@@ -190,6 +190,12 @@ runtimes:
     - ~/bin/claude          # the claude runtime uses this binary
 ```
 
+### Antigravity CLI
+
+Install `agy` on the daemon machine. Add an agent with
+`solax agent add worker --runtime agy --dir /path/to/project`.
+The runtime supports text prompts and interrupts. It rejects image input.
+
 ## Language
 
 The CLI and the desktop app speak English or Simplified Chinese.

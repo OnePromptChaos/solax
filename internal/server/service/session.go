@@ -75,8 +75,8 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				ref := ev.Session.Ref
 				ses.Ref = &ref
 			}
-		case ir.SessionReset:
-			if ev.Session != nil && ev.Session.Ref.NativeID != "" {
+		case ir.SessionUpdated, ir.SessionReset:
+			if ev.Session != nil && (ev.Type == ir.SessionReset || ev.Session.Ref.NativeID != "") {
 				ref := ev.Session.Ref
 				ses.Ref = &ref
 			}
@@ -236,7 +236,9 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 			}
 			msgID := string(in.MessageID)
 			owner := m.OwnerID
-			post.add(func() { Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID}) })
+			post.add(func() {
+				Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
+			})
 		}
 		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
 	})
