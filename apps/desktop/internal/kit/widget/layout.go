@@ -67,7 +67,7 @@ func ShowPage(p PageSpec, body func()) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(w), s.Gap(28)).Children(func() {
 				ui.Column().Key("title").Style(s.Gap(6), s.Padding(0, 2)).Children(func() {
 					ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(30)).Children(func() {
-						ui.Text(p.titleText()).Style(
+						ui.Text(p.titleText()).Selectable().Style(
 							s.FontSize(22), s.FontWeight(600), s.TextColor(theme.Text),
 							s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 						)
@@ -77,7 +77,7 @@ func ShowPage(p PageSpec, body func()) {
 					})
 					subFn := p.subText()
 					ui.Show(func() bool { return subFn() != "" }, func() {
-						ui.Text(subFn).Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
+						ui.Text(subFn).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
 					})
 				})
 				body()
@@ -233,7 +233,7 @@ func Section(key string, spec SectionSpec, body func()) {
 						if spec.Lead != nil {
 							spec.Lead()
 						}
-						ui.Text(titleFn).Style(
+						ui.Text(titleFn).Selectable().Style(
 							s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text),
 							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 						)
@@ -257,7 +257,7 @@ func Section(key string, spec SectionSpec, body func()) {
 					})
 				}
 				if spec.Desc != "" {
-					ui.Text(spec.Desc).Style(s.FontSize(12.5), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
+					ui.Text(spec.Desc).Selectable().Style(s.FontSize(12.5), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
 				}
 			})
 		}
@@ -274,9 +274,9 @@ func Section(key string, spec SectionSpec, body func()) {
 func Row(key, label, help string, control func()) {
 	ui.Row().Key(key).Style(s.Gap(20), s.Align(s.Center), s.MinHeight(52), s.Padding(10, SectionPad)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(label).Style(s.FontSize(13), s.TextColor(theme.Text))
+			ui.Text(label).Selectable().Style(s.FontSize(13), s.TextColor(theme.Text))
 			if help != "" {
-				ui.Text(help).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+				ui.Text(help).Selectable().Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
 			}
 		})
 		if control != nil {
@@ -288,9 +288,9 @@ func Row(key, label, help string, control func()) {
 func StackRow(key, label, help string, control func()) {
 	ui.Column().Key(key).Style(s.Gap(8), s.Padding(12, SectionPad)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Text(label).Style(s.FontSize(13), s.TextColor(theme.Text))
+			ui.Text(label).Selectable().Style(s.FontSize(13), s.TextColor(theme.Text))
 			if help != "" {
-				ui.Text(help).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+				ui.Text(help).Selectable().Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
 			}
 		})
 		control()
@@ -340,7 +340,7 @@ func SideRow(key string, selected func() bool) ui.Element {
 }
 
 func Note[V ui.StringValue](msg V) {
-	ui.Text(msg).Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted), s.Padding(14, SectionPad))
+	ui.Text(msg).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted), s.Padding(14, SectionPad))
 }
 
 type Mark int
