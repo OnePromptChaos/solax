@@ -662,6 +662,21 @@ func TestEvictReleasesSlotWhenCloseFails(t *testing.T) {
 	}
 }
 
+func TestReleasedSessionEventsAreDropped(t *testing.T) {
+	sk := &sink{}
+	s := New(context.Background(), Config{Send: sk.Send})
+	old := &running{id: "w1"}
+	cur := &running{id: "w1"}
+	s.sessions["w1"] = cur
+	s.publish(old, ir.Event{Type: ir.TurnStarted})
+	s.publish(cur, ir.Event{Type: ir.TurnCompleted})
+	sk.mu.Lock()
+	defer sk.mu.Unlock()
+	if len(sk.evs) != 1 || sk.evs[0].Type != ir.TurnCompleted || sk.evs[0].Seq != 1 {
+		t.Fatalf("events = %+v, want only the current session's event with seq 1", sk.evs)
+	}
+}
+
 func TestEvictStillClosingIsBusy(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, StuckOnClose: true}
 	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})

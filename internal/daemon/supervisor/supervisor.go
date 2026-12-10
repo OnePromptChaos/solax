@@ -410,10 +410,10 @@ func (s *Supervisor) pump(r *running) {
 		s.arm(r)
 		r.mu.Unlock()
 		if !skip {
-			s.publish(r.id, e)
+			s.publish(r, e)
 		}
 		for _, d := range dropped {
-			s.publish(r.id, d)
+			s.publish(r, d)
 		}
 	}
 	r.mu.Lock()
@@ -450,8 +450,17 @@ func (s *Supervisor) release(r *running) {
 	}
 }
 
-func (s *Supervisor) publish(id string, e ir.Event) {
+// publish drops the events of a released session. After a failed Close,
+// the old process can still emit events, and a new session with the same
+// ID shares its sequence counter.
+func (s *Supervisor) publish(r *running, e ir.Event) {
+	id := r.id
 	s.mu.Lock()
+	if s.sessions[id] != r {
+		s.mu.Unlock()
+		s.cfg.Log.Debug("event from a released session dropped", "session", id, "type", e.Type)
+		return
+	}
 	s.seqs[id]++
 	e.Seq = s.seqs[id]
 	s.mu.Unlock()
@@ -518,7 +527,7 @@ func (s *Supervisor) expire(r *running) {
 	s.arm(r)
 	r.mu.Unlock()
 	for _, e := range out {
-		s.publish(r.id, e)
+		s.publish(r, e)
 	}
 }
 
