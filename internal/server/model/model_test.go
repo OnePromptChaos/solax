@@ -208,6 +208,61 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "solax.db")
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
+	for _, m := range ms {
+		if m.version >= 20 {
+			break
+		}
+		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
+	}
+	stmts = append(stmts,
+		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 1, 0)`,
+		`INSERT INTO chats(id, owner_id, session_id, created_at, updated_at)
+			VALUES ('cht_b', 'own_1', 'ses_1', 0, 0), ('cht_a', 'own_1', 'ses_1', 0, 0), ('cht_c', 'own_1', 'ses_2', 0, 0)`,
+	)
+	for _, q := range stmts {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	if err := Open(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	defer Close()
+	want := map[ID]ID{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
+	err = Snapshot(ctx, func(tx *sql.Tx) error {
+		for id, ses := range want {
+			c, err := GetChat(ctx, tx, id)
+			if err != nil || c.SessionID != ses {
+				t.Fatalf("chat %s = %+v, %v; want session %q", id, c, err, ses)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Atomic(ctx, func(tx *sql.Tx) error {
+		return SaveChat(ctx, tx, Chat{ID: "cht_d", OwnerID: "own_1", SessionID: "ses_2", CreatedAt: t0, UpdatedAt: t0})
+	})
+	if err == nil {
+		t.Fatal("a second chat on session ses_2 was saved, want a unique index error")
+	}
+}
+
 func TestMigrateDropsTasks(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")

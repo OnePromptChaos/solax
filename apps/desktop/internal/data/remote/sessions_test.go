@@ -346,6 +346,19 @@ func TestChatMessagesLoadPerChat(t *testing.T) {
 	if got := ids("c2"); !slices.Equal(got, []string{"m2"}) {
 		t.Fatalf("chat c2 = %v, want [m2]", got)
 	}
+
+	sv.with(func() {
+		sv.snap.Messages = []protocol.Message{{ID: "m1", ChatID: "c1", Seq: 1}, {ID: "m4", ChatID: "c1", Seq: 4}}
+	})
+	s.data.markDirty()
+	release := sv.hold("/v1/super/messages")
+	s.MessagesInChat("c1")
+	s.apply(push(t, "super.message", protocol.Message{ID: "m5", ChatID: "c1", Seq: 5}))
+	release()
+	l.until("chat c1 reloaded", func() bool { return s.data.logs["c1"].inSync() })
+	if got := ids("c1"); !slices.Equal(got, []string{"m1", "m4", "m5"}) {
+		t.Fatalf("chat c1 after reload = %v, want [m1 m4 m5]: the page replaces old messages and keeps newer pushes", got)
+	}
 }
 
 func TestServerWithoutChats(t *testing.T) {

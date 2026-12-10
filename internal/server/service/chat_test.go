@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestMultiChatIsolation(t *testing.T) {
@@ -321,4 +322,45 @@ func TestStopUnqueuesChat(t *testing.T) {
 			t.Fatalf("input = %+v, want the next message with the note as context", d.Input)
 		}
 	})
+}
+
+func TestChatPushWhenSessionStops(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	chat, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pushed []protocol.Chat
+	stub(t, &service.Publish, func(_ context.Context, _ model.ID, event string, payload any) {
+		if event == service.PushChat {
+			pushed = append(pushed, payload.(protocol.Chat))
+		}
+	})
+	for _, c := range []struct {
+		name string
+		stop func() error
+	}{
+		{"session lost", func() error { return service.SessionLost(ctx, chat.SessionID) }},
+		{"machine reconnects without the session", func() error {
+			return service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: string(m.ID)})
+		}},
+	} {
+		ses, err := model.GetSession(ctx, model.ReadDB, chat.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ses.Live, ses.State = true, ir.SessionBusy
+		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
+			t.Fatal(err)
+		}
+		pushed = nil
+		if err := c.stop(); err != nil {
+			t.Fatal(err)
+		}
+		if len(pushed) != 1 || pushed[0].ID != string(chat.ID) || pushed[0].Busy {
+			t.Fatalf("%s: chat pushes = %+v, want one push of the idle chat", c.name, pushed)
+		}
+	}
 }
