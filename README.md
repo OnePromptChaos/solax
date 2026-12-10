@@ -202,6 +202,12 @@ instructions, authentication, skills, rules, plugins and hooks when these
 files exist. Session history stays in the separate home. Running
 `codex resume` from the base home does not show those sessions.
 
+### Antigravity CLI
+
+Install `agy` on the daemon machine. Add an agent with
+`solax agent add worker --runtime agy --dir /path/to/project`.
+The runtime supports text prompts and interrupts. It rejects image input.
+
 ## Language
 
 The CLI and the desktop app speak English or Simplified Chinese.
