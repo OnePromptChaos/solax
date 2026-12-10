@@ -2,7 +2,7 @@ package chat
 
 import (
 	"context"
-	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -67,15 +67,7 @@ func (p *Page) Status() {
 	rev := widget.Track(p.rem)
 	ui.Show(func() bool {
 		_ = rev.Get()
-		if len(p.rem.Chats()) == 0 && p.rem.Super().Busy {
-			return true
-		}
-		for _, ch := range p.rem.Chats() {
-			if ch.Busy {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(p.rem.Chats(), func(c protocol.Chat) bool { return c.Busy })
 	}, func() {
 		widget.StatusIcon("running", false, 12)
 	})
@@ -85,11 +77,7 @@ func (p *Page) resolveChat(id string) (protocol.Chat, bool) {
 	if id != "" {
 		return p.rem.Chat(id)
 	}
-	if len(p.rem.Chats()) != 0 {
-		return protocol.Chat{}, false
-	}
-	sup := p.rem.Super()
-	return protocol.Chat{SessionID: sup.Session, Busy: sup.Busy}, true
+	return p.rem.DefaultChat()
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -120,7 +108,7 @@ func (p *Page) View(r *ui.Route) {
 	})
 	working := ui.NewMemo(func() bool {
 		ch, _ := selected()
-		return ch.Busy || (id == "" && len(p.rem.Chats()) == 0 && p.rem.ChatWaiting(ch.SessionID))
+		return ch.Busy
 	})
 	busy := ui.NewMemo(func() bool { return st.sending.Get() || working.Get() })
 	renameOpen := ui.NewSignal(false)
@@ -184,7 +172,7 @@ func (p *Page) View(r *ui.Route) {
 	}, func() {
 		ui.Show(func() bool {
 			_, found := selected()
-			return found
+			return found || id == ""
 		}, func() { p.empty(ready, rt, st.draft) })
 	})
 
@@ -252,7 +240,7 @@ func (p *Page) renameDialog(id string, open *ui.Signal[bool], title *ui.Signal[s
 		p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 			chat, err := c.RenameSuperChat(ctx, id, proposed)
 			return func() {
-				p.rem.ApplyChatTitle(chat.ID, chat.Title)
+				p.rem.UpsertChat(chat)
 				open.Set(false)
 			}, err
 		}, func(error) { saving.Set(false) })
@@ -364,14 +352,10 @@ func (p *Page) send(id, text string) {
 		return
 	}
 	before := st.draft.Peek()
-	legacy := id == ""
-	wasBusy := ch.Busy || ch.Queued || (legacy && p.rem.ChatWaiting(ch.SessionID))
+	wasBusy := ch.Busy || ch.Queued
 	st.sending.Set(true)
-	if legacy {
-		p.rem.SetChatWaiting(ch.SessionID, true)
-	}
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		m, err := c.SendToSuperChat(ctx, id, text, "")
+		m, err := c.SendToSuperChat(ctx, ch.ID, text, "")
 		return func() {
 			if st.draft.Peek() == before {
 				st.draft.Set("")
@@ -380,12 +364,7 @@ func (p *Page) send(id, text string) {
 				p.rem.AddMessage(m)
 			}
 		}, err
-	}, func(err error) {
-		st.sending.Set(false)
-		if legacy && err != nil && !errors.Is(err, remote.ErrStale) {
-			p.rem.SetChatWaiting(ch.SessionID, false)
-		}
-	})
+	}, func(error) { st.sending.Set(false) })
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {
@@ -411,11 +390,6 @@ func (p *Page) interrupt(id string) {
 	}
 	st.stopping = true
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		err := c.InterruptSuperChat(ctx, id)
-		return func() {
-			if id == "" {
-				p.rem.SetChatWaiting(ch.SessionID, false)
-			}
-		}, err
+		return nil, c.InterruptSuperChat(ctx, ch.ID)
 	}, func(error) { st.stopping = false })
 }

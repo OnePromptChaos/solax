@@ -481,3 +481,10 @@ func SuperMessages(ctx context.Context, a model.Actor, chatID model.ID, since in
 	}
 	return model.ListMessages(ctx, model.ReadDB, a.OwnerID, chatID, since, limit)
 }
+
+func LatestSuperMessages(ctx context.Context, a model.Actor, chatID model.ID, limit int) ([]model.Message, error) {
+	if err := requireManager(a); err != nil {
+		return nil, err
+	}
+	return model.ListLatestMessages(ctx, model.ReadDB, a.OwnerID, chatID, limit)
+}

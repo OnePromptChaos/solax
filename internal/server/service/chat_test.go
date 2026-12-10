@@ -190,3 +190,32 @@ func agentIDs(t *testing.T, e *env) map[string]model.ID {
 	}
 	return out
 }
+
+func TestLatestChatMessages(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	c1, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"one", "two", "three"} {
+		if _, err := service.SendToSuperChat(ctx, e.human, c1.ID, text, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.SendToSuperChat(ctx, e.human, c2.ID, "other "+text, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := service.LatestSuperMessages(ctx, e.human, c1.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Text != "two" || got[1].Text != "three" {
+		t.Fatalf("latest = %+v, want [two three]", got)
+	}
+}

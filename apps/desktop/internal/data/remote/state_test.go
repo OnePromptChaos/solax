@@ -85,18 +85,19 @@ func (r *record) take() []string {
 
 type server struct {
 	*httptest.Server
-	mu     sync.Mutex
-	snap   Snapshot
-	tasks  map[string]protocol.Task
-	items  map[string]protocol.WorkflowItem
-	events map[string][]ir.Event
-	inputs map[string][]protocol.PendingInput
-	hits   map[string]int
-	afters []string
-	fails  map[string]int
-	gates  map[string]chan struct{}
-	ws     chan net.Conn
-	done   chan struct{}
+	mu      sync.Mutex
+	snap    Snapshot
+	noChats bool
+	tasks   map[string]protocol.Task
+	items   map[string]protocol.WorkflowItem
+	events  map[string][]ir.Event
+	inputs  map[string][]protocol.PendingInput
+	hits    map[string]int
+	afters  []string
+	fails   map[string]int
+	gates   map[string]chan struct{}
+	ws      chan net.Conn
+	done    chan struct{}
 }
 
 func newServer(t *testing.T, init func(sv *server)) *server {
@@ -110,8 +111,17 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 		init(sv)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/super/chats", sv.list(func() any { return sv.snap.Chats }))
-	mux.HandleFunc("GET /v1/super/messages", sv.list(func() any { return sv.snap.Messages }))
+	mux.HandleFunc("GET /v1/super/chats", sv.one(func(*http.Request) (any, bool) { return sv.snap.Chats, !sv.noChats }))
+	mux.HandleFunc("GET /v1/super/messages", sv.one(func(r *http.Request) (any, bool) {
+		chat := r.URL.Query().Get("chat_id")
+		out := []protocol.Message{}
+		for _, m := range sv.snap.Messages {
+			if chat == "" || m.ChatID == chat {
+				out = append(out, m)
+			}
+		}
+		return out, true
+	}))
 	mux.HandleFunc("GET /v1/tasks", sv.list(func() any { return sv.snap.Tasks }))
 	mux.HandleFunc("GET /v1/agents", sv.list(func() any { return sv.snap.Agents }))
 	mux.HandleFunc("GET /v1/projects", sv.list(func() any { return sv.snap.Projects }))
@@ -391,8 +401,8 @@ func TestConnect(t *testing.T) {
 	if got := r.take(); !slices.Equal(got, []string{"ended t2 false", "synced true"}) {
 		t.Fatalf("hooks = %q", got)
 	}
-	if s.Super().Session != "ses_s" {
-		t.Fatalf("super session = %q", s.Super().Session)
+	if ch, _ := s.DefaultChat(); ch.ID != "" || ch.SessionID != "ses_s" {
+		t.Fatalf("placeholder chat = %+v, want the Super Agent session", ch)
 	}
 
 	conn := sv.conn(t)

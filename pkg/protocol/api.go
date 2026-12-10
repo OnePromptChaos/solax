@@ -284,6 +284,7 @@ type SuperMessagesQuery struct {
 	Since  int64  `form:"since"`
 	Limit  int    `form:"limit"`
 	ChatID string `form:"chat_id"`
+	Latest bool   `form:"latest"`
 }
 
 type Object struct {

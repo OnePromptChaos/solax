@@ -203,9 +203,7 @@ func (s *State) loadSession(id string, ses *session) {
 			if ses.inputsGen == gen {
 				ses.inputs = ins
 			}
-			if id == s.data.super.Session {
-				s.syncSuperBusy(ses.events)
-			}
+			s.syncPlaceholderBusy(id, ses.events)
 		}, nil
 	}, ses.settle)
 }
@@ -256,48 +254,21 @@ func (ses *session) prune(batches ...[]ir.Event) {
 	}
 }
 
-func (s *State) syncSuperBusy(evs []ir.Event) {
-	for i := len(evs) - 1; i >= 0; i-- {
-		switch evs[i].Type {
-		case ir.TurnStarted:
-			s.data.super.Busy = true
-			return
-		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
-			if s.data.super.Busy {
-				s.data.super.Busy = false
-				s.data.super.Waiting = false
-			}
-			return
-		}
-	}
-}
-
 func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	d := &s.data
 	e := n.Event
 	if n.Super {
-		if n.SessionID != "" && d.super.Session == "" {
-			d.super.Session = n.SessionID
-		}
+		s.bindPlaceholder(n.SessionID)
+		var busy, set bool
 		switch e.Type {
 		case ir.TurnStarted:
-			if n.SessionID == d.super.Session || d.super.Session == "" {
-				d.super.Busy = true
-			}
-			for i := range d.chats {
-				if d.chats[i].SessionID == n.SessionID {
-					d.chats[i].Busy = true
-				}
-			}
+			busy, set = true, true
 		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
-			if n.SessionID == d.super.Session || d.super.Session == "" {
-				d.super.Busy, d.super.Waiting = false, false
-			}
-			delete(d.waiting, n.SessionID)
-			for i := range d.chats {
-				if d.chats[i].SessionID == n.SessionID {
-					d.chats[i].Busy = false
-				}
+			busy, set = false, true
+		}
+		for i := range d.chats {
+			if set && d.chats[i].SessionID == n.SessionID {
+				d.chats[i].Busy = busy
 			}
 		}
 	}
@@ -309,7 +280,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	}
 	ses := d.sessions[n.SessionID]
 	if ses == nil || !(ses.loaded || ses.loading) {
-		if n.SessionID != d.super.Session && !n.Super {
+		if !n.Super && !s.chatSession(n.SessionID) {
 			return
 		}
 		if ses == nil {
@@ -320,10 +291,25 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	s.notify()
 }
 
+func (s *State) chatSession(id string) bool {
+	return slices.ContainsFunc(s.data.chats, func(c protocol.Chat) bool { return c.SessionID == id })
+}
+
+func (s *State) bindPlaceholder(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	for i := range s.data.chats {
+		if c := &s.data.chats[i]; c.ID == "" && c.SessionID == "" {
+			c.SessionID = sessionID
+		}
+	}
+}
+
 func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	d := &s.data
-	if n.Super && n.SessionID != "" && d.super.Session == "" {
-		d.super.Session = n.SessionID
+	if n.Super {
+		s.bindPlaceholder(n.SessionID)
 	}
 	if n.SessionID == "" {
 		if n.Super {
@@ -333,7 +319,7 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	}
 	ses := d.sessions[n.SessionID]
 	if ses == nil {
-		if n.SessionID != d.super.Session && !n.Super {
+		if !n.Super && !s.chatSession(n.SessionID) {
 			return
 		}
 		ses = s.addSession(n.SessionID)
@@ -383,7 +369,12 @@ func (s *State) addSession(id string) *session {
 func (s *State) evict(keep string) {
 	d := &s.data
 	spare := d.activeSessions()
-	spare[keep], spare[d.super.Session] = true, true
+	spare[keep] = true
+	for i, c := range d.chats {
+		if i == 0 || c.Busy || c.Queued {
+			spare[c.SessionID] = true
+		}
+	}
 	victim, oldest := "", uint64(0)
 	for id, ses := range d.sessions {
 		if spare[id] || ses.loading {

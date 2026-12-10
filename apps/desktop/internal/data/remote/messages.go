@@ -2,26 +2,29 @@ package remote
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
+	"github.com/austiecodes/solax/pkg/client"
+	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type Super struct {
-	Session string
-	Busy    bool
-	Waiting bool
+const chatPage = 500
+
+type chatLog struct {
+	guard
+	msgs []protocol.Message
 }
 
 func (s *State) Chats() []protocol.Chat { return s.data.chats }
 
 func (s *State) Chat(id string) (protocol.Chat, bool) {
-	for _, c := range s.data.chats {
-		if c.ID == id {
-			return c, true
-		}
+	i := slices.IndexFunc(s.data.chats, func(c protocol.Chat) bool { return c.ID == id })
+	if i < 0 {
+		return protocol.Chat{}, false
 	}
-	return protocol.Chat{}, false
+	return s.data.chats[i], true
 }
 
 func (s *State) DefaultChat() (protocol.Chat, bool) {
@@ -36,89 +39,150 @@ func (s *State) UpsertChat(c protocol.Chat) {
 	if c.ID == "" {
 		return
 	}
-	for i := range d.chats {
-		if d.chats[i].ID == c.ID {
-			d.chats[i] = c
-			slices.SortStableFunc(d.chats, func(a, b protocol.Chat) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-			s.notify()
-			return
-		}
+	if i := slices.IndexFunc(d.chats, func(x protocol.Chat) bool { return x.ID == c.ID }); i >= 0 {
+		d.chats[i] = c
+	} else {
+		d.chats = append(d.chats, c)
 	}
-	d.chats = append(d.chats, c)
-	slices.SortStableFunc(d.chats, func(a, b protocol.Chat) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	s.normalizeChats()
 	s.notify()
 }
 
-func (s *State) ApplyChatTitle(id, title string) {
-	for i, c := range s.data.chats {
-		if c.ID == id {
-			s.data.chats[i].Title = title
-			s.notify()
-			return
-		}
+// normalizeChats sorts the chats by the last update. When the server
+// sends no chats, it adds one placeholder chat with no ID on the Super
+// Agent session.
+func (s *State) normalizeChats() {
+	d := &s.data
+	var placeholder protocol.Chat
+	if i := slices.IndexFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" }); i >= 0 {
+		placeholder = d.chats[i]
 	}
+	d.chats = slices.DeleteFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" })
+	if len(d.chats) > 0 {
+		slices.SortStableFunc(d.chats, func(a, b protocol.Chat) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		return
+	}
+	a, ok := s.SuperAgent()
+	if !ok {
+		d.chats = nil
+		return
+	}
+	if a.SessionID != "" && a.SessionID != placeholder.SessionID {
+		placeholder = protocol.Chat{SessionID: a.SessionID}
+	}
+	d.chats = []protocol.Chat{placeholder}
 }
 
-func (s *State) Messages() []protocol.Message { return s.data.messages }
-
 func (s *State) MessagesInChat(chatID string) []protocol.Message {
-	if chatID == "" || len(s.data.chats) == 0 {
-		return s.data.messages
+	if log := s.chatLog(chatID); log != nil {
+		return log.msgs
 	}
-	var out []protocol.Message
-	for _, m := range s.data.messages {
-		if m.ChatID == chatID || m.ChatID == "" {
-			out = append(out, m)
+	return nil
+}
+
+func (s *State) chatLog(chatID string) *chatLog {
+	d := &s.data
+	log := d.logs[chatID]
+	if log == nil {
+		if !s.canLoad() {
+			return nil
+		}
+		log = &chatLog{}
+		d.logs[chatID] = log
+	}
+	if s.canLoad() && log.due() {
+		s.loadChat(chatID, log)
+	}
+	return log
+}
+
+func (s *State) loadChat(chatID string, log *chatLog) {
+	log.start()
+	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		msgs, err := c.LatestSuperChatMessages(ctx, chatID, chatPage)
+		return func() {
+			log.msgs = withNewer(msgs, log.msgs)
+			log.finish()
+		}, err
+	}, log.settle)
+}
+
+// withNewer returns a fetched page plus the pushed messages that are
+// newer than the page.
+func withNewer(fetched, local []protocol.Message) []protocol.Message {
+	var last int64
+	if n := len(fetched); n > 0 {
+		last = fetched[n-1].Seq
+	}
+	for _, m := range local {
+		if m.Seq > last {
+			fetched = append(fetched, m)
 		}
 	}
-	return out
+	return fetched
+}
+
+func (d *data) seedLogs(msgs []protocol.Message) {
+	clear(d.logs)
+	for _, m := range msgs {
+		log := d.logs[m.ChatID]
+		if log == nil {
+			log = &chatLog{}
+			d.logs[m.ChatID] = log
+		}
+		log.msgs = append(log.msgs, m)
+	}
+	for _, log := range d.logs {
+		slices.SortStableFunc(log.msgs, bySeq)
+		log.finish()
+	}
 }
 
 func (s *State) AddMessage(m protocol.Message) {
 	d := &s.data
-	if slices.ContainsFunc(d.messages, func(x protocol.Message) bool { return x.ID == m.ID }) {
+	log := d.logs[m.ChatID]
+	if log == nil {
+		log = &chatLog{}
+		d.logs[m.ChatID] = log
+	}
+	if slices.ContainsFunc(log.msgs, func(x protocol.Message) bool { return x.ID == m.ID }) {
 		return
 	}
-	d.messages = append(d.messages, m)
-	slices.SortStableFunc(d.messages, func(a, b protocol.Message) int { return cmp.Compare(a.Seq, b.Seq) })
+	log.msgs = append(log.msgs, m)
+	slices.SortStableFunc(log.msgs, bySeq)
 	s.notify()
 }
 
 func (s *State) RemoveMessage(id string) {
-	d := &s.data
-	n := len(d.messages)
-	d.messages = slices.DeleteFunc(d.messages, func(m protocol.Message) bool { return m.ID == id })
-	if len(d.messages) != n {
+	removed := false
+	for _, log := range s.data.logs {
+		n := len(log.msgs)
+		log.msgs = slices.DeleteFunc(log.msgs, func(m protocol.Message) bool { return m.ID == id })
+		removed = removed || len(log.msgs) != n
+	}
+	if removed {
 		s.notify()
 	}
 }
 
-func (s *State) Super() Super { return s.data.super }
+func bySeq(a, b protocol.Message) int { return cmp.Compare(a.Seq, b.Seq) }
 
-func (s *State) ChatWaiting(sessionID string) bool {
-	if sessionID == "" {
-		return s.data.super.Waiting
+// syncPlaceholderBusy sets the busy state of the placeholder chat from
+// the events of its session.
+func (s *State) syncPlaceholderBusy(sessionID string, evs []ir.Event) {
+	d := &s.data
+	i := slices.IndexFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" && c.SessionID == sessionID })
+	if i < 0 {
+		return
 	}
-	return s.data.waiting[sessionID]
-}
-
-func (s *State) SetChatWaiting(sessionID string, waiting bool) {
-	if s.data.waiting == nil {
-		s.data.waiting = map[string]bool{}
-	}
-	if sessionID != "" {
-		if waiting {
-			s.data.waiting[sessionID] = true
-		} else {
-			delete(s.data.waiting, sessionID)
+	for j := len(evs) - 1; j >= 0; j-- {
+		switch evs[j].Type {
+		case ir.TurnStarted:
+			d.chats[i].Busy = true
+			return
+		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+			d.chats[i].Busy = false
+			return
 		}
 	}
-	if sessionID == "" || sessionID == s.data.super.Session {
-		s.data.super.Waiting = waiting
-	}
-	s.notify()
-}
-
-func (s *State) SetSuperWaiting(waiting bool) {
-	s.SetChatWaiting(s.data.super.Session, waiting)
 }

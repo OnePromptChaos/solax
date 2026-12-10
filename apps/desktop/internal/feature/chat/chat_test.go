@@ -111,8 +111,8 @@ func TestDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p.state("").sending.Peek() || rem.Super().Waiting || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != idea {
-		t.Fatalf("a failed send: sending %v waiting %v errors %v draft %q", p.state("").sending.Peek(), rem.Super().Waiting, errs, p.state("").draft.Peek())
+	if p.state("").sending.Peek() || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != idea {
+		t.Fatalf("a failed send: sending %v errors %v draft %q", p.state("").sending.Peek(), errs, p.state("").draft.Peek())
 	}
 	p.Reset()
 	tt.Frame()
@@ -122,10 +122,11 @@ func TestDraft(t *testing.T) {
 }
 
 func TestStop(t *testing.T) {
-	p, rem, _, tt := open(t, sample())
+	snap := sample()
+	snap.Chats = []protocol.Chat{{ID: "cht_s", Busy: true}}
+	p, rem, _, tt := open(t, snap)
 	var errs []error
 	rem.OnError = func(err error) { errs = append(errs, err) }
-	rem.SetSuperWaiting(true)
 	tt.Frame()
 	for range 2 {
 		if err := tt.Click(locales.Stop()); err != nil {

@@ -72,6 +72,16 @@ func ListMessages(ctx context.Context, db Querier, ownerID ID, chatID ID, since 
 	return collect(rows, err, scanMessage)
 }
 
+func ListLatestMessages(ctx context.Context, db Querier, ownerID, chatID ID, limit int) ([]Message, error) {
+	where, args := `owner_id = ?`, []any{ownerID}
+	if chatID != "" {
+		where, args = `owner_id = ? AND chat_id = ?`, append(args, chatID)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT `+messageCols+` FROM (SELECT `+messageCols+` FROM messages
+		WHERE `+where+` ORDER BY seq DESC LIMIT ?) ORDER BY seq`, append(args, limitOr(limit))...)
+	return collect(rows, err, scanMessage)
+}
+
 func DeleteMessage(ctx context.Context, db Executor, ownerID, id ID) error {
 	_, err := exec(ctx, db, `DELETE FROM messages WHERE owner_id = ? AND id = ?`, ownerID, id)
 	return err

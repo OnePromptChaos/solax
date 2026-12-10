@@ -27,6 +27,7 @@ func (s *State) Seed(snap Snapshot) {
 	s.reset(Conn{State: Connected})
 	s.fill(snap)
 	d := &s.data
+	d.seedLogs(snap.Messages)
 	for ref, it := range snap.Items {
 		e := &entry[protocol.WorkflowItem]{}
 		e.set(it)
@@ -68,10 +69,7 @@ func read(ctx context.Context, c *client.Client) (Snapshot, error) {
 		s   Snapshot
 		err error
 	)
-	if s.Chats, err = c.SuperChats(ctx); err != nil {
-		return s, err
-	}
-	if s.Messages, err = c.SuperMessages(ctx, 0); err != nil {
+	if s.Chats, err = c.SuperChats(ctx); err != nil && !notFound(err) {
 		return s, err
 	}
 	if s.Tasks, err = c.Tasks(ctx, 100); err != nil {
@@ -120,14 +118,11 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 
 func (s *State) fill(snap Snapshot) {
 	d := &s.data
-	d.chats, d.messages, d.agents, d.projects, d.machines = snap.Chats, snap.Messages, snap.Agents, snap.Projects, snap.Machines
-	slices.SortStableFunc(d.chats, func(a, b protocol.Chat) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	d.chats, d.agents, d.projects, d.machines = snap.Chats, snap.Agents, snap.Projects, snap.Machines
+	s.normalizeChats()
 	d.tasks, d.workflows, d.loaded = snap.Tasks, snap.Workflows, true
 	for _, j := range d.tasks {
 		delete(d.extra, j.ID)
-	}
-	if a, ok := s.SuperAgent(); ok && a.SessionID != "" {
-		d.super.Session = a.SessionID
 	}
 }
 
@@ -140,6 +135,9 @@ func (d *data) markDirty() {
 	}
 	for _, ses := range d.sessions {
 		ses.dirty = true
+	}
+	for _, log := range d.logs {
+		log.dirty = true
 	}
 }
 

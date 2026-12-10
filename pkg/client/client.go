@@ -144,6 +144,18 @@ func (c *Client) SuperChatMessages(ctx context.Context, chatID string, since int
 	return out, c.do(ctx, http.MethodGet, "/v1/super/messages", v, nil, &out)
 }
 
+func (c *Client) LatestSuperChatMessages(ctx context.Context, chatID string, limit int) ([]protocol.Message, error) {
+	v := url.Values{"latest": {"true"}}
+	if chatID != "" {
+		v.Set("chat_id", chatID)
+	}
+	if limit > 0 {
+		v.Set("limit", strconv.Itoa(limit))
+	}
+	var out []protocol.Message
+	return out, c.do(ctx, http.MethodGet, "/v1/super/messages", v, nil, &out)
+}
+
 func (c *Client) SendToSuper(ctx context.Context, text string) (protocol.Message, error) {
 	return c.SendToSuperChat(ctx, "", text, "")
 }

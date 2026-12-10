@@ -40,7 +40,15 @@ func ListSuperMessages(c *gin.Context) {
 	if !bindQuery(c, &q) {
 		return
 	}
-	ms, err := service.SuperMessages(c.Request.Context(), middleware.Actor(c), model.ID(q.ChatID), q.Since, q.Limit)
+	var (
+		ms  []model.Message
+		err error
+	)
+	if q.Latest {
+		ms, err = service.LatestSuperMessages(c.Request.Context(), middleware.Actor(c), model.ID(q.ChatID), q.Limit)
+	} else {
+		ms, err = service.SuperMessages(c.Request.Context(), middleware.Actor(c), model.ID(q.ChatID), q.Since, q.Limit)
+	}
 	reply(c, http.StatusOK, mapAll(ms, model.WireMessage), err)
 }
 

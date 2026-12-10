@@ -36,8 +36,11 @@ func TestShots(t *testing.T) {
 				cn.sh.Replace(route.Chat())
 				seedSample(cn, func(s *remote.Snapshot) {
 					s.Messages = append(s.Messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
+					s.Chats = []protocol.Chat{{ID: "cht_main", Busy: true}}
+					for i := range s.Messages {
+						s.Messages[i].ChatID = "cht_main"
+					}
 				})
-				cn.rem.SetSuperWaiting(true)
 			},
 			"chat-events": func(cn *connector) {
 				cn.sh.Replace(route.Chat())

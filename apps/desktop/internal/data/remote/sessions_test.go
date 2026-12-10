@@ -255,7 +255,8 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 	})
 	s, l, _ := connected(t, sv)
 
-	if !s.SuperCanSteer(s.Super().Session) {
+	ch, _ := s.DefaultChat()
+	if !s.SuperCanSteer(ch.SessionID) {
 		t.Fatal("SuperCanSteer = false, want true for codex")
 	}
 	if s.TaskCanSteer(protocol.Task{ID: "t1", AgentID: "a_wrk", SessionID: "ses_1"}) {
@@ -276,45 +277,91 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 		t.Fatalf("pushed inputs = %+v, want steering", got)
 	}
 
+	s.MessagesInChat("")
+	l.until("messages loaded", func() bool { return len(s.MessagesInChat("")) == 2 })
 	s.apply(push(t, "super.message.deleted", protocol.MessageDeleted{ID: "m2"}))
-	if msgs := s.Messages(); len(msgs) != 1 || msgs[0].ID != "m1" {
+	if msgs := s.MessagesInChat(""); len(msgs) != 1 || msgs[0].ID != "m1" {
 		t.Fatalf("messages after delete = %+v, want only m1", msgs)
 	}
 }
 
-func TestSuperBusySyncOnLoad(t *testing.T) {
+func TestPlaceholderBusySyncOnLoad(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
+		sv.noChats = true
 		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
 		sv.events["ses_s"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
 	})
 	s, l, _ := connected(t, sv)
-	if s.Super().Busy {
-		t.Fatal("Super.Busy = true before session load")
+	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
+	if busy() {
+		t.Fatal("placeholder chat busy before session load")
 	}
 
 	s.Session("ses_s")
 	l.until("super session loaded", func() bool { return s.data.sessions["ses_s"].loaded })
-	if !s.Super().Busy {
-		t.Fatal("Super.Busy = false after loading an active turn, want true")
+	if !busy() {
+		t.Fatal("placeholder chat idle after loading an active turn, want busy")
 	}
 
-	s.SetSuperWaiting(true)
 	sv.with(func() { sv.events["ses_s"] = append(sv.events["ses_s"], ev(3, ir.TurnCompleted)) })
 	s.Reload()
 	l.until("resync", func() bool { return !s.data.syncing })
 	s.Session("ses_s")
 	l.until("super session reloaded", func() bool { return !s.data.sessions["ses_s"].loading })
-	if s.Super().Busy || s.Super().Waiting {
-		t.Fatalf("Super = %+v after TurnCompleted reload, want idle", s.Super())
+	if busy() {
+		t.Fatal("placeholder chat busy after TurnCompleted reload, want idle")
 	}
+}
 
-	// Sending a new prompt sets Waiting while the last loaded event is still the previous TurnCompleted.
-	s.SetSuperWaiting(true)
-	s.Reload()
-	l.until("resync waiting", func() bool { return !s.data.syncing })
-	s.Session("ses_s")
-	l.until("super session reloaded while waiting", func() bool { return !s.data.sessions["ses_s"].loading })
-	if !s.Super().Waiting {
-		t.Fatal("Super.Waiting cleared by stale TurnCompleted while waiting for a new turn")
+func TestChatMessagesLoadPerChat(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super"}}
+		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}, {ID: "c2", SessionID: "ses_2"}}
+		sv.snap.Messages = []protocol.Message{
+			{ID: "m1", ChatID: "c1", Seq: 1}, {ID: "m2", ChatID: "c2", Seq: 2}, {ID: "m3", ChatID: "c1", Seq: 3},
+		}
+	})
+	s, l, _ := connected(t, sv)
+	if len(s.data.logs) != 0 {
+		t.Fatalf("messages loaded before a chat was opened: %v", s.data.logs)
+	}
+	s.apply(push(t, "super.message", protocol.Message{ID: "m4", ChatID: "c1", Seq: 4}))
+	s.MessagesInChat("c1")
+	l.until("chat c1 loaded", func() bool { return s.data.logs["c1"].loaded })
+	ids := func(chat string) []string {
+		var out []string
+		for _, m := range s.MessagesInChat(chat) {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	if got := ids("c1"); !slices.Equal(got, []string{"m1", "m3", "m4"}) {
+		t.Fatalf("chat c1 = %v, want [m1 m3 m4]", got)
+	}
+	if s.data.logs["c2"] != nil {
+		t.Fatal("opening chat c1 loaded chat c2")
+	}
+	s.MessagesInChat("c2")
+	l.until("chat c2 loaded", func() bool { return s.data.logs["c2"].loaded })
+	if got := ids("c2"); !slices.Equal(got, []string{"m2"}) {
+		t.Fatalf("chat c2 = %v, want [m2]", got)
+	}
+}
+
+func TestServerWithoutChats(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.noChats = true
+		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
+	})
+	s, _, _ := connected(t, sv)
+	if !s.Loaded() || s.Conn().Err != nil {
+		t.Fatalf("loaded %v conn %+v, want a loaded server without chats", s.Loaded(), s.Conn())
+	}
+	if ch, ok := s.DefaultChat(); !ok || ch.ID != "" || ch.SessionID != "ses_s" {
+		t.Fatalf("placeholder chat = %+v, %v", ch, ok)
+	}
+	s.UpsertChat(protocol.Chat{ID: "c1", SessionID: "ses_s"})
+	if chats := s.Chats(); len(chats) != 1 || chats[0].ID != "c1" {
+		t.Fatalf("chats = %+v, want only c1 after a real chat", chats)
 	}
 }

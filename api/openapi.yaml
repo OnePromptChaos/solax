@@ -55,7 +55,7 @@ paths:
   /v1/super/chats/{chat}:
     patch: { summary: "Rename a Super Agent chat: {title}" }
   /v1/super/messages:
-    get: { summary: Read the Super Agent conversation }
+    get: { summary: "Read the Super Agent conversation: ?chat_id, since, limit, latest (the newest limit messages)" }
     post: { summary: Send a user message to the Super Agent }
   /v1/super/interrupt: { post: { summary: Stop the running turn of the Super Agent } }
   /v1/super/replies: { post: { summary: Super Agent reply (Super Agent token only) } }
