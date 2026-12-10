@@ -121,8 +121,8 @@ The number is unique for each owner.
 Upstream databases upgrade from `0017_input_staging` to `0018_task_number`.
 Do not use this build with a database that lists `0017_task_number.sql` in
 `schema_migrations`. That fork used version 17 for a different change.
-Back up the database before you reconcile the migrations.
-Keep the old server until you verify the upgrade on a copy.
+Back up the database. Follow the [repair steps](docs/task-number-migration.md)
+on a copy before you switch servers.
 
 ### Run tasks in parallel
 
