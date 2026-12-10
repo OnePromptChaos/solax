@@ -70,6 +70,7 @@ func TestReleasePlugins(t *testing.T) {
 		ir.KindPi:     "package.json",
 		ir.KindClaude: filepath.Join(".claude-plugin", "plugin.json"),
 		ir.KindCodex:  filepath.Join(".codex-plugin", "plugin.json"),
+		ir.KindAgy:    "plugin.json",
 	} {
 		root := Plugin(dir, kind)
 		for _, p := range []string{

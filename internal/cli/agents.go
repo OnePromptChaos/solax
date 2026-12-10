@@ -84,7 +84,7 @@ func agentAddCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r.Name, r.Runtime = args[0], ir.Kind(runtime)
+			r.Name, r.Runtime = args[0], normalizeRuntime(runtime)
 			if r.Instructions, _, err = instr.read(cmd); err != nil {
 				return err
 			}
@@ -106,7 +106,7 @@ func agentAddCmd(g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&r.Machine, "machine", "", T("machine ID or name (default: this machine)"))
-	f.StringVar(&runtime, "runtime", "", T("claude, codex, pi, or a fork of Claude Code that the machine reports"))
+	f.StringVar(&runtime, "runtime", "", T("claude, codex, pi, agy, or a fork of Claude Code that the machine reports"))
 	f.StringVar(&r.Description, "desc", "", T("what this agent is good at; the Super Agent routes by it"))
 	f.StringVar(&r.Model, "model", "", T("model (default: the CLI default)"))
 	f.StringVar(&r.Effort, "effort", "", T("reasoning effort (default: the CLI default)"))
@@ -277,4 +277,12 @@ func expandDir(d string) string {
 		return filepath.Join(wd, d)
 	}
 	return d
+}
+
+func normalizeRuntime(raw string) ir.Kind {
+	s := strings.TrimSpace(raw)
+	if strings.EqualFold(s, "antigravity") {
+		return ir.KindAgy
+	}
+	return ir.Kind(s)
 }
