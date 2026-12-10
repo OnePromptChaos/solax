@@ -27,7 +27,18 @@ func (s *State) Seed(snap Snapshot) {
 	s.reset(Conn{State: Connected})
 	s.fill(snap)
 	d := &s.data
-	d.seedLogs(snap.Messages)
+	for _, m := range snap.Messages {
+		log := d.logs[m.ChatID]
+		if log == nil {
+			log = &chatLog{}
+			log.finish()
+			d.logs[m.ChatID] = log
+		}
+		log.msgs = append(log.msgs, m)
+	}
+	for _, log := range d.logs {
+		slices.SortStableFunc(log.msgs, bySeq)
+	}
 	for ref, it := range snap.Items {
 		e := &entry[protocol.WorkflowItem]{}
 		e.set(it)

@@ -235,12 +235,22 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 		if in.Sent || in.Batch != "" {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
-		ok, err := cancelPendingInput(ctx, tx, m.OwnerID, in, &post)
+		ok, err := model.DeletePendingInput(ctx, tx, sessionID, inputID)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
+		}
+		if in.MessageID != "" {
+			if err := model.DeleteMessage(ctx, tx, m.OwnerID, in.MessageID); err != nil {
+				return err
+			}
+			msgID := string(in.MessageID)
+			owner := m.OwnerID
+			post.add(func() {
+				Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
+			})
 		}
 		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
 	})
@@ -248,21 +258,6 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 		post.run()
 	}
 	return err
-}
-
-func cancelPendingInput(ctx context.Context, tx *sql.Tx, owner model.ID, in model.Input, post *afterCommit) (bool, error) {
-	ok, err := model.DeletePendingInput(ctx, tx, in.SessionID, in.ID)
-	if err != nil || !ok || in.MessageID == "" {
-		return ok, err
-	}
-	if err := model.DeleteMessage(ctx, tx, owner, in.MessageID); err != nil {
-		return false, err
-	}
-	msgID := string(in.MessageID)
-	post.add(func() {
-		Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
-	})
-	return true, nil
 }
 
 func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID model.ID) error {

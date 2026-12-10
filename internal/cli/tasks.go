@@ -238,8 +238,18 @@ func chatCmd(g *globals) *cobra.Command {
 				}
 				chatID = ch.ID
 			case chatID == "":
-				if chatID, err = mainChatID(ctx, c); err != nil {
+				chats, err := c.SuperChats(ctx)
+				var ce *client.Error
+				if err != nil && (!errors.As(err, &ce) || ce.Status != http.StatusNotFound) {
 					return err
+				}
+				if len(chats) > 0 {
+					chatID = slices.MinFunc(chats, func(a, b protocol.Chat) int {
+						if n := a.CreatedAt.Compare(b.CreatedAt); n != 0 {
+							return n
+						}
+						return strings.Compare(a.ID, b.ID)
+					}).ID
 				}
 			}
 			out := cmd.OutOrStdout()
@@ -248,12 +258,12 @@ func chatCmd(g *globals) *cobra.Command {
 					switch p.Event {
 					case "super.message":
 						var m protocol.Message
-						if json.Unmarshal(p.Payload, &m) == nil && m.Author.Kind != "human" && inChat(chatID, m.ChatID) {
+						if json.Unmarshal(p.Payload, &m) == nil && m.Author.Kind != "human" && (chatID == "" || m.ChatID == chatID) {
 							printMessage(out, m)
 						}
 					case "task":
 						var j protocol.Task
-						if json.Unmarshal(p.Payload, &j) == nil && inChat(chatID, j.ChatID) {
+						if json.Unmarshal(p.Payload, &j) == nil && (chatID == "" || j.ChatID == chatID) {
 							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), taskLabel(j), j.Agent, T(string(j.State)))
 						}
 					}
@@ -302,32 +312,6 @@ func chatCmd(g *globals) *cobra.Command {
 	cmd.Flags().BoolVar(&newChat, "new", false, T("start a new chat conversation"))
 	return cmd
 }
-
-func mainChatID(ctx context.Context, c *client.Client) (string, error) {
-	chats, err := c.SuperChats(ctx)
-	var ce *client.Error
-	if errors.As(err, &ce) && ce.Status == http.StatusNotFound {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return oldestChat(chats), nil
-}
-
-func oldestChat(chats []protocol.Chat) string {
-	if len(chats) == 0 {
-		return ""
-	}
-	return slices.MinFunc(chats, func(a, b protocol.Chat) int {
-		if n := a.CreatedAt.Compare(b.CreatedAt); n != 0 {
-			return n
-		}
-		return strings.Compare(a.ID, b.ID)
-	}).ID
-}
-
-func inChat(chatID, got string) bool { return chatID == "" || got == chatID }
 
 func taskReplyCmd(g *globals) *cobra.Command {
 	var steer bool

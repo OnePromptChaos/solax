@@ -97,13 +97,6 @@ func (s *State) normalizeChats() {
 }
 
 func (s *State) MessagesInChat(chatID string) []protocol.Message {
-	if log := s.chatLog(chatID); log != nil {
-		return log.msgs
-	}
-	return nil
-}
-
-func (s *State) chatLog(chatID string) *chatLog {
 	d := &s.data
 	log := d.logs[chatID]
 	if log == nil {
@@ -114,20 +107,16 @@ func (s *State) chatLog(chatID string) *chatLog {
 		d.logs[chatID] = log
 	}
 	if s.canLoad() && log.due() {
-		s.loadChat(chatID, log)
+		log.start()
+		s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+			msgs, err := c.LatestSuperChatMessages(ctx, chatID, chatPage)
+			return func() {
+				log.msgs = withNewer(msgs, log.msgs)
+				log.finish()
+			}, err
+		}, log.settle)
 	}
-	return log
-}
-
-func (s *State) loadChat(chatID string, log *chatLog) {
-	log.start()
-	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		msgs, err := c.LatestSuperChatMessages(ctx, chatID, chatPage)
-		return func() {
-			log.msgs = withNewer(msgs, log.msgs)
-			log.finish()
-		}, err
-	}, log.settle)
+	return log.msgs
 }
 
 // withNewer returns a fetched page plus the pushed messages that are
@@ -143,22 +132,6 @@ func withNewer(fetched, local []protocol.Message) []protocol.Message {
 		}
 	}
 	return fetched
-}
-
-func (d *data) seedLogs(msgs []protocol.Message) {
-	clear(d.logs)
-	for _, m := range msgs {
-		log := d.logs[m.ChatID]
-		if log == nil {
-			log = &chatLog{}
-			d.logs[m.ChatID] = log
-		}
-		log.msgs = append(log.msgs, m)
-	}
-	for _, log := range d.logs {
-		slices.SortStableFunc(log.msgs, bySeq)
-		log.finish()
-	}
 }
 
 func (s *State) AddMessage(m protocol.Message) {

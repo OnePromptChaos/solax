@@ -294,16 +294,6 @@ func ensureDefaultChat(ctx context.Context, tx *sql.Tx, ownerID, agentID model.I
 	return c, err
 }
 
-func superChat(ctx context.Context, tx *sql.Tx, ownerID, chatID, agentID model.ID) (model.Chat, error) {
-	if chatID != "" {
-		c, err := model.GetChat(ctx, tx, chatID)
-		if !errors.Is(err, errs.ErrNotFound) {
-			return c, err
-		}
-	}
-	return ensureDefaultChat(ctx, tx, ownerID, agentID)
-}
-
 func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentID model.ID) (model.Session, error) {
 	if chat.SessionID != "" {
 		ses, err := model.GetSession(ctx, tx, chat.SessionID)
@@ -458,7 +448,13 @@ func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode ir
 	if err != nil {
 		return "", err
 	}
-	chat, err := superChat(ctx, tx, owner, chatID, ag.ID)
+	var chat model.Chat
+	if chatID != "" {
+		chat, err = model.GetChat(ctx, tx, chatID)
+	}
+	if chatID == "" || errors.Is(err, errs.ErrNotFound) {
+		chat, err = ensureDefaultChat(ctx, tx, owner, ag.ID)
+	}
 	if err != nil {
 		return "", err
 	}
