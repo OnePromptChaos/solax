@@ -17,7 +17,7 @@ func TestAllClaudeCompatible(t *testing.T) {
 	for _, d := range ds {
 		kinds = append(kinds, d.Kind())
 	}
-	want := []ir.Kind{ir.KindPi, ir.KindCodex, ir.KindClaude, "mycc", "other-cc"}
+	want := []ir.Kind{ir.KindPi, ir.KindCodex, ir.KindClaude, ir.KindAgy, "mycc", "other-cc"}
 	if len(kinds) != len(want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
@@ -26,7 +26,7 @@ func TestAllClaudeCompatible(t *testing.T) {
 			t.Fatalf("kinds = %v, want %v", kinds, want)
 		}
 	}
-	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"mycc", "/y/mycc"}} {
+	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"/x/agy"}, {"mycc", "/y/mycc"}} {
 		if _, err := All("", bad...); err == nil {
 			t.Errorf("All(%q) has no error", bad)
 		}

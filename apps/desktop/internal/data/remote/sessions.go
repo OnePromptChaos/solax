@@ -61,12 +61,12 @@ func (s *State) touch(id string) *session {
 	return ses
 }
 
-func (s *State) SuperCommands() []ir.Command {
+func (s *State) SuperCommands(sessionID string) []ir.Command {
 	ag, ok := s.SuperAgent()
 	if !ok {
 		return nil
 	}
-	return ir.FilterCommands(s.commandsFor(ag, s.data.super.Session), ir.CommandScopeSuper)
+	return ir.FilterCommands(s.commandsFor(ag, sessionID), ir.CommandScopeSuper)
 }
 
 func (s *State) TaskCommands(j protocol.Task) []ir.Command {
@@ -102,12 +102,12 @@ func (s *State) sessionCommands(id string) []ir.Command {
 	return nil
 }
 
-func (s *State) SuperCanSteer() bool {
+func (s *State) SuperCanSteer(sessionID string) bool {
 	ag, ok := s.SuperAgent()
 	if !ok {
 		return false
 	}
-	return s.capsFor(ag, s.data.super.Session).Native[ir.ModeSteer]
+	return s.capsFor(ag, sessionID).Native[ir.ModeSteer]
 }
 
 func (s *State) TaskCanSteer(j protocol.Task) bool {
@@ -276,14 +276,29 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	d := &s.data
 	e := n.Event
 	if n.Super {
-		if n.SessionID != "" {
+		if n.SessionID != "" && d.super.Session == "" {
 			d.super.Session = n.SessionID
 		}
 		switch e.Type {
 		case ir.TurnStarted:
-			d.super.Busy = true
+			if n.SessionID == d.super.Session || d.super.Session == "" {
+				d.super.Busy = true
+			}
+			for i := range d.chats {
+				if d.chats[i].SessionID == n.SessionID {
+					d.chats[i].Busy = true
+				}
+			}
 		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
-			d.super.Busy, d.super.Waiting = false, false
+			if n.SessionID == d.super.Session || d.super.Session == "" {
+				d.super.Busy, d.super.Waiting = false, false
+			}
+			delete(d.waiting, n.SessionID)
+			for i := range d.chats {
+				if d.chats[i].SessionID == n.SessionID {
+					d.chats[i].Busy = false
+				}
+			}
 		}
 	}
 	if n.SessionID == "" {
@@ -294,10 +309,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	}
 	ses := d.sessions[n.SessionID]
 	if ses == nil || !(ses.loaded || ses.loading) {
-		if n.SessionID != d.super.Session {
-			if n.Super {
-				s.notify()
-			}
+		if n.SessionID != d.super.Session && !n.Super {
 			return
 		}
 		if ses == nil {
@@ -310,7 +322,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 
 func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	d := &s.data
-	if n.Super && n.SessionID != "" {
+	if n.Super && n.SessionID != "" && d.super.Session == "" {
 		d.super.Session = n.SessionID
 	}
 	if n.SessionID == "" {
@@ -321,10 +333,7 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	}
 	ses := d.sessions[n.SessionID]
 	if ses == nil {
-		if n.SessionID != d.super.Session {
-			if n.Super {
-				s.notify()
-			}
+		if n.SessionID != d.super.Session && !n.Super {
 			return
 		}
 		ses = s.addSession(n.SessionID)

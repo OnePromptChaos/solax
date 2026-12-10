@@ -4249,3 +4249,99 @@ func ShowLess() string {
 func (msgs Messages) ShowLess() string {
 	return Catalog.Format(msgs.locale, "showLess", nil)
 }
+
+// SideChats says "Chats"
+// in the language the app shows.
+//
+// Sidebar heading over Super Agent chat conversations.
+func SideChats() string {
+	return i18n.Say(func(l string) string { return In(l).SideChats() })
+}
+
+// SideChats says "Chats"
+// in the language of msgs.
+//
+// Sidebar heading over Super Agent chat conversations.
+func (msgs Messages) SideChats() string {
+	return Catalog.Format(msgs.locale, "sideChats", nil)
+}
+
+// ChatQueued says "Queued"
+// in the language the app shows.
+func ChatQueued() string {
+	return i18n.Say(func(l string) string { return In(l).ChatQueued() })
+}
+
+// ChatQueued says "Queued"
+// in the language of msgs.
+func (msgs Messages) ChatQueued() string {
+	return Catalog.Format(msgs.locale, "chatQueued", nil)
+}
+
+// ChatRename says "Rename chat"
+// in the language the app shows.
+func ChatRename() string {
+	return i18n.Say(func(l string) string { return In(l).ChatRename() })
+}
+
+// ChatRename says "Rename chat"
+// in the language of msgs.
+func (msgs Messages) ChatRename() string {
+	return Catalog.Format(msgs.locale, "chatRename", nil)
+}
+
+// ChatTitle says "Chat title"
+// in the language the app shows.
+func ChatTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ChatTitle() })
+}
+
+// ChatTitle says "Chat title"
+// in the language of msgs.
+func (msgs Messages) ChatTitle() string {
+	return Catalog.Format(msgs.locale, "chatTitle", nil)
+}
+
+// ChatNotFound says "Chat not found"
+// in the language the app shows.
+func ChatNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).ChatNotFound() })
+}
+
+// ChatNotFound says "Chat not found"
+// in the language of msgs.
+func (msgs Messages) ChatNotFound() string {
+	return Catalog.Format(msgs.locale, "chatNotFound", nil)
+}
+
+// ChatNew says "New chat"
+// in the language the app shows.
+//
+// Button label to start a new Super Agent chat conversation.
+func ChatNew() string {
+	return i18n.Say(func(l string) string { return In(l).ChatNew() })
+}
+
+// ChatNew says "New chat"
+// in the language of msgs.
+//
+// Button label to start a new Super Agent chat conversation.
+func (msgs Messages) ChatNew() string {
+	return Catalog.Format(msgs.locale, "chatNew", nil)
+}
+
+// ChatUntitled says "New chat"
+// in the language the app shows.
+//
+// Fallback title for a chat conversation that has no messages yet.
+func ChatUntitled() string {
+	return i18n.Say(func(l string) string { return In(l).ChatUntitled() })
+}
+
+// ChatUntitled says "New chat"
+// in the language of msgs.
+//
+// Fallback title for a chat conversation that has no messages yet.
+func (msgs Messages) ChatUntitled() string {
+	return Catalog.Format(msgs.locale, "chatUntitled", nil)
+}

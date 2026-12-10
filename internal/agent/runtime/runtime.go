@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/runtime/agy"
 	"github.com/austiecodes/solax/internal/agent/runtime/claude"
 	"github.com/austiecodes/solax/internal/agent/runtime/codex"
 	"github.com/austiecodes/solax/internal/agent/runtime/pi"
@@ -47,6 +48,7 @@ func All(stateDir string, claudeLike ...string) ([]agent.Runtime, error) {
 		pi.New(pi.Config{StateDir: sub(ir.KindPi)}),
 		codex.New(codex.Config{StateDir: sub(ir.KindCodex)}),
 		claude.New(claude.Config{Binary: claudeBin, StateDir: sub(ir.KindClaude)}),
+		agy.New(agy.Config{StateDir: sub(ir.KindAgy)}),
 	}
 	return append(ds, forks...), nil
 }
