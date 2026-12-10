@@ -100,9 +100,9 @@ Or give a task to an agent yourself:
 ```sh
 solax task send reviewer --project app "Find bugs in internal/auth"
 solax task list
-solax task show <task-id>
-solax task reply <task-id> "Fix the first bug"
-solax task cancel <task-id>
+solax task show T-1
+solax task reply T-1 "Fix the first bug"
+solax task cancel T-1
 ```
 
 Without `--project`, Solax launches a new project for the task in
@@ -112,6 +112,17 @@ prints the stored agent events of a task.
 
 To follow everything live, run `solax watch`. To see any object and the
 IDs of related objects, run `solax recall <id>`.
+
+Use the task number from `solax task list`. The full task ID still works.
+The number is unique for each owner.
+
+**Database upgrade for early forks**
+
+Upstream databases upgrade from `0017_input_staging` to `0018_task_number`.
+Do not use this build with a database that lists `0017_task_number.sql` in
+`schema_migrations`. That fork used version 17 for a different change.
+Back up the database before you reconcile the migrations.
+Keep the old server until you verify the upgrade on a copy.
 
 ### Run tasks in parallel
 

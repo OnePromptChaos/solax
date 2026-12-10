@@ -5,6 +5,7 @@ import "strings"
 type chatEvent struct {
 	kind     string
 	id       string
+	code     string
 	name     string
 	state    string
 	question string
@@ -20,8 +21,12 @@ func parseEvent(text string) (chatEvent, bool) {
 	if !ok || (ev.kind != "task" && ev.kind != "workflow") {
 		return ev, false
 	}
-	ev.id, rest, ok = strings.Cut(rest, "] ")
-	if !ok || ev.id == "" {
+	rawID, rest, ok := strings.Cut(rest, "] ")
+	if !ok || rawID == "" {
+		return ev, false
+	}
+	ev.id, ev.code, _ = strings.Cut(rawID, " ")
+	if ev.id == "" {
 		return ev, false
 	}
 	if ev.kind == "task" {

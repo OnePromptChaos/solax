@@ -85,7 +85,7 @@ func (o *Overlay) taskItems() []item {
 		id := j.ID
 		out = append(out, item{
 			group: locales.NavTasks(), title: j.Title,
-			detail: j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt),
+			detail: j.Label(j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt)),
 			task:   j, run: func() { o.acts.Open(route.Task(id)) },
 		})
 	}

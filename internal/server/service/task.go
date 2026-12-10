@@ -56,9 +56,13 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	} else if p, err = projectFor(ctx, tx, a, ag, projectRef); err != nil {
 		return model.Task{}, false, err
 	}
+	num, err := model.NextTaskNumber(ctx, tx, a.OwnerID)
+	if err != nil {
+		return model.Task{}, false, err
+	}
 	now := clock()
 	j = model.Task{
-		ID: model.NewIDAt(model.PrefixTask, now), OwnerID: a.OwnerID, AgentID: ag.ID, ProjectID: p.ID, SessionID: model.NewIDAt(model.PrefixSession, now),
+		ID: model.NewIDAt(model.PrefixTask, now), Number: num, OwnerID: a.OwnerID, AgentID: ag.ID, ProjectID: p.ID, SessionID: model.NewIDAt(model.PrefixSession, now),
 		RequestedBy: a.Kind, TurnBy: a.Kind, WorkflowID: workflow, Title: title, Prompt: prompt, State: model.TaskQueued,
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -280,7 +284,7 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 		}
 	})
 	if mode := cancelMode(j, a.Kind); mode != "" {
-		return j, toSuper(ctx, tx, j.OwnerID, fmt.Sprintf("[task %s] agent %s: cancelled by the user", j.ID, ag.Name), "", mode, post)
+		return j, toSuper(ctx, tx, j.OwnerID, fmt.Sprintf("[task %s] agent %s: cancelled by the user", taskTag(j), ag.Name), "", mode, post)
 	}
 	return j, nil
 }
@@ -300,6 +304,13 @@ func Task(ctx context.Context, a model.Actor, id model.ID) (model.Task, error) {
 }
 
 func ownedTask(ctx context.Context, db model.Querier, a model.Actor, id model.ID) (model.Task, error) {
+	if num, ok := protocol.ParseTaskNumber(string(id)); ok {
+		j, err := model.GetTaskByNumber(ctx, db, a.OwnerID, num)
+		if err != nil {
+			return model.Task{}, fmt.Errorf("task %s: %w", id, err)
+		}
+		return j, nil
+	}
 	j, err := model.GetTask(ctx, db, id)
 	if err != nil {
 		return model.Task{}, fmt.Errorf("task %s: %w", id, err)
@@ -308,6 +319,13 @@ func ownedTask(ctx context.Context, db model.Querier, a model.Actor, id model.ID
 		return model.Task{}, fmt.Errorf("task %s: %w", id, err)
 	}
 	return j, nil
+}
+
+func taskTag(j model.Task) string {
+	if j.Number > 0 {
+		return fmt.Sprintf("%s %s", j.ID, j.Code())
+	}
+	return string(j.ID)
 }
 
 func publishTask(ctx context.Context, j model.Task) {

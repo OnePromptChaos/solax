@@ -163,7 +163,7 @@ func days(items []work.Item, now time.Time) (today, yesterday, earlier []work.It
 }
 
 func heading(key, title string, n int) {
-	ui.Row().Key("head-" + key).Style(
+	ui.Row().Key("head-"+key).Style(
 		s.Height(28), s.Margin(14, 0, 2, 0), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center),
 	).Children(func() {
 		ui.Text(title).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
@@ -197,7 +197,7 @@ func moreButton(key string, hidden int, open bool, onClick func()) {
 	if open {
 		label = locales.ShowLess()
 	}
-	ui.ButtonBase().Key("more-" + key).Label(label).Style(
+	ui.ButtonBase().Key("more-"+key).Label(label).Style(
 		s.Height(26), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
@@ -225,7 +225,9 @@ func tip(it work.Item) string {
 	return taskTip(*it.Task)
 }
 
-func taskTip(j protocol.Task) string { return j.Agent + "\n" + text.Clip(j.Prompt, 300) }
+func taskTip(j protocol.Task) string {
+	return j.Label(j.Agent) + "\n" + text.Clip(j.Prompt, 300)
+}
 
 func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
 	target := loc(it)
@@ -233,6 +235,9 @@ func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
 	row := widget.SideRow(it.ID(), selected).Label(it.Title()).Tooltip(tip(it))
 	row.Children(func() {
 		ui.Row().Style(s.Width(14), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(lead)
+		if it.Task != nil {
+			taskNumber(*it.Task)
+		}
 		attrs := []s.Attr{s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
 		if it.Unread {
 			attrs = append(attrs, s.FontWeight(600))
@@ -278,6 +283,7 @@ func (sb *Sidebar) step(j protocol.Task, detail func() string) {
 	)
 	row.Children(func() {
 		widget.StatusIcon(string(j.State), false, 11)
+		taskNumber(j)
 		ui.Text(j.Title).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		ui.Text(j.Agent).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 	})
@@ -286,6 +292,12 @@ func (sb *Sidebar) step(j protocol.Task, detail func() string) {
 			sb.open(target)
 		}
 	})
+}
+
+func taskNumber(j protocol.Task) {
+	if j.Number > 0 {
+		ui.Text(j.Code()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+	}
 }
 
 func (sb *Sidebar) endedRow(it work.Item, detail func() string) {

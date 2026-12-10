@@ -69,7 +69,7 @@ var zhHans = map[string]string{
 	"Send gives a task to an agent and returns the task ID at once. It does not\nwait. When the agent finishes, the task is done and has a result. If the\nSuper Agent sent the task, the result comes back to it as a new message.\n\nThe task works in the folder of --project. Without --project, Solax\nlaunches a new project for the task in ~/.solax/projects on the machine of\nthe agent. The output names the project; give it to later tasks with\n--project.": "send 给 Agent 派一个任务，并立即返回任务 ID，不会等待。Agent 完成后，\n任务变为完成并带有结果。如果任务是超级 Agent 派的，结果会作为一条新消息\n回到它那里。\n\n任务在 --project 的目录中工作。不带 --project 时，Solax 会在 Agent 所在\n机器的 ~/.solax/projects 中为任务新建一个项目。输出会给出项目名；之后的任务\n可以用 --project 指定它。",
 	"task %s queued for agent %s in project %s. Do not wait for it: the result comes back when the task is done.\n": "任务 %s 已排队，交给 Agent %s，在项目 %s 中工作。不要等待它：任务完成后结果会返回。\n",
 	"List recent tasks":                                                              "列出最近的任务",
-	"ID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE":                                          "ID\tAgent\t项目\t状态\t时长\t标题",
+	"CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE":                                    "编号\tID\tAgent\t项目\t状态\t时长\t标题",
 	"Show the state and result of a task":                                            "显示任务的状态和结果",
 	"Send more input to the agent of a task (the task runs again)":                   "给任务的 Agent 补充输入（任务会再次运行）",
 	"sent to task %s (%s). The new result comes back when the agent is done.\n":      "已发送到任务 %s（%s）。Agent 完成后会返回新的结果。\n",

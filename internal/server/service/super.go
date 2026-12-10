@@ -166,7 +166,7 @@ func taskFinished(ctx context.Context, tx *sql.Tx, j model.Task, ag model.Agent,
 	if mode == "" {
 		return nil
 	}
-	head := fmt.Sprintf("[task %s] agent %s: %s", j.ID, ag.Name, j.State)
+	head := fmt.Sprintf("[task %s] agent %s: %s", taskTag(j), ag.Name, j.State)
 	var b strings.Builder
 	b.WriteString(head)
 	if j.Error != "" {
