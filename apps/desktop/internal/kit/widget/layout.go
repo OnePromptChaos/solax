@@ -315,7 +315,7 @@ func ValueText[V ui.StringValue](value V, mono bool) ui.Element {
 	return ui.Text(value).Selectable().Style(attrs...)
 }
 
-func ListItem(key string, selected func() bool, label string, onClick func(), fn func()) ui.Element {
+func ListItem[L ui.StringValue](key string, selected func() bool, label L, onClick func(), fn func()) ui.Element {
 	r := ui.ButtonBase().Key(key).Label(label).Style(
 		s.MinHeight(itemH), s.Padding(0, SectionPad), s.Gap(10), s.Align(s.Center),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
