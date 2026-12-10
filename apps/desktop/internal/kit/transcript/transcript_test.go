@@ -298,6 +298,7 @@ func TestParseEvent(t *testing.T) {
 		want chatEvent
 	}{
 		{"[task tsk_9] agent coder: done", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "done"}},
+		{"[task tsk_9 T-12] agent coder: done", chatEvent{kind: "task", id: "tsk_9", code: "T-12", name: "coder", state: "done"}},
 		{"[task tsk_9] agent coder: cancelled by the user", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "cancelled"}},
 		{"[workflow wfl_1] timeline-demo: done", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "done"}},
 		{"[workflow wfl_1] fix: tests: failed", chatEvent{kind: "workflow", id: "wfl_1", name: "fix: tests", state: "failed"}},

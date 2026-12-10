@@ -36,9 +36,9 @@ func taskCmd(g *globals) *cobra.Command {
 				}
 				return g.print(cmd.OutOrStdout(), js, func(w io.Writer) {
 					tw := table(w)
-					fmt.Fprintln(tw, T("ID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE"))
+					fmt.Fprintln(tw, T("CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE"))
 					for _, j := range js {
-						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", j.ID, j.Agent, orDash(j.Project), T(string(j.State)), age(j.CreatedAt), j.Title)
+						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", j.Code(), j.ID, j.Agent, orDash(j.Project), T(string(j.State)), age(j.CreatedAt), j.Title)
 					}
 					tw.Flush()
 				})
@@ -74,7 +74,7 @@ func taskCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return g.print(cmd.OutOrStdout(), j, func(w io.Writer) { fmt.Fprintf(w, T("task %s: %s\n"), j.ID, T(string(j.State))) })
+				return g.print(cmd.OutOrStdout(), j, func(w io.Writer) { fmt.Fprintf(w, T("task %s: %s\n"), taskLabel(j), T(string(j.State))) })
 			},
 		},
 		taskEventsCmd(g),
@@ -110,7 +110,7 @@ func taskEventsCmd(g *globals) *cobra.Command {
 }
 
 func printTask(w io.Writer, j protocol.Task) {
-	fmt.Fprintf(w, T("task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n"), j.ID, j.Agent, T(string(j.State)), j.CreatedAt.Local().Format(time.DateTime))
+	fmt.Fprintf(w, T("task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n"), taskLabel(j), j.Agent, T(string(j.State)), j.CreatedAt.Local().Format(time.DateTime))
 	if j.Error != "" {
 		fmt.Fprintf(w, T("error:   %s\n"), j.Error)
 	}
@@ -192,7 +192,7 @@ func printPush(w io.Writer, p protocol.Push, asJSON, deltas bool) {
 	case "task":
 		var j protocol.Task
 		if json.Unmarshal(p.Payload, &j) == nil {
-			fmt.Fprintf(w, "== task %s (%s): %s %s\n", j.ID, j.Agent, j.State, j.Error)
+			fmt.Fprintf(w, "== task %s (%s): %s %s\n", taskLabel(j), j.Agent, j.State, j.Error)
 		}
 	case "super.message":
 		var m protocol.Message
@@ -249,7 +249,7 @@ func chatCmd(g *globals) *cobra.Command {
 					case "task":
 						var j protocol.Task
 						if json.Unmarshal(p.Payload, &j) == nil {
-							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), j.ID, j.Agent, T(string(j.State)))
+							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), taskLabel(j), j.Agent, T(string(j.State)))
 						}
 					}
 				})
@@ -325,10 +325,10 @@ does not run gets a steer as a normal reply.`),
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
 				if steer && j.State == "running" {
-					fmt.Fprintf(w, T("steered task %s (%s).\n"), j.ID, j.Agent)
+					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.Agent)
 					return
 				}
-				fmt.Fprintf(w, T("sent to task %s (%s). The new result comes back when the agent is done.\n"), j.ID, j.Agent)
+				fmt.Fprintf(w, T("sent to task %s (%s). The new result comes back when the agent is done.\n"), taskLabel(j), j.Agent)
 			})
 		},
 	}
@@ -362,12 +362,19 @@ the agent. The output names the project; give it to later tasks with
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
-				fmt.Fprintf(w, T("task %s queued for agent %s in project %s. Do not wait for it: the result comes back when the task is done.\n"), j.ID, j.Agent, j.Project)
+				fmt.Fprintf(w, T("task %s queued for agent %s in project %s. Do not wait for it: the result comes back when the task is done.\n"), taskLabel(j), j.Agent, j.Project)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&project, "project", "", T("project to work in, by name or ID (default: a new project)"))
 	return cmd
+}
+
+func taskLabel(j protocol.Task) string {
+	if j.Number > 0 {
+		return fmt.Sprintf("%s (%s)", j.Code(), j.ID)
+	}
+	return j.ID
 }
 
 func orDash(s string) string {

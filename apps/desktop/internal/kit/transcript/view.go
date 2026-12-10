@@ -195,10 +195,23 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 		}
 		switch ev.kind {
 		case "task":
+			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
-					out.detail = j.Title
+					if j.Number > 0 {
+						out.detail = j.Label(j.Title)
+						return out
+					}
+					title = j.Title
 				}
+			}
+			switch {
+			case code == "":
+				out.detail = title
+			case title == "":
+				out.detail = code
+			default:
+				out.detail = code + " · " + title
 			}
 		case "workflow":
 			out.svg, out.action, out.target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)

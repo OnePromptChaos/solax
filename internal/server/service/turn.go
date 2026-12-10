@@ -51,7 +51,7 @@ func inputNote(j model.Task, agent string, mode ir.InputMode, text string) strin
 	if mode == ir.ModeSteer {
 		verb = "steered"
 	}
-	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, j.ID, agent, clip(text, noteClip))
+	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, taskTag(j), agent, clip(text, noteClip))
 }
 
 func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.ID, ok bool) {

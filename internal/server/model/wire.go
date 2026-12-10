@@ -37,7 +37,7 @@ const (
 
 func WireTask(j Task, agentName, projectName string) protocol.Task {
 	return protocol.Task{
-		ID: string(j.ID), Agent: agentName, AgentID: string(j.AgentID), Project: projectName, ProjectID: string(j.ProjectID), SessionID: string(j.SessionID),
+		ID: string(j.ID), Number: j.Number, Agent: agentName, AgentID: string(j.AgentID), Project: projectName, ProjectID: string(j.ProjectID), SessionID: string(j.SessionID),
 		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: string(j.WorkflowID), ChatID: string(j.ChatID), Title: j.Title, Prompt: j.Prompt, State: j.State,
 		Result: j.Result, Error: j.Error, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 	}
