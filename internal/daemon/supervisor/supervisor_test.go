@@ -609,3 +609,69 @@ func TestSteerConflictFallsBackToFollowUp(t *testing.T) {
 		t.Fatalf("messages = %q, want [re: first, re: late steer]", got)
 	}
 }
+
+type stateSink struct {
+	mu     sync.Mutex
+	exited []string
+}
+
+func (s *stateSink) Send(_ context.Context, env protocol.Envelope) error {
+	if env.Type != protocol.TypeSessionState {
+		return nil
+	}
+	var r protocol.SessionStateReport
+	_ = json.Unmarshal(env.Payload, &r)
+	if r.State == ir.SessionExited {
+		s.mu.Lock()
+		s.exited = append(s.exited, r.SessionID)
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+func (s *stateSink) exitedIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.exited)
+}
+
+func startIdle(t *testing.T, s *Supervisor, id string) {
+	t.Helper()
+	ctx := context.Background()
+	ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{
+		SessionID: id, Agent: "coder", Role: protocol.RoleWorker, Runtime: ir.KindClaude, MaxConcurrent: 1,
+	}))
+	if !ack.OK {
+		t.Fatalf("%s: %s", id, ack.Error)
+	}
+	wait(t, func() bool { return s.States()[id] == ir.SessionIdle })
+}
+
+func TestEvictReleasesSlotWhenCloseFails(t *testing.T) {
+	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, StuckOnClose: true, CloseErr: errors.New("process did not exit")}
+	sk := &stateSink{}
+	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
+	startIdle(t, s, "w1")
+	startIdle(t, s, "w2")
+	st := s.States()
+	if _, ok := st["w1"]; ok || len(st) != 1 {
+		t.Fatalf("states = %v, want only w2", st)
+	}
+	if got := sk.exitedIDs(); !slices.Equal(got, []string{"w1"}) {
+		t.Fatalf("exited reports = %v, want [w1]", got)
+	}
+}
+
+func TestEvictStillClosingIsBusy(t *testing.T) {
+	fake := &agenttest.FakeRuntime{KindV: ir.KindClaude, StuckOnClose: true}
+	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
+	startIdle(t, s, "w1")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	ack := s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{
+		SessionID: "w2", Agent: "coder", Role: protocol.RoleWorker, Runtime: ir.KindClaude, MaxConcurrent: 1,
+	}))
+	if ack.OK || ack.Code != protocol.AckAgentBusy {
+		t.Fatalf("w2 ack = %+v, want agent_busy", ack)
+	}
+}

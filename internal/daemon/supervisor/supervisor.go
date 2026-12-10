@@ -189,16 +189,8 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 			continue
 		}
 		s.cfg.Log.Info("evicting idle session", "session", victim.id, "agent", e.Agent)
-		if err := victim.sess.Close(ctx); err != nil {
-			victim.mu.Lock()
-			victim.evicting = false
-			victim.mu.Unlock()
-			return fmt.Errorf("close idle session %s: %w", victim.id, err)
-		}
-		select {
-		case <-victim.done:
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := s.evict(ctx, victim); err != nil {
+			return err
 		}
 		s.mu.Lock()
 	}
@@ -428,13 +420,34 @@ func (s *Supervisor) pump(r *running) {
 	r.await = awaitNothing
 	s.arm(r)
 	r.mu.Unlock()
-	s.report(protocol.SessionStateReport{SessionID: r.id, State: ir.SessionExited})
+	s.release(r)
+	s.cfg.Log.Info("session ended", "session", r.id)
+}
+
+func (s *Supervisor) evict(ctx context.Context, r *running) error {
+	if err := r.sess.Close(ctx); err != nil {
+		s.cfg.Log.Warn("close idle session failed; releasing its slot", "session", r.id, "err", err)
+		s.release(r)
+		return nil
+	}
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("%w: %w: idle session %s is still closing", errs.ErrUnavailable, ErrAgentBusy, r.id)
+	}
+}
+
+func (s *Supervisor) release(r *running) {
 	s.mu.Lock()
-	if s.sessions[r.id] == r {
+	current := s.sessions[r.id] == r
+	if current {
 		delete(s.sessions, r.id)
 	}
 	s.mu.Unlock()
-	s.cfg.Log.Info("session ended", "session", r.id)
+	if current {
+		s.report(protocol.SessionStateReport{SessionID: r.id, State: ir.SessionExited})
+	}
 }
 
 func (s *Supervisor) publish(id string, e ir.Event) {

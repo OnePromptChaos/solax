@@ -27,6 +27,9 @@ type FakeRuntime struct {
 	FollowUp   bool
 	RefuseTurn bool
 
+	StuckOnClose bool
+	CloseErr     error
+
 	mu         sync.Mutex
 	starts     []agent.SessionSpec
 	sent       []string
@@ -221,6 +224,9 @@ func (s *fakeSession) compact() {
 func (s *fakeSession) Resolve(context.Context, string, ir.Decision) error { return nil }
 
 func (s *fakeSession) Close(context.Context) error {
+	if s.d.StuckOnClose {
+		return s.d.CloseErr
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.closed {
