@@ -118,11 +118,11 @@ The number is unique for each owner.
 
 **Database upgrade for early forks**
 
-Upstream databases upgrade from `0017_input_staging` to `0018_task_number`.
+Upstream databases upgrade from `0018_super_chats` to `0019_task_number`.
 Do not use this build with a database that lists `0017_task_number.sql` in
 `schema_migrations`. That fork used version 17 for a different change.
-Back up the database. Follow the [repair steps](docs/task-number-migration.md)
-on a copy before you switch servers.
+Back up the database before you reconcile the migrations.
+Keep the old server until you verify the upgrade on a copy.
 
 ### Run tasks in parallel
 
@@ -200,6 +200,35 @@ runtimes:
     - /opt/tools/other-cc   # a path: the runtime is other-cc
     - ~/bin/claude          # the claude runtime uses this binary
 ```
+
+### Codex profiles
+
+Use `--option profile=NAME` when you add a Codex agent. Solax reads
+`NAME.config.toml` from the base `CODEX_HOME` and applies its settings
+over `config.toml`. The profile can replace a base setting and keep the
+other settings in the same table.
+
+Solax runs Codex with a separate home for each session. It links the base
+instructions, authentication, skills, rules, plugins and hooks when these
+files exist. Session history stays in the separate home. Running
+`codex resume` from the base home does not show those sessions.
+
+### Antigravity CLI
+
+Install `agy` on the daemon machine. Add an agent with
+`solax agent add worker --runtime agy --dir /path/to/project`.
+The runtime supports text prompts and interrupts. It rejects image input.
+
+## Docker
+
+Run `docker compose up -d --build`. The build compiles the server from
+source. Compose publishes port `8740` on the local host.
+
+The first start saves a client token next to the database. The default
+path is `/data/server/client.token`. Keep the token private. If the first
+start creates an owner but does not save the token, the next start issues
+a new client token without replacing the owner. Set `SOLAX_DB` to choose
+a database path or `SOLAX_LANG` to choose the language.
 
 ## Language
 

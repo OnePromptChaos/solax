@@ -107,6 +107,7 @@ type Task struct {
 	RequestedBy string    `json:"requested_by"`
 	TurnBy      string    `json:"turn_by"`
 	WorkflowID  string    `json:"workflow_id,omitempty"`
+	ChatID      string    `json:"chat_id,omitempty"`
 	Title       string    `json:"title"`
 	Prompt      string    `json:"prompt"`
 	State       TaskState `json:"state"`
@@ -240,8 +241,27 @@ type Push struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+type Chat struct {
+	ID        string    `json:"id"`
+	SessionID string    `json:"session_id"`
+	Title     string    `json:"title"`
+	Busy      bool      `json:"busy"`
+	Queued    bool      `json:"queued,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type CreateChatRequest struct {
+	Title string `json:"title,omitempty"`
+}
+
+type RenameChatRequest struct {
+	Title string `json:"title"`
+}
+
 type Message struct {
 	ID        string    `json:"id"`
+	ChatID    string    `json:"chat_id,omitempty"`
 	Seq       int64     `json:"seq"`
 	Author    Author    `json:"author"`
 	Kind      string    `json:"kind"`
@@ -255,13 +275,15 @@ type Author struct {
 }
 
 type TextRequest struct {
-	Text string `json:"text"`
-	Mode string `json:"mode,omitempty"`
+	Text   string `json:"text"`
+	Mode   string `json:"mode,omitempty"`
+	ChatID string `json:"chat_id,omitempty"`
 }
 
 type SuperMessagesQuery struct {
-	Since int64 `form:"since"`
-	Limit int   `form:"limit"`
+	Since  int64  `form:"since"`
+	Limit  int    `form:"limit"`
+	ChatID string `form:"chat_id"`
 }
 
 type Object struct {

@@ -483,3 +483,20 @@ func TestChatUserEchoDuringReasoning(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalLinkPath(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"file:///tmp/Sample%20Project/README.md#L10", "/tmp/Sample Project/README.md"},
+		{"/tmp/example.md#L10", "/tmp/example.md"},
+		{"file://other-host/tmp/example.md", ""},
+		{"//other-host/tmp/example.md", ""},
+		{"#heading", ""},
+		{"relative.md", ""},
+		{"https://example.com/guide", ""},
+		{"file:///tmp/invalid%00name", ""},
+	} {
+		if got, ok := localLinkPath(tc.in); got != tc.want || ok != (tc.want != "") {
+			t.Errorf("localLinkPath(%q) = %q, %v; want %q", tc.in, got, ok, tc.want)
+		}
+	}
+}

@@ -25,10 +25,11 @@ func tryCmd(g *globals) *cobra.Command {
 		raw                      bool
 	)
 	cmd := &cobra.Command{
-		Use:   "try <pi|codex|claude> <prompt>",
+		Use:   "try <pi|codex|claude|agy> <prompt>",
 		Short: T("Run one local agent session and print its unified events"),
 		Example: `  solax try claude "list the files here"
   solax try codex --dir ~/src/app "run the tests" --json
+  solax try agy "explain this folder"
   solax try pi "say hi" --follow-up "now say bye"`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -38,7 +39,7 @@ func tryCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			drv, err := agent.Find(ds, ir.Kind(args[0]))
+			drv, err := agent.Find(ds, normalizeRuntime(args[0]))
 			if err != nil {
 				return err
 			}

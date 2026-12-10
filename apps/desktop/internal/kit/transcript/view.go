@@ -1,6 +1,10 @@
 package transcript
 
 import (
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -42,7 +46,6 @@ type Viewer struct {
 	Open func(loc string)
 
 	folds map[string]*fold
-	md    markdown.Options
 }
 
 func (v *Viewer) Reset() { v.folds = nil }
@@ -136,11 +139,11 @@ func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
 				markdown.Stream(
 					func() string { return blk.Get().text },
 					func() bool { return !blk.Get().live },
-					&v.md,
+					&replyMarkdown,
 				)
 				return
 			}
-			markdown.View(func() string { return blk.Get().text }, &v.md)
+			markdown.View(func() string { return blk.Get().text }, &replyMarkdown)
 		})
 	case blockSteps:
 		v.stepsView(key, blk)
@@ -599,4 +602,37 @@ func failure(st step) string {
 		return locales.StepExit(*st.tool.ExitCode)
 	}
 	return locales.StateFailed()
+}
+
+// Keep the default click behavior for web links and document anchors.
+var replyMarkdown = markdown.Options{LinkMenu: localFileMenu}
+
+func localLinkPath(dest string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(dest))
+	if err != nil || u.Host != "" || u.User != nil || u.Opaque != "" {
+		return "", false
+	}
+	if scheme := strings.ToLower(u.Scheme); scheme != "" && scheme != "file" {
+		return "", false
+	}
+	if !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.ContainsRune(u.Path, 0) {
+		return "", false
+	}
+	return filepath.Clean(u.Path), true
+}
+
+func localFileMenu(m *ui.Menu, dest string) {
+	path, ok := localLinkPath(dest)
+	if !ok {
+		return
+	}
+	c := ui.Current()
+	m.EditItems()
+	m.Item(locales.CopyLocalPath()).OnClick(func() { c.WriteClipboard(path) })
+	if runtime.GOOS == "darwin" {
+		m.Item(locales.RevealLocalFile()).OnClick(func() {
+			// Finder reveals the path. It does not launch the file.
+			go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
+		})
+	}
 }
