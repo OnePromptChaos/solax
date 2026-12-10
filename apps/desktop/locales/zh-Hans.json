@@ -38,6 +38,7 @@
   "chatMessages": "{count, plural, other {# 条消息}}",
   "chatPlaceholder": "给 Solax 发消息",
   "chatAgentOn": "{agent}，位于 {machine}",
+  "runtimeModelTip": "运行时：{runtime}\n模型：{model}\n推理强度：{effort}",
   "chatSuggestionReadme": "让 coder 给仓库加一个 README",
   "chatSuggestionDoing": "我的 Agent 都在做什么？",
   "chatSuggestionFailed": "今天哪些任务失败了？",

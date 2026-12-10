@@ -554,6 +554,24 @@ func (msgs Messages) ChatAgentOn(agent string, machine string) string {
 	return Catalog.Format(msgs.locale, "chatAgentOn", map[string]any{"agent": agent, "machine": machine})
 }
 
+// RuntimeModelTip says "Runtime: {runtime}\nModel: {model}\nEffort: {effort}"
+// in the language the app shows.
+//
+// Tooltip of the runtime, model and reasoning effort of an agent, next to
+// the send button.
+func RuntimeModelTip(runtime string, model string, effort string) string {
+	return i18n.Say(func(l string) string { return In(l).RuntimeModelTip(runtime, model, effort) })
+}
+
+// RuntimeModelTip says "Runtime: {runtime}\nModel: {model}\nEffort: {effort}"
+// in the language of msgs.
+//
+// Tooltip of the runtime, model and reasoning effort of an agent, next to
+// the send button.
+func (msgs Messages) RuntimeModelTip(runtime string, model string, effort string) string {
+	return Catalog.Format(msgs.locale, "runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
+}
+
 // ChatSuggestionReadme says "Ask coder to add a README to the repo"
 // in the language the app shows.
 //

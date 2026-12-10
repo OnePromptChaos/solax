@@ -26,6 +26,7 @@ type Composer struct {
 	CanStop         func() bool
 	Focus           bool
 	Info            func()
+	Trailing        func()
 	Send            func(text string)
 	Stop            func()
 }
@@ -191,6 +192,9 @@ func (cm Composer) View() {
 					}
 				})
 				ui.Spacer()
+				if cm.Trailing != nil {
+					cm.Trailing()
+				}
 				ui.Show(func() bool {
 					return canStop() && !isBusy() && trimmed.Get() == ""
 				}, func() {

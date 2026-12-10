@@ -118,7 +118,7 @@ func (o *Overlay) agentItems() []item {
 		}
 		name := a.Name
 		out = append(out, item{
-			group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Agent,
+			group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Runtime(a.Runtime),
 			run: func() { o.acts.Open(route.Agent(name)) },
 		})
 	}

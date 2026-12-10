@@ -208,13 +208,17 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 }
 
 func (p *Page) place(task func() protocol.Task) {
-	part := func(svg *ui.SVG, label func() string) {
-		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-		ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+	part := func(svg func() *ui.SVG, label func() string, attrs ...s.Attr) ui.Element {
+		return ui.Row().Style(append([]s.Attr{s.Gap(6), s.Align(s.Center), s.MinWidth(0)}, attrs...)...).Children(func() {
+			ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
+			ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		})
 	}
-	part(icon.Agent, func() string { return task().Agent })
+	model := ui.NewMemo(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
+	part(func() *ui.SVG { return icon.Runtime(model.Get().Runtime) }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140)).
+		Tooltip(func() string { return model.Get().Tip() })
 	ui.Show(func() bool { return task().Project != "" }, func() {
-		part(icon.Folder, func() string { return task().Project })
+		part(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
 	})
 	machine := ui.NewMemo(func() string {
 		j := task()
@@ -224,7 +228,7 @@ func (p *Page) place(task func() protocol.Task) {
 		return ""
 	})
 	ui.Show(func() bool { return machine.Get() != "" }, func() {
-		part(icon.Machine, machine.Get)
+		part(func() *ui.SVG { return icon.Machine }, machine.Get)
 	})
 }
 

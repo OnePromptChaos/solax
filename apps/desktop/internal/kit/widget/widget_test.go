@@ -374,3 +374,16 @@ func TestPendingTray(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
+
+func TestRuntimeModelTip(t *testing.T) {
+	if tip := (RuntimeModel{Model: "claude-opus-5-5", Effort: "high"}).Tip(); tip != "" {
+		t.Fatalf("tip with no runtime = %q, want none", tip)
+	}
+	m := RuntimeModel{Runtime: ir.KindCodex}
+	if got, want := m.Tip(), locales.RuntimeModelTip("codex", locales.ModelDefault(), locales.EffortDefault()); got != want {
+		t.Fatalf("tip = %q, want %q", got, want)
+	}
+	if m.name() != "codex" {
+		t.Fatalf("name with no model = %q, want the runtime", m.name())
+	}
+}

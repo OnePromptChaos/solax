@@ -42,6 +42,16 @@ func TestShots(t *testing.T) {
 					}
 				})
 			},
+			"chat-model": func(cn *connector) {
+				cn.sh.Replace(route.Chat())
+				seedSample(cn, func(s *remote.Snapshot) {
+					sup := &s.Agents[1]
+					sup.Runtime, sup.Effort, sup.SessionID = ir.KindClaude, "high", "ses_s"
+					s.Sessions["ses_s"] = remote.Session{Events: []ir.Event{
+						{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Model: "claude-opus-5-5"}},
+					}}
+				})
+			},
 			"chat-events": func(cn *connector) {
 				cn.sh.Replace(route.Chat())
 				seedSample(cn, func(s *remote.Snapshot) {

@@ -221,7 +221,7 @@ func (p *Page) View(r *ui.Route) {
 		}
 		if ok && !sk.open {
 			p.draft.sync(cur)
-			p.effort.sync(cur.ID, agentEffort(cur))
+			p.effort.sync(cur.ID, remote.Effort(cur))
 			p.limit.sync(cur.ID, strconv.Itoa(cur.MaxConcurrent))
 		}
 	})
@@ -320,12 +320,12 @@ func (p *Page) item(rt *ui.Router, a protocol.Agent, selected func() bool) {
 			widget.Chip(locales.NavChat(), widget.MarkAccent)
 		}
 		ui.Text(a.Description).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		widget.Chip(string(a.Runtime), widget.MarkQuiet)
+		widget.RuntimeChip(a.Runtime)
 	})
 }
 
 func (p *Page) detail(a protocol.Agent) {
-	svg, m := icon.Agent, widget.MarkQuiet
+	svg, m := icon.Runtime(a.Runtime), widget.MarkQuiet
 	if a.Role == "super" {
 		svg, m = icon.Sparkles, widget.MarkAccent
 	}
@@ -398,7 +398,7 @@ func (p *Page) askRemove(name string) {
 }
 
 func (p *Page) effortSelect(a protocol.Agent) {
-	cur := agentEffort(a)
+	cur := remote.Effort(a)
 	widget.Row("effort", locales.FieldEffort(), locales.AgentEffortHelp(), func() {
 		ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
 			widget.Choose(p.effort.value, effortChoices(a.Runtime, cur), effortLabel, func(next string) {
@@ -621,19 +621,6 @@ const (
 	defaultLimit = 4
 	maxLimit     = 8
 )
-
-func agentEffort(a protocol.Agent) string {
-	if a.Effort != "" {
-		return a.Effort
-	}
-	if v, ok := a.Options["effort"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := a.Options["thinking"].(string); ok && v != "" {
-		return v
-	}
-	return ""
-}
 
 func effortChoices(runtime ir.Kind, cur string) []string {
 	var out []string

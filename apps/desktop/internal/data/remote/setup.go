@@ -26,11 +26,9 @@ func (s *State) UpsertAgent(a protocol.Agent) {
 	d := &s.data
 	if i := slices.IndexFunc(d.agents, func(x protocol.Agent) bool { return x.ID == a.ID }); i >= 0 {
 		d.agents[i] = a
-		s.normalizeChats()
-		s.notify()
-		return
+	} else {
+		d.agents = append(d.agents, a)
 	}
-	d.agents = append(d.agents, a)
 	s.normalizeChats()
 	s.notify()
 }

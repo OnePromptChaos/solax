@@ -225,6 +225,14 @@ func (p *Page) View(r *ui.Route) {
 				})
 			})
 		},
+		Trailing: func() {
+			ui.Show(ready, func() {
+				widget.ModelChip(func() widget.RuntimeModel {
+					ch, _ := selected()
+					return widget.RuntimeModel(p.rem.ChatModel(ch))
+				})
+			})
+		},
 	}.View()
 	p.renameDialog(id, renameOpen, renameTitle, renameSaving)
 }

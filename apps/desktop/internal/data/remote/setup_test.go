@@ -3,6 +3,7 @@ package remote
 import (
 	"testing"
 
+	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -38,5 +39,40 @@ func TestSetupPush(t *testing.T) {
 	s.UpsertProject(protocol.Project{ID: "p2", Name: "app"})
 	if ps := s.Projects(); len(ps) != 2 || ps[0].Name != "solax" || ps[1].ID != "p2" {
 		t.Fatalf("projects = %+v", ps)
+	}
+}
+
+func TestChatModelFollowsAgentSwitch(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{
+			{ID: "a1", Name: "solax", Role: "super", Runtime: ir.KindClaude, SessionID: "ses_1"},
+			{ID: "a2", Name: "helper", Runtime: ir.KindCodex, Model: "gpt-5.5"},
+		}
+		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}}
+		sv.events["ses_1"] = []ir.Event{
+			{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"}},
+		}
+	})
+	s, l, _ := connected(t, sv)
+	chat, _ := s.Chat("c1")
+	l.until("Super Agent session", func() bool { return s.ChatModel(chat).Model == "claude-opus-5-5" })
+
+	sv.with(func() {
+		sv.snap.Agents = []protocol.Agent{
+			{ID: "a1", Name: "solax", Runtime: ir.KindClaude},
+			{ID: "a2", Name: "helper", Role: "super", Runtime: ir.KindCodex, Model: "gpt-5.5"},
+		}
+	})
+	s.apply(protocol.Push{Event: "agents.changed"})
+	l.until("switch", func() bool { a, _ := s.SuperAgent(); return a.ID == "a2" })
+	if got, want := s.ChatModel(chat), (RuntimeModel{Runtime: ir.KindCodex, Model: "gpt-5.5"}); got != want {
+		t.Fatalf("ChatModel after the switch = %+v, want %+v: the Claude session belongs to the former agent", got, want)
+	}
+
+	sv.with(func() { sv.snap.Agents = sv.snap.Agents[:1] })
+	s.apply(protocol.Push{Event: "agents.changed"})
+	l.until("removal", func() bool { return len(s.Agents()) == 1 })
+	if got := s.ChatModel(chat); got != (RuntimeModel{}) {
+		t.Fatalf("ChatModel with no Super Agent = %+v, want zero", got)
 	}
 }

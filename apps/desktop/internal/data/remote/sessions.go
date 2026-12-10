@@ -22,6 +22,7 @@ type Session struct {
 	Events []ir.Event
 	Live   map[string]Live
 	Inputs []protocol.PendingInput
+	Model  string
 }
 
 type session struct {
@@ -29,6 +30,8 @@ type session struct {
 	events    []ir.Event
 	cmds      []ir.Command
 	caps      *ir.Caps
+	kind      ir.Kind
+	model     string
 	live      map[string]Live
 	inputs    []protocol.PendingInput
 	inputsGen uint64
@@ -41,7 +44,7 @@ func (s *State) Session(id string) Session {
 	if ses == nil {
 		return Session{}
 	}
-	return Session{Events: ses.events, Live: ses.live, Inputs: ses.inputs}
+	return Session{Events: ses.events, Live: ses.live, Inputs: ses.inputs, Model: ses.model}
 }
 
 func (s *State) touch(id string) *session {
@@ -70,13 +73,21 @@ func (s *State) SuperCommands(sessionID string) []ir.Command {
 }
 
 func (s *State) TaskCommands(j protocol.Task) []ir.Command {
+	ag, ok := s.taskAgent(j)
+	if !ok {
+		return ir.FilterCommands(s.sessionCommands(j.SessionID), ir.CommandScopeAll)
+	}
+	return ir.FilterCommands(s.commandsFor(ag, j.SessionID), ir.CommandScopeAll)
+}
+
+func (s *State) taskAgent(j protocol.Task) (protocol.Agent, bool) {
 	i := slices.IndexFunc(s.data.agents, func(a protocol.Agent) bool {
 		return (j.AgentID != "" && a.ID == j.AgentID) || a.Name == j.Agent
 	})
 	if i < 0 {
-		return ir.FilterCommands(s.sessionCommands(j.SessionID), ir.CommandScopeAll)
+		return protocol.Agent{}, false
 	}
-	return ir.FilterCommands(s.commandsFor(s.data.agents[i], j.SessionID), ir.CommandScopeAll)
+	return s.data.agents[i], true
 }
 
 func (s *State) commandsFor(ag protocol.Agent, sessionID string) []ir.Command {
@@ -111,16 +122,14 @@ func (s *State) SuperCanSteer(sessionID string) bool {
 }
 
 func (s *State) TaskCanSteer(j protocol.Task) bool {
-	i := slices.IndexFunc(s.data.agents, func(a protocol.Agent) bool {
-		return (j.AgentID != "" && a.ID == j.AgentID) || a.Name == j.Agent
-	})
-	if i < 0 {
+	ag, ok := s.taskAgent(j)
+	if !ok {
 		if ses := s.touch(j.SessionID); ses != nil && ses.caps != nil {
 			return ses.caps.Native[ir.ModeSteer]
 		}
 		return false
 	}
-	return s.capsFor(s.data.agents[i], j.SessionID).Native[ir.ModeSteer]
+	return s.capsFor(ag, j.SessionID).Native[ir.ModeSteer]
 }
 
 func (s *State) capsFor(ag protocol.Agent, sessionID string) ir.Caps {
@@ -140,8 +149,8 @@ func (s *State) capsFor(ag protocol.Agent, sessionID string) ir.Caps {
 }
 
 func (ses *session) setEvents(evs []ir.Event) {
-	ses.events, ses.cmds, ses.caps = evs, nil, nil
-	for i := len(evs) - 1; i >= 0 && (ses.cmds == nil || ses.caps == nil); i-- {
+	ses.events, ses.cmds, ses.caps, ses.kind, ses.model = evs, nil, nil, "", ""
+	for i := len(evs) - 1; i >= 0 && (ses.cmds == nil || ses.caps == nil || ses.kind == "" || ses.model == ""); i-- {
 		ses.noteSession(evs[i])
 	}
 }
@@ -159,10 +168,16 @@ func (ses *session) noteSession(e ir.Event) {
 			cp := *e.Session.Caps
 			ses.caps = &cp
 		}
+		if ses.kind == "" {
+			ses.kind = e.Session.Ref.Kind
+		}
+		if ses.model == "" {
+			ses.model = e.Session.Model
+		}
 	}
 }
 
-func (ses *session) noteCommands(e ir.Event) {
+func (ses *session) applySession(e ir.Event) {
 	switch e.Type {
 	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
 		if e.Session == nil {
@@ -174,6 +189,12 @@ func (ses *session) noteCommands(e ir.Event) {
 		if e.Session.Caps != nil {
 			cp := *e.Session.Caps
 			ses.caps = &cp
+		}
+		if e.Session.Ref.Kind != "" {
+			ses.kind = e.Session.Ref.Kind
+		}
+		if e.Session.Model != "" {
+			ses.model = e.Session.Model
 		}
 	}
 }
@@ -349,7 +370,7 @@ func (ses *session) add(e ir.Event) {
 		clear(ses.live)
 	}
 	ses.events = append(ses.events, e)
-	ses.noteCommands(e)
+	ses.applySession(e)
 	if ses.inSync() {
 		ses.upTo = e.Seq
 	}

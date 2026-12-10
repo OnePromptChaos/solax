@@ -135,7 +135,7 @@ func item(rt *ui.Router, m protocol.Machine, selected func() bool) {
 		ui.Spacer()
 		for _, dr := range m.Runtimes {
 			if dr.OK {
-				widget.Chip(string(dr.Kind), widget.MarkQuiet)
+				widget.RuntimeChip(dr.Kind)
 			}
 		}
 		when := locales.SeenOnline()

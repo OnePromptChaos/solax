@@ -34,11 +34,15 @@ Pages:
   "4 tools used". A task that ends, or a workflow that ends or asks a
   question, shows as a card; a click opens it in the panel. Return sends, Shift+Return
   breaks the line, `/` opens the slash commands of the agent, and Stop
-  ends the running turn.
+  ends the running turn. Next to Send, the composer shows the runtime of
+  Solax (with its icon), its model and its reasoning effort. The model is
+  the one that the runtime reports for the session; before the session
+  starts, it is the model of the agent. Hover over it to see all three.
 - **Task** (in the panel): one task as a transcript: its prompt, the
   steps of the agent, its replies and live text. It looks the same for
   Claude Code, Codex and pi. Send a follow-up or a slash command, stop
-  the running turn, or cancel the task.
+  the running turn, or cancel the task. The icon before the agent name
+  shows its runtime; hover over it to see the runtime, model and effort.
 - **Workflows**: the runs and the saved workflows. A run or a saved
   workflow opens in the panel. A run shows its
   progress first: the phases of its plan (done, running, planned,
@@ -48,7 +52,8 @@ Pages:
   result, log and script. Start a saved workflow, answer a question, cancel or resume a
   run.
 - **Agents**, **Projects** and **Machines**: set up agents and projects,
-  and pair machines. An agent has a "Max concurrent" limit: the number
+  and pair machines. Each runtime (Claude Code, Codex, pi) shows with
+  its icon. An agent has a "Max concurrent" limit: the number
   of its tasks that can run at the same time. More tasks wait in the
   queue.
 - **Settings**: server URL and client token, theme, appearance and

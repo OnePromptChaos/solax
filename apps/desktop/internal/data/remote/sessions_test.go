@@ -133,6 +133,47 @@ func TestSuperAndTaskCommands(t *testing.T) {
 	}
 }
 
+func TestChatAndTaskModel(t *testing.T) {
+	s := New(func(fn func()) { fn() })
+	s.data.agents = []protocol.Agent{
+		{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
+		{ID: "a_wrk", Name: "coder", Runtime: ir.KindPi, Options: map[string]any{"thinking": "low"}},
+	}
+	chat := protocol.Chat{ID: "c1", SessionID: "ses_s"}
+
+	want := RuntimeModel{Runtime: ir.KindClaude, Model: "opus", Effort: "high"}
+	if got := s.ChatModel(chat); got != want {
+		t.Fatalf("ChatModel before the session reports = %+v, want %+v", got, want)
+	}
+
+	sup := s.addSession("ses_s")
+	sup.loaded = true
+	sup.add(ir.Event{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Model: "claude-opus-5-5"}})
+	sup.add(ir.Event{Seq: 2, Type: ir.SessionUpdated, Session: &ir.SessionInfo{}})
+	want.Model = "claude-opus-5-5"
+	if got := s.ChatModel(chat); got != want {
+		t.Fatalf("ChatModel after the session reports = %+v, want %+v", got, want)
+	}
+
+	sup.setEvents([]ir.Event{
+		{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"}},
+		{Seq: 2, Type: ir.SessionReset, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-sonnet-5-5"}},
+		{Seq: 3, Type: ir.SessionUpdated, Session: &ir.SessionInfo{}},
+	})
+	if got := s.Session("ses_s").Model; got != "claude-sonnet-5-5" {
+		t.Fatalf("reloaded session model = %q, want the latest one", got)
+	}
+
+	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
+	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: ir.KindPi, Effort: "low"}); got != want {
+		t.Fatalf("TaskModel = %+v, want %+v", got, want)
+	}
+	gone := protocol.Task{ID: "tsk_2", Agent: "removed", SessionID: "ses_s"}
+	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: ir.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
+		t.Fatalf("TaskModel of a removed agent = %+v, want %+v", got, want)
+	}
+}
+
 func TestSessionReload(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.events["ses_1"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}

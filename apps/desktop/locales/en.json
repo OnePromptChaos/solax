@@ -86,6 +86,10 @@
   "chatMessages": "{count, plural, one {# message} other {# messages}}",
   "chatPlaceholder": "Message Solax",
   "chatAgentOn": "{agent} on {machine}",
+  "runtimeModelTip": "Runtime: {runtime}\nModel: {model}\nEffort: {effort}",
+  "@runtimeModelTip": {
+    "description": "Tooltip of the runtime, model and reasoning effort of an agent, next to the send button."
+  },
   "chatSuggestionReadme": "Ask coder to add a README to the repo",
   "@chatSuggestionReadme": {
     "description": "Sent to Solax as is when clicked."

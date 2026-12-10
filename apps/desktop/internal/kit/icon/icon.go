@@ -4,6 +4,8 @@ import (
 	"embed"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/austiecodes/solax/pkg/ir"
 )
 
 //go:embed icons/*.svg
@@ -51,6 +53,10 @@ var (
 	Chevron   = load("f7-chevron-right")
 	Send      = load("f7-arrow-up")
 	ArrowDown = load("f7-arrow-down")
+
+	Claude = load("simple-icons-claude")
+	Codex  = load("devicon-plain-codex")
+	Pi     = load("pidev-pi")
 )
 
 var byAction = map[string]*ui.SVG{
@@ -62,3 +68,16 @@ var byAction = map[string]*ui.SVG{
 }
 
 func Action(id string) *ui.SVG { return byAction[id] }
+
+var byRuntime = map[ir.Kind]*ui.SVG{
+	ir.KindClaude: Claude,
+	ir.KindCodex:  Codex,
+	ir.KindPi:     Pi,
+}
+
+func Runtime(k ir.Kind) *ui.SVG {
+	if svg, ok := byRuntime[k]; ok {
+		return svg
+	}
+	return Agent
+}
