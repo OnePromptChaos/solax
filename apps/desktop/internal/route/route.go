@@ -9,7 +9,7 @@ func Chat() string { return "/chat" }
 
 const chatPrefix = "/chat/"
 
-func ChatID(id string) string {
+func ChatPath(id string) string {
 	if id == "" {
 		return Chat()
 	}

@@ -189,6 +189,13 @@ func (sh *Shell) detailPage(r *ui.Route) {
 	})
 }
 
+func (sh *Shell) shown(loc string) bool {
+	if sh.paneOf(loc) == Main {
+		return sh.main.Get().Path() == pathOf(loc)
+	}
+	return sh.detailPath() == pathOf(loc)
+}
+
 func (sh *Shell) detailPath() string {
 	if loc, shown := sh.panel.location(); shown {
 		return pathOf(loc)
@@ -223,7 +230,7 @@ func (sh *Shell) sidebar(tb ui.Reader[ui.TitleBar], remRev *ui.Signal[uint64]) {
 		s.Grow(1), s.Padding(0, 8, 12, 8), s.Gap(1),
 	).Children(func() {
 		for _, sec := range sh.sections {
-			sec(sh.detailPath)
+			sec(sh.shown)
 		}
 	})
 	sh.footer(mainPath, remRev)
@@ -233,7 +240,7 @@ func (sh *Shell) navRow(n NavItem, mainPath func() string) {
 	label := text.ActionTitle(n.Action)
 	selected := func() bool {
 		p := mainPath()
-		return p == n.Path || (n.Path == "/chat" && strings.HasPrefix(p, "/chat/"))
+		return p == n.Path || strings.HasPrefix(p, n.Path+"/")
 	}
 	row := widget.SideRow(n.Path, selected).Label(label).Tooltip(text.Tip(label, n.Action))
 	row.Children(func() {

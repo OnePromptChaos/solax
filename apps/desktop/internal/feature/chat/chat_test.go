@@ -253,17 +253,17 @@ func TestChatRoutePinsTargetAndKeepsDrafts(t *testing.T) {
 		})
 	}, 1000, 900)
 	tt.Advance(time.Second)
-	if rt.Location() != route.ChatID(a.ID) || !tt.HasText(a.Title) {
+	if rt.Location() != route.ChatPath(a.ID) || !tt.HasText(a.Title) {
 		t.Fatalf("home selected %s, text %q", rt.Location(), tt.Texts())
 	}
 	p.state(a.ID).draft.Set("draft for A")
 	b.UpdatedAt = now.Add(time.Minute)
 	rem.UpsertChat(b)
 	tt.Frame()
-	if rt.Location() != route.ChatID(a.ID) || !tt.HasText(a.Title) {
+	if rt.Location() != route.ChatPath(a.ID) || !tt.HasText(a.Title) {
 		t.Fatal("B update switched the route")
 	}
-	rt.Push(route.ChatID(b.ID))
+	rt.Push(route.ChatPath(b.ID))
 	tt.Advance(time.Second)
 	if item, _ := tt.AccessNamed(locales.ChatPlaceholder()); item.Value != "" {
 		t.Fatalf("B got A's draft: %q", item.Value)
@@ -274,7 +274,7 @@ func TestChatRoutePinsTargetAndKeepsDrafts(t *testing.T) {
 	if item, _ := tt.AccessNamed(locales.ChatPlaceholder()); item.Value != "draft for A" {
 		t.Fatalf("A lost its draft: %q", item.Value)
 	}
-	rt.Push(route.ChatID("missing"))
+	rt.Push(route.ChatPath("missing"))
 	tt.Advance(time.Second)
 	if !tt.HasText(locales.ChatNotFound()) || tt.HasText(a.Title) || tt.HasText(b.Title) {
 		t.Fatalf("missing chat fell back to another target: %q", tt.Texts())
@@ -290,7 +290,7 @@ func TestChatShowsQueuedAndOpensRename(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	p := New(rem, nil)
-	rt := ui.NewRouter(route.ChatID("cht_a"))
+	rt := ui.NewRouter(route.ChatPath("cht_a"))
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
 			if r.Match("/chat/{id}") {
@@ -301,6 +301,15 @@ func TestChatShowsQueuedAndOpensRename(t *testing.T) {
 	tt.Advance(time.Second)
 	if !tt.HasText(locales.ChatQueued()) || tt.HasText(locales.ChatWorking()) {
 		t.Fatalf("queued state: %q", tt.Texts())
+	}
+	var errs []error
+	rem.OnError = func(err error) { errs = append(errs, err) }
+	if err := tt.Click(locales.Stop()); err != nil {
+		t.Fatalf("a queued chat cannot stop: %v", err)
+	}
+	tt.Frame()
+	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) {
+		t.Fatalf("stop on a queued chat: errors %v", errs)
 	}
 	if err := tt.Click(locales.ChatRename()); err != nil {
 		t.Fatal(err)
@@ -398,7 +407,7 @@ func TestChatSendAndRenameUseShownID(t *testing.T) {
 			}
 		}
 	}
-	pump(func() bool { return rt.Location() == route.ChatID(a.ID) })
+	pump(func() bool { return rt.Location() == route.ChatPath(a.ID) })
 	p.state(a.ID).draft.Set("for A")
 	recent := b
 	recent.UpdatedAt = now.Add(time.Minute)
@@ -415,7 +424,7 @@ func TestChatSendAndRenameUseShownID(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("no send")
 	}
-	rt.Push(route.ChatID(b.ID))
+	rt.Push(route.ChatPath(b.ID))
 	tt.Advance(time.Second)
 	p.state(b.ID).draft.Set("for B")
 	release <- struct{}{}

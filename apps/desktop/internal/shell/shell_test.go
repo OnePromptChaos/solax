@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -298,20 +299,23 @@ func TestMatch(t *testing.T) {
 
 func TestSections(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSection(func(detail func() string) { ui.Text(func() string { return "one at " + detail() }) })
-	sh.AddSection(func(_ func() string) { ui.Text("two") })
+	sh.AddSection(func(shown func(string) bool) {
+		ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
+		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Chat())) })
+	})
+	sh.AddSection(func(_ func(string) bool) { ui.Text("two") })
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("one at ") || !tt.HasText("two") {
+	if !tt.HasText("task false") || !tt.HasText("chat true") || !tt.HasText("two") {
 		t.Fatalf("sections: %q", tt.Texts())
 	}
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
-	if !tt.HasText("one at " + route.Task("tsk_1")) {
-		t.Fatalf("the section does not get the panel: %q", tt.Texts())
+	if !tt.HasText("task true") || !tt.HasText("chat true") {
+		t.Fatalf("the section does not see the panel and the main page: %q", tt.Texts())
 	}
 	sh.Run("panel.toggle")
 	settle(tt)
-	if !tt.HasText("one at ") || tt.HasText("one at "+route.Task("tsk_1")) {
+	if !tt.HasText("task false") || !tt.HasText("chat true") {
 		t.Fatalf("a hidden panel still counts: %q", tt.Texts())
 	}
 	checkClean(t, tt)

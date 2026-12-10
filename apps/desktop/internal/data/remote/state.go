@@ -62,6 +62,7 @@ type data struct {
 
 	chats     []protocol.Chat
 	logs      map[string]*chatLog
+	creating  bool
 	tasks     []protocol.Task
 	extra     map[string]*entry[protocol.Task]
 	agents    []protocol.Agent

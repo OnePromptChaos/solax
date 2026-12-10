@@ -365,3 +365,23 @@ func TestServerWithoutChats(t *testing.T) {
 		t.Fatalf("chats = %+v, want only c1 after a real chat", chats)
 	}
 }
+
+func TestCreateChatOnce(t *testing.T) {
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Role: "super", SessionID: "ses_s"}}
+	})
+	s, l, _ := connected(t, sv)
+	before := sv.count("/v1/super/chats")
+	release := sv.hold("/v1/super/chats")
+	var created []string
+	s.CreateChat(func(c protocol.Chat) { created = append(created, c.ID) })
+	s.CreateChat(func(c protocol.Chat) { created = append(created, c.ID) })
+	release()
+	l.until("chat created", func() bool { return !s.CreatingChat() })
+	if n := sv.count("/v1/super/chats") - before; n != 1 || !slices.Equal(created, []string{"c_new"}) {
+		t.Fatalf("requests %d, created %v; want one chat", n, created)
+	}
+	if chats := s.Chats(); len(chats) != 1 || chats[0].ID != "c_new" {
+		t.Fatalf("chats = %+v, want only c_new", chats)
+	}
+}

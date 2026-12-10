@@ -22,11 +22,10 @@ import (
 )
 
 type Page struct {
-	rem      *remote.State
-	open     func(loc string)
-	viewer   transcript.Viewer
-	states   map[string]*chatState
-	creating *ui.Signal[bool]
+	rem    *remote.State
+	open   func(loc string)
+	viewer transcript.Viewer
+	states map[string]*chatState
 }
 
 type chatState struct {
@@ -37,11 +36,10 @@ type chatState struct {
 
 func New(rem *remote.State, open func(loc string)) *Page {
 	return &Page{
-		rem:      rem,
-		open:     open,
-		viewer:   transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open},
-		states:   make(map[string]*chatState),
-		creating: ui.NewSignal(false),
+		rem:    rem,
+		open:   open,
+		viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open},
+		states: make(map[string]*chatState),
 	}
 }
 
@@ -59,7 +57,6 @@ func (p *Page) Reset() {
 		st.draft.Set("")
 	}
 	clear(p.states)
-	p.creating.Set(false)
 	p.viewer.Reset()
 }
 
@@ -92,7 +89,7 @@ func (p *Page) View(r *ui.Route) {
 			return ch.ID
 		}, func(id, _ string) {
 			if id != "" && rt.Location() == route.Chat() {
-				rt.Replace(route.ChatID(id))
+				rt.Replace(route.ChatPath(id))
 			}
 		})
 	}
@@ -109,6 +106,10 @@ func (p *Page) View(r *ui.Route) {
 	working := ui.NewMemo(func() bool {
 		ch, _ := selected()
 		return ch.Busy
+	})
+	stoppable := ui.NewMemo(func() bool {
+		ch, _ := selected()
+		return ch.Busy || ch.Queued
 	})
 	busy := ui.NewMemo(func() bool { return st.sending.Get() || working.Get() })
 	renameOpen := ui.NewSignal(false)
@@ -130,10 +131,10 @@ func (p *Page) View(r *ui.Route) {
 				return locales.ChatNotFound()
 			case !ready.Get():
 				return locales.ChatNotSetUp()
+			case ch.Queued && !ch.Busy:
+				return locales.ChatQueued()
 			case busy.Get():
 				return locales.ChatWorking()
-			case ch.Queued:
-				return locales.ChatQueued()
 			case len(p.rem.MessagesInChat(ch.ID)) > 0:
 				return locales.ChatMessages(len(p.rem.MessagesInChat(ch.ID)))
 			}
@@ -153,7 +154,8 @@ func (p *Page) View(r *ui.Route) {
 			})
 			ui.Show(ready, func() {
 				ui.Dynamic(func() {
-					widget.Button(locales.ChatNew(), widget.PlainButton, p.creating.Get(), p.newChat)
+					_ = rev.Get()
+					widget.Button(locales.ChatNew(), widget.PlainButton, p.rem.CreatingChat(), p.newChat)
 				})
 			})
 		},
@@ -205,7 +207,7 @@ func (p *Page) View(r *ui.Route) {
 		},
 		Disabled: func() bool { return !ready.Get() },
 		Busy:     st.sending.Get,
-		CanStop:  func() bool { return working.Get() && ready.Get() },
+		CanStop:  func() bool { return stoppable.Get() && ready.Get() },
 		Focus:    true,
 		Send:     func(text string) { p.send(id, text) },
 		Stop:     func() { p.interrupt(id) },
@@ -325,20 +327,10 @@ func (p *Page) suggestionCard(i int, sg suggestion, draft *ui.Signal[string]) {
 }
 
 func (p *Page) newChat() {
-	if p.creating.Peek() {
-		return
-	}
-	p.creating.Set(true)
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		ch, err := c.CreateSuperChat(ctx, "")
-		return func() {
-			p.rem.UpsertChat(ch)
-			if p.open != nil && ch.ID != "" {
-				p.open(route.ChatID(ch.ID))
-			}
-		}, err
-	}, func(error) {
-		p.creating.Set(false)
+	p.rem.CreateChat(func(ch protocol.Chat) {
+		if p.open != nil {
+			p.open(route.ChatPath(ch.ID))
+		}
 	})
 }
 

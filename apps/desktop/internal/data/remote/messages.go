@@ -34,6 +34,29 @@ func (s *State) DefaultChat() (protocol.Chat, bool) {
 	return s.data.chats[0], true
 }
 
+func (s *State) CreatingChat() bool { return s.data.creating }
+
+func (s *State) CreateChat(created func(protocol.Chat)) {
+	d := &s.data
+	if d.creating {
+		return
+	}
+	d.creating = true
+	s.notify()
+	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		ch, err := c.CreateSuperChat(ctx, "")
+		return func() {
+			s.UpsertChat(ch)
+			if created != nil {
+				created(ch)
+			}
+		}, err
+	}, func(error) {
+		d.creating = false
+		s.notify()
+	})
+}
+
 func (s *State) UpsertChat(c protocol.Chat) {
 	d := &s.data
 	if c.ID == "" {

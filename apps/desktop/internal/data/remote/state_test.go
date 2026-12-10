@@ -122,6 +122,7 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 		}
 		return out, true
 	}))
+	mux.HandleFunc("POST /v1/super/chats", sv.list(func() any { return protocol.Chat{ID: "c_new", SessionID: "ses_new"} }))
 	mux.HandleFunc("GET /v1/tasks", sv.list(func() any { return sv.snap.Tasks }))
 	mux.HandleFunc("GET /v1/agents", sv.list(func() any { return sv.snap.Agents }))
 	mux.HandleFunc("GET /v1/projects", sv.list(func() any { return sv.snap.Projects }))

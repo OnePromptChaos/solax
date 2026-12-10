@@ -219,3 +219,44 @@ func TestLatestChatMessages(t *testing.T) {
 		t.Fatalf("latest = %+v, want [two three]", got)
 	}
 }
+
+func TestStopQueuedChatCancelsUserInputs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a',
+		agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"},
+		agentDef{Name: "coder", Runtime: ir.KindClaude},
+	)
+	ids := agentIDs(t, e)
+	chat, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	super := model.Actor{Kind: model.AuthorSuper, ID: ids["router"], OwnerID: e.owner.ID, SessionID: chat.SessionID}
+	j, err := service.Dispatch(ctx, super, "coder", "", "fix the login bug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CancelTask(ctx, e.human, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.InterruptSuperChat(ctx, e.human, chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
+	if err != nil || len(pending) != 1 || !pending[0].System {
+		t.Fatalf("pending = %+v, %v; want only the system note", pending, err)
+	}
+	msgs, err := service.SuperMessages(ctx, e.human, chat.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.Text == "hello" {
+			t.Fatalf("the cancelled message is still in the chat: %+v", msgs)
+		}
+	}
+}

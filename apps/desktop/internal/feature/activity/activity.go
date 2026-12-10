@@ -1,7 +1,6 @@
 package activity
 
 import (
-	"context"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -17,7 +16,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -79,7 +77,7 @@ func (sb *Sidebar) project(id string) (protocol.Project, bool) {
 	return protocol.Project{}, false
 }
 
-func (sb *Sidebar) View(detail func() string) {
+func (sb *Sidebar) View(shown func(loc string) bool) {
 	c := ui.Current()
 	remRev := widget.Track(sb.rem)
 	inbRev := widget.Track(sb.inb)
@@ -122,7 +120,7 @@ func (sb *Sidebar) View(detail func() string) {
 		_ = inbRev.Get()
 		chats := sb.rem.Chats()
 		if len(chats) > 0 {
-			sb.chats(chats)
+			sb.chats(chats, shown)
 		}
 		tasks, runs := sb.rem.Tasks(), sb.rem.Workflows().Runs
 		if len(tasks) == 0 && len(runs) == 0 {
@@ -136,14 +134,14 @@ func (sb *Sidebar) View(detail func() string) {
 		}
 		sb.workspaces(all, sp)
 		l := all.In(sp)
-		sb.list("needs", locales.SideNeedsYou(), all.Needs, needsShown, detail, sb.needsRow)
-		sb.list("working", locales.SideWorking(), l.Working, workingShown, detail, func(it work.Item, detail func() string) {
-			sb.workingRow(it, detail, tick)
+		sb.list("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
+		sb.list("working", locales.SideWorking(), l.Working, workingShown, shown, func(it work.Item, shown func(string) bool) {
+			sb.workingRow(it, shown, tick)
 		})
 		today, yesterday, earlier := days(l.Ended, sb.now())
-		sb.list("today", locales.SideToday(), today, endedShown, detail, sb.endedRow)
-		sb.list("yesterday", locales.SideYesterday(), yesterday, endedShown, detail, sb.endedRow)
-		sb.list("earlier", locales.SideEarlier(), earlier, endedShown, detail, sb.endedRow)
+		sb.list("today", locales.SideToday(), today, endedShown, shown, sb.endedRow)
+		sb.list("yesterday", locales.SideYesterday(), yesterday, endedShown, shown, sb.endedRow)
+		sb.list("earlier", locales.SideEarlier(), earlier, endedShown, shown, sb.endedRow)
 		if hasProj && len(l.Working)+len(l.Ended) == 0 {
 			ui.Text(locales.SideEmptyIn(proj.Name)).Style(
 				s.FontSize(12.5), s.TextColor(theme.TextFaint), s.Padding(10, 10, 0, 10),
@@ -152,7 +150,7 @@ func (sb *Sidebar) View(detail func() string) {
 	})
 }
 
-func (sb *Sidebar) chats(chats []protocol.Chat) {
+func (sb *Sidebar) chats(chats []protocol.Chat, shown func(string) bool) {
 	ui.Row().Key("head-chats").Style(
 		s.Height(28), s.Margin(8, 0, 2, 0), s.Padding(0, 4, 0, 8), s.Gap(6), s.Align(s.Center),
 	).Children(func() {
@@ -166,20 +164,20 @@ func (sb *Sidebar) chats(chats []protocol.Chat) {
 		if i == 5 && !open {
 			break
 		}
-		sb.chatRow(ch)
+		sb.chatRow(ch, shown)
 	}
 	if len(chats) > 5 {
 		moreButton("chats", len(chats)-5, open, func() { sb.more.Toggle("chats") })
 	}
 }
 
-func (sb *Sidebar) chatRow(ch protocol.Chat) {
+func (sb *Sidebar) chatRow(ch protocol.Chat, shown func(string) bool) {
 	title := ch.Title
 	if title == "" {
 		title = locales.ChatUntitled()
 	}
-	target := route.ChatID(ch.ID)
-	row := widget.SideRow("chat-"+ch.ID, nil).Label(title).Tooltip(title)
+	target := route.ChatPath(ch.ID)
+	row := widget.SideRow("chat-"+ch.ID, func() bool { return shown(target) }).Label(title).Tooltip(title)
 	row.Children(func() {
 		ui.Row().Style(s.Width(14), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 			if ch.Busy {
@@ -193,21 +191,15 @@ func (sb *Sidebar) chatRow(ch protocol.Chat) {
 			ui.Icon(sym).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
 		})
 		ui.Text(title).Style(s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		ui.Text(text.Since(ch.UpdatedAt)).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		if !ch.UpdatedAt.IsZero() {
+			ui.Text(text.Since(ch.UpdatedAt)).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		}
 	})
 	row.OnClick(func() { sb.open(target) })
 }
 
 func (sb *Sidebar) newChat() {
-	sb.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		ch, err := c.CreateSuperChat(ctx, "")
-		return func() {
-			sb.rem.UpsertChat(ch)
-			if ch.ID != "" {
-				sb.open(route.ChatID(ch.ID))
-			}
-		}, err
-	}, nil)
+	sb.rem.CreateChat(func(ch protocol.Chat) { sb.open(route.ChatPath(ch.ID)) })
 }
 
 func days(items []work.Item, now time.Time) (today, yesterday, earlier []work.Item) {
@@ -237,22 +229,22 @@ func heading(key, title string, n int) {
 	})
 }
 
-type rowView func(it work.Item, detail func() string)
+type rowView func(it work.Item, shown func(loc string) bool)
 
-func (sb *Sidebar) list(key, title string, items []work.Item, shown int, detail func() string, row rowView) {
+func (sb *Sidebar) list(key, title string, items []work.Item, limit int, shown func(string) bool, row rowView) {
 	if len(items) == 0 {
 		return
 	}
 	heading(key, title, len(items))
 	open := sb.more.Has(key)
 	for i, it := range items {
-		if i == shown && !open {
+		if i == limit && !open {
 			break
 		}
-		row(it, detail)
+		row(it, shown)
 	}
-	if len(items) > shown {
-		moreButton(key, len(items)-shown, open, func() { sb.more.Toggle(key) })
+	if len(items) > limit {
+		moreButton(key, len(items)-limit, open, func() { sb.more.Toggle(key) })
 	}
 }
 
@@ -293,9 +285,9 @@ func taskTip(j protocol.Task) string {
 	return j.Label(j.Agent) + "\n" + text.Clip(j.Prompt, 300)
 }
 
-func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
+func (sb *Sidebar) item(it work.Item, shown func(string) bool, lead, tail func()) {
 	target := loc(it)
-	selected := func() bool { return detail() == target }
+	selected := func() bool { return shown(target) }
 	row := widget.SideRow(it.ID(), selected).Label(it.Title()).Tooltip(tip(it))
 	row.Children(func() {
 		ui.Row().Style(s.Width(14), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(lead)
@@ -310,14 +302,14 @@ func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
 		tail()
 	})
 	row.OnClick(func() {
-		if ui.Untrack(detail) != target {
+		if !ui.Untrack(selected) {
 			sb.open(target)
 		}
 	})
 }
 
-func (sb *Sidebar) needsRow(it work.Item, detail func() string) {
-	sb.item(it, detail, func() { widget.StatusIcon(it.State(), true, 12) }, func() {
+func (sb *Sidebar) needsRow(it work.Item, shown func(string) bool) {
+	sb.item(it, shown, func() { widget.StatusIcon(it.State(), true, 12) }, func() {
 		if it.Asks() {
 			widget.Chip(locales.TagAsks(), widget.MarkWarn)
 			return
@@ -326,22 +318,22 @@ func (sb *Sidebar) needsRow(it work.Item, detail func() string) {
 	})
 }
 
-func (sb *Sidebar) workingRow(it work.Item, detail func() string, tick *ui.Signal[uint64]) {
+func (sb *Sidebar) workingRow(it work.Item, shown func(string) bool, tick *ui.Signal[uint64]) {
 	started := it.Started()
-	sb.item(it, detail, func() { widget.StatusIcon(it.State(), false, 12) }, func() {
+	sb.item(it, shown, func() { widget.StatusIcon(it.State(), false, 12) }, func() {
 		ui.Text(func() string {
 			_ = tick.Get()
 			return text.Elapsed(sb.now().Sub(started))
 		}).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 	})
 	for _, j := range it.Tasks {
-		sb.step(j, detail)
+		sb.step(j, shown)
 	}
 }
 
-func (sb *Sidebar) step(j protocol.Task, detail func() string) {
+func (sb *Sidebar) step(j protocol.Task, shown func(string) bool) {
 	target := route.Task(j.ID)
-	selected := func() bool { return detail() == target }
+	selected := func() bool { return shown(target) }
 	row := widget.SideRow(j.ID, selected).Label(j.Title).Tooltip(taskTip(j)).Style(
 		s.Height(26), s.Padding(0, 8, 0, 30),
 	)
@@ -352,7 +344,7 @@ func (sb *Sidebar) step(j protocol.Task, detail func() string) {
 		ui.Text(j.Agent).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 	})
 	row.OnClick(func() {
-		if ui.Untrack(detail) != target {
+		if !ui.Untrack(selected) {
 			sb.open(target)
 		}
 	})
@@ -364,12 +356,12 @@ func taskNumber(j protocol.Task) {
 	}
 }
 
-func (sb *Sidebar) endedRow(it work.Item, detail func() string) {
+func (sb *Sidebar) endedRow(it work.Item, shown func(string) bool) {
 	svg := icon.Agent
 	if it.Run != nil {
 		svg = icon.Workflow
 	}
-	sb.item(it, detail, func() {
+	sb.item(it, shown, func() {
 		if it.Failed() {
 			widget.StatusIcon(it.State(), false, 12)
 			return

@@ -53,7 +53,51 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) err
 	if err != nil || ses.ID == "" {
 		return err
 	}
+	if !ses.Live {
+		if ses, err = cancelQueuedInputs(ctx, ses.ID); err != nil {
+			return err
+		}
+	}
 	return interrupt(ctx, ag, ses)
+}
+
+func cancelQueuedInputs(ctx context.Context, sessionID model.ID) (model.Session, error) {
+	var (
+		ses  model.Session
+		post afterCommit
+	)
+	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post = nil
+		var err error
+		if ses, err = model.GetSession(ctx, tx, sessionID); err != nil || ses.Live {
+			return err
+		}
+		ag, err := model.GetAgent(ctx, tx, ses.AgentID)
+		if err != nil {
+			return err
+		}
+		m, err := model.GetMachine(ctx, tx, ag.MachineID)
+		if err != nil {
+			return err
+		}
+		pending, err := model.ListPendingInputs(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		for _, in := range pending {
+			if in.System || in.Batch != "" {
+				continue
+			}
+			if _, err := cancelPendingInput(ctx, tx, m.OwnerID, in, &post); err != nil {
+				return err
+			}
+		}
+		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
+	})
+	if err == nil {
+		post.run()
+	}
+	return ses, err
 }
 
 func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {

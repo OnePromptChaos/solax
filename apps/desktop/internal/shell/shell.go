@@ -22,7 +22,7 @@ const (
 
 type Page func(r *ui.Route)
 
-type Section func(detail func() string)
+type Section func(shown func(loc string) bool)
 
 type NavItem struct {
 	Path   string

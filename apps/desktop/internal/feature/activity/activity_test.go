@@ -63,7 +63,7 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 	})
 	f.s.now = midday
 	f.tt = ui.NewTester(func() {
-		ui.ScrollView().Style(s.Width(300), s.Height(s.Fill)).Children(func() { f.s.View(f.detail.Get) })
+		ui.ScrollView().Style(s.Width(300), s.Height(s.Fill)).Children(func() { f.s.View(func(loc string) bool { return f.detail.Get() == loc }) })
 	}, 300, 2000)
 	return f
 }
