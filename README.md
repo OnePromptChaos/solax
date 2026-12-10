@@ -190,6 +190,18 @@ runtimes:
     - ~/bin/claude          # the claude runtime uses this binary
 ```
 
+### Codex profiles
+
+Use `--option profile=NAME` when you add a Codex agent. Solax reads
+`NAME.config.toml` from the base `CODEX_HOME` and applies its settings
+over `config.toml`. The profile can replace a base setting and keep the
+other settings in the same table.
+
+Solax runs Codex with a separate home for each session. It links the base
+instructions, authentication, skills, rules, plugins and hooks when these
+files exist. Session history stays in the separate home. Running
+`codex resume` from the base home does not show those sessions.
+
 ## Language
 
 The CLI and the desktop app speak English or Simplified Chinese.
