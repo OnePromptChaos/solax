@@ -393,7 +393,7 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 			if step.state == "ask" {
 				title = locales.WorkflowWaitsForAnswer()
 			}
-			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(title).Selectable().Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			if agent != "" {
 				widget.Chip(agent, widget.MarkQuiet)
 			}
@@ -405,7 +405,7 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 				activityLine(act, stCopy)
 			}
 		case "ask":
-			ui.Text(label).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted))
+			ui.Text(label).Selectable().Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted))
 		case "failed":
 			if msg := stepError(step); msg != "" {
 				ui.Text(msg).Selectable().Style(
@@ -444,7 +444,7 @@ func liveTime(tl timeline, step tlStep, state string, colored bool) {
 
 func activityLine(act, state string) {
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Text("› " + act).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Text("› " + act).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.Box().Style(s.Width(6), s.Height(13), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 			pal := theme.Peek(p.Theme())
 			p.AnimationFrameRate(2)

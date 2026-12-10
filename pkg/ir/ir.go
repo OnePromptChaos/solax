@@ -11,9 +11,10 @@ const (
 	KindPi     Kind = "pi"
 	KindCodex  Kind = "codex"
 	KindClaude Kind = "claude"
+	KindAgy    Kind = "agy"
 )
 
-var BuiltinKinds = []Kind{KindPi, KindCodex, KindClaude}
+var BuiltinKinds = []Kind{KindPi, KindCodex, KindClaude, KindAgy}
 
 type SessionRef struct {
 	Kind     Kind   `json:"kind"`

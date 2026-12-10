@@ -53,10 +53,12 @@ func (p *Page) View(r *ui.Route) {
 		c := ui.Current()
 		c.Post(func() { draft.Set("") })
 	}
-
 	r.Title(func() string {
 		_ = rev.Get()
 		if j, ok := p.rem.Task(id); ok {
+			if j.Number > 0 {
+				return j.Code() + " · " + j.Title
+			}
 			return j.Title
 		}
 		return id
@@ -101,7 +103,11 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 		TitleFunc: func() string { return task().Title },
 		SubFunc: func() string {
 			j := task()
-			return j.Agent + " · " + text.StateWord(string(j.State))
+			sub := j.Agent + " · " + text.StateWord(string(j.State))
+			if j.Number > 0 {
+				sub = j.Code() + " · " + sub
+			}
+			return sub
 		},
 		Actions: func() {
 			ui.Show(func() bool { return task().State.Active() }, func() {
@@ -210,7 +216,7 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 func (p *Page) place(task func() protocol.Task) {
 	part := func(svg *ui.SVG, label func() string) {
 		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	}
 	part(icon.Agent, func() string { return task().Agent })
 	ui.Show(func() bool { return task().Project != "" }, func() {

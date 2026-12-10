@@ -298,6 +298,7 @@ func TestParseEvent(t *testing.T) {
 		want chatEvent
 	}{
 		{"[task tsk_9] agent coder: done", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "done"}},
+		{"[task tsk_9 T-12] agent coder: done", chatEvent{kind: "task", id: "tsk_9", code: "T-12", name: "coder", state: "done"}},
 		{"[task tsk_9] agent coder: cancelled by the user", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "cancelled"}},
 		{"[workflow wfl_1] timeline-demo: done", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "done"}},
 		{"[workflow wfl_1] fix: tests: failed", chatEvent{kind: "workflow", id: "wfl_1", name: "fix: tests", state: "failed"}},
@@ -377,6 +378,28 @@ func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
 	}
 	if got := chatInputEvents(msgs, evs); got["m1"] != 1 || got["m2"] != 2 || got["m3"] != 3 {
 		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
+	}
+}
+
+func TestLinkTarget(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"file:///Users/mengyihua/p900-aistack/README.md", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"file:///Users/mengyihua/p900-aistack/README.md#L277", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"file:///Users/mengyihua/Documents/Obsidian%20Vault/note.md#L10-L20", "/Users/mengyihua/Documents/Obsidian Vault/note.md", true},
+		{"/Users/mengyihua/p900-aistack/README.md#L10", "/Users/mengyihua/p900-aistack/README.md", true},
+		{"https://github.com/myh1222/solax", "https://github.com/myh1222/solax", true},
+		{"mailto:a@b.com", "mailto:a@b.com", true},
+		{"javascript:alert(1)", "", false},
+		{"", "", false},
+	} {
+		got, ok := linkTarget(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("linkTarget(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
 	}
 }
 

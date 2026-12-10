@@ -1,6 +1,9 @@
 package transcript
 
 import (
+	"net/url"
+	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -131,6 +134,9 @@ func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
 			)
 		})
 	case blockReply:
+		if v.md.OnLink == nil {
+			v.md.OnLink = openLink
+		}
 		ui.Column().Selectable().Children(func() {
 			if blk.Peek().live {
 				markdown.Stream(
@@ -192,9 +198,20 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 		}
 		switch ev.kind {
 		case "task":
+			code := ev.code
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
 					out.detail = j.Title
+					if j.Number > 0 {
+						code = j.Code()
+					}
+				}
+			}
+			if code != "" {
+				if out.detail != "" {
+					out.detail = code + " · " + out.detail
+				} else {
+					out.detail = code
 				}
 			}
 		case "workflow":
@@ -586,4 +603,46 @@ func failure(st step) string {
 		return locales.StepExit(*st.tool.ExitCode)
 	}
 	return locales.StateFailed()
+}
+
+func linkTarget(dest string) (string, bool) {
+	s := strings.TrimSpace(dest)
+	if s == "" {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+		return s, true
+	case "file":
+		if u.Path == "" {
+			return "", false
+		}
+		return u.Path, true
+	case "":
+		if strings.HasPrefix(u.Path, "/") {
+			return u.Path, true
+		}
+	}
+	return "", false
+}
+
+func openLink(dest string) {
+	target, ok := linkTarget(dest)
+	if !ok {
+		return
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", target)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	_ = cmd.Start()
 }

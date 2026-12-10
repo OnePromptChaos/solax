@@ -129,7 +129,7 @@ func (p *Page) View(r *ui.Route) {
 						_ = rev.Get()
 						sa, _ := p.rem.SuperAgent()
 						return locales.ChatAgentOn(sa.Name, sa.Machine)
-					}).Style(
+					}).Selectable().Style(
 						s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 					)
 				})

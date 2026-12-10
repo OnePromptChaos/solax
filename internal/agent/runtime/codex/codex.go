@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -86,13 +89,20 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err != nil {
 		return nil, err
 	}
-	logw := dir.Log()
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: []string{"app-server"}, Dir: spec.Dir, Env: spec.Env, Stderr: logw})
+	env, tempDir, err := prepareProfileHome(dir.Path, spec)
 	if err != nil {
 		return nil, err
 	}
+	logw := dir.Log()
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: []string{"app-server"}, Dir: spec.Dir, Env: env, Stderr: logw})
+	if err != nil {
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+		return nil, err
+	}
 	s := &session{
-		p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, spec: spec,
+		p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, spec: spec, tempDir: tempDir,
 		kick: make(chan struct{}, 1), done: make(chan struct{}),
 		seen: map[string]bool{}, skills: map[string]string{}, cmds: ir.MergeCommands(builtinCommands, terminalCommands),
 	}
@@ -104,6 +114,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	thread, err := s.handshake(hctx, spec)
 	if err != nil {
 		_ = p.Stop(context.WithoutCancel(ctx), time.Second)
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
 		return nil, fmt.Errorf("codex: %w (stderr: %s)", err, proc.LastLine(p.StderrTail()))
 	}
 	s.mu.Lock()
@@ -280,11 +293,12 @@ func fullAccess() map[string]any {
 }
 
 type session struct {
-	p    *proc.Proc
-	peer *framing.Peer
-	em   *proc.Emitter
-	log  io.Writer
-	spec agent.SessionSpec
+	p       *proc.Proc
+	peer    *framing.Peer
+	em      *proc.Emitter
+	log     io.Writer
+	spec    agent.SessionSpec
+	tempDir string
 
 	send sync.Mutex
 	kick chan struct{}
@@ -530,7 +544,73 @@ func (s *session) Close(ctx context.Context) error {
 		_, _ = s.Send(ictx, ir.Input{Mode: ir.ModeInterrupt})
 		cancel()
 	}
-	return s.p.Stop(ctx, 3*time.Second)
+	err := s.p.Stop(ctx, 3*time.Second)
+	if s.tempDir != "" {
+		_ = os.RemoveAll(s.tempDir)
+	}
+	return err
+}
+
+func prepareProfileHome(stateDir string, spec agent.SessionSpec) (map[string]string, string, error) {
+	profile := strings.TrimSpace(spec.Option("profile", ""))
+	if profile == "" {
+		return spec.Env, "", nil
+	}
+	if strings.ContainsAny(profile, "/\\") || profile == "." || profile == ".." || strings.Contains(profile, "..") {
+		return nil, "", fmt.Errorf("codex: invalid profile %q: %w", profile, errs.ErrInvalid)
+	}
+	baseHome := strings.TrimSpace(spec.Env["CODEX_HOME"])
+	if baseHome == "" {
+		baseHome = strings.TrimSpace(os.Getenv("CODEX_HOME"))
+	}
+	if baseHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, "", fmt.Errorf("codex: resolve home dir: %w", err)
+		}
+		baseHome = filepath.Join(home, ".codex")
+	}
+	profileCfg := filepath.Join(baseHome, profile+".config.toml")
+	if _, err := os.Stat(profileCfg); err != nil {
+		return nil, "", fmt.Errorf("codex: profile %q config not found at %s: %w", profile, profileCfg, err)
+	}
+	var profileHome, tempDir string
+	if stateDir != "" {
+		profileHome = filepath.Join(stateDir, "codex-home")
+		if err := os.MkdirAll(profileHome, 0o700); err != nil {
+			return nil, "", fmt.Errorf("codex: create profile home: %w", err)
+		}
+	} else {
+		var err error
+		tempDir, err = os.MkdirTemp("", "solax-codex-*")
+		if err != nil {
+			return nil, "", fmt.Errorf("codex: create temp profile home: %w", err)
+		}
+		profileHome = tempDir
+	}
+	cfgLink := filepath.Join(profileHome, "config.toml")
+	_ = os.Remove(cfgLink)
+	if err := os.Symlink(profileCfg, cfgLink); err != nil {
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+		return nil, "", fmt.Errorf("codex: link profile config: %w", err)
+	}
+	for _, name := range []string{"AGENTS.md", "skills", "auth.json", "rules"} {
+		src := filepath.Join(baseHome, name)
+		if _, err := os.Lstat(src); err != nil {
+			continue
+		}
+		dst := filepath.Join(profileHome, name)
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		_ = os.Symlink(src, dst)
+	}
+	env := make(map[string]string, len(spec.Env)+1)
+	maps.Copy(env, spec.Env)
+	env["CODEX_HOME"] = profileHome
+	return env, tempDir, nil
 }
 
 func (s *session) HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte) {

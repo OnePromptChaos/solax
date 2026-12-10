@@ -13,6 +13,8 @@ import (
 
 var InstallDirs = []string{
 	"~/.local/bin",
+	"~/.gemini/antigravity/bin",
+	"~/Library/Application Support/Antigravity/bin",
 	"~/.claude/local",
 	"~/bin",
 	"/opt/homebrew/bin",

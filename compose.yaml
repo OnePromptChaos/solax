@@ -1,0 +1,15 @@
+services:
+  solax:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: solax:local
+    container_name: solax
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8740:8740"
+    volumes:
+      - solax-data:/data
+
+volumes:
+  solax-data:

@@ -225,7 +225,13 @@ func tip(it work.Item) string {
 	return taskTip(*it.Task)
 }
 
-func taskTip(j protocol.Task) string { return j.Agent + "\n" + text.Clip(j.Prompt, 300) }
+func taskTip(j protocol.Task) string {
+	head := j.Agent
+	if j.Number > 0 {
+		head = j.Code() + " · " + head
+	}
+	return head + "\n" + text.Clip(j.Prompt, 300)
+}
 
 func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
 	target := loc(it)
@@ -233,6 +239,9 @@ func (sb *Sidebar) item(it work.Item, detail func() string, lead, tail func()) {
 	row := widget.SideRow(it.ID(), selected).Label(it.Title()).Tooltip(tip(it))
 	row.Children(func() {
 		ui.Row().Style(s.Width(14), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(lead)
+		if it.Task != nil && it.Task.Number > 0 {
+			ui.Text(it.Task.Code()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		}
 		attrs := []s.Attr{s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
 		if it.Unread {
 			attrs = append(attrs, s.FontWeight(600))
@@ -278,6 +287,9 @@ func (sb *Sidebar) step(j protocol.Task, detail func() string) {
 	)
 	row.Children(func() {
 		widget.StatusIcon(string(j.State), false, 11)
+		if j.Number > 0 {
+			ui.Text(j.Code()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		}
 		ui.Text(j.Title).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		ui.Text(j.Agent).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 	})

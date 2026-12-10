@@ -75,7 +75,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				ref := ev.Session.Ref
 				ses.Ref = &ref
 			}
-		case ir.SessionReset:
+		case ir.SessionUpdated, ir.SessionReset:
 			if ev.Session != nil && ev.Session.Ref.NativeID != "" {
 				ref := ev.Session.Ref
 				ses.Ref = &ref
