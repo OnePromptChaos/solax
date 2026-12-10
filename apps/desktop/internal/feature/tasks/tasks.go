@@ -210,7 +210,7 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 func (p *Page) place(task func() protocol.Task) {
 	part := func(svg *ui.SVG, label func() string) {
 		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-		ui.Text(label).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	}
 	part(icon.Agent, func() string { return task().Agent })
 	ui.Show(func() bool { return task().Project != "" }, func() {

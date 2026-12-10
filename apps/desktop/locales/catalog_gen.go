@@ -4250,6 +4250,42 @@ func (msgs Messages) ShowLess() string {
 	return Catalog.Format(msgs.locale, "showLess", nil)
 }
 
+// CopyLocalPath says "Copy File Path"
+// in the language the app shows.
+func CopyLocalPath() string {
+	return i18n.Say(func(l string) string { return In(l).CopyLocalPath() })
+}
+
+// CopyLocalPath says "Copy File Path"
+// in the language of msgs.
+func (msgs Messages) CopyLocalPath() string {
+	return Catalog.Format(msgs.locale, "copyLocalPath", nil)
+}
+
+// RevealLocalFile says "Reveal in Finder"
+// in the language the app shows.
+func RevealLocalFile() string {
+	return i18n.Say(func(l string) string { return In(l).RevealLocalFile() })
+}
+
+// RevealLocalFile says "Reveal in Finder"
+// in the language of msgs.
+func (msgs Messages) RevealLocalFile() string {
+	return Catalog.Format(msgs.locale, "revealLocalFile", nil)
+}
+
+// CopyHeaderText says "Copy Header Text"
+// in the language the app shows.
+func CopyHeaderText() string {
+	return i18n.Say(func(l string) string { return In(l).CopyHeaderText() })
+}
+
+// CopyHeaderText says "Copy Header Text"
+// in the language of msgs.
+func (msgs Messages) CopyHeaderText() string {
+	return Catalog.Format(msgs.locale, "copyHeaderText", nil)
+}
+
 // SideChats says "Chats"
 // in the language the app shows.
 //
