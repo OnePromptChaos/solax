@@ -29,6 +29,14 @@ type Decoder struct {
 	compact    int
 	compacting bool
 	inputs     []pendingInput
+	lead       leadText
+	inline     bool
+}
+
+type leadText struct {
+	thought agent.InlineThought
+	split   bool
+	sent    int
 }
 
 func NewDecoder() *Decoder {
@@ -132,6 +140,7 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	case "message_start":
 		if r.Message != nil && r.Message.Role == "assistant" {
 			d.msgs++
+			d.lead = leadText{}
 		}
 	case "message_update":
 		return d.update(r), nil
@@ -215,16 +224,68 @@ func (d *Decoder) update(r record) []ir.Event {
 	id := d.blockID(r.Event.ContentIndex)
 	switch r.Event.Type {
 	case "text_start":
-		out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: ir.ItemAgentMessage, Native: "text"}))
+		kind := ir.ItemAgentMessage
+		if r.Event.ContentIndex == 0 && d.inline {
+			kind = ir.ItemReasoning
+		}
+		out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: kind, Native: "text"}))
 	case "thinking_start":
 		out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Native: "thinking"}))
 	case "text_delta":
+		if r.Event.ContentIndex == 0 {
+			return append(out, d.leadDelta(id, r.Event.Delta)...)
+		}
 		out = append(out, agent.ItemDelta(d.turn, id, "text", r.Event.Delta))
 	case "thinking_delta":
 		out = append(out, agent.ItemDelta(d.turn, id, "reasoning", r.Event.Delta))
 	}
 	return out
 }
+
+func (d *Decoder) leadDelta(id, delta string) []ir.Event {
+	l := &d.lead
+	l.thought.Write(delta)
+	thought, answer, ok := l.thought.Parts()
+	if !ok {
+		kind := "text"
+		if d.inline {
+			kind = "reasoning"
+		}
+		return []ir.Event{agent.ItemDelta(d.turn, id, kind, delta)}
+	}
+	var out []ir.Event
+	if !l.split {
+		l.split, d.inline = true, true
+		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Text: thought, Native: "text"}))
+	}
+	if len(answer) > l.sent {
+		aid := answerID(id)
+		if l.sent == 0 {
+			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: aid, Kind: ir.ItemAgentMessage, Native: "text"}))
+		}
+		out = append(out, agent.ItemDelta(d.turn, aid, "text", answer[l.sent:]))
+		l.sent = len(answer)
+	}
+	return out
+}
+
+func (d *Decoder) leadDone(id, text string) []ir.Event {
+	thought, answer, ok := agent.SplitThought(text)
+	if !ok {
+		return []ir.Event{agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemAgentMessage, Text: text, Native: "text"})}
+	}
+	var out []ir.Event
+	if !d.lead.split {
+		d.inline = true
+		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Text: thought, Native: "text"}))
+	}
+	if answer != "" || d.lead.sent > 0 {
+		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: answerID(id), Kind: ir.ItemAgentMessage, Text: answer, Native: "text"}))
+	}
+	return out
+}
+
+func answerID(id string) string { return id + ":answer" }
 
 func (d *Decoder) messageEnd(r record) []ir.Event {
 	m := r.Message
@@ -255,7 +316,11 @@ func (d *Decoder) messageEnd(r record) []ir.Event {
 	for i, b := range blocks {
 		switch b.Type {
 		case "text":
-			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: d.blockID(i), Kind: ir.ItemAgentMessage, Text: b.Text, Native: "text"}))
+			if i == 0 {
+				out = append(out, d.leadDone(d.blockID(i), b.Text)...)
+			} else {
+				out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: d.blockID(i), Kind: ir.ItemAgentMessage, Text: b.Text, Native: "text"}))
+			}
 		case "thinking":
 			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: d.blockID(i), Kind: ir.ItemReasoning, Text: b.Thinking, Native: "thinking"}))
 		}
@@ -326,12 +391,20 @@ func stepAnswer(m *message) string {
 		return ""
 	}
 	var text []string
-	for _, b := range blocks {
+	for i, b := range blocks {
 		switch b.Type {
 		case "toolCall":
 			return ""
 		case "text":
-			text = append(text, b.Text)
+			t := b.Text
+			if i == 0 {
+				if _, answer, ok := agent.SplitThought(t); ok {
+					t = answer
+				}
+			}
+			if t != "" {
+				text = append(text, t)
+			}
 		}
 	}
 	return strings.Join(text, "\n")

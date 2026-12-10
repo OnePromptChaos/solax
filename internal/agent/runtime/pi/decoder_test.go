@@ -2,6 +2,7 @@ package pi
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
@@ -180,5 +181,105 @@ func TestRefusedPrompt(t *testing.T) {
 	}
 	if e := evs[3]; e.Turn.Error == nil || e.Turn.Error.Message != "pi: prompt: boom" {
 		t.Fatalf("refused turn = %+v, want the RPC error", e.Turn)
+	}
+}
+
+func TestInlineThoughtSplitsLeadText(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	start := `{"type":"message_start","message":{"role":"assistant","content":[]}}`
+	textStart := `{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0}}`
+	delta := func(s string) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":` + strconv.Quote(s) + `}}`
+	}
+	end := func(text string) string {
+		return `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":` + strconv.Quote(text) + `}],"stopReason":"stop"}}`
+	}
+	turnEnd := func(text string) string {
+		return `{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":` + strconv.Quote(text) + `}],"stopReason":"stop"}}`
+	}
+	first := "The user asks.\n</think>\n\nHi there"
+	second := "Check `a.go`.</think>Done."
+	third := "No tag here."
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		start, textStart, delta("The user asks.\n</th"), delta("ink>\n"), delta("\nHi"), delta(" there"), end(first),
+		start, textStart, delta("Check `a.go`."), delta("</think>Done."), end(second),
+		start, textStart, delta("No tag "), delta("here."), end(third), turnEnd(third),
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+
+	type ev struct {
+		typ  ir.EventType
+		id   string
+		kind string
+		text string
+	}
+	var got []ev
+	for _, e := range evs {
+		switch {
+		case e.Item != nil:
+			got = append(got, ev{e.Type, e.Item.ID, string(e.Item.Kind), e.Item.Text})
+		case e.Delta != nil:
+			got = append(got, ev{e.Type, e.Delta.ItemID, e.Delta.Kind, e.Delta.Text})
+		}
+	}
+	const (
+		m1 = "turn-1:m1:0"
+		m2 = "turn-1:m2:0"
+		m3 = "turn-1:m3:0"
+	)
+	msg, rsn := string(ir.ItemAgentMessage), string(ir.ItemReasoning)
+	want := []ev{
+		{ir.ItemStarted, m1, msg, ""},
+		{ir.ItemDelta, m1, "text", "The user asks.\n</th"},
+		{ir.ItemCompleted, m1, rsn, "The user asks."},
+		{ir.ItemStarted, m1 + ":answer", msg, ""},
+		{ir.ItemDelta, m1 + ":answer", "text", "Hi"},
+		{ir.ItemDelta, m1 + ":answer", "text", " there"},
+		{ir.ItemCompleted, m1 + ":answer", msg, "Hi there"},
+		{ir.ItemStarted, m2, rsn, ""},
+		{ir.ItemDelta, m2, "reasoning", "Check `a.go`."},
+		{ir.ItemCompleted, m2, rsn, "Check `a.go`."},
+		{ir.ItemStarted, m2 + ":answer", msg, ""},
+		{ir.ItemDelta, m2 + ":answer", "text", "Done."},
+		{ir.ItemCompleted, m2 + ":answer", msg, "Done."},
+		{ir.ItemStarted, m3, rsn, ""},
+		{ir.ItemDelta, m3, "reasoning", "No tag "},
+		{ir.ItemDelta, m3, "reasoning", "here."},
+		{ir.ItemCompleted, m3, msg, "No tag here."},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("events:\n%+v\nwant:\n%+v", got, want)
+	}
+	if last := evs[len(evs)-1]; last.Type != ir.TurnCompleted || last.Turn.Answer == nil || *last.Turn.Answer != third {
+		t.Fatalf("last event = %+v, want turn answer %q", last.Turn, third)
+	}
+}
+
+func TestInlineThoughtTurnAnswer(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	text := strconv.Quote("Plan it.</think>\n\nThe answer.")
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+text+`}],"stopReason":"stop"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+text+`}],"stopReason":"stop"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	var items []string
+	for _, e := range evs {
+		if e.Type == ir.ItemCompleted {
+			items = append(items, string(e.Item.Kind)+"="+e.Item.Text)
+		}
+	}
+	if want := []string{"reasoning=Plan it.", "agent_message=The answer."}; !slices.Equal(items, want) {
+		t.Fatalf("completed items = %q, want %q", items, want)
+	}
+	if last := evs[len(evs)-1]; last.Turn.Answer == nil || *last.Turn.Answer != "The answer." {
+		t.Fatalf("turn answer = %v, want %q", last.Turn.Answer, "The answer.")
 	}
 }
