@@ -193,8 +193,8 @@ func TestSessions(t *testing.T) {
 		Ref: &ir.SessionRef{Kind: ir.KindClaude, NativeID: "abc"}, UpdatedAt: t0}
 	atomic_(t, func(tx *sql.Tx) error { return SaveSession(ctx, tx, ses) })
 	err := Snapshot(ctx, func(tx *sql.Tx) error {
-		got, err := GetSessionFor(ctx, tx, a.ID, "tsk_1")
-		if err != nil || got.ID != ses.ID || got.TaskID != "tsk_1" || got.Ref == nil || got.Ref.NativeID != "abc" {
+		got, err := GetSession(ctx, tx, ses.ID)
+		if err != nil || got.AgentID != a.ID || got.TaskID != "tsk_1" || got.Ref == nil || got.Ref.NativeID != "abc" {
 			t.Fatalf("For = %+v, %v", got, err)
 		}
 		on, err := ListSessionsOnMachine(ctx, tx, "mch_1")
@@ -250,8 +250,8 @@ func TestMigrateDropsTasks(t *testing.T) {
 		if err != nil || len(msgs) != 1 || msgs[0].Text != "hello super" {
 			t.Fatalf("messages = %+v, %v", msgs, err)
 		}
-		ses, err := GetSessionFor(ctx, tx, "agt_a", "tsk_1")
-		if err != nil || ses.ID != "ses_1" {
+		ses, err := GetSession(ctx, tx, "ses_1")
+		if err != nil || ses.AgentID != "agt_a" || ses.TaskID != "tsk_1" {
 			t.Fatalf("session = %+v, %v", ses, err)
 		}
 		return nil

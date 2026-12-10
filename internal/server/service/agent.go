@@ -278,6 +278,13 @@ func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
 			byID[m.ID] = m
 		}
 		all, err := model.ListAgents(ctx, tx)
+		if err != nil {
+			return err
+		}
+		defaultChat, err := model.DefaultChat(ctx, tx, a.OwnerID)
+		if err != nil && !errors.Is(err, errs.ErrNotFound) {
+			return err
+		}
 		for _, ag := range all {
 			m, ok := byID[ag.MachineID]
 			if !ok {
@@ -285,13 +292,11 @@ func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
 			}
 			v := AgentView{Agent: ag, MachineName: m.Name, Online: m.Online && m.HasRuntime(ag.Runtime)}
 			if ag.Role == model.RoleSuper {
-				if ses, err := model.GetSessionFor(ctx, tx, ag.ID, ""); err == nil {
-					v.SessionID = ses.ID
-				}
+				v.SessionID = defaultChat.SessionID
 			}
 			out = append(out, v)
 		}
-		return err
+		return nil
 	})
 	return out, err
 }

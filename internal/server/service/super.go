@@ -17,70 +17,72 @@ func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message
 	return SendToSuperChat(ctx, a, "", text, "")
 }
 
-func SendToSuperMode(ctx context.Context, a model.Actor, text string, mode ir.InputMode) (model.Message, error) {
-	return SendToSuperChat(ctx, a, "", text, mode)
-}
-
 func SuperChats(ctx context.Context, a model.Actor) ([]protocol.Chat, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
-	out := []protocol.Chat{}
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		chats, err := model.ListChats(ctx, tx, a.OwnerID, 200)
+	var out []protocol.Chat
+	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+		var err error
+		out, err = listChatStates(ctx, tx, a.OwnerID)
+		return err
+	})
+	if err != nil || len(out) > 0 {
+		return out, err
+	}
+	err = model.Atomic(ctx, func(tx *sql.Tx) error {
+		ag, err := superAgent(ctx, tx)
+		if errors.Is(err, errs.ErrNotFound) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if len(chats) == 0 {
-			ag, err := superAgent(ctx, tx)
-			if errors.Is(err, errs.ErrNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			c, err := ensureDefaultChat(ctx, tx, a.OwnerID, ag.ID)
-			if err != nil {
-				return err
-			}
-			chats = []model.Chat{c}
+		if _, err := ensureDefaultChat(ctx, tx, a.OwnerID, ag.ID); err != nil {
+			return err
 		}
-		for _, c := range chats {
-			ch, err := wireChatState(ctx, tx, c)
-			if err != nil {
-				return err
-			}
-			out = append(out, ch)
-		}
-		return nil
+		out, err = listChatStates(ctx, tx, a.OwnerID)
+		return err
 	})
 	return out, err
+}
+
+func listChatStates(ctx context.Context, db model.Querier, ownerID model.ID) ([]protocol.Chat, error) {
+	chats, err := model.ListChats(ctx, db, ownerID, 200)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.Chat, 0, len(chats))
+	for _, c := range chats {
+		ch, err := wireChatState(ctx, db, c)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, nil
 }
 
 func CreateChat(ctx context.Context, a model.Actor, title string) (model.Chat, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Chat{}, err
 	}
-	title = clip(firstLine(title), 60)
 	var c model.Chat
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		now := clock()
-		var sesID model.ID
-		if ag, err := superAgent(ctx, tx); err == nil {
-			sesID = model.NewIDAt(model.PrefixSession, now)
-			if err := model.SaveSession(ctx, tx, model.Session{
-				ID: sesID, AgentID: ag.ID, State: model.SessionStopped, UpdatedAt: now,
-			}); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, errs.ErrNotFound) {
-			return err
-		}
 		c = model.Chat{
-			ID: model.NewIDAt(model.PrefixChat, now), OwnerID: a.OwnerID, SessionID: sesID, Title: title,
+			ID: model.NewIDAt(model.PrefixChat, now), OwnerID: a.OwnerID, Title: chatTitle(title),
 			CreatedAt: now, UpdatedAt: now,
 		}
-		return model.SaveChat(ctx, tx, c)
+		ag, err := superAgent(ctx, tx)
+		if errors.Is(err, errs.ErrNotFound) {
+			return model.SaveChat(ctx, tx, c)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = ensureChatSession(ctx, tx, &c, ag.ID)
+		return err
 	})
 	if err != nil {
 		return model.Chat{}, err
@@ -93,9 +95,9 @@ func RenameChat(ctx context.Context, a model.Actor, chatID model.ID, title strin
 	if err := requireHuman(a); err != nil {
 		return protocol.Chat{}, err
 	}
-	title = firstLine(title)
-	if title == "" || len([]rune(title)) > 60 {
-		return protocol.Chat{}, fmt.Errorf("%w: chat title must have 1 to 60 characters", errs.ErrInvalid)
+	title = strings.TrimSpace(firstLine(title))
+	if title == "" || len([]rune(title)) > chatTitleMax {
+		return protocol.Chat{}, fmt.Errorf("%w: chat title must have 1 to %d characters", errs.ErrInvalid, chatTitleMax)
 	}
 	var out protocol.Chat
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -117,6 +119,16 @@ func RenameChat(ctx context.Context, a model.Actor, chatID model.ID, title strin
 		Publish(ctx, a.OwnerID, PushChat, out)
 	}
 	return out, err
+}
+
+const chatTitleMax = 60
+
+func chatTitle(text string) string {
+	r := []rune(strings.TrimSpace(firstLine(text)))
+	if len(r) <= chatTitleMax {
+		return string(r)
+	}
+	return strings.TrimSpace(string(r[:chatTitleMax-1])) + "…"
 }
 
 func wireChatState(ctx context.Context, db model.Querier, c model.Chat) (protocol.Chat, error) {
@@ -184,19 +196,13 @@ func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text s
 		if err != nil {
 			return err
 		}
-		if chatID != "" {
-			chat, err = model.GetChat(ctx, tx, chatID)
-			if err != nil {
-				return err
-			}
-			if err := owned(a, chat.OwnerID); err != nil {
-				return err
-			}
-		} else {
+		if chatID == "" {
 			chat, err = ensureDefaultChat(ctx, tx, a.OwnerID, ag.ID)
-			if err != nil {
-				return err
-			}
+		} else if chat, err = model.GetChat(ctx, tx, chatID); err == nil {
+			err = owned(a, chat.OwnerID)
+		}
+		if err != nil {
+			return err
 		}
 		ses, err := ensureChatSession(ctx, tx, &chat, ag.ID)
 		if err != nil {
@@ -218,7 +224,7 @@ func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text s
 		}
 		now := clock()
 		if chat.Title == "" && !strings.HasPrefix(text, "/") {
-			chat.Title = clip(firstLine(text), 60)
+			chat.Title = chatTitle(text)
 		}
 		chat.UpdatedAt = now
 		if err := model.SaveChat(ctx, tx, chat); err != nil {
@@ -252,8 +258,10 @@ func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message,
 	}
 	var m model.Message
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		chatID := resolveChatID(ctx, tx, a.OwnerID, a.SessionID)
-		var err error
+		chatID, err := resolveChatID(ctx, tx, a.OwnerID, a.SessionID)
+		if err != nil {
+			return err
+		}
 		m, err = appendSuper(ctx, tx, a.OwnerID, chatID, model.Author{Kind: model.AuthorSuper, ID: a.ID}, model.MessageChat, text)
 		return err
 	})
@@ -272,22 +280,23 @@ func chatBusy(ctx context.Context, tx *sql.Tx, ses model.Session) (bool, error) 
 
 func ensureDefaultChat(ctx context.Context, tx *sql.Tx, ownerID, agentID model.ID) (model.Chat, error) {
 	c, err := model.DefaultChat(ctx, tx, ownerID)
-	if err == nil {
-		return c, nil
-	}
 	if !errors.Is(err, errs.ErrNotFound) {
-		return model.Chat{}, err
+		return c, err
 	}
 	now := clock()
-	ses, err := ensureSuperSession(ctx, tx, agentID)
-	if err != nil {
-		return model.Chat{}, err
+	c = model.Chat{ID: model.NewIDAt(model.PrefixChat, now), OwnerID: ownerID, CreatedAt: now, UpdatedAt: now}
+	_, err = ensureChatSession(ctx, tx, &c, agentID)
+	return c, err
+}
+
+func superChat(ctx context.Context, tx *sql.Tx, ownerID, chatID, agentID model.ID) (model.Chat, error) {
+	if chatID != "" {
+		c, err := model.GetChat(ctx, tx, chatID)
+		if !errors.Is(err, errs.ErrNotFound) {
+			return c, err
+		}
 	}
-	c = model.Chat{
-		ID: model.NewIDAt(model.PrefixChat, now), OwnerID: ownerID, SessionID: ses.ID,
-		CreatedAt: now, UpdatedAt: now,
-	}
-	return c, model.SaveChat(ctx, tx, c)
+	return ensureDefaultChat(ctx, tx, ownerID, agentID)
 }
 
 func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentID model.ID) (model.Session, error) {
@@ -313,37 +322,22 @@ func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentI
 	return ses, nil
 }
 
-func resolveChatID(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) model.ID {
+func sessionChat(ctx context.Context, db model.Querier, ownerID, sessionID model.ID) (model.Chat, error) {
 	if sessionID != "" {
-		if c, err := model.GetChatBySession(ctx, tx, sessionID); err == nil {
-			return c.ID
+		c, err := model.GetChatBySession(ctx, db, sessionID)
+		if !errors.Is(err, errs.ErrNotFound) {
+			return c, err
 		}
 	}
-	if c, err := model.DefaultChat(ctx, tx, ownerID); err == nil {
-		return c.ID
-	}
-	return ""
+	return model.DefaultChat(ctx, db, ownerID)
 }
 
-func superSession(ctx context.Context, tx *sql.Tx) (model.Session, error) {
-	ag, err := superAgent(ctx, tx)
-	if err != nil {
-		return model.Session{}, err
+func resolveChatID(ctx context.Context, db model.Querier, ownerID, sessionID model.ID) (model.ID, error) {
+	c, err := sessionChat(ctx, db, ownerID, sessionID)
+	if errors.Is(err, errs.ErrNotFound) {
+		return "", nil
 	}
-	return ensureSuperSession(ctx, tx, ag.ID)
-}
-
-func ensureSuperSession(ctx context.Context, tx *sql.Tx, agentID model.ID) (model.Session, error) {
-	ses, err := model.GetSessionFor(ctx, tx, agentID, "")
-	if err == nil {
-		return ses, nil
-	}
-	if !errors.Is(err, errs.ErrNotFound) {
-		return model.Session{}, err
-	}
-	now := clock()
-	ses = model.Session{ID: model.NewIDAt(model.PrefixSession, now), AgentID: agentID, State: model.SessionStopped, UpdatedAt: now}
-	return ses, model.SaveSession(ctx, tx, ses)
+	return c.ID, err
 }
 
 func appendSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, author model.Author, kind model.MessageKind, text string) (model.Message, error) {
@@ -376,12 +370,15 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event,
 	if err != nil {
 		return err
 	}
-	chatID := resolveChatID(ctx, tx, m.OwnerID, ses.ID)
-	msg, err := appendSuper(ctx, tx, m.OwnerID, chatID, author, kind, text)
+	chat, err := sessionChat(ctx, tx, m.OwnerID, ses.ID)
+	if err != nil && !errors.Is(err, errs.ErrNotFound) {
+		return err
+	}
+	msg, err := appendSuper(ctx, tx, m.OwnerID, chat.ID, author, kind, text)
 	if err != nil {
 		return err
 	}
-	if chat, err := model.GetChat(ctx, tx, chatID); err == nil {
+	if chat.ID != "" {
 		chat.UpdatedAt = clock()
 		if err := model.SaveChat(ctx, tx, chat); err != nil {
 			return err
@@ -389,8 +386,6 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event,
 		if err := queueChatPush(ctx, tx, chat, post); err != nil {
 			return err
 		}
-	} else if chatID != "" {
-		return err
 	}
 	post.add(func() { Publish(context.WithoutCancel(ctx), m.OwnerID, PushMessage, model.WireMessage(msg)) })
 	return nil
@@ -431,7 +426,9 @@ func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text
 		return err
 	}
 	if resolvedChatID == "" {
-		resolvedChatID = resolveChatID(ctx, tx, owner, "")
+		if resolvedChatID, err = resolveChatID(ctx, tx, owner, ""); err != nil {
+			return err
+		}
 	}
 	msg, err := appendSuper(ctx, tx, owner, resolvedChatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem, head)
 	if err != nil {
@@ -449,17 +446,6 @@ func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text
 }
 
 func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode ir.InputMode, text string) (model.ID, error) {
-	var ses model.Session
-	if chatID != "" {
-		chat, err := model.GetChat(ctx, tx, chatID)
-		if err == nil && chat.SessionID != "" {
-			ses, err = model.GetSession(ctx, tx, chat.SessionID)
-			if err == nil {
-				now := clock()
-				return chat.ID, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: mode, Text: text, System: true, CreatedAt: now})
-			}
-		}
-	}
 	ag, err := superAgent(ctx, tx)
 	if errors.Is(err, errs.ErrNotFound) {
 		return chatID, nil
@@ -467,11 +453,11 @@ func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode ir
 	if err != nil {
 		return "", err
 	}
-	chat, err := ensureDefaultChat(ctx, tx, owner, ag.ID)
+	chat, err := superChat(ctx, tx, owner, chatID, ag.ID)
 	if err != nil {
 		return "", err
 	}
-	ses, err = ensureChatSession(ctx, tx, &chat, ag.ID)
+	ses, err := ensureChatSession(ctx, tx, &chat, ag.ID)
 	if err != nil {
 		return "", err
 	}

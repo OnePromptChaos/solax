@@ -28,7 +28,7 @@ func GetChat(ctx context.Context, db Querier, id ID) (Chat, error) {
 }
 
 func GetChatBySession(ctx context.Context, db Querier, sessionID ID) (Chat, error) {
-	return scanChat(db.QueryRowContext(ctx, `SELECT `+chatCols+` FROM chats WHERE session_id = ? LIMIT 1`, sessionID))
+	return scanChat(db.QueryRowContext(ctx, `SELECT `+chatCols+` FROM chats WHERE session_id = ? AND session_id != ''`, sessionID))
 }
 
 func DefaultChat(ctx context.Context, db Querier, ownerID ID) (Chat, error) {

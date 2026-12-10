@@ -12,10 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func InterruptSuper(ctx context.Context, a model.Actor) error {
-	return InterruptSuperChat(ctx, a, "")
-}
-
 func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) error {
 	if err := requireHuman(a); err != nil {
 		return err
@@ -25,35 +21,36 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) err
 		ses model.Session
 	)
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
-		var err error
-		if ag, err = superAgent(ctx, tx); err != nil {
+		if _, err := superAgent(ctx, tx); err != nil {
 			return err
 		}
-		if chatID != "" {
-			chat, err := model.GetChat(ctx, tx, chatID)
-			if err != nil {
-				return err
+		var (
+			chat model.Chat
+			err  error
+		)
+		if chatID == "" {
+			chat, err = model.DefaultChat(ctx, tx, a.OwnerID)
+			if errors.Is(err, errs.ErrNotFound) {
+				return nil
 			}
-			if err := owned(a, chat.OwnerID); err != nil {
-				return err
-			}
-			if chat.SessionID == "" {
-				return errs.ErrNotFound
-			}
-			ses, err = model.GetSession(ctx, tx, chat.SessionID)
+		} else if chat, err = model.GetChat(ctx, tx, chatID); err == nil {
+			err = owned(a, chat.OwnerID)
+		}
+		if err != nil || chat.SessionID == "" {
 			return err
 		}
-		if chat, err := model.DefaultChat(ctx, tx, a.OwnerID); err == nil && chat.SessionID != "" {
-			ses, err = model.GetSession(ctx, tx, chat.SessionID)
+		ses, err = model.GetSession(ctx, tx, chat.SessionID)
+		if errors.Is(err, errs.ErrNotFound) {
+			ses = model.Session{}
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		ses, err = model.GetSessionFor(ctx, tx, ag.ID, "")
+		ag, err = model.GetAgent(ctx, tx, ses.AgentID)
 		return err
 	})
-	if errors.Is(err, errs.ErrNotFound) && ag.ID != "" {
-		return nil
-	}
-	if err != nil {
+	if err != nil || ses.ID == "" {
 		return err
 	}
 	return interrupt(ctx, ag, ses)

@@ -215,14 +215,23 @@ func Delivered(ctx context.Context, d Delivery) error {
 }
 
 func SessionLost(ctx context.Context, sessionID model.ID) error {
-	return model.Atomic(ctx, func(tx *sql.Tx) error {
+	var post afterCommit
+	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post = nil
 		ses, err := model.GetSession(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
 		ses.Live, ses.State, ses.UpdatedAt = false, model.SessionStopped, clock()
-		return model.SaveSession(ctx, tx, ses)
+		if err := model.SaveSession(ctx, tx, ses); err != nil {
+			return err
+		}
+		return queueChatUpdate(ctx, tx, ses, &post)
 	})
+	if err == nil {
+		post.run()
+	}
+	return err
 }
 
 func DeliveryFailed(ctx context.Context, sessionID model.ID, reason string) error {

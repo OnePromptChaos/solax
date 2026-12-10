@@ -2,8 +2,11 @@ package service_test
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"testing"
 
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/ir"
@@ -76,4 +79,114 @@ func TestMultiChatIsolation(t *testing.T) {
 	if len(m2) != 2 || m2[1].Text != "reply in chat 2" {
 		t.Fatalf("chat 2 messages after reply = %+v", m2)
 	}
+}
+
+func TestChatResultsFollowNewSuperAgent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a',
+		agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"},
+		agentDef{Name: "planner", Runtime: ir.KindClaude},
+		agentDef{Name: "coder", Runtime: ir.KindClaude},
+	)
+	ids := agentIDs(t, e)
+	chat, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	super := model.Actor{Kind: model.AuthorSuper, ID: ids["router"], OwnerID: e.owner.ID, SessionID: chat.SessionID}
+	j, err := service.Dispatch(ctx, super, "coder", "", "fix the login bug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ChatID != chat.ID {
+		t.Fatalf("task chat = %q, want %q", j.ChatID, chat.ID)
+	}
+
+	yes := true
+	if _, err := service.UpdateAgent(ctx, e.human, "planner", service.AgentPatch{Super: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CancelTask(ctx, e.human, j.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := model.GetChat(ctx, model.ReadDB, chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := model.GetSession(ctx, model.ReadDB, got.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ses.AgentID != ids["planner"] {
+		t.Fatalf("chat session agent = %q, want the new Super Agent %q", ses.AgentID, ids["planner"])
+	}
+	pending, err := model.ListPendingInputs(ctx, model.ReadDB, ses.ID)
+	if err != nil || len(pending) != 1 || pending[0].Mode != ir.ModeNote {
+		t.Fatalf("new session inputs = %+v, %v; want one note", pending, err)
+	}
+	old, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
+	if err != nil || len(old) != 0 {
+		t.Fatalf("old session inputs = %+v, %v; want none", old, err)
+	}
+}
+
+func TestChatTitleFitsRenameLimit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	long := strings.Repeat("é", 100)
+	if _, err := service.SendToSuper(ctx, e.human, long); err != nil {
+		t.Fatal(err)
+	}
+	chats, err := service.SuperChats(ctx, e.human)
+	if err != nil || len(chats) != 1 {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if n := len([]rune(chats[0].Title)); n != 60 {
+		t.Fatalf("title has %d runes, want 60", n)
+	}
+	if _, err := service.RenameChat(ctx, e.human, model.ID(chats[0].ID), chats[0].Title); err != nil {
+		t.Fatalf("rename to the auto title: %v", err)
+	}
+}
+
+func TestInterruptUnknownChat(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	if err := service.InterruptSuperChat(ctx, e.human, ""); err != nil {
+		t.Fatalf("interrupt with no chat: %v", err)
+	}
+	is(t, service.InterruptSuperChat(ctx, e.human, "cht_missing"), errs.ErrNotFound)
+}
+
+func TestChatSessionIsUnique(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	c, err := service.CreateChat(ctx, e.human, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = model.Atomic(ctx, func(tx *sql.Tx) error {
+		return model.SaveChat(ctx, tx, model.Chat{ID: "cht_dup", OwnerID: e.owner.ID, SessionID: c.SessionID})
+	})
+	if err == nil {
+		t.Fatal("two chats share one session")
+	}
+}
+
+func agentIDs(t *testing.T, e *env) map[string]model.ID {
+	t.Helper()
+	ags, err := service.Agents(context.Background(), e.human)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]model.ID{}
+	for _, a := range ags {
+		out[a.Name] = a.ID
+	}
+	return out
 }

@@ -89,7 +89,10 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	}
 	err = model.Atomic(ctx, func(tx *sql.Tx) error {
 		if a.Kind == model.AuthorSuper && a.SessionID != "" {
-			w.ChatID = resolveChatID(ctx, tx, a.OwnerID, a.SessionID)
+			var err error
+			if w.ChatID, err = resolveChatID(ctx, tx, a.OwnerID, a.SessionID); err != nil {
+				return err
+			}
 		}
 		return model.SaveWorkflow(ctx, tx, w)
 	})
@@ -449,7 +452,10 @@ func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, text
 	if w.RequestedBy == model.AuthorSuper {
 		return toSuper(ctx, tx, w.OwnerID, w.ChatID, head, text, ir.ModeFollowUp, post)
 	}
-	chatID := resolveChatID(ctx, tx, w.OwnerID, "")
+	chatID, err := resolveChatID(ctx, tx, w.OwnerID, "")
+	if err != nil {
+		return err
+	}
 	msg, err := appendSuper(ctx, tx, w.OwnerID, chatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem, head)
 	if err != nil {
 		return err

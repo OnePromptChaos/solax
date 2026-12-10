@@ -62,7 +62,9 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	}
 	var chatID model.ID
 	if a.Kind == model.AuthorSuper && a.SessionID != "" {
-		chatID = resolveChatID(ctx, tx, a.OwnerID, a.SessionID)
+		if chatID, err = resolveChatID(ctx, tx, a.OwnerID, a.SessionID); err != nil {
+			return model.Task{}, false, err
+		}
 	}
 	now := clock()
 	j = model.Task{

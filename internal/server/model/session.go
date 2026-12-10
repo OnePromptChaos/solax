@@ -27,10 +27,6 @@ func GetSession(ctx context.Context, db Querier, id ID) (Session, error) {
 	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.id = ?`, id))
 }
 
-func GetSessionFor(ctx context.Context, db Querier, agentID, taskID ID) (Session, error) {
-	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.agent_id = ? AND s.task_id = ?`, agentID, taskID))
-}
-
 func SaveSession(ctx context.Context, db Executor, s Session) error {
 	ref := ""
 	if s.Ref != nil {

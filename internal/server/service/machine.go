@@ -162,8 +162,12 @@ func normPairCode(code string) string {
 }
 
 func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello) error {
-	var owner model.ID
+	var (
+		owner model.ID
+		post  afterCommit
+	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post = nil
 		m, err := model.GetMachine(ctx, tx, machineID)
 		if err != nil {
 			return err
@@ -194,10 +198,14 @@ func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello)
 			if err := model.SaveSession(ctx, tx, ses); err != nil {
 				return err
 			}
+			if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	if err == nil {
+		post.run()
 		Publish(ctx, owner, PushMachines, nil)
 		Wake()
 	}
