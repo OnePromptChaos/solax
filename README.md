@@ -190,6 +190,17 @@ runtimes:
     - ~/bin/claude          # the claude runtime uses this binary
 ```
 
+## Docker
+
+Run `docker compose up -d --build`. The build compiles the server from
+source. Compose publishes port `8740` on the local host.
+
+The first start saves a client token next to the database. The default
+path is `/data/server/client.token`. Keep the token private. If the first
+start creates an owner but does not save the token, the next start issues
+a new client token without replacing the owner. Set `SOLAX_DB` to choose
+a database path or `SOLAX_LANG` to choose the language.
+
 ## Language
 
 The CLI and the desktop app speak English or Simplified Chinese.
