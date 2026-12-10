@@ -4249,3 +4249,24 @@ func ShowLess() string {
 func (msgs Messages) ShowLess() string {
 	return Catalog.Format(msgs.locale, "showLess", nil)
 }
+
+// CopyLocalPath says "Copy File Path".
+func CopyLocalPath() string { return In(i18n.Locale()).CopyLocalPath() }
+
+func (msgs Messages) CopyLocalPath() string {
+	return Catalog.Format(msgs.locale, "copyLocalPath", nil)
+}
+
+// RevealLocalFile says "Reveal in Finder".
+func RevealLocalFile() string { return In(i18n.Locale()).RevealLocalFile() }
+
+func (msgs Messages) RevealLocalFile() string {
+	return Catalog.Format(msgs.locale, "revealLocalFile", nil)
+}
+
+// CopyHeaderText says "Copy Header Text".
+func CopyHeaderText() string { return In(i18n.Locale()).CopyHeaderText() }
+
+func (msgs Messages) CopyHeaderText() string {
+	return Catalog.Format(msgs.locale, "copyHeaderText", nil)
+}

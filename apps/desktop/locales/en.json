@@ -678,5 +678,8 @@
   "showLess": "Show less",
   "@showLess": {
     "description": "Button under a long sidebar list that hides the rows again."
-  }
+  },
+  "copyLocalPath": "Copy File Path",
+  "revealLocalFile": "Reveal in Finder",
+  "copyHeaderText": "Copy Header Text"
 }
