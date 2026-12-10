@@ -151,6 +151,18 @@ func Claim(ctx context.Context, d Delivery) (bool, error) {
 	return err == nil, err
 }
 
+// Held reports whether the inputs of d are still claimed. Stop releases
+// the claim while the session starts.
+func Held(ctx context.Context, d Delivery) (bool, error) {
+	var held bool
+	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+		var err error
+		held, err = model.ClaimHeld(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		return err
+	})
+	return held, err
+}
+
 func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag model.Agent, m model.Machine) (protocol.SessionEnsure, error) {
 	role := protocol.RoleWorker
 	ws := protocol.Workspace{Kind: protocol.WorkspaceSuper}
@@ -181,13 +193,18 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 	return ens, nil
 }
 
-func Delivered(ctx context.Context, d Delivery) error {
+// Delivered records a delivery. It reports stopped when Stop released the
+// claim while the input was on the way, so the caller must interrupt the
+// turn.
+func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err = model.Atomic(ctx, func(tx *sql.Tx) error {
 		post = nil
-		if err := model.MarkInputsSent(ctx, tx, d.InputIDs); err != nil {
+		n, err := model.MarkClaimSent(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		if err != nil {
 			return err
 		}
+		stopped = n < len(d.InputIDs)
 		switch {
 		case d.reset:
 			if err := model.SaveFacts(ctx, tx, d.SessionID, nil); err != nil {
@@ -211,7 +228,7 @@ func Delivered(ctx context.Context, d Delivery) error {
 	if err == nil {
 		post.run()
 	}
-	return err
+	return stopped, err
 }
 
 func SessionLost(ctx context.Context, sessionID model.ID) error {

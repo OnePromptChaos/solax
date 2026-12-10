@@ -139,6 +139,52 @@ func ClaimInputs(ctx context.Context, db Executor, batch ID, ids []ID) (bool, er
 	return n == int64(len(ids)), mapErr(err)
 }
 
+func ClaimHeld(ctx context.Context, db Querier, batch ID, ids []ID) (bool, error) {
+	if len(ids) == 0 {
+		return false, nil
+	}
+	var n int
+	args := append([]any{batch}, idArgs(ids)...)
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inputs WHERE batch = ? AND sent = 0 AND id IN (`+marks(len(ids))+`)`, args...).Scan(&n)
+	return n == len(ids), mapErr(err)
+}
+
+// MarkClaimSent marks the inputs that are still in the claimed batch as
+// sent. It returns how many it marked.
+func MarkClaimSent(ctx context.Context, db Executor, batch ID, ids []ID) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	args := append([]any{batch}, idArgs(ids)...)
+	res, err := exec(ctx, db, `UPDATE inputs SET sent = 1 WHERE batch = ? AND sent = 0 AND id IN (`+marks(len(ids))+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), mapErr(err)
+}
+
+// UnqueueInputs keeps the unsent inputs of a session from starting a turn.
+// It deletes the user inputs, turns the system inputs into notes and
+// releases all claims. It returns the messages of the deleted inputs.
+func UnqueueInputs(ctx context.Context, db QueryExecutor, sessionID ID) ([]ID, error) {
+	const user = `session_id = ? AND sent = 0 AND system = 0 AND mode != 'note'`
+	rows, err := db.QueryContext(ctx, `SELECT message_id FROM inputs WHERE `+user+` AND message_id != ''`, sessionID)
+	msgs, err := collect(rows, err, func(s scanner) (ID, error) {
+		var id ID
+		return id, s.Scan(&id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := exec(ctx, db, `DELETE FROM inputs WHERE `+user, sessionID); err != nil {
+		return nil, err
+	}
+	_, err = exec(ctx, db, `UPDATE inputs SET batch = '', mode = CASE WHEN system = 1 THEN 'note' ELSE mode END
+		WHERE session_id = ? AND sent = 0`, sessionID)
+	return msgs, err
+}
+
 func marks(n int) string {
 	return "?" + strings.Repeat(", ?", n-1)
 }

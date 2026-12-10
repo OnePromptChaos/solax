@@ -220,43 +220,105 @@ func TestLatestChatMessages(t *testing.T) {
 	}
 }
 
-func TestStopQueuedChatCancelsUserInputs(t *testing.T) {
-	e := newEnv(t)
+func TestStopUnqueuesChat(t *testing.T) {
 	ctx := context.Background()
-	e.machine(t, "mac", 'a',
-		agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"},
-		agentDef{Name: "coder", Runtime: ir.KindClaude},
-	)
-	ids := agentIDs(t, e)
-	chat, err := service.CreateChat(ctx, e.human, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	super := model.Actor{Kind: model.AuthorSuper, ID: ids["router"], OwnerID: e.owner.ID, SessionID: chat.SessionID}
-	j, err := service.Dispatch(ctx, super, "coder", "", "fix the login bug")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.CancelTask(ctx, e.human, j.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.InterruptSuperChat(ctx, e.human, chat.ID); err != nil {
-		t.Fatal(err)
-	}
-	pending, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
-	if err != nil || len(pending) != 1 || !pending[0].System {
-		t.Fatalf("pending = %+v, %v; want only the system note", pending, err)
-	}
-	msgs, err := service.SuperMessages(ctx, e.human, chat.ID, 0, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range msgs {
-		if m.Text == "hello" {
-			t.Fatalf("the cancelled message is still in the chat: %+v", msgs)
+	setup := func(t *testing.T) (*env, model.Chat) {
+		e := newEnv(t)
+		e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+		chat, err := service.CreateChat(ctx, e.human, "")
+		if err != nil {
+			t.Fatal(err)
 		}
+		return e, chat
 	}
+	stop := func(t *testing.T, e *env, chat model.Chat) []model.Input {
+		t.Helper()
+		if err := service.InterruptSuperChat(ctx, e.human, chat.ID); err != nil {
+			t.Fatal(err)
+		}
+		msgs, err := service.SuperMessages(ctx, e.human, chat.ID, 0, 100)
+		if err != nil || len(msgs) != 0 {
+			t.Fatalf("messages = %+v, %v; want the stopped message removed", msgs, err)
+		}
+		pending, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pending
+	}
+	claim := func(t *testing.T) service.Delivery {
+		t.Helper()
+		ds, err := service.PendingDeliveries(ctx)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("deliveries = %+v, %v", ds, err)
+		}
+		if ok, err := service.Claim(ctx, ds[0]); !ok || err != nil {
+			t.Fatalf("Claim = %v, %v", ok, err)
+		}
+		return ds[0]
+	}
+
+	t.Run("claimed while the session starts", func(t *testing.T) {
+		e, chat := setup(t)
+		stub(t, &service.Online, func(model.ID) bool { return true })
+		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
+			t.Fatal(err)
+		}
+		d := claim(t)
+		if pending := stop(t, e, chat); len(pending) != 0 {
+			t.Fatalf("pending = %+v, want none", pending)
+		}
+		if held, err := service.Held(ctx, d); held || err != nil {
+			t.Fatalf("Held = %v, %v; want false", held, err)
+		}
+		if stopped, err := service.Delivered(ctx, d); !stopped || err != nil {
+			t.Fatalf("Delivered = %v, %v; want stopped", stopped, err)
+		}
+	})
+
+	t.Run("live session on an offline machine", func(t *testing.T) {
+		e, chat := setup(t)
+		ses, err := model.GetSession(ctx, model.ReadDB, chat.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ses.Live, ses.State = true, ir.SessionIdle
+		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
+			t.Fatal(err)
+		}
+		if pending := stop(t, e, chat); len(pending) != 0 {
+			t.Fatalf("pending = %+v, want none", pending)
+		}
+	})
+
+	t.Run("system follow-up becomes a note", func(t *testing.T) {
+		e, chat := setup(t)
+		stub(t, &service.Online, func(model.ID) bool { return true })
+		now := e.clock.now()
+		if err := model.AddInput(ctx, model.WriteDB, model.Input{
+			ID: model.NewIDAt(model.PrefixInput, now), SessionID: chat.SessionID, Mode: ir.ModeFollowUp,
+			Text: "task t1 finished", System: true, CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		claim(t)
+		pending := stop(t, e, chat)
+		if len(pending) != 1 || pending[0].Mode != ir.ModeNote || pending[0].Batch != "" {
+			t.Fatalf("pending = %+v, want one unclaimed note", pending)
+		}
+		chats, err := service.SuperChats(ctx, e.human)
+		if err != nil || len(chats) != 1 || chats[0].Queued {
+			t.Fatalf("chats = %+v, %v; want one chat that is not queued", chats, err)
+		}
+		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "next", ""); err != nil {
+			t.Fatal(err)
+		}
+		d := claim(t)
+		if d.Input.Text != "next" || !strings.Contains(strings.Join(d.Input.Reminders, "\n"), "task t1 finished") {
+			t.Fatalf("input = %+v, want the next message with the note as context", d.Input)
+		}
+	})
 }

@@ -201,6 +201,14 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 			return outcomeFailed
 		}
 	}
+	if held, err := service.Held(ctx, d); !held {
+		if err != nil {
+			log.Warn("delivery: claim check failed", "err", err)
+			return outcomeWait
+		}
+		log.Debug("delivery: inputs were stopped before delivery")
+		return outcomeRetry
+	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
 	ack, err := l.hub.Send(dctx, d.MachineID, envelope(protocol.TypeSessionDeliver, protocol.SessionDeliver{
@@ -220,9 +228,16 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+ack.Error)
 		return outcomeFailed
 	}
-	if err := service.Delivered(ctx, d); err != nil {
+	stopped, err := service.Delivered(ctx, d)
+	if err != nil {
 		log.Warn("delivery: record failed", "err", err)
 		return outcomeWait
+	}
+	if stopped {
+		log.Info("delivery: inputs were stopped on the way; interrupting the turn")
+		if err := service.SendInterrupt(dctx, d.MachineID, d.SessionID); err != nil {
+			log.Warn("delivery: interrupt failed", "err", err)
+		}
 	}
 	return outcomeDelivered
 }

@@ -12,15 +12,20 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+// InterruptSuperChat stops a chat. It interrupts the live session. When
+// the agent does not work on a turn, it also unqueues the inputs, so that
+// no new turn starts. A working agent keeps its staged inputs.
 func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
 	var (
-		ag  model.Agent
-		ses model.Session
+		ag   model.Agent
+		ses  model.Session
+		post afterCommit
 	)
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		post, ses = nil, model.Session{}
 		if _, err := superAgent(ctx, tx); err != nil {
 			return err
 		}
@@ -47,57 +52,38 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) err
 		if err != nil {
 			return err
 		}
-		ag, err = model.GetAgent(ctx, tx, ses.AgentID)
-		return err
+		if ag, err = model.GetAgent(ctx, tx, ses.AgentID); err != nil {
+			return err
+		}
+		busy, _, err := chatActivity(ctx, tx, ses)
+		if err != nil {
+			return err
+		}
+		if busy && Online(ag.MachineID) {
+			return nil
+		}
+		msgs, err := model.UnqueueInputs(ctx, tx, ses.ID)
+		if err != nil {
+			return err
+		}
+		for _, id := range msgs {
+			if err := model.DeleteMessage(ctx, tx, chat.OwnerID, id); err != nil {
+				return err
+			}
+			post.add(func() {
+				Publish(context.WithoutCancel(ctx), chat.OwnerID, PushMessageDeleted, protocol.MessageDeleted{ID: string(id)})
+			})
+		}
+		return queueSessionInputsFor(ctx, tx, chat.OwnerID, ses, ag, &post)
 	})
 	if err != nil || ses.ID == "" {
 		return err
 	}
-	if !ses.Live {
-		if ses, err = cancelQueuedInputs(ctx, ses.ID); err != nil {
-			return err
-		}
+	post.run()
+	if !ses.Live || !Online(ag.MachineID) {
+		return nil
 	}
-	return interrupt(ctx, ag, ses)
-}
-
-func cancelQueuedInputs(ctx context.Context, sessionID model.ID) (model.Session, error) {
-	var (
-		ses  model.Session
-		post afterCommit
-	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		post = nil
-		var err error
-		if ses, err = model.GetSession(ctx, tx, sessionID); err != nil || ses.Live {
-			return err
-		}
-		ag, err := model.GetAgent(ctx, tx, ses.AgentID)
-		if err != nil {
-			return err
-		}
-		m, err := model.GetMachine(ctx, tx, ag.MachineID)
-		if err != nil {
-			return err
-		}
-		pending, err := model.ListPendingInputs(ctx, tx, sessionID)
-		if err != nil {
-			return err
-		}
-		for _, in := range pending {
-			if in.System || in.Batch != "" {
-				continue
-			}
-			if _, err := cancelPendingInput(ctx, tx, m.OwnerID, in, &post); err != nil {
-				return err
-			}
-		}
-		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
-	})
-	if err == nil {
-		post.run()
-	}
-	return ses, err
+	return SendInterrupt(ctx, ag.MachineID, ses.ID)
 }
 
 func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {
@@ -120,20 +106,17 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.T
 		ses, err = model.GetSession(ctx, tx, j.SessionID)
 		return err
 	})
-	if err != nil || j.State != model.TaskRunning {
+	if err != nil || j.State != model.TaskRunning || !ses.Live || !Online(ag.MachineID) {
 		return j, err
 	}
-	return j, interrupt(ctx, ag, ses)
+	return j, SendInterrupt(ctx, ag.MachineID, ses.ID)
 }
 
-func interrupt(ctx context.Context, ag model.Agent, ses model.Session) error {
-	if !ses.Live || !Online(ag.MachineID) {
-		return nil
-	}
+func SendInterrupt(ctx context.Context, machineID, sessionID model.ID) error {
 	env := protocol.Envelope{Type: protocol.TypeSessionDeliver, Payload: mustJSON(protocol.SessionDeliver{
-		SessionID: string(ses.ID), Input: ir.Input{Mode: ir.ModeInterrupt},
+		SessionID: string(sessionID), Input: ir.Input{Mode: ir.ModeInterrupt},
 	})}
-	ack, err := Send(ctx, ag.MachineID, env)
+	ack, err := Send(ctx, machineID, env)
 	if err != nil {
 		return err
 	}

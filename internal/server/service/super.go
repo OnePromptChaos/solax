@@ -143,10 +143,15 @@ func wireChatState(ctx context.Context, db model.Querier, c model.Chat) (protoco
 	if err != nil {
 		return out, err
 	}
-	sent, queued, err := model.ChatInputActivity(ctx, db, ses.ID)
-	out.Busy = ses.Live && (ses.State == ir.SessionBusy || sent)
-	out.Queued = queued
+	out.Busy, out.Queued, err = chatActivity(ctx, db, ses)
 	return out, err
+}
+
+// chatActivity reports whether the agent works on a turn of the chat
+// session, and whether inputs wait to start a turn.
+func chatActivity(ctx context.Context, db model.Querier, ses model.Session) (busy, queued bool, err error) {
+	sent, queued, err := model.ChatInputActivity(ctx, db, ses.ID)
+	return ses.Live && (ses.State == ir.SessionBusy || sent), queued, err
 }
 
 func queueChatUpdate(ctx context.Context, db model.Querier, ses model.Session, post *afterCommit) error {

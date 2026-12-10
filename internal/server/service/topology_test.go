@@ -361,7 +361,10 @@ func TestSuperStatus(t *testing.T) {
 		if err != nil || len(ds) != 1 {
 			t.Fatalf("deliveries = %+v, %v", ds, err)
 		}
-		if err := service.Delivered(ctx, ds[0]); err != nil {
+		if ok, err := service.Claim(ctx, ds[0]); !ok || err != nil {
+			t.Fatalf("Claim = %v, %v", ok, err)
+		}
+		if _, err := service.Delivered(ctx, ds[0]); err != nil {
 			t.Fatal(err)
 		}
 		return ds[0].Input
@@ -442,7 +445,10 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 		if err != nil || len(ds) != 1 {
 			t.Fatalf("deliveries = %+v, %v", ds, err)
 		}
-		if err := service.Delivered(ctx, ds[0]); err != nil {
+		if ok, err := service.Claim(ctx, ds[0]); !ok || err != nil {
+			t.Fatalf("Claim = %v, %v", ok, err)
+		}
+		if _, err := service.Delivered(ctx, ds[0]); err != nil {
 			t.Fatal(err)
 		}
 		return ds[0]
@@ -501,7 +507,10 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 		if err != nil || len(ds) != 1 {
 			t.Fatalf("deliveries = %+v, %v", ds, err)
 		}
-		if err := service.Delivered(ctx, ds[0]); err != nil {
+		if ok, err := service.Claim(ctx, ds[0]); !ok || err != nil {
+			t.Fatalf("Claim = %v, %v", ok, err)
+		}
+		if _, err := service.Delivered(ctx, ds[0]); err != nil {
 			t.Fatal(err)
 		}
 		return ds[0]
@@ -610,7 +619,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 		t.Fatalf("retry = %+v, want the first batch %+v again", retry, first)
 	}
 	claim(retry, true)
-	if err := service.Delivered(ctx, retry); err != nil {
+	if _, err := service.Delivered(ctx, retry); err != nil {
 		t.Fatal(err)
 	}
 	claim(retry, false)
@@ -619,7 +628,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 		t.Fatalf("next = %+v, want only the second input", next)
 	}
 	claim(next, true)
-	if err := service.Delivered(ctx, next); err != nil {
+	if _, err := service.Delivered(ctx, next); err != nil {
 		t.Fatal(err)
 	}
 
