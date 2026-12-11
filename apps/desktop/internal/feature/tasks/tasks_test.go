@@ -131,7 +131,7 @@ func TestOfflineTask(t *testing.T) {
 		t.Fatalf("no offline page: %q", f.tt.Texts())
 	}
 	f.click(t, locales.OpenSettings())
-	if f.rt.Location() != route.Settings() {
+	if f.rt.Location() != route.Settings {
 		t.Fatalf("Open Settings opened %q", f.rt.Location())
 	}
 }

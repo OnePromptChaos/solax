@@ -164,7 +164,7 @@ func (sh *Shell) mainPage(r *ui.Route) {
 		if sh.paneOf(loc) == Detail {
 			sh.panel.open(loc)
 		}
-		sh.main.Peek().Replace(route.Chat())
+		sh.main.Peek().Replace(route.Chat)
 	})
 }
 
@@ -274,7 +274,7 @@ func (sh *Shell) footer(mainPath func() string, remRev *ui.Signal[uint64]) {
 	).Children(func() {
 		gear := widget.IconButton(icon.Gear, text.Tip(locales.Settings(), "settings.open"), func() { sh.Run("settings.open") })
 		gear.Style(s.Dynamic(func() s.Attr {
-			if mainPath() == route.Settings() {
+			if mainPath() == route.Settings {
 				pal := theme.For()
 				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 			}

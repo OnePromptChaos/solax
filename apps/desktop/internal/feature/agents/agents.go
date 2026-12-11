@@ -199,7 +199,7 @@ func (p *Page) View(r *ui.Route) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 	queryName := func() string {
-		if rt != nil && rt.Path() == route.Agents() {
+		if rt != nil && rt.Path() == route.Agents {
 			return rt.Query("name")
 		}
 		return r.Query("name")
@@ -217,7 +217,7 @@ func (p *Page) View(r *ui.Route) {
 		agents := p.rem.Agents()
 		cur, ok, exact := pick(agents, func(a protocol.Agent) bool { return a.Name == sk.name })
 		if sk.name != "" && !exact && p.rem.Loaded() && rt != nil {
-			rt.Replace(route.Agents())
+			rt.Replace(route.Agents)
 		}
 		if ok && !sk.open {
 			p.draft.sync(cur)
@@ -609,7 +609,7 @@ func (p *Page) add(rt *ui.Router) {
 		return func() {
 			f.clear(req.Machine)
 			p.rem.UpsertAgent(a)
-			if rt != nil && ui.Untrack(rt.Path) == route.Agents() {
+			if rt != nil && ui.Untrack(rt.Path) == route.Agents {
 				rt.Replace(route.Agent(a.Name))
 			}
 			p.rem.ReloadSetup()

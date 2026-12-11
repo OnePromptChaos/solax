@@ -27,13 +27,13 @@ func TestShots(t *testing.T) {
 	}
 	for _, dark := range []bool{true, false} {
 		shots := map[string]func(cn *connector){
-			"chat": func(cn *connector) { cn.sh.Replace(route.Chat()) },
+			"chat": func(cn *connector) { cn.sh.Replace(route.Chat) },
 			"chat-empty": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) { s.Messages = nil })
 			},
 			"chat-working": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
 					s.Messages = append(s.Messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
 					s.Chats = []protocol.Chat{{ID: "cht_main", Busy: true}}
@@ -43,7 +43,7 @@ func TestShots(t *testing.T) {
 				})
 			},
 			"chat-model": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
 					sup := &s.Agents[1]
 					sup.Runtime, sup.Effort, sup.SessionID = ir.KindClaude, "high", "ses_s"
@@ -53,7 +53,7 @@ func TestShots(t *testing.T) {
 				})
 			},
 			"chat-events": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
 					sys := func(id, text string) protocol.Message {
 						return protocol.Message{ID: id, Seq: int64(len(s.Messages) + 1), Author: protocol.Author{Kind: "system"}, Text: text}
@@ -69,32 +69,32 @@ func TestShots(t *testing.T) {
 			},
 			"task": func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },
 			"agents-task": func(cn *connector) {
-				cn.sh.Replace(route.Agents())
+				cn.sh.Replace(route.Agents)
 				cn.sh.Replace(route.Task("tsk_3"))
 			},
 			"task-live": func(cn *connector) {
 				cn.sh.Replace(route.Task("tsk_1"))
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
 			},
-			"agents":          func(cn *connector) { cn.sh.Replace(route.Agents()) },
-			"agent-new":       func(cn *connector) { cn.sh.Replace(route.Agents()) },
-			"projects":        func(cn *connector) { cn.sh.Replace(route.Projects()) },
-			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects()) },
+			"agents":          func(cn *connector) { cn.sh.Replace(route.Agents) },
+			"agent-new":       func(cn *connector) { cn.sh.Replace(route.Agents) },
+			"projects":        func(cn *connector) { cn.sh.Replace(route.Projects) },
+			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects) },
 			"project-managed": func(cn *connector) { cn.sh.Replace(route.Project("prj_3")) },
-			"machines":        func(cn *connector) { cn.sh.Replace(route.Machines()) },
-			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings()) },
-			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat()) },
+			"machines":        func(cn *connector) { cn.sh.Replace(route.Machines) },
+			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings) },
+			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat) },
 			"tasks-empty": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) { s.Tasks = nil })
 			},
 			"chat-unset": func(cn *connector) {
-				cn.sh.Replace(route.Chat())
+				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) { s.Agents, s.Messages = nil, nil })
 			},
 			"palette":       func(cn *connector) { cn.sh.Run("palette.open") },
 			"confirm":       func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) },
-			"workflows":     func(cn *connector) { cn.sh.Replace(route.Workflows()) },
+			"workflows":     func(cn *connector) { cn.sh.Replace(route.Workflows) },
 			"workflow-run":  func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
 			"workflow-done": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
 			"workflow-live": func(cn *connector) {

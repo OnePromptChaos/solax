@@ -39,13 +39,13 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 	t.Helper()
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
-	f := &fixture{rt: ui.NewRouter(route.Chat())}
+	f := &fixture{rt: ui.NewRouter(route.Chat)}
 	f.rt.Transition = ui.PageNone
 	f.o = New(rem, inbox.New(local.New("", nil)), Actions{
 		Run: func(id string) bool {
 			f.runs = append(f.runs, id)
 			if id == "nav.agents" {
-				f.rt.Push(route.Agents())
+				f.rt.Push(route.Agents)
 			}
 			return true
 		},
@@ -114,7 +114,7 @@ func TestOverlay(t *testing.T) {
 	}
 	f.rt.Back()
 	f.tt.Frame()
-	if f.rt.Location() != route.Chat() {
+	if f.rt.Location() != route.Chat {
 		t.Fatalf("the launcher replaced the page: back opened %q", f.rt.Location())
 	}
 
@@ -123,7 +123,7 @@ func TestOverlay(t *testing.T) {
 	f.tt.Type("agents")
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
-	if !slices.Equal(f.runs, []string{"nav.agents"}) || f.rt.Location() != route.Agents() {
+	if !slices.Equal(f.runs, []string{"nav.agents"}) || f.rt.Location() != route.Agents {
 		t.Fatalf("the action ran %q and opened %q", f.runs, f.rt.Location())
 	}
 

@@ -88,7 +88,7 @@ func (p *Page) View(r *ui.Route) {
 			ch, _ := p.rem.DefaultChat()
 			return ch.ID
 		}, func(id, _ string) {
-			if id != "" && rt.Location() == route.Chat() {
+			if id != "" && rt.Location() == route.Chat {
 				rt.Replace(route.ChatPath(id))
 			}
 		})
@@ -288,7 +288,7 @@ func (p *Page) empty(ready *ui.Memo[bool], rt *ui.Router, draft *ui.Signal[strin
 			Detail: locales.ChatNoSolaxDetail(),
 			Action: locales.OpenAgents(), Run: func() {
 				if rt != nil {
-					rt.Push(route.Agents())
+					rt.Push(route.Agents)
 				}
 			},
 		})

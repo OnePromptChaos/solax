@@ -33,7 +33,7 @@ func Missing(spec func() MissingSpec) {
 				}
 				EmptyState(EmptySpec{
 					Icon: m.Icon, Title: locales.OfflineTitle(), Detail: detail,
-					Action: locales.OpenSettings(), Run: func() { m.Open(route.Settings()) },
+					Action: locales.OpenSettings(), Run: func() { m.Open(route.Settings) },
 				})
 			case m.Loaded && m.Gone:
 				Header(ps)

@@ -61,7 +61,7 @@ func open(t *testing.T, st *profile.Store) (*Page, *calls, *ui.Tester) {
 		UseLocal:      func() { k.useLocal++ },
 		CheckLocal:    func() { k.checked++ },
 	})
-	rt := ui.NewRouter(route.Settings())
+	rt := ui.NewRouter(route.Settings)
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) { p.View(r) })
 	}, 1240, 1400)

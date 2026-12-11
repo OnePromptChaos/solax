@@ -7,21 +7,15 @@ import (
 
 func TestPaths(t *testing.T) {
 	for _, tc := range []struct{ got, want string }{
-		{Chat(), "/chat"},
 		{Task("tsk_1"), "/tasks/tsk_1"},
 		{Task("a/b c"), "/tasks/a%2Fb%20c"},
-		{Workflows(), "/workflows"},
 		{Workflow("wfl_1"), "/workflows/wfl_1"},
 		{Workflow("fix-until-pass"), "/workflows/fix-until-pass"},
 		{Workflow("../settings"), "/workflows/..%2Fsettings"},
-		{Agents(), "/agents"},
 		{Agent("coder"), "/agents?name=coder"},
 		{Agent("a&b=c d"), "/agents?name=a%26b%3Dc+d"},
-		{Projects(), "/projects"},
 		{Project("prj_1"), "/projects?id=prj_1"},
-		{Machines(), "/machines"},
 		{Machine("mac_1"), "/machines?id=mac_1"},
-		{Settings(), "/settings"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("got %q, want %q", tc.got, tc.want)

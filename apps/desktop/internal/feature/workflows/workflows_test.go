@@ -127,20 +127,20 @@ func (f *fixture) back() {
 }
 
 func TestList(t *testing.T) {
-	f := openSample(t, route.Workflows())
+	f := openSample(t, route.Workflows)
 	f.want(t, locales.NavWorkflows(), locales.WorkflowRuns(), locales.WorkflowSaved(), "fix-until-pass", "update-and-review", locales.WorkflowAsks(), "Coder fixes, reviewer checks, until the review passes")
 	f.click(t, "update-and-review")
 	if f.rt.Location() != route.Workflow("wfl_2") {
 		t.Fatalf("the row opened %q", f.rt.Location())
 	}
 	f.back()
-	if f.rt.Location() != route.Workflows() {
+	if f.rt.Location() != route.Workflows {
 		t.Fatalf("the row replaced the list: back opened %q", f.rt.Location())
 	}
 }
 
 func TestPushes(t *testing.T) {
-	f := open(t, local.New("", nil), remote.Snapshot{}, route.Workflows())
+	f := open(t, local.New("", nil), remote.Snapshot{}, route.Workflows)
 	f.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_1", Title: "Fix the auth bug", State: "running"})
 	f.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_2", Title: "Update the docs", State: "running"})
 	f.rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_1", Title: "Fix the auth bug", State: "waiting"})
@@ -352,7 +352,7 @@ func TestWorkflowClickSurvivesUpdates(t *testing.T) {
 			name = "clicked-workflow-push"
 		}
 		t.Run(name, func(t *testing.T) {
-			f := openSample(t, route.Workflows())
+			f := openSample(t, route.Workflows)
 			f.tt.Advance(time.Second)
 			a, ok := f.tt.AccessNamed("update-and-review")
 			if !ok {

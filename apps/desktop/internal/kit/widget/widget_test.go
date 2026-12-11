@@ -280,7 +280,7 @@ func TestMissing(t *testing.T) {
 	if !tt.HasText("connection refused") || tt.HasText(locales.OfflineDetail()) {
 		t.Fatalf("no error detail: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.OpenSettings()); err != nil || len(opened) != 1 || opened[0] != route.Settings() {
+	if err := tt.Click(locales.OpenSettings()); err != nil || len(opened) != 1 || opened[0] != route.Settings {
 		t.Fatalf("Open Settings opened %q: %v", opened, err)
 	}
 

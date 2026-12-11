@@ -66,7 +66,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	chatPage := chat.New(rem, sh.Open)
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
-	sh.AddNav(nav(route.Chat(), "nav.chat", chatPage.Status))
+	sh.AddNav(nav(route.Chat, "nav.chat", chatPage.Status))
 	cn.onSwitch(chatPage.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
@@ -80,23 +80,23 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
 	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
-	sh.AddNav(nav(route.Workflows(), "nav.workflows", workflowsPage.Status))
+	sh.AddNav(nav(route.Workflows, "nav.workflows", workflowsPage.Status))
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
 	agentsPage := agents.New(rem, confirm)
 	sh.Add(shell.Main, "/agents", agentsPage.View)
-	sh.AddNav(nav(route.Agents(), "nav.agents", nil))
+	sh.AddNav(nav(route.Agents, "nav.agents", nil))
 	cn.onSwitch(agentsPage.Reset)
 
 	projectsPage := projects.New(rem, confirm)
 	sh.Add(shell.Main, "/projects", projectsPage.View)
-	sh.AddNav(nav(route.Projects(), "nav.projects", nil))
+	sh.AddNav(nav(route.Projects, "nav.projects", nil))
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem)
 	sh.Add(shell.Main, "/machines", machinesPage.View)
-	sh.AddNav(nav(route.Machines(), "nav.machines", nil))
+	sh.AddNav(nav(route.Machines, "nav.machines", nil))
 	cn.onSwitch(machinesPage.Reset)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{

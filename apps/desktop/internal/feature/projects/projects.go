@@ -84,7 +84,7 @@ func (p *Page) View(r *ui.Route) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 	queryID := func() string {
-		if rt != nil && rt.Path() == route.Projects() {
+		if rt != nil && rt.Path() == route.Projects {
 			return rt.Query("id")
 		}
 		return r.Query("id")
@@ -97,7 +97,7 @@ func (p *Page) View(r *ui.Route) {
 	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: queryID()} }, func(sk, _ syncKey) {
 		_, _, exact := pick(p.rem.Projects(), func(pr protocol.Project) bool { return pr.ID == sk.id })
 		if sk.id != "" && !exact && p.rem.Loaded() && rt != nil {
-			rt.Replace(route.Projects())
+			rt.Replace(route.Projects)
 		}
 	})
 
@@ -305,7 +305,7 @@ func (p *Page) save(rt *ui.Router) {
 		return func() {
 			f.clear()
 			p.rem.UpsertProject(pr)
-			if rt != nil && ui.Untrack(rt.Path) == route.Projects() {
+			if rt != nil && ui.Untrack(rt.Path) == route.Projects {
 				rt.Replace(route.Project(pr.ID))
 			}
 			p.rem.ReloadSetup()

@@ -63,9 +63,9 @@ func newShell(store *local.Store) *Shell {
 	s := New(rem, inbox.New(store), store)
 	rem.OnTaskEnded, rem.OnRunStopped, rem.OnSynced, rem.OnChanged = s.TaskEnded, s.RunStopped, s.TasksSynced, s.DataChanged
 	s.Add(Main, "/chat", sample("Chat"))
-	s.AddNav(NavItem{Path: route.Chat(), Action: "nav.chat", Icon: icon.Sparkles})
+	s.AddNav(NavItem{Path: route.Chat, Action: "nav.chat", Icon: icon.Sparkles})
 	s.Add(Main, "/workflows", sample("Workflows"))
-	s.AddNav(NavItem{Path: route.Workflows(), Action: "nav.workflows", Icon: icon.Workflow})
+	s.AddNav(NavItem{Path: route.Workflows, Action: "nav.workflows", Icon: icon.Workflow})
 	s.Add(Detail, "/workflows/{ref}", sample("Run"))
 	s.Add(Detail, "/tasks/{id}", sample("Task"))
 	s.Add(Main, "/settings", sample("Settings"))
@@ -92,20 +92,20 @@ func TestRouteEdge(t *testing.T) {
 	tt.Frame()
 	s.Open(route.Task("tsk_1"))
 	settle(tt)
-	if !tt.HasText("page /tasks/tsk_1") || !tt.HasText("page /chat") || s.Location() != route.Chat() {
+	if !tt.HasText("page /tasks/tsk_1") || !tt.HasText("page /chat") || s.Location() != route.Chat {
 		t.Fatalf("the task did not open beside the chat: %q", tt.Texts())
 	}
-	if want := []string{route.Chat()}; !slices.Equal(edges, want) {
+	if want := []string{route.Chat}; !slices.Equal(edges, want) {
 		t.Fatalf("edges = %q, want %q", edges, want)
 	}
 	again := newShell(store)
-	if loc, shown := again.Panel(); again.Location() != route.Chat() || loc != route.Task("tsk_1") || !shown {
+	if loc, shown := again.Panel(); again.Location() != route.Chat || loc != route.Task("tsk_1") || !shown {
 		t.Fatalf("a new shell opens %q and %q (%v)", again.Location(), loc, shown)
 	}
 
-	s.Open(route.Workflows())
+	s.Open(route.Workflows)
 	tt.Frame()
-	if want := []string{route.Chat(), route.Workflows()}; !slices.Equal(edges, want) || !tt.HasText("page /tasks/tsk_1") {
+	if want := []string{route.Chat, route.Workflows}; !slices.Equal(edges, want) || !tt.HasText("page /tasks/tsk_1") {
 		t.Fatalf("edges = %q: %q", edges, tt.Texts())
 	}
 
@@ -115,13 +115,13 @@ func TestRouteEdge(t *testing.T) {
 	if !tt.HasText("boom") {
 		t.Fatalf("no banner: %q", tt.Texts())
 	}
-	s.Open(route.Settings())
+	s.Open(route.Settings)
 	tt.Frame()
 	if tt.HasText("boom") {
 		t.Fatal("the banner stays after the route moved")
 	}
 
-	s.Replace(route.Chat())
+	s.Replace(route.Chat)
 	s.ReportError("locked")
 	tt.Frame()
 	if !tt.HasText("locked") {
@@ -166,7 +166,7 @@ func TestPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := sh.Panel(); loc != "/probe/7" || sh.Location() != route.Chat() {
+	if loc, _ := sh.Panel(); loc != "/probe/7" || sh.Location() != route.Chat {
 		t.Fatalf("the step opened %q, the middle shows %q", loc, sh.Location())
 	}
 	back := locales.ActionBack()
@@ -222,7 +222,7 @@ func TestSwitchProfile(t *testing.T) {
 	var edges []string
 	s.OnRoute(func(loc string) { edges = append(edges, loc) })
 	tt := ui.NewTester(s.View, 1300, 700)
-	s.Open(route.Workflows())
+	s.Open(route.Workflows)
 	s.Open(route.Task("tsk_1"))
 	tt.Frame()
 	s.ReportError("boom")
@@ -231,19 +231,19 @@ func TestSwitchProfile(t *testing.T) {
 	store.SetProfile("work", "http://work")
 	s.SwitchProfile()
 	tt.Frame()
-	if loc, shown := s.Panel(); tt.HasText("boom") || shown || loc != "" || s.Location() != route.Chat() {
+	if loc, shown := s.Panel(); tt.HasText("boom") || shown || loc != "" || s.Location() != route.Chat {
 		t.Fatalf("work opened %q and %q: %q", s.Location(), loc, tt.Texts())
 	}
 	store.SetProfile("home", "http://home")
 	s.SwitchProfile()
 	tt.Frame()
-	if loc, _ := s.Panel(); s.Location() != route.Workflows() || loc != route.Task("tsk_1") {
+	if loc, _ := s.Panel(); s.Location() != route.Workflows || loc != route.Task("tsk_1") {
 		t.Fatalf("home opened %q and %q", s.Location(), loc)
 	}
 	s.Run("nav.back")
 	tt.Key(0, ui.KeyBack)
 	tt.Frame()
-	if s.Location() != route.Workflows() {
+	if s.Location() != route.Workflows {
 		t.Fatalf("the switch kept the history: back opened %q", s.Location())
 	}
 }
@@ -253,19 +253,19 @@ func TestUnmatchedPath(t *testing.T) {
 	sh.main.Peek().Replace("/nowhere")
 	tt := ui.NewTester(sh.View, 1300, 700)
 	tt.Frame()
-	if sh.Location() != route.Chat() || !tt.HasText("page /chat") {
+	if sh.Location() != route.Chat || !tt.HasText("page /chat") {
 		t.Fatalf("an unknown path opened %q: %q", sh.Location(), tt.Texts())
 	}
 
 	sh.main.Peek().Push(route.Task("tsk_1"))
 	settle(tt)
-	if loc, shown := sh.Panel(); sh.Location() != route.Chat() || loc != route.Task("tsk_1") || !shown {
+	if loc, shown := sh.Panel(); sh.Location() != route.Chat || loc != route.Task("tsk_1") || !shown {
 		t.Fatalf("a panel path in the middle: %q and %q (%v)", sh.Location(), loc, shown)
 	}
 
-	sh.panel.router.Peek().Push(route.Settings())
+	sh.panel.router.Peek().Push(route.Settings)
 	settle(tt)
-	if loc, shown := sh.Panel(); sh.Location() != route.Settings() || shown || loc != "" {
+	if loc, shown := sh.Panel(); sh.Location() != route.Settings || shown || loc != "" {
 		t.Fatalf("a middle path in the panel: %q and %q (%v)", sh.Location(), loc, shown)
 	}
 	checkClean(t, tt)
@@ -292,7 +292,7 @@ func TestMatch(t *testing.T) {
 		}
 	}
 	s := newShell(profileStore())
-	if s.paneOf(route.Task("tsk_1")) != Detail || s.paneOf(route.Workflows()+"?x=1") != Main || s.paneOf(route.Workflow("wfl_1")) != Detail {
+	if s.paneOf(route.Task("tsk_1")) != Detail || s.paneOf(route.Workflows+"?x=1") != Main || s.paneOf(route.Workflow("wfl_1")) != Detail {
 		t.Fatal("paneOf picks the wrong pane")
 	}
 }
@@ -301,7 +301,7 @@ func TestSections(t *testing.T) {
 	sh := newShell(profileStore())
 	sh.AddSection(func(shown func(string) bool) {
 		ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
-		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Chat())) })
+		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Chat)) })
 	})
 	sh.AddSection(func(_ func(string) bool) { ui.Text("two") })
 	tt := ui.NewTester(sh.View, 1300, 700)
@@ -363,11 +363,11 @@ func TestBackForward(t *testing.T) {
 		do   func()
 		want string
 	}{
-		{func() { s.Run("nav.back") }, route.Workflows()},
-		{func() { s.Run("nav.back") }, route.Chat()},
-		{func() { s.Run("nav.forward") }, route.Workflows()},
-		{func() { tt.Key(0, ui.KeyForward) }, route.Chat()},
-		{func() { tt.Key(0, ui.KeyBack) }, route.Workflows()},
+		{func() { s.Run("nav.back") }, route.Workflows},
+		{func() { s.Run("nav.back") }, route.Chat},
+		{func() { s.Run("nav.forward") }, route.Workflows},
+		{func() { tt.Key(0, ui.KeyForward) }, route.Chat},
+		{func() { tt.Key(0, ui.KeyBack) }, route.Workflows},
 	} {
 		step.do()
 		tt.Frame()

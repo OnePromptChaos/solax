@@ -35,7 +35,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Projects()) {
+			if r.Match(route.Projects) {
 				p.View(r)
 				return
 			}
@@ -54,7 +54,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func TestPage(t *testing.T) {
-	p, rt, tt := open(t, sample(), route.Projects())
+	p, rt, tt := open(t, sample(), route.Projects)
 	if !tt.HasText("~/codes/solax") || tt.HasText(locales.ProjectAdd()) {
 		t.Fatalf("want the detail of solax, got %q", tt.Texts())
 	}
@@ -91,13 +91,13 @@ func TestPage(t *testing.T) {
 func TestStaleQuery(t *testing.T) {
 	_, rt, tt := open(t, sample(), route.Project("prj_9"))
 	tt.Frame()
-	if rt.Location() != route.Projects() || !tt.HasText("~/codes/solax") {
+	if rt.Location() != route.Projects || !tt.HasText("~/codes/solax") {
 		t.Fatalf("a stale query stays at %q: %q", rt.Location(), tt.Texts())
 	}
 }
 
 func TestOfflineSave(t *testing.T) {
-	p, _, tt := open(t, sample(), route.Projects())
+	p, _, tt := open(t, sample(), route.Projects)
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	click(t, tt, locales.ProjectEdit())

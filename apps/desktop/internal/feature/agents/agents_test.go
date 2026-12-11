@@ -43,7 +43,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Agents()) {
+			if r.Match(route.Agents) {
 				p.View(r)
 				return
 			}
@@ -62,7 +62,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func TestPage(t *testing.T) {
-	p, rt, tt := open(t, sample(), route.Agents())
+	p, rt, tt := open(t, sample(), route.Agents)
 	if !tt.HasText(locales.AgentMakeSolax()) || !tt.HasText("Writes code") || tt.HasText(locales.AgentAdd()) {
 		t.Fatalf("want the detail of coder: %q", tt.Texts())
 	}
@@ -81,8 +81,8 @@ func TestPage(t *testing.T) {
 }
 
 func TestQuery(t *testing.T) {
-	_, rt, tt := open(t, sample(), route.Chat())
-	rt.Push(route.Agents())
+	_, rt, tt := open(t, sample(), route.Chat)
+	rt.Push(route.Agents)
 	tt.Frame()
 	for _, name := range []string{"reviewer", "coder"} {
 		click(t, tt, name)
@@ -92,7 +92,7 @@ func TestQuery(t *testing.T) {
 	}
 	rt.Back()
 	tt.Frame()
-	if rt.Location() != route.Chat() {
+	if rt.Location() != route.Chat {
 		t.Fatalf("a row click pushed: back opened %q", rt.Location())
 	}
 	rt.Forward()
@@ -104,7 +104,7 @@ func TestQuery(t *testing.T) {
 	rt.Replace(route.Agent("ghost"))
 	tt.Frame()
 	tt.Frame()
-	if rt.Location() != route.Agents() || !tt.HasText("Writes code") {
+	if rt.Location() != route.Agents || !tt.HasText("Writes code") {
 		t.Fatalf("a stale query stays at %q: %q", rt.Location(), tt.Texts())
 	}
 }
@@ -151,7 +151,7 @@ func TestDetailEdits(t *testing.T) {
 }
 
 func TestRemoveAsks(t *testing.T) {
-	_, _, tt := open(t, sample(), route.Agents())
+	_, _, tt := open(t, sample(), route.Agents)
 	click(t, tt, locales.AgentRemove())
 	if !tt.HasText(locales.AgentRemoveQuestion("coder")) {
 		t.Fatalf("no question: %q", tt.Texts())
@@ -164,7 +164,7 @@ func TestRemoveAsks(t *testing.T) {
 }
 
 func TestNewForm(t *testing.T) {
-	p, _, tt := open(t, sample(), route.Agents())
+	p, _, tt := open(t, sample(), route.Agents)
 	click(t, tt, locales.NewAgent())
 	if p.form.machine.Peek() != "mbp" || p.form.runtime.Peek() != "claude" || p.form.limit.Peek() != "4" {
 		t.Fatalf("form = %q/%q/%q, want the approved machine, ready runtime and default limit 4", p.form.machine.Peek(), p.form.runtime.Peek(), p.form.limit.Peek())

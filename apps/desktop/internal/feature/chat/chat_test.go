@@ -59,11 +59,11 @@ func open(t *testing.T, snap remote.Snapshot) (*Page, *remote.State, *[]string, 
 	rem.Seed(snap)
 	opened := &[]string{}
 	p := New(rem, func(loc string) { *opened = append(*opened, loc) })
-	rt := ui.NewRouter(route.Chat())
+	rt := ui.NewRouter(route.Chat)
 	rt.Transition = ui.PageNone
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Chat()) {
+			if r.Match(route.Chat) {
 				p.View(r)
 				return
 			}
@@ -241,13 +241,13 @@ func TestChatRoutePinsTargetAndKeepsDrafts(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	p := New(rem, nil)
-	rt := ui.NewRouter(route.Chat())
+	rt := ui.NewRouter(route.Chat)
 	rt.Transition = ui.PageNone
 	widget.SetChrome(widget.Chrome{Main: rt})
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Chat()) || r.Match("/chat/{id}") {
+			if r.Match(route.Chat) || r.Match("/chat/{id}") {
 				p.View(r)
 			}
 		})
@@ -383,13 +383,13 @@ func TestChatSendAndRenameUseShownID(t *testing.T) {
 	rem.Connect(srv.URL, "")
 	defer rem.Disconnect()
 	p := New(rem, nil)
-	rt := ui.NewRouter(route.Chat())
+	rt := ui.NewRouter(route.Chat)
 	rt.Transition = ui.PageNone
 	widget.SetChrome(widget.Chrome{Main: rt})
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Chat()) || r.Match("/chat/{id}") {
+			if r.Match(route.Chat) || r.Match("/chat/{id}") {
 				p.View(r)
 			}
 		})

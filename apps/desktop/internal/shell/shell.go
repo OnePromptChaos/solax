@@ -99,7 +99,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	}
 	theme.Set(l.Theme)
 	sh.restore()
-	sh.Handle("settings.open", func() { sh.Open(route.Settings()) })
+	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
 	sh.Handle("panel.toggle", sh.panel.toggle)
 	sh.Handle("theme.toggle", sh.toggleDark)
@@ -180,7 +180,7 @@ func (sh *Shell) restore() {
 	var p place
 	sh.store.ReadProfile(placeSection, &p)
 	if p.Location == "" {
-		p.Location = route.Chat()
+		p.Location = route.Chat
 	}
 	sh.main.Set(newRouter(p.Location))
 	sh.panel.clear()

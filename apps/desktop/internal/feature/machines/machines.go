@@ -33,7 +33,7 @@ func (p *Page) View(r *ui.Route) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 	queryID := func() string {
-		if rt != nil && rt.Path() == route.Machines() {
+		if rt != nil && rt.Path() == route.Machines {
 			return rt.Query("id")
 		}
 		return r.Query("id")
@@ -46,7 +46,7 @@ func (p *Page) View(r *ui.Route) {
 	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: queryID()} }, func(sk, _ syncKey) {
 		_, _, exact := pick(p.rem.Machines(), func(m protocol.Machine) bool { return m.ID == sk.id })
 		if sk.id != "" && !exact && p.rem.Loaded() && rt != nil {
-			rt.Replace(route.Machines())
+			rt.Replace(route.Machines)
 		}
 	})
 

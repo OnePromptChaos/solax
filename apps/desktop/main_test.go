@@ -85,12 +85,12 @@ func TestActionsHaveHandlers(t *testing.T) {
 func TestActions(t *testing.T) {
 	cn := testConnector(t)
 	for _, tc := range []struct{ id, loc string }{
-		{"nav.workflows", route.Workflows()},
-		{"nav.agents", route.Agents()},
-		{"nav.projects", route.Projects()},
-		{"nav.machines", route.Machines()},
-		{"nav.chat", route.Chat()},
-		{"settings.open", route.Settings()},
+		{"nav.workflows", route.Workflows},
+		{"nav.agents", route.Agents},
+		{"nav.projects", route.Projects},
+		{"nav.machines", route.Machines},
+		{"nav.chat", route.Chat},
+		{"settings.open", route.Settings},
 	} {
 		if !cn.sh.Run(tc.id) || cn.sh.Location() != tc.loc {
 			t.Fatalf("%s opened %q", tc.id, cn.sh.Location())
@@ -107,7 +107,7 @@ func TestActions(t *testing.T) {
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()
-	if cn.sh.Location() != route.Chat() || !tt.HasText(locales.ChatNoSolaxTitle()) {
+	if cn.sh.Location() != route.Chat || !tt.HasText(locales.ChatNoSolaxTitle()) {
 		t.Fatalf("nav.back opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 	checkClean(t, tt)
@@ -135,7 +135,7 @@ func TestUnreadTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := cn.sh.Panel(); loc != route.Task("tsk_b") || cn.inb.Unread("tsk_b") || cn.sh.Location() != route.Chat() {
+	if loc, _ := cn.sh.Panel(); loc != route.Task("tsk_b") || cn.inb.Unread("tsk_b") || cn.sh.Location() != route.Chat {
 		t.Fatalf("chip opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 }
@@ -148,7 +148,7 @@ func TestLauncher(t *testing.T) {
 	tt.Type("machines")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if cn.sh.Location() != route.Machines() || tt.HasText(locales.PaletteActions()) {
+	if cn.sh.Location() != route.Machines || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("the launcher opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 	cn.sh.Run("palette.open")
@@ -156,7 +156,7 @@ func TestLauncher(t *testing.T) {
 	tt.Type("review auth")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines() {
+	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines {
 		t.Fatalf("the launcher opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 	checkClean(t, tt)

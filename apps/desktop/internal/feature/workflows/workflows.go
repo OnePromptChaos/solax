@@ -79,7 +79,7 @@ func (p *Page) Reset() {
 }
 
 func (p *Page) Entered(loc string) {
-	if loc == route.Workflows() {
+	if loc == route.Workflows {
 		p.rem.ReloadWorkflows()
 	}
 }
@@ -208,7 +208,7 @@ func (p *Page) list() {
 			Command: "solax workflow run review.ts",
 			Action:  locales.ChatPlaceholder(), Run: func() {
 				if rt != nil {
-					rt.Push(route.Chat())
+					rt.Push(route.Chat)
 				}
 			},
 		})

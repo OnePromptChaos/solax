@@ -5,13 +5,20 @@ import (
 	"strings"
 )
 
-func Chat() string { return "/chat" }
+const (
+	Chat      = "/chat"
+	Workflows = "/workflows"
+	Agents    = "/agents"
+	Projects  = "/projects"
+	Machines  = "/machines"
+	Settings  = "/settings"
+)
 
 const chatPrefix = "/chat/"
 
 func ChatPath(id string) string {
 	if id == "" {
-		return Chat()
+		return Chat
 	}
 	return chatPrefix + url.PathEscape(id)
 }
@@ -21,8 +28,6 @@ const taskPrefix = "/tasks/"
 func Task(id string) string { return taskPrefix + url.PathEscape(id) }
 
 func TaskID(path string) (string, bool) { return lastPart(path, taskPrefix) }
-
-func Workflows() string { return "/workflows" }
 
 const workflowPrefix = "/workflows/"
 
@@ -42,16 +47,8 @@ func lastPart(path, prefix string) (string, bool) {
 	return v, true
 }
 
-func Agents() string { return "/agents" }
-
 func Agent(name string) string { return "/agents?name=" + url.QueryEscape(name) }
-
-func Projects() string { return "/projects" }
 
 func Project(id string) string { return "/projects?id=" + url.QueryEscape(id) }
 
-func Machines() string { return "/machines" }
-
 func Machine(id string) string { return "/machines?id=" + url.QueryEscape(id) }
-
-func Settings() string { return "/settings" }

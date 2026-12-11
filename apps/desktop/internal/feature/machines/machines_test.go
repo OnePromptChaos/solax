@@ -35,7 +35,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *u
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) {
-			if r.Match(route.Machines()) {
+			if r.Match(route.Machines) {
 				p.View(r)
 				return
 			}
@@ -53,8 +53,8 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func TestPage(t *testing.T) {
-	_, rt, tt := open(t, sample(), route.Chat())
-	rt.Push(route.Machines())
+	_, rt, tt := open(t, sample(), route.Chat)
+	rt.Push(route.Machines)
 	tt.Frame()
 	for _, want := range []string{"mac_1", "2.1.0", "not found in PATH", locales.RuntimeReady(), locales.RuntimeNotAvailable()} {
 		if !tt.HasText(want) {
@@ -67,20 +67,20 @@ func TestPage(t *testing.T) {
 	}
 	rt.Back()
 	tt.Frame()
-	if rt.Location() != route.Chat() {
+	if rt.Location() != route.Chat {
 		t.Fatalf("a row click pushed: back opened %q", rt.Location())
 	}
 
 	rt.Replace(route.Machine("mac_9"))
 	tt.Frame()
 	tt.Frame()
-	if rt.Location() != route.Machines() || !tt.HasText("mac_1") {
+	if rt.Location() != route.Machines || !tt.HasText("mac_1") {
 		t.Fatalf("a stale query stays at %q: %q", rt.Location(), tt.Texts())
 	}
 }
 
 func TestApprove(t *testing.T) {
-	p, _, tt := open(t, sample(), route.Machines())
+	p, _, tt := open(t, sample(), route.Machines)
 	if a, ok := tt.AccessNamed(locales.Approve()); !ok || !a.Disabled {
 		t.Fatalf("Approve with no code: %+v", a)
 	}
