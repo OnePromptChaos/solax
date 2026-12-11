@@ -236,19 +236,21 @@ func (p *Page) View(r *ui.Route) {
 		p.limit.sync(a.ID, limitOf(a))
 	})
 
+	ui.Watch(func() string { return query("machine") }, func(machine, _ string) {
+		if machine != "" {
+			p.form.machine.Set(machine)
+		}
+	})
+
 	type viewKey struct {
-		name    string
-		create  bool
-		machine string
+		name   string
+		create bool
 	}
 	ui.DynamicOn(func() viewKey {
-		return viewKey{name: query("name"), create: query("new") != "", machine: query("machine")}
+		return viewKey{name: query("name"), create: query("new") != ""}
 	}, func(k viewKey) {
 		switch {
 		case k.create:
-			if k.machine != "" {
-				p.form.machine.Set(k.machine)
-			}
 			p.newView(rt, rev)
 		case k.name != "":
 			p.agentView(rt, rev, k.name)
