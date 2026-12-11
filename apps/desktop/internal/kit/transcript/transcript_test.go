@@ -97,6 +97,27 @@ func TestEndTurnStopsOpenSteps(t *testing.T) {
 	}
 }
 
+func TestLateCompletionStopsEarlierGroup(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	slow := shell("python3 slow.py")
+	evs := []ir.Event{
+		{Seq: 1, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: slow}, At: t0},
+		done(2, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "The test still runs."}, t0),
+		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("rg epoch")}, At: t0},
+		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: slow}, t0.Add(30*time.Second)),
+	}
+	bs := eventBlocks(evs, nil, true)
+	if got, want := kinds(bs), []blockKind{blockSteps, blockReply, blockSteps}; !slices.Equal(got, want) {
+		t.Fatalf("kinds = %v, want %v", got, want)
+	}
+	if first := bs[0]; first.live || len(first.steps) != 1 || first.steps[0].running() || first.steps[0].took != 30*time.Second {
+		t.Fatalf("first group = %+v; want one completed step", first)
+	}
+	if last := bs[2]; !last.live || len(last.steps) != 1 || last.steps[0].id != "t2" {
+		t.Fatalf("live group = %+v; want only t2", last)
+	}
+}
+
 func TestChatBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	msg := func(id, kind, text string) protocol.Message {

@@ -156,7 +156,12 @@ func Activity(evs []ir.Event, live map[string]Live) string {
 	return ""
 }
 
-type builder struct{ blocks []Block }
+type builder struct {
+	blocks []Block
+	stepAt map[string]stepRef
+}
+
+type stepRef struct{ block, step int }
 
 func (t *builder) endTurn(turn *ir.Turn) {
 	status := ir.StatusInterrupted
@@ -196,16 +201,20 @@ func (t *builder) item(it *ir.Item, d time.Duration) {
 }
 
 func (t *builder) addStep(s step) {
+	if at, ok := t.stepAt[s.id]; ok {
+		t.blocks[at.block].steps[at.step] = s
+		return
+	}
 	last := len(t.blocks) - 1
 	if last < 0 || t.blocks[last].kind != blockSteps {
 		t.blocks = append(t.blocks, Block{kind: blockSteps, key: "steps-" + s.id})
 		last++
 	}
-	b := &t.blocks[last]
-	if i := slices.IndexFunc(b.steps, func(o step) bool { return o.id == s.id }); i >= 0 {
-		b.steps[i] = s
-		return
+	if t.stepAt == nil {
+		t.stepAt = map[string]stepRef{}
 	}
+	b := &t.blocks[last]
+	t.stepAt[s.id] = stepRef{last, len(b.steps)}
 	b.steps = append(b.steps, s)
 }
 
