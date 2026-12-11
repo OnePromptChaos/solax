@@ -351,13 +351,20 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 }
 
 func (ses *session) add(e ir.Event) {
-	if e.Type == ir.ItemDelta && e.Delta != nil {
-		l, ok := ses.live[e.Delta.ItemID]
-		if !ok {
-			l.Kind = e.Delta.Kind
+	if e.Type == ir.ItemDelta {
+		if e.Chunk == nil {
+			return
 		}
-		l.Text += e.Delta.Text
-		ses.live[e.Delta.ItemID] = l
+		delta, ok := e.Chunk.TextDelta()
+		if !ok {
+			return
+		}
+		l, ok := ses.live[delta.ItemID]
+		if !ok {
+			l.Kind = delta.Kind
+		}
+		l.Text += delta.Text
+		ses.live[delta.ItemID] = l
 		return
 	}
 	if e.Type == ir.ItemCompleted && e.Item != nil {

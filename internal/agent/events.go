@@ -55,10 +55,6 @@ func ItemCompleted(turnID string, it ir.Item) ir.Event {
 	return ir.Event{Type: ir.ItemCompleted, TurnID: turnID, Item: &it}
 }
 
-func ItemDelta(turnID, itemID, kind, text string) ir.Event {
-	return ir.Event{Type: ir.ItemDelta, TurnID: turnID, Delta: &ir.Delta{ItemID: itemID, Kind: kind, Text: text}}
-}
-
 func UsageUpdated(turnID string, u ir.Usage) ir.Event {
 	return ir.Event{Type: ir.UsageUpdated, TurnID: turnID, Usage: &u}
 }

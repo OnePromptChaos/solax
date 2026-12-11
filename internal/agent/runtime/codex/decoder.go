@@ -159,11 +159,11 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 		}
 		return []ir.Event{agent.ItemCompleted(p.TurnID, it)}, nil
 	case "item/agentMessage/delta":
-		return []ir.Event{agent.ItemDelta(p.TurnID, p.ItemID, "text", p.Delta)}, nil
+		return []ir.Event{ir.MessageChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		return []ir.Event{agent.ItemDelta(p.TurnID, p.ItemID, "reasoning", p.Delta)}, nil
+		return []ir.Event{ir.ThoughtChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "item/commandExecution/outputDelta":
-		return []ir.Event{agent.ItemDelta(p.TurnID, p.ItemID, "tool_output", p.Delta)}, nil
+		return []ir.Event{ir.ToolOutputChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "thread/tokenUsage/updated":
 		if p.TokenUsage == nil {
 			return nil, nil

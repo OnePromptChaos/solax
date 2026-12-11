@@ -236,9 +236,9 @@ func (d *Decoder) decodeStep(su stepUpdate) []ir.Event {
 		out = append(out, d.open()...)
 		return out
 	case "agent_response":
-		return append(out, d.decodeTextStep(su, ir.ItemAgentMessage, "text")...)
+		return append(out, d.decodeTextStep(su, ir.ItemAgentMessage, ir.MessageChunk)...)
 	case "thinking", "thought", "reasoning":
-		return append(out, d.decodeTextStep(su, ir.ItemReasoning, "reasoning")...)
+		return append(out, d.decodeTextStep(su, ir.ItemReasoning, ir.ThoughtChunk)...)
 	case "tool", "subagent":
 		return append(out, d.decodeToolStep(su)...)
 	default:
@@ -249,7 +249,7 @@ func (d *Decoder) decodeStep(su stepUpdate) []ir.Event {
 	return out
 }
 
-func (d *Decoder) decodeTextStep(su stepUpdate, kind ir.ItemKind, deltaKind string) []ir.Event {
+func (d *Decoder) decodeTextStep(su stepUpdate, kind ir.ItemKind, chunk func(string, string, string) ir.Event) []ir.Event {
 	out := d.open()
 	id := d.stepID(su.StepIndex)
 	d.texts[su.StepIndex] += su.TextDelta
@@ -260,11 +260,11 @@ func (d *Decoder) decodeTextStep(su stepUpdate, kind ir.ItemKind, deltaKind stri
 			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: kind, Native: su.StepType}))
 		}
 		if su.TextDelta != "" {
-			out = append(out, agent.ItemDelta(d.turn, id, deltaKind, su.TextDelta))
+			out = append(out, chunk(d.turn, id, su.TextDelta))
 		}
 	case "DONE":
 		if d.started[su.StepIndex] && su.TextDelta != "" {
-			out = append(out, agent.ItemDelta(d.turn, id, deltaKind, su.TextDelta))
+			out = append(out, chunk(d.turn, id, su.TextDelta))
 		}
 		text := strings.TrimSuffix(d.texts[su.StepIndex], "\n")
 		delete(d.texts, su.StepIndex)

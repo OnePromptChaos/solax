@@ -103,8 +103,8 @@ func TestStreamPushes(t *testing.T) {
 	for _, e := range []ir.Event{
 		{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
 		{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
-		{Seq: 0, Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: "a1", Kind: "text", Text: "Fix"}},
-		{Seq: 0, Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: "a1", Kind: "text", Text: "ed"}},
+		ir.MessageChunk("", "a1", "Fix"),
+		ir.MessageChunk("", "a1", "ed"),
 		{Seq: 2, Type: ir.ItemStarted},
 	} {
 		s.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))

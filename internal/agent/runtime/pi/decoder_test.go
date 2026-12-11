@@ -221,8 +221,12 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 		switch {
 		case e.Item != nil:
 			got = append(got, ev{e.Type, e.Item.ID, string(e.Item.Kind), e.Item.Text})
-		case e.Delta != nil:
-			got = append(got, ev{e.Type, e.Delta.ItemID, e.Delta.Kind, e.Delta.Text})
+		case e.Chunk != nil:
+			d, ok := e.Chunk.TextDelta()
+			if !ok {
+				t.Fatal("expected text delta")
+			}
+			got = append(got, ev{e.Type, d.ItemID, d.Kind, d.Text})
 		}
 	}
 	const (

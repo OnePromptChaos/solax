@@ -61,7 +61,7 @@ type Event struct {
 	Type      EventType       `json:"type"`
 	Session   *SessionInfo    `json:"session,omitempty"`
 	Item      *Item           `json:"item,omitempty"`
-	Delta     *Delta          `json:"delta,omitempty"`
+	Chunk     *Chunk          `json:"delta,omitempty"`
 	Turn      *Turn           `json:"turn,omitempty"`
 	Request   *Request        `json:"request,omitempty"`
 	Usage     *Usage          `json:"usage,omitempty"`

@@ -236,9 +236,9 @@ func (d *Decoder) update(r record) []ir.Event {
 		if r.Event.ContentIndex == 0 {
 			return append(out, d.leadDelta(id, r.Event.Delta)...)
 		}
-		out = append(out, agent.ItemDelta(d.turn, id, "text", r.Event.Delta))
+		out = append(out, ir.MessageChunk(d.turn, id, r.Event.Delta))
 	case "thinking_delta":
-		out = append(out, agent.ItemDelta(d.turn, id, "reasoning", r.Event.Delta))
+		out = append(out, ir.ThoughtChunk(d.turn, id, r.Event.Delta))
 	}
 	return out
 }
@@ -248,11 +248,10 @@ func (d *Decoder) leadDelta(id, delta string) []ir.Event {
 	l.thought.Write(delta)
 	thought, answer, ok := l.thought.Parts()
 	if !ok {
-		kind := "text"
 		if d.inline {
-			kind = "reasoning"
+			return []ir.Event{ir.ThoughtChunk(d.turn, id, delta)}
 		}
-		return []ir.Event{agent.ItemDelta(d.turn, id, kind, delta)}
+		return []ir.Event{ir.MessageChunk(d.turn, id, delta)}
 	}
 	var out []ir.Event
 	if !l.split {
@@ -264,7 +263,7 @@ func (d *Decoder) leadDelta(id, delta string) []ir.Event {
 		if l.sent == 0 {
 			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: aid, Kind: ir.ItemAgentMessage, Native: "text"}))
 		}
-		out = append(out, agent.ItemDelta(d.turn, aid, "text", answer[l.sent:]))
+		out = append(out, ir.MessageChunk(d.turn, aid, answer[l.sent:]))
 		l.sent = len(answer)
 	}
 	return out
@@ -358,7 +357,7 @@ func (d *Decoder) toolUpdate(r record) []ir.Event {
 	if delta == "" {
 		return nil
 	}
-	return []ir.Event{agent.ItemDelta(d.turn, r.ToolCallID, "tool_output", delta)}
+	return []ir.Event{ir.ToolOutputChunk(d.turn, r.ToolCallID, delta)}
 }
 
 func (d *Decoder) toolEnd(r record) []ir.Event {

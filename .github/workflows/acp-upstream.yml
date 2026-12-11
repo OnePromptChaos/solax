@@ -1,0 +1,54 @@
+name: ACP v2 schema
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "pkg/acp/v2/**"
+      - ".github/workflows/acp-upstream.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
+      - run: go test ./pkg/acp/v2/... ./pkg/ir ./internal/agent/runtime/{pi,codex}
+
+  sync:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Sync the latest v2 release
+        run: |
+          revision=$(bash pkg/acp/v2/tools/latest.sh)
+          if [[ "$revision" != "$(cat pkg/acp/v2/typescript/REVISION)" ]]; then
+            bash pkg/acp/v2/update.sh "$revision"
+          fi
+          go generate ./pkg/acp/v2
+      - name: Open a schema review
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/acp-v2-schema
+          add-paths: pkg/acp/v2
+          commit-message: "feat(acp): sync the upstream v2 schema"
+          title: "feat(acp): sync the upstream v2 schema"
+          body: Review the upstream types, generated Go changes and validation results before merging.
+      - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
+      - run: go test ./pkg/acp/v2/... ./pkg/ir ./internal/agent/runtime/{pi,codex}

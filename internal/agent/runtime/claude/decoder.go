@@ -240,10 +240,10 @@ func (d *Decoder) stream(r record) []ir.Event {
 		id := fmt.Sprintf("%s:%d", msgID, e.Index)
 		switch e.Delta.Type {
 		case "text_delta":
-			out = append(out, agent.ItemDelta(d.turn, id, "text", e.Delta.Text))
+			out = append(out, ir.MessageChunk(d.turn, id, e.Delta.Text))
 		case "thinking_delta":
 			if e.Delta.Thinking != "" {
-				out = append(out, agent.ItemDelta(d.turn, id, "reasoning", e.Delta.Thinking))
+				out = append(out, ir.ThoughtChunk(d.turn, id, e.Delta.Thinking))
 			}
 		}
 	}

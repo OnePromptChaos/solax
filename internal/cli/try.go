@@ -132,8 +132,10 @@ func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
 		} else {
 			line += " " + short(e.Item.Text)
 		}
-	case e.Delta != nil:
-		line += fmt.Sprintf(" %s %q", e.Delta.Kind, e.Delta.Text)
+	case e.Chunk != nil:
+		if delta, ok := e.Chunk.TextDelta(); ok {
+			line += fmt.Sprintf(" %s %q", delta.Kind, delta.Text)
+		}
 	case e.Usage != nil:
 		line += fmt.Sprintf(" in=%d out=%d cache=%d $%.4f", e.Usage.Input, e.Usage.Output, e.Usage.CacheRead, e.Usage.CostUSD)
 	case e.Notice != nil:

@@ -15,10 +15,6 @@ func done(seq uint64, item string) ir.Event {
 	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &ir.Item{ID: item, Kind: ir.ItemAgentMessage}}
 }
 
-func delta(item, kind, text string) ir.Event {
-	return ir.Event{Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: item, Kind: kind, Text: text}}
-}
-
 func note(id string, e ir.Event) protocol.SessionEventNote {
 	return protocol.SessionEventNote{SessionID: id, Event: e}
 }
@@ -40,7 +36,7 @@ func TestSessionPushes(t *testing.T) {
 	s, l, _ := connected(t, sv)
 
 	s.sessionEvent(note("ses_x", ev(1, ir.TurnStarted)))
-	s.sessionEvent(note("ses_x", delta("a1", "text", "Hi")))
+	s.sessionEvent(note("ses_x", ir.MessageChunk("", "a1", "Hi")))
 	if s.data.sessions["ses_x"] != nil {
 		t.Fatal("a push for an unopened session made an entry")
 	}
@@ -50,8 +46,8 @@ func TestSessionPushes(t *testing.T) {
 	s.Session("ses_1")
 	s.sessionEvent(note("ses_1", ev(2, ir.ItemStarted)))
 	s.sessionEvent(note("ses_1", ev(3, ir.ItemStarted)))
-	s.sessionEvent(note("ses_1", delta("a1", "text", "Hel")))
-	s.sessionEvent(note("ses_1", delta("a1", "text", "lo")))
+	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "Hel")))
+	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "lo")))
 	release()
 	l.until("session load", func() bool { return s.data.sessions["ses_1"].loaded })
 	ses := s.Session("ses_1")
@@ -76,14 +72,14 @@ func TestSessionPushes(t *testing.T) {
 func TestSessionLiveEndsWithTurn(t *testing.T) {
 	ses := &session{live: map[string]Live{}}
 	ses.add(ev(1, ir.TurnStarted))
-	ses.add(delta("r1", "reasoning", "hm"))
+	ses.add(ir.ThoughtChunk("", "r1", "hm"))
 	ses.add(ev(2, ir.TurnCompleted))
 	if len(ses.live) != 0 {
 		t.Fatalf("live after turn end = %+v, want empty", ses.live)
 	}
 
 	ses.add(ev(3, ir.TurnStarted))
-	ses.add(delta("a1", "text", "Hi"))
+	ses.add(ir.MessageChunk("", "a1", "Hi"))
 	ses.add(ev(2, ir.TurnCompleted))
 	if ses.live["a1"].Text != "Hi" {
 		t.Fatalf("a stale turn end cleared live %+v", ses.live)
@@ -193,8 +189,8 @@ func TestSessionReload(t *testing.T) {
 
 	s.Session("ses_1")
 	l.until("load", func() bool { return s.data.sessions["ses_1"].loaded })
-	s.sessionEvent(note("ses_1", delta("a1", "text", "Hi")))
-	s.sessionEvent(note("ses_1", delta("r1", "reasoning", "hmm")))
+	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "Hi")))
+	s.sessionEvent(note("ses_1", ir.ThoughtChunk("", "r1", "hmm")))
 
 	add(done(3, "a1"))
 	ses := reload("item completed")
