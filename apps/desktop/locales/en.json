@@ -158,11 +158,8 @@
   "fieldDescPlaceholder": "Implements features, refactors and fixes code",
   "fieldRoleSolax": "This is Solax (the agent you talk to)",
   "agentAdd": "Add agent",
-  "machinesSubtitle": "Where your agents run",
-  "machinesEmpty": "No machines yet. On this Mac, run \"solax setup local\". On another machine, run \"solax daemon start\".",
   "runtimeMissing": "not available: {problem}",
   "lastSeen": "last seen {ago} · {id}",
-  "machineApproveTitle": "Approve a machine",
   "pairPlaceholder": "Pairing code, for example K7QM-2XRP",
   "approve": "Approve",
   "settingsSubtitle": "How the app looks, and the server it talks to",
@@ -320,7 +317,6 @@
   "fieldInstructionsPlaceholder": "Review Go code. Report bugs with a failing test; do not change the style.",
   "save": "Save",
   "fieldLastSeen": "Last seen",
-  "fieldMachineID": "Machine ID",
   "fieldModelHelp": "Optional. Empty uses the runtime's default.",
   "fieldEffort": "Effort",
   "effortDefault": "Runtime default",
@@ -338,8 +334,6 @@
   "noMachinesYet": "No machines yet",
   "notConnected": "not connected",
   "openAgents": "Open Agents",
-  "pairCode": "Pairing code",
-  "pairHelp": "Run \"solax daemon start\" on the new machine. It shows a pairing code. Type the code here.",
   "paletteMove": "Move",
   "paletteOpen": "Open",
   "paletteSearch": "Search",
@@ -551,19 +545,14 @@
     }
   },
   "navProjects": "Projects",
-  "projectsSubtitle": "Folders where your agents work",
   "projectsHelp": "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects.",
-  "projectsEmpty": "No projects yet. Add one below.",
+  "projectsEmpty": "No projects yet.",
   "newProject": "New project",
   "newProjectHelp": "A project is a folder on one machine. The agents on that machine can work in it.",
-  "editProject": "Edit project",
   "projectAdd": "Add project",
-  "projectEdit": "Edit",
   "projectRemove": "Remove",
   "projectRemoveQuestion": "Remove {name}?",
   "projectRemoveDetail": "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine.",
-  "projectNoDesc": "No description. Solax reads the description to choose the project for a task.",
-  "projectStatusHelp": "Online when its machine is connected.",
   "fieldPath": "Folder",
   "fieldPathHelp": "An absolute path or ~/…. The folder must be on the machine already.",
   "fieldProjectNameHelp": "Letters, digits, dots, dashes and underscores.",
@@ -727,8 +716,65 @@
   "sectionRouting": "Routing",
   "sectionRecent": "Recent",
   "whereItRuns": "Where it runs",
-  "agentRemoveTitle": "Remove {name}",
   "sectionSession": "Session",
   "sessionNote": "A change applies to the sessions that start after it.",
-  "noDescription": "No description"
+  "noDescription": "No description",
+  "machineAsksToJoin": "{name} asks to join",
+  "machinesAskToJoin": "{n, plural, one {# machine asks to join} other {# machines ask to join}}",
+  "@machinesAskToJoin": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "pairCodeHelp": "Type the pairing code that \"solax daemon start\" shows on the new machine.",
+  "agentsAndProjects": "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}",
+  "@agentsAndProjects": {
+    "placeholders": {
+      "agents": {
+        "type": "int"
+      },
+      "projects": {
+        "type": "int"
+      }
+    }
+  },
+  "machinesApproved": "Approved",
+  "machinesRevoked": "Revoked",
+  "addMachine": "Add a machine",
+  "onThisMac": "On this Mac",
+  "onAnotherMachine": "On another machine",
+  "addMachineNote": "The new machine shows here and asks to join.",
+  "copy": "Copy",
+  "machineCLIsNote": "The daemon reports the agent CLIs that it finds on this machine.",
+  "newAgentHere": "New agent here",
+  "machineNoAgents": "No agents on this machine yet.",
+  "machineNoProjects": "No projects on this machine yet.",
+  "machineProjectsNote": "Only the agents on this machine can work in its projects.",
+  "revokeMachineTitle": "Revoke this machine",
+  "revokeMachineDetail": "Its daemon can no longer connect. Its agents and projects go offline.",
+  "revokeMachineQuestion": "Revoke {name}?",
+  "revoke": "Revoke",
+  "seenAgo": "seen {ago}",
+  "madeBySolax": "Made by Solax",
+  "colTasks": "Tasks",
+  "taskCount": "{n, plural, one {# task} other {# tasks}}",
+  "@taskCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "runningCount": "{n, plural, one {# running} other {# running}}",
+  "@runningCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sectionProject": "Project",
+  "removeTitle": "Remove {name}"
 }

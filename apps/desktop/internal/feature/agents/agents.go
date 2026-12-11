@@ -1,18 +1,17 @@
 package agents
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/tasklist"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -238,14 +237,18 @@ func (p *Page) View(r *ui.Route) {
 	})
 
 	type viewKey struct {
-		name   string
-		create bool
+		name    string
+		create  bool
+		machine string
 	}
 	ui.DynamicOn(func() viewKey {
-		return viewKey{name: query("name"), create: query("new") != ""}
+		return viewKey{name: query("name"), create: query("new") != "", machine: query("machine")}
 	}, func(k viewKey) {
 		switch {
 		case k.create:
+			if k.machine != "" {
+				p.form.machine.Set(k.machine)
+			}
 			p.newView(rt, rev)
 		case k.name != "":
 			p.agentView(rt, rev, k.name)
@@ -454,10 +457,14 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 			})
 		})
 
-		p.recentView(rev, name)
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			_, ended := tasklist.Split(p.tasksOf(name))
+			tasklist.Recent(ended, projectTag, p.open)
+		})
 
 		widget.Section("remove", widget.SectionSpec{}, func() {
-			widget.Row("remove", locales.AgentRemoveTitle(name), locales.AgentRemoveDetail(name), func() {
+			widget.Row("remove", locales.RemoveTitle(name), locales.AgentRemoveDetail(name), func() {
 				widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, name) })
 			})
 		})
@@ -470,26 +477,17 @@ func (p *Page) tasksOf(name string) []protocol.Task {
 
 // nowView shows how many tasks the agent runs out of its Max concurrent, sets
 // the limit, and lists the tasks that run or wait.
+func projectTag(j protocol.Task) (string, *ui.SVG) { return j.Project, icon.Folder }
+
+// nowView shows how many tasks the agent runs out of its Max concurrent, sets
+// the limit, and lists the tasks that run or wait.
 func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 	active := func() []protocol.Task {
 		_ = rev.Get()
-		list := slices.DeleteFunc(p.tasksOf(agent().Name), func(j protocol.Task) bool {
-			return j.State != protocol.TaskRunning && j.State != protocol.TaskQueued
-		})
-		slices.SortStableFunc(list, func(a, b protocol.Task) int {
-			switch {
-			case a.State == b.State:
-				return a.CreatedAt.Compare(b.CreatedAt)
-			case a.State == protocol.TaskRunning:
-				return -1
-			}
-			return 1
-		})
+		list, _ := tasklist.Split(p.tasksOf(agent().Name))
 		return list
 	}
-	running := ui.NewMemo(func() bool {
-		return slices.ContainsFunc(active(), func(j protocol.Task) bool { return j.State == protocol.TaskRunning })
-	})
+	running := ui.NewMemo(func() bool { return tasklist.Running(active()) })
 	tick := widget.Ticking(running.Get)
 
 	widget.Section("now", widget.SectionSpec{Title: locales.SectionNow()}, func() {
@@ -517,50 +515,7 @@ func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 				p.saveMaxConcurrent(agent())
 			})
 		})
-		ui.Dynamic(func() {
-			for _, j := range active() {
-				started := j.CreatedAt
-				state := j.State
-				widget.TaskRow(widget.TaskLine{
-					ID: j.ID, State: string(state), Code: protocol.TaskCode(j.Number, ""), Title: j.Title,
-					Tag: j.Project, TagIcon: icon.Folder,
-					When: func() string {
-						if state == protocol.TaskQueued {
-							return text.StateWord(string(state))
-						}
-						_ = tick.Get()
-						return text.Elapsed(time.Since(started))
-					},
-					Open: func() { p.open(route.Task(j.ID)) },
-				})
-			}
-		})
-	})
-}
-
-const recentN = 5
-
-func (p *Page) recentView(rev *ui.Signal[uint64], name string) {
-	ui.Dynamic(func() {
-		_ = rev.Get()
-		done := slices.DeleteFunc(p.tasksOf(name), func(j protocol.Task) bool {
-			return j.State == protocol.TaskRunning || j.State == protocol.TaskQueued
-		})
-		if len(done) == 0 {
-			return
-		}
-		slices.SortFunc(done, func(a, b protocol.Task) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-		widget.Section("recent", widget.SectionSpec{Title: locales.SectionRecent(), Count: text.Count(len(done))}, func() {
-			for _, j := range done[:min(len(done), recentN)] {
-				at := cmp.Or(j.UpdatedAt, j.CreatedAt)
-				widget.TaskRow(widget.TaskLine{
-					ID: j.ID, State: string(j.State), Code: protocol.TaskCode(j.Number, ""), Title: j.Title,
-					Tag: j.Project, TagIcon: icon.Folder,
-					When: func() string { return text.Ago(at) },
-					Open: func() { p.open(route.Task(j.ID)) },
-				})
-			}
-		})
+		ui.Dynamic(func() { tasklist.Rows(active(), projectTag, tick, p.open) })
 	})
 }
 
@@ -830,7 +785,7 @@ func (p *Page) add(rt *ui.Router) {
 		return func() {
 			f.clear(req.Machine)
 			p.rem.UpsertAgent(a)
-			if rt != nil && ui.Untrack(rt.Location) == route.NewAgent {
+			if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
 				rt.Replace(route.Agent(a.Name))
 			}
 			p.rem.ReloadSetup()

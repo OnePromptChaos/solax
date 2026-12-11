@@ -83,6 +83,8 @@ func TestShots(t *testing.T) {
 			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects) },
 			"project-managed": func(cn *connector) { cn.sh.Replace(route.Project("prj_3")) },
 			"machines":        func(cn *connector) { cn.sh.Replace(route.Machines) },
+			"machine":         func(cn *connector) { cn.sh.Replace(route.Machine("mac_1")) },
+			"project":         func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) },
 			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings) },
 			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat) },
 			"tasks-empty": func(cn *connector) {

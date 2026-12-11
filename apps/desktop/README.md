@@ -64,8 +64,20 @@ Pages:
   to the model, the description or the instructions shows a bar with
   Save and Cancel; the effort and Max concurrent save at once. New agent
   opens a page too. "‹ Agents" goes back to the list.
-- **Projects** and **Machines**: set up projects, and pair machines.
-  Each runtime (Claude Code, Codex, pi) shows with its icon.
+- **Projects**: the projects, in a group for each machine. A row shows
+  the folder, and the tasks that run in the project or the number of
+  its tasks. A click opens the page of the project: the tasks that run
+  in it, its name, folder and description, which you can change, its
+  recent tasks, and Remove. Solax made the folder of a project that
+  shows "Made by Solax"; that folder does not move. New project opens
+  a page too.
+- **Machines**: the approved machines, with their agent CLIs and when
+  they were last seen. A machine that asks to join shows at the top:
+  type the pairing code that "solax daemon start" shows on it, then
+  Approve. "Add a machine" shows the commands to run. A click on a
+  machine opens its page: its agent CLIs and their versions, its agents
+  and projects, New agent here, and Revoke. Each runtime (Claude Code,
+  Codex, pi) shows with its icon.
 - **Settings**: server URL and client token, theme, appearance and
   language (English or Simplified Chinese). The token is in the macOS
   keychain (service `dev.austiecodes.solax`). The profiles are in

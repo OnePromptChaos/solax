@@ -138,7 +138,7 @@ func TestSwitchResetsPages(t *testing.T) {
 		}
 		return a
 	}
-	const agentName = "coder"
+	const agentName, projectName = "coder", "my-app"
 	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", `{"goal": "…"}`
 
 	ask, more := locales.ChatPlaceholder(), locales.TaskFollowUp("coder")
@@ -162,8 +162,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.NewAgent)
 	tt.ClickAt(textField(agentName).Bounds.Center())
 	tt.Type("writer")
-	open(route.Projects)
-	click(locales.NewProject())
+	open(route.NewProject)
+	tt.ClickAt(textField(projectName).Bounds.Center())
+	tt.Type("api")
 	open(route.Machines)
 	click(code)
 	tt.Type("ABCD")
@@ -176,6 +177,10 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.NewAgent)
 	if got := textField(agentName).Value; got != "writer" {
 		t.Fatalf("new agent name = %q before the switch", got)
+	}
+	open(route.NewProject)
+	if got := textField(projectName).Value; got != "api" {
+		t.Fatalf("new project name = %q before the switch", got)
 	}
 	open(route.Machines)
 	if value(code) != "ABCD" {
@@ -213,9 +218,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	if got := textField(agentName).Value; got != "" {
 		t.Fatalf("new agent name = %q after the switch", got)
 	}
-	open(route.Projects)
-	if tt.HasText(locales.ProjectAdd()) {
-		t.Fatal("the project form stays open after the switch")
+	open(route.NewProject)
+	if got := textField(projectName).Value; got != "" {
+		t.Fatalf("new project name = %q after the switch", got)
 	}
 	open(route.Machines)
 	if value(code) != "" {

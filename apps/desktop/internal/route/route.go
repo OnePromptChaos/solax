@@ -6,13 +6,14 @@ import (
 )
 
 const (
-	Chat      = "/chat"
-	Workflows = "/workflows"
-	Agents    = "/agents"
-	NewAgent  = "/agents?new=1"
-	Projects  = "/projects"
-	Machines  = "/machines"
-	Settings  = "/settings"
+	Chat       = "/chat"
+	Workflows  = "/workflows"
+	Agents     = "/agents"
+	NewAgent   = "/agents?new=1"
+	Projects   = "/projects"
+	NewProject = "/projects?new=1"
+	Machines   = "/machines"
+	Settings   = "/settings"
 )
 
 const chatPrefix = "/chat/"
@@ -49,6 +50,9 @@ func lastPart(path, prefix string) (string, bool) {
 }
 
 func Agent(name string) string { return "/agents?name=" + url.QueryEscape(name) }
+
+// NewAgentOn is the form for a new agent, with machine picked.
+func NewAgentOn(machine string) string { return NewAgent + "&machine=" + url.QueryEscape(machine) }
 
 func Project(id string) string { return "/projects?id=" + url.QueryEscape(id) }
 

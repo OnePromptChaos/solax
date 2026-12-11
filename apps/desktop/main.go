@@ -89,12 +89,12 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddNav(nav(route.Agents, "nav.agents", nil))
 	cn.onSwitch(agentsPage.Reset)
 
-	projectsPage := projects.New(rem, confirm)
+	projectsPage := projects.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/projects", projectsPage.View)
 	sh.AddNav(nav(route.Projects, "nav.projects", nil))
 	cn.onSwitch(projectsPage.Reset)
 
-	machinesPage := machines.New(rem)
+	machinesPage := machines.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/machines", machinesPage.View)
 	sh.AddNav(nav(route.Machines, "nav.machines", nil))
 	cn.onSwitch(machinesPage.Reset)

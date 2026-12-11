@@ -25,6 +25,8 @@ func sample() remote.Snapshot {
 			{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved, Online: true,
 				Runtimes: []protocol.RuntimeProbe{{Kind: "claude", OK: true, Version: "2.1.0"}, {Kind: "codex", Problem: "not found"}}},
 			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending},
+			{ID: "mac_3", Name: "dgx0", State: protocol.MachineApproved, Online: true,
+				Runtimes: []protocol.RuntimeProbe{{Kind: "codex", OK: true, Version: "0.48.0"}}},
 		},
 		Agents: []protocol.Agent{
 			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "mbp", MachineID: "mac_1", Description: "Writes code", MaxConcurrent: 4},
@@ -257,6 +259,13 @@ func TestNewForm(t *testing.T) {
 	}
 }
 
+func TestNewAgentOn(t *testing.T) {
+	h := open(t, sample(), route.NewAgentOn("dgx0"))
+	if f := h.p.form; f.machine.Peek() != "dgx0" || f.runtime.Peek() != "codex" {
+		t.Fatalf("form = %q/%q, want dgx0 and its ready runtime", f.machine.Peek(), f.runtime.Peek())
+	}
+}
+
 func TestRuntimes(t *testing.T) {
 	machines := sample().Machines
 	if got := readyRuntimes(probesOf(machines, "mbp")); !slices.Equal(got, []ir.Kind{"claude"}) {
@@ -265,7 +274,7 @@ func TestRuntimes(t *testing.T) {
 	if got := readyRuntimes(probesOf(machines, "build-box")); len(got) < 2 || !slices.Contains(got, "claude") {
 		t.Fatalf("a machine with no report gives %q, want the builtin kinds", got)
 	}
-	if got := approved(machines); !slices.Equal(got, []string{"mbp"}) {
+	if got := approved(machines); !slices.Equal(got, []string{"mbp", "dgx0"}) {
 		t.Fatalf("approved = %q", got)
 	}
 }

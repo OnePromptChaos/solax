@@ -1,7 +1,10 @@
 package projects
 
 import (
+	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,99 +16,203 @@ import (
 )
 
 func sample() remote.Snapshot {
+	now := time.Now()
 	return remote.Snapshot{
-		Machines: []protocol.Machine{{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved}},
+		Machines: []protocol.Machine{
+			{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved},
+			{ID: "mac_2", Name: "dgx0", State: protocol.MachineApproved},
+		},
 		Projects: []protocol.Project{
-			{ID: "prj_1", Name: "solax", Machine: "mbp", Path: "~/codes/solax", Description: "The server"},
-			{ID: "prj_2", Name: "app", Machine: "mbp", Path: "~/src/app"},
-			{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", Path: "~/.solax/projects/notes"},
+			{ID: "prj_1", Name: "solax", Machine: "mbp", MachineID: "mac_1", Path: "~/codes/solax", Description: "The server", Online: true},
+			{ID: "prj_2", Name: "app", Machine: "dgx0", MachineID: "mac_2", Path: "~/src/app"},
+			{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", MachineID: "mac_1", Path: "~/.solax/projects/notes"},
+		},
+		Tasks: []protocol.Task{
+			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: protocol.TaskRunning, Title: "Add a README", CreatedAt: now.Add(-time.Minute)},
+			{ID: "tsk_2", Agent: "reviewer", Project: "solax", ProjectID: "prj_1", State: protocol.TaskDone, Title: "Review the README", CreatedAt: now.Add(-time.Hour)},
+			{ID: "tsk_3", Agent: "coder", Project: "app", ProjectID: "prj_2", State: protocol.TaskDone, Title: "Fix the app", CreatedAt: now.Add(-time.Hour)},
 		},
 	}
 }
 
-func open(t *testing.T, snap remote.Snapshot, loc string) (*Page, *ui.Router, *ui.Tester) {
+type harness struct {
+	p      *Page
+	rt     *ui.Router
+	tt     *ui.Tester
+	opened []string
+}
+
+// open shows the page at loc. A task opens in the panel, which the harness
+// records; other locations open in the main router.
+func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Helper()
+	h := &harness{}
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	confirm := &widget.Confirm{}
-	p := New(rem, confirm)
-	rt := ui.NewRouter(loc)
-	rt.Transition = ui.PageNone
-	widget.SetChrome(widget.Chrome{Main: rt})
+	h.rt = ui.NewRouter(loc)
+	h.rt.Transition = ui.PageNone
+	h.p = New(rem, confirm, func(loc string) {
+		if _, ok := route.TaskID(loc); ok {
+			h.opened = append(h.opened, loc)
+			return
+		}
+		h.rt.Push(loc)
+	})
+	widget.SetChrome(widget.Chrome{Main: h.rt})
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
-	tt := ui.NewTester(func() {
-		rt.View(func(r *ui.Route) {
+	h.tt = ui.NewTester(func() {
+		h.rt.View(func(r *ui.Route) {
 			if r.Match(route.Projects) {
-				p.View(r)
+				h.p.View(r)
 				return
 			}
 			ui.Text("page " + r.Path())
 		})
 		confirm.View()
 	}, 1240, 1400)
-	return p, rt, tt
+	return h
 }
 
-func click(t *testing.T, tt *ui.Tester, label string) {
+func (h *harness) click(t *testing.T, label string) {
 	t.Helper()
-	if err := tt.Click(label); err != nil {
+	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
+	}
+	h.tt.Frame()
+}
+
+func TestList(t *testing.T) {
+	h := open(t, sample(), route.Projects)
+	for _, want := range []string{"mbp", "dgx0", "solax", "The server", "~/codes/solax", locales.MadeBySolax(), locales.RunningCount(1), locales.TaskCount(1), locales.NoDescription()} {
+		if !h.tt.HasText(want) {
+			t.Errorf("the list has no %q: %q", want, h.tt.Texts())
+		}
+	}
+	if h.tt.HasText(locales.FieldProjectDescHelp()) {
+		t.Fatalf("the list shows the page of a project: %q", h.tt.Texts())
+	}
+	h.click(t, "app")
+	if h.rt.Location() != route.Project("prj_2") || !h.tt.HasText("Fix the app") {
+		t.Fatalf("app did not open at %q: %q", h.rt.Location(), h.tt.Texts())
+	}
+	h.rt.Back()
+	h.tt.Frame()
+	if h.rt.Location() != route.Projects {
+		t.Fatalf("a row click did not push: back opened %q", h.rt.Location())
 	}
 }
 
 func TestPage(t *testing.T) {
-	p, rt, tt := open(t, sample(), route.Projects)
-	if !tt.HasText("~/codes/solax") || tt.HasText(locales.ProjectAdd()) {
-		t.Fatalf("want the detail of solax, got %q", tt.Texts())
+	h := open(t, sample(), route.Project("prj_1"))
+	for _, want := range []string{locales.SectionNow(), "Add a README", locales.SectionRecent(), "Review the README", locales.TaskCount(2), "mbp"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("the page of solax has no %q: %q", want, h.tt.Texts())
+		}
 	}
-	click(t, tt, locales.ProjectEdit())
-	f := p.form
-	if !f.open.Peek() || f.editing.Peek() != "prj_1" || f.name.Peek() != "solax" || f.path.Peek() != "~/codes/solax" || !tt.HasText(locales.EditProject()) {
-		t.Fatalf("edit form = %q/%q/%q open=%v: %q", f.editing.Peek(), f.name.Peek(), f.path.Peek(), f.open.Peek(), tt.Texts())
+	if h.tt.HasText("Fix the app") {
+		t.Errorf("the page of solax shows a task of app: %q", h.tt.Texts())
 	}
-	click(t, tt, locales.Cancel())
-	click(t, tt, locales.NewProject())
-	if !p.form.open.Peek() || p.form.editing.Peek() != "" || p.form.machine.Peek() != "mbp" || !tt.HasText(locales.ProjectAdd()) {
-		t.Fatalf("new form = open=%v editing=%q machine=%q: %q", p.form.open.Peek(), p.form.editing.Peek(), p.form.machine.Peek(), tt.Texts())
+	h.click(t, "Add a README")
+	if !slices.Equal(h.opened, []string{route.Task("tsk_1")}) {
+		t.Fatalf("a task row opened %q", h.opened)
 	}
-	click(t, tt, locales.Close())
-	click(t, tt, "app")
-	if rt.Location() != route.Project("prj_2") || p.form.open.Peek() || !tt.HasText("~/src/app") {
-		t.Fatalf("app not shown at %q: %q", rt.Location(), tt.Texts())
+	h.click(t, "mbp")
+	if h.rt.Location() != route.Machine("mac_1") {
+		t.Fatalf("the machine link opened %q", h.rt.Location())
 	}
-
-	rt.Replace(route.Project("prj_3"))
-	tt.Frame()
-	click(t, tt, locales.ProjectEdit())
-	if !p.form.managed.Peek() || !tt.HasText("~/.solax/projects/notes") || tt.HasText("~/src/my-app") {
-		t.Fatalf("managed edit form = %v: %q", p.form.managed.Peek(), tt.Texts())
-	}
-
-	p.Reset()
-	tt.Frame()
-	if p.form.open.Peek() || tt.HasText(locales.EditProject()) {
-		t.Fatalf("after Reset: open=%v", p.form.open.Peek())
+	h.rt.Back()
+	h.tt.Frame()
+	h.click(t, locales.BackTo(locales.NavProjects()))
+	if h.rt.Location() != route.Projects {
+		t.Fatalf("the back link opened %q", h.rt.Location())
 	}
 }
 
-func TestStaleQuery(t *testing.T) {
-	_, rt, tt := open(t, sample(), route.Project("prj_9"))
-	tt.Frame()
-	if rt.Location() != route.Projects || !tt.HasText("~/codes/solax") {
-		t.Fatalf("a stale query stays at %q: %q", rt.Location(), tt.Texts())
+func TestManaged(t *testing.T) {
+	h := open(t, sample(), route.Project("prj_3"))
+	if !h.tt.HasText("~/.solax/projects/notes") || !h.tt.HasText(locales.ProjectManagedHelp()) {
+		t.Fatalf("the folder of a managed project: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleTextField, "~/src/my-app"); ok {
+		t.Fatal("the folder of a managed project can change")
 	}
 }
 
-func TestOfflineSave(t *testing.T) {
-	p, _, tt := open(t, sample(), route.Projects)
+func TestStaleID(t *testing.T) {
+	h := open(t, sample(), route.Project("prj_9"))
+	h.tt.Frame()
+	if h.rt.Location() != route.Projects || !h.tt.HasText("~/codes/solax") {
+		t.Fatalf("a stale id stays at %q: %q", h.rt.Location(), h.tt.Texts())
+	}
+}
+
+func TestEdits(t *testing.T) {
+	h := open(t, sample(), route.Project("prj_1"))
+	d := &h.p.draft
+	if d.name.value.Peek() != "solax" || d.path.value.Peek() != "~/codes/solax" || h.tt.HasText(locales.UnsavedChanges()) {
+		t.Fatalf("draft = %q/%q, save bar shown = %v", d.name.value.Peek(), d.path.value.Peek(), h.tt.HasText(locales.UnsavedChanges()))
+	}
+	d.path.value.Set("~/src/solax")
+	h.tt.Frame()
+	if !h.tt.HasText(locales.UnsavedChanges()) {
+		t.Fatalf("changed draft: no save bar in %q", h.tt.Texts())
+	}
+	h.click(t, locales.Cancel())
+	if d.path.value.Peek() != "~/codes/solax" || h.tt.HasText(locales.UnsavedChanges()) {
+		t.Fatalf("after Cancel: path %q", d.path.value.Peek())
+	}
+
+	var errs []error
+	h.p.rem.OnError = func(err error) { errs = append(errs, err) }
+	d.path.value.Set("~/src/solax")
+	h.tt.Frame()
+	h.click(t, locales.Save())
+	if len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || d.busy.Peek() || d.path.value.Peek() != "~/src/solax" {
+		t.Fatalf("offline save: errors %v, busy %v, path %q", errs, d.busy.Peek(), d.path.value.Peek())
+	}
+
+	h.p.Reset()
+	h.tt.Frame()
+	if d.path.value.Peek() != "~/codes/solax" || h.tt.HasText(locales.UnsavedChanges()) {
+		t.Fatalf("after Reset: path %q, save bar shown = %v", d.path.value.Peek(), h.tt.HasText(locales.UnsavedChanges()))
+	}
+}
+
+func TestRemoveAsks(t *testing.T) {
+	h := open(t, sample(), route.Project("prj_1"))
+	h.click(t, locales.ProjectRemove())
+	if !h.tt.HasText(locales.ProjectRemoveQuestion("solax")) {
+		t.Fatalf("no question: %q", h.tt.Texts())
+	}
+	h.click(t, locales.Cancel())
+	if h.tt.HasText(locales.ProjectRemoveQuestion("solax")) {
+		t.Fatal("Cancel left the question open")
+	}
+}
+
+func TestNewForm(t *testing.T) {
+	h := open(t, sample(), route.Projects)
+	p := h.p
+	h.click(t, locales.NewProject())
+	if h.rt.Location() != route.NewProject || p.form.machine.Peek() != "mbp" || !h.tt.HasText(locales.ProjectAdd()) {
+		t.Fatalf("new form at %q, machine %q: %q", h.rt.Location(), p.form.machine.Peek(), h.tt.Texts())
+	}
+	if a, ok := h.tt.AccessNamed(locales.ProjectAdd()); !ok || !a.Disabled {
+		t.Fatalf("Add project with no name: %+v", a)
+	}
 	var errs []error
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	click(t, tt, locales.ProjectEdit())
-	p.form.path.Set("~/src/solax")
-	tt.Frame()
-	click(t, tt, locales.Save())
-	if len(errs) != 1 || p.form.busy.Peek() || !p.form.open.Peek() || p.form.path.Peek() != "~/src/solax" {
-		t.Fatalf("offline save: errors %v, busy %v, open %v, path %q", errs, p.form.busy.Peek(), p.form.open.Peek(), p.form.path.Peek())
+	p.form.name.Set("api")
+	p.form.path.Set("~/src/api")
+	h.tt.Frame()
+	h.click(t, locales.ProjectAdd())
+	if len(errs) != 1 || p.form.busy.Peek() || h.rt.Location() != route.NewProject || p.form.name.Peek() != "api" {
+		t.Fatalf("offline add: errors %v, at %q, busy %v, name %q", errs, h.rt.Location(), p.form.busy.Peek(), p.form.name.Peek())
+	}
+	h.click(t, locales.Cancel())
+	if h.rt.Location() != route.Projects || p.form.name.Peek() != "" {
+		t.Fatalf("Cancel went to %q and kept name %q", h.rt.Location(), p.form.name.Peek())
 	}
 }
 

@@ -1094,30 +1094,6 @@ func (msgs Messages) AgentAdd() string {
 	return Catalog.Format(msgs.locale, "agentAdd", nil)
 }
 
-// MachinesSubtitle says "Where your agents run"
-// in the language the app shows.
-func MachinesSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).MachinesSubtitle() })
-}
-
-// MachinesSubtitle says "Where your agents run"
-// in the language of msgs.
-func (msgs Messages) MachinesSubtitle() string {
-	return Catalog.Format(msgs.locale, "machinesSubtitle", nil)
-}
-
-// MachinesEmpty says "No machines yet. On this Mac, run \"solax setup local\". On another machine, run \"solax daemon start\"."
-// in the language the app shows.
-func MachinesEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).MachinesEmpty() })
-}
-
-// MachinesEmpty says "No machines yet. On this Mac, run \"solax setup local\". On another machine, run \"solax daemon start\"."
-// in the language of msgs.
-func (msgs Messages) MachinesEmpty() string {
-	return Catalog.Format(msgs.locale, "machinesEmpty", nil)
-}
-
 // RuntimeMissing says "not available: {problem}"
 // in the language the app shows.
 func RuntimeMissing(problem string) string {
@@ -1140,18 +1116,6 @@ func LastSeen(ago string, id string) string {
 // in the language of msgs.
 func (msgs Messages) LastSeen(ago string, id string) string {
 	return Catalog.Format(msgs.locale, "lastSeen", map[string]any{"ago": ago, "id": id})
-}
-
-// MachineApproveTitle says "Approve a machine"
-// in the language the app shows.
-func MachineApproveTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MachineApproveTitle() })
-}
-
-// MachineApproveTitle says "Approve a machine"
-// in the language of msgs.
-func (msgs Messages) MachineApproveTitle() string {
-	return Catalog.Format(msgs.locale, "machineApproveTitle", nil)
 }
 
 // PairPlaceholder says "Pairing code, for example K7QM-2XRP"
@@ -2390,18 +2354,6 @@ func (msgs Messages) FieldLastSeen() string {
 	return Catalog.Format(msgs.locale, "fieldLastSeen", nil)
 }
 
-// FieldMachineID says "Machine ID"
-// in the language the app shows.
-func FieldMachineID() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineID() })
-}
-
-// FieldMachineID says "Machine ID"
-// in the language of msgs.
-func (msgs Messages) FieldMachineID() string {
-	return Catalog.Format(msgs.locale, "fieldMachineID", nil)
-}
-
 // FieldModelHelp says "Optional. Empty uses the runtime's default."
 // in the language the app shows.
 func FieldModelHelp() string {
@@ -2604,30 +2556,6 @@ func OpenAgents() string {
 // in the language of msgs.
 func (msgs Messages) OpenAgents() string {
 	return Catalog.Format(msgs.locale, "openAgents", nil)
-}
-
-// PairCode says "Pairing code"
-// in the language the app shows.
-func PairCode() string {
-	return i18n.Say(func(l string) string { return In(l).PairCode() })
-}
-
-// PairCode says "Pairing code"
-// in the language of msgs.
-func (msgs Messages) PairCode() string {
-	return Catalog.Format(msgs.locale, "pairCode", nil)
-}
-
-// PairHelp says "Run \"solax daemon start\" on the new machine. It shows a pairing code. Type the code here."
-// in the language the app shows.
-func PairHelp() string {
-	return i18n.Say(func(l string) string { return In(l).PairHelp() })
-}
-
-// PairHelp says "Run \"solax daemon start\" on the new machine. It shows a pairing code. Type the code here."
-// in the language of msgs.
-func (msgs Messages) PairHelp() string {
-	return Catalog.Format(msgs.locale, "pairHelp", nil)
 }
 
 // PaletteMove says "Move"
@@ -3558,18 +3486,6 @@ func (msgs Messages) NavProjects() string {
 	return Catalog.Format(msgs.locale, "navProjects", nil)
 }
 
-// ProjectsSubtitle says "Folders where your agents work"
-// in the language the app shows.
-func ProjectsSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectsSubtitle() })
-}
-
-// ProjectsSubtitle says "Folders where your agents work"
-// in the language of msgs.
-func (msgs Messages) ProjectsSubtitle() string {
-	return Catalog.Format(msgs.locale, "projectsSubtitle", nil)
-}
-
 // ProjectsHelp says "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects."
 // in the language the app shows.
 func ProjectsHelp() string {
@@ -3582,13 +3498,13 @@ func (msgs Messages) ProjectsHelp() string {
 	return Catalog.Format(msgs.locale, "projectsHelp", nil)
 }
 
-// ProjectsEmpty says "No projects yet. Add one below."
+// ProjectsEmpty says "No projects yet."
 // in the language the app shows.
 func ProjectsEmpty() string {
 	return i18n.Say(func(l string) string { return In(l).ProjectsEmpty() })
 }
 
-// ProjectsEmpty says "No projects yet. Add one below."
+// ProjectsEmpty says "No projects yet."
 // in the language of msgs.
 func (msgs Messages) ProjectsEmpty() string {
 	return Catalog.Format(msgs.locale, "projectsEmpty", nil)
@@ -3618,18 +3534,6 @@ func (msgs Messages) NewProjectHelp() string {
 	return Catalog.Format(msgs.locale, "newProjectHelp", nil)
 }
 
-// EditProject says "Edit project"
-// in the language the app shows.
-func EditProject() string {
-	return i18n.Say(func(l string) string { return In(l).EditProject() })
-}
-
-// EditProject says "Edit project"
-// in the language of msgs.
-func (msgs Messages) EditProject() string {
-	return Catalog.Format(msgs.locale, "editProject", nil)
-}
-
 // ProjectAdd says "Add project"
 // in the language the app shows.
 func ProjectAdd() string {
@@ -3640,18 +3544,6 @@ func ProjectAdd() string {
 // in the language of msgs.
 func (msgs Messages) ProjectAdd() string {
 	return Catalog.Format(msgs.locale, "projectAdd", nil)
-}
-
-// ProjectEdit says "Edit"
-// in the language the app shows.
-func ProjectEdit() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectEdit() })
-}
-
-// ProjectEdit says "Edit"
-// in the language of msgs.
-func (msgs Messages) ProjectEdit() string {
-	return Catalog.Format(msgs.locale, "projectEdit", nil)
 }
 
 // ProjectRemove says "Remove"
@@ -3688,30 +3580,6 @@ func ProjectRemoveDetail(name string) string {
 // in the language of msgs.
 func (msgs Messages) ProjectRemoveDetail(name string) string {
 	return Catalog.Format(msgs.locale, "projectRemoveDetail", map[string]any{"name": name})
-}
-
-// ProjectNoDesc says "No description. Solax reads the description to choose the project for a task."
-// in the language the app shows.
-func ProjectNoDesc() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectNoDesc() })
-}
-
-// ProjectNoDesc says "No description. Solax reads the description to choose the project for a task."
-// in the language of msgs.
-func (msgs Messages) ProjectNoDesc() string {
-	return Catalog.Format(msgs.locale, "projectNoDesc", nil)
-}
-
-// ProjectStatusHelp says "Online when its machine is connected."
-// in the language the app shows.
-func ProjectStatusHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectStatusHelp() })
-}
-
-// ProjectStatusHelp says "Online when its machine is connected."
-// in the language of msgs.
-func (msgs Messages) ProjectStatusHelp() string {
-	return Catalog.Format(msgs.locale, "projectStatusHelp", nil)
 }
 
 // FieldPath says "Folder"
@@ -4456,18 +4324,6 @@ func (msgs Messages) WhereItRuns() string {
 	return Catalog.Format(msgs.locale, "whereItRuns", nil)
 }
 
-// AgentRemoveTitle says "Remove {name}"
-// in the language the app shows.
-func AgentRemoveTitle(name string) string {
-	return i18n.Say(func(l string) string { return In(l).AgentRemoveTitle(name) })
-}
-
-// AgentRemoveTitle says "Remove {name}"
-// in the language of msgs.
-func (msgs Messages) AgentRemoveTitle(name string) string {
-	return Catalog.Format(msgs.locale, "agentRemoveTitle", map[string]any{"name": name})
-}
-
 // SectionSession says "Session"
 // in the language the app shows.
 func SectionSession() string {
@@ -4502,4 +4358,328 @@ func NoDescription() string {
 // in the language of msgs.
 func (msgs Messages) NoDescription() string {
 	return Catalog.Format(msgs.locale, "noDescription", nil)
+}
+
+// MachineAsksToJoin says "{name} asks to join"
+// in the language the app shows.
+func MachineAsksToJoin(name string) string {
+	return i18n.Say(func(l string) string { return In(l).MachineAsksToJoin(name) })
+}
+
+// MachineAsksToJoin says "{name} asks to join"
+// in the language of msgs.
+func (msgs Messages) MachineAsksToJoin(name string) string {
+	return Catalog.Format(msgs.locale, "machineAsksToJoin", map[string]any{"name": name})
+}
+
+// MachinesAskToJoin says "{n, plural, one {# machine asks to join} other {# machines ask to join}}"
+// in the language the app shows.
+func MachinesAskToJoin(n int) string {
+	return i18n.Say(func(l string) string { return In(l).MachinesAskToJoin(n) })
+}
+
+// MachinesAskToJoin says "{n, plural, one {# machine asks to join} other {# machines ask to join}}"
+// in the language of msgs.
+func (msgs Messages) MachinesAskToJoin(n int) string {
+	return Catalog.Format(msgs.locale, "machinesAskToJoin", map[string]any{"n": n})
+}
+
+// PairCodeHelp says "Type the pairing code that \"solax daemon start\" shows on the new machine."
+// in the language the app shows.
+func PairCodeHelp() string {
+	return i18n.Say(func(l string) string { return In(l).PairCodeHelp() })
+}
+
+// PairCodeHelp says "Type the pairing code that \"solax daemon start\" shows on the new machine."
+// in the language of msgs.
+func (msgs Messages) PairCodeHelp() string {
+	return Catalog.Format(msgs.locale, "pairCodeHelp", nil)
+}
+
+// AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
+// in the language the app shows.
+func AgentsAndProjects(agents int, projects int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentsAndProjects(agents, projects) })
+}
+
+// AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
+// in the language of msgs.
+func (msgs Messages) AgentsAndProjects(agents int, projects int) string {
+	return Catalog.Format(msgs.locale, "agentsAndProjects", map[string]any{"agents": agents, "projects": projects})
+}
+
+// MachinesApproved says "Approved"
+// in the language the app shows.
+func MachinesApproved() string {
+	return i18n.Say(func(l string) string { return In(l).MachinesApproved() })
+}
+
+// MachinesApproved says "Approved"
+// in the language of msgs.
+func (msgs Messages) MachinesApproved() string {
+	return Catalog.Format(msgs.locale, "machinesApproved", nil)
+}
+
+// MachinesRevoked says "Revoked"
+// in the language the app shows.
+func MachinesRevoked() string {
+	return i18n.Say(func(l string) string { return In(l).MachinesRevoked() })
+}
+
+// MachinesRevoked says "Revoked"
+// in the language of msgs.
+func (msgs Messages) MachinesRevoked() string {
+	return Catalog.Format(msgs.locale, "machinesRevoked", nil)
+}
+
+// AddMachine says "Add a machine"
+// in the language the app shows.
+func AddMachine() string {
+	return i18n.Say(func(l string) string { return In(l).AddMachine() })
+}
+
+// AddMachine says "Add a machine"
+// in the language of msgs.
+func (msgs Messages) AddMachine() string {
+	return Catalog.Format(msgs.locale, "addMachine", nil)
+}
+
+// OnThisMac says "On this Mac"
+// in the language the app shows.
+func OnThisMac() string {
+	return i18n.Say(func(l string) string { return In(l).OnThisMac() })
+}
+
+// OnThisMac says "On this Mac"
+// in the language of msgs.
+func (msgs Messages) OnThisMac() string {
+	return Catalog.Format(msgs.locale, "onThisMac", nil)
+}
+
+// OnAnotherMachine says "On another machine"
+// in the language the app shows.
+func OnAnotherMachine() string {
+	return i18n.Say(func(l string) string { return In(l).OnAnotherMachine() })
+}
+
+// OnAnotherMachine says "On another machine"
+// in the language of msgs.
+func (msgs Messages) OnAnotherMachine() string {
+	return Catalog.Format(msgs.locale, "onAnotherMachine", nil)
+}
+
+// AddMachineNote says "The new machine shows here and asks to join."
+// in the language the app shows.
+func AddMachineNote() string {
+	return i18n.Say(func(l string) string { return In(l).AddMachineNote() })
+}
+
+// AddMachineNote says "The new machine shows here and asks to join."
+// in the language of msgs.
+func (msgs Messages) AddMachineNote() string {
+	return Catalog.Format(msgs.locale, "addMachineNote", nil)
+}
+
+// Copy says "Copy"
+// in the language the app shows.
+func Copy() string {
+	return i18n.Say(func(l string) string { return In(l).Copy() })
+}
+
+// Copy says "Copy"
+// in the language of msgs.
+func (msgs Messages) Copy() string {
+	return Catalog.Format(msgs.locale, "copy", nil)
+}
+
+// MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
+// in the language the app shows.
+func MachineCLIsNote() string {
+	return i18n.Say(func(l string) string { return In(l).MachineCLIsNote() })
+}
+
+// MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
+// in the language of msgs.
+func (msgs Messages) MachineCLIsNote() string {
+	return Catalog.Format(msgs.locale, "machineCLIsNote", nil)
+}
+
+// NewAgentHere says "New agent here"
+// in the language the app shows.
+func NewAgentHere() string {
+	return i18n.Say(func(l string) string { return In(l).NewAgentHere() })
+}
+
+// NewAgentHere says "New agent here"
+// in the language of msgs.
+func (msgs Messages) NewAgentHere() string {
+	return Catalog.Format(msgs.locale, "newAgentHere", nil)
+}
+
+// MachineNoAgents says "No agents on this machine yet."
+// in the language the app shows.
+func MachineNoAgents() string {
+	return i18n.Say(func(l string) string { return In(l).MachineNoAgents() })
+}
+
+// MachineNoAgents says "No agents on this machine yet."
+// in the language of msgs.
+func (msgs Messages) MachineNoAgents() string {
+	return Catalog.Format(msgs.locale, "machineNoAgents", nil)
+}
+
+// MachineNoProjects says "No projects on this machine yet."
+// in the language the app shows.
+func MachineNoProjects() string {
+	return i18n.Say(func(l string) string { return In(l).MachineNoProjects() })
+}
+
+// MachineNoProjects says "No projects on this machine yet."
+// in the language of msgs.
+func (msgs Messages) MachineNoProjects() string {
+	return Catalog.Format(msgs.locale, "machineNoProjects", nil)
+}
+
+// MachineProjectsNote says "Only the agents on this machine can work in its projects."
+// in the language the app shows.
+func MachineProjectsNote() string {
+	return i18n.Say(func(l string) string { return In(l).MachineProjectsNote() })
+}
+
+// MachineProjectsNote says "Only the agents on this machine can work in its projects."
+// in the language of msgs.
+func (msgs Messages) MachineProjectsNote() string {
+	return Catalog.Format(msgs.locale, "machineProjectsNote", nil)
+}
+
+// RevokeMachineTitle says "Revoke this machine"
+// in the language the app shows.
+func RevokeMachineTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RevokeMachineTitle() })
+}
+
+// RevokeMachineTitle says "Revoke this machine"
+// in the language of msgs.
+func (msgs Messages) RevokeMachineTitle() string {
+	return Catalog.Format(msgs.locale, "revokeMachineTitle", nil)
+}
+
+// RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
+// in the language the app shows.
+func RevokeMachineDetail() string {
+	return i18n.Say(func(l string) string { return In(l).RevokeMachineDetail() })
+}
+
+// RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
+// in the language of msgs.
+func (msgs Messages) RevokeMachineDetail() string {
+	return Catalog.Format(msgs.locale, "revokeMachineDetail", nil)
+}
+
+// RevokeMachineQuestion says "Revoke {name}?"
+// in the language the app shows.
+func RevokeMachineQuestion(name string) string {
+	return i18n.Say(func(l string) string { return In(l).RevokeMachineQuestion(name) })
+}
+
+// RevokeMachineQuestion says "Revoke {name}?"
+// in the language of msgs.
+func (msgs Messages) RevokeMachineQuestion(name string) string {
+	return Catalog.Format(msgs.locale, "revokeMachineQuestion", map[string]any{"name": name})
+}
+
+// Revoke says "Revoke"
+// in the language the app shows.
+func Revoke() string {
+	return i18n.Say(func(l string) string { return In(l).Revoke() })
+}
+
+// Revoke says "Revoke"
+// in the language of msgs.
+func (msgs Messages) Revoke() string {
+	return Catalog.Format(msgs.locale, "revoke", nil)
+}
+
+// SeenAgo says "seen {ago}"
+// in the language the app shows.
+func SeenAgo(ago string) string {
+	return i18n.Say(func(l string) string { return In(l).SeenAgo(ago) })
+}
+
+// SeenAgo says "seen {ago}"
+// in the language of msgs.
+func (msgs Messages) SeenAgo(ago string) string {
+	return Catalog.Format(msgs.locale, "seenAgo", map[string]any{"ago": ago})
+}
+
+// MadeBySolax says "Made by Solax"
+// in the language the app shows.
+func MadeBySolax() string {
+	return i18n.Say(func(l string) string { return In(l).MadeBySolax() })
+}
+
+// MadeBySolax says "Made by Solax"
+// in the language of msgs.
+func (msgs Messages) MadeBySolax() string {
+	return Catalog.Format(msgs.locale, "madeBySolax", nil)
+}
+
+// ColTasks says "Tasks"
+// in the language the app shows.
+func ColTasks() string {
+	return i18n.Say(func(l string) string { return In(l).ColTasks() })
+}
+
+// ColTasks says "Tasks"
+// in the language of msgs.
+func (msgs Messages) ColTasks() string {
+	return Catalog.Format(msgs.locale, "colTasks", nil)
+}
+
+// TaskCount says "{n, plural, one {# task} other {# tasks}}"
+// in the language the app shows.
+func TaskCount(n int) string {
+	return i18n.Say(func(l string) string { return In(l).TaskCount(n) })
+}
+
+// TaskCount says "{n, plural, one {# task} other {# tasks}}"
+// in the language of msgs.
+func (msgs Messages) TaskCount(n int) string {
+	return Catalog.Format(msgs.locale, "taskCount", map[string]any{"n": n})
+}
+
+// RunningCount says "{n, plural, one {# running} other {# running}}"
+// in the language the app shows.
+func RunningCount(n int) string {
+	return i18n.Say(func(l string) string { return In(l).RunningCount(n) })
+}
+
+// RunningCount says "{n, plural, one {# running} other {# running}}"
+// in the language of msgs.
+func (msgs Messages) RunningCount(n int) string {
+	return Catalog.Format(msgs.locale, "runningCount", map[string]any{"n": n})
+}
+
+// SectionProject says "Project"
+// in the language the app shows.
+func SectionProject() string {
+	return i18n.Say(func(l string) string { return In(l).SectionProject() })
+}
+
+// SectionProject says "Project"
+// in the language of msgs.
+func (msgs Messages) SectionProject() string {
+	return Catalog.Format(msgs.locale, "sectionProject", nil)
+}
+
+// RemoveTitle says "Remove {name}"
+// in the language the app shows.
+func RemoveTitle(name string) string {
+	return i18n.Say(func(l string) string { return In(l).RemoveTitle(name) })
+}
+
+// RemoveTitle says "Remove {name}"
+// in the language of msgs.
+func (msgs Messages) RemoveTitle(name string) string {
+	return Catalog.Format(msgs.locale, "removeTitle", map[string]any{"name": name})
 }

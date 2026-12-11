@@ -19,12 +19,19 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+// Page shows the machines: a list at /machines and the page of one machine
+// at /machines?id=.
 type Page struct {
-	rem  *remote.State
-	code *ui.Signal[string]
+	rem     *remote.State
+	confirm *widget.Confirm
+	open    func(loc string)
+	code    *ui.Signal[string]
 }
 
-func New(rem *remote.State) *Page { return &Page{rem: rem, code: ui.NewSignal("")} }
+// New makes the page. open opens a page in the middle.
+func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
+	return &Page{rem: rem, confirm: confirm, open: open, code: ui.NewSignal("")}
+}
 
 func (p *Page) Reset() { p.code.Set("") }
 
@@ -44,68 +51,140 @@ func (p *Page) View(r *ui.Route) {
 		id  string
 	}
 	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: queryID()} }, func(sk, _ syncKey) {
-		_, _, exact := pick(p.rem.Machines(), func(m protocol.Machine) bool { return m.ID == sk.id })
-		if sk.id != "" && !exact && p.rem.Loaded() && rt != nil {
+		if _, ok := find(p.rem.Machines(), sk.id); sk.id != "" && !ok && p.rem.Loaded() && rt != nil {
 			rt.Replace(route.Machines)
 		}
 	})
 
-	widget.ShowPage(widget.PageSpec{Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesSubtitle()}, func() {
-		widget.Section("machines", widget.SectionSpec{
-			Title:     locales.NavMachines(),
-			CountFunc: func() string { _ = rev.Get(); return text.Count(len(p.rem.Machines())) },
-			Desc:      locales.MachinesHelp(),
-			Actions:   func() { widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup) },
-		}, func() {
-			ui.Dynamic(func() {
-				_ = rev.Get()
-				machines := p.rem.Machines()
-				if len(machines) == 0 {
-					widget.Note(locales.MachinesEmpty())
-					return
-				}
-				cur, ok, _ := pick(machines, func(m protocol.Machine) bool { return m.ID == queryID() })
-				for _, m := range machines {
-					mc := m
-					item(rt, mc, func() bool { return ok && mc.ID == cur.ID })
-				}
-			})
-		})
-
-		ui.Dynamic(func() {
-			_ = rev.Get()
-			cur, ok, _ := pick(p.rem.Machines(), func(m protocol.Machine) bool { return m.ID == queryID() })
-			if ok {
-				detail(cur)
-			}
-		})
-
-		p.pairView()
+	ui.DynamicOn(queryID, func(id string) {
+		if id == "" {
+			p.listView(rev)
+			return
+		}
+		p.machineView(rev, id)
 	})
 }
 
-func pick[T any](items []T, is func(T) bool) (item T, ok, exact bool) {
-	if i := slices.IndexFunc(items, is); i >= 0 {
-		return items[i], true, true
+func find(machines []protocol.Machine, id string) (protocol.Machine, bool) {
+	i := slices.IndexFunc(machines, func(m protocol.Machine) bool { return m.ID == id })
+	if i < 0 {
+		return protocol.Machine{}, false
 	}
-	if len(items) > 0 {
-		return items[0], true, false
-	}
-	return item, false, false
+	return machines[i], true
 }
 
-func (p *Page) pairView() {
-	widget.Section("pair", widget.SectionSpec{
-		Title: locales.MachineApproveTitle(),
-		Desc:  locales.PairHelp(),
+func inState(machines []protocol.Machine, st protocol.MachineState) []protocol.Machine {
+	return slices.DeleteFunc(slices.Clone(machines), func(m protocol.Machine) bool { return m.State != st })
+}
+
+const (
+	clisW = 200
+	seenW = 76
+)
+
+func (p *Page) listView(rev *ui.Signal[uint64]) {
+	narrow := ui.NewMemo(widget.Narrow)
+	pending := func() []protocol.Machine {
+		_ = rev.Get()
+		return inState(p.rem.Machines(), protocol.MachinePending)
+	}
+	widget.ShowPage(widget.PageSpec{
+		Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesHelp(),
+		Count: func() string {
+			_ = rev.Get()
+			return text.Count(len(inState(p.rem.Machines(), protocol.MachineApproved)))
+		},
+		Actions: func() { widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup) },
 	}, func() {
-		widget.Row("code", locales.PairCode(), "", func() {
-			ui.Row().Style(s.Width(200)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
-			widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
-				return strings.TrimSpace(p.code.Get()) == ""
-			}, func() {
-				p.approve(strings.TrimSpace(p.code.Peek()))
-			})
+		ui.Show(func() bool { return len(pending()) > 0 }, func() { p.pairView(pending) })
+
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			machines := p.rem.Machines()
+			approved := inState(machines, protocol.MachineApproved)
+			revoked := inState(machines, protocol.MachineRevoked)
+			if len(approved)+len(revoked) == 0 {
+				widget.Card(func() { widget.Note(locales.NoMachinesYet()) })
+				return
+			}
+			wide := !narrow.Get()
+			var cols []widget.Caption
+			if wide {
+				cols = append(cols, widget.Caption{Text: locales.FieldAgentCLIs(), W: clisW, End: true})
+			}
+			cols = append(cols, widget.Caption{Text: locales.FieldLastSeen(), W: seenW, End: true})
+			for _, g := range []struct {
+				key, title string
+				list       []protocol.Machine
+			}{
+				{"approved", locales.MachinesApproved(), approved},
+				{"revoked", locales.MachinesRevoked(), revoked},
+			} {
+				if len(g.list) == 0 {
+					continue
+				}
+				widget.Group(g.key, widget.GroupSpec{Title: g.title, Count: text.Count(len(g.list)), Cols: cols}, func() {
+					for _, m := range g.list {
+						p.item(m, wide)
+					}
+				})
+				cols = nil
+			}
+		})
+
+		c := ui.Current()
+		widget.Section("add", widget.SectionSpec{Title: locales.AddMachine(), Note: locales.AddMachineNote()}, func() {
+			for _, cmd := range []struct{ key, label, line string }{
+				{"local", locales.OnThisMac(), "solax setup local"},
+				{"daemon", locales.OnAnotherMachine(), "solax daemon start"},
+			} {
+				widget.Row(cmd.key, cmd.label, "", func() {
+					ui.Row().Style(
+						s.Height(28), s.Gap(6), s.Padding(0, 2, 0, 10), s.Radius(8), s.Align(s.Center), s.Background(theme.Chip),
+					).Children(func() {
+						ui.Text(cmd.line).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true))
+						widget.IconButton(icon.Copy, locales.Copy(), func() { c.WriteClipboard(cmd.line) })
+					})
+				})
+			}
+		})
+	})
+}
+
+// pairView asks to approve the machines that wait for it. A machine shows its
+// pairing code when its daemon starts; the code names the machine.
+func (p *Page) pairView(pending func() []protocol.Machine) {
+	ui.Row().Key("pair").Style(
+		s.Gap(12), s.Align(s.Center), s.Padding(12, 12, 12, 14), s.Radius(12),
+		s.Dynamic(func() s.Attr {
+			col := theme.For().Attention
+			return s.Of(s.Background(col.Alpha(0.1)), s.Shadow(s.BoxShadow{Spread: 1, Color: col.Alpha(0.22), Inset: true}))
+		}),
+	).Children(func() {
+		ui.Box().Style(
+			s.Width(32), s.Height(32), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				col := theme.For().Attention
+				return s.Of(s.Background(col.Alpha(0.14)), s.TextColor(col))
+			}),
+		).Children(func() {
+			ui.Icon(icon.Machine).Style(s.Width(16), s.Height(16))
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(func() string {
+				list := pending()
+				if len(list) == 1 {
+					return locales.MachineAsksToJoin(list[0].Name)
+				}
+				return locales.MachinesAskToJoin(len(list))
+			}).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(locales.PairCodeHelp()).Style(s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+		})
+		ui.Row().Style(s.Width(140), s.NoShrink(true)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
+		widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
+			return strings.TrimSpace(p.code.Get()) == ""
+		}, func() {
+			p.approve(strings.TrimSpace(p.code.Peek()))
 		})
 	})
 }
@@ -120,32 +199,41 @@ func (p *Page) approve(code string) {
 	}, nil)
 }
 
-func item(rt *ui.Router, m protocol.Machine, selected func() bool) {
-	mk, _ := widget.OnOff(m.Online)
-	widget.ListItem(m.ID, selected, m.Name, func() {
-		if rt != nil {
-			rt.Replace(route.Machine(m.ID))
+func (p *Page) item(m protocol.Machine, wide bool) {
+	agents := len(p.agentsOn(m.ID))
+	projects := len(p.projectsOn(m.ID))
+	widget.Item(m.ID, m.Name, func() { p.open(route.Machine(m.ID)) }, func() {
+		widget.Emblem(icon.Machine, m.Online, widget.EmblemRow)
+		widget.Lines(m.Name, nil, locales.AgentsAndProjects(agents, projects), "")
+		if wide {
+			widget.Cell(clisW, true, func() {
+				for _, pr := range m.Runtimes {
+					if pr.OK {
+						widget.RuntimeChip(pr.Kind)
+					}
+				}
+			})
 		}
-	}, func() {
-		widget.Dot(mk)
-		ui.Text(m.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		if m.State != protocol.MachineApproved {
-			widget.Chip(text.StateWord(string(m.State)), stateMark(m.State))
-		}
-		ui.Spacer()
-		for _, dr := range m.Runtimes {
-			if dr.OK {
-				widget.RuntimeChip(dr.Kind)
-			}
-		}
-		when := locales.SeenOnline()
-		if !m.Online && !m.LastSeen.IsZero() {
-			when = text.Ago(m.LastSeen)
-		} else if !m.Online {
-			when = locales.NeverSeen()
-		}
-		ui.Text(when).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.TextAlign(s.End), s.Width(80), s.NoShrink(true))
+		widget.Cell(seenW, true, func() { widget.CellText(seen(m), !m.Online) })
 	})
+}
+
+func seen(m protocol.Machine) string {
+	switch {
+	case m.Online:
+		return locales.SeenOnline()
+	case m.LastSeen.IsZero():
+		return locales.NeverSeen()
+	}
+	return text.Ago(m.LastSeen)
+}
+
+func (p *Page) agentsOn(id string) []protocol.Agent {
+	return slices.DeleteFunc(slices.Clone(p.rem.Agents()), func(a protocol.Agent) bool { return a.MachineID != id })
+}
+
+func (p *Page) projectsOn(id string) []protocol.Project {
+	return slices.DeleteFunc(slices.Clone(p.rem.Projects()), func(pr protocol.Project) bool { return pr.MachineID != id })
 }
 
 func stateMark(st protocol.MachineState) widget.Mark {
@@ -158,36 +246,145 @@ func stateMark(st protocol.MachineState) widget.Mark {
 	return widget.MarkQuiet
 }
 
-func detail(m protocol.Machine) {
-	mk, word := widget.OnOff(m.Online)
-	widget.Section("detail-"+m.ID, widget.SectionSpec{
-		Title: m.Name, Count: text.StateWord(string(m.State)),
-		Lead: func() { widget.Avatar(icon.Machine, mk) },
+const (
+	modelW = 140
+	pathW  = 220
+)
+
+func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
+	machine := func() protocol.Machine {
+		_ = rev.Get()
+		m, _ := find(p.rem.Machines(), id)
+		return m
+	}
+	narrow := ui.NewMemo(widget.Narrow)
+	widget.ShowPage(widget.PageSpec{
+		Icon: icon.Machine, TitleFunc: func() string { return machine().Name },
+		Parent: locales.NavMachines(), ToParent: func() { p.open(route.Machines) },
+		Lead: func() {
+			ui.Dynamic(func() { widget.Emblem(icon.Machine, machine().Online, widget.EmblemPage) })
+		},
+		Facts: func() {
+			ui.Dynamic(func() {
+				m := machine()
+				var facts []func()
+				if m.State != protocol.MachineApproved {
+					facts = append(facts, func() { widget.Chip(text.StateWord(string(m.State)), stateMark(m.State)) })
+				}
+				if !m.Online && !m.LastSeen.IsZero() {
+					facts = append(facts, func() { widget.Fact(nil, locales.SeenAgo(text.Ago(m.LastSeen)), false) })
+				}
+				facts = append(facts, func() { widget.Fact(nil, m.ID, true) })
+				widget.Facts(m.Online, facts...)
+			})
+		},
 	}, func() {
-		widget.Row("status", locales.FieldStatus(), "", func() {
-			widget.Dot(mk)
-			widget.ValueText(word, false)
-		})
-		if !m.LastSeen.IsZero() {
-			widget.Row("seen", locales.FieldLastSeen(), "", func() { widget.ValueText(text.Ago(m.LastSeen), false) })
-		}
-		widget.Row("id", locales.FieldMachineID(), "", func() { widget.ValueText(m.ID, true) })
-		if len(m.Runtimes) == 0 {
-			widget.Row("runtimes", locales.FieldAgentCLIs(), locales.RuntimesNotReported(), nil)
-		}
-		for _, dr := range m.Runtimes {
-			help := dr.Version
-			if !dr.OK {
-				help = dr.Problem
-			}
-			ok := dr.OK
-			widget.Row("runtime-"+string(dr.Kind), string(dr.Kind), help, func() {
-				if ok {
-					widget.Chip(locales.RuntimeReady(), widget.MarkGood)
-				} else {
-					widget.Chip(locales.RuntimeNotAvailable(), widget.MarkBad)
+		ui.Dynamic(func() {
+			m := machine()
+			widget.Section("clis", widget.SectionSpec{Title: locales.FieldAgentCLIs(), Count: text.Count(len(m.Runtimes)), Note: locales.MachineCLIsNote()}, func() {
+				if len(m.Runtimes) == 0 {
+					widget.Note(locales.RuntimesNotReported())
+				}
+				for _, pr := range m.Runtimes {
+					cliRow(pr)
 				}
 			})
+
+			agents := p.agentsOn(id)
+			widget.Section("agents", widget.SectionSpec{
+				Title: locales.NavAgents(), Count: text.Count(len(agents)),
+				Actions: func() {
+					if m.State == protocol.MachineApproved {
+						widget.Button(locales.NewAgentHere(), widget.PlainButton, false, func() { p.open(route.NewAgentOn(m.Name)) })
+					}
+				},
+			}, func() {
+				if len(agents) == 0 {
+					widget.Note(locales.MachineNoAgents())
+				}
+				for _, a := range agents {
+					p.agentItem(a)
+				}
+			})
+
+			projects := p.projectsOn(id)
+			widget.Section("projects", widget.SectionSpec{Title: locales.NavProjects(), Count: text.Count(len(projects)), Note: locales.MachineProjectsNote()}, func() {
+				if len(projects) == 0 {
+					widget.Note(locales.MachineNoProjects())
+				}
+				for _, pr := range projects {
+					p.projectItem(pr, !narrow.Get())
+				}
+			})
+
+			if m.State != protocol.MachineRevoked {
+				widget.Section("revoke", widget.SectionSpec{}, func() {
+					widget.Row("revoke", locales.RevokeMachineTitle(), locales.RevokeMachineDetail(), func() {
+						widget.Button(locales.Revoke(), widget.RemoveButton, false, func() { p.askRevoke(m) })
+					})
+				})
+			}
+		})
+	})
+}
+
+func cliRow(pr protocol.RuntimeProbe) {
+	ui.Row().Key(string(pr.Kind)).Style(s.Gap(12), s.Align(s.Center), s.MinHeight(46), s.Padding(0, widget.SectionPad)).Children(func() {
+		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
+		ui.Text(string(pr.Kind)).Style(s.Width(80), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
+		note := []s.Attr{s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
+		if pr.OK {
+			ui.Text(pr.Version).Selectable().Style(append(note, s.Font("monospace"), s.FontSize(12))...)
+			widget.Chip(locales.RuntimeReady(), widget.MarkGood)
+			return
 		}
+		ui.Text(pr.Problem).Selectable().Style(note...)
+		widget.Chip(locales.RuntimeNotAvailable(), widget.MarkBad)
+	})
+}
+
+func (p *Page) agentItem(a protocol.Agent) {
+	empty := locales.NoDescription()
+	if a.Role == "super" {
+		empty = locales.AgentRoleHelp()
+	}
+	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.Name)) }, func() {
+		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
+		widget.Lines(a.Name, func() {
+			if a.Role == "super" {
+				widget.Chip(locales.NavChat(), widget.MarkAccent)
+			}
+		}, a.Description, empty)
+		widget.Cell(modelW, false, func() {
+			widget.ModelText(widget.RuntimeModel{Runtime: a.Runtime, Model: a.Model, Effort: remote.Effort(a)})
+		})
+	})
+}
+
+func (p *Page) projectItem(pr protocol.Project, wide bool) {
+	widget.Item(pr.ID, pr.Name, func() { p.open(route.Project(pr.ID)) }, func() {
+		widget.Emblem(icon.Folder, pr.Online, widget.EmblemRow)
+		widget.Lines(pr.Name, func() {
+			if pr.Kind == "managed" {
+				widget.Chip(locales.MadeBySolax(), widget.MarkQuiet)
+			}
+		}, pr.Description, locales.NoDescription())
+		if wide {
+			widget.Cell(pathW, false, func() {
+				widget.CellText(pr.Path, true).Style(s.Font("monospace"), s.FontSize(12))
+			})
+		}
+	})
+}
+
+func (p *Page) askRevoke(m protocol.Machine) {
+	p.confirm.Ask(widget.Question{
+		Title: locales.RevokeMachineQuestion(m.Name), Detail: locales.RevokeMachineDetail(),
+		Action: locales.Revoke(), Destroy: true,
+		Run: func() {
+			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+				return p.rem.ReloadSetup, c.RevokeMachine(ctx, m.ID)
+			}, nil)
+		},
 	})
 }

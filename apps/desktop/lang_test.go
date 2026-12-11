@@ -71,8 +71,8 @@ func TestPagesInChinese(t *testing.T) {
 		{route.Chat, []string{"Solax 尚未设置", "工作流", "机器"}},
 		{route.Workflows, []string{"还没有工作流", "工作流"}},
 		{route.Agents, []string{"还没有 Agent。", "新建 Agent"}},
-		{route.Projects, []string{"还没有项目。在下方添加一个。", "添加项目", "目录"}},
-		{route.Machines, []string{"审批机器", "刷新"}},
+		{route.Projects, []string{"还没有项目。", "新建项目"}},
+		{route.Machines, []string{"还没有机器", "添加机器", "刷新"}},
 		{route.Settings, []string{"外观", "语言", "跟随系统", "保存并连接"}},
 		{route.Task("tsk_1"), []string{"无法连接服务器", "打开设置"}},
 	} {
@@ -110,8 +110,10 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		{"workflows", func(cn *connector) { cn.sh.Replace(route.Workflows) }, "", []string{"运行记录", "已保存", "提问", "等待中"}},
 		{"workflow-run", func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) }, "", []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
 		{"workflow-gone", func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_9")) }, "", []string{"找不到工作流", "wfl_9"}},
-		{"projects", func(cn *connector) { cn.sh.Replace(route.Projects) }, "", []string{"项目", "状态", "在线", "目录", "编辑", "删除"}},
-		{"machines", func(cn *connector) { cn.sh.Replace(route.Machines) }, "", []string{"配对码", "最近在线", "机器 ID", "就绪", "不可用"}},
+		{"projects", func(cn *connector) { cn.sh.Replace(route.Projects) }, "", []string{"目录", "任务", "由 Solax 创建", "没有描述", "1 个运行中"}},
+		{"project", func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) }, "", []string{"在线", "当前", "名称", "目录", "描述", "删除 solax"}},
+		{"machines", func(cn *connector) { cn.sh.Replace(route.Machines) }, "", []string{"build-box 请求加入", "审批", "已批准", "最近在线", "添加机器"}},
+		{"machine", func(cn *connector) { cn.sh.Replace(route.Machine("mac_1")) }, "", []string{"在线", "就绪", "不可用", "在此新建 Agent", "吊销这台机器"}},
 		{"settings", func(cn *connector) { cn.sh.Replace(route.Settings) }, "", []string{"外观", "语言", "保存并连接"}},
 		{"palette", func(cn *connector) { cn.sh.Run("palette.open") }, "", []string{"搜索", "移动", "打开", "关闭"}},
 	} {
