@@ -177,7 +177,7 @@ func (p *Page) graphView(tl timeline, rt *ui.Router, scroll *ui.ScrollState, las
 				p.loopHead(l, shown(l), f.left, top-gLoopHead)
 				label, m := loopChip(l.head)
 				head := l.head
-				ui.Row().Key("loop-chip-" + l.key).Style(
+				ui.Row().Key("loop-chip-"+l.key).Style(
 					s.Position(s.Absolute), s.Left(f.left), s.Width(f.right-f.left),
 					s.Top(top+nodesH+gLoopPad+gReturnH-20), s.Justify(s.Center),
 				).Children(func() {
@@ -444,7 +444,7 @@ func ghostNode(tl timeline, ph tlPhase, x, y float32) {
 
 func (p *Page) loopHead(l gLoop, shown int, x, y float32) {
 	head := l.head
-	ui.Row().Key("loop-" + l.key).Style(
+	ui.Row().Key("loop-"+l.key).Style(
 		s.Position(s.Absolute), s.Left(x+12), s.Top(y+gHeadH/2+4), s.Gap(6), s.Align(s.Center),
 	).Children(func() {
 		ui.Icon(icon.Reload).Style(

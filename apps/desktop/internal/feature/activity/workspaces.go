@@ -104,7 +104,7 @@ func (sb *Sidebar) workspaces(all work.Lists, space string) {
 
 func (sb *Sidebar) tileView(t tile, space string) {
 	selected := t.id == space
-	b := ui.ButtonBase().Key("tile-" + t.id).Label(t.name).Style(
+	b := ui.ButtonBase().Key("tile-"+t.id).Label(t.name).Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(7, 8), s.Gap(8), s.Radius(10), s.Align(s.Center),
 		s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
