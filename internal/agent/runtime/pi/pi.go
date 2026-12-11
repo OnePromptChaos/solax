@@ -129,9 +129,11 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err != nil {
 		return nil, err
 	}
+	dec := NewDecoder()
+	dec.Run = agent.NewRun()
 	s := &session{
 		p: p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID), log: logw,
-		dec: NewDecoder(), waiting: map[string]chan response{}, seen: map[string]bool{},
+		dec: dec, waiting: map[string]chan response{}, seen: map[string]bool{},
 	}
 	go s.pump()
 

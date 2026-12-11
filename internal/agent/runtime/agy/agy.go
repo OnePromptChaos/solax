@@ -109,6 +109,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 	dec := NewDecoder()
 	dec.SessionID = resumeID
+	dec.Run = agent.NewRun()
 
 	s := &session{
 		binary:  d.cfg.Binary,

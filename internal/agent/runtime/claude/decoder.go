@@ -16,6 +16,7 @@ type Decoder struct {
 	Kind      ir.Kind
 	Mode      string
 	SessionID string
+	Run       string
 
 	model        string
 	rich         []ir.Command
@@ -202,7 +203,7 @@ func (d *Decoder) open() []ir.Event {
 	}
 	out := d.takeCommand()
 	d.turns++
-	d.turn = fmt.Sprintf("turn-%d", d.turns)
+	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
 	d.resetAnswer()
 	cause := ir.CauseAuto
 	if d.read {
@@ -558,7 +559,7 @@ func (d *Decoder) system(r record) []ir.Event {
 		return d.init(r)
 	case "compact_boundary":
 		out := d.open()
-		return append(out, agent.ItemCompleted(d.turn, ir.Item{ID: fmt.Sprintf("compact-%d", d.turns), Kind: ir.ItemCompaction, Native: "compact_boundary"}))
+		return append(out, agent.ItemCompleted(d.turn, ir.Item{ID: agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.turns)), Kind: ir.ItemCompaction, Native: "compact_boundary"}))
 	case "api_retry":
 		return []ir.Event{agent.Notice(d.turn, "warn", "retry", fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries))}
 	}

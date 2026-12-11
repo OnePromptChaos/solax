@@ -13,6 +13,7 @@ import (
 type Decoder struct {
 	Kind      ir.Kind
 	SessionID string
+	Run       string
 
 	model       string
 	cmds        []ir.Command
@@ -209,7 +210,7 @@ func (d *Decoder) open() []ir.Event {
 		return nil
 	}
 	d.turns++
-	d.turn = fmt.Sprintf("turn-%d", d.turns)
+	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
 	cause := ir.CauseAuto
 	if d.read {
 		cause = ir.CauseInput
@@ -219,7 +220,7 @@ func (d *Decoder) open() []ir.Event {
 }
 
 func (d *Decoder) stepID(idx int) string {
-	return fmt.Sprintf("turn-%d:step-%d", d.turns, idx)
+	return agent.RunScoped(d.Run, fmt.Sprintf("turn-%d:step-%d", d.turns, idx))
 }
 
 func (d *Decoder) decodeStep(su stepUpdate) []ir.Event {

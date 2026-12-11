@@ -95,6 +95,10 @@ done
 	return bin, reqFile
 }
 
+func runScoped(s agent.Session, id string) string {
+	return agent.RunScoped(s.(*session).dec.Run, id)
+}
+
 func collectUntil(t *testing.T, ch <-chan ir.Event, stop func(ir.Event) bool) []ir.Event {
 	t.Helper()
 	var out []ir.Event
@@ -282,22 +286,55 @@ func TestPromptCompletesItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	turn := runScoped(s, "turn-1")
 	want := []step{
 		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:m1:0", string(ir.StatusInProgress)},
-		{ir.ItemDelta, "turn-1", "", ""},
-		{ir.ItemStarted, "turn-1", "turn-1:m1:1", string(ir.StatusInProgress)},
-		{ir.ItemDelta, "turn-1", "", ""},
-		{ir.ItemCompleted, "turn-1", "turn-1:m1:0", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, "turn-1", "turn-1:m1:1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnOK)},
+		{ir.TurnStarted, turn, "", string(ir.CauseInput)},
+		{ir.ItemStarted, turn, turn + ":m1:0", string(ir.StatusInProgress)},
+		{ir.ItemDelta, turn, "", ""},
+		{ir.ItemStarted, turn, turn + ":m1:1", string(ir.StatusInProgress)},
+		{ir.ItemDelta, turn, "", ""},
+		{ir.ItemCompleted, turn, turn + ":m1:0", string(ir.StatusCompleted)},
+		{ir.ItemCompleted, turn, turn + ":m1:1", string(ir.StatusCompleted)},
+		{ir.TurnCompleted, turn, "", string(ir.TurnOK)},
 	}
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
 	}
 	if a := evs[len(evs)-1].Turn.Answer; a == nil || *a != "done" {
 		t.Fatalf("turn answer = %v, want %q", a, "done")
+	}
+}
+
+func TestRunsOfOneSessionHaveDistinctIDs(t *testing.T) {
+	bin, _ := fakePi(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seen := map[string]int{}
+	for run := range 2 {
+		s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi", Ref: fmt.Sprintf("p%d", run)}); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted }) {
+			ids := []string{e.TurnID}
+			if e.Item != nil {
+				ids = append(ids, e.Item.ID)
+			}
+			for _, id := range ids {
+				if prev, ok := seen[id]; ok && prev != run {
+					t.Fatalf("run %d repeats ID %q of run %d", run, id, prev)
+				}
+				if id != "" {
+					seen[id] = run
+				}
+			}
+		}
+		s.Close(ctx)
 	}
 }
 
@@ -316,12 +353,13 @@ func TestPromptRefusedAfterCompaction(t *testing.T) {
 		t.Fatal("Send succeeded, want the prompt error")
 	}
 	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	turn := runScoped(s, "turn-1")
 	want := []step{
 		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnFailed)},
+		{ir.TurnStarted, turn, "", string(ir.CauseInput)},
+		{ir.ItemStarted, turn, turn + ":compact-1", string(ir.StatusInProgress)},
+		{ir.ItemCompleted, turn, turn + ":compact-1", string(ir.StatusCompleted)},
+		{ir.TurnCompleted, turn, "", string(ir.TurnFailed)},
 	}
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
@@ -332,7 +370,7 @@ func TestPromptRefusedAfterCompaction(t *testing.T) {
 	}
 	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
 	i := slices.IndexFunc(evs, func(e ir.Event) bool { return e.Type == ir.TurnStarted })
-	if i < 0 || evs[i].TurnID != "turn-2" || evs[i].Turn.Cause != ir.CauseInput || evs[len(evs)-1].Turn.Status != ir.TurnOK {
+	if i < 0 || evs[i].TurnID != runScoped(s, "turn-2") || evs[i].Turn.Cause != ir.CauseInput || evs[len(evs)-1].Turn.Status != ir.TurnOK {
 		t.Fatalf("next prompt events = %+v, want turn-2 started by the input and completed", evs)
 	}
 }
@@ -375,7 +413,7 @@ func TestCompactOutcomes(t *testing.T) {
 				t.Fatalf("/compact %s opened a turn: %+v", tc.args, evs)
 			case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemCompaction:
 				status = e.Item.Status
-				if want := fmt.Sprintf("compact-%d", n); e.Item.ID != want || e.TurnID != "" {
+				if want := runScoped(s, fmt.Sprintf("compact-%d", n)); e.Item.ID != want || e.TurnID != "" {
 					t.Fatalf("/compact %s: item %q in turn %q, want %q outside a turn", tc.args, e.Item.ID, e.TurnID, want)
 				}
 			case e.Type == ir.NoticeEmitted:

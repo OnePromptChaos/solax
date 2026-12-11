@@ -150,7 +150,9 @@ while :; do sleep 1; done
 		}
 	}
 	send(ir.ModePrompt, "first")
-	wait(ir.TurnStarted)
+	if ev := wait(ir.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
+		t.Fatalf("turn ID = %q, want turn-1 in run %q", ev.TurnID, s.dec.Run)
+	}
 	send(ir.ModeInterrupt, "")
 	ev := wait(ir.TurnCompleted)
 	if ev.Turn == nil || ev.Turn.Status != ir.TurnInterrupted {

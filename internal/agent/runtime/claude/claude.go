@@ -141,6 +141,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	dec.Kind = d.cfg.Kind
 	dec.Mode = mode
 	dec.SessionID = native
+	dec.Run = agent.NewRun()
 	s := &session{
 		ref: ir.SessionRef{Kind: d.cfg.Kind, NativeID: native},
 		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),

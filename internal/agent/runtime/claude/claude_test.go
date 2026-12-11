@@ -400,6 +400,9 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	for e := range s.Events() {
 		if e.Type == ir.TurnStarted {
+			if run := s.(*session).dec.Run; run == "" || e.TurnID != agent.RunScoped(run, "turn-1") {
+				t.Fatalf("turn ID = %q, want turn-1 in run %q", e.TurnID, run)
+			}
 			break
 		}
 	}

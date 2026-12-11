@@ -16,6 +16,7 @@ type pendingInput struct {
 }
 
 type Decoder struct {
+	Run        string
 	turns      int
 	turn       string
 	running    bool
@@ -198,7 +199,7 @@ func (d *Decoder) open() []ir.Event {
 		return nil
 	}
 	d.turns++
-	d.turn = fmt.Sprintf("turn-%d", d.turns)
+	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
 	d.msgs, d.lastErr, d.usage = 0, "", ir.Usage{}
 	cause := ir.CauseAuto
 	if d.pending > 0 {
@@ -211,7 +212,7 @@ func (d *Decoder) blockID(idx int) string { return fmt.Sprintf("%s:m%d:%d", d.tu
 
 func (d *Decoder) compactID() string {
 	if d.turn == "" {
-		return fmt.Sprintf("compact-%d", d.compact)
+		return agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.compact))
 	}
 	return fmt.Sprintf("%s:compact-%d", d.turn, d.compact)
 }
