@@ -130,6 +130,15 @@ func TestSwitchResetsPages(t *testing.T) {
 		}
 		return a.Value
 	}
+	textField := func(name string) ui.AccessInfo {
+		t.Helper()
+		a, ok := tt.AccessByRole(ui.RoleTextField, name)
+		if !ok {
+			t.Fatalf("no text field %q: %q", name, tt.Texts())
+		}
+		return a
+	}
+	const agentName = "coder"
 	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", `{"goal": "…"}`
 
 	ask, more := locales.ChatPlaceholder(), locales.TaskFollowUp("coder")
@@ -150,8 +159,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.Workflow("fix-until-pass"))
 	click(args)
 	tt.Type("{}")
-	open(route.Agents)
-	click(locales.NewAgent())
+	open(route.NewAgent)
+	tt.ClickAt(textField(agentName).Bounds.Center())
+	tt.Type("writer")
 	open(route.Projects)
 	click(locales.NewProject())
 	open(route.Machines)
@@ -163,9 +173,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	click(url)
 	tt.Type("/x")
-	open(route.Agents)
-	if !tt.HasText(locales.AgentAdd()) {
-		t.Fatalf("the agent form closed before the switch: %q", tt.Texts())
+	open(route.NewAgent)
+	if got := textField(agentName).Value; got != "writer" {
+		t.Fatalf("new agent name = %q before the switch", got)
 	}
 	open(route.Machines)
 	if value(code) != "ABCD" {
@@ -199,9 +209,9 @@ func TestSwitchResetsPages(t *testing.T) {
 	if value(more) != "" {
 		t.Fatalf("follow-up draft = %q after the switch", value(more))
 	}
-	open(route.Agents)
-	if tt.HasText(locales.AgentAdd()) {
-		t.Fatal("the agent form stays open after the switch")
+	open(route.NewAgent)
+	if got := textField(agentName).Value; got != "" {
+		t.Fatalf("new agent name = %q after the switch", got)
 	}
 	open(route.Projects)
 	if tt.HasText(locales.ProjectAdd()) {

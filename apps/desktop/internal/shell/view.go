@@ -56,6 +56,7 @@ func (sh *Shell) View() {
 		ch := widget.Chrome{
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
+			MainWidth:     func() float32 { return winSize.Get().Width - sideW.Get() - panelW.Get() },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,

@@ -1,10 +1,12 @@
 package agents
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,21 +23,23 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+// Page shows the agents: a list at /agents, the page of one agent at
+// /agents?name=, and the form for a new agent at /agents?new=1.
 type Page struct {
 	rem      *remote.State
 	confirm  *widget.Confirm
+	open     func(loc string)
 	resetSeq *ui.Signal[int]
 	form     form
 	draft    draft
-	effort   choice
-	limit    choice
+	effort   choice[string]
+	limit    choice[int]
 }
 
 type form struct {
 	name, machine, runtime, model, effort, desc, instructions *ui.Signal[string]
-	limit                                                     *ui.Signal[string]
+	limit                                                     *ui.Signal[int]
 	super                                                     *ui.Signal[bool]
-	open                                                      *ui.Signal[bool]
 	busy                                                      *ui.Signal[bool]
 }
 
@@ -48,9 +52,8 @@ func newForm() form {
 		effort:       ui.NewSignal(""),
 		desc:         ui.NewSignal(""),
 		instructions: ui.NewSignal(""),
-		limit:        ui.NewSignal(strconv.Itoa(defaultLimit)),
+		limit:        ui.NewSignal(defaultLimit),
 		super:        ui.NewSignal(false),
-		open:         ui.NewSignal(false),
 		busy:         ui.NewSignal(false),
 	}
 }
@@ -63,35 +66,38 @@ func (f *form) clear(keepMachine string) {
 	f.effort.Set("")
 	f.desc.Set("")
 	f.instructions.Set("")
-	f.limit.Set(strconv.Itoa(defaultLimit))
+	f.limit.Set(defaultLimit)
 	f.super.Set(false)
-	f.open.Set(false)
 	f.busy.Set(false)
 }
 
-type choice struct {
+// choice is a setting of an agent that saves as soon as it changes: base is
+// the value on the server, and value the one on the screen.
+type choice[T comparable] struct {
 	agent string
-	base  *ui.Signal[string]
-	value *ui.Signal[string]
+	base  *ui.Signal[T]
+	value *ui.Signal[T]
 	busy  *ui.Signal[bool]
 }
 
-func newChoice() choice {
-	return choice{
-		base:  ui.NewSignal(""),
-		value: ui.NewSignal(""),
+func newChoice[T comparable]() choice[T] {
+	var zero T
+	return choice[T]{
+		base:  ui.NewSignal(zero),
+		value: ui.NewSignal(zero),
 		busy:  ui.NewSignal(false),
 	}
 }
 
-func (ch *choice) reset() {
+func (ch *choice[T]) reset() {
+	var zero T
 	ch.agent = ""
-	ch.base.Set("")
-	ch.value.Set("")
+	ch.base.Set(zero)
+	ch.value.Set(zero)
 	ch.busy.Set(false)
 }
 
-func (ch *choice) sync(agentID, cur string) {
+func (ch *choice[T]) sync(agentID string, cur T) {
 	if ch.agent != agentID || (ch.value.Peek() == ch.base.Peek() && ch.base.Peek() != cur && !ch.busy.Peek()) {
 		ch.agent = agentID
 		ch.base.Set(cur)
@@ -174,15 +180,18 @@ func (d *draft) revert() {
 	d.instr.Set(d.baseInstr.Peek())
 }
 
-func New(rem *remote.State, confirm *widget.Confirm) *Page {
+// New makes the page. open opens a location: a task in the panel, or a page
+// in the middle.
+func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
 	return &Page{
 		rem:      rem,
 		confirm:  confirm,
+		open:     open,
 		resetSeq: ui.NewSignal(0),
 		form:     newForm(),
 		draft:    newDraft(),
-		effort:   newChoice(),
-		limit:    newChoice(),
+		effort:   newChoice[string](),
+		limit:    newChoice[int](),
 	}
 }
 
@@ -198,181 +207,359 @@ func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavAgents())
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
-	queryName := func() string {
+	query := func(key string) string {
 		if rt != nil && rt.Path() == route.Agents {
-			return rt.Query("name")
+			return rt.Query(key)
 		}
-		return r.Query("name")
+		return r.Query(key)
 	}
 
 	type syncKey struct {
 		rev   uint64
 		reset int
-		open  bool
 		name  string
 	}
 	ui.Watch(func() syncKey {
-		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), open: p.form.open.Get(), name: queryName()}
+		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), name: query("name")}
 	}, func(sk, _ syncKey) {
-		agents := p.rem.Agents()
-		cur, ok, exact := pick(agents, func(a protocol.Agent) bool { return a.Name == sk.name })
-		if sk.name != "" && !exact && p.rem.Loaded() && rt != nil {
-			rt.Replace(route.Agents)
+		if sk.name == "" {
+			return
 		}
-		if ok && !sk.open {
-			p.draft.sync(cur)
-			p.effort.sync(cur.ID, remote.Effort(cur))
-			p.limit.sync(cur.ID, strconv.Itoa(cur.MaxConcurrent))
+		a, ok := find(p.rem.Agents(), sk.name)
+		if !ok {
+			if p.rem.Loaded() && rt != nil {
+				rt.Replace(route.Agents)
+			}
+			return
 		}
+		p.draft.sync(a)
+		p.effort.sync(a.ID, remote.Effort(a))
+		p.limit.sync(a.ID, limitOf(a))
 	})
 
-	type formKey struct {
-		rev     uint64
-		open    bool
-		machine string
-		runtime string
+	type viewKey struct {
+		name   string
+		create bool
 	}
-	ui.Watch(func() formKey {
-		return formKey{
-			rev:     rev.Get(),
-			open:    p.form.open.Get(),
-			machine: p.form.machine.Get(),
-			runtime: p.form.runtime.Get(),
-		}
-	}, func(fk, _ formKey) {
-		machines := approved(p.rem.Machines())
-		machine := fk.machine
-		if machine == "" && len(machines) > 0 {
-			machine = machines[0]
-			p.form.machine.Set(machine)
-		}
-		runtimes := runtimesOf(p.rem.Machines(), machine)
-		runtime := fk.runtime
-		if !slices.Contains(runtimes, runtime) && len(runtimes) > 0 {
-			runtime = runtimes[0]
-			p.form.runtime.Set(runtime)
-		}
-		efforts := effortChoices(ir.Kind(runtime), "")
-		if !slices.Contains(efforts, p.form.effort.Peek()) {
-			p.form.effort.Set("")
+	ui.DynamicOn(func() viewKey {
+		return viewKey{name: query("name"), create: query("new") != ""}
+	}, func(k viewKey) {
+		switch {
+		case k.create:
+			p.newView(rt, rev)
+		case k.name != "":
+			p.agentView(rt, rev, k.name)
+		default:
+			p.listView(rev)
 		}
 	})
+}
 
-	widget.ShowPage(widget.PageSpec{Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.AgentsSubtitle()}, func() {
-		widget.Section("roster", widget.SectionSpec{
-			Title:     locales.Roster(),
-			CountFunc: func() string { _ = rev.Get(); return text.Count(len(p.rem.Agents())) },
-			Desc:      locales.RosterHelp(),
-			Actions: func() {
-				widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
-				widget.IconButton(icon.Plus, locales.NewAgent(), func() { p.form.open.Set(true) })
-			},
-		}, func() {
-			ui.Dynamic(func() {
-				_ = rev.Get()
-				agents := p.rem.Agents()
-				if len(agents) == 0 {
-					widget.Note(locales.AgentsEmpty())
-					return
-				}
-				cur, ok, _ := pick(agents, func(a protocol.Agent) bool { return a.Name == queryName() })
-				for _, a := range agents {
-					ag := a
-					p.item(rt, ag, func() bool { return ok && !p.form.open.Get() && ag.Name == cur.Name })
-				}
-			})
-		})
+// limitOf is the number of tasks that the daemon runs at the same time for the
+// agent: its Max concurrent, and at least one.
+func limitOf(a protocol.Agent) int { return max(a.MaxConcurrent, 1) }
 
+func find(agents []protocol.Agent, name string) (protocol.Agent, bool) {
+	i := slices.IndexFunc(agents, func(a protocol.Agent) bool { return a.Name == name })
+	if i < 0 {
+		return protocol.Agent{}, false
+	}
+	return agents[i], true
+}
+
+const (
+	modelW   = 140
+	machineW = 120
+	loadW    = 72
+)
+
+func (p *Page) listView(rev *ui.Signal[uint64]) {
+	narrow := ui.NewMemo(widget.Narrow)
+	widget.ShowPage(widget.PageSpec{
+		Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.RosterHelp(),
+		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Agents())) },
+		Actions: func() {
+			widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
+			widget.Button(locales.NewAgent(), widget.PrimaryButton, false, func() { p.open(route.NewAgent) })
+		},
+	}, func() {
 		ui.Dynamic(func() {
 			_ = rev.Get()
 			agents := p.rem.Agents()
-			cur, ok, _ := pick(agents, func(a protocol.Agent) bool { return a.Name == queryName() })
-			if ok && !p.form.open.Get() {
-				p.detail(cur)
-			} else {
-				p.formView(rt, rev)
+			if len(agents) == 0 {
+				widget.Card(func() { widget.Note(locales.AgentsEmpty()) })
+				return
+			}
+			load := p.load()
+			wide := !narrow.Get()
+			cols := []widget.Caption{{Text: locales.FieldModel(), W: modelW}}
+			if wide {
+				cols = append(cols, widget.Caption{Text: locales.FieldMachine(), W: machineW})
+			}
+			cols = append(cols, widget.Caption{Text: locales.ColRunning(), W: loadW, End: true})
+
+			super := slices.DeleteFunc(slices.Clone(agents), func(a protocol.Agent) bool { return a.Role != "super" })
+			workers := slices.DeleteFunc(slices.Clone(agents), func(a protocol.Agent) bool { return a.Role == "super" })
+			if len(super) > 0 {
+				widget.Group("solax", widget.GroupSpec{Title: locales.NavChat(), Cols: cols}, func() {
+					for _, a := range super {
+						p.item(a, load, wide)
+					}
+				})
+				cols = nil
+			}
+			if len(workers) > 0 {
+				widget.Group("workers", widget.GroupSpec{Title: locales.AgentsWorkers(), Count: text.Count(len(workers)), Cols: cols}, func() {
+					for _, a := range workers {
+						p.item(a, load, wide)
+					}
+				})
 			}
 		})
 	})
 }
 
-func pick[T any](items []T, is func(T) bool) (item T, ok, exact bool) {
-	if i := slices.IndexFunc(items, is); i >= 0 {
-		return items[i], true, true
+// work counts the tasks of an agent that run now and that wait in its queue.
+type work struct{ running, queued int }
+
+func (p *Page) load() map[string]work {
+	out := map[string]work{}
+	for _, j := range p.rem.Tasks() {
+		w := out[j.Agent]
+		switch j.State {
+		case protocol.TaskRunning:
+			w.running++
+		case protocol.TaskQueued:
+			w.queued++
+		default:
+			continue
+		}
+		out[j.Agent] = w
 	}
-	if len(items) > 0 {
-		return items[0], true, false
-	}
-	return item, false, false
+	return out
 }
 
-func (p *Page) item(rt *ui.Router, a protocol.Agent, selected func() bool) {
-	m, _ := widget.OnOff(a.Online)
-	widget.ListItem(a.ID, selected, a.Name, func() {
-		p.form.open.Set(false)
-		if rt != nil {
-			rt.Replace(route.Agent(a.Name))
-		}
-	}, func() {
-		widget.Dot(m)
-		ui.Text(a.Name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
+func (p *Page) solaxBusy() bool {
+	return slices.ContainsFunc(p.rem.Chats(), func(ch protocol.Chat) bool { return ch.Busy })
+}
+
+func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
+	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.Name)) }, func() {
+		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
+		empty := locales.NoDescription()
 		if a.Role == "super" {
-			widget.Chip(locales.NavChat(), widget.MarkAccent)
+			empty = locales.AgentRoleHelp()
 		}
-		ui.Text(a.Description).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		widget.RuntimeChip(a.Runtime)
+		widget.Lines(a.Name, func() {
+			if a.Role == "super" {
+				widget.Chip(locales.NavChat(), widget.MarkAccent)
+			}
+		}, a.Description, empty)
+		widget.Cell(modelW, false, func() {
+			widget.ModelText(widget.RuntimeModel{Runtime: a.Runtime, Model: a.Model, Effort: remote.Effort(a)})
+		})
+		if wide {
+			widget.Cell(machineW, false, func() {
+				ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
+				widget.CellText(strings.TrimSuffix(a.Machine, ".local"), true)
+			})
+		}
+		widget.Cell(loadW, true, func() {
+			switch {
+			case !a.Online:
+				widget.CellText(locales.Offline(), true)
+			case a.Role == "super" && p.solaxBusy():
+				widget.StatusIcon(string(protocol.TaskRunning), false, 11)
+				widget.CellText(locales.AgentBusy(), false)
+			case a.Role == "super":
+				widget.CellText(locales.AgentIdle(), true)
+			default:
+				w, limit := load[a.Name], limitOf(a)
+				widget.Slots(limit, w.running, false)
+				widget.CellText(fmt.Sprintf("%d/%d", w.running, limit), false).Style(s.FontFeatures("tnum"))
+			}
+		})
 	})
 }
 
-func (p *Page) detail(a protocol.Agent) {
-	svg, m := icon.Runtime(a.Runtime), widget.MarkQuiet
-	if a.Role == "super" {
-		svg, m = icon.Sparkles, widget.MarkAccent
+func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
+	agent := func() protocol.Agent {
+		_ = rev.Get()
+		a, _ := find(p.rem.Agents(), name)
+		return a
 	}
-	desc := a.Description
-	if desc == "" {
-		desc = locales.AgentNoDesc()
-	}
-	spec := widget.SectionSpec{
-		Title: a.Name, Count: string(a.Runtime), Desc: desc,
-		Lead: func() { widget.Avatar(svg, m) },
+	super := ui.NewMemo(func() bool { return agent().Role == "super" })
+	toList := func() { p.open(route.Agents) }
+
+	widget.ShowPage(widget.PageSpec{
+		Icon: icon.Agent, Title: name, Parent: locales.NavAgents(), ToParent: toList,
+		Lead: func() {
+			ui.Dynamic(func() {
+				a := agent()
+				widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemPage)
+			})
+		},
+		Facts: func() {
+			ui.Dynamic(func() {
+				a := agent()
+				facts := []func(){
+					func() { widget.Fact(icon.Runtime(a.Runtime), string(a.Runtime), false) },
+					func() { widget.FactLink(icon.Machine, a.Machine, func() { p.open(route.Machine(a.MachineID)) }) },
+				}
+				if a.Role == "super" {
+					facts = append([]func(){func() { widget.Chip(locales.NavChat(), widget.MarkAccent) }}, facts...)
+				}
+				widget.Facts(a.Online, facts...)
+			})
+		},
 		Actions: func() {
-			if a.Role != "super" {
-				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(a.Name) })
-			}
-			widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(a.Name) })
+			ui.Show(func() bool { return !super.Get() }, func() {
+				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(name) })
+			})
 		},
-		Footer: func() {
+		Float: func() {
 			ui.Show(p.draft.dirty, func() {
-				widget.Button(locales.Cancel(), widget.PlainButton, p.draft.busy, p.draft.revert)
-				widget.Button(locales.Save(), widget.PrimaryButton, p.draft.busy, func() { p.saveDraft(a) })
+				widget.SaveBar(p.draft.busy.Get, p.draft.revert, func() { p.saveDraft(agent()) })
 			})
 		},
-	}
-	widget.Section("detail-"+a.ID, spec, func() {
-		mk, word := widget.OnOff(a.Online)
-		widget.Row("status", locales.FieldStatus(), locales.AgentStatusHelp(), func() {
-			widget.Dot(mk)
-			widget.ValueText(word, false)
-		})
-		widget.Row("machine", locales.FieldMachine(), "", func() { widget.ValueText(a.Machine, false) })
-		widget.Row("model", locales.FieldModel(), locales.AgentModelHelp(), func() {
-			ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-				widget.TextField(p.draft.model, locales.ModelDefault())
+	}, func() {
+		ui.Show(func() bool { return !super.Get() }, func() {
+			p.nowView(rev, agent)
+			widget.Section("routing", widget.SectionSpec{Title: locales.SectionRouting()}, func() {
+				widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+					widget.TextArea(p.draft.desc, locales.FieldDescPlaceholder(), 52)
+				})
 			})
 		})
-		p.effortSelect(a)
-		if a.Role != "super" {
-			p.maxConcurrent(a)
-		}
-		if a.Role == "super" {
-			widget.Row("role", locales.FieldRole(), locales.AgentRoleHelp(), func() { widget.Chip(locales.NavChat(), widget.MarkAccent) })
-		}
-		widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-			widget.TextArea(p.draft.desc, locales.FieldDescPlaceholder(), 72)
+
+		widget.Section("session", widget.SectionSpec{Title: locales.SectionSession(), Note: locales.SessionNote()}, func() {
+			widget.Row("model", locales.FieldModel(), "", func() {
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+					widget.TextField(p.draft.model, locales.ModelDefault())
+				})
+			})
+			widget.Row("effort", locales.FieldEffort(), "", func() {
+				ui.DynamicOn(func() ir.Kind { return agent().Runtime }, func(k ir.Kind) {
+					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+						widget.Choose(p.effort.value, effortChoices(k, p.effort.base.Peek()), effortLabel, func(next string) {
+							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
+								p.saveEffort(agent())
+							}
+						})
+					})
+				})
+			})
+			widget.StackRow("instructions", locales.FieldInstructions(), locales.FieldInstructionsHelp(), func() {
+				widget.TextArea(p.draft.instr, locales.FieldInstructionsPlaceholder(), 120)
+			})
 		})
-		widget.StackRow("instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
-			widget.TextArea(p.draft.instr, locales.FieldInstructionsPlaceholder(), 120)
+
+		p.recentView(rev, name)
+
+		widget.Section("remove", widget.SectionSpec{}, func() {
+			widget.Row("remove", locales.AgentRemoveTitle(name), locales.AgentRemoveDetail(name), func() {
+				widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, name) })
+			})
+		})
+	})
+}
+
+func (p *Page) tasksOf(name string) []protocol.Task {
+	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool { return j.Agent != name })
+}
+
+// nowView shows how many tasks the agent runs out of its Max concurrent, sets
+// the limit, and lists the tasks that run or wait.
+func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
+	active := func() []protocol.Task {
+		_ = rev.Get()
+		list := slices.DeleteFunc(p.tasksOf(agent().Name), func(j protocol.Task) bool {
+			return j.State != protocol.TaskRunning && j.State != protocol.TaskQueued
+		})
+		slices.SortStableFunc(list, func(a, b protocol.Task) int {
+			switch {
+			case a.State == b.State:
+				return a.CreatedAt.Compare(b.CreatedAt)
+			case a.State == protocol.TaskRunning:
+				return -1
+			}
+			return 1
+		})
+		return list
+	}
+	running := ui.NewMemo(func() bool {
+		return slices.ContainsFunc(active(), func(j protocol.Task) bool { return j.State == protocol.TaskRunning })
+	})
+	tick := widget.Ticking(running.Get)
+
+	widget.Section("now", widget.SectionSpec{Title: locales.SectionNow()}, func() {
+		ui.Row().Key("load").Style(s.Gap(14), s.Align(s.Center), s.Padding(14, widget.SectionPad)).Children(func() {
+			ui.Dynamic(func() {
+				var w work
+				for _, j := range active() {
+					if j.State == protocol.TaskRunning {
+						w.running++
+					} else {
+						w.queued++
+					}
+				}
+				limit := p.limit.value.Get()
+				widget.Slots(limit, w.running, true)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(locales.RunningOf(w.running, limit)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"))
+					if w.queued > 0 {
+						ui.Text(locales.QueuedTasks(w.queued)).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted))
+					}
+				})
+			})
+			ui.Text(locales.FieldMaxConcurrent()).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
+			widget.Stepper(p.limit.value, 1, max(maxLimit, p.limit.base.Peek()), p.limit.busy.Get, func(int) {
+				p.saveMaxConcurrent(agent())
+			})
+		})
+		ui.Dynamic(func() {
+			for _, j := range active() {
+				started := j.CreatedAt
+				state := j.State
+				widget.TaskRow(widget.TaskLine{
+					ID: j.ID, State: string(state), Code: protocol.TaskCode(j.Number, ""), Title: j.Title,
+					Tag: j.Project, TagIcon: icon.Folder,
+					When: func() string {
+						if state == protocol.TaskQueued {
+							return text.StateWord(string(state))
+						}
+						_ = tick.Get()
+						return text.Elapsed(time.Since(started))
+					},
+					Open: func() { p.open(route.Task(j.ID)) },
+				})
+			}
+		})
+	})
+}
+
+const recentN = 5
+
+func (p *Page) recentView(rev *ui.Signal[uint64], name string) {
+	ui.Dynamic(func() {
+		_ = rev.Get()
+		done := slices.DeleteFunc(p.tasksOf(name), func(j protocol.Task) bool {
+			return j.State == protocol.TaskRunning || j.State == protocol.TaskQueued
+		})
+		if len(done) == 0 {
+			return
+		}
+		slices.SortFunc(done, func(a, b protocol.Task) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		widget.Section("recent", widget.SectionSpec{Title: locales.SectionRecent(), Count: text.Count(len(done))}, func() {
+			for _, j := range done[:min(len(done), recentN)] {
+				at := cmp.Or(j.UpdatedAt, j.CreatedAt)
+				widget.TaskRow(widget.TaskLine{
+					ID: j.ID, State: string(j.State), Code: protocol.TaskCode(j.Number, ""), Title: j.Title,
+					Tag: j.Project, TagIcon: icon.Folder,
+					When: func() string { return text.Ago(at) },
+					Open: func() { p.open(route.Task(j.ID)) },
+				})
+			}
 		})
 	})
 }
@@ -385,28 +572,20 @@ func (p *Page) makeSuper(name string) {
 	}, nil)
 }
 
-func (p *Page) askRemove(name string) {
+func (p *Page) askRemove(rt *ui.Router, name string) {
 	p.confirm.Ask(widget.Question{
 		Title: locales.AgentRemoveQuestion(name), Detail: locales.AgentRemoveDetail(name),
 		Action: locales.AgentRemove(), Destroy: true,
 		Run: func() {
 			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-				return p.rem.ReloadSetup, c.DeleteAgent(ctx, name)
+				return func() {
+					if rt != nil && ui.Untrack(func() string { return rt.Query("name") }) == name {
+						rt.Replace(route.Agents)
+					}
+					p.rem.ReloadSetup()
+				}, c.DeleteAgent(ctx, name)
 			}, nil)
 		},
-	})
-}
-
-func (p *Page) effortSelect(a protocol.Agent) {
-	cur := remote.Effort(a)
-	widget.Row("effort", locales.FieldEffort(), locales.AgentEffortHelp(), func() {
-		ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-			widget.Choose(p.effort.value, effortChoices(a.Runtime, cur), effortLabel, func(next string) {
-				if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
-					p.saveEffort(a)
-				}
-			})
-		})
 	})
 }
 
@@ -434,34 +613,20 @@ func (p *Page) saveEffort(a protocol.Agent) {
 	})
 }
 
-func (p *Page) maxConcurrent(a protocol.Agent) {
-	widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-		ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-			widget.Select(p.limit.value, limits(a.MaxConcurrent), func(next string) {
-				if next != p.limit.base.Peek() && !p.limit.busy.Peek() {
-					p.saveMaxConcurrent(a)
-				}
-			})
-		})
-	})
-}
-
 func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 	lim := &p.limit
-	n, err := strconv.Atoi(lim.value.Peek())
-	if err != nil {
-		lim.value.Set(lim.base.Peek())
+	name, id, n := a.Name, a.ID, lim.value.Peek()
+	if n == lim.base.Peek() || lim.busy.Peek() {
 		return
 	}
-	name, id, value := a.Name, a.ID, lim.value.Peek()
 	lim.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{MaxConcurrent: &n})
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.limit.agent == id {
-				p.limit.base.Set(value)
-				p.limit.value.Set(value)
+				p.limit.base.Set(n)
+				p.limit.value.Set(n)
 			}
 		}, err
 	}, func(err error) {
@@ -473,17 +638,6 @@ func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 			p.limit.value.Set(p.limit.base.Peek())
 		}
 	})
-}
-
-func limits(cur int) []string {
-	out := make([]string, 0, maxLimit+1)
-	for n := 1; n <= maxLimit; n++ {
-		out = append(out, strconv.Itoa(n))
-	}
-	if cur > maxLimit {
-		out = append(out, strconv.Itoa(cur))
-	}
-	return out
 }
 
 func (p *Page) saveDraft(a protocol.Agent) {
@@ -520,76 +674,143 @@ func (p *Page) saveDraft(a protocol.Agent) {
 	}, func(error) { p.draft.busy.Set(false) })
 }
 
-func (p *Page) formView(rt *ui.Router, rev *ui.Signal[uint64]) {
+func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	f := &p.form
-	closable := func() bool { _ = rev.Get(); return len(p.rem.Agents()) > 0 }
+	type formKey struct {
+		rev              uint64
+		machine, runtime string
+	}
+	ui.Watch(func() formKey {
+		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get()}
+	}, func(fk, _ formKey) {
+		machines := approved(p.rem.Machines())
+		machine := fk.machine
+		if !slices.Contains(machines, machine) && len(machines) > 0 {
+			machine = machines[0]
+			f.machine.Set(machine)
+		}
+		runtimes := readyRuntimes(probesOf(p.rem.Machines(), machine))
+		if !slices.Contains(runtimes, ir.Kind(fk.runtime)) && len(runtimes) > 0 {
+			f.runtime.Set(string(runtimes[0]))
+		}
+		if !slices.Contains(effortChoices(ir.Kind(f.runtime.Peek()), ""), f.effort.Peek()) {
+			f.effort.Set("")
+		}
+	})
 	ready := func() bool {
 		return !f.busy.Get() && strings.TrimSpace(f.name.Get()) != "" && f.machine.Get() != "" && f.runtime.Get() != ""
 	}
-	widget.Section("new-agent", widget.SectionSpec{
-		Title: locales.NewAgent(), Desc: locales.NewAgentHelp(),
-		Lead: func() { widget.Avatar(icon.Plus, widget.MarkAccent) },
-		Actions: func() {
-			ui.Show(closable, func() {
-				widget.IconButton(icon.Close, locales.Close(), func() { f.open.Set(false) })
+	leave := func() {
+		f.clear(f.machine.Peek())
+		if rt != nil && rt.CanGoBack() {
+			rt.Back()
+			return
+		}
+		p.open(route.Agents)
+	}
+
+	widget.ShowPage(widget.PageSpec{
+		Icon: icon.Agent, Title: locales.NewAgent(), Sub: locales.NewAgentHelp(),
+		Parent: locales.NavAgents(), ToParent: func() { p.open(route.Agents) },
+	}, func() {
+		widget.Section("agent", widget.SectionSpec{}, func() {
+			widget.Row("name", locales.FieldName(), locales.FieldNameHelp(), func() {
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "coder") })
 			})
-		},
-		Footer: func() {
-			ui.Show(closable, func() {
-				widget.Button(locales.Cancel(), widget.PlainButton, false, func() {
-					f.clear(f.machine.Peek())
+			widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+				widget.TextArea(f.desc, locales.FieldDescPlaceholder(), 52)
+			})
+			widget.Row("super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
+				ui.Switch(f.super, "").Label(locales.AgentMakeSolax())
+			})
+		})
+
+		widget.Section("where", widget.SectionSpec{Title: locales.WhereItRuns()}, func() {
+			widget.Row("machine", locales.FieldMachine(), "", func() {
+				ui.Dynamic(func() {
+					_ = rev.Get()
+					machines := approved(p.rem.Machines())
+					if len(machines) == 0 {
+						widget.ValueText(locales.NoMachinesYet(), false)
+						return
+					}
+					ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.machine, machines) })
 				})
 			})
-			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() {
-				p.add(rt)
+			widget.StackRow("runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
+				ui.Row().Key("runtimes").Style(s.Gap(8)).Children(func() {
+					ui.Dynamic(func() {
+						_ = rev.Get()
+						for _, pr := range probesOf(p.rem.Machines(), f.machine.Get()) {
+							runtimeTile(f.runtime, pr)
+						}
+					})
+				})
 			})
-		},
-	}, func() {
-		widget.Row("name", locales.FieldName(), locales.FieldNameHelp(), func() {
-			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "coder") })
-		})
-		widget.Row("machine", locales.FieldMachine(), locales.FieldMachineHelp(), func() {
-			ui.Dynamic(func() {
-				_ = rev.Get()
-				machines := approved(p.rem.Machines())
-				if len(machines) == 0 {
-					widget.ValueText(locales.NoMachinesYet(), false)
-					return
-				}
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.machine, machines) })
+			ui.Show(func() bool { return !f.super.Get() }, func() {
+				widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+					widget.Stepper(f.limit, 1, maxLimit, nil, nil)
+				})
 			})
 		})
-		widget.Row("runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
-			ui.Dynamic(func() {
-				_ = rev.Get()
-				runtimes := runtimesOf(p.rem.Machines(), f.machine.Get())
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.runtime, runtimes) })
+
+		widget.Section("session", widget.SectionSpec{Title: locales.SectionSession(), Footer: func() {
+			widget.Button(locales.Cancel(), widget.PlainButton, false, leave)
+			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt) })
+		}}, func() {
+			widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.model, locales.ModelDefault()) })
 			})
-		})
-		widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
-			ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.model, "haiku") })
-		})
-		widget.Row("effort", locales.FieldEffort(), locales.FieldEffortHelp(), func() {
-			ui.Dynamic(func() {
-				efforts := effortChoices(ir.Kind(f.runtime.Get()), "")
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Choose(f.effort, efforts, effortLabel) })
+			widget.Row("effort", locales.FieldEffort(), "", func() {
+				ui.DynamicOn(func() string { return f.runtime.Get() }, func(k string) {
+					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+						widget.Choose(f.effort, effortChoices(ir.Kind(k), ""), effortLabel)
+					})
+				})
 			})
-		})
-		ui.Show(func() bool { return !f.super.Get() }, func() {
-			widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.limit, limits(defaultLimit)) })
+			widget.StackRow("instructions", locales.FieldInstructions(), locales.FieldInstructionsHelp(), func() {
+				widget.TextArea(f.instructions, locales.FieldInstructionsPlaceholder(), 72)
 			})
-		})
-		widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-			widget.TextArea(f.desc, locales.FieldDescPlaceholder(), 72)
-		})
-		widget.StackRow("instructions", locales.FieldInstructions(), locales.AgentInstructionsHelp(), func() {
-			widget.TextArea(f.instructions, locales.FieldInstructionsPlaceholder(), 120)
-		})
-		widget.Row("super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
-			ui.Switch(f.super, locales.AgentMakeSolax())
 		})
 	})
+}
+
+// runtimeTile is one runtime that the machine reported. A runtime that the
+// machine cannot run shows its problem and cannot be picked.
+func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
+	k := string(pr.Kind)
+	note := pr.Version
+	if !pr.OK {
+		note = pr.Problem
+	}
+	picked := func() bool { return value.Get() == k }
+	b := ui.ButtonBase().Key(k).Label(k).Role(ui.RoleRadio).Checked(picked).Disabled(!pr.OK).Style(
+		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(10), s.Padding(8, 10), s.Radius(10), s.Align(s.Center),
+		s.Disabled(s.Opacity(0.5)),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			ring := s.BoxShadow{Spread: 1, Color: pal.Divider, Inset: true}
+			if picked() {
+				ring = s.BoxShadow{Spread: 1.5, Color: pal.Text, Inset: true}
+			}
+			return s.Of(s.Shadow(ring), s.Hover(s.Background(pal.RowHover)))
+		}),
+	).Children(func() {
+		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(k).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
+			if note != "" {
+				attrs := []s.Attr{s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0)}
+				if pr.OK {
+					attrs = append(attrs, s.Font("monospace"))
+				}
+				ui.Text(note).Style(attrs...)
+			}
+		})
+	})
+	if pr.OK {
+		b.OnClick(func() { value.Set(k) })
+	}
 }
 
 func (p *Page) add(rt *ui.Router) {
@@ -600,8 +821,8 @@ func (p *Page) add(rt *ui.Router) {
 		Description: strings.TrimSpace(f.desc.Peek()), Super: f.super.Peek(),
 		Instructions: strings.TrimSpace(f.instructions.Peek()),
 	}
-	if n, err := strconv.Atoi(f.limit.Peek()); err == nil && !f.super.Peek() {
-		req.MaxConcurrent = n
+	if !f.super.Peek() {
+		req.MaxConcurrent = f.limit.Peek()
 	}
 	f.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
@@ -609,7 +830,7 @@ func (p *Page) add(rt *ui.Router) {
 		return func() {
 			f.clear(req.Machine)
 			p.rem.UpsertAgent(a)
-			if rt != nil && ui.Untrack(rt.Path) == route.Agents {
+			if rt != nil && ui.Untrack(rt.Location) == route.NewAgent {
 				rt.Replace(route.Agent(a.Name))
 			}
 			p.rem.ReloadSetup()
@@ -655,24 +876,27 @@ func approved(machines []protocol.Machine) []string {
 	return out
 }
 
-func runtimesOf(machines []protocol.Machine, machine string) []string {
+// probesOf returns the runtimes that the machine reported. A machine that did
+// not report yet gives the builtin runtimes, all ready.
+func probesOf(machines []protocol.Machine, machine string) []protocol.RuntimeProbe {
 	for _, m := range machines {
-		if m.Name != machine {
-			continue
-		}
-		var out []string
-		for _, dr := range m.Runtimes {
-			if dr.OK {
-				out = append(out, string(dr.Kind))
-			}
-		}
-		if len(out) > 0 {
-			return out
+		if m.Name == machine && len(m.Runtimes) > 0 {
+			return m.Runtimes
 		}
 	}
-	out := make([]string, len(ir.BuiltinKinds))
+	out := make([]protocol.RuntimeProbe, len(ir.BuiltinKinds))
 	for i, k := range ir.BuiltinKinds {
-		out[i] = string(k)
+		out[i] = protocol.RuntimeProbe{Kind: k, OK: true}
+	}
+	return out
+}
+
+func readyRuntimes(probes []protocol.RuntimeProbe) []ir.Kind {
+	var out []ir.Kind
+	for _, pr := range probes {
+		if pr.OK {
+			out = append(out, pr.Kind)
+		}
 	}
 	return out
 }

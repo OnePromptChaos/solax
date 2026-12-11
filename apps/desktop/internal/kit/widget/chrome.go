@@ -5,6 +5,7 @@ import "github.com/egoist/mygo/ui"
 type Chrome struct {
 	SidebarShown  func() float32
 	ToggleSidebar func()
+	MainWidth     func() float32
 
 	Main       *ui.Router
 	Panel      *ui.Router
@@ -49,6 +50,17 @@ func Router() *ui.Router {
 		return ch.Panel
 	}
 	return ch.Main
+}
+
+// narrowW is the width of the main pane under which lists drop their less
+// important columns.
+const narrowW = 740
+
+// Narrow reports whether the main pane is too narrow for all the columns of a
+// list, as when the panel shows beside it.
+func Narrow() bool {
+	ch := chrome.Get()
+	return ch.MainWidth != nil && ch.MainWidth() < narrowW
 }
 
 func PanelShows(loc string) bool {

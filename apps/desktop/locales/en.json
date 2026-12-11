@@ -139,9 +139,8 @@
   "@agoLayout": {
     "description": "A Go time layout (package time) for a day before today: Jan is the month, 2 the day, 15:04 the time."
   },
-  "agentsSubtitle": "Coding agents on your machines",
   "refresh": "Refresh",
-  "agentsEmpty": "No agents yet. Add one below.",
+  "agentsEmpty": "No agents yet.",
   "agentsAddTitle": "Add an agent",
   "agentMakeSolax": "Make it Solax",
   "agentRemove": "Remove",
@@ -157,7 +156,6 @@
   "fieldModelPlaceholder": "optional, for example haiku",
   "fieldDesc": "Description",
   "fieldDescPlaceholder": "Implements features, refactors and fixes code",
-  "fieldRole": "Role",
   "fieldRoleSolax": "This is Solax (the agent you talk to)",
   "agentAdd": "Add agent",
   "machinesSubtitle": "Where your agents run",
@@ -294,9 +292,7 @@
   "send": "Send",
   "stop": "Stop",
   "stopTip": "Stop the agent\nWrite a message to steer it as it works",
-  "agentNoDesc": "No description. Solax routes by the description, so it does not give tasks to this agent by itself.",
   "agentRoleHelp": "You talk to this agent. It gives tasks to the others.",
-  "agentStatusHelp": "Online when its machine is connected and has the runtime.",
   "loading": "Loading…",
   "@loading": {
     "description": "Shows in the page header while the app gets an item from the server."
@@ -322,16 +318,11 @@
   "fieldInstructions": "Instructions",
   "fieldInstructionsHelp": "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt.",
   "fieldInstructionsPlaceholder": "Review Go code. Report bugs with a failing test; do not change the style.",
-  "agentInstructionsHelp": "The system prompt of the agent. A change applies to the sessions that start after it.",
   "save": "Save",
   "fieldLastSeen": "Last seen",
-  "fieldMachineHelp": "A machine that you approved.",
   "fieldMachineID": "Machine ID",
   "fieldModelHelp": "Optional. Empty uses the runtime's default.",
-  "agentModelHelp": "Empty uses the runtime's default. A change applies to the sessions that start after it.",
   "fieldEffort": "Effort",
-  "fieldEffortHelp": "Optional. Reasoning depth of the agent. Empty uses the runtime's default.",
-  "agentEffortHelp": "Reasoning depth of the agent. A change applies to the sessions that start after it.",
   "effortDefault": "Runtime default",
   "fieldMaxConcurrent": "Max concurrent",
   "fieldMaxConcurrentHelp": "How many tasks this agent can run at once. More tasks wait in queue.",
@@ -353,7 +344,6 @@
   "paletteOpen": "Open",
   "paletteSearch": "Search",
   "profileHelp": "A name for this server.",
-  "roster": "Roster",
   "rosterHelp": "Solax gives each task to the agent whose description fits it best.",
   "seenOnline": "online",
   "sendTip": "Send (Return)\nNew line (Shift+Return)",
@@ -701,5 +691,44 @@
   "chatUntitled": "New chat",
   "@chatUntitled": {
     "description": "Fallback title for a chat conversation that has no messages yet."
-  }
+  },
+  "backTo": "Back to {page}",
+  "runningOf": "{running} of {limit} running",
+  "@runningOf": {
+    "description": "The tasks of an agent that run now, out of its Max concurrent.",
+    "placeholders": {
+      "running": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "queuedTasks": "{n, plural, one {# task waits in the queue} other {# tasks wait in the queue}}",
+  "@queuedTasks": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "unsavedChanges": "Unsaved changes",
+  "stepLess": "Less",
+  "stepMore": "More",
+  "agentsWorkers": "Workers",
+  "@agentsWorkers": {
+    "description": "The agents that Solax gives tasks to."
+  },
+  "colRunning": "Running",
+  "agentIdle": "idle",
+  "agentBusy": "busy",
+  "sectionNow": "Now",
+  "sectionRouting": "Routing",
+  "sectionRecent": "Recent",
+  "whereItRuns": "Where it runs",
+  "agentRemoveTitle": "Remove {name}",
+  "sectionSession": "Session",
+  "sessionNote": "A change applies to the sessions that start after it.",
+  "noDescription": "No description"
 }

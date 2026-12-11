@@ -77,6 +77,7 @@ func TestShots(t *testing.T) {
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
 			},
 			"agents":          func(cn *connector) { cn.sh.Replace(route.Agents) },
+			"agent":           func(cn *connector) { cn.sh.Replace(route.Agent("coder")) },
 			"agent-new":       func(cn *connector) { cn.sh.Replace(route.Agents) },
 			"projects":        func(cn *connector) { cn.sh.Replace(route.Projects) },
 			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects) },

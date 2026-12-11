@@ -33,10 +33,10 @@ func Snapshot(now time.Time) remote.Snapshot {
 			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending, LastSeen: now.Add(-3 * time.Hour)},
 		},
 		Agents: []protocol.Agent{
-			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local",
+			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4,
 				Description: "General coder: implements features, refactors and fixes code"},
-			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local"},
-			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", Model: "haiku",
+			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4},
+			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", MachineID: "mac_2", Model: "haiku", MaxConcurrent: 4,
 				Description:  "Reads diffs and points out bugs before merge",
 				Instructions: "Review only the diff. Report each bug with a failing test; do not change the style."},
 		},

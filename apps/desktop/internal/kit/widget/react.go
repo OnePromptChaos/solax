@@ -2,6 +2,7 @@ package widget
 
 import (
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -38,4 +39,32 @@ func Track(src Observable) *ui.Signal[uint64] {
 	})
 	ui.OnCleanup(unsub)
 	return sig
+}
+
+// Ticking returns a signal that grows each second while active reports true
+// and the window shows, so that times which count up redraw.
+func Ticking(active func() bool) *ui.Signal[uint64] {
+	tick := ui.NewSignal[uint64](0)
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	ui.Effect(func() {
+		if !active() || hidden.Get() {
+			return
+		}
+		var cancel func()
+		var schedule func()
+		schedule = func() {
+			cancel = c.After(time.Second, func() {
+				tick.Update(func(v uint64) uint64 { return v + 1 })
+				schedule()
+			})
+		}
+		schedule()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
+	return tick
 }

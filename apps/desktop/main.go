@@ -84,7 +84,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
-	agentsPage := agents.New(rem, confirm)
+	agentsPage := agents.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/agents", agentsPage.View)
 	sh.AddNav(nav(route.Agents, "nav.agents", nil))
 	cn.onSwitch(agentsPage.Reset)

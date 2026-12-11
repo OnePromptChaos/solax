@@ -35,6 +35,7 @@ var (
 	Agent    = load("meteor-terminal")
 	Machine  = load("f7-desktopcomputer")
 	Plus     = load("f7-plus")
+	Minus    = load("f7-minus")
 	Close    = load("f7-xmark")
 	Folder   = load("f7-folder")
 	All      = load("f7-square-grid-2x2")

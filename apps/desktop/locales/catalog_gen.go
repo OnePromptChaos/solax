@@ -866,18 +866,6 @@ func (msgs Messages) AgoLayout() string {
 	return Catalog.Format(msgs.locale, "agoLayout", nil)
 }
 
-// AgentsSubtitle says "Coding agents on your machines"
-// in the language the app shows.
-func AgentsSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).AgentsSubtitle() })
-}
-
-// AgentsSubtitle says "Coding agents on your machines"
-// in the language of msgs.
-func (msgs Messages) AgentsSubtitle() string {
-	return Catalog.Format(msgs.locale, "agentsSubtitle", nil)
-}
-
 // Refresh says "Refresh"
 // in the language the app shows.
 func Refresh() string {
@@ -890,13 +878,13 @@ func (msgs Messages) Refresh() string {
 	return Catalog.Format(msgs.locale, "refresh", nil)
 }
 
-// AgentsEmpty says "No agents yet. Add one below."
+// AgentsEmpty says "No agents yet."
 // in the language the app shows.
 func AgentsEmpty() string {
 	return i18n.Say(func(l string) string { return In(l).AgentsEmpty() })
 }
 
-// AgentsEmpty says "No agents yet. Add one below."
+// AgentsEmpty says "No agents yet."
 // in the language of msgs.
 func (msgs Messages) AgentsEmpty() string {
 	return Catalog.Format(msgs.locale, "agentsEmpty", nil)
@@ -1080,18 +1068,6 @@ func FieldDescPlaceholder() string {
 // in the language of msgs.
 func (msgs Messages) FieldDescPlaceholder() string {
 	return Catalog.Format(msgs.locale, "fieldDescPlaceholder", nil)
-}
-
-// FieldRole says "Role"
-// in the language the app shows.
-func FieldRole() string {
-	return i18n.Say(func(l string) string { return In(l).FieldRole() })
-}
-
-// FieldRole says "Role"
-// in the language of msgs.
-func (msgs Messages) FieldRole() string {
-	return Catalog.Format(msgs.locale, "fieldRole", nil)
 }
 
 // FieldRoleSolax says "This is Solax (the agent you talk to)"
@@ -2140,18 +2116,6 @@ func (msgs Messages) StopTip() string {
 	return Catalog.Format(msgs.locale, "stopTip", nil)
 }
 
-// AgentNoDesc says "No description. Solax routes by the description, so it does not give tasks to this agent by itself."
-// in the language the app shows.
-func AgentNoDesc() string {
-	return i18n.Say(func(l string) string { return In(l).AgentNoDesc() })
-}
-
-// AgentNoDesc says "No description. Solax routes by the description, so it does not give tasks to this agent by itself."
-// in the language of msgs.
-func (msgs Messages) AgentNoDesc() string {
-	return Catalog.Format(msgs.locale, "agentNoDesc", nil)
-}
-
 // AgentRoleHelp says "You talk to this agent. It gives tasks to the others."
 // in the language the app shows.
 func AgentRoleHelp() string {
@@ -2162,18 +2126,6 @@ func AgentRoleHelp() string {
 // in the language of msgs.
 func (msgs Messages) AgentRoleHelp() string {
 	return Catalog.Format(msgs.locale, "agentRoleHelp", nil)
-}
-
-// AgentStatusHelp says "Online when its machine is connected and has the runtime."
-// in the language the app shows.
-func AgentStatusHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AgentStatusHelp() })
-}
-
-// AgentStatusHelp says "Online when its machine is connected and has the runtime."
-// in the language of msgs.
-func (msgs Messages) AgentStatusHelp() string {
-	return Catalog.Format(msgs.locale, "agentStatusHelp", nil)
 }
 
 // Loading says "Loading…"
@@ -2414,18 +2366,6 @@ func (msgs Messages) FieldInstructionsPlaceholder() string {
 	return Catalog.Format(msgs.locale, "fieldInstructionsPlaceholder", nil)
 }
 
-// AgentInstructionsHelp says "The system prompt of the agent. A change applies to the sessions that start after it."
-// in the language the app shows.
-func AgentInstructionsHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AgentInstructionsHelp() })
-}
-
-// AgentInstructionsHelp says "The system prompt of the agent. A change applies to the sessions that start after it."
-// in the language of msgs.
-func (msgs Messages) AgentInstructionsHelp() string {
-	return Catalog.Format(msgs.locale, "agentInstructionsHelp", nil)
-}
-
 // Save says "Save"
 // in the language the app shows.
 func Save() string {
@@ -2448,18 +2388,6 @@ func FieldLastSeen() string {
 // in the language of msgs.
 func (msgs Messages) FieldLastSeen() string {
 	return Catalog.Format(msgs.locale, "fieldLastSeen", nil)
-}
-
-// FieldMachineHelp says "A machine that you approved."
-// in the language the app shows.
-func FieldMachineHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachineHelp() })
-}
-
-// FieldMachineHelp says "A machine that you approved."
-// in the language of msgs.
-func (msgs Messages) FieldMachineHelp() string {
-	return Catalog.Format(msgs.locale, "fieldMachineHelp", nil)
 }
 
 // FieldMachineID says "Machine ID"
@@ -2486,18 +2414,6 @@ func (msgs Messages) FieldModelHelp() string {
 	return Catalog.Format(msgs.locale, "fieldModelHelp", nil)
 }
 
-// AgentModelHelp says "Empty uses the runtime's default. A change applies to the sessions that start after it."
-// in the language the app shows.
-func AgentModelHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AgentModelHelp() })
-}
-
-// AgentModelHelp says "Empty uses the runtime's default. A change applies to the sessions that start after it."
-// in the language of msgs.
-func (msgs Messages) AgentModelHelp() string {
-	return Catalog.Format(msgs.locale, "agentModelHelp", nil)
-}
-
 // FieldEffort says "Effort"
 // in the language the app shows.
 func FieldEffort() string {
@@ -2508,30 +2424,6 @@ func FieldEffort() string {
 // in the language of msgs.
 func (msgs Messages) FieldEffort() string {
 	return Catalog.Format(msgs.locale, "fieldEffort", nil)
-}
-
-// FieldEffortHelp says "Optional. Reasoning depth of the agent. Empty uses the runtime's default."
-// in the language the app shows.
-func FieldEffortHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldEffortHelp() })
-}
-
-// FieldEffortHelp says "Optional. Reasoning depth of the agent. Empty uses the runtime's default."
-// in the language of msgs.
-func (msgs Messages) FieldEffortHelp() string {
-	return Catalog.Format(msgs.locale, "fieldEffortHelp", nil)
-}
-
-// AgentEffortHelp says "Reasoning depth of the agent. A change applies to the sessions that start after it."
-// in the language the app shows.
-func AgentEffortHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AgentEffortHelp() })
-}
-
-// AgentEffortHelp says "Reasoning depth of the agent. A change applies to the sessions that start after it."
-// in the language of msgs.
-func (msgs Messages) AgentEffortHelp() string {
-	return Catalog.Format(msgs.locale, "agentEffortHelp", nil)
 }
 
 // EffortDefault says "Runtime default"
@@ -2784,18 +2676,6 @@ func ProfileHelp() string {
 // in the language of msgs.
 func (msgs Messages) ProfileHelp() string {
 	return Catalog.Format(msgs.locale, "profileHelp", nil)
-}
-
-// Roster says "Roster"
-// in the language the app shows.
-func Roster() string {
-	return i18n.Say(func(l string) string { return In(l).Roster() })
-}
-
-// Roster says "Roster"
-// in the language of msgs.
-func (msgs Messages) Roster() string {
-	return Catalog.Format(msgs.locale, "roster", nil)
 }
 
 // RosterHelp says "Solax gives each task to the agent whose description fits it best."
@@ -4398,4 +4278,228 @@ func ChatUntitled() string {
 // Fallback title for a chat conversation that has no messages yet.
 func (msgs Messages) ChatUntitled() string {
 	return Catalog.Format(msgs.locale, "chatUntitled", nil)
+}
+
+// BackTo says "Back to {page}"
+// in the language the app shows.
+func BackTo(page string) string {
+	return i18n.Say(func(l string) string { return In(l).BackTo(page) })
+}
+
+// BackTo says "Back to {page}"
+// in the language of msgs.
+func (msgs Messages) BackTo(page string) string {
+	return Catalog.Format(msgs.locale, "backTo", map[string]any{"page": page})
+}
+
+// RunningOf says "{running} of {limit} running"
+// in the language the app shows.
+//
+// The tasks of an agent that run now, out of its Max concurrent.
+func RunningOf(running int, limit int) string {
+	return i18n.Say(func(l string) string { return In(l).RunningOf(running, limit) })
+}
+
+// RunningOf says "{running} of {limit} running"
+// in the language of msgs.
+//
+// The tasks of an agent that run now, out of its Max concurrent.
+func (msgs Messages) RunningOf(running int, limit int) string {
+	return Catalog.Format(msgs.locale, "runningOf", map[string]any{"running": running, "limit": limit})
+}
+
+// QueuedTasks says "{n, plural, one {# task waits in the queue} other {# tasks wait in the queue}}"
+// in the language the app shows.
+func QueuedTasks(n int) string {
+	return i18n.Say(func(l string) string { return In(l).QueuedTasks(n) })
+}
+
+// QueuedTasks says "{n, plural, one {# task waits in the queue} other {# tasks wait in the queue}}"
+// in the language of msgs.
+func (msgs Messages) QueuedTasks(n int) string {
+	return Catalog.Format(msgs.locale, "queuedTasks", map[string]any{"n": n})
+}
+
+// UnsavedChanges says "Unsaved changes"
+// in the language the app shows.
+func UnsavedChanges() string {
+	return i18n.Say(func(l string) string { return In(l).UnsavedChanges() })
+}
+
+// UnsavedChanges says "Unsaved changes"
+// in the language of msgs.
+func (msgs Messages) UnsavedChanges() string {
+	return Catalog.Format(msgs.locale, "unsavedChanges", nil)
+}
+
+// StepLess says "Less"
+// in the language the app shows.
+func StepLess() string {
+	return i18n.Say(func(l string) string { return In(l).StepLess() })
+}
+
+// StepLess says "Less"
+// in the language of msgs.
+func (msgs Messages) StepLess() string {
+	return Catalog.Format(msgs.locale, "stepLess", nil)
+}
+
+// StepMore says "More"
+// in the language the app shows.
+func StepMore() string {
+	return i18n.Say(func(l string) string { return In(l).StepMore() })
+}
+
+// StepMore says "More"
+// in the language of msgs.
+func (msgs Messages) StepMore() string {
+	return Catalog.Format(msgs.locale, "stepMore", nil)
+}
+
+// AgentsWorkers says "Workers"
+// in the language the app shows.
+//
+// The agents that Solax gives tasks to.
+func AgentsWorkers() string {
+	return i18n.Say(func(l string) string { return In(l).AgentsWorkers() })
+}
+
+// AgentsWorkers says "Workers"
+// in the language of msgs.
+//
+// The agents that Solax gives tasks to.
+func (msgs Messages) AgentsWorkers() string {
+	return Catalog.Format(msgs.locale, "agentsWorkers", nil)
+}
+
+// ColRunning says "Running"
+// in the language the app shows.
+func ColRunning() string {
+	return i18n.Say(func(l string) string { return In(l).ColRunning() })
+}
+
+// ColRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) ColRunning() string {
+	return Catalog.Format(msgs.locale, "colRunning", nil)
+}
+
+// AgentIdle says "idle"
+// in the language the app shows.
+func AgentIdle() string {
+	return i18n.Say(func(l string) string { return In(l).AgentIdle() })
+}
+
+// AgentIdle says "idle"
+// in the language of msgs.
+func (msgs Messages) AgentIdle() string {
+	return Catalog.Format(msgs.locale, "agentIdle", nil)
+}
+
+// AgentBusy says "busy"
+// in the language the app shows.
+func AgentBusy() string {
+	return i18n.Say(func(l string) string { return In(l).AgentBusy() })
+}
+
+// AgentBusy says "busy"
+// in the language of msgs.
+func (msgs Messages) AgentBusy() string {
+	return Catalog.Format(msgs.locale, "agentBusy", nil)
+}
+
+// SectionNow says "Now"
+// in the language the app shows.
+func SectionNow() string {
+	return i18n.Say(func(l string) string { return In(l).SectionNow() })
+}
+
+// SectionNow says "Now"
+// in the language of msgs.
+func (msgs Messages) SectionNow() string {
+	return Catalog.Format(msgs.locale, "sectionNow", nil)
+}
+
+// SectionRouting says "Routing"
+// in the language the app shows.
+func SectionRouting() string {
+	return i18n.Say(func(l string) string { return In(l).SectionRouting() })
+}
+
+// SectionRouting says "Routing"
+// in the language of msgs.
+func (msgs Messages) SectionRouting() string {
+	return Catalog.Format(msgs.locale, "sectionRouting", nil)
+}
+
+// SectionRecent says "Recent"
+// in the language the app shows.
+func SectionRecent() string {
+	return i18n.Say(func(l string) string { return In(l).SectionRecent() })
+}
+
+// SectionRecent says "Recent"
+// in the language of msgs.
+func (msgs Messages) SectionRecent() string {
+	return Catalog.Format(msgs.locale, "sectionRecent", nil)
+}
+
+// WhereItRuns says "Where it runs"
+// in the language the app shows.
+func WhereItRuns() string {
+	return i18n.Say(func(l string) string { return In(l).WhereItRuns() })
+}
+
+// WhereItRuns says "Where it runs"
+// in the language of msgs.
+func (msgs Messages) WhereItRuns() string {
+	return Catalog.Format(msgs.locale, "whereItRuns", nil)
+}
+
+// AgentRemoveTitle says "Remove {name}"
+// in the language the app shows.
+func AgentRemoveTitle(name string) string {
+	return i18n.Say(func(l string) string { return In(l).AgentRemoveTitle(name) })
+}
+
+// AgentRemoveTitle says "Remove {name}"
+// in the language of msgs.
+func (msgs Messages) AgentRemoveTitle(name string) string {
+	return Catalog.Format(msgs.locale, "agentRemoveTitle", map[string]any{"name": name})
+}
+
+// SectionSession says "Session"
+// in the language the app shows.
+func SectionSession() string {
+	return i18n.Say(func(l string) string { return In(l).SectionSession() })
+}
+
+// SectionSession says "Session"
+// in the language of msgs.
+func (msgs Messages) SectionSession() string {
+	return Catalog.Format(msgs.locale, "sectionSession", nil)
+}
+
+// SessionNote says "A change applies to the sessions that start after it."
+// in the language the app shows.
+func SessionNote() string {
+	return i18n.Say(func(l string) string { return In(l).SessionNote() })
+}
+
+// SessionNote says "A change applies to the sessions that start after it."
+// in the language of msgs.
+func (msgs Messages) SessionNote() string {
+	return Catalog.Format(msgs.locale, "sessionNote", nil)
+}
+
+// NoDescription says "No description"
+// in the language the app shows.
+func NoDescription() string {
+	return i18n.Say(func(l string) string { return In(l).NoDescription() })
+}
+
+// NoDescription says "No description"
+// in the language of msgs.
+func (msgs Messages) NoDescription() string {
+	return Catalog.Format(msgs.locale, "noDescription", nil)
 }

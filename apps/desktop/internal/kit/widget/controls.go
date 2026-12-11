@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -9,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
 const controlH = 28
@@ -322,4 +324,47 @@ func Kbd(keys string) {
 		s.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(1, 5), s.Radius(4),
 		s.Background(theme.Kbd), s.SingleLine(true), s.NoShrink(true),
 	)
+}
+
+// Stepper picks a number from lo to hi with a minus and a plus button. While
+// busy, both buttons are off.
+func Stepper(value *ui.Signal[int], lo, hi int, busy func() bool, onChange func(int)) ui.Element {
+	step := func(svg *ui.SVG, label string, by int) {
+		off := func() bool {
+			n := value.Get() + by
+			return n < lo || n > hi || (busy != nil && busy())
+		}
+		ui.ButtonBase().Label(label).Tooltip(label).Disabled(off).Style(
+			s.Width(28), s.Height(controlH), s.Align(s.Center), s.Justify(s.Center),
+			s.Disabled(s.Opacity(0.35)),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.TextColor(pal.Text)))
+			}),
+		).Children(func() {
+			ui.Icon(svg).Style(s.Width(13), s.Height(13))
+		}).OnClick(func() {
+			if ui.Untrack(off) {
+				return
+			}
+			n := value.Peek() + by
+			value.Set(n)
+			if onChange != nil {
+				onChange(n)
+			}
+		})
+	}
+	return ui.Row().Style(
+		s.Height(controlH), s.Radius(8), s.Align(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return faceAttr(pal, pal.Control)
+		}),
+	).Children(func() {
+		step(icon.Minus, locales.StepLess(), -1)
+		ui.Text(func() string { return strconv.Itoa(value.Get()) }).Style(
+			s.MinWidth(26), s.FontSize(13), s.FontWeight(500), s.TextAlign(s.Center), s.FontFeatures("tnum"), s.TextColor(theme.Text),
+		)
+		step(icon.Plus, locales.StepMore(), 1)
+	})
 }

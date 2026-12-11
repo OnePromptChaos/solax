@@ -51,11 +51,21 @@ Pages:
   as the run starts. Below it are the question, the summary, and the
   result, log and script. Start a saved workflow, answer a question, cancel or resume a
   run.
-- **Agents**, **Projects** and **Machines**: set up agents and projects,
-  and pair machines. Each runtime (Claude Code, Codex, pi) shows with
-  its icon. An agent has a "Max concurrent" limit: the number
-  of its tasks that can run at the same time. More tasks wait in the
-  queue.
+- **Agents**: the list of agents, Solax first, then the workers. A row
+  shows the runtime icon with a dot when the agent is online, the
+  description, the model and effort, the machine, and the slots. An
+  agent has a "Max concurrent" limit: the number of its tasks that can
+  run at the same time. The slots show one cell for each, filled for
+  each task that runs now. More tasks wait in the queue. When the panel
+  is open, the list does not show the machine. A click on a row opens
+  the page of the agent: the tasks that it runs and the tasks in its
+  queue, its description, model, effort and instructions, its recent
+  tasks, and Remove. A click on a task opens it in the panel. A change
+  to the model, the description or the instructions shows a bar with
+  Save and Cancel; the effort and Max concurrent save at once. New agent
+  opens a page too. "‹ Agents" goes back to the list.
+- **Projects** and **Machines**: set up projects, and pair machines.
+  Each runtime (Claude Code, Codex, pi) shows with its icon.
 - **Settings**: server URL and client token, theme, appearance and
   language (English or Simplified Chinese). The token is in the macOS
   keychain (service `dev.austiecodes.solax`). The profiles are in

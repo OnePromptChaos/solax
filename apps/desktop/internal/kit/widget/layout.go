@@ -29,10 +29,22 @@ type PageSpec struct {
 	Icon      *ui.SVG
 	Title     string
 	TitleFunc func() string
+	Count     func() string
 	Sub       string
 	SubFunc   func() string
 	Actions   func()
 	Wide      bool
+
+	// Parent names the page above this one. The header shows it as a back
+	// link that runs ToParent.
+	Parent   string
+	ToParent func()
+	// Lead shows before the title, as the Emblem of an item page.
+	Lead func()
+	// Facts shows under the title in place of Sub.
+	Facts func()
+	// Float shows over the bottom of the page, as a SaveBar.
+	Float func()
 }
 
 func (p PageSpec) titleText() func() string {
@@ -57,33 +69,91 @@ func ShowPage(p PageSpec, body func()) {
 		})
 		return
 	}
-	bar(false, func() { ui.Spacer() })
+	bar(false, func() {
+		if p.Parent != "" {
+			crumb(p.Parent, p.ToParent)
+		}
+		ui.Spacer()
+	})
+	bottom := float32(32)
+	if p.Float != nil {
+		bottom = 88
+	}
 	ui.ScrollView().Key("page").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(s.Justify(s.Center), s.Padding(4, Gutter, 32, Gutter)).Children(func() {
+		ui.Row().Style(s.Justify(s.Center), s.Padding(4, Gutter, bottom, Gutter)).Children(func() {
 			w := float32(pageW)
 			if p.Wide {
 				w = wideW
 			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(w), s.Gap(28)).Children(func() {
-				ui.Column().Key("title").Style(s.Gap(6), s.Padding(0, 2)).Children(func() {
-					ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(30)).Children(func() {
-						ui.Text(p.titleText()).Selectable().Style(
-							s.FontSize(22), s.FontWeight(600), s.TextColor(theme.Text),
-							s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-						)
-						if p.Actions != nil {
-							ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(p.Actions)
-						}
-					})
-					subFn := p.subText()
-					ui.Show(func() bool { return subFn() != "" }, func() {
-						ui.Text(subFn).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
-					})
-				})
+				pageTitle(p)
 				body()
 			})
 		})
 	})
+	if p.Float != nil {
+		ui.Row().Key("float").Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(20), s.Justify(s.Center),
+		).Children(p.Float)
+	}
+}
+
+func pageTitle(p PageSpec) {
+	actions := func() {
+		if p.Actions != nil {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(p.Actions)
+		}
+	}
+	ui.Row().Key("title").Style(s.Gap(14), s.Align(s.Center), s.Padding(0, 2)).Children(func() {
+		if p.Lead != nil {
+			p.Lead()
+		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(30)).Children(func() {
+				ui.Text(p.titleText()).Selectable().Style(
+					s.FontSize(22), s.FontWeight(600), s.TextColor(theme.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				)
+				if p.Count != nil {
+					ui.Text(p.Count).Style(s.FontSize(15), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+				}
+				ui.Spacer()
+				if p.Lead == nil {
+					actions()
+				}
+			})
+			if p.Facts != nil {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(p.Facts)
+				return
+			}
+			subFn := p.subText()
+			ui.Show(func() bool { return subFn() != "" }, func() {
+				ui.Text(subFn).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
+			})
+		})
+		if p.Lead != nil {
+			actions()
+		}
+	})
+}
+
+func crumb(label string, onClick func()) {
+	b := ui.ButtonBase().Key("parent").Label(locales.BackTo(label)).Style(
+		s.Height(28), s.Padding(0, 10, 0, 4), s.Gap(2), s.Radius(7), s.Align(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return s.Of(
+				s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Back).Style(s.Width(16), s.Height(16))
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
+	})
+	if onClick != nil {
+		b.OnClick(onClick)
+	}
 }
 
 func TopBar(actions func()) {
@@ -222,9 +292,11 @@ type SectionSpec struct {
 	Count     string
 	CountFunc func() string
 	Desc      string
-	Lead      func()
-	Actions   func()
-	Footer    func()
+	// Note shows under the card, for one help line that its rows share.
+	Note    string
+	Lead    func()
+	Actions func()
+	Footer  func()
 }
 
 func Section(key string, spec SectionSpec, body func()) {
@@ -269,14 +341,23 @@ func Section(key string, spec SectionSpec, body func()) {
 				}
 			})
 		}
-		ui.Column().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Style(
-			s.Radius(12), s.BorderWidth(1), s.BorderColor(theme.Divider),
-			s.Background(theme.Panel), s.Overflow(s.Clip),
-		).Children(body)
+		Card(body)
+		if spec.Note != "" {
+			ui.Text(spec.Note).Selectable().Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(theme.TextFaint), s.Padding(0, 2))
+		}
 		if spec.Footer != nil {
 			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(spec.Footer)
 		}
 	})
+}
+
+// Card is the rounded box of a Section or a Group, with a line between its
+// rows.
+func Card(body func()) ui.Element {
+	return ui.Column().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Style(
+		s.Radius(12), s.BorderWidth(1), s.BorderColor(theme.Divider),
+		s.Background(theme.Panel), s.Overflow(s.Clip),
+	).Children(body)
 }
 
 func Row(key, label, help string, control func()) {

@@ -78,12 +78,8 @@ func (sb *Sidebar) project(id string) (protocol.Project, bool) {
 }
 
 func (sb *Sidebar) View(shown func(loc string) bool) {
-	c := ui.Current()
 	remRev := widget.Track(sb.rem)
 	inbRev := widget.Track(sb.inb)
-	tick := ui.NewSignal[uint64](0)
-	hidden := c.WindowHidden()
-
 	hasWorking := ui.NewMemo(func() bool {
 		_ = remRev.Get()
 		_ = inbRev.Get()
@@ -95,25 +91,7 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 		return len(all.In(sp).Working) > 0
 	})
 
-	ui.Effect(func() {
-		if !hasWorking.Get() || hidden.Get() {
-			return
-		}
-		var cancel func()
-		var schedule func()
-		schedule = func() {
-			cancel = c.After(time.Second, func() {
-				tick.Update(func(v uint64) uint64 { return v + 1 })
-				schedule()
-			})
-		}
-		schedule()
-		ui.OnCleanup(func() {
-			if cancel != nil {
-				cancel()
-			}
-		})
-	})
+	tick := widget.Ticking(hasWorking.Get)
 
 	ui.Dynamic(func() {
 		_ = remRev.Get()

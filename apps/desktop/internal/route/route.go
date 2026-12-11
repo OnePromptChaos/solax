@@ -9,6 +9,7 @@ const (
 	Chat      = "/chat"
 	Workflows = "/workflows"
 	Agents    = "/agents"
+	NewAgent  = "/agents?new=1"
 	Projects  = "/projects"
 	Machines  = "/machines"
 	Settings  = "/settings"

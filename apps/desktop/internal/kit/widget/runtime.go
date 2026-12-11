@@ -69,3 +69,16 @@ func ModelChip(get func() RuntimeModel) {
 		})
 	})
 }
+
+// ModelText is the model of an agent, or its runtime when it uses the default
+// model of the runtime, then its effort. Its tooltip names all three.
+func ModelText(m RuntimeModel) {
+	ui.Row().Tooltip(m.Tip()).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+		ui.Text(m.name()).Style(
+			s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+		)
+		if m.Effort != "" {
+			ui.Text("· "+m.Effort).Style(s.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+		}
+	})
+}
