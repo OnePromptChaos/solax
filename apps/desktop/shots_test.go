@@ -55,16 +55,16 @@ func TestShots(t *testing.T) {
 			"chat-events": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
-					sys := func(id, text string) protocol.Message {
-						return protocol.Message{ID: id, Seq: int64(len(s.Messages) + 1), Author: protocol.Author{Kind: "system"}, Text: text}
+					for _, m := range []protocol.Message{
+						remotetest.TaskNote("e1", "tsk_3", "coder", protocol.TaskDone),
+						remotetest.TaskNote("e2", "tsk_2", "reviewer", protocol.TaskFailed),
+						remotetest.WorkflowNote("e3", "wfl_1", "fix-until-pass", protocol.WorkflowWaiting, "The demo loop ran 3 rounds. Ship it?"),
+						remotetest.WorkflowNote("e4", "wfl_2", "update-and-review", protocol.WorkflowDone, ""),
+						remotetest.TaskNote("e5", "tsk_1", "coder", protocol.TaskCancelled),
+					} {
+						m.Seq = int64(len(s.Messages) + 1)
+						s.Messages = append(s.Messages, m)
 					}
-					s.Messages = append(s.Messages,
-						sys("e1", "[task tsk_3] agent coder: done"),
-						sys("e2", "[task tsk_2] agent reviewer: failed"),
-						sys("e3", "[workflow wfl_1] fix-until-pass: asks: The demo loop ran 3 rounds. Ship it?"),
-						sys("e4", "[workflow wfl_2] update-and-review: done"),
-						sys("e5", "[task tsk_1] agent coder: cancelled by the user"),
-					)
 				})
 			},
 			"task": func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },

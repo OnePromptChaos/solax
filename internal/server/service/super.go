@@ -267,7 +267,7 @@ func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message,
 		if err != nil {
 			return err
 		}
-		m, err = appendSuper(ctx, tx, a.OwnerID, chatID, model.Author{Kind: model.AuthorSuper, ID: a.ID}, model.MessageChat, text)
+		m, err = appendSuper(ctx, tx, model.Message{OwnerID: a.OwnerID, ChatID: chatID, Author: model.Author{Kind: model.AuthorSuper, ID: a.ID}, Kind: model.MessageChat, Text: text})
 		return err
 	})
 	if err == nil {
@@ -335,11 +335,10 @@ func resolveChatID(ctx context.Context, db model.Querier, ownerID, sessionID mod
 	return c.ID, err
 }
 
-func appendSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, author model.Author, kind model.MessageKind, text string) (model.Message, error) {
-	now := clock()
-	return model.AppendMessage(ctx, tx, model.Message{
-		ID: model.NewIDAt(model.PrefixMessage, now), OwnerID: owner, ChatID: chatID, Author: author, Kind: kind, Text: text, CreatedAt: now,
-	})
+func appendSuper(ctx context.Context, tx *sql.Tx, m model.Message) (model.Message, error) {
+	m.CreatedAt = clock()
+	m.ID = model.NewIDAt(model.PrefixMessage, m.CreatedAt)
+	return model.AppendMessage(ctx, tx, m)
 }
 
 func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev protocol.Event, post *afterCommit) error {
@@ -371,7 +370,7 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev protocol.
 	if err != nil && !errors.Is(err, errs.ErrNotFound) {
 		return err
 	}
-	msg, err := appendSuper(ctx, tx, m.OwnerID, chat.ID, author, kind, text)
+	msg, err := appendSuper(ctx, tx, model.Message{OwnerID: m.OwnerID, ChatID: chat.ID, Author: author, Kind: kind, Text: text})
 	if err != nil {
 		return err
 	}
@@ -411,29 +410,41 @@ func taskFinished(ctx context.Context, tx *sql.Tx, j model.Task, ag model.Agent,
 	if mode == protocol.ModeNote {
 		text = clip(text, noteClip)
 	}
-	return toSuper(ctx, tx, j.OwnerID, j.ChatID, head, text, mode, post)
+	return toSuper(ctx, tx, model.Message{OwnerID: j.OwnerID, ChatID: j.ChatID, Text: head, Update: taskChild(j, ag.Name)}, text, mode, post)
 }
 
-func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text string, mode protocol.InputMode, post *afterCommit) error {
-	if text == "" {
-		text = head
+// taskChild reports the state of task j to the chat of the super agent.
+func taskChild(j model.Task, agent string) acp.SessionUpdate {
+	c := protocol.Child{Kind: protocol.ChildTask}
+	if j.Number > 0 {
+		c.Code = j.Code()
 	}
-	resolvedChatID, err := superInput(ctx, tx, owner, chatID, mode, text)
+	return protocol.ChildUpdate(string(j.ID), agent, c, protocol.ChildState(j.State, j.Error))
+}
+
+// toSuper tells the super agent text, or the text of note when text is
+// empty, and shows note in the chat as a system message.
+func toSuper(ctx context.Context, tx *sql.Tx, note model.Message, text string, mode protocol.InputMode, post *afterCommit) error {
+	if text == "" {
+		text = note.Text
+	}
+	chatID, err := superInput(ctx, tx, note.OwnerID, note.ChatID, mode, text)
 	if err != nil {
 		return err
 	}
-	if resolvedChatID == "" {
-		if resolvedChatID, err = resolveChatID(ctx, tx, owner, ""); err != nil {
+	if chatID == "" {
+		if chatID, err = resolveChatID(ctx, tx, note.OwnerID, ""); err != nil {
 			return err
 		}
 	}
-	msg, err := appendSuper(ctx, tx, owner, resolvedChatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem, head)
+	note.ChatID, note.Author, note.Kind = chatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem
+	msg, err := appendSuper(ctx, tx, note)
 	if err != nil {
 		return err
 	}
-	post.add(func() { Publish(context.WithoutCancel(ctx), owner, PushMessage, model.WireMessage(msg)) })
-	if resolvedChatID != "" {
-		chat, err := model.GetChat(ctx, tx, resolvedChatID)
+	post.add(func() { Publish(context.WithoutCancel(ctx), msg.OwnerID, PushMessage, model.WireMessage(msg)) })
+	if chatID != "" {
+		chat, err := model.GetChat(ctx, tx, chatID)
 		if err != nil {
 			return err
 		}

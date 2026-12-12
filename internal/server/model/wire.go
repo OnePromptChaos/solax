@@ -53,7 +53,7 @@ func WireChat(c Chat, busy bool) protocol.Chat {
 func WireMessage(m Message) protocol.Message {
 	return protocol.Message{
 		ID: string(m.ID), ChatID: string(m.ChatID), Seq: m.Seq, Author: protocol.Author{Kind: string(m.Author.Kind), ID: string(m.Author.ID)},
-		Kind: string(m.Kind), Text: m.Text, CreatedAt: m.CreatedAt,
+		Kind: string(m.Kind), Text: m.Text, Update: m.Update, CreatedAt: m.CreatedAt,
 	}
 }
 

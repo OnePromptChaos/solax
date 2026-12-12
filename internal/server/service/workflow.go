@@ -12,6 +12,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -202,7 +203,8 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id model.ID) (model.Work
 			return err
 		}
 		if a.Kind != model.AuthorSuper && w.RequestedBy == model.AuthorSuper {
-			return toSuper(ctx, tx, w.OwnerID, w.ChatID, workflowHead(w, "cancelled by the user"), "", protocol.ModeNote, &post)
+			note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: workflowHead(w, "cancelled by the user"), Update: workflowChild(w, "")}
+			return toSuper(ctx, tx, note, "", protocol.ModeNote, &post)
 		}
 		return nil
 	})
@@ -355,7 +357,7 @@ func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, promp
 			fmt.Fprintf(&b2, "options: %s\n", strings.Join(options, " | "))
 		}
 		fmt.Fprintf(&b2, "answer with: solax workflow answer %s \"<choice>\" [\"<text>\"]", cur.ID)
-		return tellRequester(ctx, tx, cur, head, b2.String(), &post)
+		return tellRequester(ctx, tx, cur, head, prompt, b2.String(), &post)
 	})
 	post.run()
 	if err == nil {
@@ -437,7 +439,7 @@ func FinishWorkflow(ctx context.Context, id model.ID, result json.RawMessage, fa
 			b.WriteString(clip(w.Result, resultClip))
 		}
 		fmt.Fprintf(&b, "\ndetails: solax workflow list %s", w.ID)
-		return tellRequester(ctx, tx, w, head, b.String(), &post)
+		return tellRequester(ctx, tx, w, head, "", b.String(), &post)
 	})
 	post.run()
 	if err == nil {
@@ -447,15 +449,20 @@ func FinishWorkflow(ctx context.Context, id model.ID, result json.RawMessage, fa
 	return err
 }
 
-func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, text string, post *afterCommit) error {
+// tellRequester reports the state of w to whoever started it. head is the
+// system message in the chat, question the question of a workflow that waits
+// for an answer, and text what the super agent reads.
+func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, question, text string, post *afterCommit) error {
+	note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: head, Update: workflowChild(w, question)}
 	if w.RequestedBy == model.AuthorSuper {
-		return toSuper(ctx, tx, w.OwnerID, w.ChatID, head, text, protocol.ModeFollowUp, post)
+		return toSuper(ctx, tx, note, text, protocol.ModeFollowUp, post)
 	}
 	chatID, err := resolveChatID(ctx, tx, w.OwnerID, "")
 	if err != nil {
 		return err
 	}
-	msg, err := appendSuper(ctx, tx, w.OwnerID, chatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem, head)
+	note.ChatID, note.Author, note.Kind = chatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem
+	msg, err := appendSuper(ctx, tx, note)
 	if err != nil {
 		return err
 	}
@@ -465,6 +472,12 @@ func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, text
 
 func workflowHead(w model.Workflow, what string) string {
 	return fmt.Sprintf("[workflow %s] %s: %s", w.ID, w.Title, what)
+}
+
+// workflowChild reports the state of w to the chat of the super agent.
+func workflowChild(w model.Workflow, question string) acp.SessionUpdate {
+	c := protocol.Child{Kind: protocol.ChildWorkflow, Question: question}
+	return protocol.ChildUpdate(string(w.ID), w.Title, c, protocol.ChildState(w.State, w.Error))
 }
 
 func ownedWorkflow(ctx context.Context, db model.Querier, a model.Actor, id model.ID) (model.Workflow, error) {

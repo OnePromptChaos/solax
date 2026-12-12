@@ -132,7 +132,7 @@ func TestChatBlocks(t *testing.T) {
 	msgs := []protocol.Message{
 		msg("m1", "human", "add a README"),
 		msg("m2", "super", "Sent it to coder."),
-		msg("m3", "system", "[task tsk_1] agent coder: done"),
+		{ID: "m3", Author: protocol.Author{Kind: "system"}, Text: "[task tsk_1] agent coder: done", Update: protocol.ChildUpdate("tsk_1", "coder", protocol.Child{Kind: protocol.ChildTask}, protocol.ChildState(protocol.TaskDone, ""))},
 		msg("m4", "super", "The README is in."),
 	}
 	evs := []protocol.Event{
@@ -323,25 +323,35 @@ func TestChatSteerDuringTurn(t *testing.T) {
 	}
 }
 
-func TestParseEvent(t *testing.T) {
+func TestChildEvent(t *testing.T) {
+	task := protocol.Child{Kind: protocol.ChildTask, Code: "T-12"}
+	ask := protocol.Child{Kind: protocol.ChildWorkflow, Question: "Ship it?"}
 	for _, tc := range []struct {
-		text string
-		want chatEvent
+		update acp.SessionUpdate
+		want   chatEvent
 	}{
-		{"[task tsk_9] agent coder: done", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "done"}},
-		{"[task tsk_9 T-12] agent coder: done", chatEvent{kind: "task", id: "tsk_9", code: "T-12", name: "coder", state: "done"}},
-		{"[task tsk_9] agent coder: cancelled by the user", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "cancelled"}},
-		{"[workflow wfl_1] timeline-demo: done", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "done"}},
-		{"[workflow wfl_1] fix: tests: failed", chatEvent{kind: "workflow", id: "wfl_1", name: "fix: tests", state: "failed"}},
-		{"[workflow wfl_1] timeline-demo: asks: Ship it? Yes: or no", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "waiting", question: "Ship it? Yes: or no"}},
+		{protocol.ChildUpdate("tsk_9", "coder", task, protocol.ChildState(protocol.TaskDone, "")),
+			chatEvent{kind: protocol.ChildTask, id: "tsk_9", code: "T-12", name: "coder", state: "done"}},
+		{protocol.ChildUpdate("tsk_9", "coder", task, protocol.ChildState(protocol.TaskFailed, "boom")),
+			chatEvent{kind: protocol.ChildTask, id: "tsk_9", code: "T-12", name: "coder", state: "failed"}},
+		{protocol.ChildUpdate("tsk_9", "coder", task, protocol.ChildState(protocol.TaskCancelled, "")),
+			chatEvent{kind: protocol.ChildTask, id: "tsk_9", code: "T-12", name: "coder", state: "cancelled"}},
+		{protocol.ChildUpdate("tsk_9", "coder", task, protocol.ChildState(protocol.TaskRunning, "")),
+			chatEvent{kind: protocol.ChildTask, id: "tsk_9", code: "T-12", name: "coder", state: "running"}},
+		{protocol.ChildUpdate("wfl_1", "fix: tests", ask, protocol.ChildState(protocol.WorkflowWaiting, "")),
+			chatEvent{kind: protocol.ChildWorkflow, id: "wfl_1", name: "fix: tests", state: "waiting", question: "Ship it?"}},
 	} {
-		if got, ok := parseEvent(tc.text); !ok || got != tc.want {
-			t.Errorf("parseEvent(%q) = %+v, %v; want %+v", tc.text, got, ok, tc.want)
+		if got, ok := childEvent(tc.update); !ok || got != tc.want {
+			t.Errorf("childEvent = %+v, %v; want %+v", got, ok, tc.want)
 		}
 	}
-	for _, text := range []string{"hello", "[task tsk_9]", "[job j1] agent coder: done", "[task tsk_9] coder done"} {
-		if _, ok := parseEvent(text); ok {
-			t.Errorf("parseEvent(%q) reads an event", text)
+	for _, u := range []acp.SessionUpdate{
+		{},
+		protocol.AgentMessage("a1", "[task tsk_9] agent coder: done"),
+		acp.NewSessionUpdate(acp.SessionUpdateSubagentUpdate{SessionID: "ses_9"}),
+	} {
+		if _, ok := childEvent(u); ok {
+			t.Errorf("childEvent(%s) reads an event", u.Tag())
 		}
 	}
 }

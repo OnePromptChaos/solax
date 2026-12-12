@@ -291,7 +291,8 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 		}
 	})
 	if mode := cancelMode(j, a.Kind); mode != "" {
-		return j, toSuper(ctx, tx, j.OwnerID, j.ChatID, fmt.Sprintf("[task %s] agent %s: cancelled by the user", taskTag(j), ag.Name), "", mode, post)
+		head := fmt.Sprintf("[task %s] agent %s: cancelled by the user", taskTag(j), ag.Name)
+		return j, toSuper(ctx, tx, model.Message{OwnerID: j.OwnerID, ChatID: j.ChatID, Text: head, Update: taskChild(j, ag.Name)}, "", mode, post)
 	}
 	return j, nil
 }

@@ -1,5 +1,6 @@
-// Package legacy converts the session events that earlier versions of Solax
-// stored to the current layout. Earlier versions used two layouts:
+// Package legacy converts the data that earlier versions of Solax stored to
+// the current layout: session events, and system messages of the super chat
+// (see ChildUpdate). Earlier versions used two layouts for session events:
 //
 //   - v1: a Solax event with a type, such as "item.completed", and one member
 //     for the payload of the type.

@@ -26,6 +26,7 @@ type migration struct {
 // goMigrations share the sequence of versions with the SQL files.
 var goMigrations = []migration{
 	{version: 21, name: "0021_acp_session_events", run: convertSessionEvents},
+	{version: 22, name: "0022_message_updates", run: addMessageUpdates},
 }
 
 func migrations() ([]migration, error) {
@@ -65,6 +66,12 @@ func migrate(ctx context.Context, w *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	return applyMigrations(ctx, w, ms)
+}
+
+// applyMigrations brings the schema of w to the last version in ms. It skips
+// the migrations that w already has.
+func applyMigrations(ctx context.Context, w *sql.DB, ms []migration) error {
 	if _, err := w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
 		return fmt.Errorf("model: migrations table: %w", err)

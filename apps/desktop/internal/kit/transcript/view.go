@@ -196,7 +196,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			target: route.Task(ev.id),
 		}
 		switch ev.kind {
-		case "task":
+		case protocol.ChildTask:
 			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
@@ -215,7 +215,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			default:
 				out.detail = code + " · " + title
 			}
-		case "workflow":
+		case protocol.ChildWorkflow:
 			out.svg, out.action, out.target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
 			var w protocol.Workflow
 			var known bool

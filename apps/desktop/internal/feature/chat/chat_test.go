@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -36,8 +37,9 @@ func setTestLocale(tag string) { testLocale.Store(&tag) }
 
 func sample() remote.Snapshot {
 	now := time.Now()
-	sys := func(id string, seq int64, text string) protocol.Message {
-		return protocol.Message{ID: id, Seq: seq, Author: protocol.Author{Kind: "system"}, Text: text, CreatedAt: now}
+	note := func(m protocol.Message, seq int64) protocol.Message {
+		m.Seq, m.CreatedAt = seq, now
+		return m
 	}
 	return remote.Snapshot{
 		Agents: []protocol.Agent{{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "mbp"}},
@@ -47,8 +49,8 @@ func sample() remote.Snapshot {
 		}},
 		Messages: []protocol.Message{
 			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
-			sys("e1", 2, "[task tsk_3] agent coder: done"),
-			sys("e2", 3, "[workflow wfl_1] fix-until-pass: asks: Ship it?"),
+			note(remotetest.TaskNote("e1", "tsk_3", "coder", protocol.TaskDone), 2),
+			note(remotetest.WorkflowNote("e2", "wfl_1", "fix-until-pass", protocol.WorkflowWaiting, "Ship it?"), 3),
 		},
 	}
 }

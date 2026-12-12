@@ -374,7 +374,7 @@ func ChatBlocks(msgs []protocol.Message, evs []protocol.Event, live map[string]L
 		case "system":
 			if m.Kind == "session_reset" {
 				out = append(out, Block{kind: blockNote, key: m.ID, text: locales.SessionReset()})
-			} else if ev, ok := parseEvent(m.Text); ok {
+			} else if ev, ok := childEvent(m.Update); ok {
 				out = append(out, Block{kind: blockEvent, key: m.ID, ev: ev})
 			} else {
 				out = append(out, Block{kind: blockNote, key: m.ID, text: m.Text})

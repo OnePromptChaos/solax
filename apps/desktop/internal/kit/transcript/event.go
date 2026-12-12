@@ -1,9 +1,14 @@
 package transcript
 
-import "strings"
+import (
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
 
+// chatEvent is a task or a workflow of the super agent that a system message
+// of the chat reports.
 type chatEvent struct {
-	kind     string
+	kind     protocol.ChildKind
 	id       string
 	code     string
 	name     string
@@ -11,40 +16,30 @@ type chatEvent struct {
 	question string
 }
 
-func parseEvent(text string) (chatEvent, bool) {
-	var ev chatEvent
-	rest, ok := strings.CutPrefix(text, "[")
+// childEvent returns the chat event in u, the update of a system message,
+// and false if u does not report a child of the super agent.
+func childEvent(u acp.SessionUpdate) (chatEvent, bool) {
+	sub, ok := u.As[acp.SessionUpdateSubagentUpdate]()
 	if !ok {
-		return ev, false
+		return chatEvent{}, false
 	}
-	ev.kind, rest, ok = strings.Cut(rest, " ")
-	if !ok || (ev.kind != "task" && ev.kind != "workflow") {
-		return ev, false
+	c, ok := protocol.ChildOf(sub)
+	if !ok {
+		return chatEvent{}, false
 	}
-	rawID, rest, ok := strings.Cut(rest, "] ")
-	if !ok || rawID == "" {
-		return ev, false
-	}
-	ev.id, ev.code, _ = strings.Cut(rawID, " ")
-	if ev.id == "" {
-		return ev, false
-	}
-	if ev.kind == "task" {
-		if rest, ok = strings.CutPrefix(rest, "agent "); !ok {
-			return ev, false
+	ev := chatEvent{kind: c.Kind, id: string(sub.SessionID), code: c.Code, name: sub.Title.Or(""), question: c.Question, state: "running"}
+	switch s := sub.State.Or(acp.StateUpdate{}).Variant().(type) {
+	case acp.StateUpdateRequiresAction:
+		ev.state = "waiting"
+	case acp.StateUpdateIdle:
+		switch s.Value.Variant().(type) {
+		case acp.IdleStateUpdateEndTurn:
+			ev.state = "done"
+		case acp.IdleStateUpdateCancelled:
+			ev.state = "cancelled"
+		default:
+			ev.state = "failed"
 		}
-	}
-	if name, q, ok := strings.Cut(rest, ": asks: "); ok && ev.kind == "workflow" {
-		ev.name, ev.state, ev.question = name, "waiting", q
-		return ev, true
-	}
-	i := strings.LastIndex(rest, ": ")
-	if i < 0 {
-		return ev, false
-	}
-	ev.name, ev.state = rest[:i], rest[i+2:]
-	if strings.HasPrefix(ev.state, "cancelled") {
-		ev.state = "cancelled"
 	}
 	return ev, true
 }

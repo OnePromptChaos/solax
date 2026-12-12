@@ -21,27 +21,12 @@ import (
 func TestMigrateConvertsSessionEvents(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := databaseAt(t, path, 20)
 	apply := func(query string, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, query, args...); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
-	}
-	apply(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`)
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range ms {
-		if m.version > 20 {
-			break
-		}
-		apply(m.sql)
-		apply("INSERT INTO schema_migrations VALUES (?, ?, 0)", m.version, m.name)
 	}
 	apply("INSERT INTO owners(id, created_at) VALUES ('own_a', 1)")
 	apply(`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES ('mch_a', 'own_a', 'mac', 'approved', 'hash')`)
@@ -119,6 +104,23 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// databaseAt returns a database at path with the schema of version.
+func databaseAt(t *testing.T, path string, version int) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(context.Background(), db, ms[:version]); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 func fixture(t *testing.T, name string) [][]byte {

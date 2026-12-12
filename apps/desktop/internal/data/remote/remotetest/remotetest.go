@@ -122,6 +122,30 @@ func Event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
 	return e
 }
 
+// TaskNote returns the system message of the super chat that reports the
+// state of a task, as the server writes it.
+func TaskNote(id, task, agent string, state protocol.TaskState) protocol.Message {
+	return protocol.Message{
+		ID: id, Author: protocol.Author{Kind: "system"}, Kind: "system",
+		Text:   fmt.Sprintf("[task %s] agent %s: %s", task, agent, state),
+		Update: protocol.ChildUpdate(task, agent, protocol.Child{Kind: protocol.ChildTask}, protocol.ChildState(state, "")),
+	}
+}
+
+// WorkflowNote returns the system message of the super chat that reports the
+// state of a workflow. question is the question of a waiting workflow.
+func WorkflowNote(id, workflow, title string, state protocol.WorkflowState, question string) protocol.Message {
+	what := string(state)
+	if question != "" {
+		what = "asks: " + question
+	}
+	return protocol.Message{
+		ID: id, Author: protocol.Author{Kind: "system"}, Kind: "system",
+		Text:   fmt.Sprintf("[workflow %s] %s: %s", workflow, title, what),
+		Update: protocol.ChildUpdate(workflow, title, protocol.Child{Kind: protocol.ChildWorkflow, Question: question}, protocol.ChildState(state, "")),
+	}
+}
+
 const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };
 
 export async function run(wf, args) {

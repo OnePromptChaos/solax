@@ -2,10 +2,13 @@ package protocol
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
 type Machine struct {
@@ -257,14 +260,28 @@ type RenameChatRequest struct {
 	Title string `json:"title"`
 }
 
+// Message is a message in a super chat. Text is for people and agents.
+// Update holds the facts of a system message for programs, for example the
+// ChildUpdate of a task that the super agent started.
 type Message struct {
-	ID        string    `json:"id"`
-	ChatID    string    `json:"chat_id,omitempty"`
-	Seq       int64     `json:"seq"`
-	Author    Author    `json:"author"`
-	Kind      string    `json:"kind"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string            `json:"id"`
+	ChatID    string            `json:"chat_id,omitempty"`
+	Seq       int64             `json:"seq"`
+	Author    Author            `json:"author"`
+	Kind      string            `json:"kind"`
+	Text      string            `json:"text"`
+	Update    acp.SessionUpdate `json:"update,omitzero"`
+	CreatedAt time.Time         `json:"created_at"`
+}
+
+// messageFields encodes a Message with encoding/json/v2, which the ACP types
+// need.
+type messageFields Message
+
+func (m Message) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(messageFields(m)) }
+
+func (m *Message) UnmarshalJSON(data []byte) error {
+	return jsonv2.Unmarshal(data, (*messageFields)(m))
 }
 
 type Author struct {
