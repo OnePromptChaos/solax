@@ -185,7 +185,7 @@ func (p *Page) View(r *ui.Route) {
 		},
 		CanSteer: func() bool {
 			ch, _ := selected()
-			return ch.Busy && p.rem.SuperCanSteer(ch.SessionID)
+			return ch.Busy && p.rem.SuperCanSteer()
 		},
 		Steer: func(id string) {
 			ch, _ := selected()

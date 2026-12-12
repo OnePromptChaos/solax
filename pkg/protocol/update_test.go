@@ -42,7 +42,7 @@ func TestUpdatesAreValidACP(t *testing.T) {
 		"tool call":      acp.NewSessionUpdate(call),
 		"tool chunk":     protocol.ToolOutputChunk("c1", "out"),
 		"commands":       command.Update([]command.Command{{Name: "build", ArgsHint: "<target>"}, {Name: "review", Source: command.SourceSkill}}),
-		"session start":  protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}, Model: "m", Caps: &protocol.Caps{Deltas: true}}.Update(),
+		"session start":  protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}, Model: "m"}.Update(),
 		"session exit":   protocol.Lifecycle{Kind: protocol.LifecycleExited, ExitCode: &exit, Reason: "killed"}.Update(),
 		"command done":   protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update(),
 		"session update": protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Model: "m2"}.Update(),

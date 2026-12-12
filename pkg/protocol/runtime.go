@@ -44,7 +44,5 @@ const (
 // Caps lists what a runtime does natively. Solax emulates an input mode that
 // is not native.
 type Caps struct {
-	Native   map[InputMode]bool `json:"native"`
-	Deltas   bool               `json:"deltas"`
-	Subagent bool               `json:"subagent"`
+	Native map[InputMode]bool `json:"native"`
 }

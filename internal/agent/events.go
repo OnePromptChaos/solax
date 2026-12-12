@@ -14,8 +14,8 @@ import (
 // SessionStarted reports a started session and the commands that it offers.
 // The commands come first: when a consumer sees the session start, it
 // already knows the commands.
-func SessionStarted(ref protocol.SessionRef, model string, caps protocol.Caps, cmds []command.Command) []protocol.Event {
-	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref, Model: model, Caps: &caps}, cmds)
+func SessionStarted(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
+	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref, Model: model}, cmds)
 }
 
 // SessionReset reports that the runtime replaced its native session, after

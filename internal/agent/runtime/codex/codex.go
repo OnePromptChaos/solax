@@ -36,8 +36,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Deltas:   true,
-	Subagent: false,
 }
 
 var builtinCommands = []command.Command{
@@ -134,7 +132,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if _, err := s.loadCommands(hctx); err != nil {
 		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
 	}
-	s.em.Emit(agent.SessionStarted(ref, model, Caps, s.commands())...)
+	s.em.Emit(agent.SessionStarted(ref, model, s.commands())...)
 	go s.refresh()
 	return s, nil
 }

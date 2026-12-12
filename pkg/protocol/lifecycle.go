@@ -16,7 +16,6 @@ type Lifecycle struct {
 	Kind     LifecycleKind `json:"-"`
 	Ref      *SessionRef   `json:"ref,omitzero"`
 	Model    string        `json:"model,omitzero"`
-	Caps     *Caps         `json:"caps,omitzero"`
 	ExitCode *int          `json:"exitCode,omitzero"`
 	Reason   string        `json:"reason,omitzero"`
 }

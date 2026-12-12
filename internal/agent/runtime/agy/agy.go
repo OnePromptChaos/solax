@@ -33,8 +33,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Deltas:   true,
-	Subagent: true,
 }
 
 var builtinCommands = []command.Command{
@@ -130,7 +128,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		s.cleanupTemp()
 		return nil, err
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands())...)
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, dec.Commands())...)
 	s.mu.Unlock()
 	return s, nil
 }

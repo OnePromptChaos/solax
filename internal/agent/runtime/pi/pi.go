@@ -31,8 +31,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Deltas:   true,
-	Subagent: false,
 }
 
 var builtinCommands = []command.Command{
@@ -157,7 +155,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s.mu.Lock()
 	s.cmds = slices.Clone(cmds)
 	s.mu.Unlock()
-	s.em.Emit(agent.SessionStarted(ref, model, Caps, cmds)...)
+	s.em.Emit(agent.SessionStarted(ref, model, cmds)...)
 	return s, nil
 }
 

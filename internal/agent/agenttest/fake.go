@@ -77,7 +77,7 @@ func (d *FakeRuntime) Start(ctx context.Context, spec agent.SessionSpec) (agent.
 	d.starts = append(d.starts, spec)
 	d.mu.Unlock()
 	s := &fakeSession{d: d, spec: spec, em: proc.NewEmitter(spec.SessionID), ref: protocol.SessionRef{Kind: d.KindV, NativeID: "native-" + spec.SessionID}}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Caps(), d.Commands)...)
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Commands)...)
 	return s, nil
 }
 

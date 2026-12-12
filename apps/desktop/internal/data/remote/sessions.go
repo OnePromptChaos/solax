@@ -31,7 +31,6 @@ type session struct {
 	guard
 	events    []protocol.Event
 	cmds      []command.Command
-	caps      *protocol.Caps
 	kind      protocol.Kind
 	model     string
 	live      map[string]Live
@@ -115,29 +114,19 @@ func (s *State) sessionCommands(id string) []command.Command {
 	return nil
 }
 
-func (s *State) SuperCanSteer(sessionID string) bool {
+func (s *State) SuperCanSteer() bool {
 	ag, ok := s.SuperAgent()
-	if !ok {
-		return false
-	}
-	return s.capsFor(ag, sessionID).Native[protocol.ModeSteer]
+	return ok && s.runtimeCaps(ag).Native[protocol.ModeSteer]
 }
 
 func (s *State) TaskCanSteer(j protocol.Task) bool {
 	ag, ok := s.taskAgent(j)
-	if !ok {
-		if ses := s.touch(j.SessionID); ses != nil && ses.caps != nil {
-			return ses.caps.Native[protocol.ModeSteer]
-		}
-		return false
-	}
-	return s.capsFor(ag, j.SessionID).Native[protocol.ModeSteer]
+	return ok && s.runtimeCaps(ag).Native[protocol.ModeSteer]
 }
 
-func (s *State) capsFor(ag protocol.Agent, sessionID string) protocol.Caps {
-	if ses := s.touch(sessionID); ses != nil && ses.caps != nil {
-		return *ses.caps
-	}
+// runtimeCaps returns the caps that the machine of ag reports for the runtime
+// of ag.
+func (s *State) runtimeCaps(ag protocol.Agent) protocol.Caps {
 	for _, m := range s.data.machines {
 		if (ag.MachineID != "" && m.ID == ag.MachineID) || (ag.MachineID == "" && m.Name == ag.Machine) {
 			for _, rt := range m.Runtimes {
@@ -151,7 +140,7 @@ func (s *State) capsFor(ag protocol.Agent, sessionID string) protocol.Caps {
 }
 
 func (ses *session) setEvents(evs []protocol.Event) {
-	ses.events, ses.cmds, ses.caps, ses.kind, ses.model = evs, nil, nil, "", ""
+	ses.events, ses.cmds, ses.kind, ses.model = evs, nil, "", ""
 	for _, e := range evs {
 		ses.applySession(e)
 	}
@@ -165,9 +154,6 @@ func (ses *session) applySession(e protocol.Event) {
 		}
 	case acp.SessionUpdateCustom:
 		l, _ := protocol.LifecycleOf(e.Update)
-		if l.Caps != nil {
-			ses.caps = l.Caps
-		}
 		if l.Ref != nil && l.Ref.Kind != "" {
 			ses.kind = l.Ref.Kind
 		}

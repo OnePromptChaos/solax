@@ -31,8 +31,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Deltas:   true,
-	Subagent: true,
 }
 
 var builtinCommands = []command.Command{
@@ -148,7 +146,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),
 		dec: dec, seen: map[string]bool{}, log: logw,
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands())...)
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, dec.Commands())...)
 	if !bypass {
 		s.em.Emit(protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityWarning, "permission_mode",
 			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request.")))

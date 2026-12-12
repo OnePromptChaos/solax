@@ -62,7 +62,6 @@ func Convert(payload []byte) ([]protocol.Event, error) {
 type sessionInfo struct {
 	Ref      protocol.SessionRef `json:"ref"`
 	Model    string              `json:"model"`
-	Caps     *protocol.Caps      `json:"caps"`
 	Commands []command.Command   `json:"commands"`
 	ExitCode *int                `json:"exit_code"`
 	Reason   string              `json:"reason"`
@@ -76,7 +75,7 @@ func (s sessionInfo) updates(kind protocol.LifecycleKind) []acp.SessionUpdate {
 	if s.Commands != nil {
 		out = append(out, command.Update(s.Commands))
 	}
-	l := protocol.Lifecycle{Kind: kind, Model: s.Model, Caps: s.Caps, ExitCode: s.ExitCode, Reason: s.Reason}
+	l := protocol.Lifecycle{Kind: kind, Model: s.Model, ExitCode: s.ExitCode, Reason: s.Reason}
 	if s.Ref != (protocol.SessionRef{}) {
 		l.Ref = &s.Ref
 	}

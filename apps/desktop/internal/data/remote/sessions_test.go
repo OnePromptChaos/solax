@@ -301,8 +301,7 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 	})
 	s, l, _ := connected(t, sv)
 
-	ch, _ := s.DefaultChat()
-	if !s.SuperCanSteer(ch.SessionID) {
+	if !s.SuperCanSteer() {
 		t.Fatal("SuperCanSteer = false, want true for codex")
 	}
 	if s.TaskCanSteer(protocol.Task{ID: "t1", AgentID: "a_wrk", SessionID: "ses_1"}) {
