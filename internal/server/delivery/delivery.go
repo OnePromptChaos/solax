@@ -2,14 +2,15 @@ package delivery
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/pkg/protocol"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
 const (
@@ -184,19 +185,19 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	}
 	if d.Ensure != nil {
 		ectx, cancel := context.WithTimeout(ctx, ensureTimeout)
-		ack, err := l.hub.Send(ectx, d.MachineID, envelope(protocol.TypeSessionEnsure, d.Ensure))
+		err := l.hub.Start(ectx, d.MachineID, *d.Ensure)
 		cancel()
 		if err != nil {
-			log.Warn("delivery: ensure not sent", "err", err)
-			return outcomeWait
-		}
-		if !ack.OK {
-			if ack.Code == protocol.AckAgentBusy {
-				log.Debug("delivery: agent busy; task stays queued", "agent", d.Ensure.Agent)
+			failure, ok := errors.AsType[*acprpc.Error](err)
+			if !ok {
+				log.Warn("delivery: session setup failed", "err", err)
+				return outcomeWait
+			}
+			if failure.Code == acprpc.AgentBusy {
 				return outcomeBusy
 			}
-			log.Warn("delivery: session did not start", "err", ack.Error)
-			_ = service.DeliveryFailed(ctx, d.SessionID, "session did not start: "+ack.Error)
+			log.Warn("delivery: session did not start", "err", err)
+			_ = service.DeliveryFailed(ctx, d.SessionID, "session did not start: "+failure.Message)
 			return outcomeFailed
 		}
 	}
@@ -210,19 +211,18 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
-	ack, err := l.hub.Send(dctx, d.MachineID, envelope(protocol.TypeSessionDeliver, d.Input))
-	if err != nil {
-		log.Warn("delivery: deliver not sent", "err", err)
-		return outcomeWait
-	}
-	if !ack.OK && ack.Code == protocol.AckUnknownSession {
-		log.Info("delivery: session is gone on the machine; starting it again")
-		_ = service.SessionLost(ctx, d.SessionID)
-		return outcomeRetry
-	}
-	if !ack.OK {
-		log.Warn("delivery: input rejected", "err", ack.Error)
-		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+ack.Error)
+	if err := l.hub.Prompt(dctx, d.MachineID, d.Input); err != nil {
+		failure, ok := errors.AsType[*acprpc.Error](err)
+		if !ok {
+			log.Warn("delivery: prompt not sent", "err", err)
+			return outcomeWait
+		}
+		if failure.Code == acp.ErrorCodeResourceNotFound {
+			_ = service.SessionLost(ctx, d.SessionID)
+			return outcomeRetry
+		}
+		log.Warn("delivery: input rejected", "err", err)
+		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+failure.Message)
 		return outcomeFailed
 	}
 	stopped, err := service.Delivered(ctx, d)
@@ -237,9 +237,4 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 		}
 	}
 	return outcomeDelivered
-}
-
-func envelope(t protocol.MessageType, v any) protocol.Envelope {
-	b, _ := json.Marshal(v)
-	return protocol.Envelope{Type: t, Payload: b}
 }

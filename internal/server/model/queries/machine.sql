@@ -25,3 +25,9 @@ ON CONFLICT (id) DO UPDATE SET
   token_hash = excluded.token_hash, pair_code = excluded.pair_code,
   pair_until = excluded.pair_until, last_seen = excluded.last_seen,
   online = excluded.online, runtimes = excluded.runtimes;
+
+-- name: TouchMachine :exec
+UPDATE machines SET last_seen = ? WHERE id = ? AND state = 'approved';
+
+-- name: UpdateRuntimes :one
+UPDATE machines SET runtimes = ? WHERE id = ? AND state = 'approved' RETURNING owner_id;

@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -77,7 +76,7 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{paths: paths, cfg: cfg, creds: creds, log: log, assets: assetsDir, bin: bin, runtimes: ds}
-	d.conn = conn.New(cfg.Backend.URL, creds.MachineToken, d.hello, d.heartbeat, d.handle, log)
+	d.conn = conn.New(cfg.Backend.URL, creds.MachineToken, d.hello, log)
 	return d, nil
 }
 
@@ -106,7 +105,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	errc := make(chan error, 2)
 	go func() { errc <- d.serveControl(ctx) }()
-	go func() { errc <- d.conn.Run(ctx) }()
+	go func() { errc <- d.conn.Run(ctx, d.sup) }()
 	go d.watchRuntimes(ctx, runtimeWatch)
 
 	var err error
@@ -117,7 +116,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return errors.Join(err, d.sup.Shutdown(context.WithoutCancel(ctx)))
 }
 
-func (d *Daemon) sessionEnv(e protocol.SessionEnsure) map[string]string {
+func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {
 	env := map[string]string{
 		"SOLAX_SERVER":  d.config().Backend.URL,
 		"SOLAX_TOKEN":   e.AgentToken,
@@ -160,23 +159,18 @@ func (d *Daemon) reload(ctx context.Context) error {
 	d.mu.Lock()
 	d.cfg = cfg
 	d.mu.Unlock()
-	return d.conn.Send(ctx, protocol.Envelope{Type: protocol.TypeHello, Payload: mustJSON(d.hello(ctx))})
+	return d.conn.Refresh(ctx)
 }
 
-func (d *Daemon) handle(ctx context.Context, env protocol.Envelope) protocol.Ack {
-	return d.sup.Handle(ctx, env)
-}
-
-func (d *Daemon) hello(ctx context.Context) protocol.Hello {
+func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {
 	fp := d.fingerprints()
 	d.fpMu.Lock()
 	d.fp = fp
 	d.fpMu.Unlock()
 	cfg := d.config()
-	h := protocol.Hello{MachineID: d.creds.MachineID, MachineName: cfg.Machine.Name, DaemonVersion: Version}
-	if d.sup != nil {
-		h.Sessions = d.sup.States()
-	}
+	h := protocol.MachineInfo{MachineID: d.creds.MachineID, MachineName: cfg.Machine.Name, DaemonVersion: Version}
+	h.Home, _ = os.UserHomeDir()
+	h.DataDir, _ = filepath.Abs(d.paths.Dir)
 	for _, drv := range d.runtimes {
 		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		p, err := drv.Probe(pctx)
@@ -209,8 +203,8 @@ func (d *Daemon) watchRuntimes(ctx context.Context, every time.Duration) {
 			continue
 		}
 		d.log.Info("agent CLIs changed: probing again")
-		if err := d.conn.Send(ctx, protocol.Envelope{Type: protocol.TypeHello, Payload: mustJSON(d.hello(ctx))}); err != nil {
-			d.log.Warn("send hello", "err", err)
+		if err := d.conn.Refresh(ctx); err != nil {
+			d.log.Warn("report runtimes", "err", err)
 		}
 	}
 }
@@ -228,16 +222,4 @@ func (d *Daemon) fingerprints() string {
 		}
 	}
 	return b.String()
-}
-
-func (d *Daemon) heartbeat() protocol.Heartbeat {
-	return protocol.Heartbeat{Sessions: d.sup.States()}
-}
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return json.RawMessage(`null`)
-	}
-	return b
 }

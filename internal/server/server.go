@@ -65,7 +65,8 @@ func New(secret []byte, log *slog.Logger) *App {
 	st := stream.New()
 	loop := delivery.New(h, log)
 
-	service.Send, service.Online, service.Disconnect = h.Send, h.Online, h.Disconnect
+	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
+	service.Online, service.Disconnect = h.Online, h.Disconnect
 	service.Publish = st.Publish
 	service.IssueToken = auth.IssueToken
 	service.Wake = loop.Kick

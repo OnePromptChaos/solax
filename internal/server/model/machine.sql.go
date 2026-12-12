@@ -194,3 +194,23 @@ func (q *Queries) SaveMachine(ctx context.Context, arg SaveMachineParams) error 
 	)
 	return err
 }
+
+const touchMachine = `-- name: TouchMachine :exec
+UPDATE machines SET last_seen = ? WHERE id = ? AND state = 'approved'
+`
+
+func (q *Queries) TouchMachine(ctx context.Context, lastSeen time.Time, iD string) error {
+	_, err := q.db.ExecContext(ctx, touchMachine, lastSeen, iD)
+	return err
+}
+
+const updateRuntimes = `-- name: UpdateRuntimes :one
+UPDATE machines SET runtimes = ? WHERE id = ? AND state = 'approved' RETURNING owner_id
+`
+
+func (q *Queries) UpdateRuntimes(ctx context.Context, runtimes Runtimes, iD string) (string, error) {
+	row := q.db.QueryRowContext(ctx, updateRuntimes, runtimes, iD)
+	var owner_id string
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}

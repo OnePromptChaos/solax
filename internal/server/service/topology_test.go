@@ -68,7 +68,7 @@ func (e *env) machine(t *testing.T, name string, h byte, agents ...agentDef) mod
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: m.ID}); err != nil {
+	if err := service.MachineConnected(ctx, m.ID, protocol.MachineInfo{MachineID: m.ID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range agents {
@@ -135,7 +135,7 @@ func TestEnrollApproveRevoke(t *testing.T) {
 	if err != nil || back.State != model.MachineRevoked {
 		t.Fatalf("re-enroll after revoke = %+v, %v", back, err)
 	}
-	is(t, service.MachineConnected(ctx, m.ID, protocol.Hello{}), errs.ErrForbidden)
+	is(t, service.MachineConnected(ctx, m.ID, protocol.MachineInfo{}), errs.ErrForbidden)
 }
 
 func TestPairCodeExpires(t *testing.T) {
@@ -172,7 +172,7 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	m := e.machine(t, "mac", 'a',
 		agentDef{Name: "backend", Runtime: protocol.KindClaude},
 		agentDef{Name: "super", Runtime: protocol.KindPi, Role: "super"})
-	err := service.MachineConnected(ctx, m.ID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{
+	err := service.MachineConnected(ctx, m.ID, protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{
 		{Kind: protocol.KindClaude, OK: true, Version: "2.1"}, {Kind: protocol.KindPi, OK: false, Problem: "not found"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestCreateAgentRuntimes(t *testing.T) {
 	}
 	is(t, add("fork", "mycc"), errs.ErrInvalid)
 	is(t, add("bad", "My CC"), errs.ErrInvalid)
-	err = service.MachineConnected(ctx, m.ID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: "mycc", OK: true}}})
+	err = service.MachineConnected(ctx, m.ID, protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: "mycc", OK: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestSuperStatus(t *testing.T) {
 	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
 	connect := func(m model.Machine) {
 		t.Helper()
-		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
+		h := protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
 		if err := service.MachineConnected(ctx, m.ID, h); err != nil {
 			t.Fatal(err)
 		}
@@ -442,7 +442,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{
+	hello := protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{
 		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: command.ScopeSuper, Resets: true},
 	}}}}
 	for _, m := range []model.Machine{mac, dgx} {
@@ -483,7 +483,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	}
 	reset := protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "fresh"}}.Update())
 	reset.SessionID, reset.Seq = acp.SessionID(sid), 1
-	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: reset}); err != nil {
+	if err := service.SessionEvent(ctx, mac.ID, reset); err != nil {
 		t.Fatal(err)
 	}
 	msgs, err := service.SuperMessages(ctx, e.human, "", 0, 100)
@@ -511,7 +511,7 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	ctx := context.Background()
 	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
+	hello := protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	sid := next().SessionID
 	updated := protocol.NewEvent("", command.Update([]command.Command{{Name: "compact"}, {Name: "review", Source: command.SourceSkill}}))
 	updated.SessionID, updated.Seq = acp.SessionID(sid), 1
-	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: updated}); err != nil {
+	if err := service.SessionEvent(ctx, mac.ID, updated); err != nil {
 		t.Fatal(err)
 	}
 	say("first", "/review the diff", "/tmp is full")
@@ -567,7 +567,7 @@ func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 		{Name: "compact"},
 		{Name: "vim", Unsupported: command.UnsupportedTerminal},
 	}
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: cmds}}}
+	hello := protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: cmds}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	ctx := context.Background()
 	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true}}}
+	hello := protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}

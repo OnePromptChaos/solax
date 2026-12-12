@@ -77,20 +77,16 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	for _, o := range opts {
 		o(r.fake)
 	}
-	var sup *supervisor.Supervisor
 	cn := conn.New(srv.URL, mtoken,
-		func(ctx context.Context) protocol.Hello {
-			return protocol.Hello{
+		func(ctx context.Context) protocol.MachineInfo {
+			return protocol.MachineInfo{
 				Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Caps: r.fake.Caps()}},
-				Sessions: sup.States(),
+				Home:     r.home, DataDir: r.home, DaemonVersion: "test",
 			}
-		},
-		func() protocol.Heartbeat { return protocol.Heartbeat{Sessions: sup.States()} },
-		func(ctx context.Context, env protocol.Envelope) protocol.Ack { return sup.Handle(ctx, env) },
-		log)
-	sup = supervisor.New(ctx, supervisor.Config{
+		}, log)
+	sup := supervisor.New(ctx, supervisor.Config{
 		Runtimes: []agent.Runtime{r.fake},
-		Env: func(e protocol.SessionEnsure) map[string]string {
+		Env: func(e protocol.SessionStart) map[string]string {
 			return map[string]string{"SOLAX_SERVER": srv.URL, "SOLAX_TOKEN": e.AgentToken, "SOLAX_TASK": e.Task}
 		},
 		Workspace: workspace.Sources{
@@ -100,7 +96,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		}.Prepare,
 		Send: cn.Send, Log: log,
 	})
-	go cn.Run(ctx)
+	go cn.Run(ctx, sup)
 	go r.client.Stream(ctx, func(p protocol.Push) {
 		r.mu.Lock()
 		r.pushes = append(r.pushes, p)
@@ -276,9 +272,7 @@ func TestInterruptSuper(t *testing.T) {
 	if err := r.client.InterruptSuper(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := r.fake.Interrupts(); n != 1 {
-		t.Fatalf("interrupts = %d, want 1", n)
-	}
+	waitFor(t, "session/cancel", func() bool { return r.fake.Interrupts() == 1 })
 }
 
 func TestInterruptTask(t *testing.T) {
@@ -298,9 +292,7 @@ func TestInterruptTask(t *testing.T) {
 	if _, err := r.client.InterruptTask(ctx, j.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n := r.fake.Interrupts(); n != 1 {
-		t.Fatalf("interrupts = %d, want 1", n)
-	}
+	waitFor(t, "session/cancel", func() bool { return r.fake.Interrupts() == 1 })
 	waitFor(t, "the turn ends", func() bool {
 		j, _ = r.client.Task(ctx, j.ID)
 		return j.State != "running"
@@ -908,5 +900,51 @@ func TestDefaultChatOutsideRecentChats(t *testing.T) {
 	msg, err := r.client.SendToSuper(ctx, "hello")
 	if err != nil || msg.ChatID != got.ID {
 		t.Fatalf("message chat = %q, %v, want %q", msg.ChatID, err, got.ID)
+	}
+}
+
+func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
+	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	machines, err := r.client.Machines(ctx)
+	if err != nil || len(machines) != 1 {
+		t.Fatalf("machines = %v, %v", machines, err)
+	}
+	id := machines[0].ID
+	task, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "completed task", func() bool {
+		j, err := r.client.Task(ctx, task.ID)
+		return err == nil && j.State == protocol.TaskDone
+	})
+	before, err := r.client.SessionEvents(ctx, task.SessionID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.Disconnect(id)
+	waitFor(t, "daemon disconnected", func() bool { return !service.Online(id) })
+	waitFor(t, "daemon reconnected", func() bool {
+		m, err := model.Read.GetMachine(ctx, id)
+		return err == nil && m.Online && service.Online(id)
+	})
+	ses, err := model.Read.GetSession(ctx, task.SessionID)
+	if err != nil || !ses.Live || ses.State != protocol.SessionIdle {
+		t.Fatalf("session = %+v, %v", ses, err)
+	}
+	if after, err := r.client.SessionEvents(ctx, task.SessionID, 0); err != nil || len(after) != len(before) {
+		t.Fatalf("status changed history from %d to %d: %v", len(before), len(after), err)
+	}
+	if _, err := r.client.FollowUp(ctx, task.ID, "second"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second turn", func() bool {
+		j, err := r.client.Task(ctx, task.ID)
+		return err == nil && j.State == protocol.TaskDone && j.Result == "second"
+	})
+	if n := len(r.fake.Starts()); n != 1 {
+		t.Fatalf("started %d sessions, want 1", n)
 	}
 }

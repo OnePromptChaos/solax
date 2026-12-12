@@ -2,25 +2,22 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var (
-	Now  = time.Now
-	Send = func(ctx context.Context, machineID string, env protocol.Envelope) (protocol.Ack, error) {
-		return protocol.Ack{}, errs.ErrUnavailable
-	}
-	Online     = func(machineID string) bool { return false }
-	Disconnect = func(machineID string) {}
-	Publish    = func(ctx context.Context, ownerID, event string, payload any) {}
-	IssueToken = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
-	Wake       = func() {}
+	Now           = time.Now
+	SendInterrupt = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
+	CloseSession  = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
+	Online        = func(machineID string) bool { return false }
+	Disconnect    = func(machineID string) {}
+	Publish       = func(ctx context.Context, ownerID, event string, payload any) {}
+	IssueToken    = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
+	Wake          = func() {}
 )
 
 func requireManager(a model.Actor) error {
@@ -52,14 +49,6 @@ func owned(a model.Actor, owner string) error {
 }
 
 func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return json.RawMessage(`null`)
-	}
-	return b
-}
 
 const (
 	PushAgents         = "agents.changed"

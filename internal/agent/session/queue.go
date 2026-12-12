@@ -3,7 +3,6 @@ package session
 import (
 	"sync"
 
-	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -37,40 +36,26 @@ func (q *Queue) Remember(ref string) {
 	q.seen[ref] = struct{}{}
 }
 
-func (q *Queue) Push(in protocol.Input) error {
+func (q *Queue) Push(in protocol.Input) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if in.Ref() != "" {
 		if _, ok := q.seen[in.Ref()]; ok {
-			return nil
+			return
 		}
 		q.seen[in.Ref()] = struct{}{}
 	}
 	q.pending = append(q.pending, in)
-	return nil
 }
 
-func (q *Queue) Next() []protocol.Input {
+func (q *Queue) Next() (protocol.Input, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.pending) == 0 {
-		return nil
+		return protocol.Input{}, false
 	}
-	n := 1
-	if !alone(q.pending[0]) {
-		for n < len(q.pending) && !alone(q.pending[n]) {
-			n++
-		}
-	}
-	out := q.pending[:n:n]
-	q.pending = q.pending[n:]
-	return out
-}
-
-func alone(in protocol.Input) bool {
-	if in.Mode == protocol.ModeCommand {
-		return true
-	}
-	_, _, ok := command.Parse(in.Text())
-	return ok
+	in := q.pending[0]
+	q.pending[0] = protocol.Input{}
+	q.pending = q.pending[1:]
+	return in, true
 }

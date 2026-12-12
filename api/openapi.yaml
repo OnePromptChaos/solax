@@ -84,4 +84,15 @@ paths:
           required: true
           schema: { type: string }
   /v1/stream: { get: { summary: Client event stream (WebSocket) } }
-  /v1/daemon: { get: { summary: Daemon connection (WebSocket) } }
+  /v1/daemon:
+    get:
+      summary: Connect a daemon over WebSocket
+      description: >
+        Use a machine token for the upgrade. The server is the ACP v2 client.
+        The daemon is the agent. Each text frame carries one JSON-RPC 2.0 message.
+      externalDocs:
+        url: ./daemon.md
+      responses:
+        "101": { description: The server sends initialize }
+        "401": { description: Invalid machine token }
+        "403": { description: Machine pending approval or revoked }

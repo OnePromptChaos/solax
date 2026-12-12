@@ -15,7 +15,7 @@ type Delivery struct {
 	MachineID string
 	AgentID   string
 	SessionID string
-	Ensure    *protocol.SessionEnsure
+	Ensure    *protocol.SessionStart
 	Input     protocol.Input
 	InputIDs  []string
 
@@ -159,7 +159,7 @@ func Held(ctx context.Context, d Delivery) (bool, error) {
 	return n > 0 && n == int64(len(d.InputIDs)), model.DBError(err)
 }
 
-func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, ag model.Agent, m model.Machine) (protocol.SessionEnsure, error) {
+func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, ag model.Agent, m model.Machine) (protocol.SessionStart, error) {
 	role := protocol.RoleWorker
 	ws := protocol.Workspace{Kind: protocol.WorkspaceSuper}
 	if ag.Role == model.RoleSuper {
@@ -168,13 +168,13 @@ func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, ag mod
 	if ses.TaskID != "" {
 		j, err := db.GetTask(ctx, ses.TaskID)
 		if err != nil {
-			return protocol.SessionEnsure{}, err
+			return protocol.SessionStart{}, err
 		}
 		if ws, err = taskWorkspace(ctx, db, j); err != nil {
-			return protocol.SessionEnsure{}, err
+			return protocol.SessionStart{}, err
 		}
 	}
-	ens := protocol.SessionEnsure{
+	ens := protocol.SessionStart{
 		SessionID: ses.ID, Agent: ag.Name, Role: role, Task: ses.TaskID,
 		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Effort: ag.Effort, Options: ag.Options, Resume: ses.Ref.SessionRef,
 		Instructions:  ag.Instructions,

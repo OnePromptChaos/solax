@@ -27,7 +27,7 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	}
 	ev := protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &protocol.SessionRef{Kind: protocol.KindAgy}}.Update())
 	ev.SessionID, ev.Seq = acp.SessionID(id), 1
-	if err := service.SessionEvent(ctx, machine.ID, protocol.SessionEvent{Event: ev}); err != nil {
+	if err := service.SessionEvent(ctx, machine.ID, ev); err != nil {
 		t.Fatal(err)
 	}
 	got, err := model.Read.GetSession(ctx, id)

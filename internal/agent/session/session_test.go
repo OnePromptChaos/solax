@@ -55,19 +55,18 @@ func TestQueueDedup(t *testing.T) {
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "bat_2")},
 	} {
-		if err := q.Push(in); err != nil {
-			t.Fatal(err)
-		}
+		q.Push(in)
 	}
 	if !q.Seen("bat_1") || q.Seen("bat_x") {
 		t.Fatal("Seen is wrong")
 	}
-	out := q.Next()
-	if len(out) != 2 || out[0].Text() != "a" || out[1].Text() != "b" {
-		t.Fatalf("Next = %+v, want [a b]", out)
+	for _, want := range []string{"a", "b"} {
+		if in, ok := q.Next(); !ok || in.Text() != want {
+			t.Fatalf("next = %+v, %t, want %s", in, ok, want)
+		}
 	}
-	if out := q.Next(); out != nil {
-		t.Fatalf("second Next = %+v, want nil", out)
+	if extra, ok := q.Next(); ok {
+		t.Fatalf("unexpected input = %+v", extra)
 	}
 }
 
@@ -77,8 +76,8 @@ func TestQueueConcurrent(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := range 100 {
-			_ = q.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", string(rune('a'+i%26)))})
-			_ = q.Next()
+			q.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", string(rune('a'+i%26)))})
+			q.Next()
 		}
 	}()
 	for range 100 {
@@ -105,18 +104,14 @@ func TestQueueNextBoundaries(t *testing.T) {
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("d", "r7")},
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/ not a command", "r8")},
 	} {
-		_ = q.Push(in)
+		q.Push(in)
 	}
-	var got [][]string
-	for out := q.Next(); out != nil; out = q.Next() {
-		var refs []string
-		for _, in := range out {
-			refs = append(refs, in.Ref())
-		}
-		got = append(got, refs)
+	var got []string
+	for in, ok := q.Next(); ok; in, ok = q.Next() {
+		got = append(got, in.Ref())
 	}
-	want := [][]string{{"r1", "r2"}, {"r3"}, {"r4"}, {"r5"}, {"r6"}, {"r7", "r8"}}
+	want := []string{"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("batches = %v, want %v", got, want)
+		t.Fatalf("message IDs = %v, want %v", got, want)
 	}
 }

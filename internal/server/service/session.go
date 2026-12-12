@@ -10,35 +10,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStateChanged(ctx context.Context, machineID string, r protocol.SessionStateReport) error {
-	var post afterCommit
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		ses, err := sessionOn(ctx, tx, machineID, r.SessionID)
-		if err != nil {
-			return err
-		}
-		ses.State, ses.UpdatedAt = r.State, clock()
-		ses.Live = r.State != protocol.SessionExited && r.State != model.SessionStopped
-		if !ses.Live {
-			ses.State = model.SessionStopped
-		}
-		if r.Ref != nil {
-			ses.Ref.SessionRef = r.Ref
-		}
-		if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
-			return err
-		}
-		return queueChatUpdate(ctx, tx, ses, &post)
-	})
-	if err == nil {
-		post.run()
-		Wake()
-	}
-	return err
-}
-
-func SessionEvent(ctx context.Context, machineID string, se protocol.SessionEvent) error {
-	ev := se.Event
+func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
 	var (
 		owner string
 		note  protocol.SessionEventNote

@@ -9,8 +9,9 @@ import (
 )
 
 type Machine struct {
-	mu    sync.Mutex
-	state protocol.SessionState
+	mu         sync.Mutex
+	state      protocol.SessionState
+	foreground acp.StateUpdate
 }
 
 func NewMachine() *Machine {
@@ -21,6 +22,12 @@ func (m *Machine) State() protocol.SessionState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
+}
+
+func (m *Machine) Snapshot() (protocol.SessionState, acp.StateUpdate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state, m.foreground
 }
 
 func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
@@ -36,10 +43,12 @@ func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
 			return m.state, errs.ErrConflict
 		}
 		m.state = protocol.SessionIdle
+		m.foreground = acp.StateUpdateIdle{Value: acp.IdleStateUpdateUntagged{}}
 	case protocol.LifecycleExited:
 		m.state = protocol.SessionExited
 	}
-	switch protocol.StateOf(e.Update).(type) {
+	foreground := protocol.StateOf(e.Update)
+	switch foreground.(type) {
 	case acp.StateUpdateRunning:
 		if m.state != protocol.SessionIdle {
 			return m.state, errs.ErrConflict
@@ -50,6 +59,9 @@ func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
 			return m.state, errs.ErrConflict
 		}
 		m.state = protocol.SessionIdle
+	}
+	if foreground != nil {
+		m.foreground = foreground
 	}
 	return m.state, nil
 }

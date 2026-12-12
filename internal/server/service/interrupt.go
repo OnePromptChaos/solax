@@ -4,11 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
-	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -116,17 +113,4 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Tas
 		return j, err
 	}
 	return j, SendInterrupt(ctx, ag.MachineID, ses.ID)
-}
-
-func SendInterrupt(ctx context.Context, machineID, sessionID string) error {
-	in := protocol.Input{Mode: protocol.ModeInterrupt, PromptRequest: acp.PromptRequest{SessionID: acp.SessionID(sessionID)}}
-	env := protocol.Envelope{Type: protocol.TypeSessionDeliver, Payload: mustJSON(in)}
-	ack, err := Send(ctx, machineID, env)
-	if err != nil {
-		return err
-	}
-	if !ack.OK {
-		return fmt.Errorf("%w: interrupt: %s", errs.ErrUnavailable, ack.Error)
-	}
-	return nil
 }

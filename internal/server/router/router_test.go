@@ -82,7 +82,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := service.MachineConnected(ctx, reg.MachineID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{
+	if err := service.MachineConnected(ctx, reg.MachineID, protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{
 		{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}}}); err != nil {
 		t.Fatal(err)
 	}

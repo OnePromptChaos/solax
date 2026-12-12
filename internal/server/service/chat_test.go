@@ -342,7 +342,7 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 	}{
 		{"session lost", func() error { return service.SessionLost(ctx, chat.SessionID) }},
 		{"machine reconnects without the session", func() error {
-			return service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: m.ID})
+			return service.MachineConnected(ctx, m.ID, protocol.MachineInfo{MachineID: m.ID})
 		}},
 	} {
 		ses, err := model.Read.GetSession(ctx, chat.SessionID)

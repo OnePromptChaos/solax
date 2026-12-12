@@ -2,7 +2,6 @@ package supervisor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -34,11 +33,11 @@ type Config struct {
 	Runtimes    []agent.Runtime
 	Prompt      func(role protocol.SessionRole) (string, error)
 	Plugin      func(kind protocol.Kind) string
-	Env         func(e protocol.SessionEnsure) map[string]string
+	Env         func(e protocol.SessionStart) map[string]string
 	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
 	SendTimeout time.Duration
 	AwaitLimit  time.Duration
-	Send        func(ctx context.Context, env protocol.Envelope) error
+	Send        func(ctx context.Context, event protocol.Event) error
 	Log         *slog.Logger
 }
 
@@ -71,23 +70,27 @@ const (
 )
 
 type running struct {
-	id    string
-	agent string
-	sess  agent.Session
-	caps  protocol.Caps
-	super bool
+	id      string
+	cwd     string
+	options []acp.SessionConfigOption
+	agent   string
+	sess    agent.Session
+	caps    protocol.Caps
+	super   bool
 
-	mu       sync.Mutex
-	state    *session.Machine
-	queue    *session.Queue
-	cmds     []command.Command
-	await    awaiting
-	since    uint64
-	heard    time.Time
-	watch    *time.Timer
-	active   time.Time
-	evicting bool
-	done     chan struct{}
+	emit      sync.Mutex
+	mu        sync.Mutex
+	state     *session.Machine
+	queue     *session.Queue
+	cmds      []command.Command
+	available []acp.AvailableCommand
+	await     awaiting
+	since     uint64
+	heard     time.Time
+	watch     *time.Timer
+	active    time.Time
+	evicting  bool
+	done      chan struct{}
 }
 
 func New(base context.Context, cfg Config) *Supervisor {
@@ -104,31 +107,6 @@ func New(base context.Context, cfg Config) *Supervisor {
 		cfg.AwaitLimit = defaultAwaitLimit
 	}
 	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]pendingStart{}, seqs: map[string]uint64{}}
-}
-
-func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol.Ack {
-	var err error
-	switch env.Type {
-	case protocol.TypeSessionEnsure:
-		err = s.ensure(ctx, env.Payload)
-	case protocol.TypeSessionDeliver:
-		err = s.deliver(ctx, env.Payload)
-	case protocol.TypeSessionStop:
-		err = s.stop(ctx, env.Payload)
-	default:
-		err = fmt.Errorf("%w: unknown command %q", errs.ErrInvalid, env.Type)
-	}
-	if err != nil {
-		ack := protocol.Ack{Error: err.Error()}
-		switch {
-		case errors.Is(err, ErrAgentBusy):
-			ack.Code = protocol.AckAgentBusy
-		case errors.Is(err, ErrUnknownSession):
-			ack.Code = protocol.AckUnknownSession
-		}
-		return ack
-	}
-	return protocol.Ack{OK: true}
 }
 
 func (s *Supervisor) States() map[string]protocol.SessionState {
@@ -158,11 +136,7 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 	return errors.Join(out...)
 }
 
-func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error {
-	var e protocol.SessionEnsure
-	if err := json.Unmarshal(payload, &e); err != nil || e.SessionID == "" {
-		return fmt.Errorf("%w: bad session.ensure", errs.ErrInvalid)
-	}
+func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error {
 	s.mu.Lock()
 	if _, ok := s.sessions[e.SessionID]; ok {
 		s.mu.Unlock()
@@ -242,23 +216,17 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
-	r := &running{id: e.SessionID, agent: e.Agent, sess: sess, caps: sess.Caps(), super: e.Role == protocol.RoleSuper,
+	r := &running{id: e.SessionID, cwd: dir, options: e.ConfigOptions(), agent: e.Agent, sess: sess, caps: sess.Caps(), super: e.Role == protocol.RoleSuper,
 		state: session.NewMachine(), queue: session.NewQueue(), active: time.Now(), done: make(chan struct{})}
 	s.mu.Lock()
 	s.sessions[e.SessionID] = r
 	s.mu.Unlock()
-	ref := sess.Ref()
-	s.report(protocol.SessionStateReport{SessionID: e.SessionID, State: protocol.SessionStarting, Ref: &ref})
 	go s.pump(r)
 	s.cfg.Log.Info("session started", "session", e.SessionID, "agent", e.Agent, "runtime", e.Runtime, "role", e.Role)
 	return nil
 }
 
-func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error {
-	var in protocol.Input
-	if err := json.Unmarshal(payload, &in); err != nil {
-		return fmt.Errorf("%w: bad session.deliver", errs.ErrInvalid)
-	}
+func (s *Supervisor) deliver(ctx context.Context, in protocol.Input) error {
 	id := string(in.SessionID)
 	r := s.get(id)
 	if r == nil {
@@ -280,7 +248,8 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	mode, queue := r.route(in.Mode)
 	in.Mode = mode
 	if queue {
-		return r.queue.Push(in)
+		r.queue.Push(in)
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.SendTimeout)
 	defer cancel()
@@ -289,7 +258,8 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	if err != nil && in.Mode == protocol.ModeSteer && errors.Is(err, errs.ErrConflict) {
 		in.Mode, queue = r.route(protocol.ModeFollowUp)
 		if queue {
-			return r.queue.Push(in)
+			r.queue.Push(in)
+			return nil
 		}
 		err = r.send(ctx, in)
 	}
@@ -380,10 +350,19 @@ func (r *running) send(ctx context.Context, in protocol.Input) error {
 	return nil
 }
 
+func (r *running) setup() ([]acp.SessionConfigOption, []acp.AvailableCommand) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.options, r.available
+}
+
 func (r *running) observe(e protocol.Event) {
 	switch u := e.Update.(type) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
+		r.available = u.AvailableCommands
 		r.cmds = command.FromACP(u.AvailableCommands)
+	case acp.SessionUpdateConfigOptionUpdate:
+		r.options = u.ConfigOptions
 	case acp.SessionUpdateStateUpdate:
 		_, idle := u.Value.(acp.StateUpdateIdle)
 		if e.Seq > r.since && (idle || r.await == awaitTurn) {
@@ -435,44 +414,57 @@ func (s *Supervisor) evict(ctx context.Context, r *running) error {
 }
 
 func (s *Supervisor) release(r *running) {
+	r.emit.Lock()
+	defer r.emit.Unlock()
 	s.mu.Lock()
-	current := s.sessions[r.id] == r
-	if current {
-		delete(s.sessions, r.id)
-	}
-	s.mu.Unlock()
-	if current {
-		s.report(protocol.SessionStateReport{SessionID: r.id, State: protocol.SessionExited})
-	}
-}
-
-// publish drops the events of a released session. After a failed Close,
-// the old process can still emit events, and a new session with the same
-// ID shares its sequence counter.
-func (s *Supervisor) publish(r *running, e protocol.Event) {
-	id := r.id
-	s.mu.Lock()
-	if s.sessions[id] != r {
+	if s.sessions[r.id] != r {
 		s.mu.Unlock()
-		s.cfg.Log.Debug("event from a released session dropped", "session", id, "update", e.Update.Tag())
 		return
 	}
-	s.seqs[id]++
-	e.Seq = s.seqs[id]
+	delete(s.sessions, r.id)
+	if r.state.State() == protocol.SessionExited {
+		s.mu.Unlock()
+		return
+	}
+	s.seqs[r.id]++
+	seq := s.seqs[r.id]
 	s.mu.Unlock()
-	if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: protocol.ChannelOf(e.Update), Event: e})); err != nil {
-		s.cfg.Log.Warn("event not queued", "session", id, "err", err)
+	e := protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleExited}.Update())
+	e.SessionID, e.At, e.Seq = acp.SessionID(r.id), time.Now().UTC(), seq
+	s.send(e)
+}
+
+func (s *Supervisor) publish(r *running, e protocol.Event) {
+	r.emit.Lock()
+	defer r.emit.Unlock()
+	s.mu.Lock()
+	if s.sessions[r.id] != r {
+		s.mu.Unlock()
+		return
+	}
+	s.seqs[r.id]++
+	e.Seq = s.seqs[r.id]
+	s.mu.Unlock()
+	s.send(e)
+}
+
+func (s *Supervisor) send(e protocol.Event) {
+	if err := s.cfg.Send(s.base, e); err != nil {
+		s.cfg.Log.Warn("event not queued", "session", e.SessionID, "err", err)
 	}
 }
 
 func (s *Supervisor) flush(r *running) []protocol.Event {
 	var dropped []protocol.Event
 	for r.idle() {
-		batch := r.queue.Next()
-		if len(batch) == 0 {
+		in, ok := r.queue.Next()
+		if !ok {
 			break
 		}
-		in := r.classify(merge(batch))
+		if in.Mode != protocol.ModeCommand {
+			in.Mode = protocol.ModePrompt
+		}
+		in = r.classify(in)
 		ctx, cancel := context.WithTimeout(s.base, s.cfg.SendTimeout)
 		err := r.send(ctx, in)
 		cancel()
@@ -523,25 +515,6 @@ func (s *Supervisor) expire(r *running) {
 	}
 }
 
-func merge(batch []protocol.Input) protocol.Input {
-	if len(batch) == 1 && batch[0].Mode == protocol.ModeCommand {
-		return batch[0]
-	}
-	in := protocol.Input{Mode: protocol.ModePrompt}
-	var images []acp.ContentBlockImage
-	var texts []string
-	for _, q := range batch {
-		if strings.TrimSpace(q.Text()) != "" {
-			texts = append(texts, q.Text())
-		}
-		in.Reminders = append(in.Reminders, q.Reminders...)
-		images = append(images, q.Images()...)
-	}
-	in.PromptRequest = protocol.Prompt(strings.Join(texts, "\n\n---\n\n"), batch[len(batch)-1].Ref(), images...)
-	in.SessionID = batch[0].SessionID
-	return in
-}
-
 func dropNotice(sessionID string, in protocol.Input, err error) protocol.Event {
 	text := strings.Join(strings.Fields(in.Text()), " ")
 	if r := []rune(text); len(r) > dropPreview {
@@ -558,18 +531,6 @@ func notice(sessionID string, severity acp.NoticeSeverity, code, msg string) pro
 	e := protocol.NewEvent("", protocol.Notice(severity, code, msg))
 	e.SessionID, e.At = acp.SessionID(sessionID), time.Now().UTC()
 	return e
-}
-
-func (s *Supervisor) stop(ctx context.Context, payload json.RawMessage) error {
-	var st protocol.SessionStop
-	if err := json.Unmarshal(payload, &st); err != nil {
-		return fmt.Errorf("%w: bad session.stop", errs.ErrInvalid)
-	}
-	r := s.get(st.SessionID)
-	if r == nil {
-		return nil
-	}
-	return r.sess.Close(ctx)
 }
 
 func (s *Supervisor) agentCount(agent string) int {
@@ -625,15 +586,6 @@ func (s *Supervisor) get(id string) *running {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.sessions[id]
-}
-
-func (s *Supervisor) report(r protocol.SessionStateReport) {
-	_ = s.cfg.Send(s.base, envelope(protocol.TypeSessionState, r))
-}
-
-func envelope(t protocol.MessageType, v any) protocol.Envelope {
-	b, _ := json.Marshal(v)
-	return protocol.Envelope{Type: t, Payload: b}
 }
 
 func systemPrompt(role, instructions string) string {

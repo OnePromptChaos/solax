@@ -9,10 +9,6 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-// Input is a prompt that the server delivers to an agent session in a
-// session.deliver message. It is encoded as an ACP session/prompt request, or
-// as a session/cancel notification for ModeInterrupt. Mode and Reminders are
-// in _meta under "solax.dev/routing".
 type Input struct {
 	acp.PromptRequest
 	Mode      InputMode

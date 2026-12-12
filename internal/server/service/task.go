@@ -276,8 +276,7 @@ func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.T
 	post.add(func() {
 		ctx := context.WithoutCancel(ctx)
 		if ses.Live && Online(ag.MachineID) {
-			env := protocol.Envelope{Type: protocol.TypeSessionStop, Payload: mustJSON(protocol.SessionStop{SessionID: cancelled.SessionID, Reason: "task cancelled"})}
-			_, _ = Send(ctx, ag.MachineID, env)
+			_ = CloseSession(ctx, ag.MachineID, cancelled.SessionID)
 		}
 		Publish(ctx, cancelled.OwnerID, PushTask, wireTask(ctx, cancelled))
 		if cancelled.WorkflowID != "" {

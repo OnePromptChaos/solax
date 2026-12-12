@@ -1,22 +1,34 @@
 package protocol
 
-import (
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
-)
+import acp "github.com/austiecodes/solax/pkg/acp/v2"
 
 // ModelOption reports the model of a session as an ACP config_option_update
 // with one select option in the model category. Solax knows only the current
 // model of a runtime, so the option offers only that value.
 func ModelOption(model string) acp.SessionUpdate {
-	value := acp.SessionConfigValueID(model)
-	options, err := acp.NewSessionConfigSelectOptions([]acp.SessionConfigSelectOption{{Value: value, Name: model}})
-	if err != nil {
-		panic("protocol: encode model options: " + err.Error())
-	}
-	category := acp.SessionConfigOptionCategoryModel
 	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: []acp.SessionConfigOption{
-		acp.SessionConfigOptionSelect{ConfigID: "model", Name: "Model", Category: &category, CurrentValue: value, Options: options},
+		selectOption("model", "Model", acp.SessionConfigOptionCategoryModel, model),
 	}}
+}
+
+func selectOption(id acp.SessionConfigID, name string, category acp.SessionConfigOptionCategory, current string) acp.SessionConfigOptionSelect {
+	value := acp.SessionConfigValueID(current)
+	options, err := acp.NewSessionConfigSelectOptions([]acp.SessionConfigSelectOption{{Value: value, Name: current}})
+	if err != nil {
+		panic(err)
+	}
+	return acp.SessionConfigOptionSelect{ConfigID: id, Name: name, Category: &category, CurrentValue: value, Options: options}
+}
+
+func (s SessionStart) ConfigOptions() []acp.SessionConfigOption {
+	var opts []acp.SessionConfigOption
+	if s.Model != "" {
+		opts = append(opts, selectOption("model", "Model", acp.SessionConfigOptionCategoryModel, s.Model))
+	}
+	if s.Effort != "" {
+		opts = append(opts, selectOption("effort", "Effort", acp.SessionConfigOptionCategoryThoughtLevel, s.Effort))
+	}
+	return opts
 }
 
 // ModelOf returns the current value of the first select option in the model

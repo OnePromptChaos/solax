@@ -63,7 +63,7 @@ func TestRoute(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{state: c.state, await: c.await, caps: c.caps, queue: session.NewQueue()}
 			for range c.queued {
-				_ = r.queue.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("queued", "")})
+				r.queue.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("queued", "")})
 			}
 			got, queue := r.route(c.in)
 			if got != c.want || queue != c.wantQueue {

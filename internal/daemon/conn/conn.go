@@ -2,7 +2,7 @@ package conn
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +14,9 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/austiecodes/solax/internal/acprpc"
+	"github.com/austiecodes/solax/internal/daemon/supervisor"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -28,36 +31,31 @@ const (
 	maxBackoff   = 30 * time.Second
 )
 
-type Handler func(ctx context.Context, env protocol.Envelope) protocol.Ack
-
 type Conn struct {
-	server    string
-	token     string
-	hello     func(ctx context.Context) protocol.Hello
-	heartbeat func() protocol.Heartbeat
-	handle    Handler
-	log       *slog.Logger
+	server string
+	token  string
+	hello  func(ctx context.Context) protocol.MachineInfo
+	log    *slog.Logger
 
 	connected atomic.Bool
 
 	mu    sync.Mutex
-	queue []protocol.Envelope
+	queue [][]byte
 	wake  chan struct{}
 }
 
-func New(server, token string, hello func(ctx context.Context) protocol.Hello, heartbeat func() protocol.Heartbeat, h Handler, log *slog.Logger) *Conn {
+func New(server, token string, hello func(ctx context.Context) protocol.MachineInfo, log *slog.Logger) *Conn {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Conn{server: server, token: token, hello: hello, heartbeat: heartbeat, handle: h, log: log, wake: make(chan struct{}, 1)}
+	return &Conn{server: server, token: token, hello: hello, log: log, wake: make(chan struct{}, 1)}
 }
 
-func (c *Conn) Run(ctx context.Context) error {
+func (c *Conn) Run(ctx context.Context, sup *supervisor.Supervisor) error {
 	backoff := time.Second
 	for {
 		start := time.Now()
-		err := c.session(ctx)
-		c.connected.Store(false)
+		err := c.session(ctx, sup)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -85,7 +83,7 @@ func URL(server string) string {
 	return u + protocol.DaemonPath
 }
 
-func (c *Conn) session(ctx context.Context) error {
+func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 	ws, resp, err := websocket.DefaultDialer.DialContext(ctx, URL(c.server), http.Header{"Authorization": {"Bearer " + c.token}})
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusForbidden {
@@ -105,50 +103,135 @@ func (c *Conn) session(ctx context.Context) error {
 	}()
 
 	var wmu sync.Mutex
-	write := func(env protocol.Envelope) error {
+	write := func(data []byte) error {
 		wmu.Lock()
 		defer wmu.Unlock()
 		_ = ws.SetWriteDeadline(time.Now().Add(writeTimeout))
-		return ws.WriteJSON(env)
+		return ws.WriteMessage(websocket.TextMessage, data)
 	}
-	if err := write(protocol.Envelope{Type: protocol.TypeHello, Payload: mustJSON(c.hello(ctx))}); err != nil {
+	if err := c.initialize(ctx, ws, write); err != nil {
 		return err
 	}
 	c.connected.Store(true)
+	defer c.connected.Store(false)
 	c.log.Info("connected to server", "server", c.server)
-
 	errc := make(chan error, 3)
 	go func() { errc <- c.writeLoop(ctx, write) }()
-	go func() { errc <- c.heartbeatLoop(ctx, ws, write) }()
-	go func() { errc <- c.readLoop(ctx, ws, write) }()
-	return <-errc
+	go func() { errc <- heartbeatLoop(ctx, ws) }()
+	go func() { errc <- c.readLoop(ctx, ws, write, sup) }()
+	err = <-errc
+	cancel()
+	<-errc
+	<-errc
+	return err
 }
 
-func (c *Conn) readLoop(ctx context.Context, ws *websocket.Conn, write func(protocol.Envelope) error) error {
+func (c *Conn) initialize(ctx context.Context, ws *websocket.Conn, write func([]byte) error) error {
+	_, data, err := ws.ReadMessage()
+	if err != nil {
+		return err
+	}
+	msg, rpcErr := acprpc.Decode(data)
+	var req acp.InitializeRequest
+	if rpcErr == nil {
+		switch {
+		case msg.Method != acp.AgentMethodsInitialize || msg.ID == nil:
+			rpcErr = &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
+		case json.Unmarshal(msg.Params, &req) != nil || req.ProtocolVersion == 0 || req.Info.Name == "":
+			rpcErr = &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "Invalid initialize parameters"}
+		case req.ProtocolVersion != acp.CurrentProtocolVersion:
+			detail, _ := acp.NewErrorData(acp.UnsupportedProtocolVersionErrorData{Requested: req.ProtocolVersion, Supported: []acp.ProtocolVersion{acp.CurrentProtocolVersion}})
+			rpcErr = &acprpc.Error{Code: acp.ErrorCodeValue32022, Message: "Unsupported protocol version", Data: detail}
+		}
+	}
+	if rpcErr != nil {
+		if msg.ID != nil || msg.Method == "" {
+			b, _ := acprpc.Reply(msg.ID, nil, rpcErr)
+			_ = write(b)
+		}
+		return rpcErr
+	}
+	hello := c.hello(ctx)
+	if hello.DaemonVersion == "" {
+		hello.DaemonVersion = "dev"
+	}
+	result := acp.InitializeResponse{
+		ProtocolVersion: acp.CurrentProtocolVersion,
+		Info:            acp.Implementation{Name: "solax-daemon", Version: hello.DaemonVersion},
+		Capabilities: &acp.AgentCapabilities{Session: &acp.SessionCapabilities{
+			Prompt:       &acp.PromptCapabilities{Image: &acp.PromptImageCapabilities{}},
+			Status:       &acp.SessionStatusCapabilities{},
+			SystemPrompt: &acp.SessionSystemPromptCapabilities{},
+			Options:      &acp.SessionOptionsCapabilities{},
+		}},
+	}
+	if err := result.Meta.Set(acprpc.MachineKey, hello); err != nil {
+		return err
+	}
+	b, err := acprpc.Reply(msg.ID, result, nil)
+	if err != nil {
+		return err
+	}
+	_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
+	return write(b)
+}
+
+func (c *Conn) readLoop(ctx context.Context, ws *websocket.Conn, write func([]byte) error, sup *supervisor.Supervisor) error {
+	notify := func(n acp.UpdateSessionNotification) error {
+		data, err := acprpc.Notify(acp.ClientMethodsSessionUpdate, n)
+		if err != nil {
+			return err
+		}
+		return write(data)
+	}
 	for {
-		var env protocol.Envelope
-		if err := ws.ReadJSON(&env); err != nil {
+		_, data, err := ws.ReadMessage()
+		if err != nil {
 			return err
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-		if env.Type == protocol.TypeAck {
+		msg, rpcErr := acprpc.Decode(data)
+		if rpcErr != nil {
+			if msg.Method != "" && msg.ID == nil {
+				continue
+			}
+			b, _ := acprpc.Reply(msg.ID, nil, rpcErr)
+			if err := write(b); err != nil {
+				return err
+			}
+			continue
+		}
+		if msg.Method == "" {
 			continue
 		}
 		go func() {
-			ack := c.handle(ctx, env)
-			if env.ID != "" {
-				_ = write(protocol.Envelope{ID: env.ID, Type: protocol.TypeAck, Payload: mustJSON(ack)})
+			result, failure := sup.Handle(ctx, msg, notify)
+			if msg.ID == nil {
+				if failure != nil {
+					c.log.Warn("daemon notification failed", "method", msg.Method, "err", failure)
+				}
+				return
+			}
+			b, err := acprpc.Reply(msg.ID, result, failure)
+			if err != nil {
+				b, _ = acprpc.Reply(msg.ID, nil, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "Cannot encode response"})
+			}
+			if err := write(b); err != nil {
+				_ = ws.Close()
 			}
 		}()
 	}
 }
 
-func (c *Conn) writeLoop(ctx context.Context, write func(protocol.Envelope) error) error {
+func (c *Conn) writeLoop(ctx context.Context, write func([]byte) error) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		c.mu.Lock()
-		var next *protocol.Envelope
+		var next []byte
 		if len(c.queue) > 0 {
-			next = &c.queue[0]
+			next = c.queue[0]
 		}
 		c.mu.Unlock()
 		if next == nil {
@@ -159,16 +242,17 @@ func (c *Conn) writeLoop(ctx context.Context, write func(protocol.Envelope) erro
 				continue
 			}
 		}
-		if err := write(*next); err != nil {
+		if err := write(next); err != nil {
 			return err
 		}
 		c.mu.Lock()
+		c.queue[0] = nil
 		c.queue = c.queue[1:]
 		c.mu.Unlock()
 	}
 }
 
-func (c *Conn) heartbeatLoop(ctx context.Context, ws *websocket.Conn, write func(protocol.Envelope) error) error {
+func heartbeatLoop(ctx context.Context, ws *websocket.Conn) error {
 	t := time.NewTicker(heartbeatEvery)
 	defer t.Stop()
 	for {
@@ -179,28 +263,37 @@ func (c *Conn) heartbeatLoop(ctx context.Context, ws *websocket.Conn, write func
 			if err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
 				return err
 			}
-			if c.heartbeat == nil {
-				continue
-			}
-			if err := write(protocol.Envelope{Type: protocol.TypeHeartbeat, Payload: mustJSON(c.heartbeat())}); err != nil {
-				return err
-			}
 		}
 	}
 }
 
 var ErrQueueFull = errors.New("conn: send queue full")
 
-func (c *Conn) Send(ctx context.Context, env protocol.Envelope) error {
-	if !c.connected.Load() && isLive(env) {
+func (c *Conn) Send(ctx context.Context, event protocol.Event) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !c.connected.Load() && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
 		return nil
+	}
+	return c.enqueue(acp.ClientMethodsSessionUpdate, event)
+}
+
+func (c *Conn) Refresh(ctx context.Context) error {
+	return c.enqueue(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: c.hello(ctx).Runtimes})
+}
+
+func (c *Conn) enqueue(method string, params any) error {
+	b, err := acprpc.Notify(method, params)
+	if err != nil {
+		return err
 	}
 	c.mu.Lock()
 	if len(c.queue) >= maxQueue {
 		c.mu.Unlock()
 		return ErrQueueFull
 	}
-	c.queue = append(c.queue, env)
+	c.queue = append(c.queue, b)
 	c.mu.Unlock()
 	select {
 	case c.wake <- struct{}{}:
@@ -209,25 +302,4 @@ func (c *Conn) Send(ctx context.Context, env protocol.Envelope) error {
 	return nil
 }
 
-type eventChannel struct {
-	Channel protocol.Channel `json:"channel"`
-}
-
-func isLive(env protocol.Envelope) bool {
-	if env.Type != protocol.TypeSessionEvent {
-		return false
-	}
-	var se eventChannel
-	_ = json.Unmarshal(env.Payload, &se)
-	return se.Channel == protocol.ChannelLive
-}
-
 func (c *Conn) Connected() bool { return c.connected.Load() }
-
-func mustJSON(v any) json.RawMessage {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return json.RawMessage(`null`)
-	}
-	return b
-}

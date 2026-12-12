@@ -162,7 +162,7 @@ func normPairCode(code string) string {
 	return c[:4] + "-" + c[4:]
 }
 
-func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) error {
+func MachineConnected(ctx context.Context, machineID string, h protocol.MachineInfo) error {
 	var (
 		owner string
 		post  afterCommit
@@ -230,15 +230,18 @@ func MachineDisconnected(ctx context.Context, machineID string) error {
 	return err
 }
 
-func Heartbeat(ctx context.Context, machineID string, hb protocol.Heartbeat) error {
-	return model.Atomic(ctx, func(tx *model.Queries) error {
-		m, err := tx.GetMachine(ctx, machineID)
-		if err != nil {
-			return err
-		}
-		m.Online, m.LastSeen = true, clock()
-		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
-	})
+func Heartbeat(ctx context.Context, machineID string) error {
+	return model.Write.TouchMachine(ctx, clock(), machineID)
+}
+
+func RuntimesChanged(ctx context.Context, machineID string, runtimes []protocol.RuntimeProbe) error {
+	owner, err := model.Write.UpdateRuntimes(ctx, model.Runtimes(runtimes), machineID)
+	if err != nil {
+		return model.DBError(err)
+	}
+	Publish(ctx, owner, PushMachines, nil)
+	Wake()
+	return nil
 }
 
 func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
