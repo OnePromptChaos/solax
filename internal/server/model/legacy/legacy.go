@@ -67,19 +67,23 @@ type sessionInfo struct {
 	Reason   string              `json:"reason"`
 }
 
-// updates returns the commands of the session, if it has a list, and the
-// lifecycle update of kind. An update of the session that changes neither the
-// native session nor the model has no lifecycle update.
+// updates returns the session in the order of the current layout: the
+// commands of the session, if it has a list, its model, and the lifecycle
+// update of kind. An update of the session without a native session has no
+// lifecycle update.
 func (s sessionInfo) updates(kind protocol.LifecycleKind) []acp.SessionUpdate {
 	var out []acp.SessionUpdate
 	if s.Commands != nil {
 		out = append(out, command.Update(s.Commands))
 	}
-	l := protocol.Lifecycle{Kind: kind, Model: s.Model, ExitCode: s.ExitCode, Reason: s.Reason}
+	if s.Model != "" {
+		out = append(out, protocol.ModelOption(s.Model))
+	}
+	l := protocol.Lifecycle{Kind: kind, ExitCode: s.ExitCode, Reason: s.Reason}
 	if s.Ref != (protocol.SessionRef{}) {
 		l.Ref = &s.Ref
 	}
-	if kind == protocol.LifecycleUpdated && l.Ref == nil && l.Model == "" {
+	if kind == protocol.LifecycleUpdated && l.Ref == nil {
 		return out
 	}
 	return append(out, l.Update())

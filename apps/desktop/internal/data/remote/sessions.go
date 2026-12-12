@@ -152,13 +152,14 @@ func (ses *session) applySession(e protocol.Event) {
 		if len(u.AvailableCommands) > 0 {
 			ses.cmds = command.FromACP(u.AvailableCommands)
 		}
+	case acp.SessionUpdateConfigOptionUpdate:
+		if model, ok := protocol.ModelOf(u); ok {
+			ses.model = model
+		}
 	case acp.SessionUpdateCustom:
 		l, _ := protocol.LifecycleOf(e.Update)
 		if l.Ref != nil && l.Ref.Kind != "" {
 			ses.kind = l.Ref.Kind
-		}
-		if l.Model != "" {
-			ses.model = l.Model
 		}
 	}
 }

@@ -594,7 +594,7 @@ func (d *Decoder) init(r record) []protocol.Event {
 		out = append(out, agent.SessionReset(d.ref(), d.model, d.Commands())...)
 	} else {
 		if d.model != model || d.SessionID != sessionID {
-			out = append(out, agent.SessionUpdated(d.ref(), d.model))
+			out = append(out, agent.SessionUpdated(d.ref(), d.model)...)
 		}
 		out = append(out, d.refresh()...)
 	}

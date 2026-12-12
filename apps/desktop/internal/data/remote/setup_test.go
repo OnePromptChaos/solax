@@ -49,7 +49,8 @@ func TestChatModelFollowsAgentSwitch(t *testing.T) {
 		}
 		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}}
 		sv.events["ses_1"] = []protocol.Event{
-			ev(1, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-opus-5-5"}.Update()),
+			ev(1, protocol.ModelOption("claude-opus-5-5")),
+			ev(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}}.Update()),
 		}
 	})
 	s, l, _ := connected(t, sv)

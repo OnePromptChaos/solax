@@ -67,16 +67,19 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	for _, e := range want {
 		seqs = append(seqs, e.Seq)
 	}
-	if len(seqs) != 42 || !slices.Equal(seqs[:4], []uint64{2, 3, 5, 7}) || !slices.Equal(seqs[38:], []uint64{89, 90, 92, 94}) {
-		t.Errorf("seqs = %v, want 42 events that move up after the start and the reset with commands", seqs)
+	if len(seqs) != 45 || !slices.Equal(seqs[:4], []uint64{2, 3, 4, 6}) || !slices.Equal(seqs[41:], []uint64{92, 93, 95, 97}) {
+		t.Errorf("seqs = %v, want 45 events that move up after each split session event", seqs)
 	}
 	if _, ok := want[0].Update.As[acp.SessionUpdateAvailableCommandsUpdate](); !ok {
 		t.Errorf("first event = %s, want the commands", want[0].Update.Tag())
 	}
-	if l, ok := protocol.LifecycleOf(want[1].Update); !ok || l.Kind != protocol.LifecycleStarted {
-		t.Errorf("second event = %s, want the start", want[1].Update.Tag())
+	if _, ok := want[1].Update.As[acp.SessionUpdateConfigOptionUpdate](); !ok {
+		t.Errorf("second event = %s, want the model", want[1].Update.Tag())
 	}
-	for id, last := range map[ID]int64{"ses_v1": 94, "ses_acp": 94, "ses_mixed": 94, "ses_empty": 92} {
+	if l, ok := protocol.LifecycleOf(want[2].Update); !ok || l.Kind != protocol.LifecycleStarted {
+		t.Errorf("third event = %s, want the start", want[2].Update.Tag())
+	}
+	for id, last := range map[ID]int64{"ses_v1": 97, "ses_acp": 97, "ses_mixed": 97, "ses_empty": 92} {
 		if s, err := GetSession(ctx, ReadDB, id); err != nil || s.LastSeq != last {
 			t.Errorf("last seq of %s = %d (%v), want %d", id, s.LastSeq, err, last)
 		}

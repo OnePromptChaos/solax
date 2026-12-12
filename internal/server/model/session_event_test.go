@@ -22,7 +22,7 @@ func TestSessionEvents(t *testing.T) {
 	}
 	for _, e := range []protocol.Event{
 		event(1, command.Update([]command.Command{{Name: "old"}})),
-		event(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Model: "m1"}.Update()),
+		event(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}}.Update()),
 		event(3, command.Update([]command.Command{{Name: "build", ArgsHint: "target"}})),
 	} {
 		if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || !fresh {
@@ -67,7 +67,7 @@ func TestSessionEvents(t *testing.T) {
 	if err != nil || len(events) != 2 || events[0].Seq != 2 || events[1].Seq != 3 {
 		t.Fatalf("events after seq 1 = %+v (%v)", events, err)
 	}
-	if l, ok := protocol.LifecycleOf(events[0].Update); !ok || l.Kind != protocol.LifecycleStarted || l.Model != "m1" || events[0].SessionID != acp.SessionID(id) {
-		t.Fatalf("event 2 = %+v, want the start with model m1", events[0])
+	if l, ok := protocol.LifecycleOf(events[0].Update); !ok || l.Kind != protocol.LifecycleStarted || l.Ref == nil || l.Ref.NativeID != "n1" || events[0].SessionID != acp.SessionID(id) {
+		t.Fatalf("event 2 = %+v, want the start of n1", events[0])
 	}
 }

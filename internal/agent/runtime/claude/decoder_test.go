@@ -180,13 +180,17 @@ func TestCommandList(t *testing.T) {
 
 	init := `{"type":"system","subtype":"init","session_id":"sid-1","model":"m1","slash_commands":["clear","compact","doctor","review"],"terminal_slash_commands":["doctor"]}`
 	evs := decode(init)
-	if got, want := agenttest.Lines(evs), []string{string(protocol.LifecycleUpdated), "available_commands_update"}; !slices.Equal(got, want) {
+	if got, want := agenttest.Lines(evs), []string{"config_option_update", string(protocol.LifecycleUpdated), "available_commands_update"}; !slices.Equal(got, want) {
 		t.Fatalf("init events = %q, want %q", got, want)
 	}
-	if l, _ := protocol.LifecycleOf(evs[0].Update); l.Model != "m1" || l.Ref == nil || l.Ref.NativeID != "sid-1" {
-		t.Fatalf("update = %+v, want model m1 and sid-1", l)
+	config, _ := evs[0].Update.As[acp.SessionUpdateConfigOptionUpdate]()
+	if model, _ := protocol.ModelOf(config); model != "m1" {
+		t.Fatalf("model = %q, want m1", model)
 	}
-	cmds := commandsOf(evs[1])
+	if l, _ := protocol.LifecycleOf(evs[1].Update); l.Ref == nil || l.Ref.NativeID != "sid-1" {
+		t.Fatalf("update = %+v, want sid-1", l)
+	}
+	cmds := commandsOf(evs[2])
 	if !slices.Equal(names(cmds), []string{"clear", "compact", "doctor", "review"}) {
 		t.Fatalf("init commands = %q", names(cmds))
 	}
@@ -231,6 +235,7 @@ func TestCommandList(t *testing.T) {
 	want := []string{
 		"user_message cmd_1",
 		"available_commands_update",
+		"config_option_update",
 		string(protocol.LifecycleReset),
 		"turn-1 running input",
 		"turn-1 end_turn",
@@ -238,7 +243,7 @@ func TestCommandList(t *testing.T) {
 	if got := agenttest.Lines(all); !slices.Equal(got, want) {
 		t.Fatalf("clear events = %q, want %q", got, want)
 	}
-	if reset, _ := protocol.LifecycleOf(all[2].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
+	if reset, _ := protocol.LifecycleOf(all[3].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
 		t.Fatalf("reset = %+v, want sid-2", reset)
 	}
 	if got := names(commandsOf(all[1])); !slices.Equal(got, []string{"clear", "doctor", "review", "compact"}) {
@@ -290,10 +295,10 @@ func TestForeignSessionIDIsNotReset(t *testing.T) {
 	}
 	d.NoteCommand("cmd_1", "/new")
 	evs := decode(`{"type":"system","subtype":"init","session_id":"sid-2","model":"m1","slash_commands":["clear","compact","review"]}`)
-	if got, want := agenttest.Lines(evs), []string{"available_commands_update", string(protocol.LifecycleReset)}; !slices.Equal(got, want) {
+	if got, want := agenttest.Lines(evs), []string{"available_commands_update", "config_option_update", string(protocol.LifecycleReset)}; !slices.Equal(got, want) {
 		t.Fatalf("init after /new = %q, want %q", got, want)
 	}
-	if reset, _ := protocol.LifecycleOf(evs[1].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
+	if reset, _ := protocol.LifecycleOf(evs[2].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
 		t.Fatalf("reset = %+v, want a reset to sid-2", reset)
 	}
 }

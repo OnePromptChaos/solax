@@ -2,8 +2,28 @@
   {
     "sessionId": "",
     "update": {
+      "sessionUpdate": "config_option_update",
+      "configOptions": [
+        {
+          "type": "select",
+          "currentValue": "claude-haiku-5-5",
+          "options": [
+            {
+              "value": "claude-haiku-5-5",
+              "name": "claude-haiku-5-5"
+            }
+          ],
+          "configId": "model",
+          "name": "Model",
+          "category": "model"
+        }
+      ]
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
       "sessionUpdate": "_solax/session_updated",
-      "model": "claude-haiku-5-5",
       "ref": {
         "kind": "claude",
         "native_id": "c902855c-332f-436b-ba7b-4f69c31217ac"

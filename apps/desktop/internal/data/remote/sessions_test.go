@@ -153,17 +153,18 @@ func TestChatAndTaskModel(t *testing.T) {
 
 	sup := s.addSession("ses_s")
 	sup.loaded = true
-	sup.add(ev(1, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Model: "claude-opus-5-5"}.Update()))
-	sup.add(ev(2, protocol.Lifecycle{Kind: protocol.LifecycleUpdated}.Update()))
+	sup.add(ev(1, protocol.ModelOption("claude-opus-5-5")))
+	sup.add(ev(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
 	want.Model = "claude-opus-5-5"
 	if got := s.ChatModel(chat); got != want {
 		t.Fatalf("ChatModel after the session reports = %+v, want %+v", got, want)
 	}
 
 	sup.setEvents([]protocol.Event{
-		ev(1, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-opus-5-5"}.Update()),
-		ev(2, protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-sonnet-5-5"}.Update()),
-		ev(3, protocol.Lifecycle{Kind: protocol.LifecycleUpdated}.Update()),
+		ev(1, protocol.ModelOption("claude-opus-5-5")),
+		ev(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}}.Update()),
+		ev(3, protocol.ModelOption("claude-sonnet-5-5")),
+		ev(4, protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}}.Update()),
 	})
 	if got := s.Session("ses_s").Model; got != "claude-sonnet-5-5" {
 		t.Fatalf("reloaded session model = %q, want the latest one", got)

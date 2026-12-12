@@ -200,7 +200,7 @@ func (d *Decoder) updateSession(convID, model string) []protocol.Event {
 	if !changed {
 		return nil
 	}
-	return []protocol.Event{agent.SessionUpdated(d.ref(), d.model)}
+	return agent.SessionUpdated(d.ref(), d.model)
 }
 
 func (d *Decoder) decodeInit(r record) []protocol.Event {

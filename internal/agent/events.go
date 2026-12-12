@@ -11,22 +11,22 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// SessionStarted reports a started session and the commands that it offers.
-// The commands come first: when a consumer sees the session start, it
-// already knows the commands.
+// SessionStarted reports a started session, after the commands and the model
+// of the session: when a consumer sees the start, it already knows them.
 func SessionStarted(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
-	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref, Model: model}, cmds)
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref}, model, cmds)
 }
 
 // SessionReset reports that the runtime replaced its native session, after
-// the commands of the new session.
+// the commands and the model of the new session.
 func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
-	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &ref, Model: model}, cmds)
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &ref}, model, cmds)
 }
 
-// SessionUpdated reports a new native session ID or model.
-func SessionUpdated(ref protocol.SessionRef, model string) protocol.Event {
-	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref, Model: model})
+// SessionUpdated reports the model and the native session after one of them
+// changed.
+func SessionUpdated(ref protocol.SessionRef, model string) []protocol.Event {
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref}, model, nil)
 }
 
 func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Event {
@@ -43,10 +43,13 @@ func Commands(cmds []command.Command) protocol.Event {
 	return protocol.NewEvent("", command.Update(cmds))
 }
 
-func withCommands(l protocol.Lifecycle, cmds []command.Command) []protocol.Event {
+func withSetup(l protocol.Lifecycle, model string, cmds []command.Command) []protocol.Event {
 	var evs []protocol.Event
 	if len(cmds) > 0 {
 		evs = append(evs, Commands(cmds))
+	}
+	if model != "" {
+		evs = append(evs, protocol.NewEvent("", protocol.ModelOption(model)))
 	}
 	return append(evs, lifecycle(l))
 }

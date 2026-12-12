@@ -48,7 +48,8 @@ func TestShots(t *testing.T) {
 					sup := &s.Agents[1]
 					sup.Runtime, sup.Effort, sup.SessionID = protocol.KindClaude, "high", "ses_s"
 					s.Sessions["ses_s"] = remote.Session{Events: []protocol.Event{
-						remotetest.Event(1, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted, Model: "claude-opus-5-5"}.Update()),
+						remotetest.Event(1, time.Now(), protocol.ModelOption("claude-opus-5-5")),
+						remotetest.Event(2, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()),
 					}}
 				})
 			},

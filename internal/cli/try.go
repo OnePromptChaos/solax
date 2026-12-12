@@ -116,10 +116,14 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 	case acp.SessionUpdateCustom:
 		l, _ := protocol.LifecycleOf(e.Update)
 		if l.Ref != nil {
-			line += fmt.Sprintf(" %s %s model=%s", l.Ref.Kind, l.Ref.NativeID, l.Model)
+			line += fmt.Sprintf(" %s %s", l.Ref.Kind, l.Ref.NativeID)
 		}
 		if l.ExitCode != nil {
 			line += fmt.Sprintf(" exit=%d %s", *l.ExitCode, l.Reason)
+		}
+	case acp.SessionUpdateConfigOptionUpdate:
+		if model, ok := protocol.ModelOf(u); ok {
+			line += " model=" + model
 		}
 	case acp.SessionUpdateStateUpdate:
 		switch s := u.Value.Variant().(type) {
