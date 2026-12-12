@@ -15,10 +15,17 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
+// A migration runs sql, or run when SQL cannot do the change.
 type migration struct {
 	version int
 	name    string
 	sql     string
+	run     func(context.Context, *sql.Tx) error
+}
+
+// goMigrations share the sequence of versions with the SQL files.
+var goMigrations = []migration{
+	{version: 21, name: "0021_acp_session_events", run: convertSessionEvents},
 }
 
 func migrations() ([]migration, error) {
@@ -43,6 +50,7 @@ func migrations() ([]migration, error) {
 		}
 		out = append(out, migration{version: v, name: base, sql: string(b)})
 	}
+	out = append(out, goMigrations...)
 	slices.SortFunc(out, func(a, b migration) int { return a.version - b.version })
 	for i, m := range out {
 		if m.version != i+1 {
@@ -73,7 +81,12 @@ func migrate(ctx context.Context, w *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		if m.run != nil {
+			err = m.run(ctx, tx)
+		} else {
+			_, err = tx.ExecContext(ctx, m.sql)
+		}
+		if err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("model: migration %s: %w", m.name, err)
 		}

@@ -1,0 +1,148 @@
+package model
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+// The fixtures in legacy/testdata hold the same session line by line: in v1
+// and in the first ACP layout.
+func TestMigrateConvertsSessionEvents(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "solax.db")
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	apply(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`)
+	ms, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.version > 20 {
+			break
+		}
+		apply(m.sql)
+		apply("INSERT INTO schema_migrations VALUES (?, ?, 0)", m.version, m.name)
+	}
+	apply("INSERT INTO owners(id, created_at) VALUES ('own_a', 1)")
+	apply(`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES ('mch_a', 'own_a', 'mac', 'approved', 'hash')`)
+	apply(`INSERT INTO agents(id, machine_id, name, runtime) VALUES ('agt_a', 'mch_a', 'worker', 'codex')`)
+
+	v1, first := fixture(t, "v1.jsonl"), fixture(t, "first_acp.jsonl")
+	half := len(v1) / 2
+	histories := map[ID][][]byte{
+		"ses_v1":    v1,
+		"ses_acp":   first,
+		"ses_mixed": append(slices.Clip(v1[:half]), first[half:]...),
+		"ses_empty": nil,
+	}
+	for id, lines := range histories {
+		apply(`INSERT INTO sessions(id, agent_id, task_id, state, last_seq, updated_at) VALUES (?, 'agt_a', ?, 'idle', 92, 0)`, id, id)
+		for i, line := range lines {
+			var v1Event struct{ Seq uint64 }
+			if err := json.Unmarshal(v1[i], &v1Event); err != nil {
+				t.Fatal(err)
+			}
+			apply("INSERT INTO session_events(session_id, seq, type, payload) VALUES (?, ?, 'old', ?)", id, v1Event.Seq, string(line))
+		}
+	}
+	db.Close()
+
+	if err := Open(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	defer Close()
+
+	want := sessionEvents(t, "ses_v1")
+	for _, id := range []ID{"ses_acp", "ses_mixed"} {
+		if got := sessionEvents(t, id); !reflect.DeepEqual(got, want) {
+			t.Errorf("the events of %s differ from the events of ses_v1", id)
+		}
+	}
+	var seqs []uint64
+	for _, e := range want {
+		seqs = append(seqs, e.Seq)
+	}
+	if len(seqs) != 42 || !slices.Equal(seqs[:4], []uint64{2, 3, 5, 7}) || !slices.Equal(seqs[38:], []uint64{89, 90, 92, 94}) {
+		t.Errorf("seqs = %v, want 42 events that move up after the start and the reset with commands", seqs)
+	}
+	if _, ok := want[0].Update.As[acp.SessionUpdateAvailableCommandsUpdate](); !ok {
+		t.Errorf("first event = %s, want the commands", want[0].Update.Tag())
+	}
+	if l, ok := protocol.LifecycleOf(want[1].Update); !ok || l.Kind != protocol.LifecycleStarted {
+		t.Errorf("second event = %s, want the start", want[1].Update.Tag())
+	}
+	for id, last := range map[ID]int64{"ses_v1": 94, "ses_acp": 94, "ses_mixed": 94, "ses_empty": 92} {
+		if s, err := GetSession(ctx, ReadDB, id); err != nil || s.LastSeq != last {
+			t.Errorf("last seq of %s = %d (%v), want %d", id, s.LastSeq, err, last)
+		}
+	}
+	commands, err := LastSessionCommands(ctx, ReadDB, "ses_mixed")
+	if err != nil || len(commands) != 2 || commands[0].Name != "review" || commands[0].Source != command.SourceSkill || commands[0].ArgsHint != "[pr]" {
+		t.Errorf("last commands = %+v (%v), want the commands of the reset", commands, err)
+	}
+
+	rows, err := ReadDB.QueryContext(ctx, "SELECT type, payload FROM session_events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tag string
+		var payload []byte
+		if err := rows.Scan(&tag, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := acp.Decode[acp.UpdateSessionNotification](payload); err != nil || n.Update.Tag() != tag {
+			t.Fatalf("row with type %q has payload %s (%v)", tag, payload, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fixture(t *testing.T, name string) [][]byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("legacy", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+}
+
+// sessionEvents returns the events of a session without the session ID, so
+// that the events of two sessions compare.
+func sessionEvents(t *testing.T, id ID) []protocol.Event {
+	t.Helper()
+	evs, err := ListSessionEvents(context.Background(), ReadDB, id, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range evs {
+		if evs[i].SessionID != acp.SessionID(id) {
+			t.Fatalf("event %d of %s has session ID %q", evs[i].Seq, id, evs[i].SessionID)
+		}
+		evs[i].SessionID = ""
+	}
+	return evs
+}
