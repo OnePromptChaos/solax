@@ -103,9 +103,15 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("agents = %+v, %v", agents, err)
 	}
 
-	obj, err := c.Recall(ctx, agents[0].ID)
+	obj, err := c.Recall(ctx, "agent", agents[0].ID)
 	if err != nil || obj.Type != "agent" || obj.Links["machine"] != reg.MachineID {
 		t.Fatalf("recall = %+v, %v", obj, err)
+	}
+	if _, err := c.Recall(ctx, "machine", agents[0].ID); status(t, err) != http.StatusNotFound {
+		t.Fatalf("wrong object type: %v", err)
+	}
+	if _, err := c.Recall(ctx, "unknown", agents[0].ID); status(t, err) != http.StatusBadRequest {
+		t.Fatalf("unsupported object type: %v", err)
 	}
 
 	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Task: "tsk_1"})

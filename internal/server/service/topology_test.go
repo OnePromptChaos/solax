@@ -308,27 +308,41 @@ func TestScopesAndRecall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	obj, err := service.Recall(ctx, e.human, msg.ID)
+	obj, err := service.Recall(ctx, e.human, "message", msg.ID)
 	if err != nil || obj.Type != "message" || !strings.Contains(obj.Summary, "hello") {
 		t.Fatalf("recall message = %+v, %v", obj, err)
 	}
-	_, err = service.Recall(ctx, worker, msg.ID)
+	_, err = service.Recall(ctx, worker, "message", msg.ID)
 	is(t, err, errs.ErrNotFound)
 	stranger := model.Actor{Kind: model.AuthorHuman, OwnerID: "own_other"}
-	_, err = service.Recall(ctx, stranger, msg.ID)
+	_, err = service.Recall(ctx, stranger, "message", msg.ID)
 	is(t, err, errs.ErrNotFound)
-	_, err = service.Recall(ctx, stranger, m.ID)
+	_, err = service.Recall(ctx, stranger, "machine", m.ID)
 	is(t, err, errs.ErrNotFound)
 
-	obj, err = service.Recall(ctx, e.human, backend.ID)
+	obj, err = service.Recall(ctx, e.human, "agent", backend.ID)
 	if err != nil || obj.Type != "agent" || !strings.Contains(obj.Summary, "backend@mac") || obj.Links["machine"] != string(m.ID) {
 		t.Fatalf("recall agent = %+v, %v", obj, err)
 	}
-	obj, err = service.Recall(ctx, e.human, m.ID)
+	obj, err = service.Recall(ctx, e.human, "machine", m.ID)
 	if err != nil || obj.Type != "machine" {
 		t.Fatalf("recall machine = %+v, %v", obj, err)
 	}
-	_, err = service.Recall(ctx, e.human, "zzz_1")
+	_, err = service.Recall(ctx, e.human, "agent", "zzz_1")
+	is(t, err, errs.ErrNotFound)
+
+	project := model.Project{ID: backend.ID, OwnerID: e.owner.ID, Name: "shared-id",
+		Source: model.ProjectSource{Kind: model.SourceLocal, MachineID: m.ID, Path: "/src"}}
+	if err := model.Atomic(ctx, func(tx *sql.Tx) error {
+		return model.SaveProject(ctx, tx, project)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	obj, err = service.Recall(ctx, e.human, "project", backend.ID)
+	if err != nil || obj.Type != "project" || !strings.Contains(obj.Summary, project.Name) {
+		t.Fatalf("recall project with the same ID as an agent = %+v, %v", obj, err)
+	}
+	_, err = service.Recall(ctx, stranger, "project", project.ID)
 	is(t, err, errs.ErrNotFound)
 }
 

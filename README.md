@@ -110,8 +110,9 @@ Without `--project`, Solax launches a new project for the task in
 adds the text to the turn that runs now. `solax task events <task-id>`
 prints the stored agent events of a task.
 
-To follow everything live, run `solax watch`. To see any object and the
-IDs of related objects, run `solax recall <id>`.
+To follow everything live, run `solax watch`. To see an agent and its
+machine ID, run `solax recall --agent <id>`. Use one of `--agent`,
+`--machine`, `--project`, or `--message` with the full ID.
 
 Use the task number from `solax task list`. The full task ID still works.
 The number is unique for each owner.

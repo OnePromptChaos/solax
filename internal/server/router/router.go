@@ -71,7 +71,7 @@ func New(daemon http.Handler, st *stream.Stream) *gin.Engine {
 	super.POST("/interrupt", middleware.RequireKind(auth.KindClient), controller.InterruptSuper)
 	super.POST("/replies", middleware.RequireSuper(), controller.SuperReply)
 
-	v1.GET("/objects/:id", controller.Recall)
+	v1.GET("/objects/:type/:id", controller.Recall)
 
 	return r
 }

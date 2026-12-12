@@ -85,7 +85,7 @@ solax task cancel <task-id>
 
 不帶 `--project` 時，Solax 會在 Agent 所在機器的 `~/.solax/projects` 中為任務新建一個專案。`task reply --steer` 會把文字加入正在執行的這一回合。`solax task events <task-id>` 會列印任務已儲存的 Agent 事件。
 
-要即時追蹤所有動態，執行 `solax watch`。要查看任意物件及相關物件的 ID，執行 `solax recall <id>`。
+要即時追蹤所有動態，執行 `solax watch`。要查看 Agent 及其所在機器的 ID，執行 `solax recall --agent <id>`。請從 `--agent`、`--machine`、`--project` 和 `--message` 中選擇一項，並傳入完整 ID。
 
 ### 並行執行任務
 

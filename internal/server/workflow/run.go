@@ -474,14 +474,14 @@ func (rn *run) agents(ctx context.Context, c js.Call) (any, error) {
 }
 
 func (rn *run) recall(ctx context.Context, c js.Call) (any, error) {
-	var id, ident string
+	var kind, id, ident string
 	var o taskOpts
 	var n int
-	if err := args(c, &id, &o, &ident, &n); err != nil {
+	if err := args(c, &kind, &id, &o, &ident, &n); err != nil {
 		return nil, err
 	}
 	return rn.step(ctx, o.spec("recall", ident, n), c.Seq, func(st model.WorkflowStep) (json.RawMessage, error) {
-		obj, err := service.Recall(ctx, service.WorkflowActor(rn.w), model.ID(id))
+		obj, err := service.Recall(ctx, service.WorkflowActor(rn.w), kind, model.ID(id))
 		if err != nil {
 			return nil, err
 		}

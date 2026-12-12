@@ -191,7 +191,7 @@ func (c *Client) Ping(ctx context.Context) error {
 	return c.do(ctx, http.MethodGet, "/v1/agents", nil, nil, nil)
 }
 
-func (c *Client) Recall(ctx context.Context, id string) (protocol.Object, error) {
+func (c *Client) Recall(ctx context.Context, kind, id string) (protocol.Object, error) {
 	var out protocol.Object
-	return out, c.do(ctx, http.MethodGet, "/v1/objects/"+esc(id), nil, nil, &out)
+	return out, c.do(ctx, http.MethodGet, "/v1/objects/"+esc(kind)+"/"+esc(id), nil, nil, &out)
 }

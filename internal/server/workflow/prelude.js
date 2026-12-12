@@ -27,7 +27,10 @@ export function makeWf(host) {
   const wf = {
     agents: () => step("agents", [], (ident, n) => host.agents(scoped(), ident, n)),
 
-    recall: (id) => step("recall", [String(id)], (ident, n) => host.recall(String(id), scoped(), ident, n)),
+    recall: (type, id) => {
+      if (typeof id !== "string" || !id.trim()) throw new Error("wf.recall requires an object type and ID");
+      return step("recall", [type, id], (ident, n) => host.recall(type, id, scoped(), ident, n));
+    },
 
     task: (agent, prompt, opts) => {
       const o = scoped(opts);

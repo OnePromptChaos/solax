@@ -59,6 +59,17 @@ paths:
     post: { summary: Send a user message to the Super Agent }
   /v1/super/interrupt: { post: { summary: Stop the running turn of the Super Agent } }
   /v1/super/replies: { post: { summary: Super Agent reply (Super Agent token only) } }
-  /v1/objects/{id}: { get: { summary: Recall an object by ID } }
+  /v1/objects/{type}/{id}:
+    get:
+      summary: Recall an object by type and ID
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema: { type: string, enum: [agent, machine, project, message] }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
   /v1/stream: { get: { summary: Client event stream (WebSocket) } }
   /v1/daemon: { get: { summary: Daemon connection (WebSocket) } }

@@ -161,6 +161,34 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	})
 }
 
+func TestWorkflowRecall(t *testing.T) {
+	reply, _ := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	agents, err := r.client.Agents(ctx)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("agents = %+v, %v", agents, err)
+	}
+	args, err := json.Marshal(agents[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Args: args, Source: `
+export async function run(wf: any, id: string) {
+  const agent = await wf.recall("agent", id);
+  const machine = await wf.recall("machine", agent.links.machine);
+  return [agent.type, machine.type];
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, "done")
+	if string(done.Result) != `["agent","machine"]` {
+		t.Fatalf("result = %s", done.Result)
+	}
+}
+
 func TestWorkflowAskAndAnswer(t *testing.T) {
 	reply, _ := workers(t)
 	r := newRig(t, reply)

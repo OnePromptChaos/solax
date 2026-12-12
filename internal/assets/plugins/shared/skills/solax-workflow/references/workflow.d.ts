@@ -21,8 +21,7 @@ interface Workflow {
   /** Lists the worker agents and whether they are online. */
   agents(): Promise<AgentInfo[]>;
 
-  /** Reads any Solax object by ID: tsk_, ses_, msg_, agt_, mch_. */
-  recall(id: string): Promise<RecalledObject>;
+  recall(type: RecalledObject["type"], id: string): Promise<RecalledObject>;
 
   /**
    * Starts a task in a new session of an agent and waits until its turn
@@ -115,7 +114,7 @@ interface AgentInfo {
 
 interface RecalledObject {
   id: string;
-  type: string;
+  type: "agent" | "machine" | "project" | "message";
   summary: string;
   links?: Record<string, string>;  // relation -> ID
 }
