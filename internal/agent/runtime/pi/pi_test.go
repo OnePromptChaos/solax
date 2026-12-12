@@ -158,7 +158,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear alias = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleCommandDone))
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawReset bool
 	for _, e := range evs {
 		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "sid-2" && l.Ref.Path == "/tmp/sid-2.jsonl" {
@@ -173,7 +173,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	if err != nil || !acc.Handled {
 		t.Fatalf("/tree = (%+v, %v), want handled unsupported notice", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleCommandDone))
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawUnsup bool
 	for _, e := range evs {
 		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "command_unsupported" {
@@ -188,25 +188,26 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	if err != nil || acc.Handled {
 		t.Fatalf("/compact = (%+v, %v), want async non-handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleCommandDone))
-	var sawCompact, sawTurn bool
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
+	agenttest.CheckTurns(t, evs)
+	var sawCompact bool
 	for _, e := range evs {
-		if agenttest.TurnStarted(e) {
-			sawTurn = true
+		if agenttest.TurnStarted(e) && e.TurnID != "c2" {
+			t.Fatalf("/compact started turn %q, want only its own turn c2", e.TurnID)
 		}
 		if c, ok := e.Update.As[acp.SessionUpdateCompactionUpdate](); ok && c.Status.Or("") == acp.CompactionStatusCompleted {
 			sawCompact = true
 		}
 	}
-	if !sawCompact || sawTurn {
-		t.Fatalf("after /compact: sawCompact=%v sawTurn=%v evs=%+v", sawCompact, sawTurn, evs)
+	if !sawCompact {
+		t.Fatalf("after /compact: no completed compaction in %+v", evs)
 	}
 
 	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"ignored"}, PromptRequest: protocol.Prompt("/think-full", "c3")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/think-full = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleCommandDone))
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawNotify bool
 	for _, e := range evs {
 		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && n.Title == "Thinking: full text" && n.Severity == acp.NoticeSeverityInfo {
@@ -410,12 +411,12 @@ func TestCompactOutcomes(t *testing.T) {
 		if tc.wantStatus != "" {
 			n++
 		}
-		evs := collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleCommandDone))
+		evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
 		var status acp.CompactionStatus
 		var notices []string
 		for _, e := range evs {
-			if agenttest.TurnStarted(e) {
-				t.Fatalf("/compact %s opened a turn: %+v", tc.args, evs)
+			if agenttest.TurnStarted(e) && e.TurnID != "c-"+tc.args {
+				t.Fatalf("/compact %s opened another turn: %+v", tc.args, evs)
 			}
 			switch u := e.Update.Variant().(type) {
 			case acp.SessionUpdateCompactionUpdate:

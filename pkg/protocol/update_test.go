@@ -44,7 +44,7 @@ func TestUpdatesAreValidACP(t *testing.T) {
 		"commands":       command.Update([]command.Command{{Name: "build", ArgsHint: "<target>"}, {Name: "review", Source: command.SourceSkill}}),
 		"session start":  protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}}.Update(),
 		"session exit":   protocol.Lifecycle{Kind: protocol.LifecycleExited, ExitCode: &exit, Reason: "killed"}.Update(),
-		"command done":   protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update(),
+		"end command":    protocol.EndCommand(),
 		"session update": protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n2"}}.Update(),
 		"model":          protocol.ModelOption("claude-opus-5-5"),
 	}

@@ -441,9 +441,8 @@ func (s *session) slash(th string) slash.Router {
 				if model == "" {
 					model = s.spec.Model
 				}
-				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
-				s.em.Emit(agent.SessionReset(ref, model, cmds)...)
-				s.em.Emit(agent.CommandCompleted())
+				s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
+				s.em.Emit(append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))...)
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {

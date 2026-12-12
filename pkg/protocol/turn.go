@@ -31,6 +31,12 @@ func Cancelled(usage *acp.Usage) acp.SessionUpdate {
 	return idle(acp.IdleStateUpdateCancelled{Usage: usage})
 }
 
+// EndCommand ends the turn of a slash command that a runtime ran without the
+// model. The turn has no answer, so a task keeps its result.
+func EndCommand() acp.SessionUpdate {
+	return idle(acp.IdleStateUpdateEndTurn{})
+}
+
 // Failed ends a turn that failed with message.
 func Failed(message string, usage *acp.Usage) acp.SessionUpdate {
 	return idle(acp.IdleStateUpdateError{

@@ -356,7 +356,7 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 	}
 	switch s := protocol.StateOf(ev.Update).(type) {
 	case acp.StateUpdateRunning:
-		j.State, j.Result, j.Error = model.TaskRunning, "", ""
+		j.State, j.Error = model.TaskRunning, ""
 		return true
 	case acp.StateUpdateIdle:
 		switch end := s.Value.Variant().(type) {
@@ -391,21 +391,12 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 		j.State, j.Result, j.Error = model.TaskFailed, "", u.Title
 		return true
 	case acp.SessionUpdateCustom:
-		l, _ := protocol.LifecycleOf(ev.Update)
-		switch l.Kind {
-		case protocol.LifecycleCommandDone:
-			if j.State == model.TaskQueued {
-				j.State, j.Result, j.Error = model.TaskDone, "", ""
-				return true
+		if l, _ := protocol.LifecycleOf(ev.Update); l.Kind == protocol.LifecycleExited && !j.State.Terminal() {
+			j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
+			if l.Reason != "" {
+				j.Error += ": " + l.Reason
 			}
-		case protocol.LifecycleExited:
-			if !j.State.Terminal() {
-				j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
-				if l.Reason != "" {
-					j.Error += ": " + l.Reason
-				}
-				return true
-			}
+			return true
 		}
 	}
 	return false

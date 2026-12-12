@@ -171,24 +171,20 @@ func TestBatch(t *testing.T) {
 	}
 }
 
-func TestCommandCompletedEndsQueuedTask(t *testing.T) {
+func TestCommandTurnKeepsResult(t *testing.T) {
 	for _, tc := range []struct {
-		state   model.TaskState
-		changed bool
-		want    model.TaskState
+		state, want model.TaskState
+		result      string
 	}{
-		{model.TaskQueued, true, model.TaskDone},
-		{model.TaskRunning, false, model.TaskRunning},
-		{model.TaskDone, false, model.TaskDone},
-		{model.TaskCancelled, false, model.TaskCancelled},
+		{model.TaskQueued, model.TaskDone, ""},
+		{model.TaskDone, model.TaskDone, "old answer"},
+		{model.TaskCancelled, model.TaskCancelled, "old answer"},
 	} {
-		j := model.Task{State: tc.state, Result: "old answer"}
-		changed := applyTaskEvent(&j, protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update()))
-		if changed != tc.changed || j.State != tc.want {
-			t.Errorf("%s: changed = %v, state = %s; want %v, %s", tc.state, changed, j.State, tc.changed, tc.want)
-		}
-		if changed && j.Result != "" {
-			t.Errorf("%s: result = %q, want it cleared", tc.state, j.Result)
+		j := model.Task{State: tc.state, Result: tc.result}
+		applyTaskEvent(&j, protocol.NewEvent("cmd_1", protocol.Running(protocol.CauseInput)))
+		applyTaskEvent(&j, protocol.NewEvent("cmd_1", protocol.EndCommand()))
+		if j.State != tc.want || j.Result != tc.result {
+			t.Errorf("%s: state = %s, result = %q; want %s, %q", tc.state, j.State, j.Result, tc.want, tc.result)
 		}
 	}
 }

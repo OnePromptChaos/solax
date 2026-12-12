@@ -50,14 +50,14 @@ func TestRoute(t *testing.T) {
 		{"idle command runs immediately", idle(), awaitNothing, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, false},
 		{"busy command waits", busy(), awaitNothing, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
 		{"command waits for a prompt's turn", idle(), awaitTurn, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
-		{"command waits for a running command", idle(), awaitCommand, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
-		{"running command holds a native follow-up", idle(), awaitCommand, 0, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
-		{"running command holds a native steer", idle(), awaitCommand, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeFollowUp, true},
+		{"command waits for a running command", idle(), awaitEnd, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
+		{"running command holds a native follow-up", idle(), awaitEnd, 0, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
+		{"running command holds a native steer", idle(), awaitEnd, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeFollowUp, true},
 		{"queued input holds a native follow-up", busy(), awaitNothing, 1, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
 		{"queued input does not hold a native steer", busy(), awaitNothing, 1, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeSteer, false},
 		{"queued input holds an idle follow-up", idle(), awaitNothing, 1, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
 		{"queued input holds an idle command", idle(), awaitNothing, 1, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
-		{"interrupt goes as it is", busy(), awaitCommand, 1, caps(), protocol.ModeInterrupt, protocol.ModeInterrupt, false},
+		{"interrupt goes as it is", busy(), awaitEnd, 1, caps(), protocol.ModeInterrupt, protocol.ModeInterrupt, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -135,9 +135,8 @@ func TestObserveIgnoresStaleEvents(t *testing.T) {
 		e.Seq = seq
 		return e
 	}
-	commandDone := protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update()
 	r := &running{await: awaitTurn, since: 10}
-	for _, e := range []protocol.Event{at(9, protocol.Running("")), at(10, protocol.EndTurn("", nil)), at(11, commandDone)} {
+	for _, e := range []protocol.Event{at(9, protocol.Running("")), at(10, protocol.EndTurn("", nil))} {
 		r.observe(e)
 		if r.await != awaitTurn {
 			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Update.Tag(), e.Seq, r.await)
@@ -146,14 +145,14 @@ func TestObserveIgnoresStaleEvents(t *testing.T) {
 	if r.observe(at(11, protocol.Running(""))); r.await != awaitNothing {
 		t.Fatalf("after a new turn: await = %d, want nothing", r.await)
 	}
-	r.await, r.since = awaitCommand, 20
-	for _, e := range []protocol.Event{at(20, commandDone), at(19, protocol.EndTurn("", nil))} {
+	r.await, r.since = awaitEnd, 20
+	for _, e := range []protocol.Event{at(19, protocol.EndCommand()), at(21, protocol.Running(protocol.CauseInput))} {
 		r.observe(e)
-		if r.await != awaitCommand {
+		if r.await != awaitEnd {
 			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Update.Tag(), e.Seq, r.await)
 		}
 	}
-	if r.observe(at(21, commandDone)); r.await != awaitNothing {
-		t.Fatalf("after the command completed: await = %d, want nothing", r.await)
+	if r.observe(at(22, protocol.EndCommand())); r.await != awaitNothing {
+		t.Fatalf("after the command turn ended: await = %d, want nothing", r.await)
 	}
 }

@@ -367,11 +367,7 @@ func busyAfter(u acp.SessionUpdate) (busy, ok bool) {
 	case acp.StateUpdateIdle:
 		return false, true
 	}
-	switch protocol.LifecycleKind(u.Tag()) {
-	case protocol.LifecycleCommandDone, protocol.LifecycleExited:
-		return false, true
-	}
-	return false, false
+	return false, protocol.LifecycleKind(u.Tag()) == protocol.LifecycleExited
 }
 
 func (s *State) addSession(id string) *session {

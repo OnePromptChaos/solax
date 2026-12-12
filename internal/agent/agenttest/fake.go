@@ -143,9 +143,8 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 		reset := func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 			s.turns++
 			s.ref = protocol.SessionRef{Kind: s.d.KindV, NativeID: fmt.Sprintf("native-%s-%d", s.spec.SessionID, s.turns)}
-			s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
-			s.em.Emit(agent.SessionReset(s.ref, s.spec.Model, s.d.Commands)...)
-			s.em.Emit(agent.CommandCompleted())
+			s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
+			s.em.Emit(append(agent.SessionReset(s.ref, s.spec.Model, s.d.Commands), agent.CommandEnded(call.ID))...)
 			return agent.Accepted{Handled: true}, nil
 		}
 		rt := slash.Router{
@@ -156,8 +155,8 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 				"clear": reset,
 				"compact": func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 					s.compacting = true
-					s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
-					go s.compact()
+					s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
+					go s.compact(call.ID)
 					return agent.Accepted{}, nil
 				},
 			},
@@ -213,16 +212,16 @@ func (s *fakeSession) run(turn string, in protocol.Input) {
 	)
 }
 
-func (s *fakeSession) compact() {
+func (s *fakeSession) compact(turn string) {
 	s.mu.Lock()
 	id := fmt.Sprintf("compact-%d", s.turns)
 	s.mu.Unlock()
-	s.em.Emit(protocol.NewEvent("", protocol.Compaction(id, acp.CompactionStatusInProgress, "")))
+	s.em.Emit(protocol.NewEvent(turn, protocol.Compaction(id, acp.CompactionStatusInProgress, "")))
 	time.Sleep(s.d.TurnDelay)
 	s.mu.Lock()
 	s.compacting = false
 	s.mu.Unlock()
-	s.em.Emit(protocol.NewEvent("", protocol.Compaction(id, acp.CompactionStatusCompleted, "")), agent.CommandCompleted())
+	s.em.Emit(protocol.NewEvent(turn, protocol.Compaction(id, acp.CompactionStatusCompleted, "")), agent.CommandEnded(turn))
 }
 
 func (s *fakeSession) Close(context.Context) error {

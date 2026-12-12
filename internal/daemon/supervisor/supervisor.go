@@ -57,12 +57,17 @@ type Supervisor struct {
 	seqs     map[string]uint64
 }
 
+// awaiting tells what a session must report before it takes the next input.
 type awaiting uint8
 
 const (
 	awaitNothing awaiting = iota
+	// awaitTurn waits for the turn of a prompt to start.
 	awaitTurn
-	awaitCommand
+	// awaitEnd waits for the turn of a slash command or of a handled input
+	// to end. No input steers into a command, and an input after a handled one
+	// does not see the turn that the handled input already ended as running.
+	awaitEnd
 )
 
 type running struct {
@@ -324,7 +329,7 @@ func (r *running) ready() bool {
 
 func (r *running) native(mode protocol.InputMode) bool {
 	switch {
-	case !r.caps.Native[mode], r.state.State() == protocol.SessionStarting, r.await == awaitCommand:
+	case !r.caps.Native[mode], r.state.State() == protocol.SessionStarting, r.await == awaitEnd:
 		return false
 	case mode == protocol.ModeSteer:
 		return true
@@ -366,11 +371,11 @@ func (r *running) send(ctx context.Context, in protocol.Input) error {
 	}
 	r.queue.Remember(in.Ref())
 	switch {
-	case acc.Duplicate, acc.Handled:
+	case acc.Duplicate:
+	case acc.Handled, in.Mode == protocol.ModeCommand:
+		r.await, r.since = awaitEnd, since
 	case in.Mode == protocol.ModePrompt:
 		r.await, r.since = awaitTurn, since
-	case in.Mode == protocol.ModeCommand:
-		r.await, r.since = awaitCommand, since
 	}
 	return nil
 }
@@ -380,11 +385,8 @@ func (r *running) observe(e protocol.Event) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		r.cmds = command.FromACP(u.AvailableCommands)
 	case acp.SessionUpdateStateUpdate:
-		if e.Seq > r.since {
-			r.await = awaitNothing
-		}
-	case acp.SessionUpdateCustom:
-		if protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleCommandDone && r.await == awaitCommand && e.Seq > r.since {
+		_, idle := u.Value.Variant().(acp.StateUpdateIdle)
+		if e.Seq > r.since && (idle || r.await == awaitTurn) {
 			r.await = awaitNothing
 		}
 	}
@@ -403,12 +405,9 @@ func (s *Supervisor) pump(r *running) {
 		if r.idle() {
 			dropped = s.flush(r)
 		}
-		skip := protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone && !r.ready()
 		s.arm(r)
 		r.mu.Unlock()
-		if !skip {
-			s.publish(r, e)
-		}
+		s.publish(r, e)
 		for _, d := range dropped {
 			s.publish(r, d)
 		}

@@ -67,8 +67,8 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	for _, e := range want {
 		seqs = append(seqs, e.Seq)
 	}
-	if len(seqs) != 45 || !slices.Equal(seqs[:4], []uint64{2, 3, 4, 6}) || !slices.Equal(seqs[41:], []uint64{92, 93, 95, 97}) {
-		t.Errorf("seqs = %v, want 45 events that move up after each split session event", seqs)
+	if len(seqs) != 44 || !slices.Equal(seqs[:4], []uint64{2, 3, 4, 6}) || !slices.Equal(seqs[40:], []uint64{92, 93, 95, 97}) {
+		t.Errorf("seqs = %v, want 44 events that move up after each split session event", seqs)
 	}
 	if _, ok := want[0].Update.As[acp.SessionUpdateAvailableCommandsUpdate](); !ok {
 		t.Errorf("first event = %s, want the commands", want[0].Update.Tag())

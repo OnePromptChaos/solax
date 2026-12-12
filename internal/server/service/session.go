@@ -104,11 +104,6 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				if l.Ref != nil {
 					ses.Ref = l.Ref
 				}
-			case protocol.LifecycleCommandDone:
-				wake, stateChanged = true, true
-				if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
-					return err
-				}
 			case protocol.LifecycleExited:
 				ses.State, ses.Live, wake, stateChanged = model.SessionStopped, false, true, true
 				if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {

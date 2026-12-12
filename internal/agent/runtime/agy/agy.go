@@ -328,9 +328,8 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	if model == "" {
 		model = s.spec.Model
 	}
-	s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
-	s.em.Emit(agent.SessionReset(s.ref, model, s.dec.Commands())...)
-	s.em.Emit(agent.CommandCompleted())
+	s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
+	s.em.Emit(append(agent.SessionReset(s.ref, model, s.dec.Commands()), agent.CommandEnded(call.ID))...)
 	// The next input can start a clean process. Publish the reset first.
 	return agent.Accepted{Handled: true}, nil
 }

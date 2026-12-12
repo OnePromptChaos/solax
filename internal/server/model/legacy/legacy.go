@@ -1,12 +1,15 @@
 // Package legacy converts the data that earlier versions of Solax stored to
 // the current layout: session events, and system messages of the super chat
-// (see ChildUpdate). Earlier versions used two layouts for session events:
+// (see ChildUpdate). Earlier versions used three layouts for session events:
 //
 //   - v1: a Solax event with a type, such as "item.completed", and one member
 //     for the payload of the type.
 //   - The first ACP layout: an ACP session/update notification that kept the
 //     Solax facts in _meta, under keys such as "solax.dev/item" and
 //     "solax.dev/session".
+//   - The layout of commit c41c0d5: the current layout, but the custom
+//     lifecycle updates held the model and the caps of the runtime, and a
+//     custom update ended a slash command that ran without the model.
 package legacy
 
 import (

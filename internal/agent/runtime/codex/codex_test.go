@@ -337,7 +337,7 @@ done
 		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "th_2" {
 			sawReset = true
 		}
-		sawDone = protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone
+		sawDone = agenttest.TurnEnded(e)
 	}
 	if !sawReset {
 		t.Fatal("missing session_reset after /clear")
@@ -353,7 +353,7 @@ done
 		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
-		if protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone {
+		if agenttest.TurnEnded(e) {
 			break
 		}
 	}

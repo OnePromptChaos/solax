@@ -11,11 +11,10 @@ import (
 )
 
 var (
-	turnStart   = protocol.Running(protocol.CauseInput)
-	turnEnd     = protocol.EndTurn("", nil)
-	replyStart  = protocol.MessageStart("a1")
-	commandDone = protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update()
-	exit        = protocol.Lifecycle{Kind: protocol.LifecycleExited}.Update()
+	turnStart  = protocol.Running(protocol.CauseInput)
+	turnEnd    = protocol.EndTurn("", nil)
+	replyStart = protocol.MessageStart("a1")
+	exit       = protocol.Lifecycle{Kind: protocol.LifecycleExited}.Update()
 )
 
 func ev(seq uint64, u acp.SessionUpdate) protocol.Event {

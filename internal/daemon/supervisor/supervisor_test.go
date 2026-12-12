@@ -515,18 +515,25 @@ func TestActiveTurnKeepsWaiting(t *testing.T) {
 	}
 }
 
-func TestCommandCompletionWaitsForQueuedInput(t *testing.T) {
+func TestQueuedInputWaitsForCommandTurn(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindPi, FollowUp: true, TurnDelay: 100 * time.Millisecond}
 	_, sk, deliver := startFake(t, fake, protocol.RoleWorker)
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_1", "/compact")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "now add tests")
 	waitSent(t, fake, "command:/compact", "prompt:now add tests")
-	wait(t, func() bool { return sk.count(agenttest.TurnEnded) == 1 })
-	if n := sk.count(agenttest.Tagged(protocol.LifecycleCommandDone)); n != 0 {
-		t.Fatalf("CommandCompleted events = %d, want none while a queued input follows", n)
+	wait(t, func() bool { return sk.count(agenttest.TurnEnded) == 2 })
+	sk.mu.Lock()
+	defer sk.mu.Unlock()
+	agenttest.CheckTurns(t, sk.evs)
+	var ends []string
+	for _, e := range sk.evs {
+		if agenttest.TurnEnded(e) {
+			ends = append(ends, e.TurnID)
+		}
 	}
-	mustDeliver(t, deliver, protocol.ModeCommand, "in_3", "/compact")
-	wait(t, func() bool { return sk.count(agenttest.Tagged(protocol.LifecycleCommandDone)) == 1 })
+	if ends[0] != "in_1" {
+		t.Fatalf("turns ended in the order %q, want the /compact turn in_1 first", ends)
+	}
 }
 
 func TestMergeSkipsEmptyText(t *testing.T) {

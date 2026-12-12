@@ -22,7 +22,6 @@ func TestMachineTransitions(t *testing.T) {
 		{"start", started, protocol.SessionStarting, protocol.SessionIdle, true},
 		{"update", protocol.Lifecycle{Kind: protocol.LifecycleUpdated}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
 		{"reset", protocol.Lifecycle{Kind: protocol.LifecycleReset}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
-		{"command done", protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
 		{"start again", started, protocol.SessionIdle, protocol.SessionIdle, false},
 		{"run", running, protocol.SessionIdle, protocol.SessionBusy, true},
 		{"run twice", running, protocol.SessionBusy, protocol.SessionBusy, false},

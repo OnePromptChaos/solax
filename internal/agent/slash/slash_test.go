@@ -68,15 +68,18 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 	if err != nil || !acc.Handled {
 		t.Fatalf("unsupported dispatch = (%+v, %v), want handled", acc, err)
 	}
-	e1, e2, e3 := <-em.Events(), <-em.Events(), <-em.Events()
+	e0, e1, e2, e3 := <-em.Events(), <-em.Events(), <-em.Events(), <-em.Events()
+	if _, ok := protocol.StateOf(e0.Update).(acp.StateUpdateRunning); !ok || e0.TurnID != "i3" {
+		t.Fatalf("event 0 = %+v, want the start of turn i3", e0)
+	}
 	if u, ok := e1.Update.As[acp.SessionUpdateUserMessage](); !ok || protocol.Text(u.Content.Or(nil)) != "/DOCTOR" {
 		t.Fatalf("event 1 = %+v, want user message /DOCTOR", e1)
 	}
 	if n, ok := e2.Update.As[acp.SessionUpdateNotice](); !ok || protocol.NoticeCode(n) != "command_unsupported" || n.Severity != acp.NoticeSeverityError {
 		t.Fatalf("event 2 = %+v, want command_unsupported error notice", e2)
 	}
-	if protocol.LifecycleKind(e3.Update.Tag()) != protocol.LifecycleCommandDone {
-		t.Fatalf("event 3 = %+v, want command_completed", e3)
+	if _, ok := protocol.StateOf(e3.Update).(acp.StateUpdateIdle); !ok || e3.TurnID != "i3" {
+		t.Fatalf("event 3 = %+v, want the end of turn i3", e3)
 	}
 	if len(seen) != 3 || seen[0] != "r1" || seen[1] != "r2" || seen[2] != "r3" {
 		t.Fatalf("seen = %q, want [r1 r2 r3]", seen)

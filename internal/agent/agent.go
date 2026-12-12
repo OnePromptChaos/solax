@@ -50,6 +50,9 @@ type Probe struct {
 	Commands []command.Command
 }
 
+// Accepted tells how a session took an input. Handled means that the runtime
+// ran the input itself, without the model, and that its turn ended before Send
+// returned.
 type Accepted struct {
 	Emulated  bool
 	Duplicate bool

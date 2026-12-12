@@ -92,9 +92,9 @@ func TestStreamPushes(t *testing.T) {
 		t.Fatal("Super Agent turn end left the chat busy")
 	}
 	superEvent(turnStart)
-	superEvent(commandDone)
+	superEvent(exit)
 	if busy() {
-		t.Fatal("Super Agent command end left the chat busy")
+		t.Fatal("Super Agent exit left the chat busy")
 	}
 
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", CreatedAt: now}

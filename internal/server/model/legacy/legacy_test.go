@@ -14,11 +14,14 @@ var update = flag.Bool("update", false, "rewrite testdata/current.jsonl")
 
 // The fixtures hold one session in the layouts of earlier versions. The
 // v1.jsonl events come from the code of commit 1332836. first_acp.jsonl is the
-// same session that the code of commit 9f14414 read and wrote again.
+// same session that the code of commit 9f14414 read and wrote again, and
+// c41c0d5.jsonl the same session in the layout of commit c41c0d5.
 func TestConvert(t *testing.T) {
 	got := convertFile(t, "testdata/v1.jsonl")
-	if first := convertFile(t, "testdata/first_acp.jsonl"); !bytes.Equal(got, first) {
-		t.Errorf("the layouts convert to different events:\n--- v1 ---\n%s\n--- first ACP ---\n%s", got, first)
+	for _, name := range []string{"first_acp.jsonl", "c41c0d5.jsonl"} {
+		if other := convertFile(t, "testdata/"+name); !bytes.Equal(got, other) {
+			t.Errorf("v1.jsonl and %s convert to different events:\n--- v1 ---\n%s\n--- %s ---\n%s", name, got, name, other)
+		}
 	}
 	const golden = "testdata/current.jsonl"
 	if *update {

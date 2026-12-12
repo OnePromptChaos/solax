@@ -8,10 +8,10 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-// Lifecycle reports a change that ACP has no session update for: the agent
-// session started, changed, reset or exited, or a slash command completed
-// without a turn. It is encoded as a custom session update; ACP reserves
-// tags that start with "_" for such updates.
+// Lifecycle reports a change of the native session that ACP has no session
+// update for: it started, changed, was replaced or exited. It is encoded as a
+// custom session update; ACP reserves tags that start with "_" for such
+// updates.
 type Lifecycle struct {
 	Kind     LifecycleKind `json:"-"`
 	Ref      *SessionRef   `json:"ref,omitzero"`
@@ -23,11 +23,10 @@ type Lifecycle struct {
 type LifecycleKind string
 
 const (
-	LifecycleStarted     LifecycleKind = "_solax/session_started"
-	LifecycleUpdated     LifecycleKind = "_solax/session_updated"
-	LifecycleReset       LifecycleKind = "_solax/session_reset"
-	LifecycleExited      LifecycleKind = "_solax/session_exited"
-	LifecycleCommandDone LifecycleKind = "_solax/command_completed"
+	LifecycleStarted LifecycleKind = "_solax/session_started"
+	LifecycleUpdated LifecycleKind = "_solax/session_updated"
+	LifecycleReset   LifecycleKind = "_solax/session_reset"
+	LifecycleExited  LifecycleKind = "_solax/session_exited"
 )
 
 const lifecyclePrefix = "_solax/"

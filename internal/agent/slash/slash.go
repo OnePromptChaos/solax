@@ -76,11 +76,8 @@ func (r Router) Dispatch(ctx context.Context, id string, in protocol.Input, em *
 		}
 		if em != nil {
 			msg := fmt.Sprintf("/%s is not supported: %s", call.Command.Name, call.Command.Unsupported)
-			em.Emit(
-				protocol.NewEvent("", protocol.UserMessage(call.ID, in.Text())),
-				protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, "command_unsupported", msg)),
-				agent.CommandCompleted(),
-			)
+			em.Emit(agent.CommandStarted(call.ID, in.Text())...)
+			Settle(em, call.ID, acp.NoticeSeverityError, "command_unsupported", msg)
 		}
 		return agent.Accepted{Handled: true}, nil
 	}
@@ -110,8 +107,9 @@ func Terminal(name, desc string) command.Command {
 	}
 }
 
-// Settle ends a slash command that failed or that the user cancelled.
-func Settle(em *proc.Emitter, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
-	em.Emit(protocol.NewEvent("", protocol.Notice(severity, code, msg)), agent.CommandCompleted())
+// Settle ends the turn of the slash command id that failed or that the user
+// cancelled, with a notice.
+func Settle(em *proc.Emitter, id string, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
+	em.Emit(protocol.NewEvent(id, protocol.Notice(severity, code, msg)), agent.CommandEnded(id))
 	return agent.Accepted{Handled: true}
 }

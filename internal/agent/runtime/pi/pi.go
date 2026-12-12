@@ -382,7 +382,7 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in protocol.In
 		return agent.Accepted{}, err
 	}
 	if handled {
-		s.em.Emit(agent.CommandCompleted())
+		s.em.Emit(protocol.NewEvent(id, protocol.Running(protocol.CauseInput)), agent.CommandEnded(id))
 		return agent.Accepted{Handled: true}, nil
 	}
 	return agent.Accepted{}, nil
@@ -423,17 +423,17 @@ func (s *session) slash() slash.Router {
 		Commands: s.commands,
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
+				s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
 				var res newSessionResult
 				if err := s.command(ctx, map[string]any{"type": "new_session"}, &res); err != nil {
-					return slash.Settle(s.em, acp.NoticeSeverityError, "command_failed", err.Error()), nil
+					return slash.Settle(s.em, call.ID, acp.NoticeSeverityError, "command_failed", err.Error()), nil
 				}
 				if res.Cancelled {
-					return slash.Settle(s.em, acp.NoticeSeverityWarning, "command_cancelled", "new session cancelled"), nil
+					return slash.Settle(s.em, call.ID, acp.NoticeSeverityWarning, "command_cancelled", "new session cancelled"), nil
 				}
 				st, err := s.getState(ctx)
 				if err != nil {
-					return slash.Settle(s.em, acp.NoticeSeverityError, "command_failed", err.Error()), nil
+					return slash.Settle(s.em, call.ID, acp.NoticeSeverityError, "command_failed", err.Error()), nil
 				}
 				ref := protocol.SessionRef{Kind: protocol.KindPi, NativeID: st.SessionID, Path: st.SessionFile}
 				cmds := s.getCommands(ctx)
@@ -445,12 +445,11 @@ func (s *session) slash() slash.Router {
 				if st.Model != nil {
 					model = st.Model.ID
 				}
-				s.em.Emit(agent.SessionReset(ref, model, cmds)...)
-				s.em.Emit(agent.CommandCompleted())
+				s.em.Emit(append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))...)
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
+				s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
 				cmd := map[string]any{"type": "compact"}
 				if call.Args != "" {
 					cmd["customInstructions"] = call.Args
@@ -460,11 +459,13 @@ func (s *session) slash() slash.Router {
 				s.mu.Unlock()
 				_, ch, err := s.sendAsync(cmd)
 				if err != nil {
+					s.em.Emit(agent.CommandEnded(call.ID))
 					return agent.Accepted{}, err
 				}
 				go func() {
 					r, ok := <-ch
 					if !ok {
+						s.em.Emit(agent.CommandEnded(call.ID))
 						return
 					}
 					s.mu.Lock()
@@ -475,9 +476,9 @@ func (s *session) slash() slash.Router {
 						if msg == "" {
 							msg = "compaction failed"
 						}
-						s.em.Emit(protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, "command_failed", msg)))
+						s.em.Emit(protocol.NewEvent(call.ID, protocol.Notice(acp.NoticeSeverityError, "command_failed", msg)))
 					}
-					s.em.Emit(agent.CommandCompleted())
+					s.em.Emit(agent.CommandEnded(call.ID))
 				}()
 				return agent.Accepted{}, nil
 			},

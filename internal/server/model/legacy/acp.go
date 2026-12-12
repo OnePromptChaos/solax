@@ -1,6 +1,8 @@
 package legacy
 
 import (
+	jsonv2 "encoding/json/v2"
+
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/command"
@@ -26,8 +28,12 @@ var acpLifecycle = map[string]protocol.LifecycleKind{
 	"exited":  protocol.LifecycleExited,
 }
 
-// fromACP returns u, an update in the first ACP layout or in the current one,
-// in the current layout.
+// commandDone ended a slash command that ran without the model, before such a
+// command ran as a turn.
+const commandDone = "_solax/command_completed"
+
+// fromACP returns u, an update in an ACP layout of an earlier version or in
+// the current layout, in the current layout.
 func fromACP(u acp.SessionUpdate) []acp.SessionUpdate {
 	if protocol.ChannelOf(u) == protocol.ChannelLive {
 		return nil
@@ -42,6 +48,8 @@ func fromACP(u acp.SessionUpdate) []acp.SessionUpdate {
 		if info, ok, err := m.Get[sessionInfo](metaSession); ok && err == nil {
 			return info.updates(lifecycleKind(m))
 		}
+	case acp.SessionUpdateCustom:
+		return fromCustom(u, v)
 	case acp.SessionUpdateUsageUpdate:
 		return nil
 	case acp.SessionUpdateStateUpdate:
@@ -129,4 +137,24 @@ func withoutCost(u *acp.Usage) *acp.Usage {
 		u.Meta = without(u.Meta, metaCost)
 	}
 	return u
+}
+
+// fromCustom drops the end of a slash command that ran without the model: no
+// turn holds it, and the state before it was idle. It writes the lifecycle
+// updates of commit c41c0d5 again without the members that moved: the model
+// becomes a config option before the update, and the caps go.
+func fromCustom(u acp.SessionUpdate, c acp.SessionUpdateCustom) []acp.SessionUpdate {
+	if c.SessionUpdate == commandDone {
+		return nil
+	}
+	l, ok := protocol.LifecycleOf(u)
+	if !ok {
+		return []acp.SessionUpdate{u}
+	}
+	var out []acp.SessionUpdate
+	var model string
+	if raw, ok := c.AdditionalProperties["model"]; ok && jsonv2.Unmarshal(raw, &model) == nil && model != "" {
+		out = append(out, protocol.ModelOption(model))
+	}
+	return append(out, l.Update())
 }

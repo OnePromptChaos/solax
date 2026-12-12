@@ -23,11 +23,10 @@ type v1Event struct {
 }
 
 var v1Lifecycle = map[string]protocol.LifecycleKind{
-	"session.started":   protocol.LifecycleStarted,
-	"session.updated":   protocol.LifecycleUpdated,
-	"session.reset":     protocol.LifecycleReset,
-	"session.exited":    protocol.LifecycleExited,
-	"command.completed": protocol.LifecycleCommandDone,
+	"session.started": protocol.LifecycleStarted,
+	"session.updated": protocol.LifecycleUpdated,
+	"session.reset":   protocol.LifecycleReset,
+	"session.exited":  protocol.LifecycleExited,
 }
 
 func (v v1Event) updates() ([]acp.SessionUpdate, error) {
@@ -48,7 +47,7 @@ func (v v1Event) updates() ([]acp.SessionUpdate, error) {
 			severity = acp.NoticeSeverityWarning
 		}
 		u = protocol.Notice(severity, v.Notice.Code, v.Notice.Message)
-	case "item.delta", "usage.updated", "request.opened", "request.resolved":
+	case "item.delta", "usage.updated", "request.opened", "request.resolved", "command.completed":
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("legacy: unknown v1 event type %q", v.Type)

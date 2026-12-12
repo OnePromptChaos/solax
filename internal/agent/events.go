@@ -33,9 +33,16 @@ func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Ev
 	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleExited, Ref: &ref, ExitCode: &code, Reason: reason})
 }
 
-// CommandCompleted reports a slash command that completed without a turn.
-func CommandCompleted() protocol.Event {
-	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleCommandDone})
+// CommandStarted starts the turn of a slash command that a runtime runs
+// without the model. id is the ID of the command input; it is also the ID of
+// the turn. End the turn with CommandEnded.
+func CommandStarted(id, text string) []protocol.Event {
+	return []protocol.Event{protocol.NewEvent(id, protocol.Running(protocol.CauseInput)), protocol.NewEvent(id, protocol.UserMessage(id, text))}
+}
+
+// CommandEnded ends the turn of the slash command id.
+func CommandEnded(id string) protocol.Event {
+	return protocol.NewEvent(id, protocol.EndCommand())
 }
 
 // Commands reports the commands that a session offers.
