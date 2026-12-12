@@ -14,7 +14,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/server/workflow"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -106,7 +105,7 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 		ts, _ := r.client.Tasks(ctx, 10)
 		return len(ts) == 2
 	})
-	service.StopWorkflow(model.ID(w.ID))
+	service.StopWorkflow(w.ID)
 	time.Sleep(50 * time.Millisecond)
 	next := workflow.New(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(next.Close)

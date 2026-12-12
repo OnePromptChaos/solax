@@ -9,9 +9,9 @@ import (
 )
 
 type Chat struct {
-	ID        ID
-	OwnerID   ID
-	SessionID ID
+	ID        string
+	OwnerID   string
+	SessionID string
 	Title     string
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -19,28 +19,28 @@ type Chat struct {
 
 func SaveChat(ctx context.Context, tx *sql.Tx, c Chat) error {
 	return mapErr(db.New(tx).SaveChat(ctx, db.SaveChatParams{
-		ID: string(c.ID), OwnerID: string(c.OwnerID), SessionID: string(c.SessionID),
+		ID: c.ID, OwnerID: c.OwnerID, SessionID: c.SessionID,
 		Title: c.Title, CreatedAt: ms(c.CreatedAt), UpdatedAt: ms(c.UpdatedAt),
 	}))
 }
 
-func GetChat(ctx context.Context, conn db.DBTX, id ID) (Chat, error) {
-	row, err := db.New(conn).GetChat(ctx, string(id))
+func GetChat(ctx context.Context, conn db.DBTX, id string) (Chat, error) {
+	row, err := db.New(conn).GetChat(ctx, id)
 	return chatFromRow(row), mapErr(err)
 }
 
-func GetChatBySession(ctx context.Context, conn db.DBTX, sessionID ID) (Chat, error) {
-	row, err := db.New(conn).GetChatBySession(ctx, string(sessionID))
+func GetChatBySession(ctx context.Context, conn db.DBTX, sessionID string) (Chat, error) {
+	row, err := db.New(conn).GetChatBySession(ctx, sessionID)
 	return chatFromRow(row), mapErr(err)
 }
 
-func DefaultChat(ctx context.Context, conn db.DBTX, ownerID ID) (Chat, error) {
-	row, err := db.New(conn).DefaultChat(ctx, string(ownerID))
+func DefaultChat(ctx context.Context, conn db.DBTX, ownerID string) (Chat, error) {
+	row, err := db.New(conn).DefaultChat(ctx, ownerID)
 	return chatFromRow(row), mapErr(err)
 }
 
-func ListChats(ctx context.Context, conn db.DBTX, ownerID ID, limit int) ([]Chat, error) {
-	rows, err := db.New(conn).ListChats(ctx, db.ListChatsParams{OwnerID: string(ownerID), Limit: int64(limitOr(limit))})
+func ListChats(ctx context.Context, conn db.DBTX, ownerID string, limit int) ([]Chat, error) {
+	rows, err := db.New(conn).ListChats(ctx, db.ListChatsParams{OwnerID: ownerID, Limit: int64(limitOr(limit))})
 	if err != nil || len(rows) == 0 {
 		return nil, mapErr(err)
 	}
@@ -53,7 +53,7 @@ func ListChats(ctx context.Context, conn db.DBTX, ownerID ID, limit int) ([]Chat
 
 func chatFromRow(row db.Chat) Chat {
 	return Chat{
-		ID: ID(row.ID), OwnerID: ID(row.OwnerID), SessionID: ID(row.SessionID),
+		ID: row.ID, OwnerID: row.OwnerID, SessionID: row.SessionID,
 		Title: row.Title, CreatedAt: tm(row.CreatedAt), UpdatedAt: tm(row.UpdatedAt),
 	}
 }

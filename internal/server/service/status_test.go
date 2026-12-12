@@ -35,7 +35,7 @@ func TestStatusChanges(t *testing.T) {
 func TestStatusChangesBounded(t *testing.T) {
 	var now []model.Fact
 	for i := range statusMax + 5 {
-		now = append(now, model.Fact{Object: model.ID(fmt.Sprintf("agt_%d", i)), Label: fmt.Sprintf("agent a%d@mac (pi)", i), State: "online"})
+		now = append(now, model.Fact{Object: fmt.Sprintf("agt_%d", i), Label: fmt.Sprintf("agent a%d@mac (pi)", i), State: "online"})
 	}
 	seen := []model.Fact{{Object: "mch_1", Label: "machine mac", State: "online"}}
 	got := statusChanges(seen, now)

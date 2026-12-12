@@ -63,7 +63,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("register = %+v, %v", reg, err)
 	}
 	cl, err := auth.Verify(ctx, machineToken)
-	if err != nil || cl.Kind != auth.KindMachine || string(cl.Subject) != reg.MachineID {
+	if err != nil || cl.Kind != auth.KindMachine || cl.Subject != reg.MachineID {
 		t.Fatalf("machine claims = %+v, %v", cl, err)
 	}
 	if code := status(t, client.New(srv.URL, machineToken).Ping(ctx)); code != http.StatusForbidden {
@@ -82,7 +82,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := service.MachineConnected(ctx, model.ID(reg.MachineID), protocol.Hello{Runtimes: []protocol.RuntimeProbe{
+	if err := service.MachineConnected(ctx, reg.MachineID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{
 		{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("unsupported object type: %v", err)
 	}
 
-	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Task: "tsk_1"})
+	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("worker creates an agent: %v", err)
 	}
 
-	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Super: true})
+	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Super: true})
 	if err != nil {
 		t.Fatal(err)
 	}

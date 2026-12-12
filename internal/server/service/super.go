@@ -47,7 +47,7 @@ func SuperChats(ctx context.Context, a model.Actor) ([]protocol.Chat, error) {
 	return out, err
 }
 
-func listChatStates(ctx context.Context, tx *sql.Tx, ownerID model.ID) ([]protocol.Chat, error) {
+func listChatStates(ctx context.Context, tx *sql.Tx, ownerID string) ([]protocol.Chat, error) {
 	chats, err := model.ListChats(ctx, tx, ownerID, 200)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func CreateChat(ctx context.Context, a model.Actor, title string) (model.Chat, e
 	return c, nil
 }
 
-func RenameChat(ctx context.Context, a model.Actor, chatID model.ID, title string) (protocol.Chat, error) {
+func RenameChat(ctx context.Context, a model.Actor, chatID, title string) (protocol.Chat, error) {
 	if err := requireHuman(a); err != nil {
 		return protocol.Chat{}, err
 	}
@@ -177,7 +177,7 @@ func queueChatPush(ctx context.Context, db model.Querier, c model.Chat, post *af
 	return nil
 }
 
-func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text string, mode protocol.InputMode) (model.Message, error) {
+func SendToSuperChat(ctx context.Context, a model.Actor, chatID, text string, mode protocol.InputMode) (model.Message, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Message{}, err
 	}
@@ -283,7 +283,7 @@ func chatBusy(ctx context.Context, tx *sql.Tx, ses model.Session) (bool, error) 
 	return model.HasActiveInput(ctx, tx, ses.ID)
 }
 
-func ensureDefaultChat(ctx context.Context, tx *sql.Tx, ownerID, agentID model.ID) (model.Chat, error) {
+func ensureDefaultChat(ctx context.Context, tx *sql.Tx, ownerID, agentID string) (model.Chat, error) {
 	c, err := model.DefaultChat(ctx, tx, ownerID)
 	if !errors.Is(err, errs.ErrNotFound) {
 		return c, err
@@ -294,7 +294,7 @@ func ensureDefaultChat(ctx context.Context, tx *sql.Tx, ownerID, agentID model.I
 	return c, err
 }
 
-func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentID model.ID) (model.Session, error) {
+func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentID string) (model.Session, error) {
 	if chat.SessionID != "" {
 		ses, err := model.GetSession(ctx, tx, chat.SessionID)
 		if err == nil {
@@ -317,7 +317,7 @@ func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentI
 	return ses, nil
 }
 
-func sessionChat(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) (model.Chat, error) {
+func sessionChat(ctx context.Context, tx *sql.Tx, ownerID, sessionID string) (model.Chat, error) {
 	if sessionID != "" {
 		c, err := model.GetChatBySession(ctx, tx, sessionID)
 		if !errors.Is(err, errs.ErrNotFound) {
@@ -327,7 +327,7 @@ func sessionChat(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) (
 	return model.DefaultChat(ctx, tx, ownerID)
 }
 
-func resolveChatID(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) (model.ID, error) {
+func resolveChatID(ctx context.Context, tx *sql.Tx, ownerID, sessionID string) (string, error) {
 	c, err := sessionChat(ctx, tx, ownerID, sessionID)
 	if errors.Is(err, errs.ErrNotFound) {
 		return "", nil
@@ -419,7 +419,7 @@ func taskChild(j model.Task, agent string) acp.SessionUpdate {
 	if j.Number > 0 {
 		c.Code = j.Code()
 	}
-	return protocol.ChildUpdate(string(j.ID), agent, c, protocol.ChildState(j.State, j.Error))
+	return protocol.ChildUpdate(j.ID, agent, c, protocol.ChildState(j.State, j.Error))
 }
 
 // toSuper tells the super agent text, or the text of note when text is
@@ -453,7 +453,7 @@ func toSuper(ctx context.Context, tx *sql.Tx, note model.Message, text string, m
 	return nil
 }
 
-func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode protocol.InputMode, text string) (model.ID, error) {
+func superInput(ctx context.Context, tx *sql.Tx, owner, chatID string, mode protocol.InputMode, text string) (string, error) {
 	ag, err := superAgent(ctx, tx)
 	if errors.Is(err, errs.ErrNotFound) {
 		return chatID, nil
@@ -489,14 +489,14 @@ func (p *afterCommit) run() {
 	}
 }
 
-func SuperMessages(ctx context.Context, a model.Actor, chatID model.ID, since int64, limit int) ([]model.Message, error) {
+func SuperMessages(ctx context.Context, a model.Actor, chatID string, since int64, limit int) ([]model.Message, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
 	return model.ListMessages(ctx, model.ReadDB, a.OwnerID, chatID, since, limit)
 }
 
-func LatestSuperMessages(ctx context.Context, a model.Actor, chatID model.ID, limit int) ([]model.Message, error) {
+func LatestSuperMessages(ctx context.Context, a model.Actor, chatID string, limit int) ([]model.Message, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}

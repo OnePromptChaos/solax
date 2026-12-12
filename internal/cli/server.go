@@ -301,7 +301,7 @@ func serverTokenCmd(f *serverFlags) *cobra.Command {
 				return err
 			}
 			defer model.Close()
-			return auth.RevokeClient(cmd.Context(), model.ID(args[0]))
+			return auth.RevokeClient(cmd.Context(), args[0])
 		},
 	}
 

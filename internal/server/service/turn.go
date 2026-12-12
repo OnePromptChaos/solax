@@ -55,7 +55,7 @@ func inputNote(j model.Task, agent string, mode protocol.InputMode, text string)
 	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, taskTag(j), agent, clip(text, noteClip))
 }
 
-func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []model.ID, ok bool) {
+func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []string, ok bool) {
 	var notes, events, texts []string
 	wake := false
 	hasPrompt := false
@@ -63,7 +63,7 @@ func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, us
 	for _, p := range pending {
 		if !p.System && isCommand(cmds, p.Mode, p.Text) {
 			if !wake {
-				return protocol.Input{Mode: p.Mode, PromptRequest: protocol.Prompt(p.Text, "")}, []model.ID{p.ID}, true
+				return protocol.Input{Mode: p.Mode, PromptRequest: protocol.Prompt(p.Text, "")}, []string{p.ID}, true
 			}
 			break
 		}

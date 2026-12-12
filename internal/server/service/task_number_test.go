@@ -29,7 +29,7 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 		t.Fatalf("j2 = (%d, %q), want (2, T-2)", j2.Number, j2.Code())
 	}
 
-	for _, ref := range []model.ID{"T-1", "t-1", "#1", "1", j1.ID} {
+	for _, ref := range []string{"T-1", "t-1", "#1", "1", j1.ID} {
 		got, err := service.Task(ctx, e.human, ref)
 		if err != nil {
 			t.Fatalf("Task(%q): %v", ref, err)

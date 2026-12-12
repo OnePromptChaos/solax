@@ -42,7 +42,7 @@ func ListTasks(c *gin.Context) {
 }
 
 func GetTask(c *gin.Context) {
-	j, err := service.Task(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("task")))
+	j, err := service.Task(c.Request.Context(), middleware.Actor(c), c.Param("task"))
 	replyTask(c, http.StatusOK, j, err)
 }
 
@@ -51,17 +51,17 @@ func FollowUpTask(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	j, err := service.FollowUp(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("task")), r.Text, protocol.InputMode(r.Mode))
+	j, err := service.FollowUp(c.Request.Context(), middleware.Actor(c), c.Param("task"), r.Text, protocol.InputMode(r.Mode))
 	replyTask(c, http.StatusAccepted, j, err)
 }
 
 func CancelTask(c *gin.Context) {
-	j, err := service.CancelTask(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("task")))
+	j, err := service.CancelTask(c.Request.Context(), middleware.Actor(c), c.Param("task"))
 	replyTask(c, http.StatusOK, j, err)
 }
 
 func InterruptTask(c *gin.Context) {
-	j, err := service.InterruptTask(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("task")))
+	j, err := service.InterruptTask(c.Request.Context(), middleware.Actor(c), c.Param("task"))
 	replyTask(c, http.StatusOK, j, err)
 }
 
@@ -73,8 +73,8 @@ func replyTask(c *gin.Context, code int, j model.Task, err error) {
 	reply(c, code, model.WireTask(j, agentNames(c)[j.AgentID], projectNames(c)[j.ProjectID]), nil)
 }
 
-func agentNames(c *gin.Context) map[model.ID]string {
-	out := map[model.ID]string{}
+func agentNames(c *gin.Context) map[string]string {
+	out := map[string]string{}
 	views, _ := service.Agents(c.Request.Context(), middleware.Actor(c))
 	for _, v := range views {
 		out[v.ID] = v.Name
@@ -82,7 +82,7 @@ func agentNames(c *gin.Context) map[model.ID]string {
 	return out
 }
 
-func projectNames(c *gin.Context) map[model.ID]string {
+func projectNames(c *gin.Context) map[string]string {
 	out, _ := service.ProjectNames(c.Request.Context(), middleware.Actor(c))
 	return out
 }

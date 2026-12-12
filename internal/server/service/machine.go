@@ -106,7 +106,7 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 	return m, err
 }
 
-func RevokeMachine(ctx context.Context, a model.Actor, machineID model.ID) error {
+func RevokeMachine(ctx context.Context, a model.Actor, machineID string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
@@ -161,9 +161,9 @@ func normPairCode(code string) string {
 	return c[:4] + "-" + c[4:]
 }
 
-func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello) error {
+func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) error {
 	var (
-		owner model.ID
+		owner string
 		post  afterCommit
 	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -185,7 +185,7 @@ func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello)
 			return err
 		}
 		for _, ses := range sessions {
-			state, live := h.Sessions[string(ses.ID)]
+			state, live := h.Sessions[ses.ID]
 			if live == ses.Live && (!live || state == ses.State) {
 				continue
 			}
@@ -212,8 +212,8 @@ func MachineConnected(ctx context.Context, machineID model.ID, h protocol.Hello)
 	return err
 }
 
-func MachineDisconnected(ctx context.Context, machineID model.ID) error {
-	var owner model.ID
+func MachineDisconnected(ctx context.Context, machineID string) error {
+	var owner string
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		m, err := model.GetMachine(ctx, tx, machineID)
 		if err != nil {
@@ -229,7 +229,7 @@ func MachineDisconnected(ctx context.Context, machineID model.ID) error {
 	return err
 }
 
-func Heartbeat(ctx context.Context, machineID model.ID, hb protocol.Heartbeat) error {
+func Heartbeat(ctx context.Context, machineID string, hb protocol.Heartbeat) error {
 	return model.Atomic(ctx, func(tx *sql.Tx) error {
 		m, err := model.GetMachine(ctx, tx, machineID)
 		if err != nil {

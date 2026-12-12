@@ -10,16 +10,16 @@ import (
 )
 
 type Input struct {
-	ID        ID
-	SessionID ID
+	ID        string
+	SessionID string
 	Mode      protocol.InputMode
 	Author    AuthorKind
 	Text      string
-	MessageID ID
+	MessageID string
 	System    bool
 	Sent      bool
 	Consumed  bool
-	Batch     ID
+	Batch     string
 	CreatedAt time.Time
 }
 
@@ -34,29 +34,29 @@ func AddInput(ctx context.Context, db Executor, in Input) error {
 	return err
 }
 
-func GetInput(ctx context.Context, db Querier, id ID) (Input, error) {
+func GetInput(ctx context.Context, db Querier, id string) (Input, error) {
 	return scanInput(db.QueryRowContext(ctx, `SELECT `+inputCols+` FROM inputs WHERE id = ?`, id))
 }
 
-func ListPendingInputs(ctx context.Context, db Querier, sessionID ID) ([]Input, error) {
+func ListPendingInputs(ctx context.Context, db Querier, sessionID string) ([]Input, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+inputCols+` FROM inputs
 		WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid`, sessionID)
 	return collect(rows, err, scanInput)
 }
 
-func ListStagedInputs(ctx context.Context, db Querier, sessionID ID) ([]Input, error) {
+func ListStagedInputs(ctx context.Context, db Querier, sessionID string) ([]Input, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+inputCols+` FROM inputs
 		WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt') ORDER BY created_at, rowid`, sessionID)
 	return collect(rows, err, scanInput)
 }
 
-func HasActiveInput(ctx context.Context, db Querier, sessionID ID) (bool, error) {
+func HasActiveInput(ctx context.Context, db Querier, sessionID string) (bool, error) {
 	var has int
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM inputs WHERE session_id = ? AND consumed = 0 AND mode != 'note')`, sessionID).Scan(&has)
 	return has != 0, mapErr(err)
 }
 
-func ChatInputActivity(ctx context.Context, db Querier, sessionID ID) (sent, queued bool, err error) {
+func ChatInputActivity(ctx context.Context, db Querier, sessionID string) (sent, queued bool, err error) {
 	err = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(sent = 1), 0), COALESCE(MAX(sent = 0), 0)
   FROM inputs WHERE session_id = ? AND consumed = 0 AND mode != 'note'`, sessionID).Scan(&sent, &queued)
 	return sent, queued, mapErr(err)
@@ -72,7 +72,7 @@ func scanInput(s scanner) (Input, error) {
 	return in, mapErr(err)
 }
 
-func MarkInputsSent(ctx context.Context, db Executor, ids []ID) error {
+func MarkInputsSent(ctx context.Context, db Executor, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -80,7 +80,7 @@ func MarkInputsSent(ctx context.Context, db Executor, ids []ID) error {
 	return err
 }
 
-func MarkInputsConsumed(ctx context.Context, db Executor, ids []ID) error {
+func MarkInputsConsumed(ctx context.Context, db Executor, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -88,7 +88,7 @@ func MarkInputsConsumed(ctx context.Context, db Executor, ids []ID) error {
 	return err
 }
 
-func ConsumeInputsByBatch(ctx context.Context, db Executor, sessionID, ref ID) (bool, error) {
+func ConsumeInputsByBatch(ctx context.Context, db Executor, sessionID, ref string) (bool, error) {
 	if ref == "" {
 		return false, nil
 	}
@@ -100,7 +100,7 @@ func ConsumeInputsByBatch(ctx context.Context, db Executor, sessionID, ref ID) (
 	return n > 0, mapErr(err)
 }
 
-func ConsumeSentInputs(ctx context.Context, db Executor, sessionID ID) (bool, error) {
+func ConsumeSentInputs(ctx context.Context, db Executor, sessionID string) (bool, error) {
 	res, err := exec(ctx, db, `UPDATE inputs SET consumed = 1 WHERE session_id = ? AND sent = 1 AND consumed = 0`, sessionID)
 	if err != nil {
 		return false, err
@@ -109,7 +109,7 @@ func ConsumeSentInputs(ctx context.Context, db Executor, sessionID ID) (bool, er
 	return n > 0, mapErr(err)
 }
 
-func DeletePendingInput(ctx context.Context, db Executor, sessionID, id ID) (bool, error) {
+func DeletePendingInput(ctx context.Context, db Executor, sessionID, id string) (bool, error) {
 	res, err := exec(ctx, db, `DELETE FROM inputs WHERE id = ? AND session_id = ? AND sent = 0 AND batch = ''`, id, sessionID)
 	if err != nil {
 		return false, err
@@ -118,7 +118,7 @@ func DeletePendingInput(ctx context.Context, db Executor, sessionID, id ID) (boo
 	return n > 0, mapErr(err)
 }
 
-func PromotePendingInput(ctx context.Context, db Executor, sessionID, id ID, mode protocol.InputMode) (bool, error) {
+func PromotePendingInput(ctx context.Context, db Executor, sessionID, id string, mode protocol.InputMode) (bool, error) {
 	res, err := exec(ctx, db, `UPDATE inputs SET mode = ? WHERE id = ? AND session_id = ? AND sent = 0 AND batch = ''`, mode, id, sessionID)
 	if err != nil {
 		return false, err
@@ -127,7 +127,7 @@ func PromotePendingInput(ctx context.Context, db Executor, sessionID, id ID, mod
 	return n > 0, mapErr(err)
 }
 
-func ClaimInputs(ctx context.Context, db Executor, batch ID, ids []ID) (bool, error) {
+func ClaimInputs(ctx context.Context, db Executor, batch string, ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return false, nil
 	}
@@ -140,7 +140,7 @@ func ClaimInputs(ctx context.Context, db Executor, batch ID, ids []ID) (bool, er
 	return n == int64(len(ids)), mapErr(err)
 }
 
-func ClaimHeld(ctx context.Context, db Querier, batch ID, ids []ID) (bool, error) {
+func ClaimHeld(ctx context.Context, db Querier, batch string, ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return false, nil
 	}
@@ -152,7 +152,7 @@ func ClaimHeld(ctx context.Context, db Querier, batch ID, ids []ID) (bool, error
 
 // MarkClaimSent marks the inputs that are still in the claimed batch as
 // sent. It returns how many it marked.
-func MarkClaimSent(ctx context.Context, db Executor, batch ID, ids []ID) (int, error) {
+func MarkClaimSent(ctx context.Context, db Executor, batch string, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -168,11 +168,11 @@ func MarkClaimSent(ctx context.Context, db Executor, batch ID, ids []ID) (int, e
 // UnqueueInputs keeps the unsent inputs of a session from starting a turn.
 // It deletes the user inputs, turns the system inputs into notes and
 // releases all claims. It returns the messages of the deleted inputs.
-func UnqueueInputs(ctx context.Context, tx *sql.Tx, sessionID ID) ([]ID, error) {
+func UnqueueInputs(ctx context.Context, tx *sql.Tx, sessionID string) ([]string, error) {
 	const user = `session_id = ? AND sent = 0 AND system = 0 AND mode != 'note'`
 	rows, err := tx.QueryContext(ctx, `SELECT message_id FROM inputs WHERE `+user+` AND message_id != ''`, sessionID)
-	msgs, err := collect(rows, err, func(s scanner) (ID, error) {
-		var id ID
+	msgs, err := collect(rows, err, func(s scanner) (string, error) {
+		var id string
 		return id, s.Scan(&id)
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func marks(n int) string {
 	return "?" + strings.Repeat(", ?", n-1)
 }
 
-func idArgs(ids []ID) []any {
+func idArgs(ids []string) []any {
 	out := make([]any, len(ids))
 	for i, id := range ids {
 		out[i] = id
@@ -198,10 +198,10 @@ func idArgs(ids []ID) []any {
 	return out
 }
 
-func ListPendingSessions(ctx context.Context, db Querier) ([]ID, error) {
+func ListPendingSessions(ctx context.Context, db Querier) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `SELECT session_id FROM inputs WHERE sent = 0 AND mode != 'note' GROUP BY session_id ORDER BY MIN(created_at), MIN(rowid)`)
-	return collect(rows, err, func(s scanner) (ID, error) {
-		var id ID
+	return collect(rows, err, func(s scanner) (string, error) {
+		var id string
 		return id, mapErr(s.Scan(&id))
 	})
 }

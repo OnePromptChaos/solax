@@ -193,8 +193,8 @@ func resolveMachine(ctx context.Context, db model.Querier, a model.Actor, ref st
 	if ref == "" {
 		return model.Machine{}, fmt.Errorf("%w: machine is required", errs.ErrInvalid)
 	}
-	if model.ID(ref).Prefix() == model.PrefixMachine {
-		m, err := model.GetMachine(ctx, db, model.ID(ref))
+	if strings.HasPrefix(ref, model.PrefixMachine+"_") {
+		m, err := model.GetMachine(ctx, db, ref)
 		if err != nil {
 			return model.Machine{}, err
 		}
@@ -225,8 +225,8 @@ func resolveAgentRef(ctx context.Context, db model.Querier, a model.Actor, ref s
 		ag  model.Agent
 		err error
 	)
-	if model.ID(ref).Prefix() == model.PrefixAgent {
-		ag, err = model.GetAgent(ctx, db, model.ID(ref))
+	if strings.HasPrefix(ref, model.PrefixAgent+"_") {
+		ag, err = model.GetAgent(ctx, db, ref)
 		if err == nil && ag.Deleted {
 			err = errs.ErrNotFound
 		}
@@ -263,7 +263,7 @@ type AgentView struct {
 	model.Agent
 	MachineName string
 	Online      bool
-	SessionID   model.ID
+	SessionID   string
 }
 
 func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
@@ -273,7 +273,7 @@ func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
 		if err != nil {
 			return err
 		}
-		byID := map[model.ID]model.Machine{}
+		byID := map[string]model.Machine{}
 		for _, m := range machines {
 			byID[m.ID] = m
 		}

@@ -60,7 +60,7 @@ func TestMultiChatIsolation(t *testing.T) {
 	}
 	var gotTitle string
 	for _, c := range chats {
-		if c.ID == string(c1.ID) {
+		if c.ID == c1.ID {
 			gotTitle = c.Title
 		}
 	}
@@ -147,7 +147,7 @@ func TestChatTitleFitsRenameLimit(t *testing.T) {
 	if n := len([]rune(chats[0].Title)); n != 60 {
 		t.Fatalf("title has %d runes, want 60", n)
 	}
-	if _, err := service.RenameChat(ctx, e.human, model.ID(chats[0].ID), chats[0].Title); err != nil {
+	if _, err := service.RenameChat(ctx, e.human, chats[0].ID, chats[0].Title); err != nil {
 		t.Fatalf("rename to the auto title: %v", err)
 	}
 }
@@ -178,13 +178,13 @@ func TestChatSessionIsUnique(t *testing.T) {
 	}
 }
 
-func agentIDs(t *testing.T, e *env) map[string]model.ID {
+func agentIDs(t *testing.T, e *env) map[string]string {
 	t.Helper()
 	ags, err := service.Agents(context.Background(), e.human)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]model.ID{}
+	out := map[string]string{}
 	for _, a := range ags {
 		out[a.Name] = a.ID
 	}
@@ -260,7 +260,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 
 	t.Run("claimed while the session starts", func(t *testing.T) {
 		e, chat := setup(t)
-		stub(t, &service.Online, func(model.ID) bool { return true })
+		stub(t, &service.Online, func(string) bool { return true })
 		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 
 	t.Run("system follow-up becomes a note", func(t *testing.T) {
 		e, chat := setup(t)
-		stub(t, &service.Online, func(model.ID) bool { return true })
+		stub(t, &service.Online, func(string) bool { return true })
 		now := e.clock.now()
 		if err := model.AddInput(ctx, model.WriteDB, model.Input{
 			ID: model.NewIDAt(model.PrefixInput, now), SessionID: chat.SessionID, Mode: protocol.ModeFollowUp,
@@ -332,7 +332,7 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pushed []protocol.Chat
-	stub(t, &service.Publish, func(_ context.Context, _ model.ID, event string, payload any) {
+	stub(t, &service.Publish, func(_ context.Context, _, event string, payload any) {
 		if event == service.PushChat {
 			pushed = append(pushed, payload.(protocol.Chat))
 		}
@@ -343,7 +343,7 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 	}{
 		{"session lost", func() error { return service.SessionLost(ctx, chat.SessionID) }},
 		{"machine reconnects without the session", func() error {
-			return service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: string(m.ID)})
+			return service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: m.ID})
 		}},
 	} {
 		ses, err := model.GetSession(ctx, model.ReadDB, chat.SessionID)
@@ -358,7 +358,7 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 		if err := c.stop(); err != nil {
 			t.Fatal(err)
 		}
-		if len(pushed) != 1 || pushed[0].ID != string(chat.ID) || pushed[0].Busy {
+		if len(pushed) != 1 || pushed[0].ID != chat.ID || pushed[0].Busy {
 			t.Fatalf("%s: chat pushes = %+v, want one push of the idle chat", c.name, pushed)
 		}
 	}

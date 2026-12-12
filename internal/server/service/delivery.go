@@ -13,12 +13,12 @@ import (
 )
 
 type Delivery struct {
-	MachineID model.ID
-	AgentID   model.ID
-	SessionID model.ID
+	MachineID string
+	AgentID   string
+	SessionID string
 	Ensure    *protocol.SessionEnsure
 	Input     protocol.Input
-	InputIDs  []model.ID
+	InputIDs  []string
 
 	facts []model.Fact
 	reset bool
@@ -45,7 +45,7 @@ func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
 	return out, err
 }
 
-func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery, bool, error) {
+func planDelivery(ctx context.Context, db model.Querier, sid string) (Delivery, bool, error) {
 	ses, err := model.GetSession(ctx, db, sid)
 	if err != nil {
 		return Delivery{}, false, err
@@ -96,7 +96,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 			in.Reminders = append([]string{status}, in.Reminders...)
 		}
 	}
-	in.SetRef(string(used[0]))
+	in.SetRef(used[0])
 	in.SessionID = acp.SessionID(sid)
 	d.Input = in
 	if !ses.Live {
@@ -141,7 +141,7 @@ var errStale = errors.New("delivery: plan is stale")
 
 func Claim(ctx context.Context, d Delivery) (bool, error) {
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		ok, err := model.ClaimInputs(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
+		ok, err := model.ClaimInputs(ctx, tx, d.Input.Ref(), d.InputIDs)
 		if err == nil && !ok {
 			err = errStale
 		}
@@ -159,7 +159,7 @@ func Held(ctx context.Context, d Delivery) (bool, error) {
 	var held bool
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
 		var err error
-		held, err = model.ClaimHeld(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
+		held, err = model.ClaimHeld(ctx, tx, d.Input.Ref(), d.InputIDs)
 		return err
 	})
 	return held, err
@@ -181,7 +181,7 @@ func ensureFor(ctx context.Context, db model.Querier, ses model.Session, ag mode
 		}
 	}
 	ens := protocol.SessionEnsure{
-		SessionID: string(ses.ID), Agent: ag.Name, Role: role, Task: string(ses.TaskID),
+		SessionID: ses.ID, Agent: ag.Name, Role: role, Task: ses.TaskID,
 		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Effort: ag.Effort, Options: ag.Options, Resume: ses.Ref,
 		Instructions:  ag.Instructions,
 		MaxConcurrent: ag.MaxConcurrent,
@@ -202,7 +202,7 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	var post afterCommit
 	err = model.Atomic(ctx, func(tx *sql.Tx) error {
 		post = nil
-		n, err := model.MarkClaimSent(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
+		n, err := model.MarkClaimSent(ctx, tx, d.Input.Ref(), d.InputIDs)
 		if err != nil {
 			return err
 		}
@@ -233,7 +233,7 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	return stopped, err
 }
 
-func SessionLost(ctx context.Context, sessionID model.ID) error {
+func SessionLost(ctx context.Context, sessionID string) error {
 	var post afterCommit
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		post = nil
@@ -253,7 +253,7 @@ func SessionLost(ctx context.Context, sessionID model.ID) error {
 	return err
 }
 
-func DeliveryFailed(ctx context.Context, sessionID model.ID, reason string) error {
+func DeliveryFailed(ctx context.Context, sessionID, reason string) error {
 	var task *model.Task
 	var post afterCommit
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
@@ -273,7 +273,7 @@ func DeliveryFailed(ctx context.Context, sessionID model.ID, reason string) erro
 		if err != nil {
 			return err
 		}
-		ids := make([]model.ID, len(pending))
+		ids := make([]string, len(pending))
 		for i, in := range pending {
 			ids[i] = in.ID
 		}

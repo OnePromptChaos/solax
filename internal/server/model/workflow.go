@@ -6,16 +6,16 @@ import (
 )
 
 type Workflow struct {
-	ID          ID
-	OwnerID     ID
-	ChatID      ID
+	ID          string
+	OwnerID     string
+	ChatID      string
 	RequestedBy AuthorKind
 	Name        string
 	Title       string
 	Source      string
 	ArgsJSON    string
 	MetaJSON    string
-	ResumeFrom  ID
+	ResumeFrom  string
 	State       WorkflowState
 	Result      string
 	Error       string
@@ -40,11 +40,11 @@ func SaveWorkflow(ctx context.Context, db Executor, w Workflow) error {
 	return err
 }
 
-func GetWorkflow(ctx context.Context, db Querier, id ID) (Workflow, error) {
+func GetWorkflow(ctx context.Context, db Querier, id string) (Workflow, error) {
 	return scanWorkflow(db.QueryRowContext(ctx, `SELECT `+workflowCols+` FROM workflows WHERE id = ?`, id))
 }
 
-func ListWorkflows(ctx context.Context, db Querier, ownerID ID, limit int) ([]Workflow, error) {
+func ListWorkflows(ctx context.Context, db Querier, ownerID string, limit int) ([]Workflow, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+workflowCols+` FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
 		ownerID, limitOr(limit))
 	return collect(rows, err, scanWorkflow)
@@ -68,7 +68,7 @@ func scanWorkflow(s scanner) (Workflow, error) {
 }
 
 type WorkflowStep struct {
-	WorkflowID  ID
+	WorkflowID  string
 	Key         string
 	Seq         int
 	Kind        string
@@ -97,11 +97,11 @@ func SaveStep(ctx context.Context, db Executor, s WorkflowStep) error {
 	return err
 }
 
-func GetStep(ctx context.Context, db Querier, workflowID ID, key string) (WorkflowStep, error) {
+func GetStep(ctx context.Context, db Querier, workflowID, key string) (WorkflowStep, error) {
 	return scanStep(db.QueryRowContext(ctx, `SELECT `+stepCols+` FROM workflow_steps WHERE workflow_id = ? AND step_key = ?`, workflowID, key))
 }
 
-func ListSteps(ctx context.Context, db Querier, workflowID ID) ([]WorkflowStep, error) {
+func ListSteps(ctx context.Context, db Querier, workflowID string) ([]WorkflowStep, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+stepCols+` FROM workflow_steps WHERE workflow_id = ? ORDER BY seq, step_key`, workflowID)
 	return collect(rows, err, scanStep)
 }
@@ -119,7 +119,7 @@ func scanStep(sc scanner) (WorkflowStep, error) {
 }
 
 type SavedWorkflow struct {
-	OwnerID     ID
+	OwnerID     string
 	Name        string
 	Description string
 	MetaJSON    string
@@ -138,11 +138,11 @@ func SaveSavedWorkflow(ctx context.Context, db Executor, s SavedWorkflow) error 
 	return err
 }
 
-func GetSavedWorkflow(ctx context.Context, db Querier, ownerID ID, name string) (SavedWorkflow, error) {
+func GetSavedWorkflow(ctx context.Context, db Querier, ownerID, name string) (SavedWorkflow, error) {
 	return scanSaved(db.QueryRowContext(ctx, `SELECT `+savedCols+` FROM saved_workflows WHERE owner_id = ? AND name = ?`, ownerID, name))
 }
 
-func ListSavedWorkflows(ctx context.Context, db Querier, ownerID ID) ([]SavedWorkflow, error) {
+func ListSavedWorkflows(ctx context.Context, db Querier, ownerID string) ([]SavedWorkflow, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+savedCols+` FROM saved_workflows WHERE owner_id = ? ORDER BY name`, ownerID)
 	return collect(rows, err, scanSaved)
 }

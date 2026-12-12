@@ -18,7 +18,7 @@ func TestChatOrderAndScope(t *testing.T) {
 	c := Chat{ID: "cht_c", OwnerID: "own_1", CreatedAt: t0.Add(time.Second), UpdatedAt: t0.Add(time.Second)}
 	other := Chat{ID: "cht_other", OwnerID: "own_2", UpdatedAt: t0.Add(time.Hour)}
 	atomic_(t, func(tx *sql.Tx) error {
-		for _, id := range []ID{a.OwnerID, other.OwnerID} {
+		for _, id := range []string{a.OwnerID, other.OwnerID} {
 			if err := SaveOwner(ctx, tx, Owner{ID: id}); err != nil {
 				return err
 			}

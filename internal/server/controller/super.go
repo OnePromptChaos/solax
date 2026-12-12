@@ -30,7 +30,7 @@ func RenameSuperChat(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	ch, err := service.RenameChat(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("chat")), r.Title)
+	ch, err := service.RenameChat(c.Request.Context(), middleware.Actor(c), c.Param("chat"), r.Title)
 	reply(c, http.StatusOK, ch, err)
 }
 
@@ -44,9 +44,9 @@ func ListSuperMessages(c *gin.Context) {
 		err error
 	)
 	if q.Latest {
-		ms, err = service.LatestSuperMessages(c.Request.Context(), middleware.Actor(c), model.ID(q.ChatID), q.Limit)
+		ms, err = service.LatestSuperMessages(c.Request.Context(), middleware.Actor(c), q.ChatID, q.Limit)
 	} else {
-		ms, err = service.SuperMessages(c.Request.Context(), middleware.Actor(c), model.ID(q.ChatID), q.Since, q.Limit)
+		ms, err = service.SuperMessages(c.Request.Context(), middleware.Actor(c), q.ChatID, q.Since, q.Limit)
 	}
 	reply(c, http.StatusOK, mapAll(ms, model.WireMessage), err)
 }
@@ -56,12 +56,12 @@ func SendToSuper(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	m, err := service.SendToSuperChat(c.Request.Context(), middleware.Actor(c), model.ID(r.ChatID), r.Text, protocol.InputMode(r.Mode))
+	m, err := service.SendToSuperChat(c.Request.Context(), middleware.Actor(c), r.ChatID, r.Text, protocol.InputMode(r.Mode))
 	reply(c, http.StatusCreated, model.WireMessage(m), err)
 }
 
 func InterruptSuper(c *gin.Context) {
-	err := service.InterruptSuperChat(c.Request.Context(), middleware.Actor(c), model.ID(c.Query("chat_id")))
+	err := service.InterruptSuperChat(c.Request.Context(), middleware.Actor(c), c.Query("chat_id"))
 	reply(c, http.StatusNoContent, nil, err)
 }
 

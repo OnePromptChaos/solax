@@ -13,9 +13,9 @@ import (
 )
 
 type Session struct {
-	ID        ID
-	AgentID   ID
-	TaskID    ID
+	ID        string
+	AgentID   string
+	TaskID    string
 	State     protocol.SessionState
 	Ref       *protocol.SessionRef
 	Live      bool
@@ -27,7 +27,7 @@ const SessionStopped protocol.SessionState = "stopped"
 
 const sessionCols = `s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at`
 
-func GetSession(ctx context.Context, db Querier, id ID) (Session, error) {
+func GetSession(ctx context.Context, db Querier, id string) (Session, error) {
 	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.id = ?`, id))
 }
 
@@ -47,7 +47,7 @@ func SaveSession(ctx context.Context, db Executor, s Session) error {
 	return err
 }
 
-func ListSessionsOnMachine(ctx context.Context, db Querier, machineID ID) ([]Session, error) {
+func ListSessionsOnMachine(ctx context.Context, db Querier, machineID string) ([]Session, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s JOIN agents a ON a.id = s.agent_id
 		WHERE a.machine_id = ? ORDER BY s.id`, machineID)
 	return collect(rows, err, scanSession)
@@ -82,7 +82,7 @@ func limitOr(n int) int {
 	}
 }
 
-func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e protocol.Event) (bool, error) {
+func AddSessionEvent(ctx context.Context, db Executor, sessionID string, e protocol.Event) (bool, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
 		return false, err
@@ -96,7 +96,7 @@ func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e protocol.
 	return n > 0, err
 }
 
-func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int64, limit int) ([]protocol.Event, error) {
+func ListSessionEvents(ctx context.Context, db Querier, sessionID string, after int64, limit int) ([]protocol.Event, error) {
 	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
 		sessionID, after, limitOr(limit))
 	return collect(rows, err, scanEvent)
@@ -104,7 +104,7 @@ func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int6
 
 // LastSessionCommands returns the commands of the last
 // available_commands_update of the session, and nil if it has none.
-func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]command.Command, error) {
+func LastSessionCommands(ctx context.Context, db Querier, sessionID string) ([]command.Command, error) {
 	e, err := scanEvent(db.QueryRowContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type = ?
 		ORDER BY seq DESC LIMIT 1`, sessionID, acp.SessionUpdateAvailableCommandsUpdate{}.Tag()))
 	if errors.Is(err, errs.ErrNotFound) {

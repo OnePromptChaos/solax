@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-
-	"github.com/austiecodes/solax/internal/server/model"
 )
 
-const owner = model.ID("own_1")
+const owner = "own_1"
 
 func serve(t *testing.T, s *Stream) *websocket.Conn {
 	t.Helper()

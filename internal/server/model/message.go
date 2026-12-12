@@ -22,7 +22,7 @@ const (
 
 type Author struct {
 	Kind AuthorKind
-	ID   ID
+	ID   string
 }
 
 type MessageKind string
@@ -34,9 +34,9 @@ const (
 )
 
 type Message struct {
-	ID        ID
-	OwnerID   ID
-	ChatID    ID
+	ID        string
+	OwnerID   string
+	ChatID    string
 	Seq       int64
 	Author    Author
 	Kind      MessageKind
@@ -47,7 +47,7 @@ type Message struct {
 
 const messageCols = `id, owner_id, chat_id, seq, author_kind, author_id, kind, text, payload, created_at`
 
-func GetMessage(ctx context.Context, db Querier, id ID) (Message, error) {
+func GetMessage(ctx context.Context, db Querier, id string) (Message, error) {
 	return scanMessage(db.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id = ?`, id))
 }
 
@@ -71,7 +71,7 @@ func AppendMessage(ctx context.Context, tx *sql.Tx, m Message) (Message, error) 
 	return m, err
 }
 
-func ListMessages(ctx context.Context, db Querier, ownerID ID, chatID ID, since int64, limit int) ([]Message, error) {
+func ListMessages(ctx context.Context, db Querier, ownerID, chatID string, since int64, limit int) ([]Message, error) {
 	if chatID != "" {
 		rows, err := db.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE owner_id = ? AND chat_id = ? AND seq > ?
 			ORDER BY seq LIMIT ?`, ownerID, chatID, since, limitOr(limit))
@@ -82,7 +82,7 @@ func ListMessages(ctx context.Context, db Querier, ownerID ID, chatID ID, since 
 	return collect(rows, err, scanMessage)
 }
 
-func ListLatestMessages(ctx context.Context, db Querier, ownerID, chatID ID, limit int) ([]Message, error) {
+func ListLatestMessages(ctx context.Context, db Querier, ownerID, chatID string, limit int) ([]Message, error) {
 	where, args := `owner_id = ?`, []any{ownerID}
 	if chatID != "" {
 		where, args = `owner_id = ? AND chat_id = ?`, append(args, chatID)
@@ -92,7 +92,7 @@ func ListLatestMessages(ctx context.Context, db Querier, ownerID, chatID ID, lim
 	return collect(rows, err, scanMessage)
 }
 
-func DeleteMessage(ctx context.Context, db Executor, ownerID, id ID) error {
+func DeleteMessage(ctx context.Context, db Executor, ownerID, id string) error {
 	_, err := exec(ctx, db, `DELETE FROM messages WHERE owner_id = ? AND id = ?`, ownerID, id)
 	return err
 }

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/server/hub"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -35,10 +34,10 @@ type Loop struct {
 	wake chan struct{}
 
 	mu       sync.Mutex
-	inFlight map[model.ID]bool
-	again    map[model.ID]bool
-	starting map[model.ID]bool
-	restart  map[model.ID]bool
+	inFlight map[string]bool
+	again    map[string]bool
+	starting map[string]bool
+	restart  map[string]bool
 }
 
 func New(h *hub.Hub, log *slog.Logger) *Loop {
@@ -46,10 +45,10 @@ func New(h *hub.Hub, log *slog.Logger) *Loop {
 		hub:      h,
 		log:      log,
 		wake:     make(chan struct{}, 1),
-		inFlight: map[model.ID]bool{},
-		again:    map[model.ID]bool{},
-		starting: map[model.ID]bool{},
-		restart:  map[model.ID]bool{},
+		inFlight: map[string]bool{},
+		again:    map[string]bool{},
+		starting: map[string]bool{},
+		restart:  map[string]bool{},
 	}
 }
 
@@ -80,8 +79,8 @@ func (l *Loop) pass(ctx context.Context) {
 		l.log.Warn("delivery: plan failed", "err", err)
 		return
 	}
-	var agents []model.ID
-	starts := map[model.ID][]service.Delivery{}
+	var agents []string
+	starts := map[string][]service.Delivery{}
 	for _, d := range ds {
 		if d.Ensure == nil {
 			l.send(ctx, d)
@@ -109,7 +108,7 @@ func (l *Loop) send(ctx context.Context, d service.Delivery) {
 	}()
 }
 
-func (l *Loop) start(ctx context.Context, agentID model.ID, ds []service.Delivery) {
+func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery) {
 	l.mu.Lock()
 	if l.starting[agentID] {
 		l.restart[agentID] = true
@@ -155,7 +154,7 @@ func (l *Loop) start(ctx context.Context, agentID model.ID, ds []service.Deliver
 	}()
 }
 
-func (l *Loop) claim(sid model.ID) bool {
+func (l *Loop) claim(sid string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.inFlight[sid] {
@@ -166,7 +165,7 @@ func (l *Loop) claim(sid model.ID) bool {
 	return true
 }
 
-func (l *Loop) finish(sid model.ID) (again bool) {
+func (l *Loop) finish(sid string) (again bool) {
 	l.mu.Lock()
 	again = l.again[sid]
 	delete(l.again, sid)

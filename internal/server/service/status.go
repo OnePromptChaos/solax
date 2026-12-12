@@ -10,7 +10,7 @@ import (
 
 const statusMax = 20
 
-func superStatus(ctx context.Context, db model.Querier, sessionID, owner model.ID) (block string, save []model.Fact, err error) {
+func superStatus(ctx context.Context, db model.Querier, sessionID, owner string) (block string, save []model.Fact, err error) {
 	now, err := facts(ctx, db, owner)
 	if err != nil {
 		return "", nil, err
@@ -29,7 +29,7 @@ func superStatus(ctx context.Context, db model.Querier, sessionID, owner model.I
 	return block, now, nil
 }
 
-func facts(ctx context.Context, db model.Querier, owner model.ID) ([]model.Fact, error) {
+func facts(ctx context.Context, db model.Querier, owner string) ([]model.Fact, error) {
 	machines, err := model.ListMachines(ctx, db, owner)
 	if err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func facts(ctx context.Context, db model.Querier, owner model.ID) ([]model.Fact,
 	if err != nil {
 		return nil, err
 	}
-	byMachine := map[model.ID][]model.Agent{}
+	byMachine := map[string][]model.Agent{}
 	for _, ag := range agents {
 		if ag.Role != model.RoleSuper {
 			byMachine[ag.MachineID] = append(byMachine[ag.MachineID], ag)
@@ -70,7 +70,7 @@ func agentState(m model.Machine, ag model.Agent) string {
 }
 
 func statusChanges(seen, now []model.Fact) string {
-	gone := make(map[model.ID]model.Fact, len(seen))
+	gone := make(map[string]model.Fact, len(seen))
 	for _, f := range seen {
 		gone[f.Object] = f
 	}

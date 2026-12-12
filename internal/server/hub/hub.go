@@ -19,7 +19,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -37,7 +36,7 @@ type Hub struct {
 	log *slog.Logger
 
 	mu     sync.RWMutex
-	conns  map[model.ID]*conn
+	conns  map[string]*conn
 	live   map[*conn]struct{}
 	closed bool
 
@@ -45,7 +44,7 @@ type Hub struct {
 }
 
 type conn struct {
-	machineID model.ID
+	machineID string
 	ws        *websocket.Conn
 	done      chan struct{}
 
@@ -60,7 +59,7 @@ func New(log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hub{log: log, conns: map[model.ID]*conn{}, live: map[*conn]struct{}{}}
+	return &Hub{log: log, conns: map[string]*conn{}, live: map[*conn]struct{}{}}
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +223,7 @@ func (h *Hub) report(ctx context.Context, c *conn, env protocol.Envelope) error 
 	return fmt.Errorf("%w: unknown record %q", errs.ErrInvalid, env.Type)
 }
 
-func (h *Hub) Send(ctx context.Context, machineID model.ID, env protocol.Envelope) (protocol.Ack, error) {
+func (h *Hub) Send(ctx context.Context, machineID string, env protocol.Envelope) (protocol.Ack, error) {
 	h.mu.RLock()
 	c := h.conns[machineID]
 	h.mu.RUnlock()
@@ -255,14 +254,14 @@ func (h *Hub) Send(ctx context.Context, machineID model.ID, env protocol.Envelop
 	}
 }
 
-func (h *Hub) Online(machineID model.ID) bool {
+func (h *Hub) Online(machineID string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	_, ok := h.conns[machineID]
 	return ok
 }
 
-func (h *Hub) Disconnect(machineID model.ID) {
+func (h *Hub) Disconnect(machineID string) {
 	h.mu.RLock()
 	c := h.conns[machineID]
 	h.mu.RUnlock()

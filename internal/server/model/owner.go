@@ -6,7 +6,7 @@ import (
 )
 
 type Owner struct {
-	ID        ID
+	ID        string
 	CreatedAt time.Time
 }
 
@@ -16,8 +16,8 @@ func SaveOwner(ctx context.Context, db Executor, o Owner) error {
 	return err
 }
 
-func GetDefaultOwner(ctx context.Context, db Querier) (ID, error) {
-	var id ID
+func GetDefaultOwner(ctx context.Context, db Querier) (string, error) {
+	var id string
 	err := db.QueryRowContext(ctx, `SELECT id FROM owners ORDER BY created_at, id LIMIT 1`).Scan(&id)
 	return id, mapErr(err)
 }

@@ -8,16 +8,16 @@ import (
 )
 
 type Task struct {
-	ID          ID
+	ID          string
 	Number      int
-	OwnerID     ID
-	AgentID     ID
-	ProjectID   ID
-	SessionID   ID
+	OwnerID     string
+	AgentID     string
+	ProjectID   string
+	SessionID   string
 	RequestedBy AuthorKind
 	TurnBy      AuthorKind
-	WorkflowID  ID
-	ChatID      ID
+	WorkflowID  string
+	ChatID      string
 	Title       string
 	Prompt      string
 	State       TaskState
@@ -27,21 +27,21 @@ type Task struct {
 	UpdatedAt   time.Time
 }
 
-func (j Task) Code() string { return protocol.TaskCode(j.Number, string(j.ID)) }
+func (j Task) Code() string { return protocol.TaskCode(j.Number, j.ID) }
 
 const taskCols = `id, number, owner_id, agent_id, project_id, session_id, requested_by, turn_by, workflow_id, chat_id, title, prompt, state, result, error, created_at, updated_at`
 
-func GetTask(ctx context.Context, db Querier, id ID) (Task, error) {
+func GetTask(ctx context.Context, db Querier, id string) (Task, error) {
 	return scanTask(db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE id = ?`, id))
 }
 
-func GetTaskByNumber(ctx context.Context, db Querier, ownerID ID, number int) (Task, error) {
+func GetTaskByNumber(ctx context.Context, db Querier, ownerID string, number int) (Task, error) {
 	return scanTask(db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE owner_id = ? AND number > 0 AND number = ?`, ownerID, number))
 }
 
 const nextTaskNumberSQL = `SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE owner_id = ? AND number > 0`
 
-func NextTaskNumber(ctx context.Context, db Querier, ownerID ID) (int, error) {
+func NextTaskNumber(ctx context.Context, db Querier, ownerID string) (int, error) {
 	var n int
 	if err := db.QueryRowContext(ctx, nextTaskNumberSQL, ownerID).Scan(&n); err != nil {
 		return 0, mapErr(err)
@@ -58,7 +58,7 @@ func SaveTask(ctx context.Context, db Executor, j Task) error {
 	return err
 }
 
-func ListTasks(ctx context.Context, db Querier, ownerID ID, limit int) ([]Task, error) {
+func ListTasks(ctx context.Context, db Querier, ownerID string, limit int) ([]Task, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
 		ownerID, limitOr(limit))
 	return collect(rows, err, scanTask)
@@ -75,7 +75,7 @@ func scanTask(s scanner) (Task, error) {
 	return j, nil
 }
 
-func ListWorkflowTasks(ctx context.Context, db Querier, workflowID ID) ([]Task, error) {
+func ListWorkflowTasks(ctx context.Context, db Querier, workflowID string) ([]Task, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE workflow_id = ? ORDER BY created_at, id`, workflowID)
 	return collect(rows, err, scanTask)
 }

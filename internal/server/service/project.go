@@ -16,37 +16,37 @@ import (
 
 type projectSource interface {
 	check(m model.Machine) error
-	machine() model.ID
+	machine() string
 	workspace() protocol.Workspace
 }
 
 type localFolder struct {
-	machineID model.ID
+	machineID string
 	path      string
 }
 
 func (l localFolder) check(m model.Machine) error { return onMachine(l.machineID, m) }
 
-func (l localFolder) machine() model.ID { return l.machineID }
+func (l localFolder) machine() string { return l.machineID }
 
 func (l localFolder) workspace() protocol.Workspace {
 	return protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: l.path}
 }
 
 type managedFolder struct {
-	machineID model.ID
+	machineID string
 	name      string
 }
 
 func (f managedFolder) check(m model.Machine) error { return onMachine(f.machineID, m) }
 
-func (f managedFolder) machine() model.ID { return f.machineID }
+func (f managedFolder) machine() string { return f.machineID }
 
 func (f managedFolder) workspace() protocol.Workspace {
 	return protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: f.name}
 }
 
-func onMachine(id model.ID, m model.Machine) error {
+func onMachine(id string, m model.Machine) error {
 	if m.ID != id {
 		return fmt.Errorf("%w: the project is a folder on another machine; give the task to an agent on that machine", errs.ErrInvalid)
 	}
@@ -140,7 +140,7 @@ func folderPath(p string) (string, error) {
 	return "", fmt.Errorf("%w: project folder %q: want an absolute path or one that starts with ~/", errs.ErrInvalid, p)
 }
 
-func freeProjectName(ctx context.Context, db model.Querier, owner model.ID, name string, self model.ID) error {
+func freeProjectName(ctx context.Context, db model.Querier, owner, name, self string) error {
 	p, err := model.GetProjectByName(ctx, db, owner, name)
 	switch {
 	case errors.Is(err, errs.ErrNotFound):
@@ -220,7 +220,7 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 		if err != nil {
 			return err
 		}
-		byID := map[model.ID]model.Machine{}
+		byID := map[string]model.Machine{}
 		for _, m := range machines {
 			byID[m.ID] = m
 		}
@@ -247,9 +247,9 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 	return out, err
 }
 
-func ProjectNames(ctx context.Context, a model.Actor) (map[model.ID]string, error) {
+func ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
 	all, err := model.ListProjects(ctx, model.ReadDB, a.OwnerID, true)
-	out := make(map[model.ID]string, len(all))
+	out := make(map[string]string, len(all))
 	for _, p := range all {
 		out[p.ID] = p.Name
 	}
@@ -262,8 +262,8 @@ func resolveProjectRef(ctx context.Context, db model.Querier, a model.Actor, ref
 		p   model.Project
 		err error
 	)
-	if model.ID(ref).Prefix() == model.PrefixProject {
-		p, err = model.GetProject(ctx, db, model.ID(ref))
+	if strings.HasPrefix(ref, model.PrefixProject+"_") {
+		p, err = model.GetProject(ctx, db, ref)
 		if err == nil && (p.Deleted || p.OwnerID != a.OwnerID) {
 			err = errs.ErrNotFound
 		}

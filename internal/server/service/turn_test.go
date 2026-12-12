@@ -101,65 +101,65 @@ func TestFinishAndCancelMode(t *testing.T) {
 }
 
 func TestBatch(t *testing.T) {
-	in := func(id model.ID, mode protocol.InputMode, text string) model.Input {
+	in := func(id string, mode protocol.InputMode, text string) model.Input {
 		return model.Input{ID: id, Mode: mode, Text: text}
 	}
-	sys := func(id model.ID, mode protocol.InputMode, text string) model.Input {
+	sys := func(id string, mode protocol.InputMode, text string) model.Input {
 		return model.Input{ID: id, Mode: mode, Text: text, System: true}
 	}
 	cases := []struct {
 		name     string
 		pending  []model.Input
 		want     protocol.Input
-		wantUsed []model.ID
+		wantUsed []string
 		wantOK   bool
 	}{
 		{"only notes wait", []model.Input{in("i1", protocol.ModeNote, "a")}, protocol.Input{}, nil, false},
 		{"one follow-up", []model.Input{in("i1", protocol.ModeFollowUp, "do it")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("do it", "")}, []model.ID{"i1"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("do it", "")}, []string{"i1"}, true},
 		{"steers stay a steer", []model.Input{in("i1", protocol.ModeSteer, "a"), in("i2", protocol.ModeSteer, "b")},
-			protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("a\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("a\n\n---\n\nb", "")}, []string{"i1", "i2"}, true},
 		{"a follow-up makes the batch a follow-up", []model.Input{in("i1", protocol.ModeSteer, "a"), in("i2", protocol.ModeFollowUp, "b")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a\n\n---\n\nb", "")}, []string{"i1", "i2"}, true},
 		{"notes go in one context reminder",
 			[]model.Input{in("i1", protocol.ModeNote, "user steered tsk_1"), in("i2", protocol.ModeFollowUp, "hi"), in("i3", protocol.ModeNote, "line 1\nline 2")},
 			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- user steered tsk_1\n- line 1\n  line 2"}, PromptRequest: protocol.Prompt("hi", "")},
-			[]model.ID{"i1", "i2", "i3"}, true},
+			[]string{"i1", "i2", "i3"}, true},
 		{"system inputs wake as reminders after the context",
 			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", protocol.ModeNote, "n"), sys("i3", protocol.ModeFollowUp, "[workflow wfl_1] build: done")},
 			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", ""), Reminders: []string{"[context]\n- n", "[task tsk_1] agent coder: done", "[workflow wfl_1] build: done"}},
-			[]model.ID{"i1", "i2", "i3"}, true},
+			[]string{"i1", "i2", "i3"}, true},
 		{"user text and system inputs share one input",
 			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", protocol.ModeFollowUp, "status?")},
 			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[task tsk_1] agent coder: done"}, PromptRequest: protocol.Prompt("status?", "")},
-			[]model.ID{"i1", "i2"}, true},
+			[]string{"i1", "i2"}, true},
 		{"a system input that looks like a command is not a command",
 			[]model.Input{sys("i1", protocol.ModeFollowUp, "/clear"), in("i2", protocol.ModeFollowUp, "go")},
 			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"/clear"}, PromptRequest: protocol.Prompt("go", "")},
-			[]model.ID{"i1", "i2"}, true},
+			[]string{"i1", "i2"}, true},
 		{"a command goes alone", []model.Input{in("i1", protocol.ModeCommand, "/compact"), in("i2", protocol.ModeFollowUp, "b")},
-			protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "")}, []model.ID{"i1"}, true},
+			protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "")}, []string{"i1"}, true},
 		{"notes before a command wait for the next input",
 			[]model.Input{in("i1", protocol.ModeNote, "n"), in("i2", protocol.ModeCommand, "/clear"), in("i3", protocol.ModeFollowUp, "x")},
-			protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, []model.ID{"i2"}, true},
+			protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, []string{"i2"}, true},
 		{"a command ends the batch",
 			[]model.Input{in("i1", protocol.ModeFollowUp, "a"), in("i2", protocol.ModeNote, "n"), in("i3", protocol.ModeCommand, "/clear"), in("i4", protocol.ModeFollowUp, "b"), in("i5", protocol.ModeNote, "m")},
-			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- n"}, PromptRequest: protocol.Prompt("a", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- n"}, PromptRequest: protocol.Prompt("a", "")}, []string{"i1", "i2"}, true},
 		{"slash text goes alone and keeps its mode",
 			[]model.Input{in("i1", protocol.ModeNote, "n"), in("i2", protocol.ModeSteer, "/compact keep tests"), in("i3", protocol.ModeFollowUp, "b")},
-			protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("/compact keep tests", "")}, []model.ID{"i2"}, true},
+			protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("/compact keep tests", "")}, []string{"i2"}, true},
 		{"slash text ends the batch",
 			[]model.Input{in("i1", protocol.ModeFollowUp, "a"), in("i2", protocol.ModeFollowUp, "/review"), in("i3", protocol.ModeFollowUp, "b")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "")}, []model.ID{"i1"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "")}, []string{"i1"}, true},
 		{"slash text that is not a known command joins the batch",
 			[]model.Input{in("i1", protocol.ModeFollowUp, "a"), in("i2", protocol.ModeFollowUp, "/tmp is full, clean it")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a\n\n---\n\n/tmp is full, clean it", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a\n\n---\n\n/tmp is full, clean it", "")}, []string{"i1", "i2"}, true},
 		{"a path is not slash text",
 			[]model.Input{in("i1", protocol.ModeFollowUp, "/etc/hosts is wrong"), in("i2", protocol.ModeFollowUp, "b")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/etc/hosts is wrong\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/etc/hosts is wrong\n\n---\n\nb", "")}, []string{"i1", "i2"}, true},
 		{"a note that looks like a command is still a note",
 			[]model.Input{in("i1", protocol.ModeNote, "/clear"), in("i2", protocol.ModeFollowUp, "go")},
-			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- /clear"}, PromptRequest: protocol.Prompt("go", "")}, []model.ID{"i1", "i2"}, true},
+			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- /clear"}, PromptRequest: protocol.Prompt("go", "")}, []string{"i1", "i2"}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

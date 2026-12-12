@@ -6,8 +6,8 @@ import (
 )
 
 type Project struct {
-	ID          ID
-	OwnerID     ID
+	ID          string
+	OwnerID     string
 	Name        string
 	Description string
 	Source      ProjectSource
@@ -17,7 +17,7 @@ type Project struct {
 
 type ProjectSource struct {
 	Kind      SourceKind
-	MachineID ID
+	MachineID string
 	Path      string
 }
 
@@ -30,11 +30,11 @@ const (
 
 const projectCols = `id, owner_id, name, description, kind, machine_id, path, deleted, created_at`
 
-func GetProject(ctx context.Context, db Querier, id ID) (Project, error) {
+func GetProject(ctx context.Context, db Querier, id string) (Project, error) {
 	return scanProject(db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects WHERE id = ?`, id))
 }
 
-func GetProjectByName(ctx context.Context, db Querier, ownerID ID, name string) (Project, error) {
+func GetProjectByName(ctx context.Context, db Querier, ownerID, name string) (Project, error) {
 	return scanProject(db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects WHERE owner_id = ? AND name = ? AND deleted = 0`, ownerID, name))
 }
 
@@ -46,7 +46,7 @@ func SaveProject(ctx context.Context, db Executor, p Project) error {
 	return err
 }
 
-func ListProjects(ctx context.Context, db Querier, ownerID ID, all bool) ([]Project, error) {
+func ListProjects(ctx context.Context, db Querier, ownerID string, all bool) ([]Project, error) {
 	q := `SELECT ` + projectCols + ` FROM projects WHERE owner_id = ?`
 	if !all {
 		q += ` AND deleted = 0`

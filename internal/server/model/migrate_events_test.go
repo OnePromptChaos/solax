@@ -34,7 +34,7 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 
 	v1, first := fixture(t, "v1.jsonl"), fixture(t, "first_acp.jsonl")
 	half := len(v1) / 2
-	histories := map[ID][][]byte{
+	histories := map[string][][]byte{
 		"ses_v1":    v1,
 		"ses_acp":   first,
 		"ses_mixed": append(slices.Clip(v1[:half]), first[half:]...),
@@ -58,7 +58,7 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	defer Close()
 
 	want := sessionEvents(t, "ses_v1")
-	for _, id := range []ID{"ses_acp", "ses_mixed"} {
+	for _, id := range []string{"ses_acp", "ses_mixed"} {
 		if got := sessionEvents(t, id); !reflect.DeepEqual(got, want) {
 			t.Errorf("the events of %s differ from the events of ses_v1", id)
 		}
@@ -79,7 +79,7 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	if l, ok := protocol.LifecycleOf(want[2].Update); !ok || l.Kind != protocol.LifecycleStarted {
 		t.Errorf("third event = %s, want the start", want[2].Update.Tag())
 	}
-	for id, last := range map[ID]int64{"ses_v1": 97, "ses_acp": 97, "ses_mixed": 97, "ses_empty": 92} {
+	for id, last := range map[string]int64{"ses_v1": 97, "ses_acp": 97, "ses_mixed": 97, "ses_empty": 92} {
 		if s, err := GetSession(ctx, ReadDB, id); err != nil || s.LastSeq != last {
 			t.Errorf("last seq of %s = %d (%v), want %d", id, s.LastSeq, err, last)
 		}
@@ -183,7 +183,7 @@ func fixture(t *testing.T, name string) [][]byte {
 
 // sessionEvents returns the events of a session without the session ID, so
 // that the events of two sessions compare.
-func sessionEvents(t *testing.T, id ID) []protocol.Event {
+func sessionEvents(t *testing.T, id string) []protocol.Event {
 	t.Helper()
 	evs, err := ListSessionEvents(context.Background(), ReadDB, id, 0, 1000)
 	if err != nil {

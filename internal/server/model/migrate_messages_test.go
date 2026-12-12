@@ -36,7 +36,7 @@ func TestMigrateAddsMessageUpdates(t *testing.T) {
 	if err != nil || len(msgs) != 4 {
 		t.Fatalf("messages = %+v (%v)", msgs, err)
 	}
-	children := map[ID]protocol.Child{}
+	children := map[string]protocol.Child{}
 	for _, m := range msgs {
 		if m.Update == nil {
 			continue
@@ -48,7 +48,7 @@ func TestMigrateAddsMessageUpdates(t *testing.T) {
 		}
 		children[m.ID] = c
 	}
-	want := map[ID]protocol.Child{
+	want := map[string]protocol.Child{
 		"msg_1": {Kind: protocol.ChildTask, Code: "T-1"},
 		"msg_2": {Kind: protocol.ChildWorkflow, Question: "Ship it?"},
 	}

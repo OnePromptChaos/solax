@@ -11,7 +11,7 @@ import (
 func TestSessionEvents(t *testing.T) {
 	open(t)
 	ctx := t.Context()
-	const id ID = "ses_events"
+	const id string = "ses_events"
 	event := func(seq uint64, u acp.SessionUpdate) protocol.Event {
 		e := protocol.NewEvent("", u)
 		e.SessionID, e.Seq = acp.SessionID(id), seq

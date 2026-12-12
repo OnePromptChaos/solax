@@ -11,10 +11,10 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.SessionStateReport) error {
+func SessionStateChanged(ctx context.Context, machineID string, r protocol.SessionStateReport) error {
 	var post afterCommit
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		ses, err := sessionOn(ctx, tx, machineID, model.ID(r.SessionID))
+		ses, err := sessionOn(ctx, tx, machineID, r.SessionID)
 		if err != nil {
 			return err
 		}
@@ -38,10 +38,10 @@ func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.Ses
 	return err
 }
 
-func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEvent) error {
+func SessionEvent(ctx context.Context, machineID string, se protocol.SessionEvent) error {
 	ev := se.Event
 	var (
-		owner model.ID
+		owner string
 		note  protocol.SessionEventNote
 		task  *model.Task
 		fresh = true
@@ -50,7 +50,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
 		post, task, wake = nil, nil, false
-		ses, err := sessionOn(ctx, tx, machineID, model.ID(ev.SessionID))
+		ses, err := sessionOn(ctx, tx, machineID, string(ev.SessionID))
 		if err != nil {
 			return err
 		}
@@ -63,7 +63,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 			return err
 		}
 		owner = m.OwnerID
-		note = protocol.SessionEventNote{SessionID: string(ses.ID), Agent: ag.Name, TaskID: string(ses.TaskID), Super: ag.Role == model.RoleSuper, Event: ev}
+		note = protocol.SessionEventNote{SessionID: ses.ID, Agent: ag.Name, TaskID: ses.TaskID, Super: ag.Role == model.RoleSuper, Event: ev}
 		if protocol.ChannelOf(ev.Update) != protocol.ChannelReliable {
 			return nil
 		}
@@ -85,7 +85,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				}
 			}
 		case acp.SessionUpdateUserMessage:
-			if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(u.MessageID)); err != nil {
+			if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, string(u.MessageID)); err != nil {
 				return err
 			}
 		case acp.SessionUpdateCustom:
@@ -164,7 +164,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 	return nil
 }
 
-func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model.ID) (model.Session, error) {
+func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID string) (model.Session, error) {
 	ses, err := model.GetSession(ctx, db, sessionID)
 	if err != nil {
 		return model.Session{}, fmt.Errorf("session %s: %w", sessionID, err)
@@ -179,7 +179,7 @@ func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model
 	return ses, nil
 }
 
-func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after int64, limit int) ([]protocol.Event, error) {
+func SessionEvents(ctx context.Context, a model.Actor, sessionID string, after int64, limit int) ([]protocol.Event, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after
 	return out, err
 }
 
-func SessionInputs(ctx context.Context, a model.Actor, sessionID model.ID) ([]protocol.PendingInput, error) {
+func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
@@ -214,7 +214,7 @@ func SessionInputs(ctx context.Context, a model.Actor, sessionID model.ID) ([]pr
 	return out, err
 }
 
-func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID model.ID) error {
+func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
@@ -246,7 +246,7 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 			if err := model.DeleteMessage(ctx, tx, m.OwnerID, in.MessageID); err != nil {
 				return err
 			}
-			msgID := string(in.MessageID)
+			msgID := in.MessageID
 			owner := m.OwnerID
 			post.add(func() {
 				Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
@@ -260,7 +260,7 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 	return err
 }
 
-func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID model.ID) error {
+func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
@@ -310,7 +310,7 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID mo
 	return err
 }
 
-func ownedSession(ctx context.Context, db model.Querier, a model.Actor, sessionID model.ID) (model.Session, model.Agent, model.Machine, error) {
+func ownedSession(ctx context.Context, db model.Querier, a model.Actor, sessionID string) (model.Session, model.Agent, model.Machine, error) {
 	ses, err := model.GetSession(ctx, db, sessionID)
 	if err != nil {
 		return model.Session{}, model.Agent{}, model.Machine{}, err
@@ -349,14 +349,14 @@ func queueSessionInputs(ctx context.Context, tx *sql.Tx, ses model.Session, post
 	return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, post)
 }
 
-func queueSessionInputsFor(ctx context.Context, tx *sql.Tx, owner model.ID, ses model.Session, ag model.Agent, post *afterCommit) error {
+func queueSessionInputsFor(ctx context.Context, tx *sql.Tx, owner string, ses model.Session, ag model.Agent, post *afterCommit) error {
 	ins, err := model.ListStagedInputs(ctx, tx, ses.ID)
 	if err != nil {
 		return err
 	}
 	note := protocol.SessionInputsNote{
-		SessionID: string(ses.ID),
-		TaskID:    string(ses.TaskID),
+		SessionID: ses.ID,
+		TaskID:    ses.TaskID,
 		Super:     ag.Role == model.RoleSuper,
 		Inputs:    wirePendingInputs(ins),
 	}

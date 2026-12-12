@@ -18,7 +18,7 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const id model.ID = "ses_reset"
+	const id string = "ses_reset"
 	ref := protocol.SessionRef{Kind: protocol.KindAgy, NativeID: "old-history"}
 	if err := model.SaveSession(ctx, model.WriteDB, model.Session{
 		ID: id, AgentID: ag.ID, Ref: &ref, Live: true, State: protocol.SessionIdle,

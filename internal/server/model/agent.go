@@ -9,8 +9,8 @@ import (
 )
 
 type Agent struct {
-	ID            ID
-	MachineID     ID
+	ID            string
+	MachineID     string
 	Name          string
 	Description   string
 	Instructions  string
@@ -33,7 +33,7 @@ const (
 
 const agentCols = `id, machine_id, name, description, instructions, runtime, role, model, effort, options, max_concurrent, deleted, created_at`
 
-func GetAgent(ctx context.Context, db Querier, id ID) (Agent, error) {
+func GetAgent(ctx context.Context, db Querier, id string) (Agent, error) {
 	return scanAgent(db.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE id = ?`, id))
 }
 

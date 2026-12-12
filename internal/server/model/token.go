@@ -6,8 +6,8 @@ import (
 )
 
 type ClientToken struct {
-	ID        ID
-	OwnerID   ID
+	ID        string
+	OwnerID   string
 	Name      string
 	Hash      string
 	CreatedAt time.Time
@@ -21,7 +21,7 @@ func GetClientByHash(ctx context.Context, db Querier, hash string) (ClientToken,
 	return scanClient(db.QueryRowContext(ctx, `SELECT `+clientCols+` FROM client_tokens WHERE hash = ?`, hash))
 }
 
-func GetClient(ctx context.Context, db Querier, id ID) (ClientToken, error) {
+func GetClient(ctx context.Context, db Querier, id string) (ClientToken, error) {
 	return scanClient(db.QueryRowContext(ctx, `SELECT `+clientCols+` FROM client_tokens WHERE id = ?`, id))
 }
 
@@ -32,7 +32,7 @@ func SaveClient(ctx context.Context, db Executor, t ClientToken) error {
 	return err
 }
 
-func ListClients(ctx context.Context, db Querier, ownerID ID) ([]ClientToken, error) {
+func ListClients(ctx context.Context, db Querier, ownerID string) ([]ClientToken, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+clientCols+` FROM client_tokens WHERE owner_id = ? ORDER BY created_at, id`, ownerID)
 	return collect(rows, err, scanClient)
 }

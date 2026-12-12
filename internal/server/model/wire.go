@@ -37,22 +37,22 @@ const (
 
 func WireTask(j Task, agentName, projectName string) protocol.Task {
 	return protocol.Task{
-		ID: string(j.ID), Number: j.Number, Agent: agentName, AgentID: string(j.AgentID), Project: projectName, ProjectID: string(j.ProjectID), SessionID: string(j.SessionID),
-		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: string(j.WorkflowID), ChatID: string(j.ChatID), Title: j.Title, Prompt: j.Prompt, State: j.State,
+		ID: j.ID, Number: j.Number, Agent: agentName, AgentID: j.AgentID, Project: projectName, ProjectID: j.ProjectID, SessionID: j.SessionID,
+		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: j.WorkflowID, ChatID: j.ChatID, Title: j.Title, Prompt: j.Prompt, State: j.State,
 		Result: j.Result, Error: j.Error, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 	}
 }
 
 func WireChat(c Chat, busy bool) protocol.Chat {
 	return protocol.Chat{
-		ID: string(c.ID), SessionID: string(c.SessionID), Title: c.Title, Busy: busy,
+		ID: c.ID, SessionID: c.SessionID, Title: c.Title, Busy: busy,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
 func WireMessage(m Message) protocol.Message {
 	return protocol.Message{
-		ID: string(m.ID), ChatID: string(m.ChatID), Seq: m.Seq, Author: protocol.Author{Kind: string(m.Author.Kind), ID: string(m.Author.ID)},
+		ID: m.ID, ChatID: m.ChatID, Seq: m.Seq, Author: protocol.Author{Kind: string(m.Author.Kind), ID: m.Author.ID},
 		Kind: string(m.Kind), Text: m.Text, Update: m.Update, CreatedAt: m.CreatedAt,
 	}
 }
@@ -63,14 +63,14 @@ func WirePendingInput(in Input) protocol.PendingInput {
 		state = protocol.InputSteering
 	}
 	return protocol.PendingInput{
-		ID: string(in.ID), SessionID: string(in.SessionID), Mode: in.Mode, State: state,
-		Author: string(in.Author), MessageID: string(in.MessageID), Text: in.Text, CreatedAt: in.CreatedAt,
+		ID: in.ID, SessionID: in.SessionID, Mode: in.Mode, State: state,
+		Author: string(in.Author), MessageID: in.MessageID, Text: in.Text, CreatedAt: in.CreatedAt,
 	}
 }
 
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
-		ID: string(w.ID), Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: string(w.ResumeFrom),
+		ID: w.ID, Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: w.ResumeFrom,
 		State: w.State, Error: w.Error, Logs: w.Logs, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Result != "" {

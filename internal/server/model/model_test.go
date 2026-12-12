@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -242,7 +243,7 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	want := map[ID]ID{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
+	want := map[string]string{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
 	err := Snapshot(ctx, func(tx *sql.Tx) error {
 		for id, ses := range want {
 			c, err := GetChat(ctx, tx, id)
@@ -341,9 +342,9 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 	open(t)
 	o, a, _ := seed(t)
 	ctx := context.Background()
-	add := func(id ID, mode protocol.InputMode, at time.Time) {
+	add := func(id string, mode protocol.InputMode, at time.Time) {
 		atomic_(t, func(tx *sql.Tx) error {
-			return AddInput(ctx, tx, Input{ID: id, SessionID: "ses_1", Mode: mode, Text: string(id), CreatedAt: at})
+			return AddInput(ctx, tx, Input{ID: id, SessionID: "ses_1", Mode: mode, Text: id, CreatedAt: at})
 		})
 	}
 	add("inp_1", protocol.ModeNote, t0)
@@ -406,8 +407,8 @@ func TestMigrateMakesProjects(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, p := range ps {
-		got[p.Name] = string(p.Source.MachineID) + ":" + p.Source.Path
-		if p.Source.Kind != SourceLocal || p.ID.Prefix() != PrefixProject {
+		got[p.Name] = p.Source.MachineID + ":" + p.Source.Path
+		if p.Source.Kind != SourceLocal || !strings.HasPrefix(p.ID, PrefixProject+"_") {
 			t.Errorf("project %+v", p)
 		}
 	}
@@ -415,7 +416,7 @@ func TestMigrateMakesProjects(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("projects = %v, want %v", got, want)
 	}
-	for id, name := range map[ID]string{"tsk_1": "app", "tsk_2": "app-dev"} {
+	for id, name := range map[string]string{"tsk_1": "app", "tsk_2": "app-dev"} {
 		j, err := GetTask(ctx, ReadDB, id)
 		if err != nil {
 			t.Fatal(err)
@@ -450,7 +451,7 @@ func TestMigrateCopiesSavedMetaToRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	for id, want := range map[ID]string{"wfl_1": `{"name":"ship","phases":[{"title":"Build"}]}`, "wfl_2": `{}`} {
+	for id, want := range map[string]string{"wfl_1": `{"name":"ship","phases":[{"title":"Build"}]}`, "wfl_2": `{}`} {
 		w, err := GetWorkflow(ctx, ReadDB, id)
 		if err != nil || w.MetaJSON != want {
 			t.Errorf("meta of %s = %q, %v; want %q", id, w.MetaJSON, err, want)

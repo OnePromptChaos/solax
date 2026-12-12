@@ -10,7 +10,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func Recall(ctx context.Context, a model.Actor, kind string, id model.ID) (protocol.Object, error) {
+func Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Object, error) {
 	var obj protocol.Object
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -20,8 +20,8 @@ func Recall(ctx context.Context, a model.Actor, kind string, id model.ID) (proto
 	return obj, err
 }
 
-func recall(ctx context.Context, db model.Querier, a model.Actor, kind string, id model.ID) (protocol.Object, error) {
-	obj := protocol.Object{ID: string(id), Type: kind}
+func recall(ctx context.Context, db model.Querier, a model.Actor, kind, id string) (protocol.Object, error) {
+	obj := protocol.Object{ID: id, Type: kind}
 	switch kind {
 	case "message":
 		m, err := model.GetMessage(ctx, db, id)
@@ -36,7 +36,7 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind string, i
 		}
 		obj.Summary = fmt.Sprintf("%s by %s:%s: %s", m.Kind, m.Author.Kind, m.Author.ID, clip(m.Text, 600))
 		if m.Author.ID != "" {
-			obj.Links = map[string]string{"author": string(m.Author.ID)}
+			obj.Links = map[string]string{"author": m.Author.ID}
 		}
 	case "agent":
 		ag, err := model.GetAgent(ctx, db, id)
@@ -51,7 +51,7 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind string, i
 			return obj, err
 		}
 		obj.Summary = fmt.Sprintf("Agent %s@%s (%s, %s).", ag.Name, m.Name, ag.Runtime, onlineWord(m.Online))
-		obj.Links = map[string]string{"machine": string(m.ID)}
+		obj.Links = map[string]string{"machine": m.ID}
 	case "machine":
 		m, err := model.GetMachine(ctx, db, id)
 		if err != nil {
@@ -71,7 +71,7 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind string, i
 		}
 		obj.Summary = fmt.Sprintf("Project %q (%s %s).", p.Name, p.Source.Kind, p.Source.Path)
 		if p.Source.MachineID != "" {
-			obj.Links = map[string]string{"machine": string(p.Source.MachineID)}
+			obj.Links = map[string]string{"machine": p.Source.MachineID}
 		}
 	default:
 		return obj, fmt.Errorf("%w: unknown object type %q", errs.ErrInvalid, kind)

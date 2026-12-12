@@ -15,7 +15,7 @@ import (
 // InterruptSuperChat stops a chat. It interrupts the live session. When
 // the agent does not work on a turn, it also unqueues the inputs, so that
 // no new turn starts. A working agent keeps its staged inputs.
-func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) error {
+func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) err
 				return err
 			}
 			post.add(func() {
-				Publish(context.WithoutCancel(ctx), chat.OwnerID, PushMessageDeleted, protocol.MessageDeleted{ID: string(id)})
+				Publish(context.WithoutCancel(ctx), chat.OwnerID, PushMessageDeleted, protocol.MessageDeleted{ID: id})
 			})
 		}
 		return queueSessionInputsFor(ctx, tx, chat.OwnerID, ses, ag, &post)
@@ -86,7 +86,7 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID model.ID) err
 	return SendInterrupt(ctx, ag.MachineID, ses.ID)
 }
 
-func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {
+func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
@@ -112,7 +112,7 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.T
 	return j, SendInterrupt(ctx, ag.MachineID, ses.ID)
 }
 
-func SendInterrupt(ctx context.Context, machineID, sessionID model.ID) error {
+func SendInterrupt(ctx context.Context, machineID, sessionID string) error {
 	in := protocol.Input{Mode: protocol.ModeInterrupt, PromptRequest: acp.PromptRequest{SessionID: acp.SessionID(sessionID)}}
 	env := protocol.Envelope{Type: protocol.TypeSessionDeliver, Payload: mustJSON(in)}
 	ack, err := Send(ctx, machineID, env)

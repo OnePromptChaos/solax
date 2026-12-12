@@ -31,7 +31,7 @@ func stub[T any](t *testing.T, v *T, fn T) {
 
 type env struct {
 	clock        *fakeClock
-	disconnected []model.ID
+	disconnected []string
 	owner        model.Owner
 	human        model.Actor
 }
@@ -45,7 +45,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { model.Close() })
 	e := &env{clock: &fakeClock{t: time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)}}
 	stub(t, &service.Now, e.clock.now)
-	stub(t, &service.Disconnect, func(id model.ID) { e.disconnected = append(e.disconnected, id) })
+	stub(t, &service.Disconnect, func(id string) { e.disconnected = append(e.disconnected, id) })
 	var err error
 	if e.owner, err = service.InitOwner(ctx); err != nil {
 		t.Fatal(err)
@@ -69,12 +69,12 @@ func (e *env) machine(t *testing.T, name string, h byte, agents ...agentDef) mod
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: string(m.ID)}); err != nil {
+	if err := service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: m.ID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range agents {
 		_, err := service.CreateAgent(ctx, e.human, service.AgentSpec{
-			Machine: string(m.ID), Name: a.Name, Runtime: a.Runtime, Super: a.Role == "super",
+			Machine: m.ID, Name: a.Name, Runtime: a.Runtime, Super: a.Role == "super",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -321,7 +321,7 @@ func TestScopesAndRecall(t *testing.T) {
 	is(t, err, errs.ErrNotFound)
 
 	obj, err = service.Recall(ctx, e.human, "agent", backend.ID)
-	if err != nil || obj.Type != "agent" || !strings.Contains(obj.Summary, "backend@mac") || obj.Links["machine"] != string(m.ID) {
+	if err != nil || obj.Type != "agent" || !strings.Contains(obj.Summary, "backend@mac") || obj.Links["machine"] != m.ID {
 		t.Fatalf("recall agent = %+v, %v", obj, err)
 	}
 	obj, err = service.Recall(ctx, e.human, "machine", m.ID)
@@ -349,7 +349,7 @@ func TestScopesAndRecall(t *testing.T) {
 func TestSuperStatus(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
 	connect := func(m model.Machine) {
@@ -440,7 +440,7 @@ func TestSuperStatus(t *testing.T) {
 func TestSessionResetStartsFreshConversation(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
 	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{
@@ -510,7 +510,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 func TestSessionCommandsDecideCommandText(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
@@ -561,7 +561,7 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude}, agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	cmds := []command.Command{
 		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: command.ScopeSuper},
@@ -597,7 +597,7 @@ func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 func TestLostAckRetriesSameBatch(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
@@ -668,7 +668,7 @@ func TestAgentMaxConcurrent(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a')
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 
 	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "coder", Runtime: protocol.KindClaude})
 	if err != nil || ag.MaxConcurrent != 4 {
@@ -698,7 +698,7 @@ func TestAgentEffort(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a')
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 
 	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{
 		Machine: "mac", Name: "coder", Runtime: protocol.KindClaude, Model: "claude-sonnet-4-6", Effort: "high",
@@ -729,7 +729,7 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a')
-	stub(t, &service.Online, func(model.ID) bool { return true })
+	stub(t, &service.Online, func(string) bool { return true })
 	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "solax", Runtime: protocol.KindPi, Super: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +754,7 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ins) != 1 || ins[0].Text != "second" || ins[0].MessageID != string(second.ID) || ins[0].State != protocol.InputQueued {
+	if len(ins) != 1 || ins[0].Text != "second" || ins[0].MessageID != second.ID || ins[0].State != protocol.InputQueued {
 		t.Fatalf("staged inputs = %+v, want queued 'second' linked to %s", ins, second.ID)
 	}
 }

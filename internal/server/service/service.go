@@ -13,12 +13,12 @@ import (
 
 var (
 	Now  = time.Now
-	Send = func(ctx context.Context, machineID model.ID, env protocol.Envelope) (protocol.Ack, error) {
+	Send = func(ctx context.Context, machineID string, env protocol.Envelope) (protocol.Ack, error) {
 		return protocol.Ack{}, errs.ErrUnavailable
 	}
-	Online     = func(machineID model.ID) bool { return false }
-	Disconnect = func(machineID model.ID) {}
-	Publish    = func(ctx context.Context, ownerID model.ID, event string, payload any) {}
+	Online     = func(machineID string) bool { return false }
+	Disconnect = func(machineID string) {}
+	Publish    = func(ctx context.Context, ownerID, event string, payload any) {}
 	IssueToken = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
 	Wake       = func() {}
 )
@@ -44,7 +44,7 @@ func requireHuman(a model.Actor) error {
 	return nil
 }
 
-func owned(a model.Actor, owner model.ID) error {
+func owned(a model.Actor, owner string) error {
 	if a.OwnerID == "" || a.OwnerID != owner {
 		return errs.ErrNotFound
 	}

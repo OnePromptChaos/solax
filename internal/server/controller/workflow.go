@@ -49,8 +49,8 @@ func ListWorkflows(c *gin.Context) {
 func GetWorkflow(c *gin.Context) {
 	ref := c.Param("workflow")
 	ctx, a := c.Request.Context(), middleware.Actor(c)
-	if strings.HasPrefix(ref, string(model.PrefixWorkflow)+"_") {
-		w, steps, err := service.WorkflowRun(ctx, a, model.ID(ref))
+	if strings.HasPrefix(ref, model.PrefixWorkflow+"_") {
+		w, steps, err := service.WorkflowRun(ctx, a, ref)
 		run := model.WireWorkflow(w, steps, true)
 		reply(c, http.StatusOK, protocol.WorkflowItem{Run: &run}, err)
 		return
@@ -64,7 +64,7 @@ func GetWorkflow(c *gin.Context) {
 }
 
 func CancelWorkflow(c *gin.Context) {
-	w, err := service.CancelWorkflow(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("workflow")))
+	w, err := service.CancelWorkflow(c.Request.Context(), middleware.Actor(c), c.Param("workflow"))
 	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
 }
 
@@ -73,6 +73,6 @@ func AnswerWorkflow(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	w, err := service.AnswerWorkflow(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("workflow")), r.Choice, r.Text)
+	w, err := service.AnswerWorkflow(c.Request.Context(), middleware.Actor(c), c.Param("workflow"), r.Choice, r.Text)
 	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
 }

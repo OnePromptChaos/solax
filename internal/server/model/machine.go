@@ -9,8 +9,8 @@ import (
 )
 
 type Machine struct {
-	ID        ID
-	OwnerID   ID
+	ID        string
+	OwnerID   string
 	Name      string
 	State     MachineState
 	TokenHash string
@@ -43,7 +43,7 @@ const PairTTL = 24 * time.Hour
 
 const machineCols = `id, owner_id, name, state, token_hash, pair_code, pair_until, last_seen, online, runtimes`
 
-func GetMachine(ctx context.Context, db Querier, id ID) (Machine, error) {
+func GetMachine(ctx context.Context, db Querier, id string) (Machine, error) {
 	return scanMachine(db.QueryRowContext(ctx, `SELECT `+machineCols+` FROM machines WHERE id = ?`, id))
 }
 
@@ -68,7 +68,7 @@ func SaveMachine(ctx context.Context, db Executor, m Machine) error {
 	return err
 }
 
-func ListMachines(ctx context.Context, db Querier, ownerID ID) ([]Machine, error) {
+func ListMachines(ctx context.Context, db Querier, ownerID string) ([]Machine, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+machineCols+` FROM machines WHERE owner_id = ? ORDER BY name, id`, ownerID)
 	return collect(rows, err, scanMachine)
 }

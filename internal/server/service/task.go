@@ -32,7 +32,7 @@ func Dispatch(ctx context.Context, a model.Actor, agentRef, projectRef, prompt s
 	return j, nil
 }
 
-func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectRef, prompt string, workflow model.ID) (j model.Task, launched bool, err error) {
+func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectRef, prompt, workflow string) (j model.Task, launched bool, err error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return model.Task{}, false, fmt.Errorf("%w: empty prompt", errs.ErrInvalid)
@@ -61,7 +61,7 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	if err != nil {
 		return model.Task{}, false, err
 	}
-	var chatID model.ID
+	var chatID string
 	if a.Kind == model.AuthorSuper && a.SessionID != "" {
 		if chatID, err = resolveChatID(ctx, tx, a.OwnerID, a.SessionID); err != nil {
 			return model.Task{}, false, err
@@ -109,7 +109,7 @@ func dispatched(ctx context.Context, j model.Task, launched bool) {
 	Wake()
 }
 
-func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, mode protocol.InputMode) (model.Task, error) {
+func FollowUp(ctx context.Context, a model.Actor, taskID, text string, mode protocol.InputMode) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
@@ -131,7 +131,7 @@ func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, 
 	return j, nil
 }
 
-func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, text string, mode protocol.InputMode, post *afterCommit) (model.Task, error) {
+func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID, text string, mode protocol.InputMode, post *afterCommit) (model.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return model.Task{}, fmt.Errorf("%w: empty text", errs.ErrInvalid)
@@ -180,7 +180,7 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 	return j, queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post)
 }
 
-func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID, text string) error {
+func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessionID, text string) error {
 	if _, _, ok := command.Parse(text); !ok {
 		return nil
 	}
@@ -199,7 +199,7 @@ func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessio
 	return nil
 }
 
-func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID) ([]command.Command, error) {
+func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionID string) ([]command.Command, error) {
 	if sessionID != "" {
 		cmds, err := model.LastSessionCommands(ctx, db, sessionID)
 		if err != nil || len(cmds) > 0 {
@@ -218,7 +218,7 @@ func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionI
 	return nil, nil
 }
 
-func CancelTask(ctx context.Context, a model.Actor, taskID model.ID) (model.Task, error) {
+func CancelTask(ctx context.Context, a model.Actor, taskID string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
@@ -250,7 +250,7 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 	if err != nil {
 		return j, err
 	}
-	ids := make([]model.ID, len(pending))
+	ids := make([]string, len(pending))
 	for i, in := range pending {
 		ids[i] = in.ID
 	}
@@ -282,7 +282,7 @@ func cancelTask(ctx context.Context, tx *sql.Tx, a model.Actor, j model.Task, po
 	post.add(func() {
 		ctx := context.WithoutCancel(ctx)
 		if ses.Live && Online(ag.MachineID) {
-			env := protocol.Envelope{Type: protocol.TypeSessionStop, Payload: mustJSON(protocol.SessionStop{SessionID: string(cancelled.SessionID), Reason: "task cancelled"})}
+			env := protocol.Envelope{Type: protocol.TypeSessionStop, Payload: mustJSON(protocol.SessionStop{SessionID: cancelled.SessionID, Reason: "task cancelled"})}
 			_, _ = Send(ctx, ag.MachineID, env)
 		}
 		Publish(ctx, cancelled.OwnerID, PushTask, wireTask(ctx, cancelled))
@@ -304,15 +304,15 @@ func Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) 
 	return model.ListTasks(ctx, model.ReadDB, a.OwnerID, limit)
 }
 
-func Task(ctx context.Context, a model.Actor, id model.ID) (model.Task, error) {
+func Task(ctx context.Context, a model.Actor, id string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
 	return ownedTask(ctx, model.ReadDB, a, id)
 }
 
-func ownedTask(ctx context.Context, db model.Querier, a model.Actor, id model.ID) (model.Task, error) {
-	if num, ok := protocol.ParseTaskNumber(string(id)); ok {
+func ownedTask(ctx context.Context, db model.Querier, a model.Actor, id string) (model.Task, error) {
+	if num, ok := protocol.ParseTaskNumber(id); ok {
 		j, err := model.GetTaskByNumber(ctx, db, a.OwnerID, num)
 		if err != nil {
 			return model.Task{}, fmt.Errorf("task %s: %w", id, err)
@@ -333,7 +333,7 @@ func taskTag(j model.Task) string {
 	if j.Number > 0 {
 		return fmt.Sprintf("%s %s", j.ID, j.Code())
 	}
-	return string(j.ID)
+	return j.ID
 }
 
 func publishTask(ctx context.Context, j model.Task) {

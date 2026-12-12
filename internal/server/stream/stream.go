@@ -9,7 +9,6 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -21,7 +20,7 @@ const (
 
 type Stream struct {
 	mu   sync.RWMutex
-	subs map[model.ID]map[*sub]struct{}
+	subs map[string]map[*sub]struct{}
 }
 
 type sub struct {
@@ -34,11 +33,11 @@ func newSub() *sub { return &sub{ch: make(chan []byte, queueSize), lag: make(cha
 
 func (sb *sub) lost() { sb.once.Do(func() { close(sb.lag) }) }
 
-func New() *Stream { return &Stream{subs: map[model.ID]map[*sub]struct{}{}} }
+func New() *Stream { return &Stream{subs: map[string]map[*sub]struct{}{}} }
 
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 
-func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner model.ID) {
+func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 	sb := newSub()
 	s.add(owner, sb)
 	defer s.remove(owner, sb)
@@ -85,7 +84,7 @@ func (s *Stream) Serve(w http.ResponseWriter, r *http.Request, owner model.ID) {
 	}
 }
 
-func (s *Stream) Publish(ctx context.Context, ownerID model.ID, event string, payload any) {
+func (s *Stream) Publish(ctx context.Context, ownerID, event string, payload any) {
 	push := protocol.Push{Event: event}
 	if payload != nil {
 		p, err := json.Marshal(payload)
@@ -109,7 +108,7 @@ func (s *Stream) Publish(ctx context.Context, ownerID model.ID, event string, pa
 	}
 }
 
-func (s *Stream) add(owner model.ID, sb *sub) {
+func (s *Stream) add(owner string, sb *sub) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.subs[owner] == nil {
@@ -118,7 +117,7 @@ func (s *Stream) add(owner model.ID, sb *sub) {
 	s.subs[owner][sb] = struct{}{}
 }
 
-func (s *Stream) remove(owner model.ID, sb *sub) {
+func (s *Stream) remove(owner string, sb *sub) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.subs[owner], sb)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/js"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -53,12 +52,12 @@ type Runner struct {
 	wg     sync.WaitGroup
 
 	mu   sync.Mutex
-	runs map[model.ID]*run
+	runs map[string]*run
 }
 
 func New(log *slog.Logger) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runner{ctx: ctx, cancel: cancel, log: log, lim: js.DefaultLimits, runs: map[model.ID]*run{}}
+	return &Runner{ctx: ctx, cancel: cancel, log: log, lim: js.DefaultLimits, runs: map[string]*run{}}
 }
 
 func (r *Runner) Close() {
@@ -105,7 +104,7 @@ func (r *Runner) compile(ctx context.Context, source string) (*js.Module, error)
 	return js.Link(entry, map[string]*js.Module{"solax:script": script, "solax:prelude": prelude})
 }
 
-func (r *Runner) Start(id model.ID) {
+func (r *Runner) Start(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.runs[id]; ok || r.ctx.Err() != nil {
@@ -121,7 +120,7 @@ func (r *Runner) Start(id model.ID) {
 	}()
 }
 
-func (r *Runner) Stop(id model.ID) {
+func (r *Runner) Stop(id string) {
 	r.mu.Lock()
 	rn := r.runs[id]
 	r.mu.Unlock()
@@ -130,7 +129,7 @@ func (r *Runner) Stop(id model.ID) {
 	}
 }
 
-func (r *Runner) Wake(id model.ID) {
+func (r *Runner) Wake(id string) {
 	r.mu.Lock()
 	rn := r.runs[id]
 	r.mu.Unlock()
@@ -150,7 +149,7 @@ func (r *Runner) Resume(ctx context.Context) error {
 	return nil
 }
 
-func (r *Runner) done(id model.ID) {
+func (r *Runner) done(id string) {
 	r.mu.Lock()
 	delete(r.runs, id)
 	r.mu.Unlock()

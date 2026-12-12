@@ -20,7 +20,7 @@ import (
 )
 
 type run struct {
-	id     model.ID
+	id     string
 	r      *Runner
 	cancel context.CancelCauseFunc
 	w      model.Workflow
@@ -266,7 +266,7 @@ func (rn *run) task(ctx context.Context, c js.Call) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			st.TargetID, st.State = string(j.ID), model.StepPending
+			st.TargetID, st.State = j.ID, model.StepPending
 		}
 		return rn.await(ctx, st, o.Schema)
 	})
@@ -313,7 +313,7 @@ func (rn *run) await(ctx context.Context, st model.WorkflowStep, schema json.Raw
 		var j model.Task
 		err := rn.waitFor(ctx, func() (bool, error) {
 			var err error
-			j, err = model.GetTask(ctx, model.ReadDB, model.ID(st.TargetID))
+			j, err = model.GetTask(ctx, model.ReadDB, st.TargetID)
 			return j.State.Terminal(), err
 		})
 		if err != nil {
@@ -321,7 +321,7 @@ func (rn *run) await(ctx context.Context, st model.WorkflowStep, schema json.Raw
 		}
 		ag, _ := model.GetAgent(ctx, model.ReadDB, j.AgentID)
 		p, _ := model.GetProject(ctx, model.ReadDB, j.ProjectID)
-		oc := outcome{ID: string(j.ID), SessionID: string(j.SessionID), Agent: ag.Name, Project: p.Name, State: string(j.State),
+		oc := outcome{ID: j.ID, SessionID: j.SessionID, Agent: ag.Name, Project: p.Name, State: string(j.State),
 			Result: clip(j.Result, resultClip), Error: j.Error}
 		if j.State == model.TaskDone && schema != nil {
 			data, err := answer(j.Result, schema)
@@ -481,7 +481,7 @@ func (rn *run) recall(ctx context.Context, c js.Call) (any, error) {
 		return nil, err
 	}
 	return rn.step(ctx, o.spec("recall", ident, n), c.Seq, func(st model.WorkflowStep) (json.RawMessage, error) {
-		obj, err := service.Recall(ctx, service.WorkflowActor(rn.w), kind, model.ID(id))
+		obj, err := service.Recall(ctx, service.WorkflowActor(rn.w), kind, id)
 		if err != nil {
 			return nil, err
 		}

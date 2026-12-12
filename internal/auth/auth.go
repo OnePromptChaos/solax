@@ -58,11 +58,11 @@ func KindOf(token string) (Kind, bool) {
 
 type Claims struct {
 	Kind      Kind
-	Subject   model.ID
-	OwnerID   model.ID
+	Subject   string
+	OwnerID   string
 	Super     bool
-	Task      model.ID
-	SessionID model.ID
+	Task      string
+	SessionID string
 	Expires   time.Time
 }
 
@@ -98,7 +98,7 @@ func Verify(ctx context.Context, token string) (Claims, error) {
 	}
 }
 
-func CreateClient(ctx context.Context, ownerID model.ID, name string) (string, model.ClientToken, error) {
+func CreateClient(ctx context.Context, ownerID, name string) (string, model.ClientToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", model.ClientToken{}, fmt.Errorf("%w: a token needs a name", errs.ErrInvalid)
@@ -126,7 +126,7 @@ func CreateClient(ctx context.Context, ownerID model.ID, name string) (string, m
 	return token, ct, nil
 }
 
-func RevokeClient(ctx context.Context, id model.ID) error {
+func RevokeClient(ctx context.Context, id string) error {
 	ct, err := model.GetClient(ctx, model.ReadDB, id)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func RevokeClient(ctx context.Context, id model.ID) error {
 	return model.SaveClient(ctx, model.WriteDB, ct)
 }
 
-func ListClients(ctx context.Context, ownerID model.ID) ([]model.ClientToken, error) {
+func ListClients(ctx context.Context, ownerID string) ([]model.ClientToken, error) {
 	if ownerID == "" {
 		var err error
 		if ownerID, err = model.GetDefaultOwner(ctx, model.ReadDB); err != nil {
@@ -171,11 +171,11 @@ func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
 }
 
 type agentClaims struct {
-	AgentID   model.ID  `json:"a"`
-	OwnerID   model.ID  `json:"o"`
+	AgentID   string    `json:"a"`
+	OwnerID   string    `json:"o"`
 	Super     bool      `json:"s,omitempty"`
-	Task      model.ID  `json:"j,omitempty"`
-	SessionID model.ID  `json:"e,omitempty"`
+	Task      string    `json:"j,omitempty"`
+	SessionID string    `json:"e,omitempty"`
 	Expires   time.Time `json:"x"`
 }
 
