@@ -74,8 +74,8 @@ func (s *Store) SyncLocal(l Local) (bool, error) {
 	if !ok || p.Server != l.Server || l.Token == "" {
 		return false, nil
 	}
-	if old, err := s.secrets.Get(LocalName); err == nil && old == l.Token {
+	if old, err := s.keychain.Get(LocalName); err == nil && old == l.Token {
 		return false, nil
 	}
-	return true, s.secrets.Set(LocalName, l.Token)
+	return true, s.keychain.Set(LocalName, l.Token)
 }

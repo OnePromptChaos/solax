@@ -36,7 +36,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	profiles, err := profile.Open(path, profile.Keychain{Service: keychainService})
+	profiles, err := profile.Open(path, profile.Keychain{Binary: "/usr/bin/security", Service: keychainService})
 	if err != nil {
 		log.Fatal(err)
 	}

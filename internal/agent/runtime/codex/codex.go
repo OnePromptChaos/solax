@@ -18,7 +18,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/framing"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
@@ -107,7 +106,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		kick: make(chan struct{}, 1), done: make(chan struct{}),
 		seen: map[string]bool{}, skills: map[string]string{}, cmds: command.Merge(builtinCommands, terminalCommands),
 	}
-	s.peer = framing.NewPeer(p.Stdout, p.Stdin, s)
+	s.peer = newPeer(p.Stdout, p.Stdin)
 	go s.run()
 
 	hctx, cancel := context.WithTimeout(ctx, startTimeout)
@@ -148,14 +147,14 @@ type threadResult struct {
 }
 
 func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread, error) {
-	err := s.peer.Call(ctx, "initialize", map[string]any{
+	err := s.peer.call(ctx, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "solax", "title": "Solax", "version": "0.1.0"},
 		"capabilities": map[string]any{"experimentalApi": true},
 	}, nil)
 	if err != nil {
 		return thread{}, fmt.Errorf("initialize: %w", err)
 	}
-	if err := s.peer.Notify(ctx, "initialized", map[string]any{}); err != nil {
+	if err := s.peer.notify("initialized", map[string]any{}); err != nil {
 		return thread{}, err
 	}
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
@@ -168,7 +167,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		if e := spec.EffortValue(); e != "" {
 			params["config"] = map[string]any{"model_reasoning_effort": e}
 		}
-		if err = s.peer.Call(ctx, "thread/resume", params, &res); err == nil {
+		if err = s.peer.call(ctx, "thread/resume", params, &res); err == nil {
 			return res.Thread, nil
 		}
 	}
@@ -188,7 +187,7 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
 		params["developerInstructions"] = instr
 	}
-	if err := s.peer.Call(ctx, "thread/start", params, &res); err != nil {
+	if err := s.peer.call(ctx, "thread/start", params, &res); err != nil {
 		return thread{}, fmt.Errorf("thread/start: %w", err)
 	}
 	if res.Thread.ID == "" {
@@ -218,7 +217,7 @@ func (s *session) loadCommands(ctx context.Context) (changed bool, err error) {
 		params["cwds"] = []string{s.spec.Dir}
 	}
 	var res skillsResult
-	if err := s.peer.Call(ctx, "skills/list", params, &res); err != nil {
+	if err := s.peer.call(ctx, "skills/list", params, &res); err != nil {
 		return false, err
 	}
 	skillPaths := map[string]string{}
@@ -297,7 +296,7 @@ func fullAccess() map[string]any {
 
 type session struct {
 	p       *proc.Proc
-	peer    *framing.Peer
+	peer    *peer
 	em      *proc.Emitter
 	log     io.Writer
 	spec    agent.SessionSpec
@@ -350,7 +349,7 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		if turn == "" {
 			return agent.Accepted{}, nil
 		}
-		return agent.Accepted{}, s.peer.Call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
+		return agent.Accepted{}, s.peer.call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
 	case protocol.ModeCommand:
 		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 	case protocol.ModePrompt:
@@ -388,7 +387,7 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		s.mu.Lock()
 		s.dec.NoteSteer(id, in.Text())
 		s.mu.Unlock()
-		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images()), "expectedTurnId": turn}, nil)
+		err = s.peer.call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images()), "expectedTurnId": turn}, nil)
 		if err != nil {
 			s.mu.Lock()
 			s.dec.DropInput(id)
@@ -446,7 +445,7 @@ func (s *session) slash(th string) slash.Router {
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				if err := s.peer.Call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
+				if err := s.peer.call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
 					return agent.Accepted{}, err
 				}
 				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
@@ -498,7 +497,7 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 	if e := s.spec.EffortValue(); e != "" {
 		params["effort"] = e
 	}
-	if err := s.peer.Call(ctx, "turn/start", params, &res); err != nil {
+	if err := s.peer.call(ctx, "turn/start", params, &res); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -520,8 +519,8 @@ func (s *session) remind(ctx context.Context, th string, in protocol.Input) (str
 			"content": []map[string]any{{"type": "input_text", "text": r}},
 		}
 	}
-	err := s.peer.Call(ctx, "thread/inject_items", map[string]any{"threadId": th, "items": items}, nil)
-	if _, ok := errors.AsType[*framing.RPCError](err); ok {
+	err := s.peer.call(ctx, "thread/inject_items", map[string]any{"threadId": th, "items": items}, nil)
+	if _, ok := errors.AsType[*rpcError](err); ok {
 		return agent.InlineReminders(in), nil
 	}
 	return in.Text(), err
@@ -679,7 +678,7 @@ func linkProfileResource(base, home, name string) error {
 	return os.Symlink(src, dst)
 }
 
-func (s *session) HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte) {
+func (s *session) handleNotification(method string, params json.RawMessage) {
 	if method == "skills/changed" {
 		select {
 		case s.kick <- struct{}{}:
@@ -705,7 +704,7 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.em.Emit(evs...)
 }
 
-func (s *session) HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
+func (s *session) handleRequest(method string, params json.RawMessage) (any, *rpcError) {
 	if method == "mcpServer/elicitation/request" {
 		res, why := answerElicitation(params)
 		if why != "" {
@@ -716,7 +715,7 @@ func (s *session) HandleRequest(ctx context.Context, method string, params json.
 	}
 	res, ok := approve(method, params)
 	if !ok {
-		return nil, &framing.RPCError{Code: -32601, Message: "solax: unsupported request " + method}
+		return nil, &rpcError{Code: -32601, Message: "solax: unsupported request " + method}
 	}
 	fmt.Fprintf(s.log, "solax: approved %s\n", method)
 	return res, nil
@@ -744,7 +743,7 @@ func approve(method string, params json.RawMessage) (any, bool) {
 }
 
 func (s *session) run() {
-	if err := s.peer.Run(context.Background()); err != nil {
+	if err := s.readMessages(); err != nil {
 		fmt.Fprintf(s.log, "solax: rpc: %v\n", err)
 	}
 	close(s.done)

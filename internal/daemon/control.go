@@ -1,4 +1,4 @@
-package control
+package daemon
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/svc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -25,14 +26,8 @@ type Status struct {
 	Sessions  map[string]protocol.SessionState `json:"sessions"`
 }
 
-type Daemon interface {
-	Status() Status
-	Reload(ctx context.Context) error
-	Stop()
-	Logs(ctx context.Context, w io.Writer, follow bool) error
-}
-
-func Serve(ctx context.Context, path string, d Daemon) error {
+func (d *Daemon) serveControl(ctx context.Context) error {
+	path := d.paths.Socket()
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
 	if err != nil {
@@ -43,7 +38,7 @@ func Serve(ctx context.Context, path string, d Daemon) error {
 		ln.Close()
 		return err
 	}
-	srv := &http.Server{Handler: handler(d), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: d.controlHandler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
@@ -54,22 +49,22 @@ func Serve(ctx context.Context, path string, d Daemon) error {
 	return nil
 }
 
-func handler(d Daemon) http.Handler {
+func (d *Daemon) controlHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(d.Status())
+		_ = json.NewEncoder(w).Encode(d.status())
 	})
 	mux.HandleFunc("POST /reload", func(w http.ResponseWriter, r *http.Request) {
-		if err := d.Reload(r.Context()); err != nil {
+		if err := d.reload(r.Context()); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	})
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-		go d.Stop()
+		go d.stop()
 	})
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
-		_ = d.Logs(r.Context(), flushWriter{w}, r.URL.Query().Get("follow") == "1")
+		_ = svc.Tail(r.Context(), d.paths.Log(), flushWriter{w}, r.URL.Query().Get("follow") == "1")
 	})
 	return mux
 }

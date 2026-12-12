@@ -1,4 +1,4 @@
-package framing
+package codex
 
 import (
 	"context"
@@ -9,27 +9,23 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/austiecodes/solax/internal/agent/framing"
 )
 
-type RPCError struct {
+type rpcError struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-func (e *RPCError) Error() string { return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message) }
+func (e *rpcError) Error() string { return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message) }
 
-var ErrClosed = errors.New("framing: rpc peer closed")
+var errPeerClosed = errors.New("framing: rpc peer closed")
 
-type Handler interface {
-	HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error)
-	HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte)
-}
-
-type Peer struct {
-	r *Reader
-	w *Writer
-	h Handler
+type peer struct {
+	r *framing.Reader
+	w *framing.Writer
 
 	next    atomic.Int64
 	mu      sync.Mutex
@@ -42,14 +38,15 @@ type rpcMessage struct {
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
-	Error  *RPCError       `json:"error,omitempty"`
+	Error  *rpcError       `json:"error,omitempty"`
 }
 
-func NewPeer(r io.Reader, w io.Writer, h Handler) *Peer {
-	return &Peer{r: NewReader(r), w: NewWriter(w), h: h, pending: map[string]chan rpcMessage{}}
+func newPeer(r io.Reader, w io.Writer) *peer {
+	return &peer{r: framing.NewReader(r), w: framing.NewWriter(w), pending: map[string]chan rpcMessage{}}
 }
 
-func (p *Peer) Run(ctx context.Context) error {
+func (s *session) readMessages() error {
+	p := s.peer
 	defer p.closeAll()
 	for {
 		rec, err := p.r.Next()
@@ -65,13 +62,14 @@ func (p *Peer) Run(ctx context.Context) error {
 		}
 		switch {
 		case m.Method != "" && len(m.ID) > 0:
-			p.answer(ctx, m)
+			s.answer(m)
 		case m.Method != "":
-			p.h.HandleNotification(ctx, m.Method, m.Params, rec)
+			s.handleNotification(m.Method, m.Params)
 		case len(m.ID) > 0:
+			id := idKey(m.ID)
 			p.mu.Lock()
-			ch, ok := p.pending[idKey(m.ID)]
-			delete(p.pending, idKey(m.ID))
+			ch, ok := p.pending[id]
+			delete(p.pending, id)
 			p.mu.Unlock()
 			if ok {
 				ch <- m
@@ -80,33 +78,29 @@ func (p *Peer) Run(ctx context.Context) error {
 	}
 }
 
-func (p *Peer) answer(ctx context.Context, m rpcMessage) {
-	res, err := p.h.HandleRequest(ctx, m.Method, m.Params)
+func (s *session) answer(m rpcMessage) {
+	res, err := s.handleRequest(m.Method, m.Params)
 	out := map[string]any{"id": m.ID}
 	if err != nil {
-		var re *RPCError
-		if !errors.As(err, &re) {
-			re = &RPCError{Code: -32603, Message: err.Error()}
-		}
-		out["error"] = re
+		out["error"] = err
 	} else {
 		out["result"] = res
 	}
-	_ = p.w.Write(out)
+	_ = s.peer.w.Write(out)
 }
 
-func (p *Peer) Call(ctx context.Context, method string, params, out any) error {
-	id := strconv.FormatInt(p.next.Add(1), 10)
+func (p *peer) call(ctx context.Context, method string, params, out any) error {
+	n := p.next.Add(1)
+	id := strconv.FormatInt(n, 10)
 	ch := make(chan rpcMessage, 1)
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return ErrClosed
+		return errPeerClosed
 	}
 	p.pending[id] = ch
 	p.mu.Unlock()
 
-	n, _ := strconv.ParseInt(id, 10, 64)
 	if err := p.w.Write(map[string]any{"id": n, "method": method, "params": params}); err != nil {
 		p.drop(id)
 		return err
@@ -117,7 +111,7 @@ func (p *Peer) Call(ctx context.Context, method string, params, out any) error {
 		return ctx.Err()
 	case m, ok := <-ch:
 		if !ok {
-			return ErrClosed
+			return errPeerClosed
 		}
 		if m.Error != nil {
 			return m.Error
@@ -129,17 +123,17 @@ func (p *Peer) Call(ctx context.Context, method string, params, out any) error {
 	}
 }
 
-func (p *Peer) Notify(ctx context.Context, method string, params any) error {
+func (p *peer) notify(method string, params any) error {
 	return p.w.Write(map[string]any{"method": method, "params": params})
 }
 
-func (p *Peer) drop(id string) {
+func (p *peer) drop(id string) {
 	p.mu.Lock()
 	delete(p.pending, id)
 	p.mu.Unlock()
 }
 
-func (p *Peer) closeAll() {
+func (p *peer) closeAll() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.closed = true

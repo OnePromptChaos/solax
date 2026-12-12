@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"database/sql"
 	jsonv2 "encoding/json/v2"
 	"time"
 
@@ -50,11 +51,11 @@ func GetMessage(ctx context.Context, db Querier, id ID) (Message, error) {
 	return scanMessage(db.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id = ?`, id))
 }
 
-func AppendMessage(ctx context.Context, db QueryExecutor, m Message) (Message, error) {
+func AppendMessage(ctx context.Context, tx *sql.Tx, m Message) (Message, error) {
 	if m.OwnerID == "" {
 		return m, errs.ErrInvalid
 	}
-	err := db.QueryRowContext(ctx, `UPDATE owners SET super_seq = super_seq + 1 WHERE id = ? RETURNING super_seq`,
+	err := tx.QueryRowContext(ctx, `UPDATE owners SET super_seq = super_seq + 1 WHERE id = ? RETURNING super_seq`,
 		m.OwnerID).Scan(&m.Seq)
 	if err != nil {
 		return m, mapErr(err)
@@ -65,7 +66,7 @@ func AppendMessage(ctx context.Context, db QueryExecutor, m Message) (Message, e
 			return m, err
 		}
 	}
-	_, err = exec(ctx, db, `INSERT INTO messages(`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = exec(ctx, tx, `INSERT INTO messages(`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.OwnerID, m.ChatID, m.Seq, m.Author.Kind, m.Author.ID, m.Kind, m.Text, string(payload), ms(m.CreatedAt))
 	return m, err
 }

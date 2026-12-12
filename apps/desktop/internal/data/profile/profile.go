@@ -19,20 +19,14 @@ type Profile struct {
 	Server string `json:"server"`
 }
 
-type Secrets interface {
-	Get(profile string) (string, error)
-	Set(profile, token string) error
-	Delete(profile string) error
-}
-
 type file struct {
 	Current  string    `json:"current"`
 	Profiles []Profile `json:"profiles"`
 }
 
 type Store struct {
-	path    string
-	secrets Secrets
+	path     string
+	keychain Keychain
 
 	mu       sync.Mutex
 	profiles []Profile
@@ -47,8 +41,8 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "solax", "desktop", "profiles.json"), nil
 }
 
-func Open(path string, s Secrets) (*Store, error) {
-	st := &Store{path: path, secrets: s}
+func Open(path string, keychain Keychain) (*Store, error) {
+	st := &Store{path: path, keychain: keychain}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
@@ -77,7 +71,7 @@ func (s *Store) Current() (Profile, string, error) {
 	if !ok {
 		return Profile{}, "", ErrNoProfile
 	}
-	token, err := s.secrets.Get(p.Name)
+	token, err := s.keychain.Get(p.Name)
 	if err != nil {
 		return p, "", fmt.Errorf("token of profile %q: %w", p.Name, err)
 	}
@@ -96,7 +90,7 @@ func (s *Store) Save(p Profile, token string) error {
 		return errors.New("a profile needs a name and a server URL")
 	}
 	if token = strings.TrimSpace(token); token != "" {
-		if err := s.secrets.Set(p.Name, token); err != nil {
+		if err := s.keychain.Set(p.Name, token); err != nil {
 			return err
 		}
 	}
@@ -143,7 +137,7 @@ func (s *Store) Remove(name string) error {
 	if err := s.write(); err != nil {
 		return err
 	}
-	return s.secrets.Delete(name)
+	return s.keychain.Delete(name)
 }
 
 func (s *Store) find(name string) (Profile, bool) {
@@ -171,11 +165,12 @@ func (s *Store) write() error {
 }
 
 type Keychain struct {
+	Binary  string
 	Service string
 }
 
 func (k Keychain) Get(profile string) (string, error) {
-	out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", k.Service, "-a", profile, "-w").Output()
+	out, err := exec.Command(k.Binary, "find-generic-password", "-s", k.Service, "-a", profile, "-w").Output()
 	if err != nil {
 		return "", fmt.Errorf("keychain: no token for %q", profile)
 	}
@@ -183,7 +178,7 @@ func (k Keychain) Get(profile string) (string, error) {
 }
 
 func (k Keychain) Set(profile, token string) error {
-	out, err := exec.Command("/usr/bin/security", "add-generic-password", "-U", "-s", k.Service, "-a", profile, "-w", token).CombinedOutput()
+	out, err := exec.Command(k.Binary, "add-generic-password", "-U", "-s", k.Service, "-a", profile, "-w", token).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("keychain: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -191,6 +186,6 @@ func (k Keychain) Set(profile, token string) error {
 }
 
 func (k Keychain) Delete(profile string) error {
-	_ = exec.Command("/usr/bin/security", "delete-generic-password", "-s", k.Service, "-a", profile).Run()
+	_ = exec.Command(k.Binary, "delete-generic-password", "-s", k.Service, "-a", profile).Run()
 	return nil
 }

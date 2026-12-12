@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 
@@ -167,9 +168,9 @@ func MarkClaimSent(ctx context.Context, db Executor, batch ID, ids []ID) (int, e
 // UnqueueInputs keeps the unsent inputs of a session from starting a turn.
 // It deletes the user inputs, turns the system inputs into notes and
 // releases all claims. It returns the messages of the deleted inputs.
-func UnqueueInputs(ctx context.Context, db QueryExecutor, sessionID ID) ([]ID, error) {
+func UnqueueInputs(ctx context.Context, tx *sql.Tx, sessionID ID) ([]ID, error) {
 	const user = `session_id = ? AND sent = 0 AND system = 0 AND mode != 'note'`
-	rows, err := db.QueryContext(ctx, `SELECT message_id FROM inputs WHERE `+user+` AND message_id != ''`, sessionID)
+	rows, err := tx.QueryContext(ctx, `SELECT message_id FROM inputs WHERE `+user+` AND message_id != ''`, sessionID)
 	msgs, err := collect(rows, err, func(s scanner) (ID, error) {
 		var id ID
 		return id, s.Scan(&id)
@@ -177,10 +178,10 @@ func UnqueueInputs(ctx context.Context, db QueryExecutor, sessionID ID) ([]ID, e
 	if err != nil {
 		return nil, err
 	}
-	if _, err := exec(ctx, db, `DELETE FROM inputs WHERE `+user, sessionID); err != nil {
+	if _, err := exec(ctx, tx, `DELETE FROM inputs WHERE `+user, sessionID); err != nil {
 		return nil, err
 	}
-	_, err = exec(ctx, db, `UPDATE inputs SET batch = '', mode = CASE WHEN system = 1 THEN 'note' ELSE mode END
+	_, err = exec(ctx, tx, `UPDATE inputs SET batch = '', mode = CASE WHEN system = 1 THEN 'note' ELSE mode END
 		WHERE session_id = ? AND sent = 0`, sessionID)
 	return msgs, err
 }

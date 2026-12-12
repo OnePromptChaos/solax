@@ -11,7 +11,9 @@ import (
 )
 
 func TestGoldenToolAndText(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindPi, "tool_and_text.jsonl"))
+	d := NewDecoder()
+	d.NoteInput()
+	evs := agenttest.Replay(t, d, agenttest.Transcript(protocol.KindPi, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	if _, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn); !ok {
 		t.Fatalf("last event = %+v, want end_turn", evs[len(evs)-1])
@@ -31,7 +33,9 @@ func TestGoldenToolAndText(t *testing.T) {
 }
 
 func TestGoldenErrorRetry(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindPi, "error_retry.jsonl"))
+	d := NewDecoder()
+	d.NoteInput()
+	evs := agenttest.Replay(t, d, agenttest.Transcript(protocol.KindPi, "error_retry.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateError)
 	if !ok || end.Error.Message != "Connection error." {

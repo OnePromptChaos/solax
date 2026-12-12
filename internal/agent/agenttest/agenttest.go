@@ -36,12 +36,6 @@ func Decode(t *testing.T, d Decoder, path string) []protocol.Event {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	switch n := d.(type) {
-	case interface{ NoteInput() }:
-		n.NoteInput()
-	case interface{ NoteInput(id, text string) }:
-		n.NoteInput("input-1", "prompt")
-	}
 	var out []protocol.Event
 	r := framing.NewReader(f)
 	for {

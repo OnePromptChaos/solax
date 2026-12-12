@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,12 +16,10 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/daemon/conn"
-	"github.com/austiecodes/solax/internal/daemon/control"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
-	"github.com/austiecodes/solax/internal/svc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -108,7 +105,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	})
 
 	errc := make(chan error, 2)
-	go func() { errc <- control.Serve(ctx, d.paths.Socket(), d) }()
+	go func() { errc <- d.serveControl(ctx) }()
 	go func() { errc <- d.conn.Run(ctx) }()
 	go d.watchRuntimes(ctx, runtimeWatch)
 
@@ -137,9 +134,9 @@ func (d *Daemon) sessionEnv(e protocol.SessionEnsure) map[string]string {
 	return env
 }
 
-func (d *Daemon) Status() control.Status {
+func (d *Daemon) status() Status {
 	cfg := d.config()
-	st := control.Status{
+	st := Status{
 		PID: os.Getpid(), Version: Version, Machine: cfg.Machine.Name, Backend: cfg.Backend.URL,
 		Connected: d.conn.Connected(),
 	}
@@ -149,7 +146,7 @@ func (d *Daemon) Status() control.Status {
 	return st
 }
 
-func (d *Daemon) Reload(ctx context.Context) error {
+func (d *Daemon) reload(ctx context.Context) error {
 	cfg, err := d.paths.LoadEffective()
 	if err != nil {
 		return err
@@ -164,16 +161,6 @@ func (d *Daemon) Reload(ctx context.Context) error {
 	d.cfg = cfg
 	d.mu.Unlock()
 	return d.conn.Send(ctx, protocol.Envelope{Type: protocol.TypeHello, Payload: mustJSON(d.hello(ctx))})
-}
-
-func (d *Daemon) Stop() {
-	if d.stop != nil {
-		d.stop()
-	}
-}
-
-func (d *Daemon) Logs(ctx context.Context, w io.Writer, follow bool) error {
-	return svc.Tail(ctx, d.paths.Log(), w, follow)
 }
 
 func (d *Daemon) handle(ctx context.Context, env protocol.Envelope) protocol.Ack {

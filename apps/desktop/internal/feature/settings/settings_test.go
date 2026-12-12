@@ -22,15 +22,9 @@ const (
 	tokenField = "sxc_…"
 )
 
-type mem map[string]string
-
-func (m mem) Get(p string) (string, error) { return m[p], nil }
-func (m mem) Set(p, t string) error        { m[p] = t; return nil }
-func (m mem) Delete(p string) error        { delete(m, p); return nil }
-
 func store(t *testing.T, ps ...profile.Profile) *profile.Store {
 	t.Helper()
-	st, err := profile.Open(filepath.Join(t.TempDir(), "profiles.json"), mem{})
+	st, err := profile.Open(filepath.Join(t.TempDir(), "profiles.json"), profile.Keychain{Binary: "../../../testdata/security", Service: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

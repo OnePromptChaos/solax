@@ -11,7 +11,9 @@ import (
 )
 
 func TestGoldenToolAndText(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindClaude, "tool_and_text.jsonl"))
+	d := NewDecoder()
+	d.NoteInput("input-1", "prompt")
+	evs := agenttest.Replay(t, d, agenttest.Transcript(protocol.KindClaude, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	if _, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn); !ok {
 		t.Fatalf("last event = %+v, want end_turn", evs[len(evs)-1])

@@ -31,11 +31,6 @@ type Executor interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-type QueryExecutor interface {
-	Querier
-	Executor
-}
-
 func Open(ctx context.Context, path string) error {
 	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file::memory:") {
 		return fmt.Errorf("model: a file path is required: %w", errs.ErrInvalid)
