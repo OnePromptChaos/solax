@@ -48,7 +48,7 @@ func TestShots(t *testing.T) {
 					sup := &s.Agents[1]
 					sup.Runtime, sup.Effort, sup.SessionID = protocol.KindClaude, "high", "ses_s"
 					s.Sessions["ses_s"] = remote.Session{Events: []protocol.Event{
-						{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Model: "claude-opus-5-5"})}},
+						remotetest.Event(1, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted, Model: "claude-opus-5-5"}.Update()),
 					}}
 				})
 			},
@@ -176,7 +176,7 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 }
 
 func followSample(cn *connector) {
-	seedSample(cn, liveSession([]protocol.Event{{Seq: 1, At: time.Now(), UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}))
+	seedSample(cn, liveSession([]protocol.Event{remotetest.Event(1, time.Now(), remotetest.Bash("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))}))
 }
 
 func liveSession(evs []protocol.Event) func(*remote.Snapshot) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -112,9 +113,8 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID model.ID) (model.T
 }
 
 func SendInterrupt(ctx context.Context, machineID, sessionID model.ID) error {
-	env := protocol.Envelope{Type: protocol.TypeSessionDeliver, Payload: mustJSON(protocol.SessionDeliver{
-		SessionID: string(sessionID), Input: protocol.Input{Mode: protocol.ModeInterrupt},
-	})}
+	in := protocol.Input{Mode: protocol.ModeInterrupt, PromptRequest: acp.PromptRequest{SessionID: acp.SessionID(sessionID)}}
+	env := protocol.Envelope{Type: protocol.TypeSessionDeliver, Payload: mustJSON(in)}
 	ack, err := Send(ctx, machineID, env)
 	if err != nil {
 		return err

@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime/claude"
 	"github.com/austiecodes/solax/internal/agent/runtime/codex"
 	"github.com/austiecodes/solax/internal/agent/runtime/pi"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -89,23 +90,30 @@ func TestTurnAnswer(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var completed []*protocol.Turn
+			var answers []string
 			for _, record := range tc.records {
 				events, err := tc.decoder.Decode([]byte(record))
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, e := range events {
-					if e.Type() == protocol.TurnCompleted {
-						completed = append(completed, e.Turn())
+					idle, ok := protocol.StateOf(e.Update).(acp.StateUpdateIdle)
+					if !ok {
+						continue
 					}
+					end, ok := idle.Value.As[acp.IdleStateUpdateEndTurn]()
+					if !ok {
+						t.Fatalf("turn ended with %s, want end_turn", idle.Value.Tag())
+					}
+					answer, ok := protocol.Answer(end)
+					if !ok {
+						t.Fatal("end_turn has no answer")
+					}
+					answers = append(answers, answer)
 				}
 			}
-			if len(completed) != 1 || completed[0].Answer == nil {
-				t.Fatalf("want one completion with an explicit answer, got %+v", completed)
-			}
-			if got := *completed[0].Answer; got != tc.want {
-				t.Errorf("answer = %q, want %q", got, tc.want)
+			if len(answers) != 1 || answers[0] != tc.want {
+				t.Errorf("answers = %q, want [%q]", answers, tc.want)
 			}
 		})
 	}

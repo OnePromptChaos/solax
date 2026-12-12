@@ -8,42 +8,66 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestMixedSessionHistory(t *testing.T) {
+func TestSessionEvents(t *testing.T) {
 	open(t)
 	ctx := t.Context()
-	const id ID = "ses_history"
-	const old = `{"session_id":"ses_history","seq":1,"type":"session.started","session":{"commands":[{"name":"old"}]}}`
-	if _, err := WriteDB.ExecContext(ctx, "INSERT INTO session_events(session_id,seq,type,payload) VALUES (?,?,?,?)", id, 1, "session.started", old); err != nil {
+	const id ID = "ses_events"
+	event := func(seq uint64, u acp.SessionUpdate) protocol.Event {
+		e := protocol.NewEvent("", u)
+		e.SessionID, e.Seq = acp.SessionID(id), seq
+		return e
+	}
+	if commands, err := LastSessionCommands(ctx, ReadDB, id); err != nil || commands != nil {
+		t.Fatalf("commands of a session without events = %v (%v), want none", commands, err)
+	}
+	for _, e := range []protocol.Event{
+		event(1, command.Update([]command.Command{{Name: "old"}})),
+		event(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Model: "m1"}.Update()),
+		event(3, command.Update([]command.Command{{Name: "build", ArgsHint: "target"}})),
+	} {
+		if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || !fresh {
+			t.Fatalf("insert %d: %v (%v)", e.Seq, fresh, err)
+		}
+	}
+	if fresh, err := AddSessionEvent(ctx, WriteDB, id, event(3, protocol.Running(protocol.CauseInput))); err != nil || fresh {
+		t.Fatalf("duplicate seq: %v (%v)", fresh, err)
+	}
+
+	tags := map[int]string{}
+	rows, err := ReadDB.QueryContext(ctx, "SELECT seq, type, payload FROM session_events WHERE session_id = ? ORDER BY seq", id)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq int
+		var tag string
+		var payload []byte
+		if err := rows.Scan(&seq, &tag, &payload); err != nil {
+			t.Fatal(err)
+		}
+		n, err := acp.Decode[acp.UpdateSessionNotification](payload)
+		if err != nil || n.Update.Tag() != tag {
+			t.Fatalf("row %d: type %q, payload %s (%v)", seq, tag, payload, err)
+		}
+		tags[seq] = tag
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if tags[1] != "available_commands_update" || tags[2] != string(protocol.LifecycleStarted) {
+		t.Fatalf("stored types = %v", tags)
+	}
+
 	commands, err := LastSessionCommands(ctx, ReadDB, id)
-	if err != nil || len(commands) != 1 || commands[0].Name != "old" {
-		t.Fatalf("legacy commands: %v (%v)", commands, err)
-	}
-	info := protocol.SessionInfo{Commands: []command.Command{{Name: "build", ArgsHint: "target"}}}
-	e := protocol.NewEvent("", protocol.Lifecycle(protocol.SessionUpdated, info))
-	e.SessionID, e.Seq = acp.SessionID(id), 2
-	if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || !fresh {
-		t.Fatalf("insert: %v (%v)", fresh, err)
-	}
-	if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || fresh {
-		t.Fatalf("duplicate: %v (%v)", fresh, err)
-	}
-	var tag string
-	var payload []byte
-	if err := ReadDB.QueryRowContext(ctx, "SELECT type,payload FROM session_events WHERE session_id=? AND seq=2", id).Scan(&tag, &payload); err != nil {
-		t.Fatal(err)
-	}
-	n, err := acp.Decode[acp.UpdateSessionNotification](payload)
-	if err != nil || tag != "available_commands_update" || n.Update.Tag() != tag {
-		t.Fatalf("stored payload: %s (%v)", payload, err)
-	}
-	commands, err = LastSessionCommands(ctx, ReadDB, id)
 	if err != nil || len(commands) != 1 || commands[0].Name != "build" || commands[0].ArgsHint != "target" {
-		t.Fatalf("ACP commands: %v (%v)", commands, err)
+		t.Fatalf("last commands = %v (%v), want build with its hint", commands, err)
 	}
-	events, err := ListSessionEvents(ctx, ReadDB, id, 0, 10)
-	if err != nil || len(events) != 2 || events[0].Type() != protocol.SessionStarted || events[1].Type() != protocol.SessionUpdated || events[1].Seq != 2 {
-		t.Fatalf("mixed history: %+v (%v)", events, err)
+	events, err := ListSessionEvents(ctx, ReadDB, id, 1, 10)
+	if err != nil || len(events) != 2 || events[0].Seq != 2 || events[1].Seq != 3 {
+		t.Fatalf("events after seq 1 = %+v (%v)", events, err)
+	}
+	if l, ok := protocol.LifecycleOf(events[0].Update); !ok || l.Kind != protocol.LifecycleStarted || l.Model != "m1" || events[0].SessionID != acp.SessionID(id) {
+		t.Fatalf("event 2 = %+v, want the start with model m1", events[0])
 	}
 }

@@ -131,7 +131,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		s.cleanupTemp()
 		return nil, err
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands()...))
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands())...)
 	s.mu.Unlock()
 	return s, nil
 }
@@ -331,11 +331,9 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	if model == "" {
 		model = s.spec.Model
 	}
-	s.em.Emit(
-		agent.UserMessage(call.ID, call.Input.Text()),
-		agent.SessionReset(s.ref, model, s.dec.Commands()),
-		agent.CommandCompleted(),
-	)
+	s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
+	s.em.Emit(agent.SessionReset(s.ref, model, s.dec.Commands())...)
+	s.em.Emit(agent.CommandCompleted())
 	// The next input can start a clean process. Publish the reset first.
 	return agent.Accepted{Handled: true}, nil
 }
@@ -399,7 +397,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		evs, derr := s.dec.Decode(rec)
 		if s.inputAfterInterrupt {
 			for _, ev := range evs {
-				if item := ev.Item(); ev.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
+				if _, ok := ev.Update.As[acp.SessionUpdateUserMessage](); ok {
 					s.interruptSent, s.inputAfterInterrupt = false, false
 					break
 				}
@@ -410,7 +408,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 			s.ref.NativeID = s.dec.SessionID
 		}
 		if derr != nil {
-			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 		} else {
 			s.em.Emit(evs...)
 		}

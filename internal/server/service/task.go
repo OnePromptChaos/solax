@@ -8,6 +8,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -352,55 +353,58 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 	if j.State == model.TaskCancelled {
 		return false
 	}
-	switch ev.Type() {
-	case protocol.TurnStarted:
+	switch s := protocol.StateOf(ev.Update).(type) {
+	case acp.StateUpdateRunning:
 		j.State, j.Result, j.Error = model.TaskRunning, "", ""
 		return true
-	case protocol.ItemCompleted:
-		item := ev.Item()
-		if j.State == model.TaskRunning && item != nil && item.Kind == protocol.ItemAgentMessage && strings.TrimSpace(item.Text) != "" {
-			j.Result = item.Text
-			return true
-		}
-	case protocol.TurnCompleted:
-		turn := ev.Turn()
-		if turn == nil {
-			return false
-		}
-		switch turn.Status {
-		case protocol.TurnOK:
+	case acp.StateUpdateIdle:
+		switch end := s.Value.Variant().(type) {
+		case acp.IdleStateUpdateEndTurn:
 			j.State = model.TaskDone
-			if turn.Answer != nil {
-				j.Result = *turn.Answer
+			if answer, ok := protocol.Answer(end); ok {
+				j.Result = answer
 			}
-		case protocol.TurnInterrupted:
+		case acp.IdleStateUpdateCancelled:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "interrupted"
-		default:
+		case acp.IdleStateUpdateError:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "turn failed"
-			if turn.Error != nil && turn.Error.Message != "" {
-				j.Error = turn.Error.Message
+			if end.Error != nil && end.Error.Message != "" {
+				j.Error = end.Error.Message
 			}
+		default:
+			j.State, j.Result, j.Error = model.TaskFailed, "", "agent stopped: "+s.Value.Tag()
 		}
 		return true
-	case protocol.CommandCompleted:
-		if j.State == model.TaskQueued {
-			j.State, j.Result, j.Error = model.TaskDone, "", ""
+	}
+	switch u := ev.Update.Variant().(type) {
+	case acp.SessionUpdateAgentMessage:
+		text := protocol.Text(u.Content.Or(nil))
+		if j.State == model.TaskRunning && strings.TrimSpace(text) != "" {
+			j.Result = text
 			return true
 		}
-	case protocol.NoticeEmitted:
-		notice := ev.Notice()
-		if notice == nil || notice.Code != protocol.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
+	case acp.SessionUpdateNotice:
+		if protocol.NoticeCode(u) != protocol.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
 			return false
 		}
-		j.State, j.Result, j.Error = model.TaskFailed, "", notice.Message
+		j.State, j.Result, j.Error = model.TaskFailed, "", u.Title
 		return true
-	case protocol.SessionExitedEvent:
-		if !j.State.Terminal() {
-			j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
-			if info := ev.Session(); info != nil && info.Reason != "" {
-				j.Error += ": " + info.Reason
+	case acp.SessionUpdateCustom:
+		l, _ := protocol.LifecycleOf(ev.Update)
+		switch l.Kind {
+		case protocol.LifecycleCommandDone:
+			if j.State == model.TaskQueued {
+				j.State, j.Result, j.Error = model.TaskDone, "", ""
+				return true
 			}
-			return true
+		case protocol.LifecycleExited:
+			if !j.State.Terminal() {
+				j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
+				if l.Reason != "" {
+					j.Error += ": " + l.Reason
+				}
+				return true
+			}
 		}
 	}
 	return false

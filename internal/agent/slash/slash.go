@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -74,7 +75,12 @@ func (r Router) Dispatch(ctx context.Context, id string, in protocol.Input, em *
 			markSeen(in.Ref())
 		}
 		if em != nil {
-			em.Emit(agent.UserMessage(call.ID, in.Text()), UnsupportedNotice(call.Command), agent.CommandCompleted())
+			msg := fmt.Sprintf("/%s is not supported: %s", call.Command.Name, call.Command.Unsupported)
+			em.Emit(
+				protocol.NewEvent("", protocol.UserMessage(call.ID, in.Text())),
+				protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, "command_unsupported", msg)),
+				agent.CommandCompleted(),
+			)
 		}
 		return agent.Accepted{Handled: true}, nil
 	}
@@ -104,16 +110,8 @@ func Terminal(name, desc string) command.Command {
 	}
 }
 
-func UnsupportedNotice(cmd command.Command) protocol.Event {
-	return agent.Notice("", "error", "command_unsupported", fmt.Sprintf("/%s is not supported: %s", cmd.Name, cmd.Unsupported))
-}
-
-func SettleError(em *proc.Emitter, code, msg string) agent.Accepted {
-	em.Emit(agent.Notice("", "error", code, msg), agent.CommandCompleted())
-	return agent.Accepted{Handled: true}
-}
-
-func SettleWarn(em *proc.Emitter, code, msg string) agent.Accepted {
-	em.Emit(agent.Notice("", "warn", code, msg), agent.CommandCompleted())
+// Settle ends a slash command that failed or that the user cancelled.
+func Settle(em *proc.Emitter, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
+	em.Emit(protocol.NewEvent("", protocol.Notice(severity, code, msg)), agent.CommandCompleted())
 	return agent.Accepted{Handled: true}
 }

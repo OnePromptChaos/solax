@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -96,6 +97,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		}
 	}
 	in.SetRef(string(used[0]))
+	in.SessionID = acp.SessionID(sid)
 	d.Input = in
 	if !ses.Live {
 		ens, err := ensureFor(ctx, db, ses, ag, m)

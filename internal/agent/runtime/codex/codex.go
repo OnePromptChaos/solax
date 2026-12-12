@@ -135,7 +135,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if _, err := s.loadCommands(hctx); err != nil {
 		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
 	}
-	s.em.Emit(agent.SessionStarted(ref, model, Caps, s.commands()...))
+	s.em.Emit(agent.SessionStarted(ref, model, Caps, s.commands())...)
 	go s.refresh()
 	return s, nil
 }
@@ -265,7 +265,7 @@ func (s *session) refresh() {
 		case err != nil:
 			fmt.Fprintf(s.log, "solax: skills/list: %v\n", err)
 		case changed:
-			s.em.Emit(agent.SessionUpdated(s.Ref(), "", s.commands()))
+			s.em.Emit(agent.Commands(s.commands()))
 		}
 	}
 }
@@ -379,7 +379,7 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 			return agent.Accepted{}, err
 		}
 		s.markSeen(in.Ref())
-		s.em.Emit(agent.UserMessage(id, in.Text()))
+		s.em.Emit(protocol.NewEvent("", protocol.UserMessage(id, in.Text())))
 		return agent.Accepted{}, nil
 	case protocol.ModeSteer:
 		if turn == "" {
@@ -442,14 +442,16 @@ func (s *session) slash(th string) slash.Router {
 				if model == "" {
 					model = s.spec.Model
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()), agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
+				s.em.Emit(agent.SessionReset(ref, model, cmds)...)
+				s.em.Emit(agent.CommandCompleted())
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
 				if err := s.peer.Call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
 					return agent.Accepted{}, err
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 				return agent.Accepted{}, nil
 			},
 		},
@@ -482,7 +484,7 @@ func (s *session) slash(th string) slash.Router {
 				}
 				return agent.Accepted{}, err
 			}
-			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+			s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 			return agent.Accepted{}, nil
 		},
 	}
@@ -527,13 +529,13 @@ func (s *session) remind(ctx context.Context, th string, in protocol.Input) (str
 	return in.Text(), err
 }
 
-func input(text string, images []protocol.Image) []map[string]any {
+func input(text string, images []acp.ContentBlockImage) []map[string]any {
 	out := []map[string]any{}
 	if text != "" {
 		out = append(out, map[string]any{"type": "text", "text": text})
 	}
 	for _, img := range images {
-		out = append(out, map[string]any{"type": "image", "url": "data:" + img.MimeType + ";base64," + img.Data})
+		out = append(out, map[string]any{"type": "image", "url": "data:" + string(img.MIMEType) + ";base64," + img.Data})
 	}
 	return out
 }
@@ -694,10 +696,10 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.mu.Lock()
 	evs, err := s.dec.Notification(method, params)
 	for _, e := range evs {
-		switch e.Type() {
-		case protocol.TurnStarted:
+		switch protocol.StateOf(e.Update).(type) {
+		case acp.StateUpdateRunning:
 			s.turn = e.TurnID
-		case protocol.TurnCompleted:
+		case acp.StateUpdateIdle:
 			s.turn, s.ended = "", e.TurnID
 		}
 	}
@@ -714,7 +716,7 @@ func (s *session) HandleRequest(ctx context.Context, method string, params json.
 		res, why := answerElicitation(params)
 		if why != "" {
 			_, turn := s.state()
-			s.em.Emit(agent.Notice(turn, "warn", "elicitation_cancelled", why))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "elicitation_cancelled", why)))
 		}
 		return res, nil
 	}
@@ -757,7 +759,7 @@ func (s *session) run() {
 	s.mu.Unlock()
 	var tail []protocol.Event
 	if turn != "" {
-		tail = append(tail, agent.TurnCompleted(turn, protocol.TurnFailed, "agent process exited", nil))
+		tail = append(tail, protocol.NewEvent(turn, protocol.Failed("agent process exited", nil)))
 	}
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, proc.LastLine(s.p.StderrTail())))...)
 	s.em.Close()

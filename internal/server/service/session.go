@@ -7,6 +7,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -63,7 +64,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		}
 		owner = m.OwnerID
 		note = protocol.SessionEventNote{SessionID: string(ses.ID), Agent: ag.Name, TaskID: string(ses.TaskID), Super: ag.Role == model.RoleSuper, Event: ev}
-		if !ev.Type().Reliable() {
+		if protocol.ChannelOf(ev.Update) != protocol.ChannelReliable {
 			return nil
 		}
 		if fresh, err = model.AddSessionEvent(ctx, tx, ses.ID, ev); err != nil || !fresh {
@@ -71,57 +72,62 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		}
 		now := clock()
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
-		var consumed bool
-		switch ev.Type() {
-		case protocol.SessionStarted:
-			ses.State, ses.Live = protocol.SessionIdle, true
-			if info := ev.Session(); info != nil {
-				ref := info.Ref
-				ses.Ref = &ref
-			}
-		case protocol.SessionUpdated, protocol.SessionReset:
-			if info := ev.Session(); info != nil && (ev.Type() == protocol.SessionReset || info.Ref.NativeID != "") {
-				ref := info.Ref
-				ses.Ref = &ref
-			}
-		case protocol.TurnStarted:
-			ses.State = protocol.SessionBusy
-		case protocol.TurnCompleted:
-			ses.State, wake = protocol.SessionIdle, true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
-				return err
-			}
-		case protocol.CommandCompleted:
-			wake = true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
-				return err
-			}
-		case protocol.ItemCompleted:
-			if item := ev.Item(); item != nil && item.Kind == protocol.ItemUserMessage {
-				if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(item.ID)); err != nil {
+		var consumed, stateChanged bool
+		switch u := ev.Update.Variant().(type) {
+		case acp.SessionUpdateStateUpdate:
+			switch u.Value.Variant().(type) {
+			case acp.StateUpdateRunning:
+				ses.State, stateChanged = protocol.SessionBusy, true
+			case acp.StateUpdateIdle:
+				ses.State, wake, stateChanged = protocol.SessionIdle, true, true
+				if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
 					return err
 				}
 			}
-		case protocol.SessionExitedEvent:
-			ses.State, ses.Live, wake = model.SessionStopped, false, true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
+		case acp.SessionUpdateUserMessage:
+			if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(u.MessageID)); err != nil {
 				return err
+			}
+		case acp.SessionUpdateCustom:
+			l, _ := protocol.LifecycleOf(ev.Update)
+			switch l.Kind {
+			case protocol.LifecycleStarted:
+				ses.State, ses.Live, stateChanged = protocol.SessionIdle, true, true
+				if l.Ref != nil {
+					ses.Ref = l.Ref
+				}
+			case protocol.LifecycleUpdated:
+				if l.Ref != nil && l.Ref.NativeID != "" {
+					ses.Ref = l.Ref
+				}
+			case protocol.LifecycleReset:
+				if l.Ref != nil {
+					ses.Ref = l.Ref
+				}
+			case protocol.LifecycleCommandDone:
+				wake, stateChanged = true, true
+				if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
+					return err
+				}
+			case protocol.LifecycleExited:
+				ses.State, ses.Live, wake, stateChanged = model.SessionStopped, false, true, true
+				if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
+					return err
+				}
 			}
 		}
 		ses.UpdatedAt = now
 		if err := model.SaveSession(ctx, tx, ses); err != nil {
 			return err
 		}
-		if consumed {
+		switch {
+		case consumed:
 			if err := queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post); err != nil {
 				return err
 			}
-		} else {
-			switch ev.Type() {
-			case protocol.SessionStarted, protocol.TurnStarted, protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
-				if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
-					return err
-				}
+		case stateChanged:
+			if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
+				return err
 			}
 		}
 		if ses.TaskID == "" {

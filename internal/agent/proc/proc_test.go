@@ -12,7 +12,7 @@ import (
 func TestEmitterOrderAndNoBlock(t *testing.T) {
 	e := NewEmitter("ses_1")
 	for range 10000 {
-		e.Emit(protocol.MessageChunk("turn", "msg", "x"))
+		e.Emit(protocol.NewEvent("turn", protocol.MessageChunk("msg", "x")))
 	}
 	e.Close()
 	e.Emit(protocol.NewEvent("", protocol.Running("")))

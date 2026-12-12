@@ -12,10 +12,27 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+// startCommands reads the first events of s: the commands that s offers and
+// the start.
+func startCommands(t *testing.T, s agent.Session) []command.Command {
+	t.Helper()
+	e := <-s.Events()
+	u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	if !ok {
+		t.Fatalf("first event = %+v, want available_commands_update", e)
+	}
+	if e := <-s.Events(); protocol.LifecycleKind(e.Update.Tag()) != protocol.LifecycleStarted {
+		t.Fatalf("second event = %+v, want session_started", e)
+	}
+	return command.FromACP(u.AvailableCommands)
+}
 
 func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
 	t.Helper()
@@ -299,14 +316,14 @@ done
 	}
 	defer s.Close(ctx)
 
-	started := <-s.Events()
-	if started.Type() != protocol.SessionStarted || len(started.Session().Commands) < 4 {
-		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session())
+	cmds := startCommands(t, s)
+	if len(cmds) < 4 {
+		t.Fatalf("commands = %+v, want supported and unsupported commands", cmds)
 	}
-	if started.Session().Commands[2].Name != "demo-skill" || started.Session().Commands[2].Description != "Demo short" {
-		t.Fatalf("skill command = %+v", started.Session().Commands[2])
+	if cmds[2].Name != "demo-skill" || cmds[2].Description != "Demo short" {
+		t.Fatalf("skill command = %+v", cmds[2])
 	}
-	if resume, ok := command.Match(started.Session().Commands, "resume"); !ok || resume.Unsupported != command.UnsupportedTerminal {
+	if resume, ok := command.Match(cmds, "resume"); !ok || resume.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("resume command = (%+v, %v), want terminal unsupported", resume, ok)
 	}
 
@@ -317,15 +334,13 @@ done
 	var sawReset, sawDone bool
 	for !sawDone {
 		e := <-s.Events()
-		if e.Type() == protocol.SessionReset && e.Session().Ref.NativeID == "th_2" {
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "th_2" {
 			sawReset = true
 		}
-		if e.Type() == protocol.CommandCompleted {
-			sawDone = true
-		}
+		sawDone = protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone
 	}
 	if !sawReset {
-		t.Fatal("missing SessionReset after /clear")
+		t.Fatal("missing session_reset after /clear")
 	}
 
 	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/resume", "c_unsup")})
@@ -335,10 +350,10 @@ done
 	var sawUnsup bool
 	for {
 		e := <-s.Events()
-		if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "command_unsupported" {
+		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
-		if e.Type() == protocol.CommandCompleted {
+		if protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone {
 			break
 		}
 	}
@@ -439,9 +454,9 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			done = e.Type() == protocol.TurnCompleted && e.TurnID == "turn_1"
+			done = agenttest.TurnEnded(e) && e.TurnID == "turn_1"
 		case <-timeout:
-			t.Fatal("no TurnCompleted for turn_1")
+			t.Fatal("turn_1 did not end")
 		}
 	}
 
@@ -506,8 +521,8 @@ done
 		}
 		return out
 	}
-	if e := <-s.Events(); e.Type() != protocol.SessionStarted || !slices.Equal(supported(e.Session().Commands), []string{"new", "compact", "alpha"}) {
-		t.Fatalf("first event = %+v, want SessionStarted with supported [new compact alpha]", e)
+	if got := supported(startCommands(t, s)); !slices.Equal(got, []string{"new", "compact", "alpha"}) {
+		t.Fatalf("supported commands = %q, want [new compact alpha]", got)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("reload", "in_1")}); err != nil {
@@ -518,8 +533,8 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			if e.Type() == protocol.SessionUpdated {
-				updates = append(updates, supported(e.Session().Commands))
+			if u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate](); ok {
+				updates = append(updates, supported(command.FromACP(u.AvailableCommands)))
 			}
 		case <-timeout:
 			done = true
@@ -669,10 +684,10 @@ done
 	var sawPromptMsg, sawTurnStart bool
 	for !(sawPromptMsg && sawTurnStart) {
 		e := <-s.Events()
-		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().ID == "in_1" {
+		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "in_1" {
 			sawPromptMsg = true
 		}
-		if e.Type() == protocol.TurnStarted {
+		if agenttest.TurnStarted(e) {
 			sawTurnStart = true
 		}
 	}
@@ -686,17 +701,17 @@ done
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	var userMsgs []protocol.Item
+	var userMsgs []string
 	for {
 		e := <-s.Events()
-		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage {
-			userMsgs = append(userMsgs, *e.Item())
+		if _, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok {
+			userMsgs = append(userMsgs, agenttest.ID(e.Update)+"="+agenttest.Text(e.Update))
 		}
-		if e.Type() == protocol.TurnCompleted {
+		if agenttest.TurnEnded(e) {
 			break
 		}
 	}
-	if len(userMsgs) != 1 || userMsgs[0].ID != "in_2" || userMsgs[0].Text != "focus on BiuBot" {
-		t.Fatalf("steer user messages = %+v, want single in_2", userMsgs)
+	if want := []string{"in_2=focus on BiuBot"}; !slices.Equal(userMsgs, want) {
+		t.Fatalf("steer user messages = %q, want %q", userMsgs, want)
 	}
 }

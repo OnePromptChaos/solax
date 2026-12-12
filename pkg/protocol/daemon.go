@@ -76,11 +76,6 @@ type SessionEnsure struct {
 	LastSeq       uint64         `json:"last_seq,omitempty"`
 }
 
-type SessionDeliver struct {
-	SessionID string
-	Input     Input
-}
-
 type SessionResolve struct {
 	SessionID string                        `json:"session_id"`
 	RequestID string                        `json:"request_id"`

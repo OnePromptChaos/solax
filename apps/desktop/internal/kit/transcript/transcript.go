@@ -9,6 +9,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -23,12 +24,16 @@ const (
 	blockWorking
 )
 
+// Live is the text of a message or a thought that the agent still streams.
 type Live struct {
-	Kind string
-	Text string
+	Thought bool
+	Text    string
 }
 
-func LiveItems[L ~struct{ Kind, Text string }](m map[string]L) map[string]Live {
+func LiveItems[L ~struct {
+	Thought bool
+	Text    string
+}](m map[string]L) map[string]Live {
 	if len(m) == 0 {
 		return nil
 	}
@@ -50,16 +55,28 @@ type Block struct {
 	ev    chatEvent
 }
 
+type stepKind int
+
+const (
+	stepThought stepKind = iota
+	stepTool
+)
+
+// step is a thought or a tool call. call holds the merged updates of a tool
+// call; status is the status of either kind.
 type step struct {
 	id     string
-	kind   protocol.ItemKind
+	kind   stepKind
 	text   string
-	tool   *protocol.ToolCall
-	status protocol.ItemStatus
+	call   acp.SessionUpdateToolCallUpdate
+	meta   protocol.ToolMeta
+	status acp.ToolCallStatus
 	took   time.Duration
 }
 
-func (s step) running() bool { return s.status == protocol.StatusInProgress }
+func (s step) running() bool {
+	return s.status == acp.ToolCallStatusPending || s.status == acp.ToolCallStatusInProgress
+}
 
 func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block {
 	var t builder
@@ -68,38 +85,66 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 	var work *protocol.Event
 	for i := range evs {
 		e := &evs[i]
-		item := e.Item()
-		if e.Type() == protocol.TurnStarted || (work == nil && item != nil && item.Kind != protocol.ItemUserMessage) {
+		if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateRunning); ok || (work == nil && agentWork(e.Update)) {
 			work = e
 		}
 		before := len(t.blocks)
 		var origin *protocol.Event
-		switch e.Type() {
-		case protocol.ItemStarted:
-			if item == nil {
+		ends := false
+		switch u := e.Update.Variant().(type) {
+		case acp.SessionUpdateUserMessage:
+			if text := strings.TrimSpace(protocol.Text(u.Content.Or(nil))); text != "" {
+				t.blocks = append(t.blocks, Block{kind: blockUser, key: string(u.MessageID), text: text})
+			}
+			ends = true
+		case acp.SessionUpdateAgentMessage:
+			id := string(u.MessageID)
+			content, done := u.Content.Get()
+			if !done {
+				started[id], itemWork[id] = e.At, work
 				continue
 			}
-			started[item.ID] = e.At
-			itemWork[item.ID] = work
-			if item.Kind == protocol.ItemToolCall && item.Tool != nil {
-				t.addStep(step{id: item.ID, kind: protocol.ItemToolCall, tool: item.Tool, status: protocol.StatusInProgress})
-				origin = itemWork[item.ID]
+			origin = itemWork[id]
+			if text := strings.TrimSpace(protocol.Text(content)); text != "" {
+				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: text})
 			}
-		case protocol.ItemCompleted:
-			if item != nil {
-				origin = itemWork[item.ID]
-				t.item(item, took(started[item.ID], e.At))
+		case acp.SessionUpdateAgentThought:
+			id := string(u.MessageID)
+			content, done := u.Content.Get()
+			if !done {
+				started[id], itemWork[id] = e.At, work
+				continue
 			}
-		case protocol.TurnCompleted:
-			turn := e.Turn()
-			t.endTurn(turn)
-			if turn != nil && turn.Error != nil {
-				t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(turn.Error.Message), warn: true})
+			origin = itemWork[id]
+			text, d := strings.TrimSpace(protocol.Text(content)), took(started[id], e.At)
+			if text != "" || d > 0 {
+				t.addStep(step{id: id, kind: stepThought, text: text, status: acp.ToolCallStatusCompleted, took: d})
 			}
-		case protocol.NoticeEmitted:
-			if n := e.Notice(); n != nil && n.Level != "info" {
-				t.note(Block{key: noteKey(*e), text: n.Message, warn: true})
+		case acp.SessionUpdateToolCallUpdate:
+			id := string(u.ToolCallID)
+			if _, ok := started[id]; !ok {
+				started[id], itemWork[id] = e.At, work
 			}
+			origin = itemWork[id]
+			t.toolCall(u, took(started[id], e.At))
+		case acp.SessionUpdateCompactionUpdate:
+			if status, _ := u.Status.Get(); status == acp.CompactionStatusCompleted {
+				t.note(Block{key: string(u.CompactionID), text: locales.Compacted()})
+			}
+		case acp.SessionUpdateNotice:
+			if u.Severity != acp.NoticeSeverityInfo {
+				t.note(Block{key: noteKey(*e), text: u.Title, warn: true})
+			}
+		case acp.SessionUpdateStateUpdate:
+			if idle, ok := u.Value.As[acp.StateUpdateIdle](); ok {
+				t.endTurn(idle)
+				if end, ok := idle.Value.As[acp.IdleStateUpdateError](); ok && end.Error != nil {
+					t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(end.Error.Message), warn: true})
+				}
+				ends = true
+			}
+		case acp.SessionUpdateCustom:
+			ends = protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleExited
 		}
 		if len(t.blocks) > before {
 			b := &t.blocks[before]
@@ -110,27 +155,22 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 				work = nil
 			}
 		}
-		if e.Type() == protocol.TurnCompleted || e.Type() == protocol.SessionExitedEvent {
-			work = nil
-		}
-		if e.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
+		if ends {
 			work = nil
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(live)) {
 		l := live[id]
 		start := earlierEvent(itemWork[id], work)
-		switch l.Kind {
-		case "reasoning":
+		switch {
+		case l.Thought:
 			before := len(t.blocks)
-			t.addStep(step{id: id, kind: protocol.ItemReasoning, text: l.Text, status: protocol.StatusInProgress})
+			t.addStep(step{id: id, kind: stepThought, text: l.Text, status: acp.ToolCallStatusInProgress})
 			if len(t.blocks) > before {
 				t.blocks[before].start = start
 			}
-		case "text":
-			if strings.TrimSpace(l.Text) != "" {
-				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: start})
-			}
+		case strings.TrimSpace(l.Text) != "":
+			t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: start})
 		}
 	}
 	if busy {
@@ -144,6 +184,16 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 		}
 	}
 	return t.blocks
+}
+
+// agentWork reports whether u is a part of the work of the agent in a turn.
+func agentWork(u acp.SessionUpdate) bool {
+	switch u.Variant().(type) {
+	case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought, acp.SessionUpdateToolCallUpdate,
+		acp.SessionUpdateCompactionUpdate, acp.SessionUpdatePlanUpdate:
+		return true
+	}
+	return false
 }
 
 func Activity(evs []protocol.Event, live map[string]Live) string {
@@ -164,10 +214,11 @@ type builder struct {
 
 type stepRef struct{ block, step int }
 
-func (t *builder) endTurn(turn *protocol.Turn) {
-	status := protocol.StatusInterrupted
-	if turn != nil && turn.Status == protocol.TurnOK {
-		status = protocol.StatusCompleted
+// endTurn ends the steps that still run when a turn ends.
+func (t *builder) endTurn(idle acp.StateUpdateIdle) {
+	status := acp.ToolCallStatusCancelled
+	if _, ok := idle.Value.As[acp.IdleStateUpdateEndTurn](); ok {
+		status = acp.ToolCallStatusCompleted
 	}
 	for i := range t.blocks {
 		for j := range t.blocks[i].steps {
@@ -178,27 +229,20 @@ func (t *builder) endTurn(turn *protocol.Turn) {
 	}
 }
 
-func (t *builder) item(it *protocol.Item, d time.Duration) {
-	switch it.Kind {
-	case protocol.ItemUserMessage:
-		if text := strings.TrimSpace(it.Text); text != "" {
-			t.blocks = append(t.blocks, Block{kind: blockUser, key: it.ID, text: text})
-		}
-	case protocol.ItemAgentMessage:
-		if text := strings.TrimSpace(it.Text); text != "" {
-			t.blocks = append(t.blocks, Block{kind: blockReply, key: it.ID, text: text})
-		}
-	case protocol.ItemReasoning:
-		if strings.TrimSpace(it.Text) != "" || d > 0 {
-			t.addStep(step{id: it.ID, kind: protocol.ItemReasoning, text: strings.TrimSpace(it.Text), status: it.Status, took: d})
-		}
-	case protocol.ItemToolCall:
-		if it.Tool != nil {
-			t.addStep(step{id: it.ID, kind: protocol.ItemToolCall, tool: it.Tool, status: it.Status, took: d})
-		}
-	case protocol.ItemCompaction:
-		t.note(Block{key: it.ID, text: locales.Compacted()})
+// toolCall merges u into the step of its tool call. took is the time since
+// the tool call started.
+func (t *builder) toolCall(u acp.SessionUpdateToolCallUpdate, took time.Duration) {
+	id := string(u.ToolCallID)
+	var call acp.SessionUpdateToolCallUpdate
+	if at, ok := t.stepAt[id]; ok {
+		call = t.blocks[at.block].steps[at.step].call
 	}
+	call = protocol.MergeToolCall(call, u)
+	s := step{id: id, kind: stepTool, call: call, meta: protocol.ToolMetaOf(call), status: call.Status.Or(acp.ToolCallStatusPending)}
+	if !s.running() {
+		s.took = took
+	}
+	t.addStep(s)
 }
 
 func (t *builder) addStep(s step) {
@@ -386,8 +430,8 @@ const legacyUserPrefix = "[user] "
 func chatInputEvents(msgs []protocol.Message, evs []protocol.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
-		if item := e.Item(); e.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
-			if text := item.Text; text != "" {
+		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok {
+			if text := protocol.Text(u.Content.Or(nil)); text != "" {
 				echoes[text] = append(echoes[text], e.Seq)
 			}
 		}
@@ -434,62 +478,124 @@ func WithWorking(blocks []Block, busy bool) []Block {
 	return append(blocks, Block{kind: blockWorking, key: "working"})
 }
 
-func toolVerb(t *protocol.ToolCall) string {
-	switch t.Class {
-	case protocol.ToolShell:
-		return locales.ToolRan()
-	case protocol.ToolFileRead:
-		return locales.ToolRead()
-	case protocol.ToolFileSearch:
-		return locales.ToolSearched()
-	case protocol.ToolFileChange:
-		return locales.ToolEdited()
-	case protocol.ToolWeb:
-		return locales.ToolFetched()
+func toolVerb(st step) string {
+	switch st.meta.Class {
 	case protocol.ToolSubagent:
 		return locales.ToolDelegated()
 	case protocol.ToolScript:
 		return locales.ToolRanScript()
 	}
-	return locales.ToolUsed(t.Name)
+	switch st.call.Kind.Or(acp.ToolKindOther) {
+	case acp.ToolKindExecute:
+		return locales.ToolRan()
+	case acp.ToolKindRead:
+		return locales.ToolRead()
+	case acp.ToolKindSearch:
+		return locales.ToolSearched()
+	case acp.ToolKindEdit, acp.ToolKindDelete, acp.ToolKindMove:
+		return locales.ToolEdited()
+	case acp.ToolKindFetch:
+		return locales.ToolFetched()
+	}
+	return locales.ToolUsed(st.call.Name.Or(""))
 }
 
-func toolArg(t *protocol.ToolCall) string {
-	if len(t.Files) > 0 {
-		paths := make([]string, len(t.Files))
-		for i, f := range t.Files {
-			paths[i] = f.Path
+func presentVerb(st step) string {
+	switch st.meta.Class {
+	case protocol.ToolSubagent:
+		return locales.ToolDelegating()
+	case protocol.ToolScript:
+		return locales.ToolRunning()
+	}
+	switch st.call.Kind.Or(acp.ToolKindOther) {
+	case acp.ToolKindExecute:
+		return locales.ToolRunning()
+	case acp.ToolKindRead:
+		return locales.ToolReading()
+	case acp.ToolKindSearch:
+		return locales.ToolSearching()
+	case acp.ToolKindEdit, acp.ToolKindDelete, acp.ToolKindMove:
+		return locales.ToolEditing()
+	case acp.ToolKindFetch:
+		return locales.ToolFetching()
+	}
+	return locales.ToolUsing(st.call.Name.Or(""))
+}
+
+func toolArg(st step) string {
+	if changes := fileChanges(st.call); len(changes) > 0 {
+		paths := make([]string, len(changes))
+		for i, c := range changes {
+			paths[i] = string(changedPath(c))
 		}
 		return text.Clip(strings.Join(paths, ", "), 120)
 	}
 	var in map[string]any
-	_ = json.Unmarshal(t.Input, &in)
+	_ = json.Unmarshal(st.call.RawInput, &in)
 	for _, k := range []string{"command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt"} {
 		if v, ok := in[k].(string); ok && v != "" {
 			return text.Clip(v, 120)
 		}
 	}
-	if t.Class == protocol.ToolMCP || t.Class == protocol.ToolOther {
+	if st.meta.Class == "" && st.call.Kind.Or(acp.ToolKindOther) == acp.ToolKindOther {
 		return ""
 	}
-	return t.Name
+	return st.call.Name.Or("")
+}
+
+func toolOutput(call acp.SessionUpdateToolCallUpdate) string {
+	return strings.TrimSpace(protocol.ToolText(call.Content.Or(nil)))
+}
+
+// fileChanges returns the changes in the diffs of a tool call.
+func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
+	var out []acp.DiffChange
+	for _, c := range call.Content.Or(nil) {
+		if d, ok := c.As[acp.ToolCallContentDiff](); ok {
+			out = append(out, d.Changes...)
+		}
+	}
+	return out
+}
+
+// changedPath returns the path of the file after the change c.
+func changedPath(c acp.DiffChange) acp.AbsolutePath {
+	switch v := c.Variant().(type) {
+	case acp.DiffChangeAdd:
+		return v.Path
+	case acp.DiffChangeDelete:
+		return v.Path
+	case acp.DiffChangeModify:
+		return v.Path
+	case acp.DiffChangeMove:
+		return v.Path
+	}
+	return ""
+}
+
+// changeLine describes the change c, for example "modify /src/main.go".
+func changeLine(c acp.DiffChange) string {
+	if m, ok := c.As[acp.DiffChangeMove](); ok {
+		return c.Tag() + " " + string(m.OldPath) + " → " + string(m.Path)
+	}
+	return c.Tag() + " " + string(changedPath(c))
 }
 
 func stepsTitle(b Block) string {
 	if b.live {
 		for _, s := range slices.Backward(b.steps) {
-			if s.running() && s.kind == protocol.ItemToolCall {
-				return strings.TrimSpace(presentVerb(s.tool) + " " + toolArg(s.tool))
+			if s.running() && s.kind == stepTool {
+				return strings.TrimSpace(presentVerb(s) + " " + toolArg(s))
 			}
 		}
-		if n := len(b.steps); n > 0 && b.steps[n-1].kind == protocol.ItemReasoning && b.steps[n-1].running() {
+		if n := len(b.steps); n > 0 && b.steps[n-1].kind == stepThought && b.steps[n-1].running() {
 			return locales.Thinking()
 		}
 		return locales.Working()
 	}
 	tools, thought := 0, time.Duration(0)
 	for _, s := range b.steps {
-		if s.kind == protocol.ItemToolCall {
+		if s.kind == stepTool {
 			tools++
 		} else {
 			thought += s.took
@@ -499,24 +605,6 @@ func stepsTitle(b Block) string {
 		return thoughtFor(thought)
 	}
 	return locales.ToolsUsed(tools)
-}
-
-func presentVerb(t *protocol.ToolCall) string {
-	switch t.Class {
-	case protocol.ToolShell, protocol.ToolScript:
-		return locales.ToolRunning()
-	case protocol.ToolFileRead:
-		return locales.ToolReading()
-	case protocol.ToolFileSearch:
-		return locales.ToolSearching()
-	case protocol.ToolFileChange:
-		return locales.ToolEditing()
-	case protocol.ToolWeb:
-		return locales.ToolFetching()
-	case protocol.ToolSubagent:
-		return locales.ToolDelegating()
-	}
-	return locales.ToolUsing(t.Name)
 }
 
 func thoughtFor(d time.Duration) string {

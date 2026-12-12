@@ -14,6 +14,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -40,11 +41,18 @@ func (s *sink) messages() []string {
 	defer s.mu.Unlock()
 	var out []string
 	for _, e := range s.evs {
-		if e.Type() == protocol.ItemCompleted && e.Item().Kind == protocol.ItemAgentMessage {
-			out = append(out, e.Item().Text)
+		if u, ok := e.Update.As[acp.SessionUpdateAgentMessage](); ok && !u.Content.IsZero() {
+			out = append(out, agenttest.Text(e.Update))
 		}
 	}
 	return out
+}
+
+// deliverCmd returns a session.deliver message with an input for the session.
+func deliverCmd(sessionID string, mode protocol.InputMode, text, ref string) protocol.Envelope {
+	in := protocol.Input{Mode: mode, PromptRequest: protocol.Prompt(text, ref)}
+	in.SessionID = acp.SessionID(sessionID)
+	return cmd(protocol.TypeSessionDeliver, in)
 }
 
 func cmd(typ protocol.MessageType, v any) protocol.Envelope {
@@ -78,8 +86,7 @@ func TestDeliverModes(t *testing.T) {
 	wait(t, func() bool { return s.States()["ses_1"] == protocol.SessionIdle })
 
 	deliver := func(ref, text string) protocol.Ack {
-		return s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{
-			SessionID: "ses_1", Input: protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt(text, ref)}}))
+		return s.Handle(ctx, deliverCmd("ses_1", protocol.ModeFollowUp, text, ref))
 	}
 	if ack := deliver("in_1", "one"); !ack.OK {
 		t.Fatal(ack.Error)
@@ -102,7 +109,7 @@ func TestDeliverModes(t *testing.T) {
 		t.Fatalf("redelivery ran another turn: %d messages", n)
 	}
 
-	ack := s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: "ses_9"}))
+	ack := s.Handle(ctx, deliverCmd("ses_9", protocol.ModeFollowUp, "x", ""))
 	if ack.OK || !strings.Contains(ack.Error, ErrUnknownSession.Error()) {
 		t.Fatalf("unknown session ack = %+v", ack)
 	}
@@ -141,7 +148,7 @@ func TestEvictIdle(t *testing.T) {
 	if _, ok := st["super"]; !ok {
 		t.Fatal("the Super Agent session was evicted")
 	}
-	_ = s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: "w2", Input: protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("x", "")}}))
+	_ = s.Handle(ctx, deliverCmd("w2", protocol.ModeFollowUp, "x", ""))
 	ack := ensure("w3", "coder", protocol.RoleWorker, 1)
 	if ack.OK || ack.Code != protocol.AckAgentBusy || !strings.Contains(ack.Error, ErrAgentBusy.Error()) {
 		t.Fatalf("w3 ack = %+v, want agent_busy", ack)
@@ -189,8 +196,7 @@ func TestEventSeqContinues(t *testing.T) {
 			t.Fatal(ack.Error)
 		}
 		n := len(sk.messages())
-		if ack := s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{
-			SessionID: "ses_1", Input: protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt(text, text)}})); !ack.OK {
+		if ack := s.Handle(ctx, deliverCmd("ses_1", protocol.ModeFollowUp, text, text)); !ack.OK {
 			t.Fatal(ack.Error)
 		}
 		wait(t, func() bool { return len(sk.messages()) > n })
@@ -281,9 +287,7 @@ func TestQueuedCommandNotMergedAndFlushesNext(t *testing.T) {
 
 	send := func(mode protocol.InputMode, ref, text string) {
 		t.Helper()
-		if ack := s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{
-			SessionID: "ses_1", Input: protocol.Input{Mode: mode, PromptRequest: protocol.Prompt(text, ref)},
-		})); !ack.OK {
+		if ack := s.Handle(ctx, deliverCmd("ses_1", mode, text, ref)); !ack.OK {
 			t.Fatal(ack.Error)
 		}
 	}
@@ -299,13 +303,13 @@ func TestQueuedCommandNotMergedAndFlushesNext(t *testing.T) {
 	sk.mu.Lock()
 	var sawReset bool
 	for _, e := range sk.evs {
-		if e.Type() == protocol.SessionReset {
+		if protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleReset {
 			sawReset = true
 		}
 	}
 	sk.mu.Unlock()
 	if !sawReset {
-		t.Fatal("missing SessionReset event")
+		t.Fatal("missing session_reset event")
 	}
 	_ = s.Shutdown(ctx)
 }
@@ -328,9 +332,7 @@ func startFakeWith(t *testing.T, fake *agenttest.FakeRuntime, role protocol.Sess
 	}
 	wait(t, func() bool { return s.States()["ses_1"] == protocol.SessionIdle })
 	deliver := func(mode protocol.InputMode, ref, text string) protocol.Ack {
-		return s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{
-			SessionID: "ses_1", Input: protocol.Input{Mode: mode, PromptRequest: protocol.Prompt(text, ref)},
-		}))
+		return s.Handle(ctx, deliverCmd("ses_1", mode, text, ref))
 	}
 	return s, sk, deliver
 }
@@ -395,17 +397,17 @@ func TestFlushContinuesAfterFailure(t *testing.T) {
 	waitSent(t, fake, "prompt:p1", "command:/new", "prompt:good")
 	sk.mu.Lock()
 	defer sk.mu.Unlock()
-	var notice *protocol.Notice
+	var notices []acp.SessionUpdateNotice
 	for _, e := range sk.evs {
-		if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "input_dropped" {
-			notice = e.Notice()
+		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
+			notices = append(notices, n)
 			if e.SessionID != "ses_1" || e.At.IsZero() || e.Seq == 0 {
 				t.Fatalf("drop notice event = %+v", e)
 			}
 		}
 	}
-	if notice == nil || notice.Level != "error" || !strings.Contains(notice.Message, `"bad"`) || !strings.Contains(notice.Message, "rejected by runtime") {
-		t.Fatalf("drop notice = %+v", notice)
+	if len(notices) != 1 || notices[0].Severity != acp.NoticeSeverityError || !strings.Contains(notices[0].Title, `"bad"`) || !strings.Contains(notices[0].Title, "rejected by runtime") {
+		t.Fatalf("drop notices = %+v", notices)
 	}
 }
 
@@ -428,8 +430,8 @@ func TestStaleTurnEventsKeepWaiting(t *testing.T) {
 	defer sk.mu.Unlock()
 	var dropped []string
 	for _, e := range sk.evs {
-		if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "input_dropped" {
-			dropped = append(dropped, e.Notice().Message)
+		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
+			dropped = append(dropped, n.Title)
 		}
 	}
 	if len(dropped) != 1 || !strings.Contains(dropped[0], `"/bad"`) {
@@ -472,12 +474,12 @@ func TestSuperOnlyCommands(t *testing.T) {
 	}
 }
 
-func (s *sink) count(typ protocol.EventType, code string) int {
+func (s *sink) count(match func(protocol.Event) bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for _, e := range s.evs {
-		if e.Type() == typ && (code == "" || e.Notice() != nil && e.Notice().Code == code) {
+		if match(e) {
 			n++
 		}
 	}
@@ -495,10 +497,10 @@ func TestSilentCommandStopsWaiting(t *testing.T) {
 		t.Fatalf("sent before the limit = %q, want only the command", got)
 	}
 	waitSent(t, fake, "command:/mute", "prompt:after")
-	if n := sk.count(protocol.NoticeEmitted, "no_reply"); n != 1 {
+	if n := sk.count(agenttest.Noticed("no_reply")); n != 1 {
 		t.Fatalf("no_reply notices = %d, want 1", n)
 	}
-	wait(t, func() bool { return sk.count(protocol.TurnCompleted, "") == 1 })
+	wait(t, func() bool { return sk.count(agenttest.TurnEnded) == 1 })
 }
 
 func TestActiveTurnKeepsWaiting(t *testing.T) {
@@ -508,7 +510,7 @@ func TestActiveTurnKeepsWaiting(t *testing.T) {
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_1", "slow")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "next")
 	waitSent(t, fake, "prompt:slow", "prompt:next")
-	if n := sk.count(protocol.NoticeEmitted, "no_reply"); n != 0 {
+	if n := sk.count(agenttest.Noticed("no_reply")); n != 0 {
 		t.Fatalf("no_reply notices = %d, want none while a turn runs", n)
 	}
 }
@@ -519,12 +521,12 @@ func TestCommandCompletionWaitsForQueuedInput(t *testing.T) {
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_1", "/compact")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "now add tests")
 	waitSent(t, fake, "command:/compact", "prompt:now add tests")
-	wait(t, func() bool { return sk.count(protocol.TurnCompleted, "") == 1 })
-	if n := sk.count(protocol.CommandCompleted, ""); n != 0 {
+	wait(t, func() bool { return sk.count(agenttest.TurnEnded) == 1 })
+	if n := sk.count(agenttest.Tagged(protocol.LifecycleCommandDone)); n != 0 {
 		t.Fatalf("CommandCompleted events = %d, want none while a queued input follows", n)
 	}
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_3", "/compact")
-	wait(t, func() bool { return sk.count(protocol.CommandCompleted, "") == 1 })
+	wait(t, func() bool { return sk.count(agenttest.Tagged(protocol.LifecycleCommandDone)) == 1 })
 }
 
 func TestMergeSkipsEmptyText(t *testing.T) {
@@ -562,7 +564,7 @@ func TestBlockedSendDoesNotStopOtherSessions(t *testing.T) {
 		return s.Handle(ctx, cmd(protocol.TypeSessionEnsure, protocol.SessionEnsure{SessionID: id, Agent: ag, Role: role, Runtime: protocol.KindCodex}))
 	}
 	deliver := func(id, ref, text string) protocol.Ack {
-		return s.Handle(ctx, cmd(protocol.TypeSessionDeliver, protocol.SessionDeliver{SessionID: id, Input: protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt(text, ref)}}))
+		return s.Handle(ctx, deliverCmd(id, protocol.ModeFollowUp, text, ref))
 	}
 	if !ensure("super", "router", protocol.RoleSuper).OK || !ensure("w1", "coder", protocol.RoleWorker).OK {
 		t.Fatal("start failed")
@@ -672,10 +674,10 @@ func TestReleasedSessionEventsAreDropped(t *testing.T) {
 	cur := &running{id: "w1"}
 	s.sessions["w1"] = cur
 	s.publish(old, protocol.NewEvent("", protocol.Running("")))
-	s.publish(cur, protocol.NewEvent("", protocol.Idle(protocol.Turn{})))
+	s.publish(cur, protocol.NewEvent("", protocol.EndTurn("", nil)))
 	sk.mu.Lock()
 	defer sk.mu.Unlock()
-	if len(sk.evs) != 1 || sk.evs[0].Type() != protocol.TurnCompleted || sk.evs[0].Seq != 1 {
+	if len(sk.evs) != 1 || !agenttest.TurnEnded(sk.evs[0]) || sk.evs[0].Seq != 1 {
 		t.Fatalf("events = %+v, want only the current session's event with seq 1", sk.evs)
 	}
 }

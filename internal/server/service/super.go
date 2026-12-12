@@ -9,6 +9,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -347,11 +348,13 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev protocol.
 		kind   model.MessageKind
 		text   string
 	)
-	switch item := ev.Item(); {
-	case ev.Type() == protocol.SessionReset:
-		author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."
-	case ev.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemAgentMessage:
-		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(item.Text)
+	switch u := ev.Update.Variant().(type) {
+	case acp.SessionUpdateCustom:
+		if protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleReset {
+			author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."
+		}
+	case acp.SessionUpdateAgentMessage:
+		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(protocol.Text(u.Content.Or(nil)))
 	}
 	if text == "" {
 		return nil

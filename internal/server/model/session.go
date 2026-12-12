@@ -3,8 +3,11 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -99,19 +102,19 @@ func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int6
 	return collect(rows, err, scanEvent)
 }
 
+// LastSessionCommands returns the commands of the last
+// available_commands_update of the session, and nil if it has none.
 func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]command.Command, error) {
-	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type IN (?, ?, ?, ?)
-		ORDER BY seq DESC LIMIT 20`, sessionID, protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset, "available_commands_update")
-	evs, err := collect(rows, err, scanEvent)
+	e, err := scanEvent(db.QueryRowContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type = ?
+		ORDER BY seq DESC LIMIT 1`, sessionID, acp.SessionUpdateAvailableCommandsUpdate{}.Tag()))
+	if errors.Is(err, errs.ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range evs {
-		if info := e.Session(); info != nil && len(info.Commands) > 0 {
-			return info.Commands, nil
-		}
-	}
-	return nil, nil
+	u, _ := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	return command.FromACP(u.AvailableCommands), nil
 }
 
 func scanEvent(s scanner) (protocol.Event, error) {

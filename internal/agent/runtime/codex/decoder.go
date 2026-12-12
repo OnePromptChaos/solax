@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -18,7 +20,7 @@ type pendingInput struct {
 type Decoder struct {
 	turnID string
 	answer string
-	usage  *protocol.Usage
+	tokens agent.Tokens
 	inputs []pendingInput
 }
 
@@ -99,41 +101,22 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]protocol.E
 		if p.Turn == nil {
 			return nil, nil
 		}
-		d.turnID, d.answer = p.Turn.ID, ""
-		d.usage = nil
-		return []protocol.Event{agent.TurnStarted(p.Turn.ID, protocol.CauseInput)}, nil
+		d.turnID, d.answer, d.tokens = p.Turn.ID, "", agent.Tokens{}
+		return []protocol.Event{protocol.NewEvent(p.Turn.ID, protocol.Running(protocol.CauseInput))}, nil
 	case "turn/completed":
 		if p.Turn == nil {
 			return nil, nil
 		}
-		status, msg := protocol.TurnOK, ""
-		switch p.Turn.Status {
-		case "interrupted":
-			status = protocol.TurnInterrupted
-		case "failed":
-			status = protocol.TurnFailed
-			msg = "turn failed"
-			if p.Turn.Error != nil && p.Turn.Error.Message != "" {
-				msg = p.Turn.Error.Message
-			}
-		}
-		if status == protocol.TurnOK {
-			if p.Turn.ID == d.turnID {
-				msg = d.answer
-			}
-			if n := len(p.Turn.Items); n > 0 {
-				msg = p.Turn.Items[n-1].answer()
-			}
-		}
 		d.inputs = nil
-		return []protocol.Event{agent.TurnCompleted(p.Turn.ID, status, msg, d.usage)}, nil
+		return []protocol.Event{protocol.NewEvent(p.Turn.ID, d.end(*p.Turn))}, nil
 	case "item/started", "item/completed":
 		var native item
 		if json.Unmarshal(p.Item, &native) != nil || native.ID == "" {
 			return nil, nil
 		}
+		done := method == "item/completed"
 		if native.Type == "userMessage" {
-			if method != "item/completed" || len(d.inputs) == 0 {
+			if !done || len(d.inputs) == 0 {
 				return nil, nil
 			}
 			in := d.inputs[0]
@@ -141,48 +124,64 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]protocol.E
 			if in.emitted {
 				return nil, nil
 			}
-			return []protocol.Event{agent.ItemCompleted(p.TurnID, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text})}, nil
+			return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.UserMessage(in.id, in.text))}, nil
 		}
 		if p.TurnID == d.turnID {
 			d.answer = ""
-			if method == "item/completed" {
+			if done {
 				d.answer = native.answer()
 			}
 		}
-		it, ok := mapItem(native)
+		u, ok := update(native, done)
 		if !ok {
 			return nil, nil
 		}
-		if method == "item/started" {
-			it.Status = protocol.StatusInProgress
-			return []protocol.Event{agent.ItemStarted(p.TurnID, it)}, nil
-		}
-		return []protocol.Event{agent.ItemCompleted(p.TurnID, it)}, nil
+		return []protocol.Event{protocol.NewEvent(p.TurnID, u)}, nil
 	case "item/agentMessage/delta":
-		return []protocol.Event{protocol.MessageChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.MessageChunk(p.ItemID, p.Delta))}, nil
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		return []protocol.Event{protocol.ThoughtChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.ThoughtChunk(p.ItemID, p.Delta))}, nil
 	case "item/commandExecution/outputDelta":
-		return []protocol.Event{protocol.ToolOutputChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.ToolOutputChunk(p.ItemID, p.Delta))}, nil
 	case "thread/tokenUsage/updated":
-		if p.TokenUsage == nil {
-			return nil, nil
+		if p.TokenUsage != nil {
+			t := p.TokenUsage.Total
+			d.tokens = agent.Tokens{Input: t.InputTokens - t.CachedInputTokens, Output: t.OutputTokens, CacheRead: t.CachedInputTokens}
 		}
-		t := p.TokenUsage.Total
-		u := protocol.Usage{Input: t.InputTokens - t.CachedInputTokens, Output: t.OutputTokens, CacheRead: t.CachedInputTokens}
-		d.usage = &u
-		return []protocol.Event{agent.UsageUpdated(p.TurnID, u)}, nil
+		return nil, nil
 	case "error":
 		if p.Error == nil {
 			return nil, nil
 		}
-		level, code := "error", "error"
+		severity, code := acp.NoticeSeverityError, "error"
 		if p.WillRetry {
-			level, code = "warn", "retry"
+			severity, code = acp.NoticeSeverityWarning, "retry"
 		}
-		return []protocol.Event{agent.Notice(p.TurnID, level, code, p.Error.Message)}, nil
+		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.Notice(severity, code, p.Error.Message))}, nil
 	}
 	return nil, nil
+}
+
+func (d *Decoder) end(t turn) acp.SessionUpdate {
+	usage := d.tokens.Usage()
+	switch t.Status {
+	case "interrupted":
+		return protocol.Cancelled(usage)
+	case "failed":
+		msg := "turn failed"
+		if t.Error != nil && t.Error.Message != "" {
+			msg = t.Error.Message
+		}
+		return protocol.Failed(msg, usage)
+	}
+	answer := ""
+	if t.ID == d.turnID {
+		answer = d.answer
+	}
+	if n := len(t.Items); n > 0 {
+		answer = t.Items[n-1].answer()
+	}
+	return protocol.EndTurn(answer, usage)
 }
 
 type answerItem struct {
@@ -221,90 +220,117 @@ type item struct {
 	Query     string          `json:"query"`
 }
 
-func mapItem(it item) (protocol.Item, bool) {
-	out := protocol.Item{ID: it.ID, Native: it.Type, Status: itemStatus(it.Status)}
+// update maps a native item to an ACP update. done tells whether the item
+// completed or only started.
+func update(it item, done bool) (acp.SessionUpdate, bool) {
 	switch it.Type {
 	case "agentMessage":
-		out.Kind, out.Text = protocol.ItemAgentMessage, it.Text
+		if !done {
+			return protocol.MessageStart(it.ID), true
+		}
+		return protocol.AgentMessage(it.ID, it.Text), true
 	case "reasoning":
-		out.Kind = protocol.ItemReasoning
-		out.Text = strings.Join(it.Summary, "\n")
-		if out.Text == "" {
-			out.Text = agent.TextOf(it.Content)
+		if !done {
+			return protocol.ThoughtStart(it.ID), true
 		}
+		text := strings.Join(it.Summary, "\n")
+		if text == "" {
+			text = agent.TextOf(it.Content)
+		}
+		return protocol.AgentThought(it.ID, text), true
 	case "plan":
-		out.Kind, out.Text = protocol.ItemPlan, it.Text
+		if !done {
+			return acp.SessionUpdate{}, false
+		}
+		return protocol.Plan(it.ID, it.Text), true
 	case "contextCompaction":
-		out.Kind = protocol.ItemCompaction
+		return protocol.Compaction(it.ID, compactionStatus(it.Status, done), ""), true
+	}
+	if _, ok := tools.Kinds[it.Type]; !ok {
+		return acp.SessionUpdate{}, false
+	}
+	return acp.NewSessionUpdate(toolCall(it, done)), true
+}
+
+func toolCall(it item, done bool) acp.SessionUpdateToolCallUpdate {
+	status, declined := toolStatus(it.Status, done)
+	m := protocol.ToolMeta{Declined: declined}
+	name, input, output := it.Type, json.RawMessage(nil), ""
+	var diffs []acp.ToolCallContent
+	switch it.Type {
 	case "commandExecution":
-		out.Kind = protocol.ItemToolCall
-		in, _ := json.Marshal(map[string]string{"command": it.Command, "cwd": it.Cwd})
-		tc := &protocol.ToolCall{Name: it.Type, Class: protocol.ToolShell, Input: in, ExitCode: it.ExitCode}
+		input, _ = json.Marshal(map[string]string{"command": it.Command, "cwd": it.Cwd})
+		m.ExitCode = it.ExitCode
 		if it.AggregatedOutput != nil {
-			tc.Output = agent.CapOutput(*it.AggregatedOutput)
+			output = agent.CapOutput(*it.AggregatedOutput)
 		}
-		out.Tool = tc
 	case "fileChange":
-		out.Kind = protocol.ItemToolCall
-		tc := &protocol.ToolCall{Name: it.Type, Class: protocol.ToolFileChange}
 		for _, c := range it.Changes {
-			tc.Files = append(tc.Files, protocol.FileChange{Path: c.Path, Op: changeOp(c.Kind), Diff: c.Diff})
+			diffs = append(diffs, protocol.FileDiff(diffChange(c.Path, c.Kind), c.Diff))
 		}
-		out.Tool = tc
 	case "mcpToolCall":
-		out.Kind = protocol.ItemToolCall
-		tc := &protocol.ToolCall{Name: "mcp__" + it.Server + "__" + it.Tool, Class: protocol.ToolMCP, Input: it.Arguments}
+		name, input = "mcp__"+it.Server+"__"+it.Tool, it.Arguments
 		if len(it.Result) > 0 && string(it.Result) != "null" {
-			tc.Output = agent.CapOutput(string(it.Result))
+			output = agent.CapOutput(string(it.Result))
 		}
-		out.Tool = tc
 	case "webSearch":
-		out.Kind = protocol.ItemToolCall
-		in, _ := json.Marshal(map[string]string{"query": it.Query})
-		out.Tool = &protocol.ToolCall{Name: it.Type, Class: protocol.ToolWeb, Input: in}
-	default:
-		class, ok := itemClass[it.Type]
-		if !ok {
-			return protocol.Item{}, false
-		}
-		out.Kind = protocol.ItemToolCall
-		out.Tool = &protocol.ToolCall{Name: it.Type, Class: class}
+		input, _ = json.Marshal(map[string]string{"query": it.Query})
 	}
-	return out, true
+	call := tools.Call(it.ID, name, input, m)
+	call.Status = optional.Of(status)
+	switch {
+	case len(diffs) > 0:
+		call.Content = optional.Of(diffs)
+	case output != "":
+		call.Content = protocol.ToolOutput(output)
+	}
+	return call
 }
 
-func itemStatus(s string) protocol.ItemStatus {
-	switch s {
-	case "failed":
-		return protocol.StatusFailed
-	case "declined":
-		return protocol.StatusDeclined
-	case "inProgress", "in_progress":
-		return protocol.StatusInProgress
-	case "interrupted":
-		return protocol.StatusInterrupted
+func toolStatus(s string, done bool) (status acp.ToolCallStatus, declined bool) {
+	switch {
+	case !done:
+		return acp.ToolCallStatusInProgress, false
+	case s == "failed":
+		return acp.ToolCallStatusFailed, false
+	case s == "declined":
+		return acp.ToolCallStatusCancelled, true
+	case s == "interrupted":
+		return acp.ToolCallStatusCancelled, false
 	}
-	return ""
+	return acp.ToolCallStatusCompleted, false
 }
 
-func changeOp(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) != nil {
+func compactionStatus(s string, done bool) acp.CompactionStatus {
+	switch {
+	case !done:
+		return acp.CompactionStatusInProgress
+	case s == "failed":
+		return acp.CompactionStatusFailed
+	case s == "declined", s == "interrupted":
+		return acp.CompactionStatusCancelled
+	}
+	return acp.CompactionStatusCompleted
+}
+
+func diffChange(path string, kind json.RawMessage) acp.DiffChange {
+	var op string
+	if json.Unmarshal(kind, &op) != nil {
 		var o struct {
 			Type     string `json:"type"`
 			MovePath string `json:"move_path"`
 		}
-		_ = json.Unmarshal(raw, &o)
-		s = o.Type
+		_ = json.Unmarshal(kind, &o)
 		if o.MovePath != "" {
-			return "rename"
+			return acp.NewDiffChange(acp.DiffChangeMove{OldPath: acp.AbsolutePath(path), Path: acp.AbsolutePath(o.MovePath)})
 		}
+		op = o.Type
 	}
-	switch s {
+	switch op {
 	case "add", "create":
-		return "add"
+		return acp.NewDiffChange(acp.DiffChangeAdd{Path: acp.AbsolutePath(path)})
 	case "delete", "remove":
-		return "delete"
+		return acp.NewDiffChange(acp.DiffChangeDelete{Path: acp.AbsolutePath(path)})
 	}
-	return "modify"
+	return acp.NewDiffChange(acp.DiffChangeModify{Path: acp.AbsolutePath(path)})
 }

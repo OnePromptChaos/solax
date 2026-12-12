@@ -468,7 +468,8 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err := service.MachineConnected(ctx, dgx.ID, hello); err != nil {
 		t.Fatal(err)
 	}
-	reset := protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: protocol.Lifecycle(protocol.SessionReset, protocol.SessionInfo{Ref: protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "fresh"}})}}
+	reset := protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "fresh"}}.Update())
+	reset.SessionID, reset.Seq = acp.SessionID(sid), 1
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: reset}); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +527,8 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	}
 	say("hi")
 	sid := next().SessionID
-	updated := protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{Commands: []command.Command{{Name: "compact"}, {Name: "review", Source: command.SourceSkill}}})}}
+	updated := protocol.NewEvent("", command.Update([]command.Command{{Name: "compact"}, {Name: "review", Source: command.SourceSkill}}))
+	updated.SessionID, updated.Seq = acp.SessionID(sid), 1
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: updated}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -13,9 +14,10 @@ import (
 
 const maxSessions = 20
 
+// Live is the text of a message or a thought that the agent still streams.
 type Live struct {
-	Kind string
-	Text string
+	Thought bool
+	Text    string
 }
 
 type Session struct {
@@ -150,53 +152,27 @@ func (s *State) capsFor(ag protocol.Agent, sessionID string) protocol.Caps {
 
 func (ses *session) setEvents(evs []protocol.Event) {
 	ses.events, ses.cmds, ses.caps, ses.kind, ses.model = evs, nil, nil, "", ""
-	for i := len(evs) - 1; i >= 0 && (ses.cmds == nil || ses.caps == nil || ses.kind == "" || ses.model == ""); i-- {
-		ses.noteSession(evs[i])
-	}
-}
-
-func (ses *session) noteSession(e protocol.Event) {
-	switch e.Type() {
-	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
-		info := e.Session()
-		if info == nil {
-			return
-		}
-		if ses.cmds == nil && len(info.Commands) > 0 {
-			ses.cmds = info.Commands
-		}
-		if ses.caps == nil && info.Caps != nil {
-			cp := *info.Caps
-			ses.caps = &cp
-		}
-		if ses.kind == "" {
-			ses.kind = info.Ref.Kind
-		}
-		if ses.model == "" {
-			ses.model = info.Model
-		}
+	for _, e := range evs {
+		ses.applySession(e)
 	}
 }
 
 func (ses *session) applySession(e protocol.Event) {
-	switch e.Type() {
-	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
-		info := e.Session()
-		if info == nil {
-			return
+	switch u := e.Update.Variant().(type) {
+	case acp.SessionUpdateAvailableCommandsUpdate:
+		if len(u.AvailableCommands) > 0 {
+			ses.cmds = command.FromACP(u.AvailableCommands)
 		}
-		if len(info.Commands) > 0 {
-			ses.cmds = info.Commands
+	case acp.SessionUpdateCustom:
+		l, _ := protocol.LifecycleOf(e.Update)
+		if l.Caps != nil {
+			ses.caps = l.Caps
 		}
-		if info.Caps != nil {
-			cp := *info.Caps
-			ses.caps = &cp
+		if l.Ref != nil && l.Ref.Kind != "" {
+			ses.kind = l.Ref.Kind
 		}
-		if info.Ref.Kind != "" {
-			ses.kind = info.Ref.Kind
-		}
-		if info.Model != "" {
-			ses.model = info.Model
+		if l.Model != "" {
+			ses.model = l.Model
 		}
 	}
 }
@@ -259,20 +235,18 @@ func (ses *session) merge(after uint64, fetched []protocol.Event) {
 }
 
 func (ses *session) prune(batches ...[]protocol.Event) {
-	var turn protocol.EventType
+	ended := false
 	for _, evs := range batches {
 		for _, e := range evs {
-			switch e.Type() {
-			case protocol.ItemCompleted:
-				if item := e.Item(); item != nil {
-					delete(ses.live, item.ID)
-				}
-			case protocol.TurnStarted, protocol.TurnCompleted, protocol.SessionExitedEvent:
-				turn = e.Type()
+			if id, ok := liveDone(e.Update); ok {
+				delete(ses.live, id)
+			}
+			if busy, ok := busyAfter(e.Update); ok {
+				ended = !busy
 			}
 		}
 	}
-	if turn == protocol.TurnCompleted || turn == protocol.SessionExitedEvent {
+	if ended {
 		clear(ses.live)
 	}
 }
@@ -282,13 +256,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	e := n.Event
 	if n.Super {
 		s.bindPlaceholder(n.SessionID)
-		var busy, set bool
-		switch e.Type() {
-		case protocol.TurnStarted:
-			busy, set = true, true
-		case protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
-			busy, set = false, true
-		}
+		busy, set := busyAfter(e.Update)
 		for i := range d.chats {
 			if set && d.chats[i].SessionID == n.SessionID {
 				d.chats[i].Busy = busy
@@ -353,28 +321,17 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 }
 
 func (ses *session) add(e protocol.Event) {
-	if e.Type() == protocol.ItemDelta {
-		delta, ok := e.TextDelta()
-		if !ok {
-			return
-		}
-		l, ok := ses.live[delta.ItemID]
-		if !ok {
-			l.Kind = delta.Kind
-		}
-		l.Text += delta.Text
-		ses.live[delta.ItemID] = l
+	if protocol.ChannelOf(e.Update) == protocol.ChannelLive {
+		ses.stream(e.Update)
 		return
 	}
-	if e.Type() == protocol.ItemCompleted {
-		if item := e.Item(); item != nil {
-			delete(ses.live, item.ID)
-		}
+	if id, ok := liveDone(e.Update); ok {
+		delete(ses.live, id)
 	}
 	if n := len(ses.events); n > 0 && ses.events[n-1].Seq >= e.Seq {
 		return
 	}
-	if e.Type() == protocol.TurnCompleted || e.Type() == protocol.SessionExitedEvent {
+	if busy, ok := busyAfter(e.Update); ok && !busy {
 		clear(ses.live)
 	}
 	ses.events = append(ses.events, e)
@@ -382,6 +339,52 @@ func (ses *session) add(e protocol.Event) {
 	if ses.inSync() {
 		ses.upTo = e.Seq
 	}
+}
+
+// stream adds a chunk of a message or a thought to its live text.
+func (ses *session) stream(u acp.SessionUpdate) {
+	var id string
+	var l Live
+	switch c := u.Variant().(type) {
+	case acp.SessionUpdateAgentMessageChunk:
+		id, l = string(c.MessageID), Live{Text: protocol.Text([]acp.ContentBlock{c.Content})}
+	case acp.SessionUpdateAgentThoughtChunk:
+		id, l = string(c.MessageID), Live{Thought: true, Text: protocol.Text([]acp.ContentBlock{c.Content})}
+	default:
+		return
+	}
+	if prev, ok := ses.live[id]; ok {
+		l.Text = prev.Text + l.Text
+	}
+	ses.live[id] = l
+}
+
+// liveDone returns the ID of the streamed message or thought that u
+// completes.
+func liveDone(u acp.SessionUpdate) (string, bool) {
+	switch c := u.Variant().(type) {
+	case acp.SessionUpdateAgentMessage:
+		return string(c.MessageID), !c.Content.IsZero()
+	case acp.SessionUpdateAgentThought:
+		return string(c.MessageID), !c.Content.IsZero()
+	}
+	return "", false
+}
+
+// busyAfter reports whether the agent is busy after u. ok is false when u
+// does not change it.
+func busyAfter(u acp.SessionUpdate) (busy, ok bool) {
+	switch protocol.StateOf(u).(type) {
+	case acp.StateUpdateRunning:
+		return true, true
+	case acp.StateUpdateIdle:
+		return false, true
+	}
+	switch protocol.LifecycleKind(u.Tag()) {
+	case protocol.LifecycleCommandDone, protocol.LifecycleExited:
+		return false, true
+	}
+	return false, false
 }
 
 func (s *State) addSession(id string) *session {

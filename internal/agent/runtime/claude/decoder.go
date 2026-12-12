@@ -3,12 +3,15 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/slash"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -35,12 +38,11 @@ type Decoder struct {
 	steered       bool
 	pendingSteers map[string]struct{}
 	heldResult    *record
-	segUsage      protocol.Usage
+	tokens        agent.Tokens
 
 	block map[string]int
 	seen  map[string]int
-	tools map[string]*protocol.ToolCall
-	paren map[string]string
+	calls map[string]acp.SessionUpdateToolCallUpdate
 
 	answerMsg  string
 	answerTool bool
@@ -51,7 +53,7 @@ func NewDecoder() *Decoder {
 	return &Decoder{
 		Kind: protocol.KindClaude, cmds: slices.Clone(builtinCommands),
 		pendingSteers: map[string]struct{}{},
-		block:         map[string]int{}, seen: map[string]int{}, tools: map[string]*protocol.ToolCall{}, paren: map[string]string{},
+		block:         map[string]int{}, seen: map[string]int{}, calls: map[string]acp.SessionUpdateToolCallUpdate{},
 	}
 }
 
@@ -106,7 +108,6 @@ type record struct {
 	Result           string          `json:"result"`
 	IsError          bool            `json:"is_error"`
 	Usage            *usage          `json:"usage"`
-	TotalCostUSD     float64         `json:"total_cost_usd"`
 	Errors           []string        `json:"errors"`
 	Attempt          int             `json:"attempt"`
 	MaxRetries       int             `json:"max_retries"`
@@ -188,6 +189,8 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	return nil, nil
 }
 
+func (d *Decoder) event(u acp.SessionUpdate) protocol.Event { return protocol.NewEvent(d.turn, u) }
+
 func (d *Decoder) takeCommand() []protocol.Event {
 	if d.read || len(d.inputs) == 0 || !d.inputs[0].command {
 		return nil
@@ -195,7 +198,7 @@ func (d *Decoder) takeCommand() []protocol.Event {
 	in := d.inputs[0]
 	d.inputs = d.inputs[1:]
 	d.read = true
-	return []protocol.Event{agent.UserMessage(in.id, in.text)}
+	return []protocol.Event{protocol.NewEvent("", protocol.UserMessage(in.id, in.text))}
 }
 
 func (d *Decoder) open() []protocol.Event {
@@ -211,7 +214,7 @@ func (d *Decoder) open() []protocol.Event {
 		cause = protocol.CauseInput
 	}
 	d.read = false
-	return append(out, agent.TurnStarted(d.turn, cause))
+	return append(out, d.event(protocol.Running(cause)))
 }
 
 func (d *Decoder) stream(r record) []protocol.Event {
@@ -230,9 +233,9 @@ func (d *Decoder) stream(r record) []protocol.Event {
 		id := fmt.Sprintf("%s:%d", msgID, e.Index)
 		switch e.ContentBlock.Type {
 		case "text":
-			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemAgentMessage, Native: "text"}))
+			out = append(out, d.event(protocol.MessageStart(id)))
 		case "thinking":
-			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemReasoning, Native: "thinking"}))
+			out = append(out, d.event(protocol.ThoughtStart(id)))
 		}
 	case "content_block_delta":
 		if e.Delta == nil {
@@ -241,10 +244,10 @@ func (d *Decoder) stream(r record) []protocol.Event {
 		id := fmt.Sprintf("%s:%d", msgID, e.Index)
 		switch e.Delta.Type {
 		case "text_delta":
-			out = append(out, protocol.MessageChunk(d.turn, id, e.Delta.Text))
+			out = append(out, d.event(protocol.MessageChunk(id, e.Delta.Text)))
 		case "thinking_delta":
 			if e.Delta.Thinking != "" {
-				out = append(out, protocol.ThoughtChunk(d.turn, id, e.Delta.Thinking))
+				out = append(out, d.event(protocol.ThoughtChunk(id, e.Delta.Thinking)))
 			}
 		}
 	}
@@ -268,14 +271,13 @@ func (d *Decoder) assistant(r record) []protocol.Event {
 		id := fmt.Sprintf("%s:%d", msgID, idx)
 		switch b.Type {
 		case "text":
-			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemAgentMessage, Text: b.Text, Native: "text"}))
+			out = append(out, d.event(protocol.AgentMessage(id, b.Text)))
 		case "thinking", "redacted_thinking":
-			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemReasoning, Text: b.Thinking, Native: b.Type}))
+			out = append(out, d.event(protocol.AgentThought(id, b.Thinking)))
 		case "tool_use":
-			call := &protocol.ToolCall{Name: b.Name, Class: agent.ClassOf(toolClass, b.Name), Input: b.Input}
-			d.tools[b.ID] = call
-			d.paren[b.ID] = r.ParentToolUseID
-			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: b.ID, ParentID: r.ParentToolUseID, Kind: protocol.ItemToolCall, Tool: call, Native: "tool_use"}))
+			call := tools.Call(b.ID, b.Name, b.Input, protocol.ToolMeta{Parent: r.ParentToolUseID})
+			d.calls[b.ID] = call
+			out = append(out, d.event(acp.NewSessionUpdate(call)))
 		}
 	}
 	if !d.hasStream(msgID) {
@@ -313,20 +315,19 @@ func (d *Decoder) user(r record) []protocol.Event {
 		if r.ParentToolUseID == "" {
 			d.resetAnswer()
 		}
-		call, ok := d.tools[b.ToolUseID]
+		call, ok := d.calls[b.ToolUseID]
 		if !ok {
-			call = &protocol.ToolCall{Class: protocol.ToolOther}
+			call = acp.SessionUpdateToolCallUpdate{ToolCallID: acp.ToolCallID(b.ToolUseID)}
 		}
-		delete(d.tools, b.ToolUseID)
-		res := *call
-		res.Output = agent.CapOutput(agent.TextOf(b.Content))
-		status := protocol.StatusCompleted
+		delete(d.calls, b.ToolUseID)
+		call.Status = optional.Of(acp.ToolCallStatusCompleted)
 		if b.IsError {
-			status = protocol.StatusFailed
+			call.Status = optional.Of(acp.ToolCallStatusFailed)
 		}
-		parent := d.paren[b.ToolUseID]
-		delete(d.paren, b.ToolUseID)
-		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: b.ToolUseID, ParentID: parent, Kind: protocol.ItemToolCall, Status: status, Tool: &res, Native: "tool_result"}))
+		if output := agent.CapOutput(agent.TextOf(b.Content)); output != "" {
+			call.Content = protocol.ToolOutput(output)
+		}
+		out = append(out, d.event(acp.NewSessionUpdate(call)))
 	}
 	return out
 }
@@ -364,19 +365,32 @@ func (d *Decoder) absorbHeldResult() {
 	if d.heldResult == nil {
 		return
 	}
-	d.addUsage(d.heldResult.Usage, d.heldResult.TotalCostUSD)
+	d.addUsage(d.heldResult.Usage)
 	d.heldResult = nil
 }
 
-func (d *Decoder) addUsage(u *usage, cost float64) {
+func (d *Decoder) addUsage(u *usage) {
 	if u == nil {
 		return
 	}
-	d.segUsage.Input += u.InputTokens
-	d.segUsage.Output += u.OutputTokens
-	d.segUsage.CacheRead += u.CacheReadInputTokens
-	d.segUsage.CacheWrite += u.CacheCreationInputTokens
-	d.segUsage.CostUSD += cost
+	d.tokens.Add(agent.Tokens{
+		Input:      u.InputTokens,
+		Output:     u.OutputTokens,
+		CacheRead:  u.CacheReadInputTokens,
+		CacheWrite: u.CacheCreationInputTokens,
+	})
+}
+
+// cancelOpenCalls ends the tool calls that are still open when the turn stops.
+func (d *Decoder) cancelOpenCalls() []protocol.Event {
+	var out []protocol.Event
+	for _, id := range slices.Sorted(maps.Keys(d.calls)) {
+		call := d.calls[id]
+		call.Status = optional.Of(acp.ToolCallStatusCancelled)
+		out = append(out, d.event(acp.NewSessionUpdate(call)))
+	}
+	clear(d.calls)
+	return out
 }
 
 func (d *Decoder) result(r record) []protocol.Event {
@@ -389,17 +403,9 @@ func (d *Decoder) result(r record) []protocol.Event {
 	}
 	d.absorbHeldResult()
 	if !d.interrupted && d.steered && (r.TerminalReason == "aborted_streaming" || r.TerminalReason == "aborted_tools") {
-		if r.Usage != nil {
-			d.addUsage(r.Usage, r.TotalCostUSD)
-			cp := d.segUsage
-			out = append(out, agent.UsageUpdated(d.turn, cp))
-		}
+		d.addUsage(r.Usage)
 		if r.TerminalReason == "aborted_tools" {
-			for id, call := range d.tools {
-				out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: d.paren[id], Kind: protocol.ItemToolCall, Status: protocol.StatusInterrupted, Tool: call}))
-			}
-			clear(d.tools)
-			clear(d.paren)
+			out = append(out, d.cancelOpenCalls()...)
 		}
 		d.resetAnswer()
 		clear(d.block)
@@ -416,42 +422,35 @@ func (d *Decoder) result(r record) []protocol.Event {
 }
 
 func (d *Decoder) finishResult(r record) []protocol.Event {
-	var out []protocol.Event
-	var u *protocol.Usage
-	if r.Usage != nil || d.segUsage != (protocol.Usage{}) {
-		d.addUsage(r.Usage, r.TotalCostUSD)
-		cp := d.segUsage
-		u = &cp
-		out = append(out, agent.UsageUpdated(d.turn, *u))
-	}
-	status, msg := protocol.TurnOK, ""
+	d.addUsage(r.Usage)
+	usage := d.tokens.Usage()
+	out := d.cancelOpenCalls()
+	var end acp.SessionUpdate
 	switch {
 	case d.interrupted:
-		status = protocol.TurnInterrupted
+		end = protocol.Cancelled(usage)
 	case r.IsError || r.Subtype != "success":
-		status = protocol.TurnFailed
-		msg = r.Result
+		msg := r.Result
 		if msg == "" && len(r.Errors) > 0 {
 			msg = r.Errors[0]
 		}
 		if msg == "" {
 			msg = r.Subtype
 		}
-	}
-	for id, call := range d.tools {
-		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: d.paren[id], Kind: protocol.ItemToolCall, Status: protocol.StatusInterrupted, Tool: call}))
-	}
-	clear(d.tools)
-	clear(d.paren)
-	if status == protocol.TurnOK && r.StopReason != "tool_use" {
-		msg = r.Result
-		if msg == "" {
-			msg = d.answer()
+		end = protocol.Failed(msg, usage)
+	default:
+		answer := ""
+		if r.StopReason != "tool_use" {
+			answer = r.Result
+			if answer == "" {
+				answer = d.answer()
+			}
 		}
+		end = protocol.EndTurn(answer, usage)
 	}
-	out = append(out, agent.TurnCompleted(d.turn, status, msg, u))
+	out = append(out, d.event(end))
 	d.turn, d.interrupted, d.clearing, d.steered = "", false, false, false
-	d.heldResult, d.segUsage = nil, protocol.Usage{}
+	d.heldResult, d.tokens = nil, agent.Tokens{}
 	clear(d.pendingSteers)
 	d.resetAnswer()
 	clear(d.block)
@@ -499,7 +498,7 @@ func (d *Decoder) replay(r record) []protocol.Event {
 	var out []protocol.Event
 	n := d.stale(r)
 	for _, in := range d.inputs[:n] {
-		out = append(out, agent.UserMessage(in.id, in.text))
+		out = append(out, protocol.NewEvent("", protocol.UserMessage(in.id, in.text)))
 	}
 	in := d.inputs[n]
 	d.inputs = d.inputs[n+1:]
@@ -512,7 +511,7 @@ func (d *Decoder) replay(r record) []protocol.Event {
 	if d.turn == "" {
 		d.read = true
 	}
-	return append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text}))
+	return append(out, d.event(protocol.UserMessage(in.id, in.text)))
 }
 
 func (d *Decoder) stale(r record) int {
@@ -560,14 +559,17 @@ func (d *Decoder) system(r record) []protocol.Event {
 		return d.init(r)
 	case "compact_boundary":
 		out := d.open()
-		return append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.turns)), Kind: protocol.ItemCompaction, Native: "compact_boundary"}))
+		id := agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.turns))
+		return append(out, d.event(protocol.Compaction(id, acp.CompactionStatusCompleted, "")))
 	case "api_retry":
-		return []protocol.Event{agent.Notice(d.turn, "warn", "retry", fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries))}
+		msg := fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries)
+		return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityWarning, "retry", msg))}
 	}
 	return nil
 }
 
 func (d *Decoder) init(r record) []protocol.Event {
+	model, sessionID := d.model, d.SessionID
 	if r.Model != "" {
 		d.model = r.Model
 	}
@@ -589,16 +591,20 @@ func (d *Decoder) init(r record) []protocol.Event {
 	}
 	if reset {
 		d.cmds = d.commands()
-		out = append(out, agent.SessionReset(d.ref(), d.model, d.Commands()))
+		out = append(out, agent.SessionReset(d.ref(), d.model, d.Commands())...)
 	} else {
+		if d.model != model || d.SessionID != sessionID {
+			out = append(out, agent.SessionUpdated(d.ref(), d.model))
+		}
 		out = append(out, d.refresh()...)
 	}
 	if d.Mode != "" && !d.modeSeen && r.PermissionMode != "" {
 		d.modeSeen = true
 		if r.PermissionMode != d.Mode {
-			out = append(out, agent.Notice(d.turn, "warn", "permission_mode", fmt.Sprintf(
+			msg := fmt.Sprintf(
 				"Claude Code runs in %s mode, not %s. Its settings, account or model can cause this. Solax approves each permission request.",
-				r.PermissionMode, d.Mode)))
+				r.PermissionMode, d.Mode)
+			out = append(out, d.event(protocol.Notice(acp.NoticeSeverityWarning, "permission_mode", msg)))
 		}
 	}
 	return out
@@ -623,7 +629,7 @@ func (d *Decoder) refresh() []protocol.Event {
 		return nil
 	}
 	d.cmds = cmds
-	return []protocol.Event{agent.SessionUpdated(d.ref(), d.model, d.Commands())}
+	return []protocol.Event{agent.Commands(d.Commands())}
 }
 
 func (d *Decoder) commands() []command.Command {

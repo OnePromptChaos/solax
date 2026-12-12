@@ -18,12 +18,7 @@
     "sessionId": "",
     "update": {
       "sessionUpdate": "agent_message",
-      "messageId": "msg_00d118af57748c63016af600792b1887d0b0502c03de77cc9b",
-      "_meta": {
-        "solax.dev/item": {
-          "native": "agentMessage"
-        }
-      }
+      "messageId": "msg_00d118af57748c63016af600792b1887d0b0502c03de77cc9b"
     },
     "_meta": {
       "solax.dev/event": {
@@ -137,12 +132,7 @@
           "type": "text",
           "text": "I’ll run the command.\n"
         }
-      ],
-      "_meta": {
-        "solax.dev/item": {
-          "native": "agentMessage"
-        }
-      }
+      ]
     },
     "_meta": {
       "solax.dev/event": {
@@ -161,12 +151,6 @@
       "rawInput": {
         "command": "/bin/zsh -lc 'cat a.txt'",
         "cwd": "/tmp/work"
-      },
-      "_meta": {
-        "solax.dev/item": {
-          "native": "commandExecution",
-          "class": "shell"
-        }
       }
     },
     "_meta": {
@@ -197,9 +181,7 @@
         "cwd": "/tmp/work"
       },
       "_meta": {
-        "solax.dev/item": {
-          "native": "commandExecution",
-          "class": "shell",
+        "solax.dev/tool": {
           "exitCode": 0
         }
       }
@@ -213,32 +195,8 @@
   {
     "sessionId": "",
     "update": {
-      "sessionUpdate": "usage_update",
-      "_meta": {
-        "solax.dev/tokens": {
-          "totalTokens": 20827,
-          "inputTokens": 7473,
-          "outputTokens": 42,
-          "cachedReadTokens": 13312
-        }
-      }
-    },
-    "_meta": {
-      "solax.dev/event": {
-        "turnId": "01a1d0f1-c26d-7630-8771-62bc34890828"
-      }
-    }
-  },
-  {
-    "sessionId": "",
-    "update": {
       "sessionUpdate": "agent_message",
-      "messageId": "msg_00d118af57748c63016af6007c89dc87d0b99c2daf1f49ad39",
-      "_meta": {
-        "solax.dev/item": {
-          "native": "agentMessage"
-        }
-      }
+      "messageId": "msg_00d118af57748c63016af6007c89dc87d0b99c2daf1f49ad39"
     },
     "_meta": {
       "solax.dev/event": {
@@ -272,31 +230,7 @@
           "type": "text",
           "text": "hello"
         }
-      ],
-      "_meta": {
-        "solax.dev/item": {
-          "native": "agentMessage"
-        }
-      }
-    },
-    "_meta": {
-      "solax.dev/event": {
-        "turnId": "01a1d0f1-c26d-7630-8771-62bc34890828"
-      }
-    }
-  },
-  {
-    "sessionId": "",
-    "update": {
-      "sessionUpdate": "usage_update",
-      "_meta": {
-        "solax.dev/tokens": {
-          "totalTokens": 41716,
-          "inputTokens": 7749,
-          "outputTokens": 47,
-          "cachedReadTokens": 33920
-        }
-      }
+      ]
     },
     "_meta": {
       "solax.dev/event": {

@@ -211,9 +211,7 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
-	ack, err := l.hub.Send(dctx, d.MachineID, envelope(protocol.TypeSessionDeliver, protocol.SessionDeliver{
-		SessionID: string(d.SessionID), Input: d.Input,
-	}))
+	ack, err := l.hub.Send(dctx, d.MachineID, envelope(protocol.TypeSessionDeliver, d.Input))
 	if err != nil {
 		log.Warn("delivery: deliver not sent", "err", err)
 		return outcomeWait

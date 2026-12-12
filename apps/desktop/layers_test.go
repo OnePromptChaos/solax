@@ -19,7 +19,7 @@ const (
 var layerAllow = map[string][]string{
 	"data/*":       {"pkg/*", "data/*"},
 	"data/profile": {"pkg/*", "data/*", "localconfig"},
-	"kit/*":        {"mygo", "locales", "pkg/protocol", "pkg/command", "route", "actions", "kit/*"},
+	"kit/*":        {"mygo", "locales", "pkg/protocol", "pkg/command", "pkg/acp", "route", "actions", "kit/*"},
 	"shell":        {"mygo", "locales", "pkg/protocol", "data/*", "kit/*", "actions", "route"},
 	"feature/*":    {"mygo", "locales", "pkg/*", "data/*", "kit/*", "actions", "route"},
 	"actions":      nil,
@@ -178,6 +178,8 @@ func TestLayerRules(t *testing.T) {
 		{app + "internal/kit/text", app + "internal/actions", ""},
 		{app + "internal/kit/text", app + "locales", ""},
 		{app + "internal/kit/transcript", pkg + "command", ""},
+		{app + "internal/kit/transcript", pkg + "acp/v2", ""},
+		{app + "internal/kit/widget", pkg + "acp/v2/optional", ""},
 		{app + "internal/kit/text", pkg + "protocol", ""},
 		{app + "internal/kit/widget", app + "internal/route", ""},
 		{app + "internal/kit/widget", pkg + "client", "kit/widget must not import pkg/client"},

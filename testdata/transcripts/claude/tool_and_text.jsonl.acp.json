@@ -2,6 +2,17 @@
   {
     "sessionId": "",
     "update": {
+      "sessionUpdate": "_solax/session_updated",
+      "model": "claude-haiku-5-5",
+      "ref": {
+        "kind": "claude",
+        "native_id": "c902855c-332f-436b-ba7b-4f69c31217ac"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
       "sessionUpdate": "user_message",
       "messageId": "input-1",
       "content": [
@@ -38,12 +49,6 @@
       "rawInput": {
         "command": "cat a.txt",
         "description": "Print contents of a.txt"
-      },
-      "_meta": {
-        "solax.dev/item": {
-          "native": "tool_use",
-          "class": "shell"
-        }
       }
     },
     "_meta": {
@@ -72,12 +77,6 @@
       "rawInput": {
         "command": "cat a.txt",
         "description": "Print contents of a.txt"
-      },
-      "_meta": {
-        "solax.dev/item": {
-          "native": "tool_result",
-          "class": "shell"
-        }
       }
     },
     "_meta": {
@@ -90,12 +89,7 @@
     "sessionId": "",
     "update": {
       "sessionUpdate": "agent_thought",
-      "messageId": "msg_011CgyUnTBZRH3C4uvCGcLgZ:0",
-      "_meta": {
-        "solax.dev/item": {
-          "native": "thinking"
-        }
-      }
+      "messageId": "msg_011CgyUnTBZRH3C4uvCGcLgZ:0"
     },
     "_meta": {
       "solax.dev/event": {
@@ -113,12 +107,7 @@
           "type": "text",
           "text": ""
         }
-      ],
-      "_meta": {
-        "solax.dev/item": {
-          "native": "thinking"
-        }
-      }
+      ]
     },
     "_meta": {
       "solax.dev/event": {
@@ -130,12 +119,7 @@
     "sessionId": "",
     "update": {
       "sessionUpdate": "agent_message",
-      "messageId": "msg_011CgyUnTBZRH3C4uvCGcLgZ:1",
-      "_meta": {
-        "solax.dev/item": {
-          "native": "text"
-        }
-      }
+      "messageId": "msg_011CgyUnTBZRH3C4uvCGcLgZ:1"
     },
     "_meta": {
       "solax.dev/event": {
@@ -185,36 +169,7 @@
           "type": "text",
           "text": "hello"
         }
-      ],
-      "_meta": {
-        "solax.dev/item": {
-          "native": "text"
-        }
-      }
-    },
-    "_meta": {
-      "solax.dev/event": {
-        "turnId": "turn-1"
-      }
-    }
-  },
-  {
-    "sessionId": "",
-    "update": {
-      "sessionUpdate": "usage_update",
-      "cost": {
-        "amount": 0.0021433300000000006,
-        "currency": "USD"
-      },
-      "_meta": {
-        "solax.dev/tokens": {
-          "totalTokens": 35608,
-          "inputTokens": 4,
-          "outputTokens": 129,
-          "cachedReadTokens": 26403,
-          "cachedWriteTokens": 9072
-        }
-      }
+      ]
     },
     "_meta": {
       "solax.dev/event": {
@@ -233,10 +188,7 @@
         "inputTokens": 4,
         "outputTokens": 129,
         "cachedReadTokens": 26403,
-        "cachedWriteTokens": 9072,
-        "_meta": {
-          "solax.dev/costUSD": 0.0021433300000000006
-        }
+        "cachedWriteTokens": 9072
       },
       "_meta": {
         "solax.dev/answer": "hello"

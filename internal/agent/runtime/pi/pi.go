@@ -158,7 +158,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s.mu.Lock()
 	s.cmds = slices.Clone(cmds)
 	s.mu.Unlock()
-	s.em.Emit(agent.SessionStarted(ref, model, Caps, cmds...))
+	s.em.Emit(agent.SessionStarted(ref, model, Caps, cmds)...)
 	return s, nil
 }
 
@@ -338,7 +338,7 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in protocol.In
 	if images := in.Images(); len(images) > 0 {
 		imgs := make([]map[string]any, len(images))
 		for i, img := range images {
-			imgs[i] = map[string]any{"type": "image", "data": img.Data, "mimeType": img.MimeType}
+			imgs[i] = map[string]any{"type": "image", "data": img.Data, "mimeType": string(img.MIMEType)}
 		}
 		cmd["images"] = imgs
 	}
@@ -352,7 +352,7 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in protocol.In
 	}
 	s.mu.Unlock()
 	if prompt {
-		s.em.Emit(agent.UserMessage(id, in.Text()))
+		s.em.Emit(protocol.NewEvent("", protocol.UserMessage(id, in.Text())))
 	}
 
 	var res struct {
@@ -418,19 +418,19 @@ func (s *session) slash() slash.Router {
 		Commands: s.commands,
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 				var res struct {
 					Cancelled bool `json:"cancelled"`
 				}
 				if err := s.command(ctx, map[string]any{"type": "new_session"}, &res); err != nil {
-					return slash.SettleError(s.em, "command_failed", err.Error()), nil
+					return slash.Settle(s.em, acp.NoticeSeverityError, "command_failed", err.Error()), nil
 				}
 				if res.Cancelled {
-					return slash.SettleWarn(s.em, "command_cancelled", "new session cancelled"), nil
+					return slash.Settle(s.em, acp.NoticeSeverityWarning, "command_cancelled", "new session cancelled"), nil
 				}
 				st, err := s.getState(ctx)
 				if err != nil {
-					return slash.SettleError(s.em, "command_failed", err.Error()), nil
+					return slash.Settle(s.em, acp.NoticeSeverityError, "command_failed", err.Error()), nil
 				}
 				ref := protocol.SessionRef{Kind: protocol.KindPi, NativeID: st.SessionID, Path: st.SessionFile}
 				cmds := s.getCommands(ctx)
@@ -442,11 +442,12 @@ func (s *session) slash() slash.Router {
 				if st.Model != nil {
 					model = st.Model.ID
 				}
-				s.em.Emit(agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				s.em.Emit(agent.SessionReset(ref, model, cmds)...)
+				s.em.Emit(agent.CommandCompleted())
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 				cmd := map[string]any{"type": "compact"}
 				if call.Args != "" {
 					cmd["customInstructions"] = call.Args
@@ -471,7 +472,7 @@ func (s *session) slash() slash.Router {
 						if msg == "" {
 							msg = "compaction failed"
 						}
-						s.em.Emit(agent.Notice("", "error", "command_failed", msg))
+						s.em.Emit(protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, "command_failed", msg)))
 					}
 					s.em.Emit(agent.CommandCompleted())
 				}()
@@ -540,7 +541,7 @@ func (s *session) pump() {
 		s.mu.Unlock()
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
-			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 			continue
 		}
 		s.em.Emit(evs...)
@@ -554,7 +555,7 @@ func (s *session) pump() {
 	}
 	var tail []protocol.Event
 	if s.dec.Busy() {
-		tail = append(tail, agent.TurnCompleted(s.dec.turn, protocol.TurnFailed, "agent process exited", nil))
+		tail = append(tail, protocol.NewEvent(s.dec.turn, protocol.Failed("agent process exited", nil)))
 	}
 	ref := s.ref
 	s.mu.Unlock()
@@ -572,13 +573,13 @@ type uiRequest struct {
 func (s *session) handleUI(req uiRequest) {
 	switch {
 	case req.Method == "notify" && strings.TrimSpace(req.Message) != "":
-		s.em.Emit(agent.Notice(s.turnID(), notifyLevel(req.NotifyType), "extension_notify", req.Message))
+		s.em.Emit(protocol.NewEvent(s.turnID(), protocol.Notice(notifySeverity(req.NotifyType), "extension_notify", req.Message)))
 	case req.Method == "editor":
 		_ = s.w.Write(map[string]any{"type": "extension_ui_response", "id": req.ID, "cancelled": true})
-		s.em.Emit(agent.Notice(s.turnID(), "warn", "command_unsupported", "interactive terminal editor is not supported"))
+		s.em.Emit(protocol.NewEvent(s.turnID(), protocol.Notice(acp.NoticeSeverityWarning, "command_unsupported", "interactive terminal editor is not supported")))
 	case dialogs[req.Method]:
 		_ = s.w.Write(map[string]any{"type": "extension_ui_response", "id": req.ID, "cancelled": true})
-		s.em.Emit(agent.Notice(s.turnID(), "warn", "dialog_cancelled", "extension dialog cancelled: "+req.Method))
+		s.em.Emit(protocol.NewEvent(s.turnID(), protocol.Notice(acp.NoticeSeverityWarning, "dialog_cancelled", "extension dialog cancelled: "+req.Method)))
 	}
 }
 
@@ -588,12 +589,12 @@ func (s *session) turnID() string {
 	return s.dec.TurnID()
 }
 
-func notifyLevel(t string) string {
+func notifySeverity(t string) acp.NoticeSeverity {
 	switch strings.ToLower(t) {
 	case "error":
-		return "error"
+		return acp.NoticeSeverityError
 	case "warning", "warn":
-		return "warn"
+		return acp.NoticeSeverityWarning
 	}
-	return "info"
+	return acp.NoticeSeverityInfo
 }

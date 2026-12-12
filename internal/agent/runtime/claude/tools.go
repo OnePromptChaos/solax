@@ -1,17 +1,25 @@
 package claude
 
-import "github.com/austiecodes/solax/pkg/protocol"
+import (
+	"github.com/austiecodes/solax/internal/agent"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
 
-var toolClass = map[string]protocol.ToolClass{
-	"Bash":         protocol.ToolShell,
-	"Read":         protocol.ToolFileRead,
-	"Grep":         protocol.ToolFileSearch,
-	"Glob":         protocol.ToolFileSearch,
-	"Edit":         protocol.ToolFileChange,
-	"Write":        protocol.ToolFileChange,
-	"NotebookEdit": protocol.ToolFileChange,
-	"WebFetch":     protocol.ToolWeb,
-	"WebSearch":    protocol.ToolWeb,
-	"Agent":        protocol.ToolSubagent,
-	"Task":         protocol.ToolSubagent,
+var tools = agent.Tools{
+	Kinds: map[string]acp.ToolKind{
+		"Bash":         acp.ToolKindExecute,
+		"Read":         acp.ToolKindRead,
+		"Grep":         acp.ToolKindSearch,
+		"Glob":         acp.ToolKindSearch,
+		"Edit":         acp.ToolKindEdit,
+		"Write":        acp.ToolKindEdit,
+		"NotebookEdit": acp.ToolKindEdit,
+		"WebFetch":     acp.ToolKindFetch,
+		"WebSearch":    acp.ToolKindFetch,
+	},
+	Classes: map[string]protocol.ToolClass{
+		"Agent": protocol.ToolSubagent,
+		"Task":  protocol.ToolSubagent,
+	},
 }

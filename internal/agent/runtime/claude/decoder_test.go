@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -12,24 +13,20 @@ import (
 func TestGoldenToolAndText(t *testing.T) {
 	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindClaude, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
-	last := evs[len(evs)-1]
-	if last.Type() != protocol.TurnCompleted || last.Turn().Status != protocol.TurnOK {
-		t.Fatalf("last event = %+v, want a completed turn", last)
+	if _, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn); !ok {
+		t.Fatalf("last event = %+v, want end_turn", evs[len(evs)-1])
 	}
 	var tool, text bool
 	for _, e := range evs {
-		if e.Type() != protocol.ItemCompleted {
-			continue
-		}
-		switch e.Item().Kind {
-		case protocol.ItemToolCall:
-			tool = e.Item().Tool.Class == protocol.ToolShell && e.Item().Tool.Output != ""
-		case protocol.ItemAgentMessage:
-			text = text || e.Item().Text == "hello"
+		switch u := e.Update.Variant().(type) {
+		case acp.SessionUpdateToolCallUpdate:
+			tool = tool || (u.Kind.Or("") == acp.ToolKindExecute && protocol.ToolText(u.Content.Or(nil)) != "")
+		case acp.SessionUpdateAgentMessage:
+			text = text || agenttest.Text(e.Update) == "hello"
 		}
 	}
 	if !tool || !text {
-		t.Fatalf("shell tool with output = %v, final text \"hello\" = %v", tool, text)
+		t.Fatalf("execute tool with output = %v, final text \"hello\" = %v", tool, text)
 	}
 }
 
@@ -50,7 +47,7 @@ func TestPermissionDenied(t *testing.T) {
 			last = evs[len(evs)-1]
 		}
 	}
-	if last.Type() != protocol.ItemCompleted || last.Item().ID != "toolu_1" || last.Item().Status != protocol.StatusFailed {
+	if call, ok := last.Update.As[acp.SessionUpdateToolCallUpdate](); !ok || call.ToolCallID != "toolu_1" || call.Status.Or("") != acp.ToolCallStatusFailed {
 		t.Fatalf("last event = %+v, want a failed toolu_1", last)
 	}
 }
@@ -75,7 +72,7 @@ func TestPermissionModeWarning(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range evs {
-				if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "permission_mode" {
+				if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "permission_mode" {
 					got++
 				}
 			}
@@ -111,26 +108,23 @@ func TestReplaySteer(t *testing.T) {
 		`{"type":"result","subtype":"success","result":"first, second","session_id":"s"}`)
 	agenttest.CheckTurns(t, evs)
 
-	var got []string
-	for _, e := range evs {
-		switch {
-		case e.Type() == protocol.TurnStarted:
-			got = append(got, "turn:"+string(e.Turn().Cause))
-		case e.Type() == protocol.ItemCompleted:
-			got = append(got, e.Item().ID+"@"+e.TurnID)
-		case e.Type() == protocol.TurnCompleted:
-			got = append(got, "end")
-		}
+	want := []string{
+		"user_message in_1",
+		"turn-1 running input",
+		"turn-1 tool_call_update toolu_1 in_progress",
+		"turn-1 tool_call_update toolu_1 completed",
+		"turn-1 user_message in_2",
+		"turn-1 agent_message msg_2:0",
+		"turn-1 end_turn",
 	}
-	want := []string{"in_1@", "turn:input", "toolu_1@turn-1", "in_2@turn-1", "msg_2:0@turn-1", "end"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("events = %v, want %v", got, want)
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
 	}
 
 	evs = nil
 	decode(`{"type":"assistant","message":{"id":"msg_3","role":"assistant","content":[{"type":"text","text":"more"}]},"session_id":"s"}`)
-	if evs[0].Type() != protocol.TurnStarted || evs[0].Turn().Cause != protocol.CauseAuto {
-		t.Fatalf("first event = %+v, want an auto turn", evs[0])
+	if got := agenttest.Lines(evs[:1]); got[0] != "turn-2 running auto" {
+		t.Fatalf("first event = %q, want an auto turn", got)
 	}
 }
 
@@ -149,19 +143,16 @@ func TestCommandWithoutReplay(t *testing.T) {
 		evs = append(evs, out...)
 	}
 	agenttest.CheckTurns(t, evs)
-	if evs[0].Type() != protocol.ItemCompleted || evs[0].Item().ID != "cmd_1" || evs[0].Item().Kind != protocol.ItemUserMessage {
-		t.Fatalf("first event = %+v, want cmd_1 user message", evs[0])
-	}
-	if evs[1].Type() != protocol.TurnStarted || evs[1].Turn().Cause != protocol.CauseInput {
-		t.Fatalf("second event = %+v, want input turn", evs[1])
+	if got, want := agenttest.Lines(evs[:2]), []string{"user_message cmd_1", "turn-1 running input"}; !slices.Equal(got, want) {
+		t.Fatalf("first events = %q, want %q", got, want)
 	}
 	d.NoteInput("in_2", "next")
 	out, err := d.Decode([]byte(`{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"next"}]},"session_id":"s"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || out[0].Item().ID != "in_2" {
-		t.Fatalf("next replay = %+v, want in_2", out)
+	if got, want := agenttest.Lines(out), []string{"user_message in_2"}; !slices.Equal(got, want) {
+		t.Fatalf("next replay = %q, want %q", got, want)
 	}
 }
 
@@ -189,16 +180,20 @@ func TestCommandList(t *testing.T) {
 
 	init := `{"type":"system","subtype":"init","session_id":"sid-1","model":"m1","slash_commands":["clear","compact","doctor","review"],"terminal_slash_commands":["doctor"]}`
 	evs := decode(init)
-	if len(evs) != 1 || evs[0].Type() != protocol.SessionUpdated || !slices.Equal(names(evs[0].Session().Commands), []string{"clear", "compact", "doctor", "review"}) {
-		t.Fatalf("init events = %+v, want one update with doctor marked unsupported", evs)
+	if got, want := agenttest.Lines(evs), []string{string(protocol.LifecycleUpdated), "available_commands_update"}; !slices.Equal(got, want) {
+		t.Fatalf("init events = %q, want %q", got, want)
 	}
-	if doctor := evs[0].Session().Commands[2]; doctor.Unsupported != command.UnsupportedTerminal {
+	if l, _ := protocol.LifecycleOf(evs[0].Update); l.Model != "m1" || l.Ref == nil || l.Ref.NativeID != "sid-1" {
+		t.Fatalf("update = %+v, want model m1 and sid-1", l)
+	}
+	cmds := commandsOf(evs[1])
+	if !slices.Equal(names(cmds), []string{"clear", "compact", "doctor", "review"}) {
+		t.Fatalf("init commands = %q", names(cmds))
+	}
+	if doctor := cmds[2]; doctor.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("doctor = %+v, want terminal unsupported", doctor)
 	}
-	if evs[0].Session().Model != "m1" || evs[0].Session().Ref.NativeID != "sid-1" {
-		t.Fatalf("update session = %+v", evs[0].Session())
-	}
-	if clear := evs[0].Session().Commands[0]; clear.Scope != command.ScopeSuper || !slices.Equal(clear.Aliases, []string{"reset", "new"}) {
+	if clear := cmds[0]; clear.Scope != command.ScopeSuper || !slices.Equal(clear.Aliases, []string{"reset", "new"}) {
 		t.Fatalf("clear = %+v, want super scope with aliases", clear)
 	}
 	if evs := decode(init); len(evs) != 0 {
@@ -209,13 +204,14 @@ func TestCommandList(t *testing.T) {
 		`{"name":"clear","description":"Clear history","aliases":["reset","new"],"builtin":true},` +
 		`{"name":"doctor","description":"Check install","builtin":true},` +
 		`{"name":"review","description":"Review code","argumentHint":"[pr]"}]}}}`)
-	if len(evs) != 1 || !slices.Equal(names(evs[0].Session().Commands), []string{"clear", "doctor", "review", "compact"}) {
+	if len(evs) != 1 || !slices.Equal(names(commandsOf(evs[0])), []string{"clear", "doctor", "review", "compact"}) {
 		t.Fatalf("rich update = %+v, want clear, doctor, review, compact", evs)
 	}
-	if doctor := evs[0].Session().Commands[1]; doctor.Description != "Check install" || doctor.Unsupported != command.UnsupportedTerminal {
+	cmds = commandsOf(evs[0])
+	if doctor := cmds[1]; doctor.Description != "Check install" || doctor.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("rich doctor = %+v, want description and unsupported", doctor)
 	}
-	if review := evs[0].Session().Commands[2]; review.Description != "Review code" || review.ArgsHint != "[pr]" || review.Source != command.SourceSkill {
+	if review := cmds[2]; review.Description != "Review code" || review.ArgsHint != "[pr]" || review.Source != command.SourceSkill {
 		t.Fatalf("review = %+v", review)
 	}
 	if evs := decode(`{"type":"control_response","response":{"subtype":"success","request_id":"int-1"}}`); len(evs) != 0 {
@@ -232,20 +228,21 @@ func TestCommandList(t *testing.T) {
 		all = append(all, decode(rec)...)
 	}
 	agenttest.CheckTurns(t, all)
-	var types []protocol.EventType
-	for _, e := range all {
-		types = append(types, e.Type())
+	want := []string{
+		"user_message cmd_1",
+		"available_commands_update",
+		string(protocol.LifecycleReset),
+		"turn-1 running input",
+		"turn-1 end_turn",
 	}
-	want := []protocol.EventType{protocol.ItemCompleted, protocol.SessionReset, protocol.TurnStarted, protocol.TurnCompleted}
-	if !slices.Equal(types, want) {
-		t.Fatalf("clear events = %q, want %q", types, want)
+	if got := agenttest.Lines(all); !slices.Equal(got, want) {
+		t.Fatalf("clear events = %q, want %q", got, want)
 	}
-	if all[0].Item().ID != "cmd_1" || all[0].Item().Kind != protocol.ItemUserMessage || all[2].Turn().Cause != protocol.CauseInput {
-		t.Fatalf("clear events = %+v", all)
+	if reset, _ := protocol.LifecycleOf(all[2].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
+		t.Fatalf("reset = %+v, want sid-2", reset)
 	}
-	reset := all[1].Session()
-	if reset.Ref.NativeID != "sid-2" || !slices.Equal(names(reset.Commands), []string{"clear", "doctor", "review", "compact"}) {
-		t.Fatalf("reset = %+v, want sid-2 with the full command list", reset)
+	if got := names(commandsOf(all[1])); !slices.Equal(got, []string{"clear", "doctor", "review", "compact"}) {
+		t.Fatalf("reset commands = %q, want the full command list", got)
 	}
 }
 
@@ -257,8 +254,8 @@ func TestStaleCommandSkippedOnReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 2 || evs[0].Item().ID != "cmd_1" || evs[1].Item().ID != "in_2" || evs[1].Item().Text != "hello" {
-		t.Fatalf("replay events = %+v, want cmd_1 then in_2", evs)
+	if got, want := agenttest.Lines(evs), []string{"user_message cmd_1", "user_message in_2"}; !slices.Equal(got, want) || agenttest.Text(evs[1].Update) != "hello" {
+		t.Fatalf("replay events = %q, want %q with text hello", got, want)
 	}
 
 	d.NoteCommand("cmd_3", "/review")
@@ -266,8 +263,8 @@ func TestStaleCommandSkippedOnReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 1 || evs[0].Item().ID != "cmd_3" {
-		t.Fatalf("command replay events = %+v, want cmd_3", evs)
+	if got, want := agenttest.Lines(evs), []string{"user_message cmd_3"}; !slices.Equal(got, want) {
+		t.Fatalf("command replay events = %q, want %q", got, want)
 	}
 }
 
@@ -283,17 +280,21 @@ func TestForeignSessionIDIsNotReset(t *testing.T) {
 		return out
 	}
 	for _, e := range decode(`{"type":"system","subtype":"init","session_id":"sid-other","model":"m1","slash_commands":["clear","compact","review"]}`) {
-		if e.Type() == protocol.SessionReset {
+		l, ok := protocol.LifecycleOf(e.Update)
+		if ok && l.Kind == protocol.LifecycleReset {
 			t.Fatalf("init with another session id = %+v, want no reset", e)
 		}
-		if e.Session() != nil && e.Session().Ref.NativeID != "sid-1" {
-			t.Fatalf("session ref = %+v, want sid-1", e.Session().Ref)
+		if ok && l.Ref != nil && l.Ref.NativeID != "sid-1" {
+			t.Fatalf("session ref = %+v, want sid-1", l.Ref)
 		}
 	}
 	d.NoteCommand("cmd_1", "/new")
 	evs := decode(`{"type":"system","subtype":"init","session_id":"sid-2","model":"m1","slash_commands":["clear","compact","review"]}`)
-	if len(evs) != 1 || evs[0].Type() != protocol.SessionReset || evs[0].Session().Ref.NativeID != "sid-2" {
-		t.Fatalf("init after /new = %+v, want a reset to sid-2", evs)
+	if got, want := agenttest.Lines(evs), []string{"available_commands_update", string(protocol.LifecycleReset)}; !slices.Equal(got, want) {
+		t.Fatalf("init after /new = %q, want %q", got, want)
+	}
+	if reset, _ := protocol.LifecycleOf(evs[1].Update); reset.Ref == nil || reset.Ref.NativeID != "sid-2" {
+		t.Fatalf("reset = %+v, want a reset to sid-2", reset)
 	}
 }
 
@@ -325,29 +326,26 @@ func TestSteerAbortedStreamingStaysInSameTurn(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 
 	var turnsStarted, turnsEnded int
-	var lastTurn *protocol.Turn
-	var steerMsg *protocol.Item
+	var steer string
 	for _, e := range evs {
-		switch e.Type() {
-		case protocol.TurnStarted:
+		switch {
+		case agenttest.TurnStarted(e):
 			turnsStarted++
-		case protocol.TurnCompleted:
+		case agenttest.TurnEnded(e):
 			turnsEnded++
-			lastTurn = e.Turn()
-		case protocol.ItemCompleted:
-			if e.Item() != nil && e.Item().ID == "in_2" {
-				steerMsg = e.Item()
-			}
+		case agenttest.ID(e.Update) == "in_2":
+			steer = e.Update.Tag() + "=" + agenttest.Text(e.Update)
 		}
 	}
 	if turnsStarted != 1 || turnsEnded != 1 {
 		t.Fatalf("turns started=%d ended=%d, want 1 and 1", turnsStarted, turnsEnded)
 	}
-	if steerMsg == nil || steerMsg.Kind != protocol.ItemUserMessage || steerMsg.Text != "only BiuBot" {
-		t.Fatalf("steerMsg = %+v, want in_2 user message", steerMsg)
+	if steer != "user_message=only BiuBot" {
+		t.Fatalf("steer = %q, want the in_2 user message", steer)
 	}
-	if lastTurn == nil || lastTurn.Status != protocol.TurnOK || lastTurn.Usage == nil || lastTurn.Usage.Input != 250 || lastTurn.Usage.Output != 50 {
-		t.Fatalf("lastTurn = %+v, want OK with combined usage (250/50)", lastTurn)
+	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if !ok || end.Usage == nil || end.Usage.InputTokens != 250 || end.Usage.OutputTokens != 50 {
+		t.Fatalf("last event = %+v, want end_turn with combined usage (250/50)", evs[len(evs)-1])
 	}
 }
 
@@ -376,9 +374,9 @@ func TestSteerHeldResultSettlesOnCancelOrReplay(t *testing.T) {
 			t.Fatal("decoder stayed busy after steer was cancelled")
 		}
 		agenttest.CheckTurns(t, evs)
-		last := evs[len(evs)-1]
-		if last.Type() != protocol.TurnCompleted || last.Turn().Status != protocol.TurnOK || last.Turn().Answer == nil || *lastTurnAnswer(last) != "done" {
-			t.Fatalf("last event = %+v, want TurnCompleted(OK, done)", last)
+		end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+		if answer, _ := protocol.Answer(end); !ok || answer != "done" {
+			t.Fatalf("last event = %+v, want end_turn with answer done", evs[len(evs)-1])
 		}
 	})
 
@@ -402,11 +400,14 @@ func TestSteerHeldResultSettlesOnCancelOrReplay(t *testing.T) {
 		decode(`{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"part 2"}]}}`)
 		decode(`{"type":"result","subtype":"success","result":"part 2","user_message_uuids":["uuid-s2"],"usage":{"input_tokens":20,"output_tokens":7}}`)
 		agenttest.CheckTurns(t, evs)
-		last := evs[len(evs)-1]
-		if last.Type() != protocol.TurnCompleted || last.Turn().Status != protocol.TurnOK || last.Turn().Usage.Input != 30 || last.Turn().Usage.Output != 12 {
-			t.Fatalf("last event = %+v, want combined usage 30/12", last)
+		end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+		if !ok || end.Usage == nil || end.Usage.InputTokens != 30 || end.Usage.OutputTokens != 12 {
+			t.Fatalf("last event = %+v, want end_turn with combined usage 30/12", evs[len(evs)-1])
 		}
 	})
 }
 
-func lastTurnAnswer(e protocol.Event) *string { return e.Turn().Answer }
+func commandsOf(e protocol.Event) []command.Command {
+	u, _ := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	return command.FromACP(u.AvailableCommands)
+}

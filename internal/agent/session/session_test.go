@@ -4,55 +4,47 @@ import (
 	"reflect"
 	"testing"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestMachineTransitions(t *testing.T) {
 	m := NewMachine()
+	started := protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()
+	running := protocol.Running(protocol.CauseInput)
 	steps := []struct {
-		typ protocol.EventType
-		req string
-		in  protocol.SessionState
-		out protocol.SessionState
-		ok  bool
+		name string
+		u    acp.SessionUpdate
+		in   protocol.SessionState
+		out  protocol.SessionState
+		ok   bool
 	}{
-		{protocol.SessionStarted, "", protocol.SessionStarting, protocol.SessionIdle, true},
-		{protocol.SessionUpdated, "", protocol.SessionIdle, protocol.SessionIdle, true},
-		{protocol.SessionReset, "", protocol.SessionIdle, protocol.SessionIdle, true},
-		{protocol.CommandCompleted, "", protocol.SessionIdle, protocol.SessionIdle, true},
-		{protocol.TurnStarted, "", protocol.SessionIdle, protocol.SessionBusy, true},
-		{protocol.TurnStarted, "", protocol.SessionBusy, protocol.SessionBusy, false},
-		{protocol.RequestOpened, "r1", protocol.SessionBusy, protocol.SessionWaiting, true},
-		{protocol.TurnCompleted, "", protocol.SessionWaiting, protocol.SessionIdle, true},
-		{protocol.TurnStarted, "", protocol.SessionIdle, protocol.SessionBusy, true},
-		{protocol.TurnCompleted, "", protocol.SessionBusy, protocol.SessionIdle, true},
-		{protocol.SessionExitedEvent, "", protocol.SessionIdle, protocol.SessionExited, true},
-		{protocol.TurnStarted, "", protocol.SessionExited, protocol.SessionExited, false},
+		{"start", started, protocol.SessionStarting, protocol.SessionIdle, true},
+		{"update", protocol.Lifecycle{Kind: protocol.LifecycleUpdated}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
+		{"reset", protocol.Lifecycle{Kind: protocol.LifecycleReset}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
+		{"command done", protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
+		{"start again", started, protocol.SessionIdle, protocol.SessionIdle, false},
+		{"run", running, protocol.SessionIdle, protocol.SessionBusy, true},
+		{"run twice", running, protocol.SessionBusy, protocol.SessionBusy, false},
+		{"message", protocol.AgentMessage("m1", "hi"), protocol.SessionBusy, protocol.SessionBusy, true},
+		{"end", protocol.EndTurn("hi", nil), protocol.SessionBusy, protocol.SessionIdle, true},
+		{"end twice", protocol.Cancelled(nil), protocol.SessionIdle, protocol.SessionIdle, false},
+		{"exit", protocol.Lifecycle{Kind: protocol.LifecycleExited}.Update(), protocol.SessionIdle, protocol.SessionExited, true},
+		{"run after exit", running, protocol.SessionExited, protocol.SessionExited, false},
 	}
-	for i, s := range steps {
+	for _, s := range steps {
 		if got := m.State(); got != s.in {
-			t.Fatalf("step %d: state = %q, want %q", i, got, s.in)
+			t.Fatalf("%s: state = %q, want %q", s.name, got, s.in)
 		}
-		e := protocol.Event{TurnID: "t1"}
-		switch s.typ {
-		case protocol.TurnStarted:
-			e.Update = protocol.Running(protocol.CauseInput)
-		case protocol.TurnCompleted:
-			e.Update = protocol.Idle(protocol.Turn{Status: protocol.TurnOK})
-		case protocol.RequestOpened, protocol.RequestResolved:
-			e.Update = protocol.RequestState(s.typ, protocol.Request{ID: s.req})
-		default:
-			e.Update = protocol.Lifecycle(s.typ, protocol.SessionInfo{})
-		}
-		got, err := m.Apply(e)
+		got, err := m.Apply(protocol.NewEvent("t1", s.u))
 		if s.ok && err != nil {
-			t.Fatalf("step %d (%s): unexpected error %v", i, s.typ, err)
+			t.Fatalf("%s: unexpected error %v", s.name, err)
 		}
 		if !s.ok && err == nil {
-			t.Fatalf("step %d (%s): want an error", i, s.typ)
+			t.Fatalf("%s: want an error", s.name)
 		}
 		if err == nil && got != s.out {
-			t.Fatalf("step %d (%s): state = %q, want %q", i, s.typ, got, s.out)
+			t.Fatalf("%s: state = %q, want %q", s.name, got, s.out)
 		}
 	}
 }

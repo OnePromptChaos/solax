@@ -15,6 +15,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/runtime"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -73,7 +74,7 @@ func tryCmd(g *globals) *cobra.Command {
 						return nil
 					}
 					printEvent(out, e, g.json, raw)
-					if e.Type() != protocol.TurnCompleted {
+					if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateIdle); !ok {
 						continue
 					}
 					if len(inputs) == 0 {
@@ -102,7 +103,7 @@ func send(ctx context.Context, s agent.Session, text string) error {
 }
 
 func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
-	if e.Type() == protocol.ItemDelta && !deltas {
+	if protocol.ChannelOf(e.Update) == protocol.ChannelLive && !deltas {
 		return
 	}
 	if asJSON {
@@ -110,39 +111,73 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 		fmt.Fprintln(w, string(b))
 		return
 	}
-	line := fmt.Sprintf("%4d %-16s", e.Seq, e.Type())
-	session, turn, item, notice, usage := e.Session(), e.Turn(), e.Item(), e.Notice(), e.Usage()
-	switch {
-	case session != nil:
-		line += fmt.Sprintf(" %s %s model=%s", session.Ref.Kind, session.Ref.NativeID, session.Model)
-		if session.ExitCode != nil {
-			line += fmt.Sprintf(" exit=%d %s", *session.ExitCode, session.Reason)
+	line := fmt.Sprintf("%4d %-25s", e.Seq, e.Update.Tag())
+	switch u := e.Update.Variant().(type) {
+	case acp.SessionUpdateCustom:
+		l, _ := protocol.LifecycleOf(e.Update)
+		if l.Ref != nil {
+			line += fmt.Sprintf(" %s %s model=%s", l.Ref.Kind, l.Ref.NativeID, l.Model)
 		}
-	case turn != nil:
-		line += fmt.Sprintf(" %s%s", turn.Cause, turn.Status)
-		if turn.Error != nil {
-			line += ": " + turn.Error.Message
+		if l.ExitCode != nil {
+			line += fmt.Sprintf(" exit=%d %s", *l.ExitCode, l.Reason)
 		}
-	case item != nil:
-		line += fmt.Sprintf(" %-13s %-11s", item.Kind, item.Status)
-		if t := item.Tool; t != nil {
-			line += fmt.Sprintf(" %s[%s] %s", t.Name, t.Class, short(string(t.Input)))
-			if t.Output != "" {
-				line += " → " + short(t.Output)
+	case acp.SessionUpdateStateUpdate:
+		switch s := u.Value.Variant().(type) {
+		case acp.StateUpdateRunning:
+			line += " running " + string(protocol.CauseOf(s))
+		case acp.StateUpdateIdle:
+			line += " " + s.Value.Tag()
+			switch end := s.Value.Variant().(type) {
+			case acp.IdleStateUpdateEndTurn:
+				line += tokens(end.Usage)
+			case acp.IdleStateUpdateCancelled:
+				line += tokens(end.Usage)
+			case acp.IdleStateUpdateError:
+				line += tokens(end.Usage)
+				if end.Error != nil {
+					line += ": " + end.Error.Message
+				}
 			}
-		} else {
-			line += " " + short(item.Text)
 		}
-	case e.Type() == protocol.ItemDelta:
-		if delta, ok := e.TextDelta(); ok {
-			line += fmt.Sprintf(" %s %q", delta.Kind, delta.Text)
+	case acp.SessionUpdateUserMessage:
+		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateAgentMessage:
+		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateAgentThought:
+		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateAgentMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateAgentThoughtChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateToolCallContentChunk:
+		line += fmt.Sprintf(" %q", protocol.ToolText([]acp.ToolCallContent{u.Content}))
+	case acp.SessionUpdateToolCallUpdate:
+		status, _ := u.Status.Get()
+		kind, _ := u.Kind.Get()
+		line += fmt.Sprintf(" %-11s %s[%s] %s", status, u.Name.Or(""), kind, short(string(u.RawInput)))
+		if out := protocol.ToolText(u.Content.Or(nil)); out != "" {
+			line += " → " + short(out)
 		}
-	case usage != nil:
-		line += fmt.Sprintf(" in=%d out=%d cache=%d $%.4f", usage.Input, usage.Output, usage.CacheRead, usage.CostUSD)
-	case notice != nil:
-		line += fmt.Sprintf(" [%s] %s: %s", notice.Level, notice.Code, notice.Message)
+	case acp.SessionUpdateCompactionUpdate:
+		status, _ := u.Status.Get()
+		line += " " + string(status)
+	case acp.SessionUpdateAvailableCommandsUpdate:
+		line += fmt.Sprintf(" %d commands", len(u.AvailableCommands))
+	case acp.SessionUpdateNotice:
+		line += fmt.Sprintf(" [%s] %s: %s", u.Severity, protocol.NoticeCode(u), u.Title)
 	}
 	fmt.Fprintln(w, line)
+}
+
+func tokens(u *acp.Usage) string {
+	if u == nil {
+		return ""
+	}
+	var cache uint64
+	if u.CachedReadTokens != nil {
+		cache = *u.CachedReadTokens
+	}
+	return fmt.Sprintf(" in=%d out=%d cache=%d", u.InputTokens, u.OutputTokens, cache)
 }
 
 func short(s string) string {

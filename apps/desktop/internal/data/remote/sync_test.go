@@ -1,13 +1,13 @@
 package remote
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -80,37 +80,37 @@ func TestStreamPushes(t *testing.T) {
 	}
 
 	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
-	superEvent := func(typ protocol.EventType) {
-		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ev(0, typ)}))
+	superEvent := func(u acp.SessionUpdate) {
+		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ev(0, u)}))
 	}
-	superEvent(protocol.TurnStarted)
+	superEvent(turnStart)
 	if !busy() {
 		t.Fatal("Super Agent turn start left the chat idle")
 	}
-	superEvent(protocol.TurnCompleted)
+	superEvent(turnEnd)
 	if busy() {
 		t.Fatal("Super Agent turn end left the chat busy")
 	}
-	superEvent(protocol.TurnStarted)
-	superEvent(protocol.CommandCompleted)
+	superEvent(turnStart)
+	superEvent(commandDone)
 	if busy() {
 		t.Fatal("Super Agent command end left the chat busy")
 	}
 
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", CreatedAt: now}
 	s.apply(push(t, "task", task))
-	tool := &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
+	tool := acp.SessionUpdateToolCallUpdate{ToolCallID: "t1", Kind: optional.Of(acp.ToolKindExecute), Status: optional.Of(acp.ToolCallStatusCompleted)}
 	for _, e := range []protocol.Event{
-		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running(protocol.CauseInput)}},
-		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusCompleted, Tool: tool})}},
-		protocol.MessageChunk("", "a1", "Fix"),
-		protocol.MessageChunk("", "a1", "ed"),
-		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.StartItem(protocol.Item{})}},
+		ev(1, turnStart),
+		ev(2, acp.NewSessionUpdate(tool)),
+		ev(0, protocol.MessageChunk("a1", "Fix")),
+		ev(0, protocol.MessageChunk("a1", "ed")),
+		ev(2, replyStart),
 	} {
 		s.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))
 	}
 	ses := s.Session("ses_1")
-	if len(ses.Events) != 2 || ses.Live["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
+	if len(ses.Events) != 2 || ses.Live["a1"] != (Live{Text: "Fixed"}) {
 		t.Fatalf("events = %+v live = %+v", ses.Events, ses.Live)
 	}
 

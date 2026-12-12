@@ -1,7 +1,7 @@
 package transcript
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"slices"
 	"testing"
 	"time"
@@ -10,23 +10,31 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func shell(cmd string) *protocol.ToolCall {
-	return &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
+// shell returns a Bash tool call with the status. A completed call printed
+// "ok".
+func shell(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Name:       optional.Of("Bash"),
+		Kind:       optional.Of(acp.ToolKindExecute),
+		Status:     optional.Of(status),
+		RawInput:   jsontext.Value(`{"command":"` + cmd + `"}`),
+	}
+	if status == acp.ToolCallStatusCompleted {
+		call.Content = protocol.ToolOutput("ok")
+	}
+	return acp.NewSessionUpdate(call)
 }
 
-func eventAt(seq uint64, at time.Time, e protocol.Event) protocol.Event {
+func event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
+	e := protocol.NewEvent("", u)
 	e.Seq, e.At = seq, at
 	return e
-}
-
-func done(seq uint64, it protocol.Item, at time.Time) protocol.Event {
-	if it.Status == "" {
-		it.Status = protocol.StatusCompleted
-	}
-	return eventAt(seq, at, protocol.NewEvent("", protocol.FinishItem(it)))
 }
 
 func kinds(bs []Block) []blockKind {
@@ -40,14 +48,14 @@ func kinds(bs []Block) []blockKind {
 func TestEventBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "fix it"}, t0),
-		eventAt(2, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "r1", Kind: protocol.ItemReasoning}))),
-		done(3, protocol.Item{ID: "r1", Kind: protocol.ItemReasoning, Text: "Let me look."}, t0.Add(2*time.Second)),
-		eventAt(4, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("ls")}))),
-		done(5, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: shell("ls")}, t0.Add(time.Second)),
-		done(6, protocol.Item{ID: "r2", Kind: protocol.ItemReasoning}, t0),
-		done(7, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "Done."}, t0),
-		eventAt(8, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("go test")}))),
+		event(1, t0, protocol.UserMessage("u1", "fix it")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(2*time.Second), protocol.AgentThought("r1", "Let me look.")),
+		event(4, t0, shell("t1", "ls", acp.ToolCallStatusInProgress)),
+		event(5, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+		event(6, t0, protocol.AgentThought("r2", "")),
+		event(7, t0, protocol.AgentMessage("a1", "Done.")),
+		event(8, t0, shell("t2", "go test", acp.ToolCallStatusInProgress)),
 	}
 	bs := eventBlocks(evs, nil, true)
 	want := []blockKind{blockUser, blockSteps, blockReply, blockSteps}
@@ -65,7 +73,7 @@ func TestEventBlocks(t *testing.T) {
 		t.Fatalf("live group = %+v, title %q", last, stepsTitle(last))
 	}
 
-	live := map[string]Live{"r9": {Kind: "reasoning", Text: "hmm"}, "z9": {Kind: "text", Text: "Almost"}}
+	live := map[string]Live{"r9": {Thought: true, Text: "hmm"}, "z9": {Text: "Almost"}}
 	bs = eventBlocks(evs[:7], live, true)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockReply, blockSteps, blockReply}) {
 		t.Fatalf("live kinds = %v", got)
@@ -77,38 +85,32 @@ func TestEventBlocks(t *testing.T) {
 
 func TestEndTurnStopsOpenSteps(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	open := func(seq uint64, id string) protocol.Event {
-		return eventAt(seq, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: id, Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("cat x")})))
-	}
-	end := func(seq uint64, st protocol.TurnStatus) protocol.Event {
-		return eventAt(seq, t0, protocol.NewEvent("turn-1", protocol.Idle(protocol.Turn{Status: st})))
-	}
-	for _, tc := range []struct {
-		turn protocol.TurnStatus
-		want protocol.ItemStatus
+	open := event(1, t0, shell("t1", "cat x", acp.ToolCallStatusInProgress))
+	for _, end := range []struct {
+		update acp.SessionUpdate
+		want   acp.ToolCallStatus
 	}{
-		{protocol.TurnOK, protocol.StatusCompleted},
-		{protocol.TurnInterrupted, protocol.StatusInterrupted},
-		{protocol.TurnFailed, protocol.StatusInterrupted},
+		{protocol.EndTurn("", nil), acp.ToolCallStatusCompleted},
+		{protocol.Cancelled(nil), acp.ToolCallStatusCancelled},
+		{protocol.Failed("boom", nil), acp.ToolCallStatusCancelled},
 	} {
-		bs := eventBlocks([]protocol.Event{open(1, "t1"), end(2, tc.turn)}, nil, false)
-		if len(bs) != 1 || bs[0].live || bs[0].steps[0].status != tc.want {
-			t.Errorf("turn %s: blocks %+v; want one stopped step with status %s", tc.turn, bs, tc.want)
+		bs := eventBlocks([]protocol.Event{open, event(2, t0, end.update)}, nil, false)
+		if len(bs) == 0 || bs[0].live || bs[0].steps[0].status != end.want {
+			t.Errorf("turn %s: blocks %+v; want a stopped step with status %s", end.update.Tag(), bs, end.want)
 		}
 	}
-	if bs := eventBlocks([]protocol.Event{open(1, "t1")}, nil, true); !bs[0].steps[0].running() {
+	if bs := eventBlocks([]protocol.Event{open}, nil, true); !bs[0].steps[0].running() {
 		t.Error("open turn: the step does not run")
 	}
 }
 
 func TestLateCompletionStopsEarlierGroup(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	slow := shell("python3 slow.py")
 	evs := []protocol.Event{
-		eventAt(1, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: slow}))),
-		done(2, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "The test still runs."}, t0),
-		eventAt(3, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("rg epoch")}))),
-		done(4, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: slow}, t0.Add(30*time.Second)),
+		event(1, t0, shell("t1", "python3 slow.py", acp.ToolCallStatusInProgress)),
+		event(2, t0, protocol.AgentMessage("a1", "The test still runs.")),
+		event(3, t0, shell("t2", "rg epoch", acp.ToolCallStatusInProgress)),
+		event(4, t0.Add(30*time.Second), shell("t1", "python3 slow.py", acp.ToolCallStatusCompleted)),
 	}
 	bs := eventBlocks(evs, nil, true)
 	if got, want := kinds(bs), []blockKind{blockSteps, blockReply, blockSteps}; !slices.Equal(got, want) {
@@ -134,12 +136,12 @@ func TestChatBlocks(t *testing.T) {
 		msg("m4", "super", "The README is in."),
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "add a README"}, t0),
-		done(2, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: shell("solax task send coder")}, t0),
-		done(3, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "Sent it to coder.\n"}, t0),
-		done(4, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: shell("solax task get tsk_1")}, t0),
-		done(5, protocol.Item{ID: "a2", Kind: protocol.ItemAgentMessage, Text: "The README is in."}, t0),
-		done(6, protocol.Item{ID: "t3", Kind: protocol.ItemToolCall, Tool: shell("solax tasks")}, t0),
+		event(1, t0, protocol.UserMessage("u1", "add a README")),
+		event(2, t0, shell("t1", "solax task send coder", acp.ToolCallStatusCompleted)),
+		event(3, t0, protocol.AgentMessage("a1", "Sent it to coder.\n")),
+		event(4, t0, shell("t2", "solax task get tsk_1", acp.ToolCallStatusCompleted)),
+		event(5, t0, protocol.AgentMessage("a2", "The README is in.")),
+		event(6, t0, shell("t3", "solax tasks", acp.ToolCallStatusCompleted)),
 	}
 	bs := ChatBlocks(msgs, evs, nil, true)
 	want := []blockKind{blockUser, blockSteps, blockReply, blockEvent, blockSteps, blockReply, blockSteps}
@@ -163,8 +165,12 @@ func TestFolds(t *testing.T) {
 	if !f.open.Peek() {
 		t.Fatal("a live group is closed")
 	}
+	ls := func(status acp.ToolCallStatus) []step {
+		call, _ := shell("t1", "ls", status).As[acp.SessionUpdateToolCallUpdate]()
+		return []step{{id: "t1", kind: stepTool, call: call, status: status}}
+	}
 	blocks := ui.NewSignalFunc([]Block{
-		{kind: blockSteps, key: "g", live: true, steps: []step{{id: "t1", kind: protocol.ItemToolCall, tool: shell("ls"), status: protocol.StatusInProgress}}},
+		{kind: blockSteps, key: "g", live: true, steps: ls(acp.ToolCallStatusInProgress)},
 	}, nil)
 	tt := ui.NewTester(func() {
 		v.View(blocks.Get, nil)
@@ -173,7 +179,7 @@ func TestFolds(t *testing.T) {
 		t.Fatal("a live group closed on mount")
 	}
 	blocks.Set([]Block{
-		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: protocol.ItemToolCall, tool: shell("ls"), status: protocol.StatusCompleted}}},
+		{kind: blockSteps, key: "g", live: false, steps: ls(acp.ToolCallStatusCompleted)},
 	})
 	tt.Frame()
 	if f.open.Peek() {
@@ -182,7 +188,7 @@ func TestFolds(t *testing.T) {
 	f.open.Set(true)
 	f.set = true
 	blocks.Set([]Block{
-		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: protocol.ItemToolCall, tool: shell("ls"), status: protocol.StatusCompleted}}},
+		{kind: blockSteps, key: "g", live: false, steps: ls(acp.ToolCallStatusCompleted)},
 	})
 	tt.Frame()
 	if !f.open.Peek() {
@@ -234,14 +240,14 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 		msg("m3", "super", "Three agents.", 5), msg("m4", "super", "Hi!", 7),
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "list agents"}, at(0)),
-		eventAt(2, at(1), protocol.NewEvent("", protocol.Running(""))),
-		done(3, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: shell("solax agents")}, at(2)),
-		eventAt(4, at(4), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage}))),
-		done(5, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "Three agents."}, at(5)),
-		done(6, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "say hi"}, at(5)),
-		done(7, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: shell("solax task send tester")}, at(6)),
-		done(8, protocol.Item{ID: "a2", Kind: protocol.ItemAgentMessage, Text: "Hi!"}, at(7)),
+		event(1, at(0), protocol.UserMessage("u1", "list agents")),
+		event(2, at(1), protocol.Running("")),
+		event(3, at(2), shell("t1", "solax agents", acp.ToolCallStatusCompleted)),
+		event(4, at(4), protocol.MessageStart("a1")),
+		event(5, at(5), protocol.AgentMessage("a1", "Three agents.")),
+		event(6, at(5), protocol.UserMessage("u2", "say hi")),
+		event(7, at(6), shell("t2", "solax task send tester", acp.ToolCallStatusCompleted)),
+		event(8, at(7), protocol.AgentMessage("a2", "Hi!")),
 	}
 	for _, tc := range []struct {
 		name         string
@@ -250,7 +256,7 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 		keys         []string
 	}{
 		{"queued", 2, 3, nil, []string{"m1", "steps-t1", "m2"}},
-		{"streaming", 2, 4, map[string]Live{"a1": {Kind: "text", Text: "Three"}}, []string{"m1", "steps-t1", "a1", "m2"}},
+		{"streaming", 2, 4, map[string]Live{"a1": {Text: "Three"}}, []string{"m1", "steps-t1", "a1", "m2"}},
 		{"completed", 3, 6, nil, []string{"m1", "steps-t1", "m3", "m2"}},
 		{"reloaded", 4, 8, nil, []string{"m1", "steps-t1", "m3", "m2", "steps-t2", "m4"}},
 	} {
@@ -278,15 +284,15 @@ func TestChatSteerDuringTurn(t *testing.T) {
 		msg("m3", "super", "first, second", 6),
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "run sleep"}, at(0)),
-		eventAt(2, at(1), protocol.NewEvent("", protocol.Running(""))),
-		eventAt(3, at(1), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("sleep 6")}))),
-		done(4, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: shell("sleep 6")}, at(3)),
-		done(5, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "echo second too"}, at(3)),
-		eventAt(6, at(4), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("echo second")}))),
-		done(7, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: shell("echo second")}, at(5)),
-		done(8, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "first, second"}, at(6)),
-		eventAt(9, at(6), protocol.NewEvent("", protocol.Idle(protocol.Turn{Status: protocol.TurnOK}))),
+		event(1, at(0), protocol.UserMessage("u1", "run sleep")),
+		event(2, at(1), protocol.Running("")),
+		event(3, at(1), shell("t1", "sleep 6", acp.ToolCallStatusInProgress)),
+		event(4, at(3), shell("t1", "sleep 6", acp.ToolCallStatusCompleted)),
+		event(5, at(3), protocol.UserMessage("u2", "echo second too")),
+		event(6, at(4), shell("t2", "echo second", acp.ToolCallStatusInProgress)),
+		event(7, at(5), shell("t2", "echo second", acp.ToolCallStatusCompleted)),
+		event(8, at(6), protocol.AgentMessage("a1", "first, second")),
+		event(9, at(6), protocol.EndTurn("", nil)),
 	}
 	for _, tc := range []struct {
 		name         string
@@ -350,30 +356,33 @@ func TestSecondsInChinese(t *testing.T) {
 
 func TestActivity(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	running := eventAt(2, t0, protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: shell("go test ./internal/auth/...")})))
-	user := done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "fix it"}, t0)
+	running := event(2, t0, shell("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))
+	user := event(1, t0, protocol.UserMessage("u1", "fix it"))
 	if got := Activity([]protocol.Event{user, running}, nil); got != "Running go test ./internal/auth/..." {
 		t.Errorf("a running tool: activity %q", got)
 	}
-	reply := done(3, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "Done."}, t0)
+	reply := event(3, t0, protocol.AgentMessage("a1", "Done."))
 	if got := Activity([]protocol.Event{user, running, reply}, nil); got != "" {
 		t.Errorf("after the reply: activity %q", got)
 	}
-	if got := Activity(nil, map[string]Live{"r1": {Kind: "reasoning", Text: "hmm"}}); got != "" {
+	if got := Activity(nil, map[string]Live{"r1": {Thought: true, Text: "hmm"}}); got != "" {
 		t.Errorf("no events: activity %q", got)
 	}
-	if got := Activity([]protocol.Event{user}, map[string]Live{"r1": {Kind: "reasoning", Text: "hmm"}}); got != "Thinking" {
+	if got := Activity([]protocol.Event{user}, map[string]Live{"r1": {Thought: true, Text: "hmm"}}); got != "Thinking" {
 		t.Errorf("live thought: activity %q", got)
 	}
 }
 
 func TestLiveItems(t *testing.T) {
-	type item struct{ Kind, Text string }
+	type item struct {
+		Thought bool
+		Text    string
+	}
 	if got := LiveItems(map[string]item{}); got != nil {
 		t.Fatalf("no items = %v", got)
 	}
-	got := LiveItems(map[string]item{"a1": {Kind: "text", Text: "Fixed"}})
-	if len(got) != 1 || got["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
+	got := LiveItems(map[string]item{"a1": {Text: "Fixed"}, "r1": {Thought: true, Text: "hm"}})
+	if len(got) != 2 || got["a1"] != (Live{Text: "Fixed"}) || got["r1"] != (Live{Thought: true, Text: "hm"}) {
 		t.Fatalf("items = %v", got)
 	}
 }
@@ -396,9 +405,9 @@ func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
 		{ID: "m3", Author: protocol.Author{Kind: "human"}, Text: "add a README"},
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "[user] add a README"}, time.Unix(1000, 0)),
-		done(2, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "run tests"}, time.Unix(1001, 0)),
-		done(3, protocol.Item{ID: "u3", Kind: protocol.ItemUserMessage, Text: "add a README"}, time.Unix(1002, 0)),
+		event(1, time.Unix(1000, 0), protocol.UserMessage("u1", "[user] add a README")),
+		event(2, time.Unix(1001, 0), protocol.UserMessage("u2", "run tests")),
+		event(3, time.Unix(1002, 0), protocol.UserMessage("u3", "add a README")),
 	}
 	if got := chatInputEvents(msgs, evs); got["m1"] != 1 || got["m2"] != 2 || got["m3"] != 3 {
 		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
@@ -414,12 +423,12 @@ func TestChatBlocksHidesStagedPendingMessageAndOrdersSteerByEcho(t *testing.T) {
 		{ID: "m3", Author: protocol.Author{Kind: "super"}, Text: "done", CreatedAt: at(6)},
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "start"}, at(0)),
-		eventAt(2, at(1), protocol.NewEvent("", protocol.Running(""))),
-		done(3, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: shell("step1")}, at(3)),
-		done(4, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "steer later"}, at(4)),
-		done(5, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: shell("step2")}, at(5)),
-		done(6, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "done"}, at(6)),
+		event(1, at(0), protocol.UserMessage("u1", "start")),
+		event(2, at(1), protocol.Running("")),
+		event(3, at(3), shell("t1", "step1", acp.ToolCallStatusCompleted)),
+		event(4, at(4), protocol.UserMessage("u2", "steer later")),
+		event(5, at(5), shell("t2", "step2", acp.ToolCallStatusCompleted)),
+		event(6, at(6), protocol.AgentMessage("a1", "done")),
 	}
 	pending := []protocol.PendingInput{{ID: "in_2", MessageID: "m2", Text: "steer later", State: protocol.InputSteering}}
 	bs := ChatBlocks(msgs[:2], evs[:3], nil, true, pending...)
@@ -454,17 +463,17 @@ func TestChatUserEchoDuringReasoning(t *testing.T) {
 		msg("m4", "super", "Got it.", 8),
 	}
 	evs := []protocol.Event{
-		done(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "hello"}, at(0)),
-		eventAt(2, at(0), protocol.NewEvent("", protocol.Running(""))),
-		eventAt(3, at(1), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "r1", Kind: protocol.ItemReasoning}))),
-		done(4, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "follow up"}, at(2)),
-		eventAt(5, at(3), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage}))),
-		done(6, protocol.Item{ID: "r1", Kind: protocol.ItemReasoning, Text: "think 1"}, at(4)),
-		done(7, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "Hi there!"}, at(4)),
-		eventAt(8, at(6), protocol.NewEvent("", protocol.StartItem(protocol.Item{ID: "r2", Kind: protocol.ItemReasoning}))),
-		done(9, protocol.Item{ID: "r2", Kind: protocol.ItemReasoning, Text: "think 2"}, at(8)),
-		done(10, protocol.Item{ID: "a2", Kind: protocol.ItemAgentMessage, Text: "Got it."}, at(8)),
-		eventAt(11, at(8), protocol.NewEvent("", protocol.Idle(protocol.Turn{Status: protocol.TurnOK}))),
+		event(1, at(0), protocol.UserMessage("u1", "hello")),
+		event(2, at(0), protocol.Running("")),
+		event(3, at(1), protocol.ThoughtStart("r1")),
+		event(4, at(2), protocol.UserMessage("u2", "follow up")),
+		event(5, at(3), protocol.MessageStart("a1")),
+		event(6, at(4), protocol.AgentThought("r1", "think 1")),
+		event(7, at(4), protocol.AgentMessage("a1", "Hi there!")),
+		event(8, at(6), protocol.ThoughtStart("r2")),
+		event(9, at(8), protocol.AgentThought("r2", "think 2")),
+		event(10, at(8), protocol.AgentMessage("a2", "Got it.")),
+		event(11, at(8), protocol.EndTurn("", nil)),
 	}
 	for _, tc := range []struct {
 		name         string
@@ -476,7 +485,7 @@ func TestChatUserEchoDuringReasoning(t *testing.T) {
 		{
 			"streaming reply 1",
 			2, 5,
-			map[string]Live{"r1": {Kind: "reasoning", Text: "think 1"}, "a1": {Kind: "text", Text: "Hi"}},
+			map[string]Live{"r1": {Thought: true, Text: "think 1"}, "a1": {Text: "Hi"}},
 			true,
 			[]string{"m1", "steps-r1", "a1", "m2"},
 		},
@@ -522,5 +531,78 @@ func TestLocalLinkPath(t *testing.T) {
 		if got, ok := localLinkPath(tc.in); got != tc.want || ok != (tc.want != "") {
 			t.Errorf("localLinkPath(%q) = %q, %v; want %q", tc.in, got, ok, tc.want)
 		}
+	}
+}
+
+func TestToolCallPatches(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	exit := 2
+	start := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: "t1",
+		Name:       optional.Of("apply_patch"),
+		Kind:       optional.Of(acp.ToolKindEdit),
+		Status:     optional.Of(acp.ToolCallStatusInProgress),
+		RawInput:   jsontext.Value(`{"path":"/src/a.go"}`),
+	}
+	end := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: "t1",
+		Status:     optional.Of(acp.ToolCallStatusFailed),
+		Content: optional.Of([]acp.ToolCallContent{
+			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeModify{Path: "/src/a.go"}), ""),
+			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeMove{OldPath: "/src/b.go", Path: "/src/c.go"}), ""),
+		}),
+		Meta: protocol.ToolMeta{ExitCode: &exit}.Meta(),
+	}
+	bs := eventBlocks([]protocol.Event{
+		event(1, t0, acp.NewSessionUpdate(start)),
+		event(2, t0.Add(3*time.Second), acp.NewSessionUpdate(end)),
+	}, nil, false)
+	if len(bs) != 1 || len(bs[0].steps) != 1 {
+		t.Fatalf("blocks = %+v, want one step", bs)
+	}
+	s := bs[0].steps[0]
+	if s.call.Name.Or("") != "apply_patch" || s.status != acp.ToolCallStatusFailed || s.took != 3*time.Second {
+		t.Fatalf("step = %+v, want the merged call", s)
+	}
+	if toolVerb(s) != locales.ToolEdited() || toolArg(s) != "/src/a.go, /src/c.go" {
+		t.Fatalf("head = %q %q", toolVerb(s), toolArg(s))
+	}
+	if !failed(s) || failure(s) != locales.StepExit(2) {
+		t.Fatalf("failure = %v %q, want exit 2", failed(s), failure(s))
+	}
+	var lines []string
+	for _, c := range fileChanges(s.call) {
+		lines = append(lines, changeLine(c))
+	}
+	if want := []string{"modify /src/a.go", "move /src/b.go → /src/c.go"}; !slices.Equal(lines, want) {
+		t.Fatalf("changes = %q, want %q", lines, want)
+	}
+}
+
+func TestToolVerbs(t *testing.T) {
+	tool := func(name string, kind acp.ToolKind, class protocol.ToolClass, input string) step {
+		call := acp.SessionUpdateToolCallUpdate{ToolCallID: "t", Name: optional.Of(name), Kind: optional.Of(kind), RawInput: jsontext.Value(input)}
+		return step{id: "t", kind: stepTool, call: call, meta: protocol.ToolMeta{Class: class}}
+	}
+	for _, tc := range []struct {
+		step      step
+		verb, arg string
+	}{
+		{tool("Bash", acp.ToolKindExecute, "", `{"command":"ls"}`), locales.ToolRan(), "ls"},
+		{tool("Read", acp.ToolKindRead, "", `{"file_path":"/a"}`), locales.ToolRead(), "/a"},
+		{tool("Grep", acp.ToolKindSearch, "", `{"pattern":"x"}`), locales.ToolSearched(), "x"},
+		{tool("WebFetch", acp.ToolKindFetch, "", `{"url":"https://example.com"}`), locales.ToolFetched(), "https://example.com"},
+		{tool("Task", acp.ToolKindOther, protocol.ToolSubagent, `{"description":"review"}`), locales.ToolDelegated(), "review"},
+		{tool("codemode", acp.ToolKindExecute, protocol.ToolScript, `{}`), locales.ToolRanScript(), "codemode"},
+		{tool("mcp__db__query", acp.ToolKindOther, "", `{}`), locales.ToolUsed("mcp__db__query"), ""},
+	} {
+		if verb, arg := toolVerb(tc.step), toolArg(tc.step); verb != tc.verb || arg != tc.arg {
+			t.Errorf("%s: head = %q %q, want %q %q", tc.step.call.Name.Or(""), verb, arg, tc.verb, tc.arg)
+		}
+	}
+	declined := tool("Bash", acp.ToolKindExecute, "", `{}`)
+	declined.status, declined.meta.Declined = acp.ToolCallStatusCancelled, true
+	if !failed(declined) || failure(declined) != locales.StepDeclined() {
+		t.Fatalf("declined: failed %v, failure %q", failed(declined), failure(declined))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -182,7 +183,7 @@ func TestCommandCompletedEndsQueuedTask(t *testing.T) {
 		{model.TaskCancelled, false, model.TaskCancelled},
 	} {
 		j := model.Task{State: tc.state, Result: "old answer"}
-		changed := applyTaskEvent(&j, protocol.NewEvent("", protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{})))
+		changed := applyTaskEvent(&j, protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update()))
 		if changed != tc.changed || j.State != tc.want {
 			t.Errorf("%s: changed = %v, state = %s; want %v, %s", tc.state, changed, j.State, tc.changed, tc.want)
 		}
@@ -193,7 +194,8 @@ func TestCommandCompletedEndsQueuedTask(t *testing.T) {
 }
 
 func TestDroppedInputFailsWaitingTask(t *testing.T) {
-	drop := protocol.NewEvent("", protocol.NoticeUpdate(protocol.Notice{Level: "error", Code: protocol.NoticeInputDropped, Message: "input was not sent: boom"}))
+	const message = "input was not sent: boom"
+	drop := protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, protocol.NoticeInputDropped, message))
 	for _, tc := range []struct {
 		state   model.TaskState
 		changed bool
@@ -210,32 +212,34 @@ func TestDroppedInputFailsWaitingTask(t *testing.T) {
 		if changed != tc.changed || j.State != tc.want {
 			t.Errorf("%s: changed = %v, state = %s; want %v, %s", tc.state, changed, j.State, tc.changed, tc.want)
 		}
-		if changed && j.Error != drop.Notice().Message {
-			t.Errorf("%s: error = %q, want %q", tc.state, j.Error, drop.Notice().Message)
+		if changed && j.Error != message {
+			t.Errorf("%s: error = %q, want %q", tc.state, j.Error, message)
 		}
 	}
-	other := protocol.NewEvent("", protocol.NoticeUpdate(protocol.Notice{Level: "warn", Code: "no_reply"}))
+	other := protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityWarning, "no_reply", "no reply"))
 	if j := (model.Task{State: model.TaskQueued}); applyTaskEvent(&j, other) {
 		t.Fatalf("another notice changed the task: %+v", j)
 	}
 }
 
 func TestTaskCompletionReplacesPreview(t *testing.T) {
-	answer, empty := "final answer", ""
+	noAnswer := acp.NewSessionUpdate(acp.SessionUpdateStateUpdate{
+		Value: acp.NewStateUpdate(acp.StateUpdateIdle{Value: acp.NewIdleStateUpdate(acp.IdleStateUpdateEndTurn{})}),
+	})
 	for _, tc := range []struct {
 		name string
-		turn protocol.Turn
+		end  acp.SessionUpdate
 		want string
 	}{
-		{"success", protocol.Turn{Status: protocol.TurnOK, Answer: &answer}, answer},
-		{"empty answer", protocol.Turn{Status: protocol.TurnOK, Answer: &empty}, ""},
-		{"failed", protocol.Turn{Status: protocol.TurnFailed}, ""},
-		{"interrupted", protocol.Turn{Status: protocol.TurnInterrupted}, ""},
-		{"older daemon", protocol.Turn{Status: protocol.TurnOK}, "preview"},
+		{"success", protocol.EndTurn("final answer", nil), "final answer"},
+		{"empty answer", protocol.EndTurn("", nil), ""},
+		{"failed", protocol.Failed("boom", nil), ""},
+		{"interrupted", protocol.Cancelled(nil), ""},
+		{"no answer", noAnswer, "preview"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := model.Task{State: model.TaskRunning, Result: "preview"}
-			applyTaskEvent(&j, protocol.NewEvent("", protocol.Idle(tc.turn)))
+			applyTaskEvent(&j, protocol.NewEvent("", tc.end))
 			if !j.State.Terminal() || j.Result != tc.want {
 				t.Fatalf("state = %s, result = %q, want terminal with %q", j.State, j.Result, tc.want)
 			}

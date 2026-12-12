@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -68,14 +69,14 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 		t.Fatalf("unsupported dispatch = (%+v, %v), want handled", acc, err)
 	}
 	e1, e2, e3 := <-em.Events(), <-em.Events(), <-em.Events()
-	if e1.Type() != protocol.ItemCompleted || e1.Item().Kind != protocol.ItemUserMessage || e1.Item().Text != "/DOCTOR" {
+	if u, ok := e1.Update.As[acp.SessionUpdateUserMessage](); !ok || protocol.Text(u.Content.Or(nil)) != "/DOCTOR" {
 		t.Fatalf("event 1 = %+v, want user message /DOCTOR", e1)
 	}
-	if e2.Type() != protocol.NoticeEmitted || e2.Notice().Code != "command_unsupported" || e2.Notice().Level != "error" {
+	if n, ok := e2.Update.As[acp.SessionUpdateNotice](); !ok || protocol.NoticeCode(n) != "command_unsupported" || n.Severity != acp.NoticeSeverityError {
 		t.Fatalf("event 2 = %+v, want command_unsupported error notice", e2)
 	}
-	if e3.Type() != protocol.CommandCompleted {
-		t.Fatalf("event 3 = %+v, want CommandCompleted", e3)
+	if protocol.LifecycleKind(e3.Update.Tag()) != protocol.LifecycleCommandDone {
+		t.Fatalf("event 3 = %+v, want command_completed", e3)
 	}
 	if len(seen) != 3 || seen[0] != "r1" || seen[1] != "r2" || seen[2] != "r3" {
 		t.Fatalf("seen = %q, want [r1 r2 r3]", seen)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -70,8 +72,8 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for turn")
 		case e := <-sess.Events():
-			if e.Type() == protocol.TurnCompleted && e.Turn() != nil && e.Turn().Answer != nil {
-				firstAnswer = *e.Turn().Answer
+			if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
+				firstAnswer, _ = protocol.Answer(end)
 			}
 		}
 	}
@@ -133,30 +135,34 @@ while :; do sleep 1; done
 			t.Fatal(err)
 		}
 	}
-	wait := func(typ protocol.EventType) protocol.Event {
+	exited := agenttest.Tagged(protocol.LifecycleExited)
+	wait := func(what string, match func(protocol.Event) bool) protocol.Event {
 		t.Helper()
 		for {
 			select {
 			case <-ctx.Done():
-				t.Fatalf("missing event %s", typ)
+				t.Fatalf("missing event: %s", what)
 			case ev, ok := <-s.Events():
-				if !ok || (ev.Type() == protocol.SessionExitedEvent && typ != ev.Type()) {
-					t.Fatalf("session ended before %s: %v", typ, ev.Type())
+				if !ok {
+					t.Fatalf("events closed before %s", what)
 				}
-				if ev.Type() == typ {
+				if match(ev) {
 					return ev
+				}
+				if exited(ev) {
+					t.Fatalf("session exited before %s", what)
 				}
 			}
 		}
 	}
 	send(protocol.ModePrompt, "first")
-	if ev := wait(protocol.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
+	if ev := wait("turn start", agenttest.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
 		t.Fatalf("turn ID = %q, want turn-1 in run %q", ev.TurnID, s.dec.Run)
 	}
 	send(protocol.ModeInterrupt, "")
-	ev := wait(protocol.TurnCompleted)
-	if ev.Turn() == nil || ev.Turn().Status != protocol.TurnInterrupted {
-		t.Fatalf("turn = %+v", ev.Turn())
+	ev := wait("turn end", agenttest.TurnEnded)
+	if _, ok := agenttest.End(ev).(acp.IdleStateUpdateCancelled); !ok {
+		t.Fatalf("turn end = %+v, want cancelled", ev)
 	}
 	for {
 		s.mu.Lock()
@@ -178,7 +184,7 @@ while :; do sleep 1; done
 	if err := s.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wait(protocol.SessionExitedEvent)
+	wait("exit", exited)
 	select {
 	case _, ok := <-s.Events():
 		if ok {
@@ -205,7 +211,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range evs {
-		if ev.Item() != nil && ev.Item().Kind == protocol.ItemUserMessage && ev.Item().ID == "new" {
+		if u, ok := ev.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "new" {
 			return
 		}
 	}
@@ -214,7 +220,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 
 func TestImageInputIsRejected(t *testing.T) {
 	s := &session{}
-	if _, err := s.Send(context.Background(), protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("", "", []protocol.Image{{MimeType: "image/png", Data: "sample"}}...)}); err == nil {
+	if _, err := s.Send(context.Background(), protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("", "", acp.ContentBlockImage{MIMEType: "image/png", Data: "sample"})}); err == nil {
 		t.Fatal("image input was accepted")
 	}
 }

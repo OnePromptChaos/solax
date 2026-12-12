@@ -20,7 +20,7 @@ func TestRoute(t *testing.T) {
 	starting := func() *session.Machine { return session.NewMachine() }
 	idle := func() *session.Machine {
 		m := session.NewMachine()
-		m.Apply(protocol.NewEvent("", protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{})))
+		m.Apply(protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
 		return m
 	}
 	busy := func() *session.Machine {
@@ -130,24 +130,30 @@ func TestClassify(t *testing.T) {
 }
 
 func TestObserveIgnoresStaleEvents(t *testing.T) {
+	at := func(seq uint64, u acp.SessionUpdate) protocol.Event {
+		e := protocol.NewEvent("", u)
+		e.Seq = seq
+		return e
+	}
+	commandDone := protocol.Lifecycle{Kind: protocol.LifecycleCommandDone}.Update()
 	r := &running{await: awaitTurn, since: 10}
-	for _, e := range []protocol.Event{{Seq: 9, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running("")}}, {Seq: 10, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Idle(protocol.Turn{})}}, {Seq: 11, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{})}}} {
+	for _, e := range []protocol.Event{at(9, protocol.Running("")), at(10, protocol.EndTurn("", nil)), at(11, commandDone)} {
 		r.observe(e)
 		if r.await != awaitTurn {
-			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Type(), e.Seq, r.await)
+			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Update.Tag(), e.Seq, r.await)
 		}
 	}
-	if r.observe(protocol.Event{Seq: 11, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running("")}}); r.await != awaitNothing {
+	if r.observe(at(11, protocol.Running(""))); r.await != awaitNothing {
 		t.Fatalf("after a new turn: await = %d, want nothing", r.await)
 	}
 	r.await, r.since = awaitCommand, 20
-	for _, e := range []protocol.Event{{Seq: 20, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{})}}, {Seq: 19, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Idle(protocol.Turn{})}}} {
+	for _, e := range []protocol.Event{at(20, commandDone), at(19, protocol.EndTurn("", nil))} {
 		r.observe(e)
 		if r.await != awaitCommand {
-			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Type(), e.Seq, r.await)
+			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Update.Tag(), e.Seq, r.await)
 		}
 	}
-	if r.observe(protocol.Event{Seq: 21, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{})}}); r.await != awaitNothing {
+	if r.observe(at(21, commandDone)); r.await != awaitNothing {
 		t.Fatalf("after the command completed: await = %d, want nothing", r.await)
 	}
 }

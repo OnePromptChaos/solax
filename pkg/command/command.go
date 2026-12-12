@@ -23,7 +23,7 @@ const (
 const UnsupportedTerminal = "requires an interactive terminal"
 
 type Command struct {
-	Name        string   `json:"name"`
+	Name        string   `json:"name,omitempty"`
 	Description string   `json:"description,omitempty"`
 	ArgsHint    string   `json:"args_hint,omitempty"`
 	Aliases     []string `json:"aliases,omitempty"`

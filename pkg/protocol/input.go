@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
@@ -9,57 +8,58 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-type InputMode string
-
-const (
-	ModePrompt    InputMode = "prompt"
-	ModeSteer     InputMode = "steer"
-	ModeFollowUp  InputMode = "follow_up"
-	ModeNote      InputMode = "note"
-	ModeInterrupt InputMode = "interrupt"
-	ModeCommand   InputMode = "command"
-)
-
+// Input is a prompt that the server delivers to an agent session in a
+// session.deliver message. It is encoded as an ACP session/prompt request, or
+// as a session/cancel notification for ModeInterrupt. Mode and Reminders are
+// in _meta under "solax.dev/routing".
 type Input struct {
 	acp.PromptRequest
 	Mode      InputMode
 	Reminders []string
 }
 
-type Image struct {
-	MimeType string `json:"mime_type"`
-	Data     string `json:"data"`
+const metaRouting = metaPrefix + "routing"
+
+type routing struct {
+	Mode      InputMode `json:"mode"`
+	Reminders []string  `json:"reminders,omitzero"`
 }
 
-type Caps struct {
-	Native   map[InputMode]bool `json:"native"`
-	Requests bool               `json:"requests"`
-	Deltas   bool               `json:"deltas"`
-	Subagent bool               `json:"subagent"`
-}
-
-func Prompt(text, ref string, images ...Image) acp.PromptRequest {
-	var in Input
-	in.SetRef(ref)
+// Prompt returns a prompt request with text and images. ref becomes the
+// idempotency key, so that a session can drop an input that it already took.
+func Prompt(text, ref string, images ...acp.ContentBlockImage) acp.PromptRequest {
+	var req acp.PromptRequest
 	if text != "" || len(images) == 0 {
-		in.Prompt = append(in.Prompt, textContent(text))
+		req.Prompt = append(req.Prompt, textBlock(text))
 	}
 	for _, img := range images {
-		in.Prompt = append(in.Prompt, acp.NewContentBlock(acp.ContentBlockImage{Data: img.Data, MIMEType: acp.MediaType(img.MimeType)}))
+		req.Prompt = append(req.Prompt, acp.NewContentBlock(img))
 	}
-	return in.PromptRequest
+	if ref != "" {
+		req.IdempotencyKey = new(acp.IdempotencyKey(ref))
+	}
+	return req
 }
 
-func (in Input) Text() string { return blockText(in.Prompt) }
+func (in Input) Text() string { return Text(in.Prompt) }
 
-func (in Input) Images() []Image {
-	var images []Image
+func (in Input) Images() []acp.ContentBlockImage {
+	var images []acp.ContentBlockImage
 	for _, block := range in.Prompt {
 		if img, ok := block.As[acp.ContentBlockImage](); ok {
-			images = append(images, Image{MimeType: string(img.MIMEType), Data: img.Data})
+			images = append(images, img)
 		}
 	}
 	return images
+}
+
+// Ref returns the reference of the input batch that the server delivered. It
+// travels as the idempotency key of the prompt.
+func (in Input) Ref() string {
+	if in.IdempotencyKey == nil {
+		return ""
+	}
+	return string(*in.IdempotencyKey)
 }
 
 func (in *Input) SetRef(ref string) {
@@ -69,29 +69,19 @@ func (in *Input) SetRef(ref string) {
 	}
 }
 
-func (in Input) Ref() string {
-	if in.IdempotencyKey == nil {
-		return ""
-	}
-	return string(*in.IdempotencyKey)
-}
-
-type routing struct {
-	Mode      InputMode `json:"mode"`
-	Reminders []string  `json:"reminders,omitzero"`
-}
-
 func (in Input) MarshalJSON() ([]byte, error) {
-	req := in.PromptRequest
-	req.Meta = maps.Clone(req.Meta)
-	if err := req.Meta.Set(extension+"routing", routing{in.Mode, in.Reminders}); err != nil {
-		return nil, err
+	m := maps.Clone(in.Meta)
+	if m == nil {
+		m = acp.Meta{}
 	}
+	m[metaRouting] = encode(routing{in.Mode, in.Reminders})
 	if in.Mode == ModeInterrupt {
-		return jsonv2.Marshal(acp.CancelSessionNotification{SessionID: req.SessionID, Meta: req.Meta})
+		return jsonv2.Marshal(acp.CancelSessionNotification{SessionID: in.SessionID, Meta: m})
 	}
+	req := in.PromptRequest
+	req.Meta = m
 	if len(req.Prompt) == 0 {
-		req.Prompt = []acp.ContentBlock{textContent("")}
+		req.Prompt = []acp.ContentBlock{textBlock("")}
 	}
 	return jsonv2.Marshal(req)
 }
@@ -101,40 +91,21 @@ func (in *Input) UnmarshalJSON(data []byte) error {
 	if err := jsonv2.Unmarshal(data, &req); err != nil {
 		return err
 	}
-	r, hasRoute, err := req.Meta.Get[routing](extension + "routing")
-	if err != nil {
-		return err
-	}
-	if !hasRoute && req.Prompt == nil {
-		var old struct {
-			Mode      InputMode
-			Text, Ref string
-			Images    []Image
-			Reminders []string
-		}
-		if err := json.Unmarshal(data, &old); err != nil {
-			return err
-		}
-		if old.Mode == "" && old.Text == "" && old.Ref == "" && len(old.Images) == 0 && len(old.Reminders) == 0 {
-			return fmt.Errorf("missing prompt")
-		}
-		*in = Input{PromptRequest: Prompt(old.Text, old.Ref, old.Images...), Mode: old.Mode, Reminders: old.Reminders}
-		return nil
-	}
+	r, _ := readMeta[routing](req.Meta, metaRouting)
 	if r.Mode == "" {
 		r.Mode = ModePrompt
 	}
 	if r.Mode != ModeInterrupt && len(req.Prompt) == 0 {
-		return fmt.Errorf("empty prompt")
+		return fmt.Errorf("protocol: empty prompt")
 	}
 	for _, block := range req.Prompt {
 		switch block.Variant().(type) {
 		case acp.ContentBlockText, acp.ContentBlockImage:
 		default:
-			return fmt.Errorf("unsupported prompt content %q", block.Tag())
+			return fmt.Errorf("protocol: unsupported prompt content %q", block.Tag())
 		}
 	}
-	delete(req.Meta, extension+"routing")
+	delete(req.Meta, metaRouting)
 	if len(req.Meta) == 0 {
 		req.Meta = nil
 	}

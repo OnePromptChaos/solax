@@ -2,65 +2,116 @@ package agent
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"strings"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStarted(ref protocol.SessionRef, model string, caps protocol.Caps, cmds ...command.Command) protocol.Event {
-	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}))
+// SessionStarted reports a started session and the commands that it offers.
+// The commands come first: when a consumer sees the session start, it
+// already knows the commands.
+func SessionStarted(ref protocol.SessionRef, model string, caps protocol.Caps, cmds []command.Command) []protocol.Event {
+	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref, Model: model, Caps: &caps}, cmds)
 }
 
-func SessionUpdated(ref protocol.SessionRef, model string, cmds []command.Command) protocol.Event {
-	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
+// SessionReset reports that the runtime replaced its native session, after
+// the commands of the new session.
+func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
+	return withCommands(protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &ref, Model: model}, cmds)
 }
 
-func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) protocol.Event {
-	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionReset, protocol.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
-}
-
-func CommandCompleted() protocol.Event {
-	return protocol.NewEvent("", protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{}))
+// SessionUpdated reports a new native session ID or model.
+func SessionUpdated(ref protocol.SessionRef, model string) protocol.Event {
+	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref, Model: model})
 }
 
 func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Event {
-	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionExitedEvent, protocol.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}))
+	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleExited, Ref: &ref, ExitCode: &code, Reason: reason})
 }
 
-func TurnStarted(turnID string, cause protocol.TurnCause) protocol.Event {
-	return protocol.NewEvent(turnID, protocol.Running(cause))
+// CommandCompleted reports a slash command that completed without a turn.
+func CommandCompleted() protocol.Event {
+	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleCommandDone})
 }
 
-func TurnCompleted(turnID string, status protocol.TurnStatus, text string, usage *protocol.Usage) protocol.Event {
-	t := protocol.Turn{Status: status, Usage: usage}
-	if status == protocol.TurnOK {
-		t.Answer = &text
-	} else if text != "" {
-		t.Error = &protocol.Error{Message: text}
+// Commands reports the commands that a session offers.
+func Commands(cmds []command.Command) protocol.Event {
+	return protocol.NewEvent("", command.Update(cmds))
+}
+
+func withCommands(l protocol.Lifecycle, cmds []command.Command) []protocol.Event {
+	var evs []protocol.Event
+	if len(cmds) > 0 {
+		evs = append(evs, Commands(cmds))
 	}
-	return protocol.NewEvent(turnID, protocol.Idle(t))
+	return append(evs, lifecycle(l))
 }
 
-func ItemStarted(turnID string, it protocol.Item) protocol.Event {
-	return protocol.NewEvent(turnID, protocol.StartItem(it))
+func lifecycle(l protocol.Lifecycle) protocol.Event { return protocol.NewEvent("", l.Update()) }
+
+// Tools maps the native tools of a runtime to ACP tool kinds. Classes marks
+// the tools that ACP has no kind for.
+type Tools struct {
+	Kinds   map[string]acp.ToolKind
+	Classes map[string]protocol.ToolClass
 }
 
-func ItemCompleted(turnID string, it protocol.Item) protocol.Event {
-	return protocol.NewEvent(turnID, protocol.FinishItem(it))
+// Call starts an ACP tool call of the native tool name. m holds the facts that
+// ACP has no field for; Call adds the class of the tool.
+func (t Tools) Call(id, name string, input json.RawMessage, m protocol.ToolMeta) acp.SessionUpdateToolCallUpdate {
+	kind, ok := t.Kinds[name]
+	if !ok {
+		kind = acp.ToolKindOther
+	}
+	if m.Class == "" {
+		m.Class = t.Classes[name]
+	}
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Kind:       optional.Of(kind),
+		Status:     optional.Of(acp.ToolCallStatusInProgress),
+		RawInput:   jsontext.Value(input),
+		Meta:       m.Meta(),
+	}
+	if name != "" {
+		call.Name = optional.Of(name)
+	}
+	return call
 }
 
-func UsageUpdated(turnID string, u protocol.Usage) protocol.Event {
-	return protocol.NewEvent(turnID, protocol.TokenUsage(u))
+// Tokens counts the tokens of a turn.
+type Tokens struct {
+	Input, Output, CacheRead, CacheWrite int64
 }
 
-func Notice(turnID, level, code, msg string) protocol.Event {
-	return protocol.NewEvent(turnID, protocol.NoticeUpdate(protocol.Notice{Level: level, Code: code, Message: msg}))
+func (t *Tokens) Add(u Tokens) {
+	t.Input += u.Input
+	t.Output += u.Output
+	t.CacheRead += u.CacheRead
+	t.CacheWrite += u.CacheWrite
 }
 
-func UserMessage(id, text string) protocol.Event {
-	return ItemCompleted("", protocol.Item{ID: id, Kind: protocol.ItemUserMessage, Text: text})
+// Usage returns the counts as ACP usage, or nil when t counts nothing.
+func (t Tokens) Usage() *acp.Usage {
+	if t == (Tokens{}) {
+		return nil
+	}
+	u := &acp.Usage{InputTokens: count(t.Input), OutputTokens: count(t.Output)}
+	if t.CacheRead > 0 {
+		u.CachedReadTokens = new(count(t.CacheRead))
+	}
+	if t.CacheWrite > 0 {
+		u.CachedWriteTokens = new(count(t.CacheWrite))
+	}
+	u.TotalTokens = u.InputTokens + u.OutputTokens + count(t.CacheRead) + count(t.CacheWrite)
+	return u
 }
+
+func count(n int64) uint64 { return uint64(max(n, 0)) }
 
 const MaxToolOutput = 16 << 10
 
@@ -76,16 +127,6 @@ func CapOutput(s string) string {
 }
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
-
-func ClassOf(table map[string]protocol.ToolClass, name string) protocol.ToolClass {
-	if c, ok := table[name]; ok {
-		return c
-	}
-	if strings.HasPrefix(name, "mcp__") {
-		return protocol.ToolMCP
-	}
-	return protocol.ToolOther
-}
 
 func TextOf(raw json.RawMessage) string {
 	if len(raw) == 0 {

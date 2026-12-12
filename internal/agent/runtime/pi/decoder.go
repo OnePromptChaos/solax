@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -24,7 +26,7 @@ type Decoder struct {
 	msgs       int
 	answer     string
 	lastErr    string
-	usage      protocol.Usage
+	tokens     agent.Tokens
 	partial    map[string]string
 	args       map[string]json.RawMessage
 	compact    int
@@ -103,9 +105,6 @@ type message struct {
 		Output     int64 `json:"output"`
 		CacheRead  int64 `json:"cacheRead"`
 		CacheWrite int64 `json:"cacheWrite"`
-		Cost       struct {
-			Total float64 `json:"total"`
-		} `json:"cost"`
 	} `json:"usage"`
 }
 
@@ -150,10 +149,8 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	case "tool_execution_start":
 		out := d.open()
 		d.args[r.ToolCallID] = r.Args
-		return append(out, agent.ItemStarted(d.turn, protocol.Item{
-			ID: r.ToolCallID, Kind: protocol.ItemToolCall, Native: r.ToolName,
-			Tool: &protocol.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: r.Args},
-		})), nil
+		call := tools.Call(r.ToolCallID, r.ToolName, r.Args, protocol.ToolMeta{})
+		return append(out, d.event(acp.NewSessionUpdate(call))), nil
 	case "tool_execution_update":
 		return d.toolUpdate(r), nil
 	case "tool_execution_end":
@@ -165,34 +162,36 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 		}
 		d.compact++
 		d.compacting = true
-		return append(out, agent.ItemStarted(d.turn, protocol.Item{ID: d.compactID(), Kind: protocol.ItemCompaction, Native: "compaction"})), nil
+		return append(out, d.event(protocol.Compaction(d.compactID(), acp.CompactionStatusInProgress, ""))), nil
 	case "compaction_end":
 		if !d.compacting {
 			d.compact++
 		}
 		d.compacting = false
-		it := protocol.Item{ID: d.compactID(), Kind: protocol.ItemCompaction, Native: "compaction"}
+		status := acp.CompactionStatusCompleted
 		switch {
 		case r.Aborted:
-			it.Status = protocol.StatusInterrupted
+			status = acp.CompactionStatusCancelled
 		case r.ErrorMessage != "":
-			it.Status, it.Text = protocol.StatusFailed, r.ErrorMessage
+			status = acp.CompactionStatusFailed
 		}
-		return []protocol.Event{agent.ItemCompleted(d.turn, it)}, nil
+		return []protocol.Event{d.event(protocol.Compaction(d.compactID(), status, r.ErrorMessage))}, nil
 	case "auto_retry_start":
-		return []protocol.Event{agent.Notice(d.turn, "warn", "retry",
-			fmt.Sprintf("retry %d/%d: %s", r.Attempt, r.MaxAttempts, r.ErrorMessage))}, nil
+		msg := fmt.Sprintf("retry %d/%d: %s", r.Attempt, r.MaxAttempts, r.ErrorMessage)
+		return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityWarning, "retry", msg))}, nil
 	case "auto_retry_end":
 		if !r.Success {
-			return []protocol.Event{agent.Notice(d.turn, "error", "retry_failed", r.FinalError)}, nil
+			return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityError, "retry_failed", r.FinalError))}, nil
 		}
 	case "extension_error":
-		return []protocol.Event{agent.Notice(d.turn, "error", "extension_error", r.Error)}, nil
+		return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityError, "extension_error", r.Error))}, nil
 	case "agent_settled":
 		return d.settled(r), nil
 	}
 	return nil, nil
 }
+
+func (d *Decoder) event(u acp.SessionUpdate) protocol.Event { return protocol.NewEvent(d.turn, u) }
 
 func (d *Decoder) open() []protocol.Event {
 	if d.turn != "" {
@@ -200,12 +199,12 @@ func (d *Decoder) open() []protocol.Event {
 	}
 	d.turns++
 	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
-	d.msgs, d.lastErr, d.usage = 0, "", protocol.Usage{}
+	d.msgs, d.lastErr, d.tokens = 0, "", agent.Tokens{}
 	cause := protocol.CauseAuto
 	if d.pending > 0 {
 		cause = protocol.CauseInput
 	}
-	return []protocol.Event{agent.TurnStarted(d.turn, cause)}
+	return []protocol.Event{d.event(protocol.Running(cause))}
 }
 
 func (d *Decoder) blockID(idx int) string { return fmt.Sprintf("%s:m%d:%d", d.turn, d.msgs, idx) }
@@ -225,20 +224,20 @@ func (d *Decoder) update(r record) []protocol.Event {
 	id := d.blockID(r.Event.ContentIndex)
 	switch r.Event.Type {
 	case "text_start":
-		kind := protocol.ItemAgentMessage
+		start := protocol.MessageStart(id)
 		if r.Event.ContentIndex == 0 && d.inline {
-			kind = protocol.ItemReasoning
+			start = protocol.ThoughtStart(id)
 		}
-		out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, Kind: kind, Native: "text"}))
+		out = append(out, d.event(start))
 	case "thinking_start":
-		out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Native: "thinking"}))
+		out = append(out, d.event(protocol.ThoughtStart(id)))
 	case "text_delta":
 		if r.Event.ContentIndex == 0 {
 			return append(out, d.leadDelta(id, r.Event.Delta)...)
 		}
-		out = append(out, protocol.MessageChunk(d.turn, id, r.Event.Delta))
+		out = append(out, d.event(protocol.MessageChunk(id, r.Event.Delta)))
 	case "thinking_delta":
-		out = append(out, protocol.ThoughtChunk(d.turn, id, r.Event.Delta))
+		out = append(out, d.event(protocol.ThoughtChunk(id, r.Event.Delta)))
 	}
 	return out
 }
@@ -249,21 +248,21 @@ func (d *Decoder) leadDelta(id, delta string) []protocol.Event {
 	thought, answer, ok := l.thought.Parts()
 	if !ok {
 		if d.inline {
-			return []protocol.Event{protocol.ThoughtChunk(d.turn, id, delta)}
+			return []protocol.Event{d.event(protocol.ThoughtChunk(id, delta))}
 		}
-		return []protocol.Event{protocol.MessageChunk(d.turn, id, delta)}
+		return []protocol.Event{d.event(protocol.MessageChunk(id, delta))}
 	}
 	var out []protocol.Event
 	if !l.split {
 		l.split, d.inline = true, true
-		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Text: thought, Native: "text"}))
+		out = append(out, d.event(protocol.AgentThought(id, thought)))
 	}
 	if len(answer) > l.sent {
 		aid := answerID(id)
 		if l.sent == 0 {
-			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: aid, Kind: protocol.ItemAgentMessage, Native: "text"}))
+			out = append(out, d.event(protocol.MessageStart(aid)))
 		}
-		out = append(out, protocol.MessageChunk(d.turn, aid, answer[l.sent:]))
+		out = append(out, d.event(protocol.MessageChunk(aid, answer[l.sent:])))
 		l.sent = len(answer)
 	}
 	return out
@@ -272,15 +271,15 @@ func (d *Decoder) leadDelta(id, delta string) []protocol.Event {
 func (d *Decoder) leadDone(id, text string) []protocol.Event {
 	thought, answer, ok := agent.SplitThought(text)
 	if !ok {
-		return []protocol.Event{agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemAgentMessage, Text: text, Native: "text"})}
+		return []protocol.Event{d.event(protocol.AgentMessage(id, text))}
 	}
 	var out []protocol.Event
 	if !d.lead.split {
 		d.inline = true
-		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Text: thought, Native: "text"}))
+		out = append(out, d.event(protocol.AgentThought(id, thought)))
 	}
 	if answer != "" || d.lead.sent > 0 {
-		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: answerID(id), Kind: protocol.ItemAgentMessage, Text: answer, Native: "text"}))
+		out = append(out, d.event(protocol.AgentMessage(answerID(id), answer)))
 	}
 	return out
 }
@@ -301,7 +300,7 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 		if in.emitted {
 			return nil
 		}
-		return []protocol.Event{agent.ItemCompleted(d.turn, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text})}
+		return []protocol.Event{d.event(protocol.UserMessage(in.id, in.text))}
 	}
 	if m.Role != "assistant" {
 		return nil
@@ -319,10 +318,10 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 			if i == 0 {
 				out = append(out, d.leadDone(d.blockID(i), b.Text)...)
 			} else {
-				out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: d.blockID(i), Kind: protocol.ItemAgentMessage, Text: b.Text, Native: "text"}))
+				out = append(out, d.event(protocol.AgentMessage(d.blockID(i), b.Text)))
 			}
 		case "thinking":
-			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: d.blockID(i), Kind: protocol.ItemReasoning, Text: b.Thinking, Native: "thinking"}))
+			out = append(out, d.event(protocol.AgentThought(d.blockID(i), b.Thinking)))
 		}
 	}
 	d.lastErr = ""
@@ -332,13 +331,8 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 			d.lastErr = "provider error"
 		}
 	}
-	if u := m.Usage; u != nil && (u.Input|u.Output|u.CacheRead|u.CacheWrite) != 0 {
-		d.usage.Input += u.Input
-		d.usage.Output += u.Output
-		d.usage.CacheRead += u.CacheRead
-		d.usage.CacheWrite += u.CacheWrite
-		d.usage.CostUSD += u.Cost.Total
-		out = append(out, agent.UsageUpdated(d.turn, d.usage))
+	if u := m.Usage; u != nil {
+		d.tokens.Add(agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite})
 	}
 	return out
 }
@@ -357,7 +351,7 @@ func (d *Decoder) toolUpdate(r record) []protocol.Event {
 	if delta == "" {
 		return nil
 	}
-	return []protocol.Event{protocol.ToolOutputChunk(d.turn, r.ToolCallID, delta)}
+	return []protocol.Event{d.event(protocol.ToolOutputChunk(r.ToolCallID, delta))}
 }
 
 func (d *Decoder) toolEnd(r record) []protocol.Event {
@@ -367,16 +361,21 @@ func (d *Decoder) toolEnd(r record) []protocol.Event {
 		in = d.args[r.ToolCallID]
 	}
 	delete(d.args, r.ToolCallID)
-	tc := &protocol.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: in}
+	var m protocol.ToolMeta
+	var output string
 	if r.Result != nil {
-		tc.Output = agent.CapOutput(agent.TextOf(r.Result.Content))
-		tc.ExitCode = r.Result.exitCode()
+		output = agent.CapOutput(agent.TextOf(r.Result.Content))
+		m.ExitCode = r.Result.exitCode()
 	}
-	it := protocol.Item{ID: r.ToolCallID, Kind: protocol.ItemToolCall, Native: r.ToolName, Tool: tc}
+	call := tools.Call(r.ToolCallID, r.ToolName, in, m)
+	call.Status = optional.Of(acp.ToolCallStatusCompleted)
 	if r.IsError {
-		it.Status = protocol.StatusFailed
+		call.Status = optional.Of(acp.ToolCallStatusFailed)
 	}
-	return []protocol.Event{agent.ItemCompleted(d.turn, it)}
+	if output != "" {
+		call.Content = protocol.ToolOutput(output)
+	}
+	return []protocol.Event{d.event(acp.NewSessionUpdate(call))}
 }
 
 func stepAnswer(m *message) string {
@@ -414,18 +413,16 @@ func (d *Decoder) settled(r record) []protocol.Event {
 	if d.turn == "" {
 		return nil
 	}
-	status, msg := protocol.TurnOK, ""
+	d.pending = max(d.pending-1, 0)
+	usage := d.tokens.Usage()
+	end := protocol.EndTurn(d.answer, usage)
 	switch {
 	case r.Aborted:
-		status = protocol.TurnInterrupted
+		end = protocol.Cancelled(usage)
 	case d.lastErr != "":
-		status, msg = protocol.TurnFailed, d.lastErr
+		end = protocol.Failed(d.lastErr, usage)
 	}
-	if status == protocol.TurnOK {
-		msg = d.answer
-	}
-	d.pending = max(d.pending-1, 0)
-	return []protocol.Event{d.finish(status, msg)}
+	return []protocol.Event{d.finish(end)}
 }
 
 func (d *Decoder) Refused(reason string) []protocol.Event {
@@ -433,16 +430,11 @@ func (d *Decoder) Refused(reason string) []protocol.Event {
 	if d.turn == "" || d.running {
 		return nil
 	}
-	return []protocol.Event{d.finish(protocol.TurnFailed, reason)}
+	return []protocol.Event{d.finish(protocol.Failed(reason, d.tokens.Usage()))}
 }
 
-func (d *Decoder) finish(status protocol.TurnStatus, msg string) protocol.Event {
-	var u *protocol.Usage
-	if d.usage != (protocol.Usage{}) {
-		cp := d.usage
-		u = &cp
-	}
-	done := agent.TurnCompleted(d.turn, status, msg, u)
+func (d *Decoder) finish(end acp.SessionUpdate) protocol.Event {
+	done := d.event(end)
 	d.turn, d.running, d.answer = "", false, ""
 	d.inputs = nil
 	clear(d.partial)

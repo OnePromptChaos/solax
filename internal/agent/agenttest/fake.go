@@ -77,7 +77,7 @@ func (d *FakeRuntime) Start(ctx context.Context, spec agent.SessionSpec) (agent.
 	d.starts = append(d.starts, spec)
 	d.mu.Unlock()
 	s := &fakeSession{d: d, spec: spec, em: proc.NewEmitter(spec.SessionID), ref: protocol.SessionRef{Kind: d.KindV, NativeID: "native-" + spec.SessionID}}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Caps(), d.Commands...))
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Caps(), d.Commands)...)
 	return s, nil
 }
 
@@ -118,7 +118,7 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 			if s.d.RefuseTurn && in.Mode == protocol.ModePrompt {
 				s.turns++
 				turn := fmt.Sprintf("turn-%d", s.turns)
-				s.em.Emit(agent.TurnStarted(turn, protocol.CauseInput), agent.TurnCompleted(turn, protocol.TurnFailed, err.Error(), nil))
+				s.em.Emit(protocol.NewEvent(turn, protocol.Running(protocol.CauseInput)), protocol.NewEvent(turn, protocol.Failed(err.Error(), nil)))
 			}
 			return agent.Accepted{}, err
 		}
@@ -143,7 +143,9 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 		reset := func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 			s.turns++
 			s.ref = protocol.SessionRef{Kind: s.d.KindV, NativeID: fmt.Sprintf("native-%s-%d", s.spec.SessionID, s.turns)}
-			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()), agent.SessionReset(s.ref, s.spec.Model, s.d.Commands), agent.CommandCompleted())
+			s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
+			s.em.Emit(agent.SessionReset(s.ref, s.spec.Model, s.d.Commands)...)
+			s.em.Emit(agent.CommandCompleted())
 			return agent.Accepted{Handled: true}, nil
 		}
 		rt := slash.Router{
@@ -154,7 +156,7 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 				"clear": reset,
 				"compact": func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 					s.compacting = true
-					s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+					s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 					go s.compact()
 					return agent.Accepted{}, nil
 				},
@@ -163,7 +165,7 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 				s.busy = true
 				s.turns++
 				turn := fmt.Sprintf("turn-%d", s.turns)
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 				go s.run(turn, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt(call.CanonicalText(), call.Input.Ref(), call.Input.Images()...)})
 				return agent.Accepted{}, nil
 			},
@@ -179,14 +181,14 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 	s.busy = true
 	s.turns++
 	turn := fmt.Sprintf("turn-%d", s.turns)
-	s.em.Emit(agent.UserMessage(in.Ref(), in.Text()))
+	s.em.Emit(protocol.NewEvent("", protocol.UserMessage(in.Ref(), in.Text())))
 	go s.run(turn, in)
 	return agent.Accepted{}, nil
 }
 
 func (s *fakeSession) run(turn string, in protocol.Input) {
 	time.Sleep(s.d.StartDelay)
-	s.em.Emit(agent.TurnStarted(turn, protocol.CauseInput))
+	s.em.Emit(protocol.NewEvent(turn, protocol.Running(protocol.CauseInput)))
 	time.Sleep(s.d.TurnDelay)
 	s.mu.Lock()
 	steered := s.steered
@@ -195,7 +197,7 @@ func (s *fakeSession) run(turn string, in protocol.Input) {
 	parts := []string{agent.InlineReminders(in)}
 	for _, st := range steered {
 		parts = append(parts, agent.InlineReminders(st))
-		s.em.Emit(agent.ItemCompleted(turn, protocol.Item{ID: st.Ref(), Kind: protocol.ItemUserMessage, Text: st.Text()}))
+		s.em.Emit(protocol.NewEvent(turn, protocol.UserMessage(st.Ref(), st.Text())))
 	}
 	prompt := strings.Join(parts, "\n\n")
 	text := "ok"
@@ -206,8 +208,8 @@ func (s *fakeSession) run(turn string, in protocol.Input) {
 	s.busy = false
 	s.mu.Unlock()
 	s.em.Emit(
-		agent.ItemCompleted(turn, protocol.Item{ID: turn + ":msg", Kind: protocol.ItemAgentMessage, Text: text}),
-		agent.TurnCompleted(turn, protocol.TurnOK, text, nil),
+		protocol.NewEvent(turn, protocol.AgentMessage(turn+":msg", text)),
+		protocol.NewEvent(turn, protocol.EndTurn(text, nil)),
 	)
 }
 
@@ -215,12 +217,12 @@ func (s *fakeSession) compact() {
 	s.mu.Lock()
 	id := fmt.Sprintf("compact-%d", s.turns)
 	s.mu.Unlock()
-	s.em.Emit(agent.ItemStarted("", protocol.Item{ID: id, Kind: protocol.ItemCompaction}))
+	s.em.Emit(protocol.NewEvent("", protocol.Compaction(id, acp.CompactionStatusInProgress, "")))
 	time.Sleep(s.d.TurnDelay)
 	s.mu.Lock()
 	s.compacting = false
 	s.mu.Unlock()
-	s.em.Emit(agent.ItemCompleted("", protocol.Item{ID: id, Kind: protocol.ItemCompaction}), agent.CommandCompleted())
+	s.em.Emit(protocol.NewEvent("", protocol.Compaction(id, acp.CompactionStatusCompleted, "")), agent.CommandCompleted())
 }
 
 func (s *fakeSession) Resolve(context.Context, string, acp.RequestPermissionResponse) error {

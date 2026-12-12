@@ -276,7 +276,7 @@ func TestActivity(t *testing.T) {
 	now := time.Now()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks[0].SessionID = "ses_1"
-	snap.Sessions["ses_1"] = remote.Session{Events: []protocol.Event{{Seq: 1, At: now, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}}
+	snap.Sessions["ses_1"] = remote.Session{Events: []protocol.Event{remotetest.Event(1, now, remotetest.Bash("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))}}
 	f := open(t, local.New("", nil), snap, route.Workflow("wfl_3"))
 	if got := f.p.activity("tsk_1"); !strings.Contains(got, "go test ./internal/auth/...") {
 		t.Fatalf("activity = %q", got)

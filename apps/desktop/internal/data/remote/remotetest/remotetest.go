@@ -2,11 +2,13 @@ package remotetest
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"time"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -70,20 +72,20 @@ func Snapshot(now time.Time) remote.Snapshot {
 			{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
 		},
 		Sessions: map[string]remote.Session{"ses_3": {Events: []protocol.Event{
-			Completed(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
-			Completed(2, protocol.Item{ID: "r1", Kind: protocol.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
-			Completed(3, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: Bash("ls -la")}, now),
-			Completed(4, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: Bash("go list ./...")}, now),
-			Completed(5, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
-			Completed(6, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
-			Completed(7, protocol.Item{ID: "t3", Kind: protocol.ItemToolCall, Tool: Bash("cat apps/desktop/README.md")}, now),
-			Completed(8, protocol.Item{ID: "a2", Kind: protocol.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
+			Event(1, now, protocol.UserMessage("u1", "Read the repo and write a short README.")),
+			Event(2, now.Add(3*time.Second), protocol.AgentThought("r1", "Look at the layout of the repo first, then at the commands.")),
+			Event(3, now, Bash("t1", "ls -la", acp.ToolCallStatusCompleted)),
+			Event(4, now, Bash("t2", "go list ./...", acp.ToolCallStatusCompleted)),
+			Event(5, now, protocol.AgentMessage("a1", "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine")),
+			Event(6, now, protocol.UserMessage("u2", "Add a section on the desktop app too.")),
+			Event(7, now, Bash("t3", "cat apps/desktop/README.md", acp.ToolCallStatusCompleted)),
+			Event(8, now, protocol.AgentMessage("a2", "Done. The new section links to `apps/desktop/README.md`.")),
 		}}},
 	}
 }
 
 func LongSession(now time.Time) []protocol.Event {
-	evs := []protocol.Event{Completed(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "Add a README to the repo."}, now)}
+	evs := []protocol.Event{Event(1, now, protocol.UserMessage("u1", "Add a README to the repo."))}
 	thoughts := []string{
 		"The command failed: unknown command \"job\". The CLI may have changed; the help said \"task send\". Let me check the current help.",
 		"The CLI has been updated: job is now task. The command is solax task send. Let me use that.",
@@ -92,21 +94,32 @@ func LongSession(now time.Time) []protocol.Event {
 	for i := range 9 {
 		seq := uint64(2 + 2*i)
 		evs = append(evs,
-			Completed(seq, protocol.Item{ID: fmt.Sprintf("r%d", i), Kind: protocol.ItemReasoning, Text: thoughts[i%len(thoughts)]}, now),
-			Completed(seq+1, protocol.Item{ID: fmt.Sprintf("t%d", i), Kind: protocol.ItemToolCall, Tool: Bash(fmt.Sprintf("solax task send tester step %d", i))}, now))
+			Event(seq, now, protocol.AgentThought(fmt.Sprintf("r%d", i), thoughts[i%len(thoughts)])),
+			Event(seq+1, now, Bash(fmt.Sprintf("t%d", i), fmt.Sprintf("solax task send tester step %d", i), acp.ToolCallStatusCompleted)))
 	}
 	return evs
 }
 
-func Bash(cmd string) *protocol.ToolCall {
-	return &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
+// Bash returns a Bash tool call with the status. A completed call printed
+// "ok".
+func Bash(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Name:       optional.Of("Bash"),
+		Kind:       optional.Of(acp.ToolKindExecute),
+		Status:     optional.Of(status),
+		RawInput:   jsontext.Value(`{"command":"` + cmd + `"}`),
+	}
+	if status == acp.ToolCallStatusCompleted {
+		call.Content = protocol.ToolOutput("ok")
+	}
+	return acp.NewSessionUpdate(call)
 }
 
-func Completed(seq uint64, it protocol.Item, at time.Time) protocol.Event {
-	if it.Status == "" {
-		it.Status = protocol.StatusCompleted
-	}
-	return protocol.Event{Seq: seq, At: at, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(it)}}
+func Event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
+	e := protocol.NewEvent("", u)
+	e.Seq, e.At = seq, at
+	return e
 }
 
 const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };

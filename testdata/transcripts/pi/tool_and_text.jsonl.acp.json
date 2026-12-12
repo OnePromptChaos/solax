@@ -17,29 +17,6 @@
   {
     "sessionId": "",
     "update": {
-      "sessionUpdate": "usage_update",
-      "cost": {
-        "amount": 0.019203233299999997,
-        "currency": "USD"
-      },
-      "_meta": {
-        "solax.dev/tokens": {
-          "totalTokens": 16131,
-          "inputTokens": 15990,
-          "outputTokens": 13,
-          "cachedReadTokens": 128
-        }
-      }
-    },
-    "_meta": {
-      "solax.dev/event": {
-        "turnId": "turn-1"
-      }
-    }
-  },
-  {
-    "sessionId": "",
-    "update": {
       "sessionUpdate": "tool_call_update",
       "toolCallId": "call_a55b96a4dff84eef858e1bde",
       "name": "bash",
@@ -47,12 +24,6 @@
       "status": "in_progress",
       "rawInput": {
         "command": "cat a.txt"
-      },
-      "_meta": {
-        "solax.dev/item": {
-          "native": "bash",
-          "class": "shell"
-        }
       }
     },
     "_meta": {
@@ -101,9 +72,7 @@
         "command": "cat a.txt"
       },
       "_meta": {
-        "solax.dev/item": {
-          "native": "bash",
-          "class": "shell",
+        "solax.dev/tool": {
           "exitCode": 0
         }
       }
@@ -118,12 +87,7 @@
     "sessionId": "",
     "update": {
       "sessionUpdate": "agent_message",
-      "messageId": "turn-1:m2:0",
-      "_meta": {
-        "solax.dev/item": {
-          "native": "text"
-        }
-      }
+      "messageId": "turn-1:m2:0"
     },
     "_meta": {
       "solax.dev/event": {
@@ -157,35 +121,7 @@
           "type": "text",
           "text": "hello"
         }
-      ],
-      "_meta": {
-        "solax.dev/item": {
-          "native": "text"
-        }
-      }
-    },
-    "_meta": {
-      "solax.dev/event": {
-        "turnId": "turn-1"
-      }
-    }
-  },
-  {
-    "sessionId": "",
-    "update": {
-      "sessionUpdate": "usage_update",
-      "cost": {
-        "amount": 0.024102791719999996,
-        "currency": "USD"
-      },
-      "_meta": {
-        "solax.dev/tokens": {
-          "totalTokens": 32271,
-          "inputTokens": 16063,
-          "outputTokens": 16,
-          "cachedReadTokens": 16192
-        }
-      }
+      ]
     },
     "_meta": {
       "solax.dev/event": {
@@ -203,10 +139,7 @@
         "totalTokens": 32271,
         "inputTokens": 16063,
         "outputTokens": 16,
-        "cachedReadTokens": 16192,
-        "_meta": {
-          "solax.dev/costUSD": 0.024102791719999996
-        }
+        "cachedReadTokens": 16192
       },
       "_meta": {
         "solax.dev/answer": "hello"

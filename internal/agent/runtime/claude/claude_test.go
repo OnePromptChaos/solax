@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -196,32 +198,35 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var updated *protocol.Event
+	var cmds []command.Command
+	updates := 0
 	for e := range s.Events() {
-		if e.Type() == protocol.SessionUpdated {
-			cp := e
-			updated = &cp
-			break
+		if u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate](); ok {
+			// The first update holds the builtin commands of the start.
+			if updates++; updates == 2 {
+				cmds = command.FromACP(u.AvailableCommands)
+				break
+			}
 		}
 	}
-	if updated == nil || len(updated.Session().Commands) != 3 {
-		t.Fatalf("updated = %+v, want 3 commands (excluding __internal)", updated)
+	if len(cmds) != 3 {
+		t.Fatalf("commands = %+v, want 3 commands (excluding __internal)", cmds)
 	}
-	if updated.Session().Commands[0].Name != "clear" || updated.Session().Commands[0].Scope != command.ScopeSuper {
-		t.Fatalf("clear command = %+v, want super scope", updated.Session().Commands[0])
+	if cmds[0].Name != "clear" || cmds[0].Scope != command.ScopeSuper {
+		t.Fatalf("clear command = %+v, want super scope", cmds[0])
 	}
 	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"should not be sent"}, PromptRequest: protocol.Prompt("/new", "cmd_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawUserNew, sawReset, sawTurn bool
 	for e := range s.Events() {
-		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().Text == "/new" {
+		if _, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && agenttest.Text(e.Update) == "/new" {
 			sawUserNew = true
 		}
-		if e.Type() == protocol.SessionReset && e.Session() != nil && e.Session().Ref.NativeID == "new-sid" {
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "new-sid" {
 			sawReset = true
 		}
-		if e.Type() == protocol.TurnCompleted && e.Turn().Status == protocol.TurnOK {
+		if _, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
 			sawTurn = true
 		}
 	}
@@ -273,11 +278,11 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 					t.Fatalf("events closed after %q: %+v", in.Text(), evs)
 				}
 				evs = append(evs, e)
-				if e.Type() == protocol.TurnCompleted {
+				if agenttest.TurnEnded(e) {
 					return
 				}
 			case <-ctx.Done():
-				t.Fatalf("no TurnCompleted after %q: %+v", in.Text(), evs)
+				t.Fatalf("the turn did not end after %q: %+v", in.Text(), evs)
 			}
 		}
 	}
@@ -286,11 +291,13 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 	var users []string
 	var causes []protocol.TurnCause
 	for _, e := range evs {
-		switch {
-		case e.Type() == protocol.ItemCompleted && e.Item().Kind == protocol.ItemUserMessage:
-			users = append(users, e.Item().ID+":"+e.Item().Text)
-		case e.Type() == protocol.TurnStarted:
-			causes = append(causes, e.Turn().Cause)
+		switch u := e.Update.Variant().(type) {
+		case acp.SessionUpdateUserMessage:
+			users = append(users, string(u.MessageID)+":"+agenttest.Text(e.Update))
+		case acp.SessionUpdateStateUpdate:
+			if running, ok := u.Value.As[acp.StateUpdateRunning](); ok {
+				causes = append(causes, protocol.CauseOf(running))
+			}
 		}
 	}
 	if want := []string{"in_1:/context", "in_2:hello"}; !slices.Equal(users, want) {
@@ -304,8 +311,8 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 func TestRootRefusal(t *testing.T) {
 	evs := run(t, scriptCLI(t, "echo '"+rootRefusal+" for security reasons' >&2\nexit 1\n"))
 	last := evs[len(evs)-1]
-	if last.Type() != protocol.SessionExitedEvent || !strings.Contains(last.Session().Reason, "IS_SANDBOX=1") {
-		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last.Session())
+	if l, ok := protocol.LifecycleOf(last.Update); !ok || l.Kind != protocol.LifecycleExited || !strings.Contains(l.Reason, "IS_SANDBOX=1") {
+		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last)
 	}
 }
 
@@ -400,7 +407,7 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for e := range s.Events() {
-		if e.Type() == protocol.TurnStarted {
+		if agenttest.TurnStarted(e) {
 			if run := s.(*session).dec.Run; run == "" || e.TurnID != agent.RunScoped(run, "turn-1") {
 				t.Fatalf("turn ID = %q, want turn-1 in run %q", e.TurnID, run)
 			}
@@ -412,11 +419,12 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	var sawSteer, sawDone bool
 	for e := range s.Events() {
-		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().ID == "s1" {
+		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "s1" {
 			sawSteer = true
 		}
-		if e.Type() == protocol.TurnCompleted && e.Turn().Status == protocol.TurnOK && e.Turn().Answer != nil && *e.Turn().Answer == "focused" {
-			sawDone = true
+		if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
+			answer, _ := protocol.Answer(end)
+			sawDone = answer == "focused"
 			break
 		}
 	}

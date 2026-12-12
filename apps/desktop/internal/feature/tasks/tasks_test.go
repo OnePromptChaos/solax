@@ -1,7 +1,6 @@
 package tasks
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"sync/atomic"
@@ -83,15 +82,14 @@ func (f *fixture) click(t *testing.T, label string) {
 
 func TestTaskTranscript(t *testing.T) {
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: time.Now()}
-	tool := &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
 	snap := remote.Snapshot{
 		Tasks: []protocol.Task{task},
 		Sessions: map[string]remote.Session{"ses_1": {
 			Events: []protocol.Event{
-				{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running(protocol.CauseInput)}},
-				{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusCompleted, Tool: tool})}},
+				remotetest.Event(1, task.CreatedAt, protocol.Running(protocol.CauseInput)),
+				remotetest.Event(2, task.CreatedAt, remotetest.Bash("t1", "go test ./...", acp.ToolCallStatusCompleted)),
 			},
-			Live: map[string]remote.Live{"a1": {Kind: "text", Text: "Fixed"}},
+			Live: map[string]remote.Live{"a1": {Text: "Fixed"}},
 		}},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
@@ -153,7 +151,7 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 		t.Fatalf("the window does not show the newest step: %q", f.tt.Texts())
 	}
 	add := func(id, cmd string) {
-		evs = append(evs, remotetest.Completed(uint64(len(evs)+1), protocol.Item{ID: id, Kind: protocol.ItemToolCall, Tool: remotetest.Bash(cmd)}, now))
+		evs = append(evs, remotetest.Event(uint64(len(evs)+1), now, remotetest.Bash(id, cmd, acp.ToolCallStatusCompleted)))
 		seed(f)
 		f.tt.Frame()
 		f.tt.Advance(time.Second)

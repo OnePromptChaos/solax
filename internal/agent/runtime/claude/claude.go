@@ -149,10 +149,10 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),
 		dec: dec, seen: map[string]bool{}, log: logw,
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands()...))
+	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands())...)
 	if !bypass {
-		s.em.Emit(agent.Notice("", "warn", "permission_mode",
-			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request."))
+		s.em.Emit(protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityWarning, "permission_mode",
+			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request.")))
 	}
 	_ = s.w.Write(map[string]any{
 		"type":       "control_request",
@@ -274,7 +274,7 @@ func userMessage(in protocol.Input) map[string]any {
 	for _, img := range in.Images() {
 		content = append(content, map[string]any{
 			"type":   "image",
-			"source": map[string]any{"type": "base64", "media_type": img.MimeType, "data": img.Data},
+			"source": map[string]any{"type": "base64", "media_type": string(img.MIMEType), "data": img.Data},
 		})
 	}
 	for _, r := range in.Reminders {
@@ -317,14 +317,14 @@ func (s *session) pump() {
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
 		for _, e := range evs {
-			if info := e.Session(); e.Type() == protocol.SessionReset && info != nil && info.Ref.NativeID != "" {
-				s.ref = info.Ref
+			if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID != "" {
+				s.ref = *l.Ref
 			}
 		}
 		s.mu.Unlock()
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
-			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 			continue
 		}
 		s.em.Emit(evs...)
@@ -333,7 +333,7 @@ func (s *session) pump() {
 	s.mu.Lock()
 	var tail []protocol.Event
 	if s.dec.Busy() {
-		tail = append(tail, agent.TurnCompleted(s.dec.turn, protocol.TurnFailed, "agent process exited", nil))
+		tail = append(tail, protocol.NewEvent(s.dec.turn, protocol.Failed("agent process exited", nil)))
 	}
 	ref := s.ref
 	s.mu.Unlock()

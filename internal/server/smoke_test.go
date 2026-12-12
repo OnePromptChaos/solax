@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -719,12 +720,7 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 			return false
 		}
 		evs, _ := r.client.SessionEvents(ctx, superSes, 0)
-		for _, e := range evs {
-			if e.Type() == protocol.TurnStarted {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(evs, agenttest.TurnStarted)
 	})
 
 	dropped, err := r.client.SendToSuper(ctx, "drop super msg")

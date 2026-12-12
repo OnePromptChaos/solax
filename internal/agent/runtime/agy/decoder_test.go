@@ -3,8 +3,14 @@ package agy
 import (
 	"testing"
 
+	"github.com/austiecodes/solax/internal/agent/agenttest"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func sameTokens(u *acp.Usage, in, out, cache uint64) bool {
+	return u != nil && u.InputTokens == in && u.OutputTokens == out && u.CachedReadTokens != nil && *u.CachedReadTokens == cache
+}
 
 func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 	dec := NewDecoder()
@@ -29,31 +35,17 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 	if dec.SessionID != "conv-1" || dec.Model() != "gemini-4-carbon-medium" {
 		t.Fatalf("session = %q %q", dec.SessionID, dec.Model())
 	}
-	var gotAnswer string
-	var gotTool *protocol.ToolCall
-	var gotUsage *protocol.Usage
-	for _, e := range all {
-		switch e.Type() {
-		case protocol.ItemCompleted:
-			if e.Item() != nil && e.Item().Kind == protocol.ItemToolCall {
-				gotTool = e.Item().Tool
-			}
-		case protocol.TurnCompleted:
-			if e.Turn() == nil || e.Turn().Answer == nil {
-				t.Fatalf("turn = %+v", e.Turn())
-			}
-			gotAnswer = *e.Turn().Answer
-			gotUsage = e.Turn().Usage
-		}
+	agenttest.CheckTurns(t, all)
+	end, ok := agenttest.End(all[len(all)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, _ := protocol.Answer(end); !ok || answer != "apple" {
+		t.Errorf("last event = %+v, want end_turn with answer apple", all[len(all)-1])
 	}
-	if gotAnswer != "apple" {
-		t.Errorf("answer = %q, want apple", gotAnswer)
+	tool, ok := agenttest.Call(all, "turn-1:step-1")
+	if !ok || tool.Kind.Or("") != acp.ToolKindExecute || tool.Status.Or("") != acp.ToolCallStatusCompleted || protocol.ToolText(tool.Content.Or(nil)) != "apple\n" {
+		t.Errorf("tool = %+v", tool)
 	}
-	if gotTool == nil || gotTool.Class != protocol.ToolShell || gotTool.Output != "apple\n" {
-		t.Errorf("tool = %+v", gotTool)
-	}
-	if gotUsage == nil || gotUsage.Input != 100 || gotUsage.Output != 20 || gotUsage.CacheRead != 40 {
-		t.Errorf("turn 1 usage = %+v", gotUsage)
+	if !sameTokens(end.Usage, 100, 20, 40) {
+		t.Errorf("turn 1 usage = %+v, want in=100 out=20 cache=40", end.Usage)
 	}
 
 	dec.NoteInput("in-2", "repeat")
@@ -62,19 +54,19 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":4,"state":"DONE","step_type":"agent_response","text_delta":"apple\n"}}`,
 		`{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"apple\n","num_turns":2,"usage":{"input_tokens":150,"output_tokens":35,"cache_read_tokens":130,"total_tokens":185}}}`,
 	}
-	var u2 *protocol.Usage
+	var u2 *acp.Usage
 	for _, l := range turn2 {
 		evs, err := dec.Decode([]byte(l))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range evs {
-			if e.Type() == protocol.TurnCompleted && e.Turn() != nil {
-				u2 = e.Turn().Usage
+			if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
+				u2 = end.Usage
 			}
 		}
 	}
-	if u2 == nil || u2.Input != 50 || u2.Output != 15 || u2.CacheRead != 90 {
+	if !sameTokens(u2, 50, 15, 90) {
 		t.Errorf("turn 2 delta usage = %+v, want in=50 out=15 cache=90", u2)
 	}
 }
@@ -86,13 +78,7 @@ func TestDecodeErrorResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var done *protocol.Turn
-	for _, e := range evs {
-		if e.Type() == protocol.TurnCompleted {
-			done = e.Turn()
-		}
-	}
-	if done == nil || done.Status != protocol.TurnFailed || done.Error == nil || done.Error.Message != "authentication required" {
-		t.Fatalf("failed turn = %+v", done)
+	if end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateError); !ok || end.Error.Message != "authentication required" {
+		t.Fatalf("last event = %+v, want an error with \"authentication required\"", evs[len(evs)-1])
 	}
 }

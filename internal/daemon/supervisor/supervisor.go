@@ -252,21 +252,21 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 }
 
 func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error {
-	var d protocol.SessionDeliver
-	if err := json.Unmarshal(payload, &d); err != nil {
+	var in protocol.Input
+	if err := json.Unmarshal(payload, &in); err != nil {
 		return fmt.Errorf("%w: bad session.deliver", errs.ErrInvalid)
 	}
-	r := s.get(d.SessionID)
+	id := string(in.SessionID)
+	r := s.get(id)
 	if r == nil {
-		return fmt.Errorf("%s: %w", d.SessionID, ErrUnknownSession)
+		return fmt.Errorf("%s: %w", id, ErrUnknownSession)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.evicting {
-		return fmt.Errorf("%s: %w", d.SessionID, ErrUnknownSession)
+		return fmt.Errorf("%s: %w", id, ErrUnknownSession)
 	}
 	r.active = time.Now()
-	in := d.Input
 	if in.Ref() != "" && r.queue.Seen(in.Ref()) {
 		return nil
 	}
@@ -378,17 +378,15 @@ func (r *running) send(ctx context.Context, in protocol.Input) error {
 }
 
 func (r *running) observe(e protocol.Event) {
-	switch e.Type() {
-	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
-		if info := e.Session(); info != nil && info.Commands != nil {
-			r.cmds = info.Commands
-		}
-	case protocol.TurnStarted, protocol.TurnCompleted:
+	switch u := e.Update.Variant().(type) {
+	case acp.SessionUpdateAvailableCommandsUpdate:
+		r.cmds = command.FromACP(u.AvailableCommands)
+	case acp.SessionUpdateStateUpdate:
 		if e.Seq > r.since {
 			r.await = awaitNothing
 		}
-	case protocol.CommandCompleted:
-		if r.await == awaitCommand && e.Seq > r.since {
+	case acp.SessionUpdateCustom:
+		if protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleCommandDone && r.await == awaitCommand && e.Seq > r.since {
 			r.await = awaitNothing
 		}
 	}
@@ -401,13 +399,13 @@ func (s *Supervisor) pump(r *running) {
 		r.active = time.Now()
 		r.observe(e)
 		if _, err := r.state.Apply(e); err != nil {
-			s.cfg.Log.Debug("event out of order", "session", r.id, "type", e.Type(), "err", err)
+			s.cfg.Log.Debug("event out of order", "session", r.id, "update", e.Update.Tag(), "err", err)
 		}
 		var dropped []protocol.Event
 		if r.idle() {
 			dropped = s.flush(r)
 		}
-		skip := e.Type() == protocol.CommandCompleted && !r.ready()
+		skip := protocol.LifecycleKind(e.Update.Tag()) == protocol.LifecycleCommandDone && !r.ready()
 		s.arm(r)
 		r.mu.Unlock()
 		if !skip {
@@ -459,17 +457,13 @@ func (s *Supervisor) publish(r *running, e protocol.Event) {
 	s.mu.Lock()
 	if s.sessions[id] != r {
 		s.mu.Unlock()
-		s.cfg.Log.Debug("event from a released session dropped", "session", id, "type", e.Type())
+		s.cfg.Log.Debug("event from a released session dropped", "session", id, "update", e.Update.Tag())
 		return
 	}
 	s.seqs[id]++
 	e.Seq = s.seqs[id]
 	s.mu.Unlock()
-	ch := protocol.ChannelReliable
-	if !e.Type().Reliable() {
-		ch = protocol.ChannelLive
-	}
-	if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: ch, Event: e})); err != nil {
+	if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: protocol.ChannelOf(e.Update), Event: e})); err != nil {
 		s.cfg.Log.Warn("event not queued", "session", id, "err", err)
 	}
 }
@@ -521,7 +515,7 @@ func (s *Supervisor) expire(r *running) {
 	}
 	s.cfg.Log.Warn("agent did not answer; stop waiting", "session", r.id, "limit", s.cfg.AwaitLimit)
 	r.await = awaitNothing
-	out := []protocol.Event{notice(r.id, "warn", "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
+	out := []protocol.Event{notice(r.id, acp.NoticeSeverityWarning, "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
 	if r.idle() {
 		out = append(out, s.flush(r)...)
 	}
@@ -537,7 +531,7 @@ func merge(batch []protocol.Input) protocol.Input {
 		return batch[0]
 	}
 	in := protocol.Input{Mode: protocol.ModePrompt}
-	var images []protocol.Image
+	var images []acp.ContentBlockImage
 	var texts []string
 	for _, q := range batch {
 		if strings.TrimSpace(q.Text()) != "" {
@@ -560,11 +554,11 @@ func dropNotice(sessionID string, in protocol.Input, err error) protocol.Event {
 	if text == "" {
 		msg = fmt.Sprintf("input was not sent: %v", err)
 	}
-	return notice(sessionID, "error", protocol.NoticeInputDropped, msg)
+	return notice(sessionID, acp.NoticeSeverityError, protocol.NoticeInputDropped, msg)
 }
 
-func notice(sessionID, level, code, msg string) protocol.Event {
-	e := agent.Notice("", level, code, msg)
+func notice(sessionID string, severity acp.NoticeSeverity, code, msg string) protocol.Event {
+	e := protocol.NewEvent("", protocol.Notice(severity, code, msg))
 	e.SessionID, e.At = acp.SessionID(sessionID), time.Now().UTC()
 	return e
 }

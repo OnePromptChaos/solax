@@ -119,7 +119,7 @@ func TestReadsWithoutClient(t *testing.T) {
 	s.Seed(Snapshot{
 		Tasks:    []protocol.Task{{ID: "t1", State: "failed", SessionID: "ses_1"}},
 		Items:    map[string]protocol.WorkflowItem{"wfl_1": {Run: &run}},
-		Sessions: map[string]Session{"ses_1": {Events: []protocol.Event{{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running("")}}}, Live: map[string]Live{"a1": {Kind: "text", Text: "Hi"}}}},
+		Sessions: map[string]Session{"ses_1": {Events: []protocol.Event{{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running("")}}}, Live: map[string]Live{"a1": {Text: "Hi"}}}},
 	})
 	if got := r.take(); !slices.Equal(got, []string{"ended t1 false", "synced true"}) {
 		t.Fatalf("Seed hooks = %q", got)

@@ -170,13 +170,9 @@ func (s *State) syncPlaceholderBusy(sessionID string, evs []protocol.Event) {
 	if i < 0 {
 		return
 	}
-	for j := len(evs) - 1; j >= 0; j-- {
-		switch evs[j].Type() {
-		case protocol.TurnStarted:
-			d.chats[i].Busy = true
-			return
-		case protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
-			d.chats[i].Busy = false
+	for _, e := range slices.Backward(evs) {
+		if busy, ok := busyAfter(e.Update); ok {
+			d.chats[i].Busy = busy
 			return
 		}
 	}
