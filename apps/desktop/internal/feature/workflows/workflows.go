@@ -89,12 +89,13 @@ func (p *Page) setView(v string) {
 	p.store.Write(prefsSection, prefs{WorkflowView: v})
 }
 
+type stat struct {
+	live int
+	asks bool
+}
+
 func (p *Page) Status() {
 	rev := widget.Track(p.rem)
-	type stat struct {
-		live int
-		asks bool
-	}
 	st := ui.NewMemo(func() stat {
 		_ = rev.Get()
 		var out stat

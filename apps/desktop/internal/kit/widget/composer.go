@@ -38,6 +38,12 @@ func (cm Composer) placeholder() func() string {
 	return func() string { return cm.Placeholder }
 }
 
+type slashQuery struct {
+	q   string
+	has bool
+	sup int
+}
+
 func (cm Composer) View() {
 	isDisabled := func() bool { return cm.Disabled != nil && cm.Disabled() }
 	isBusy := func() bool { return cm.Busy != nil && cm.Busy() }
@@ -91,11 +97,6 @@ func (cm Composer) View() {
 	var box ui.Element
 	var in *ui.TextAreaElement
 
-	type slashQuery struct {
-		q   string
-		has bool
-		sup int
-	}
 	ui.Watch(func() slashQuery {
 		q, has := command.Prefix(cm.Draft.Get())
 		return slashQuery{q: q, has: has, sup: countSupported(matches.Get())}

@@ -35,6 +35,11 @@ func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Pag
 
 func (p *Page) Reset() { p.code.Set("") }
 
+type syncKey struct {
+	rev uint64
+	id  string
+}
+
 func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavMachines())
 	rev := widget.Track(p.rem)
@@ -46,10 +51,6 @@ func (p *Page) View(r *ui.Route) {
 		return r.Query("id")
 	}
 
-	type syncKey struct {
-		rev uint64
-		id  string
-	}
 	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: queryID()} }, func(sk, _ syncKey) {
 		if _, ok := find(p.rem.Machines(), sk.id); sk.id != "" && !ok && p.rem.Loaded() && rt != nil {
 			rt.Replace(route.Machines)
@@ -82,6 +83,13 @@ const (
 	seenW = 76
 )
 
+type machineGroup struct {
+	key, title string
+	list       []protocol.Machine
+}
+
+type setupRow struct{ key, label, line string }
+
 func (p *Page) listView(rev *ui.Signal[uint64]) {
 	narrow := ui.NewMemo(widget.Narrow)
 	pending := func() []protocol.Machine {
@@ -113,10 +121,7 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 				cols = append(cols, widget.Caption{Text: locales.FieldAgentCLIs(), W: clisW, End: true})
 			}
 			cols = append(cols, widget.Caption{Text: locales.FieldLastSeen(), W: seenW, End: true})
-			for _, g := range []struct {
-				key, title string
-				list       []protocol.Machine
-			}{
+			for _, g := range []machineGroup{
 				{"approved", locales.MachinesApproved(), approved},
 				{"revoked", locales.MachinesRevoked(), revoked},
 			} {
@@ -134,7 +139,7 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 
 		c := ui.Current()
 		widget.Section("add", widget.SectionSpec{Title: locales.AddMachine(), Note: locales.AddMachineNote()}, func() {
-			for _, cmd := range []struct{ key, label, line string }{
+			for _, cmd := range []setupRow{
 				{"local", locales.OnThisMac(), "solax setup local"},
 				{"daemon", locales.OnAnotherMachine(), "solax daemon start"},
 			} {

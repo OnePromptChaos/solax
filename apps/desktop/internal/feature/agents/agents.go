@@ -201,6 +201,17 @@ func (p *Page) Reset() {
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
+type syncKey struct {
+	rev   uint64
+	reset int
+	name  string
+}
+
+type viewKey struct {
+	name   string
+	create bool
+}
+
 func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavAgents())
 	rev := widget.Track(p.rem)
@@ -212,11 +223,6 @@ func (p *Page) View(r *ui.Route) {
 		return r.Query(key)
 	}
 
-	type syncKey struct {
-		rev   uint64
-		reset int
-		name  string
-	}
 	ui.Watch(func() syncKey {
 		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), name: query("name")}
 	}, func(sk, _ syncKey) {
@@ -241,10 +247,6 @@ func (p *Page) View(r *ui.Route) {
 		}
 	})
 
-	type viewKey struct {
-		name   string
-		create bool
-	}
 	ui.DynamicOn(func() viewKey {
 		return viewKey{name: query("name"), create: query("new") != ""}
 	}, func(k viewKey) {
@@ -630,12 +632,13 @@ func (p *Page) saveDraft(a protocol.Agent) {
 	}, func(error) { p.draft.busy.Set(false) })
 }
 
+type formKey struct {
+	rev              uint64
+	machine, runtime string
+}
+
 func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	f := &p.form
-	type formKey struct {
-		rev              uint64
-		machine, runtime string
-	}
 	ui.Watch(func() formKey {
 		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get()}
 	}, func(fk, _ formKey) {

@@ -176,14 +176,16 @@ func (s *session) getState(ctx context.Context) (stateData, error) {
 	return st, err
 }
 
+type commandsData struct {
+	Commands []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Source      string `json:"source"`
+	} `json:"commands"`
+}
+
 func (s *session) getCommands(ctx context.Context) []command.Command {
-	var res struct {
-		Commands []struct {
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Source      string `json:"source"`
-		} `json:"commands"`
-	}
+	var res commandsData
 	if err := s.command(ctx, map[string]any{"type": "get_commands"}, &res); err != nil {
 		return command.Merge(builtinCommands, terminalCommands)
 	}
@@ -334,6 +336,10 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 	return s.submit(ctx, cmd, in, s.nextInputID(in.Ref()))
 }
 
+type submitResult struct {
+	Disposition string `json:"disposition"`
+}
+
 func (s *session) submit(ctx context.Context, cmd map[string]any, in protocol.Input, id string) (agent.Accepted, error) {
 	if images := in.Images(); len(images) > 0 {
 		imgs := make([]map[string]any, len(images))
@@ -355,9 +361,7 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in protocol.In
 		s.em.Emit(protocol.NewEvent("", protocol.UserMessage(id, in.Text())))
 	}
 
-	var res struct {
-		Disposition string `json:"disposition"`
-	}
+	var res submitResult
 	err := s.command(ctx, cmd, &res)
 	handled := prompt && err == nil && res.Disposition == "handled"
 	var tail []protocol.Event
@@ -412,6 +416,10 @@ func (s *session) commands() []command.Command {
 	return slices.Clone(s.cmds)
 }
 
+type newSessionResult struct {
+	Cancelled bool `json:"cancelled"`
+}
+
 func (s *session) slash() slash.Router {
 	return slash.Router{
 		Kind:     protocol.KindPi,
@@ -419,9 +427,7 @@ func (s *session) slash() slash.Router {
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
 				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
-				var res struct {
-					Cancelled bool `json:"cancelled"`
-				}
+				var res newSessionResult
 				if err := s.command(ctx, map[string]any{"type": "new_session"}, &res); err != nil {
 					return slash.Settle(s.em, acp.NoticeSeverityError, "command_failed", err.Error()), nil
 				}
@@ -503,6 +509,10 @@ func (s *session) Close(ctx context.Context) error {
 
 var dialogs = map[string]bool{"select": true, "confirm": true, "input": true, "editor": true}
 
+type recordHead struct {
+	Type string `json:"type"`
+}
+
 func (s *session) pump() {
 	r := framing.NewReader(s.p.Stdout)
 	for {
@@ -510,9 +520,7 @@ func (s *session) pump() {
 		if err != nil {
 			break
 		}
-		var head struct {
-			Type string `json:"type"`
-		}
+		var head recordHead
 		if err := json.Unmarshal(rec, &head); err != nil {
 			fmt.Fprintf(s.log, "solax: skip output that is not JSON: %.200s\n", rec)
 			continue

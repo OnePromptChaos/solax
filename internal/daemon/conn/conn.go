@@ -209,13 +209,15 @@ func (c *Conn) Send(ctx context.Context, env protocol.Envelope) error {
 	return nil
 }
 
+type eventChannel struct {
+	Channel protocol.Channel `json:"channel"`
+}
+
 func isLive(env protocol.Envelope) bool {
 	if env.Type != protocol.TypeSessionEvent {
 		return false
 	}
-	var se struct {
-		Channel protocol.Channel `json:"channel"`
-	}
+	var se eventChannel
 	_ = json.Unmarshal(env.Payload, &se)
 	return se.Channel == protocol.ChannelLive
 }

@@ -279,12 +279,13 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
+type lead struct {
+	start *protocol.Event
+	text  string
+	steps []step
+}
+
 func ChatBlocks(msgs []protocol.Message, evs []protocol.Event, live map[string]Live, busy bool, stagedInputs ...protocol.PendingInput) []Block {
-	type lead struct {
-		start *protocol.Event
-		text  string
-		steps []step
-	}
 	var (
 		leads   []lead
 		pending lead

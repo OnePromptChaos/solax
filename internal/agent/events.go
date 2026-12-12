@@ -128,6 +128,11 @@ func CapOutput(s string) string {
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
+type textBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
 func TextOf(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -136,10 +141,7 @@ func TextOf(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
+	var blocks []textBlock
 	if json.Unmarshal(raw, &blocks) != nil {
 		return ""
 	}

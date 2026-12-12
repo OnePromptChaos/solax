@@ -20,10 +20,12 @@ func DispatchTask(c *gin.Context) {
 	replyTask(c, http.StatusAccepted, j, err)
 }
 
+type tasksQuery struct {
+	Limit int `form:"limit"`
+}
+
 func ListTasks(c *gin.Context) {
-	var q struct {
-		Limit int `form:"limit"`
-	}
+	var q tasksQuery
 	if !bindQuery(c, &q) {
 		return
 	}

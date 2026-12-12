@@ -113,10 +113,12 @@ type toolResult struct {
 	StructuredContent json.RawMessage `json:"structuredContent"`
 }
 
+type exitStatus struct {
+	ExitCode *int `json:"exit_code"`
+}
+
 func (t *toolResult) exitCode() *int {
-	var sc struct {
-		ExitCode *int `json:"exit_code"`
-	}
+	var sc exitStatus
 	if json.Unmarshal(t.StructuredContent, &sc) != nil {
 		return nil
 	}
@@ -286,6 +288,12 @@ func (d *Decoder) leadDone(id, text string) []protocol.Event {
 
 func answerID(id string) string { return id + ":answer" }
 
+type contentBlock struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Thinking string `json:"thinking"`
+}
+
 func (d *Decoder) messageEnd(r record) []protocol.Event {
 	m := r.Message
 	if m == nil {
@@ -306,11 +314,7 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 		return nil
 	}
 	out := d.open()
-	var blocks []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Thinking string `json:"thinking"`
-	}
+	var blocks []contentBlock
 	_ = json.Unmarshal(m.Content, &blocks)
 	for i, b := range blocks {
 		switch b.Type {
@@ -382,10 +386,7 @@ func stepAnswer(m *message) string {
 	if m == nil || m.Role != "assistant" || (m.StopReason != "stop" && m.StopReason != "length") {
 		return ""
 	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
+	var blocks []contentBlock
 	if json.Unmarshal(m.Content, &blocks) != nil {
 		return ""
 	}

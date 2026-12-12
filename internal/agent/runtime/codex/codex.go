@@ -146,6 +146,10 @@ type thread struct {
 	Model string `json:"model"`
 }
 
+type threadResult struct {
+	Thread thread `json:"thread"`
+}
+
 func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread, error) {
 	err := s.peer.Call(ctx, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "solax", "title": "Solax", "version": "0.1.0"},
@@ -158,9 +162,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		return thread{}, err
 	}
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
-		var res struct {
-			Thread thread `json:"thread"`
-		}
+		var res threadResult
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
 		if spec.Model != "" {
@@ -177,9 +179,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 }
 
 func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thread, error) {
-	var res struct {
-		Thread thread `json:"thread"`
-	}
+	var res threadResult
 	params := fullAccess()
 	params["cwd"] = spec.Dir
 	if spec.Model != "" {
@@ -200,25 +200,27 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	return res.Thread, nil
 }
 
+type skillsResult struct {
+	Data []struct {
+		Skills []struct {
+			Name             string `json:"name"`
+			Description      string `json:"description"`
+			ShortDescription string `json:"shortDescription"`
+			Path             string `json:"path"`
+			Enabled          bool   `json:"enabled"`
+			Interface        *struct {
+				ShortDescription string `json:"shortDescription"`
+			} `json:"interface"`
+		} `json:"skills"`
+	} `json:"data"`
+}
+
 func (s *session) loadCommands(ctx context.Context) (changed bool, err error) {
 	params := map[string]any{}
 	if s.spec.Dir != "" {
 		params["cwds"] = []string{s.spec.Dir}
 	}
-	var res struct {
-		Data []struct {
-			Skills []struct {
-				Name             string `json:"name"`
-				Description      string `json:"description"`
-				ShortDescription string `json:"shortDescription"`
-				Path             string `json:"path"`
-				Enabled          bool   `json:"enabled"`
-				Interface        *struct {
-					ShortDescription string `json:"shortDescription"`
-				} `json:"interface"`
-			} `json:"skills"`
-		} `json:"data"`
-	}
+	var res skillsResult
 	if err := s.peer.Call(ctx, "skills/list", params, &res); err != nil {
 		return false, err
 	}
@@ -490,12 +492,12 @@ func (s *session) slash(th string) slash.Router {
 	}
 }
 
+type turnResult struct {
+	Turn turn `json:"turn"`
+}
+
 func (s *session) startTurn(ctx context.Context, th string, items []map[string]any) error {
-	var res struct {
-		Turn struct {
-			ID string `json:"id"`
-		} `json:"turn"`
-	}
+	var res turnResult
 	params := map[string]any{"threadId": th, "input": items}
 	if e := s.spec.EffortValue(); e != "" {
 		params["effort"] = e
@@ -728,6 +730,10 @@ func (s *session) HandleRequest(ctx context.Context, method string, params json.
 	return res, nil
 }
 
+type permissionsParams struct {
+	Permissions json.RawMessage `json:"permissions"`
+}
+
 func approve(method string, params json.RawMessage) (any, bool) {
 	switch method {
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
@@ -735,9 +741,7 @@ func approve(method string, params json.RawMessage) (any, bool) {
 	case "execCommandApproval", "applyPatchApproval":
 		return map[string]any{"decision": "approved_for_session"}, true
 	case "item/permissions/requestApproval":
-		var p struct {
-			Permissions json.RawMessage `json:"permissions"`
-		}
+		var p permissionsParams
 		_ = json.Unmarshal(params, &p)
 		if len(p.Permissions) == 0 {
 			p.Permissions = json.RawMessage(`{}`)

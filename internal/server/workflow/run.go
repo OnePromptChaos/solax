@@ -349,8 +349,10 @@ func answer(text string, schema json.RawMessage) (json.RawMessage, error) {
 	return data, validate(schema, data)
 }
 
+type retryCount struct{ Retries int }
+
 func retries(st model.WorkflowStep) int {
-	var p struct{ Retries int }
+	var p retryCount
 	_ = json.Unmarshal([]byte(st.OutputJSON), &p)
 	return p.Retries
 }

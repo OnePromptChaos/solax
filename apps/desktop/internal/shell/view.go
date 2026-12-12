@@ -19,6 +19,11 @@ import (
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
+type routers struct {
+	main  *ui.Router
+	panel *ui.Router
+}
+
 func (sh *Shell) View() {
 	c := ui.Current()
 	theme.SyncDark(c)
@@ -46,10 +51,6 @@ func (sh *Shell) View() {
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
 
-	type routers struct {
-		main  *ui.Router
-		panel *ui.Router
-	}
 	ui.Watch(func() routers {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
 	}, func(rt, _ routers) {

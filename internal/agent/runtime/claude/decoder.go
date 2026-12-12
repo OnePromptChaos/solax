@@ -660,20 +660,22 @@ func (d *Decoder) commands() []command.Command {
 	return all
 }
 
+type initResponse struct {
+	Subtype   string `json:"subtype"`
+	RequestID string `json:"request_id"`
+	Response  struct {
+		Commands []struct {
+			Name         string   `json:"name"`
+			Description  string   `json:"description"`
+			ArgumentHint string   `json:"argumentHint"`
+			Aliases      []string `json:"aliases"`
+			Builtin      bool     `json:"builtin"`
+		} `json:"commands"`
+	} `json:"response"`
+}
+
 func initCommands(raw json.RawMessage) ([]command.Command, bool) {
-	var res struct {
-		Subtype   string `json:"subtype"`
-		RequestID string `json:"request_id"`
-		Response  struct {
-			Commands []struct {
-				Name         string   `json:"name"`
-				Description  string   `json:"description"`
-				ArgumentHint string   `json:"argumentHint"`
-				Aliases      []string `json:"aliases"`
-				Builtin      bool     `json:"builtin"`
-			} `json:"commands"`
-		} `json:"response"`
-	}
+	var res initResponse
 	if json.Unmarshal(raw, &res) != nil || res.RequestID != initRequestID || res.Subtype != "success" || len(res.Response.Commands) == 0 {
 		return nil, false
 	}

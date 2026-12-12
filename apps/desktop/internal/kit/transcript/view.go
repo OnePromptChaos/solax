@@ -175,16 +175,17 @@ func noteView(blk *ui.Memo[Block]) {
 	})
 }
 
+type eventInfo struct {
+	svg      *ui.SVG
+	name     string
+	state    string
+	detail   string
+	action   string
+	target   string
+	question bool
+}
+
 func (v *Viewer) eventView(blk *ui.Memo[Block]) {
-	type eventInfo struct {
-		svg      *ui.SVG
-		name     string
-		state    string
-		detail   string
-		action   string
-		target   string
-		question bool
-	}
 	info := ui.NewMemo(func() eventInfo {
 		ev := blk.Get().ev
 		out := eventInfo{
@@ -374,11 +375,12 @@ func (v *Viewer) stepsView(key string, blk *ui.Memo[Block]) {
 	})
 }
 
+type iconBar struct {
+	live  bool
+	icons []*ui.SVG
+}
+
 func stepIcons(blk *ui.Memo[Block]) {
-	type iconBar struct {
-		live  bool
-		icons []*ui.SVG
-	}
 	bar := ui.NewMemoFunc(func() iconBar {
 		b := blk.Get()
 		var icons []*ui.SVG

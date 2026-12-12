@@ -313,13 +313,15 @@ func compactionStatus(s string, done bool) acp.CompactionStatus {
 	return acp.CompactionStatusCompleted
 }
 
+type diffKind struct {
+	Type     string `json:"type"`
+	MovePath string `json:"move_path"`
+}
+
 func diffChange(path string, kind json.RawMessage) acp.DiffChange {
 	var op string
 	if json.Unmarshal(kind, &op) != nil {
-		var o struct {
-			Type     string `json:"type"`
-			MovePath string `json:"move_path"`
-		}
+		var o diffKind
 		_ = json.Unmarshal(kind, &o)
 		if o.MovePath != "" {
 			return acp.NewDiffChange(acp.DiffChangeMove{OldPath: acp.AbsolutePath(path), Path: acp.AbsolutePath(o.MovePath)})

@@ -119,14 +119,15 @@ func Prefix(draft string) (query string, ok bool) {
 	return strings.ToLower(rest), true
 }
 
+type ranked struct {
+	cmd  Command
+	rank int
+}
+
 func Suggest(cmds []Command, scope Scope, draft string) []Command {
 	q, ok := Prefix(draft)
 	if !ok {
 		return nil
-	}
-	type ranked struct {
-		cmd  Command
-		rank int
 	}
 	var hits []ranked
 	for _, c := range cmds {

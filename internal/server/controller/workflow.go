@@ -30,10 +30,12 @@ func SaveWorkflow(c *gin.Context) {
 	reply(c, http.StatusOK, model.WireSaved(sw, false), err)
 }
 
+type workflowsQuery struct {
+	Limit int `form:"limit"`
+}
+
 func ListWorkflows(c *gin.Context) {
-	var q struct {
-		Limit int `form:"limit"`
-	}
+	var q workflowsQuery
 	if !bindQuery(c, &q) {
 		return
 	}

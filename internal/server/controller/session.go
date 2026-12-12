@@ -11,11 +11,13 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+type sessionEventsQuery struct {
+	After int64 `form:"after"`
+	Limit int   `form:"limit"`
+}
+
 func ListSessionEvents(c *gin.Context) {
-	var q struct {
-		After int64 `form:"after"`
-		Limit int   `form:"limit"`
-	}
+	var q sessionEventsQuery
 	if !bindQuery(c, &q) {
 		return
 	}
