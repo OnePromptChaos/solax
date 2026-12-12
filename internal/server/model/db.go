@@ -3,13 +3,11 @@ package model
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"runtime"
 	"strings"
-	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -19,18 +17,9 @@ import (
 )
 
 var (
-	ReadDB  *sql.DB
-	WriteDB *sql.DB
+	readDB, writeDB *sql.DB
+	Read, Write     *Queries
 )
-
-type Querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-type Executor interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
 
 func Open(ctx context.Context, path string) error {
 	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file::memory:") {
@@ -56,7 +45,8 @@ func Open(ctx context.Context, path string) error {
 	n := max(4, runtime.GOMAXPROCS(0))
 	r.SetMaxOpenConns(n)
 	r.SetMaxIdleConns(n)
-	ReadDB, WriteDB = r, w
+	readDB, writeDB = r, w
+	Read, Write = New(r), New(w)
 	return nil
 }
 
@@ -71,53 +61,44 @@ func dsn(path, txlock string, readOnly bool) string {
 		q.Add("_pragma", "journal_mode(WAL)")
 	}
 	q.Set("_txlock", txlock)
+	q.Set("_time_format", "sqlite")
+	q.Set("_timezone", "UTC")
 	return "file:" + path + "?" + q.Encode()
 }
 
 func Close() error {
 	var err error
-	if ReadDB != nil {
-		err = ReadDB.Close()
+	if readDB != nil {
+		err = readDB.Close()
 	}
-	if WriteDB != nil {
-		err = errors.Join(err, WriteDB.Close())
+	if writeDB != nil {
+		err = errors.Join(err, writeDB.Close())
 	}
 	return err
 }
 
-func Atomic(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	tx, err := WriteDB.BeginTx(ctx, nil)
+func Atomic(ctx context.Context, fn func(*Queries) error) error {
+	tx, err := writeDB.BeginTx(ctx, nil)
 	if err != nil {
-		return mapErr(err)
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			_ = tx.Rollback()
-			panic(p)
-		}
-	}()
-	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return mapErr(tx.Commit())
-}
-
-func Snapshot(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	tx, err := ReadDB.BeginTx(ctx, nil)
-	if err != nil {
-		return mapErr(err)
+		return DBError(err)
 	}
 	defer tx.Rollback()
-	return fn(tx)
+	if err := fn(New(tx)); err != nil {
+		return DBError(err)
+	}
+	return DBError(tx.Commit())
 }
 
-func exec(ctx context.Context, db Executor, query string, args ...any) (sql.Result, error) {
-	res, err := db.ExecContext(ctx, query, args...)
-	return res, mapErr(err)
+func Snapshot(ctx context.Context, fn func(*Queries) error) error {
+	tx, err := readDB.BeginTx(ctx, nil)
+	if err != nil {
+		return DBError(err)
+	}
+	defer tx.Rollback()
+	return DBError(fn(New(tx)))
 }
 
-func mapErr(err error) error {
+func DBError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -135,53 +116,9 @@ func mapErr(err error) error {
 	return err
 }
 
-func ms(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
+func Limit(n int) int64 {
+	if n <= 0 {
+		return 500
 	}
-	return t.UnixMilli()
-}
-
-func tm(v int64) time.Time {
-	if v == 0 {
-		return time.Time{}
-	}
-	return time.UnixMilli(v).UTC()
-}
-
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func nonNil[T any](s []T) []T {
-	if s == nil {
-		return []T{}
-	}
-	return s
-}
-
-type scanner interface{ Scan(dest ...any) error }
-
-func collect[T any](rows *sql.Rows, err error, scan func(scanner) (T, error)) ([]T, error) {
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	defer rows.Close()
-	var out []T
-	for rows.Next() {
-		v, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, mapErr(rows.Err())
-}
-
-func jsonText(v any) (string, error) {
-	b, err := json.Marshal(v)
-	return string(b), err
+	return int64(min(n, 5000))
 }

@@ -64,6 +64,7 @@ func New(daemon http.Handler, st *stream.Stream) *gin.Engine {
 
 	super := v1.Group("/super")
 	super.GET("/chats", middleware.RequireKind(auth.KindClient), controller.ListSuperChats)
+	super.PUT("/chats/default", middleware.RequireKind(auth.KindClient), controller.DefaultSuperChat)
 	super.POST("/chats", middleware.RequireKind(auth.KindClient), controller.CreateSuperChat)
 	super.PATCH("/chats/:chat", middleware.RequireKind(auth.KindClient), controller.RenameSuperChat)
 	super.GET("/messages", middleware.RequireKind(auth.KindClient), controller.ListSuperMessages)

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,16 +38,16 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	var prev model.Workflow
 	if r.Resume != "" {
 		var err error
-		if prev, err = ownedWorkflow(ctx, model.ReadDB, a, r.Resume); err != nil {
+		if prev, err = ownedWorkflow(ctx, model.Read, a, r.Resume); err != nil {
 			return model.Workflow{}, err
 		}
 	}
 	source, name := r.Source, ""
 	switch {
 	case r.Name != "":
-		sw, err := model.GetSavedWorkflow(ctx, model.ReadDB, a.OwnerID, r.Name)
+		sw, err := model.Read.GetSavedWorkflow(ctx, a.OwnerID, r.Name)
 		if err != nil {
-			return model.Workflow{}, fmt.Errorf("saved workflow %q: %w", r.Name, err)
+			return model.Workflow{}, fmt.Errorf("saved workflow %q: %w", r.Name, model.DBError(err))
 		}
 		source, name = sw.Source, sw.Name
 	case source == "" && prev.ID != "":
@@ -87,14 +86,14 @@ func StartWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflowR
 	if w.Title == "" {
 		w.Title = "untitled"
 	}
-	err = model.Atomic(ctx, func(tx *sql.Tx) error {
+	err = model.Atomic(ctx, func(tx *model.Queries) error {
 		if a.Kind == model.AuthorSuper && a.SessionID != "" {
 			var err error
 			if w.ChatID, err = resolveChatID(ctx, tx, a.OwnerID, a.SessionID); err != nil {
 				return err
 			}
 		}
-		return model.SaveWorkflow(ctx, tx, w)
+		return tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w))
 	})
 	if err != nil {
 		return model.Workflow{}, err
@@ -127,7 +126,7 @@ func SaveWorkflowScript(ctx context.Context, a model.Actor, source string) (mode
 	now := clock()
 	sw := model.SavedWorkflow{OwnerID: a.OwnerID, Name: meta.Name, Description: meta.Description, MetaJSON: string(b),
 		Source: source, CreatedAt: now, UpdatedAt: now}
-	err = model.Atomic(ctx, func(tx *sql.Tx) error { return model.SaveSavedWorkflow(ctx, tx, sw) })
+	err = model.Atomic(ctx, func(tx *model.Queries) error { return tx.SaveSavedWorkflow(ctx, model.SaveSavedWorkflowParams(sw)) })
 	return sw, err
 }
 
@@ -135,11 +134,11 @@ func Workflows(ctx context.Context, a model.Actor, limit int) ([]model.Workflow,
 	if err := requireCaller(a); err != nil {
 		return nil, nil, err
 	}
-	runs, err := model.ListWorkflows(ctx, model.ReadDB, a.OwnerID, limit)
+	runs, err := model.Read.ListWorkflows(ctx, a.OwnerID, model.Limit(limit))
 	if err != nil {
 		return nil, nil, err
 	}
-	saved, err := model.ListSavedWorkflows(ctx, model.ReadDB, a.OwnerID)
+	saved, err := model.Read.ListSavedWorkflows(ctx, a.OwnerID)
 	return runs, saved, err
 }
 
@@ -147,11 +146,11 @@ func WorkflowRun(ctx context.Context, a model.Actor, id string) (model.Workflow,
 	if err := requireCaller(a); err != nil {
 		return model.Workflow{}, nil, err
 	}
-	w, err := ownedWorkflow(ctx, model.ReadDB, a, id)
+	w, err := ownedWorkflow(ctx, model.Read, a, id)
 	if err != nil {
 		return w, nil, err
 	}
-	steps, err := model.ListSteps(ctx, model.ReadDB, id)
+	steps, err := model.Read.ListSteps(ctx, id)
 	return w, steps, err
 }
 
@@ -159,18 +158,12 @@ func SavedWorkflow(ctx context.Context, a model.Actor, name string) (model.Saved
 	if err := requireCaller(a); err != nil {
 		return model.SavedWorkflow{}, nil, err
 	}
-	sw, err := model.GetSavedWorkflow(ctx, model.ReadDB, a.OwnerID, name)
+	sw, err := model.Read.GetSavedWorkflow(ctx, a.OwnerID, name)
 	if err != nil {
-		return sw, nil, fmt.Errorf("saved workflow %q: %w", name, err)
+		return sw, nil, fmt.Errorf("saved workflow %q: %w", name, model.DBError(err))
 	}
-	all, err := model.ListWorkflows(ctx, model.ReadDB, a.OwnerID, 500)
-	var runs []model.Workflow
-	for _, w := range all {
-		if w.Name == name && len(runs) < 20 {
-			runs = append(runs, w)
-		}
-	}
-	return sw, runs, err
+	runs, err := model.Read.RecentWorkflowRuns(ctx, a.OwnerID, name)
+	return sw, runs, model.DBError(err)
 }
 
 func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workflow, error) {
@@ -181,13 +174,13 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 		w    model.Workflow
 		post afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		var err error
 		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil || !w.State.Active() {
 			return err
 		}
-		tasks, err := model.ListWorkflowTasks(ctx, tx, w.ID)
+		tasks, err := tx.ListWorkflowTasks(ctx, w.ID)
 		if err != nil {
 			return err
 		}
@@ -199,11 +192,11 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 			}
 		}
 		w.State, w.UpdatedAt = model.WorkflowCancelled, clock()
-		if err := model.SaveWorkflow(ctx, tx, w); err != nil {
+		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 			return err
 		}
 		if a.Kind != model.AuthorSuper && w.RequestedBy == model.AuthorSuper {
-			note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: workflowHead(w, "cancelled by the user"), Update: workflowChild(w, "")}
+			note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: workflowHead(w, "cancelled by the user"), Payload: model.MessagePayload{Update: workflowChild(w, "")}}
 			return toSuper(ctx, tx, note, "", protocol.ModeNote, &post)
 		}
 		return nil
@@ -228,12 +221,12 @@ func AnswerWorkflow(ctx context.Context, a model.Actor, id, choice, text string)
 	}
 	choice = strings.TrimSpace(choice)
 	var w model.Workflow
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil {
 			return err
 		}
-		steps, err := model.ListSteps(ctx, tx, w.ID)
+		steps, err := tx.ListSteps(ctx, w.ID)
 		if err != nil {
 			return err
 		}
@@ -260,14 +253,14 @@ func AnswerWorkflow(ctx context.Context, a model.Actor, id, choice, text string)
 		}
 		now := clock()
 		st.State, st.OutputJSON, st.UpdatedAt = model.StepDone, string(out), now
-		if err := model.SaveStep(ctx, tx, st); err != nil {
+		if err := tx.SaveStep(ctx, model.SaveStepParams(st)); err != nil {
 			return err
 		}
 		if len(open) == 1 {
 			w.State = model.WorkflowRunning
 		}
 		w.UpdatedAt = now
-		return model.SaveWorkflow(ctx, tx, w)
+		return tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w))
 	})
 	if err != nil {
 		return model.Workflow{}, err
@@ -282,7 +275,7 @@ func WorkflowActor(w model.Workflow) model.Actor {
 }
 
 func ActiveWorkflows(ctx context.Context) ([]model.Workflow, error) {
-	return model.ListActiveWorkflows(ctx, model.ReadDB)
+	return model.Read.ListActiveWorkflows(ctx)
 }
 
 func StepTask(ctx context.Context, w model.Workflow, st model.WorkflowStep, agent, project, prompt string) (model.Task, error) {
@@ -290,7 +283,7 @@ func StepTask(ctx context.Context, w model.Workflow, st model.WorkflowStep, agen
 		j        model.Task
 		launched bool
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
+	err := model.Atomic(ctx, func(tx *model.Queries) (err error) {
 		if j, launched, err = dispatch(ctx, tx, WorkflowActor(w), agent, project, prompt, w.ID); err != nil {
 			return err
 		}
@@ -309,7 +302,7 @@ func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, tex
 		j    model.Task
 		post afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
+	err := model.Atomic(ctx, func(tx *model.Queries) (err error) {
 		post = nil
 		if j, err = followUp(ctx, tx, WorkflowActor(w), st.TargetID, text, protocol.ModeFollowUp, &post); err != nil {
 			return err
@@ -328,9 +321,9 @@ func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, tex
 
 func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, prompt string, options []string) error {
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
-		cur, err := model.GetWorkflow(ctx, tx, w.ID)
+		cur, err := tx.GetWorkflow(ctx, w.ID)
 		if err != nil {
 			return err
 		}
@@ -346,7 +339,7 @@ func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, promp
 			return err
 		}
 		cur.State, cur.UpdatedAt = model.WorkflowWaiting, clock()
-		if err := model.SaveWorkflow(ctx, tx, cur); err != nil {
+		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(cur)); err != nil {
 			return err
 		}
 		post.add(func() { publishWorkflow(context.WithoutCancel(ctx), cur) })
@@ -367,24 +360,24 @@ func StepAsk(ctx context.Context, w model.Workflow, st model.WorkflowStep, promp
 }
 
 func RecordStep(ctx context.Context, st model.WorkflowStep) error {
-	return model.Atomic(ctx, func(tx *sql.Tx) error { return saveStep(ctx, tx, st) })
+	return model.Atomic(ctx, func(tx *model.Queries) error { return saveStep(ctx, tx, st) })
 }
 
-func saveStep(ctx context.Context, tx *sql.Tx, st model.WorkflowStep) error {
+func saveStep(ctx context.Context, tx *model.Queries, st model.WorkflowStep) error {
 	now := clock()
 	if st.CreatedAt.IsZero() {
 		st.CreatedAt = now
 	}
 	st.UpdatedAt = now
-	return model.SaveStep(ctx, tx, st)
+	return tx.SaveStep(ctx, model.SaveStepParams(st))
 }
 
 func WorkflowLog(ctx context.Context, id string, seq int, line string) error {
 	var w model.Workflow
 	changed := false
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
-		if w, err = model.GetWorkflow(ctx, tx, id); err != nil {
+		if w, err = tx.GetWorkflow(ctx, id); err != nil {
 			return err
 		}
 		if seq <= w.LogSeq {
@@ -400,7 +393,7 @@ func WorkflowLog(ctx context.Context, id string, seq int, line string) error {
 		}
 		w.Logs, w.LogSeq, w.UpdatedAt = strings.Join(lines, "\n"), seq, clock()
 		changed = true
-		return model.SaveWorkflow(ctx, tx, w)
+		return tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w))
 	})
 	if err == nil && changed {
 		publishWorkflow(ctx, w)
@@ -413,10 +406,10 @@ func FinishWorkflow(ctx context.Context, id string, result json.RawMessage, fail
 		w    model.Workflow
 		post afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		var err error
-		if w, err = model.GetWorkflow(ctx, tx, id); err != nil || !w.State.Active() {
+		if w, err = tx.GetWorkflow(ctx, id); err != nil || !w.State.Active() {
 			return err
 		}
 		w.State, w.UpdatedAt = model.WorkflowDone, clock()
@@ -424,7 +417,7 @@ func FinishWorkflow(ctx context.Context, id string, result json.RawMessage, fail
 		if failure != nil {
 			w.State, w.Error, w.Result = model.WorkflowFailed, failure.Error(), ""
 		}
-		if err := model.SaveWorkflow(ctx, tx, w); err != nil {
+		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 			return err
 		}
 		head := workflowHead(w, string(w.State))
@@ -452,8 +445,8 @@ func FinishWorkflow(ctx context.Context, id string, result json.RawMessage, fail
 // tellRequester reports the state of w to whoever started it. head is the
 // system message in the chat, question the question of a workflow that waits
 // for an answer, and text what the super agent reads.
-func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, question, text string, post *afterCommit) error {
-	note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: head, Update: workflowChild(w, question)}
+func tellRequester(ctx context.Context, tx *model.Queries, w model.Workflow, head, question, text string, post *afterCommit) error {
+	note := model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: head, Payload: model.MessagePayload{Update: workflowChild(w, question)}}
 	if w.RequestedBy == model.AuthorSuper {
 		return toSuper(ctx, tx, note, text, protocol.ModeFollowUp, post)
 	}
@@ -461,7 +454,7 @@ func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, ques
 	if err != nil {
 		return err
 	}
-	note.ChatID, note.Author, note.Kind = chatID, model.Author{Kind: model.AuthorSystem}, model.MessageSystem
+	note.ChatID, note.AuthorKind, note.Kind = chatID, model.AuthorSystem, model.MessageSystem
 	msg, err := appendSuper(ctx, tx, note)
 	if err != nil {
 		return err
@@ -480,10 +473,10 @@ func workflowChild(w model.Workflow, question string) acp.SessionUpdate {
 	return protocol.ChildUpdate(w.ID, w.Title, c, protocol.ChildState(w.State, w.Error))
 }
 
-func ownedWorkflow(ctx context.Context, db model.Querier, a model.Actor, id string) (model.Workflow, error) {
-	w, err := model.GetWorkflow(ctx, db, id)
+func ownedWorkflow(ctx context.Context, db *model.Queries, a model.Actor, id string) (model.Workflow, error) {
+	w, err := db.GetWorkflow(ctx, id)
 	if err != nil {
-		return w, fmt.Errorf("workflow %s: %w", id, err)
+		return w, fmt.Errorf("workflow %s: %w", id, model.DBError(err))
 	}
 	if err := owned(a, w.OwnerID); err != nil {
 		return w, fmt.Errorf("workflow %s: %w", id, err)

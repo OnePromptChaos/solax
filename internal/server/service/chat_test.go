@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
 
@@ -111,22 +110,22 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := model.GetChat(ctx, model.ReadDB, chat.ID)
+	got, err := model.Read.GetChat(ctx, chat.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ses, err := model.GetSession(ctx, model.ReadDB, got.SessionID)
+	ses, err := model.Read.GetSession(ctx, got.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ses.AgentID != ids["planner"] {
 		t.Fatalf("chat session agent = %q, want the new Super Agent %q", ses.AgentID, ids["planner"])
 	}
-	pending, err := model.ListPendingInputs(ctx, model.ReadDB, ses.ID)
+	pending, err := model.Read.ListPendingInputs(ctx, ses.ID)
 	if err != nil || len(pending) != 1 || pending[0].Mode != protocol.ModeNote {
 		t.Fatalf("new session inputs = %+v, %v; want one note", pending, err)
 	}
-	old, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
+	old, err := model.Read.ListPendingInputs(ctx, chat.SessionID)
 	if err != nil || len(old) != 0 {
 		t.Fatalf("old session inputs = %+v, %v; want none", old, err)
 	}
@@ -170,8 +169,8 @@ func TestChatSessionIsUnique(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = model.Atomic(ctx, func(tx *sql.Tx) error {
-		return model.SaveChat(ctx, tx, model.Chat{ID: "cht_dup", OwnerID: e.owner.ID, SessionID: c.SessionID})
+	err = model.Atomic(ctx, func(tx *model.Queries) error {
+		return tx.CreateChat(ctx, model.CreateChatParams{ID: "cht_dup", OwnerID: e.owner.ID, SessionID: c.SessionID})
 	})
 	if err == nil {
 		t.Fatal("two chats share one session")
@@ -240,7 +239,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 		if err != nil || len(msgs) != 0 {
 			t.Fatalf("messages = %+v, %v; want the stopped message removed", msgs, err)
 		}
-		pending, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
+		pending, err := model.Read.ListPendingInputs(ctx, chat.SessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,12 +277,12 @@ func TestStopUnqueuesChat(t *testing.T) {
 
 	t.Run("live session on an offline machine", func(t *testing.T) {
 		e, chat := setup(t)
-		ses, err := model.GetSession(ctx, model.ReadDB, chat.SessionID)
+		ses, err := model.Read.GetSession(ctx, chat.SessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ses.Live, ses.State = true, protocol.SessionIdle
-		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
+		if err := model.Write.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
@@ -298,7 +297,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 		e, chat := setup(t)
 		stub(t, &service.Online, func(string) bool { return true })
 		now := e.clock.now()
-		if err := model.AddInput(ctx, model.WriteDB, model.Input{
+		if err := model.Write.AddInput(ctx, model.AddInputParams{
 			ID: model.NewIDAt(model.PrefixInput, now), SessionID: chat.SessionID, Mode: protocol.ModeFollowUp,
 			Text: "task t1 finished", System: true, CreatedAt: now,
 		}); err != nil {
@@ -346,12 +345,12 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 			return service.MachineConnected(ctx, m.ID, protocol.Hello{MachineID: m.ID})
 		}},
 	} {
-		ses, err := model.GetSession(ctx, model.ReadDB, chat.SessionID)
+		ses, err := model.Read.GetSession(ctx, chat.SessionID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ses.Live, ses.State = true, protocol.SessionBusy
-		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
+		if err := model.Write.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			t.Fatal(err)
 		}
 		pushed = nil
@@ -362,4 +361,56 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 			t.Fatalf("%s: chat pushes = %+v, want one push of the idle chat", c.name, pushed)
 		}
 	}
+}
+
+func TestChatListMatchesSingleChatActivity(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	c, err := service.CreateChat(ctx, e.human, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := model.Read.GetSession(ctx, c.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(busy, queued bool) {
+		t.Helper()
+		list, err := service.SuperChats(ctx, e.human)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("chat list = %+v, %v", list, err)
+		}
+		one, err := service.DefaultSuperChat(ctx, e.human)
+		if err != nil || one != list[0] || one.Busy != busy || one.Queued != queued {
+			t.Fatalf("single = %+v, %v, list = %+v, want busy %v queued %v", one, err, list[0], busy, queued)
+		}
+	}
+	check(false, false)
+	if err := model.Write.AddInput(ctx, model.AddInputParams{ID: "in_one", SessionID: ses.ID, Mode: protocol.ModeFollowUp}); err != nil {
+		t.Fatal(err)
+	}
+	check(false, true)
+	if err := model.Write.MarkInputsSent(ctx, []string{"in_one"}); err != nil {
+		t.Fatal(err)
+	}
+	check(false, false)
+	ses.Live, ses.State = true, protocol.SessionIdle
+	if err := model.Write.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
+		t.Fatal(err)
+	}
+	check(true, false)
+	if err := model.Write.MarkInputsConsumed(ctx, []string{"in_one"}); err != nil {
+		t.Fatal(err)
+	}
+	check(false, false)
+	ses.State = protocol.SessionBusy
+	if err := model.Write.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
+		t.Fatal(err)
+	}
+	check(true, false)
+	if err := model.Write.BindChatSession(ctx, "ses_missing", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(false, false)
 }

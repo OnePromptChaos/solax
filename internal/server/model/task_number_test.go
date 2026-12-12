@@ -31,17 +31,17 @@ func TestTaskNumberUpgradeFromInputStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	for n, id := range []string{"tsk_a", "tsk_b"} {
-		task, err := GetTaskByNumber(ctx, w, "own_a", n+1)
+		task, err := New(w).GetTaskByNumber(ctx, "own_a", n+1)
 		if err != nil || task.ID != id {
 			t.Fatalf("task %d = %+v, %v", n+1, task, err)
 		}
 	}
-	if next, err := NextTaskNumber(ctx, w, "own_a"); err != nil || next != 3 {
+	if next, err := New(w).NextTaskNumber(ctx, "own_a"); err != nil || next != 3 {
 		t.Fatalf("next task number = %d, %v", next, err)
 	}
 	var id, parent, unused int
 	var detail string
-	if err := w.QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+nextTaskNumberSQL, "own_a").Scan(&id, &parent, &unused, &detail); err != nil {
+	if err := w.QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+nextTaskNumber, "own_a").Scan(&id, &parent, &unused, &detail); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(detail, "idx_tasks_owner_number") {

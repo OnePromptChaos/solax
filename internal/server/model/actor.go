@@ -9,8 +9,6 @@ type Actor struct {
 	SessionID string
 }
 
-func (a Actor) Author() Author { return Author{Kind: a.Kind, ID: a.ID} }
-
 type TokenRequest struct {
 	OwnerID   string
 	AgentID   string

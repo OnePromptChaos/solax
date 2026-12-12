@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"github.com/austiecodes/solax/internal/errs"
@@ -12,7 +11,7 @@ import (
 
 func Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Object, error) {
 	var obj protocol.Object
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+	err := model.Snapshot(ctx, func(tx *model.Queries) error {
 		var err error
 		obj, err = recall(ctx, tx, a, kind, id)
 		return err
@@ -20,11 +19,11 @@ func Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Objec
 	return obj, err
 }
 
-func recall(ctx context.Context, db model.Querier, a model.Actor, kind, id string) (protocol.Object, error) {
+func recall(ctx context.Context, db *model.Queries, a model.Actor, kind, id string) (protocol.Object, error) {
 	obj := protocol.Object{ID: id, Type: kind}
 	switch kind {
 	case "message":
-		m, err := model.GetMessage(ctx, db, id)
+		m, err := db.GetMessage(ctx, id)
 		if err != nil {
 			return obj, err
 		}
@@ -34,16 +33,16 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind, id strin
 		if err := requireManager(a); err != nil {
 			return obj, errs.ErrNotFound
 		}
-		obj.Summary = fmt.Sprintf("%s by %s:%s: %s", m.Kind, m.Author.Kind, m.Author.ID, clip(m.Text, 600))
-		if m.Author.ID != "" {
-			obj.Links = map[string]string{"author": m.Author.ID}
+		obj.Summary = fmt.Sprintf("%s by %s:%s: %s", m.Kind, m.AuthorKind, m.AuthorID, clip(m.Text, 600))
+		if m.AuthorID != "" {
+			obj.Links = map[string]string{"author": m.AuthorID}
 		}
 	case "agent":
-		ag, err := model.GetAgent(ctx, db, id)
+		ag, err := db.GetAgent(ctx, id)
 		if err != nil {
 			return obj, err
 		}
-		m, err := model.GetMachine(ctx, db, ag.MachineID)
+		m, err := db.GetMachine(ctx, ag.MachineID)
 		if err != nil {
 			return obj, err
 		}
@@ -53,7 +52,7 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind, id strin
 		obj.Summary = fmt.Sprintf("Agent %s@%s (%s, %s).", ag.Name, m.Name, ag.Runtime, onlineWord(m.Online))
 		obj.Links = map[string]string{"machine": m.ID}
 	case "machine":
-		m, err := model.GetMachine(ctx, db, id)
+		m, err := db.GetMachine(ctx, id)
 		if err != nil {
 			return obj, err
 		}
@@ -62,16 +61,16 @@ func recall(ctx context.Context, db model.Querier, a model.Actor, kind, id strin
 		}
 		obj.Summary = fmt.Sprintf("Machine %q (%s, %s).", m.Name, m.State, onlineWord(m.Online))
 	case "project":
-		p, err := model.GetProject(ctx, db, id)
+		p, err := db.GetProject(ctx, id)
 		if err != nil {
 			return obj, err
 		}
 		if err := owned(a, p.OwnerID); err != nil {
 			return obj, err
 		}
-		obj.Summary = fmt.Sprintf("Project %q (%s %s).", p.Name, p.Source.Kind, p.Source.Path)
-		if p.Source.MachineID != "" {
-			obj.Links = map[string]string{"machine": p.Source.MachineID}
+		obj.Summary = fmt.Sprintf("Project %q (%s %s).", p.Name, p.Kind, p.Path)
+		if p.MachineID != "" {
+			obj.Links = map[string]string{"machine": p.MachineID}
 		}
 	default:
 		return obj, fmt.Errorf("%w: unknown object type %q", errs.ErrInvalid, kind)

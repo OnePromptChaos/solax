@@ -32,19 +32,19 @@ func TestMigrateAddsMessageUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	msgs, err := ListMessages(ctx, ReadDB, "own_a", "", 0, 10)
+	msgs, err := Read.ListMessages(ctx, "own_a", 0, 10)
 	if err != nil || len(msgs) != 4 {
 		t.Fatalf("messages = %+v (%v)", msgs, err)
 	}
 	children := map[string]protocol.Child{}
 	for _, m := range msgs {
-		if m.Update == nil {
+		if m.Payload.Update == nil {
 			continue
 		}
-		u, ok := m.Update.(acp.SessionUpdateSubagentUpdate)
+		u, ok := m.Payload.Update.(acp.SessionUpdateSubagentUpdate)
 		c, isChild := protocol.ChildOf(u)
 		if !ok || !isChild {
-			t.Fatalf("message %s has update %s, want a child", m.ID, m.Update.Tag())
+			t.Fatalf("message %s has update %s, want a child", m.ID, m.Payload.Update.Tag())
 		}
 		children[m.ID] = c
 	}

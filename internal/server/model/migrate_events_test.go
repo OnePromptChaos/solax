@@ -80,16 +80,16 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 		t.Errorf("third event = %s, want the start", want[2].Update.Tag())
 	}
 	for id, last := range map[string]int64{"ses_v1": 97, "ses_acp": 97, "ses_mixed": 97, "ses_empty": 92} {
-		if s, err := GetSession(ctx, ReadDB, id); err != nil || s.LastSeq != last {
+		if s, err := Read.GetSession(ctx, id); err != nil || s.LastSeq != last {
 			t.Errorf("last seq of %s = %d (%v), want %d", id, s.LastSeq, err, last)
 		}
 	}
-	commands, err := LastSessionCommands(ctx, ReadDB, "ses_mixed")
+	commands, err := Read.LastSessionCommands(ctx, "ses_mixed")
 	if err != nil || len(commands) != 2 || commands[0].Name != "review" || commands[0].Source != command.SourceSkill || commands[0].ArgsHint != "[pr]" {
 		t.Errorf("last commands = %+v (%v), want the commands of the reset", commands, err)
 	}
 
-	rows, err := ReadDB.QueryContext(ctx, "SELECT type, payload FROM session_events")
+	rows, err := readDB.QueryContext(ctx, "SELECT type, payload FROM session_events")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +116,8 @@ func TestMigrateReconvertsSessionEvents(t *testing.T) {
 	// stored numbers the events of a fixture as migration 21 stored them: an
 	// event with the seq of the event before it moves it and the later
 	// events up by one.
-	stored := func(name string) []protocol.Event {
-		var evs []protocol.Event
+	stored := func(name string) []EventPayload {
+		var evs []EventPayload
 		var prev, shift uint64
 		for i, line := range fixture(t, name) {
 			var e protocol.Event
@@ -129,7 +129,7 @@ func TestMigrateReconvertsSessionEvents(t *testing.T) {
 			}
 			prev = e.Seq
 			e.SessionID, e.Seq = "", e.Seq+shift
-			evs = append(evs, e)
+			evs = append(evs, EventPayload{e})
 		}
 		return evs
 	}
@@ -167,7 +167,7 @@ func TestMigrateReconvertsSessionEvents(t *testing.T) {
 	if got := sessionEvents(t, "ses_c"); !reflect.DeepEqual(got, want) {
 		t.Errorf("events = %v, want the events of testdata/current.jsonl", got)
 	}
-	if s, err := GetSession(ctx, ReadDB, "ses_c"); err != nil || s.LastSeq != int64(want[len(want)-1].Seq) {
+	if s, err := Read.GetSession(ctx, "ses_c"); err != nil || s.LastSeq != int64(want[len(want)-1].Seq) {
 		t.Errorf("last seq = %d (%v), want %d", s.LastSeq, err, want[len(want)-1].Seq)
 	}
 }
@@ -183,9 +183,9 @@ func fixture(t *testing.T, name string) [][]byte {
 
 // sessionEvents returns the events of a session without the session ID, so
 // that the events of two sessions compare.
-func sessionEvents(t *testing.T, id string) []protocol.Event {
+func sessionEvents(t *testing.T, id string) []EventPayload {
 	t.Helper()
-	evs, err := ListSessionEvents(context.Background(), ReadDB, id, 0, 1000)
+	evs, err := Read.ListSessionEvents(context.Background(), id, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -193,6 +193,17 @@ Go、SQL、JS 和 TOML 原始碼中沒有註解。最後一個命令會回報註
 
 提交訊息使用 [Conventional Commits](https://www.conventionalcommits.org/)。
 
+### SQLite 查詢
+
+在 [queries](internal/server/model/queries) 中修改 SQL。變更資料表結構時，新增[遷移檔案](internal/server/model/migrations)。從儲存庫根目錄執行下列命令，將 `schema.sql` 和產生的 `*.sql.go` 一起提交。
+
+```sh
+go generate ./internal/server/model
+go test ./internal/server/model/... ./internal/server/service
+```
+
+業務時間欄位使用 `DATETIME NOT NULL`，sqlc 直接產生 `time.Time`。第 24 版遷移將毫秒時間戳記轉換為 UTC 文字，並將舊值 `0` 轉換為 Go 零時間。升級前請備份資料庫。舊版伺服器無法開啟升級後的資料庫。
+
 ## 致謝
 
 - [Multica](https://multica.ai)：伺服器、本機守護程式和 CLI；Agent 使用和人相同的 CLI。

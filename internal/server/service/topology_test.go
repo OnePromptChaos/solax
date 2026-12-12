@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -332,9 +331,9 @@ func TestScopesAndRecall(t *testing.T) {
 	is(t, err, errs.ErrNotFound)
 
 	project := model.Project{ID: backend.ID, OwnerID: e.owner.ID, Name: "shared-id",
-		Source: model.ProjectSource{Kind: model.SourceLocal, MachineID: m.ID, Path: "/src"}}
-	if err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		return model.SaveProject(ctx, tx, project)
+		Kind: model.SourceLocal, MachineID: m.ID, Path: "/src"}
+	if err := model.Atomic(ctx, func(tx *model.Queries) error {
+		return tx.SaveProject(ctx, model.SaveProjectParams(project))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +490,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := msgs[len(msgs)-1]; last.Kind != model.MessageSessionReset || last.Author.Kind != model.AuthorSystem {
+	if last := msgs[len(msgs)-1]; last.Kind != model.MessageSessionReset || last.AuthorKind != model.AuthorSystem {
 		t.Fatalf("last message = %+v, want a session_reset note from the system", last)
 	}
 	want := []string{"[status] changes since your last input:\n- machine dgx0: online\n- agent coder@dgx0 (claude): online"}
@@ -653,7 +652,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	if len(both.InputIDs) != 2 {
 		t.Fatalf("plan = %+v, want third and fourth together", both)
 	}
-	if err := model.Atomic(ctx, func(tx *sql.Tx) error { return model.MarkInputsSent(ctx, tx, both.InputIDs[:1]) }); err != nil {
+	if err := model.Atomic(ctx, func(tx *model.Queries) error { return tx.MarkInputsSent(ctx, both.InputIDs[:1]) }); err != nil {
 		t.Fatal(err)
 	}
 	claim(both, false)
@@ -757,4 +756,34 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	if len(ins) != 1 || ins[0].Text != "second" || ins[0].MessageID != second.ID || ins[0].State != protocol.InputQueued {
 		t.Fatalf("staged inputs = %+v, want queued 'second' linked to %s", ins, second.ID)
 	}
+}
+
+func TestProjectAndMachineNamesWithIDPrefixes(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	m := e.machine(t, "mch_dev", 'a')
+	spec := service.ProjectSpec{Name: "prj_demo", Machine: m.Name, Path: "/src"}
+	p, err := service.CreateProject(ctx, e.human, spec)
+	if err != nil || p.MachineID != m.ID {
+		t.Fatalf("create project = %+v, %v", p, err)
+	}
+	got, err := service.UpdateProject(ctx, e.human, p.Name, service.ProjectPatch{Description: new("test")})
+	if err != nil || got.ID != p.ID || got.Description != "test" {
+		t.Fatalf("update by name = %+v, %v", got, err)
+	}
+	spec.Name, spec.Machine = p.ID, m.ID
+	other, err := service.CreateProject(ctx, e.human, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is(t, service.DeleteProject(ctx, e.human, p.ID), errs.ErrInvalid)
+	for _, id := range []string{p.ID, other.ID} {
+		if cur, err := model.Read.GetProject(ctx, id); err != nil || cur.Deleted {
+			t.Fatalf("ambiguous delete changed project %q: %+v, %v", id, cur, err)
+		}
+	}
+	e.machine(t, m.Name, 'b')
+	spec.Name, spec.Machine = "duplicate", m.Name
+	_, err = service.CreateProject(ctx, e.human, spec)
+	is(t, err, errs.ErrInvalid)
 }

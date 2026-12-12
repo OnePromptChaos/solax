@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/js"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
@@ -33,7 +33,7 @@ type run struct {
 
 func (rn *run) exec(ctx context.Context) {
 	defer rn.r.done(rn.id)
-	w, err := model.GetWorkflow(ctx, model.ReadDB, rn.id)
+	w, err := model.Read.GetWorkflow(ctx, rn.id)
 	if err != nil {
 		rn.r.log.Error("workflow: load", "workflow", rn.id, "err", err)
 		return
@@ -132,7 +132,7 @@ func (rn *run) step(ctx context.Context, sp stepSpec, seq int, do func(model.Wor
 	if rn.steps.Add(1) > maxSteps {
 		return nil, fmt.Errorf("the workflow has more than %d steps", maxSteps)
 	}
-	st, err := model.GetStep(ctx, model.ReadDB, rn.id, key)
+	st, err := model.Read.GetStep(ctx, rn.id, key)
 	switch {
 	case err == nil:
 		if st.Fingerprint != fp {
@@ -144,11 +144,11 @@ func (rn *run) step(ctx context.Context, sp stepSpec, seq int, do func(model.Wor
 			return saved(st)
 		}
 		return do(st)
-	case !errors.Is(err, errs.ErrNotFound):
+	case !errors.Is(err, sql.ErrNoRows):
 		return nil, err
 	}
 	if rn.w.ResumeFrom != "" {
-		old, err := model.GetStep(ctx, model.ReadDB, rn.w.ResumeFrom, key)
+		old, err := model.Read.GetStep(ctx, rn.w.ResumeFrom, key)
 		if err == nil && old.Fingerprint == fp && reusable(old) {
 			old.WorkflowID, old.Seq, old.CreatedAt = rn.id, seq, time.Time{}
 			if err := service.RecordStep(ctx, old); err != nil {
@@ -313,14 +313,14 @@ func (rn *run) await(ctx context.Context, st model.WorkflowStep, schema json.Raw
 		var j model.Task
 		err := rn.waitFor(ctx, func() (bool, error) {
 			var err error
-			j, err = model.GetTask(ctx, model.ReadDB, st.TargetID)
+			j, err = model.Read.GetTask(ctx, st.TargetID)
 			return j.State.Terminal(), err
 		})
 		if err != nil {
 			return nil, err
 		}
-		ag, _ := model.GetAgent(ctx, model.ReadDB, j.AgentID)
-		p, _ := model.GetProject(ctx, model.ReadDB, j.ProjectID)
+		ag, _ := model.Read.GetAgent(ctx, j.AgentID)
+		p, _ := model.Read.GetProject(ctx, j.ProjectID)
 		oc := outcome{ID: j.ID, SessionID: j.SessionID, Agent: ag.Name, Project: p.Name, State: string(j.State),
 			Result: clip(j.Result, resultClip), Error: j.Error}
 		if j.State == model.TaskDone && schema != nil {
@@ -401,7 +401,7 @@ func (rn *run) ask(ctx context.Context, c js.Call) (any, error) {
 		var cur model.WorkflowStep
 		err := rn.waitFor(ctx, func() (bool, error) {
 			var err error
-			cur, err = model.GetStep(ctx, model.ReadDB, rn.id, st.Key)
+			cur, err = model.Read.GetStep(ctx, rn.id, st.Key)
 			return cur.State != model.StepPending, err
 		})
 		if err != nil {

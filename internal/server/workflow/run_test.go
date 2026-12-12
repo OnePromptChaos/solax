@@ -24,10 +24,10 @@ func TestStoppedRunWritesNoLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
+	now := time.Now().UTC()
 	w := model.Workflow{ID: model.NewIDAt(model.PrefixWorkflow, now), OwnerID: owner.ID, RequestedBy: model.AuthorHuman,
 		Source: "x", State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now}
-	if err := model.SaveWorkflow(ctx, model.WriteDB, w); err != nil {
+	if err := model.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 		t.Fatal(err)
 	}
 	r := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -46,7 +46,7 @@ func TestStoppedRunWritesNoLog(t *testing.T) {
 	stop(errStopped)
 	line(2, "parallel item 0 failed: workflow: stopped")
 	line(3, "updated 2 packages")
-	got, err := model.GetWorkflow(ctx, model.ReadDB, w.ID)
+	got, err := model.Read.GetWorkflow(ctx, w.ID)
 	if err != nil || got.Logs != "phase: Code" || got.LogSeq != 1 {
 		t.Fatalf("logs = %q (seq %d), %v; want only the line from before the stop", got.Logs, got.LogSeq, err)
 	}

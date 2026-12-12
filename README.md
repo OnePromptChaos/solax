@@ -301,21 +301,33 @@ Commit messages use [Conventional Commits](https://www.conventionalcommits.org/)
 
 ### SQLite queries
 
-The [chat queries](internal/server/model/queries/chat.sql) use sqlc.
-Edit the query file for changes to SQL. For a schema change, add a
-[migration](internal/server/model/migrations). Run these commands from
-the repository root.
+Write server queries in [SQL files](internal/server/model/queries).
+For a schema change, add a [migration](internal/server/model/migrations).
+Set column types in [sqlc.yaml](internal/server/model/sqlc.yaml).
+Run these commands from the repository root.
 
 ```sh
 go generate ./internal/server/model
 go test ./internal/server/model/... ./internal/server/service
 ```
 
-The generator runs all SQL and Go migrations in an empty, in-memory
-SQLite database. It writes `schema.sql` and runs the sqlc version pinned
-in [generate.go](internal/server/model/generate.go). Commit the snapshot
-and the generated [db package](internal/server/model/db) with the changes.
-The server uses the checked-in Go files and runs migrations at startup.
+The generator applies all SQL and Go migrations to an empty SQLite
+database in memory. It writes `schema.sql` and runs the sqlc version
+pinned in [generate.go](internal/server/model/generate.go). Include
+`schema.sql` and the generated `*.sql.go` files in the same commit.
+The pull request check repeats generation and checks for changes.
+
+Use `model.Read` for a single read. Use `model.Snapshot` for reads that
+must see the same data. Use `model.Atomic` for a write transaction.
+Both callbacks receive a `*model.Queries` bound to the transaction.
+Inside a callback, check for `sql.ErrNoRows` when a row can be absent.
+The transaction maps database errors when the callback returns.
+
+Declare timestamps as `DATETIME NOT NULL`. sqlc generates `time.Time`.
+Both database connections use `_time_format=sqlite` and `_timezone=UTC`.
+Migration 24 converts Unix milliseconds to UTC text. It maps the old
+value `0` to Go's zero time. Back up the database before the upgrade.
+Older servers cannot open the upgraded database.
 
 ## Credits
 

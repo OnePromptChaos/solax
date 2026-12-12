@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/austiecodes/solax/internal/server/middleware"
+	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -22,7 +23,7 @@ func ListSessionEvents(c *gin.Context) {
 	}
 	evs, err := service.SessionEvents(c.Request.Context(), middleware.Actor(c), c.Param("session"), q.After, q.Limit)
 	if evs == nil {
-		evs = []protocol.Event{}
+		evs = []model.EventPayload{}
 	}
 	reply(c, http.StatusOK, evs, err)
 }

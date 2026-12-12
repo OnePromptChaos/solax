@@ -4,13 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -238,19 +235,11 @@ func chatCmd(g *globals) *cobra.Command {
 				}
 				chatID = ch.ID
 			case chatID == "":
-				chats, err := c.SuperChats(ctx)
-				var ce *client.Error
-				if err != nil && (!errors.As(err, &ce) || ce.Status != http.StatusNotFound) {
+				ch, err := c.DefaultSuperChat(ctx)
+				if err != nil {
 					return err
 				}
-				if len(chats) > 0 {
-					chatID = slices.MinFunc(chats, func(a, b protocol.Chat) int {
-						if n := a.CreatedAt.Compare(b.CreatedAt); n != 0 {
-							return n
-						}
-						return strings.Compare(a.ID, b.ID)
-					}).ID
-				}
+				chatID = ch.ID
 			}
 			out := cmd.OutOrStdout()
 			go func() {
@@ -258,12 +247,12 @@ func chatCmd(g *globals) *cobra.Command {
 					switch p.Event {
 					case "super.message":
 						var m protocol.Message
-						if json.Unmarshal(p.Payload, &m) == nil && m.Author.Kind != "human" && (chatID == "" || m.ChatID == chatID) {
+						if json.Unmarshal(p.Payload, &m) == nil && m.Author.Kind != "human" && m.ChatID == chatID {
 							printMessage(out, m)
 						}
 					case "task":
 						var j protocol.Task
-						if json.Unmarshal(p.Payload, &j) == nil && (chatID == "" || j.ChatID == chatID) {
+						if json.Unmarshal(p.Payload, &j) == nil && j.ChatID == chatID {
 							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), taskLabel(j), j.Agent, T(string(j.State)))
 						}
 					}

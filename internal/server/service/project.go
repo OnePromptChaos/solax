@@ -14,53 +14,14 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type projectSource interface {
-	check(m model.Machine) error
-	machine() string
-	workspace() protocol.Workspace
-}
-
-type localFolder struct {
-	machineID string
-	path      string
-}
-
-func (l localFolder) check(m model.Machine) error { return onMachine(l.machineID, m) }
-
-func (l localFolder) machine() string { return l.machineID }
-
-func (l localFolder) workspace() protocol.Workspace {
-	return protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: l.path}
-}
-
-type managedFolder struct {
-	machineID string
-	name      string
-}
-
-func (f managedFolder) check(m model.Machine) error { return onMachine(f.machineID, m) }
-
-func (f managedFolder) machine() string { return f.machineID }
-
-func (f managedFolder) workspace() protocol.Workspace {
-	return protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: f.name}
-}
-
-func onMachine(id string, m model.Machine) error {
-	if m.ID != id {
-		return fmt.Errorf("%w: the project is a folder on another machine; give the task to an agent on that machine", errs.ErrInvalid)
-	}
-	return nil
-}
-
-func sourceOf(s model.ProjectSource) (projectSource, error) {
-	switch s.Kind {
+func projectWorkspace(p model.Project) (protocol.Workspace, error) {
+	switch p.Kind {
 	case model.SourceLocal:
-		return localFolder{machineID: s.MachineID, path: s.Path}, nil
+		return protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: p.Path}, nil
 	case model.SourceManaged:
-		return managedFolder{machineID: s.MachineID, name: s.Path}, nil
+		return protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: p.Path}, nil
 	}
-	return nil, fmt.Errorf("%w: project source %q", errs.ErrInvalid, s.Kind)
+	return protocol.Workspace{}, fmt.Errorf("%w: project source %q", errs.ErrInvalid, p.Kind)
 }
 
 type ProjectSpec struct {
@@ -94,8 +55,15 @@ func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.
 		return model.Project{}, fmt.Errorf("%w: project name must match %s", errs.ErrInvalid, projectName)
 	}
 	var p model.Project
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		src, err := newSource(ctx, tx, a, spec)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		if spec.Kind != "" && spec.Kind != model.SourceLocal {
+			return fmt.Errorf("%w: project kind %q: want %q", errs.ErrInvalid, spec.Kind, model.SourceLocal)
+		}
+		m, err := resolveMachine(ctx, tx, a, spec.Machine)
+		if err != nil {
+			return err
+		}
+		path, err := folderPath(spec.Path)
 		if err != nil {
 			return err
 		}
@@ -104,29 +72,13 @@ func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.
 		}
 		now := clock()
 		p = model.Project{ID: model.NewIDAt(model.PrefixProject, now), OwnerID: a.OwnerID, Name: name,
-			Description: strings.TrimSpace(spec.Description), Source: src, CreatedAt: now}
-		return model.SaveProject(ctx, tx, p)
+			Description: strings.TrimSpace(spec.Description), Kind: model.SourceLocal, MachineID: m.ID, Path: path, CreatedAt: now}
+		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushProjects, nil)
 	}
 	return p, err
-}
-
-func newSource(ctx context.Context, db model.Querier, a model.Actor, spec ProjectSpec) (model.ProjectSource, error) {
-	switch spec.Kind {
-	case "", model.SourceLocal:
-		m, err := resolveMachine(ctx, db, a, spec.Machine)
-		if err != nil {
-			return model.ProjectSource{}, err
-		}
-		path, err := folderPath(spec.Path)
-		if err != nil {
-			return model.ProjectSource{}, err
-		}
-		return model.ProjectSource{Kind: model.SourceLocal, MachineID: m.ID, Path: path}, nil
-	}
-	return model.ProjectSource{}, fmt.Errorf("%w: project kind %q: want %q", errs.ErrInvalid, spec.Kind, model.SourceLocal)
 }
 
 func folderPath(p string) (string, error) {
@@ -140,10 +92,10 @@ func folderPath(p string) (string, error) {
 	return "", fmt.Errorf("%w: project folder %q: want an absolute path or one that starts with ~/", errs.ErrInvalid, p)
 }
 
-func freeProjectName(ctx context.Context, db model.Querier, owner, name, self string) error {
-	p, err := model.GetProjectByName(ctx, db, owner, name)
+func freeProjectName(ctx context.Context, db *model.Queries, owner, name, self string) error {
+	p, err := db.GetProjectByName(ctx, owner, name)
 	switch {
-	case errors.Is(err, errs.ErrNotFound):
+	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
@@ -158,7 +110,7 @@ func UpdateProject(ctx context.Context, a model.Actor, ref string, patch Project
 		return model.Project{}, err
 	}
 	var p model.Project
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if p, err = resolveProjectRef(ctx, tx, a, ref); err != nil {
 			return err
@@ -177,14 +129,14 @@ func UpdateProject(ctx context.Context, a model.Actor, ref string, patch Project
 			p.Description = strings.TrimSpace(*patch.Description)
 		}
 		if patch.Path != nil {
-			if p.Source.Kind != model.SourceLocal {
-				return fmt.Errorf("%w: the folder of a %s project does not change", errs.ErrInvalid, p.Source.Kind)
+			if p.Kind != model.SourceLocal {
+				return fmt.Errorf("%w: the folder of a %s project does not change", errs.ErrInvalid, p.Kind)
 			}
-			if p.Source.Path, err = folderPath(*patch.Path); err != nil {
+			if p.Path, err = folderPath(*patch.Path); err != nil {
 				return err
 			}
 		}
-		return model.SaveProject(ctx, tx, p)
+		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushProjects, nil)
@@ -196,13 +148,13 @@ func DeleteProject(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		p, err := resolveProjectRef(ctx, tx, a, ref)
 		if err != nil {
 			return err
 		}
 		p.Deleted = true
-		return model.SaveProject(ctx, tx, p)
+		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushProjects, nil)
@@ -215,8 +167,8 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 		return nil, err
 	}
 	var out []ProjectView
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
-		machines, err := model.ListMachines(ctx, tx, a.OwnerID)
+	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+		machines, err := tx.ListMachines(ctx, a.OwnerID)
 		if err != nil {
 			return err
 		}
@@ -224,17 +176,13 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 		for _, m := range machines {
 			byID[m.ID] = m
 		}
-		all, err := model.ListProjects(ctx, tx, a.OwnerID, false)
+		all, err := tx.ListProjects(ctx, a.OwnerID)
 		if err != nil {
 			return err
 		}
 		for _, p := range all {
 			v := ProjectView{Project: p}
-			src, err := sourceOf(p.Source)
-			if err != nil {
-				return err
-			}
-			if id := src.machine(); id != "" {
+			if id := p.MachineID; id != "" {
 				m := byID[id]
 				v.MachineName, v.Online = m.Name, m.Online && m.State == model.MachineApproved
 			} else {
@@ -248,7 +196,7 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 }
 
 func ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
-	all, err := model.ListProjects(ctx, model.ReadDB, a.OwnerID, true)
+	all, err := model.Read.ListAllProjects(ctx, a.OwnerID)
 	out := make(map[string]string, len(all))
 	for _, p := range all {
 		out[p.ID] = p.Name
@@ -256,51 +204,43 @@ func ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error)
 	return out, err
 }
 
-func resolveProjectRef(ctx context.Context, db model.Querier, a model.Actor, ref string) (model.Project, error) {
+func resolveProjectRef(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Project, error) {
 	ref = strings.TrimSpace(ref)
-	var (
-		p   model.Project
-		err error
-	)
-	if strings.HasPrefix(ref, model.PrefixProject+"_") {
-		p, err = model.GetProject(ctx, db, ref)
-		if err == nil && (p.Deleted || p.OwnerID != a.OwnerID) {
-			err = errs.ErrNotFound
-		}
-	} else {
-		p, err = model.GetProjectByName(ctx, db, a.OwnerID, ref)
-	}
+	matches, err := db.FindProjects(ctx, a.OwnerID, ref)
 	if err != nil {
-		return model.Project{}, fmt.Errorf("project %q: %w", ref, err)
+		return model.Project{}, err
 	}
-	return p, nil
+	switch len(matches) {
+	case 0:
+		return model.Project{}, fmt.Errorf("project %q: %w", ref, errs.ErrNotFound)
+	case 1:
+		return matches[0], nil
+	default:
+		return model.Project{}, fmt.Errorf("%w: project %q matches both a name and an ID", errs.ErrInvalid, ref)
+	}
 }
 
-func taskWorkspace(ctx context.Context, db model.Querier, j model.Task) (protocol.Workspace, error) {
+func taskWorkspace(ctx context.Context, db *model.Queries, j model.Task) (protocol.Workspace, error) {
 	if j.ProjectID == "" {
 		return protocol.Workspace{}, fmt.Errorf("%w: task %s has no project", errs.ErrInvalid, j.ID)
 	}
-	p, err := model.GetProject(ctx, db, j.ProjectID)
+	p, err := db.GetProject(ctx, j.ProjectID)
 	if err != nil {
 		return protocol.Workspace{}, fmt.Errorf("project of task %s: %w", j.ID, err)
 	}
-	src, err := sourceOf(p.Source)
-	if err != nil {
-		return protocol.Workspace{}, err
-	}
-	return src.workspace(), nil
+	return projectWorkspace(p)
 }
 
-func launchProject(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agent, title string) (model.Project, error) {
-	all, err := model.ListProjects(ctx, tx, a.OwnerID, true)
+func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, ag model.Agent, title string) (model.Project, error) {
+	all, err := tx.ListAllProjects(ctx, a.OwnerID)
 	if err != nil {
 		return model.Project{}, err
 	}
 	taken := make(map[string]bool, 2*len(all))
 	for _, p := range all {
 		taken[p.Name] = true
-		if p.Source.Kind == model.SourceManaged {
-			taken[p.Source.Path] = true
+		if p.Kind == model.SourceManaged {
+			taken[p.Path] = true
 		}
 	}
 	base := slug(title, 40)
@@ -313,8 +253,8 @@ func launchProject(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agen
 	}
 	now := clock()
 	p := model.Project{ID: model.NewIDAt(model.PrefixProject, now), OwnerID: a.OwnerID, Name: name, Description: title,
-		Source: model.ProjectSource{Kind: model.SourceManaged, MachineID: ag.MachineID, Path: name}, CreatedAt: now}
-	return p, model.SaveProject(ctx, tx, p)
+		Kind: model.SourceManaged, MachineID: ag.MachineID, Path: name, CreatedAt: now}
+	return p, tx.SaveProject(ctx, model.SaveProjectParams(p))
 }
 
 func slug(text string, limit int) string {

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -105,47 +106,43 @@ func CreateClient(ctx context.Context, ownerID, name string) (string, model.Clie
 	}
 	if ownerID == "" {
 		var err error
-		if ownerID, err = model.GetDefaultOwner(ctx, model.ReadDB); err != nil {
-			return "", model.ClientToken{}, fmt.Errorf("no owner (run solax server init): %w", err)
+		if ownerID, err = model.Read.GetDefaultOwner(ctx); err != nil {
+			return "", model.ClientToken{}, fmt.Errorf("no owner (run solax server init): %w", model.DBError(err))
 		}
 	}
 	token, err := NewToken(PrefixClient)
 	if err != nil {
 		return "", model.ClientToken{}, err
 	}
-	ct := model.ClientToken{
+	ct, err := model.Write.CreateClient(ctx, model.CreateClientParams{
 		ID:        model.NewID(model.PrefixClient),
 		OwnerID:   ownerID,
 		Name:      name,
 		Hash:      Hash(token),
 		CreatedAt: time.Now().UTC().Truncate(time.Millisecond),
-	}
-	if err := model.SaveClient(ctx, model.WriteDB, ct); err != nil {
-		return "", model.ClientToken{}, err
+	})
+	if err != nil {
+		return "", model.ClientToken{}, model.DBError(err)
 	}
 	return token, ct, nil
 }
 
 func RevokeClient(ctx context.Context, id string) error {
-	ct, err := model.GetClient(ctx, model.ReadDB, id)
-	if err != nil {
-		return err
+	n, err := model.Write.RevokeClient(ctx, id)
+	if err == nil && n == 0 {
+		return errs.ErrNotFound
 	}
-	if ct.Revoked {
-		return nil
-	}
-	ct.Revoked = true
-	return model.SaveClient(ctx, model.WriteDB, ct)
+	return model.DBError(err)
 }
 
 func ListClients(ctx context.Context, ownerID string) ([]model.ClientToken, error) {
 	if ownerID == "" {
 		var err error
-		if ownerID, err = model.GetDefaultOwner(ctx, model.ReadDB); err != nil {
-			return nil, err
+		if ownerID, err = model.Read.GetDefaultOwner(ctx); err != nil {
+			return nil, model.DBError(err)
 		}
 	}
-	return model.ListClients(ctx, model.ReadDB, ownerID)
+	return model.Read.ListClients(ctx, ownerID)
 }
 
 const sessionTTL = 6 * time.Hour
@@ -203,23 +200,22 @@ func mac(payload string) string {
 const lastUsedEvery = time.Minute
 
 func verifyClient(ctx context.Context, token string) (Claims, error) {
-	ct, err := model.GetClientByHash(ctx, model.ReadDB, Hash(token))
-	if errors.Is(err, errs.ErrNotFound) || (err == nil && ct.Revoked) {
+	ct, err := model.Read.GetClientByHash(ctx, Hash(token))
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && ct.Revoked) {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	if err != nil {
 		return Claims{}, err
 	}
 	if now := time.Now().UTC(); now.Sub(ct.LastUsed) > lastUsedEvery {
-		ct.LastUsed = now.Truncate(time.Millisecond)
-		_ = model.SaveClient(ctx, model.WriteDB, ct)
+		_ = model.Write.TouchClient(ctx, now.Truncate(time.Millisecond), ct.ID)
 	}
 	return Claims{Kind: KindClient, Subject: ct.ID, OwnerID: ct.OwnerID}, nil
 }
 
 func verifyMachine(ctx context.Context, token string) (Claims, error) {
-	m, err := model.GetMachineByTokenHash(ctx, model.ReadDB, Hash(token))
-	if errors.Is(err, errs.ErrNotFound) {
+	m, err := model.Read.GetMachineByTokenHash(ctx, Hash(token))
+	if errors.Is(err, sql.ErrNoRows) {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	if err != nil {

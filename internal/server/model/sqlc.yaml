@@ -5,8 +5,82 @@ sql:
     queries: queries
     gen:
       go:
-        package: db
-        out: db
-        sql_package: database/sql
-        emit_interface: false
+        package: model
+        out: "."
+        output_db_file_name: db.sql.go
+        output_models_file_name: models.sql.go
+        query_parameter_limit: 4
         omit_unused_structs: true
+        initialisms: ["id", "json"]
+        rename:
+          step_key: Key
+          object_id: Object
+        overrides:
+          - column: agents.runtime
+            go_type: github.com/austiecodes/solax/pkg/protocol.Kind
+          - column: agents.role
+            go_type: {type: AgentRole}
+          - column: agents.options
+            go_type: {type: Options}
+          - column: agents.max_concurrent
+            go_type: {type: int}
+          - column: agents.deleted
+            go_type: {type: bool}
+          - column: client_tokens.revoked
+            go_type: {type: bool}
+          - column: machines.online
+            go_type: {type: bool}
+          - column: machines.runtimes
+            go_type: {type: Runtimes}
+          - column: machines.state
+            go_type: {type: MachineState}
+          - column: projects.kind
+            go_type: {type: SourceKind}
+          - column: projects.deleted
+            go_type: {type: bool}
+          - column: inputs.mode
+            go_type: github.com/austiecodes/solax/pkg/protocol.InputMode
+          - column: inputs.author
+            go_type: {type: AuthorKind}
+          - column: inputs.sent
+            go_type: {type: bool}
+          - column: inputs.consumed
+            go_type: {type: bool}
+          - column: inputs.system
+            go_type: {type: bool}
+          - column: messages.author_kind
+            go_type: {type: AuthorKind}
+          - column: messages.kind
+            go_type: {type: MessageKind}
+          - column: messages.payload
+            go_type: {type: MessagePayload}
+          - column: session_events.payload
+            go_type: {type: EventPayload}
+          - column: sessions.state
+            go_type: github.com/austiecodes/solax/pkg/protocol.SessionState
+          - column: sessions.ref
+            go_type: {type: SessionRef}
+          - column: sessions.live
+            go_type: {type: bool}
+          - column: tasks.state
+            go_type: {type: TaskState}
+          - column: tasks.number
+            go_type: {type: int}
+          - column: tasks.requested_by
+            go_type: {type: AuthorKind}
+          - column: tasks.turn_by
+            go_type: {type: AuthorKind}
+          - column: workflows.state
+            go_type: {type: WorkflowState}
+          - column: workflows.log_seq
+            go_type: {type: int}
+          - column: workflows.requested_by
+            go_type: {type: AuthorKind}
+          - column: workflow_steps.state
+            go_type: {type: StepState}
+          - column: workflow_steps.seq
+            go_type: {type: int}
+          - column: workflow_steps.round
+            go_type: {type: int}
+          - column: workflow_steps.max_rounds
+            go_type: {type: int}

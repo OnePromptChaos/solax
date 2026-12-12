@@ -16,13 +16,18 @@ func ListSuperChats(c *gin.Context) {
 	reply(c, http.StatusOK, chats, err)
 }
 
+func DefaultSuperChat(c *gin.Context) {
+	ch, err := service.DefaultSuperChat(c.Request.Context(), middleware.Actor(c))
+	reply(c, http.StatusOK, ch, err)
+}
+
 func CreateSuperChat(c *gin.Context) {
 	var r protocol.CreateChatRequest
 	if c.Request.ContentLength > 0 && !bind(c, &r) {
 		return
 	}
 	ch, err := service.CreateChat(c.Request.Context(), middleware.Actor(c), r.Title)
-	reply(c, http.StatusCreated, model.WireChat(ch, false), err)
+	reply(c, http.StatusCreated, model.WireChat(ch), err)
 }
 
 func RenameSuperChat(c *gin.Context) {

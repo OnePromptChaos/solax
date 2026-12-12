@@ -14,14 +14,14 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	env := newEnv(t)
 	ctx := context.Background()
 	machine := env.machine(t, "host", 'a', agentDef{Name: "router", Runtime: protocol.KindAgy, Role: "super"})
-	ag, err := model.GetAgentByName(ctx, model.ReadDB, "router")
+	ag, err := model.Read.GetAgentByName(ctx, "router")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const id string = "ses_reset"
 	ref := protocol.SessionRef{Kind: protocol.KindAgy, NativeID: "old-history"}
-	if err := model.SaveSession(ctx, model.WriteDB, model.Session{
-		ID: id, AgentID: ag.ID, Ref: &ref, Live: true, State: protocol.SessionIdle,
+	if err := model.Write.SaveSession(ctx, model.SaveSessionParams{
+		ID: id, AgentID: ag.ID, Ref: model.SessionRef{SessionRef: &ref}, Live: true, State: protocol.SessionIdle,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +30,8 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	if err := service.SessionEvent(ctx, machine.ID, protocol.SessionEvent{Event: ev}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := model.GetSession(ctx, model.ReadDB, id)
-	if err != nil || got.Ref == nil || got.Ref.NativeID != "" {
+	got, err := model.Read.GetSession(ctx, id)
+	if err != nil || got.Ref.SessionRef == nil || got.Ref.NativeID != "" {
 		t.Fatalf("reset ref = %+v, %v", got.Ref, err)
 	}
 }

@@ -865,3 +865,48 @@ func TestRenameSuperChatRoundTrip(t *testing.T) {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
 }
+
+func TestDefaultChatOutsideRecentChats(t *testing.T) {
+	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
+	r.addAgent(t, "router", true)
+	ctx := t.Context()
+	first, err := r.client.DefaultSuperChat(ctx)
+	if err != nil || first.ID == "" {
+		t.Fatalf("default chat = %+v, %v", first, err)
+	}
+	owner, err := model.Read.GetDefaultOwner(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = model.Atomic(ctx, func(tx *model.Queries) error {
+		for i := range 200 {
+			stamp := first.CreatedAt.Add(time.Duration(i+1) * time.Millisecond)
+			if err := tx.CreateChat(ctx, model.CreateChatParams{
+				ID: model.NewIDAt(model.PrefixChat, stamp), OwnerID: owner, CreatedAt: stamp, UpdatedAt: stamp,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, err := r.client.SuperChats(ctx)
+	if err != nil || len(recent) != 200 {
+		t.Fatalf("recent chats = %d, %v", len(recent), err)
+	}
+	for _, ch := range recent {
+		if ch.ID == first.ID {
+			t.Fatal("default chat still on the first page")
+		}
+	}
+	got, err := r.client.DefaultSuperChat(ctx)
+	if err != nil || got.ID != first.ID {
+		t.Fatalf("default chat = %+v, %v, want %s", got, err, first.ID)
+	}
+	msg, err := r.client.SendToSuper(ctx, "hello")
+	if err != nil || msg.ChatID != got.ID {
+		t.Fatalf("message chat = %q, %v, want %q", msg.ChatID, err, got.ID)
+	}
+}

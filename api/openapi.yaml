@@ -48,10 +48,22 @@ paths:
   /v1/workflows/{workflow}: { get: { summary: "Show a run (wfl_ ID) with its steps, or a saved workflow (name) with its runs" } }
   /v1/workflows/{workflow}/cancel: { post: { summary: Cancel a run and its active tasks } }
   /v1/workflows/{workflow}/answer: { post: { summary: "Answer the open question (wf.ask) of a run: {choice, text}" } }
-  /v1/sessions/{session}/events: { get: { summary: Read the stored IR events of a session } }
+  /v1/sessions/{session}/events: { get: { summary: Read stored ACP session updates } }
+  /v1/sessions/{session}/inputs: { get: { summary: List pending session inputs } }
+  /v1/sessions/{session}/inputs/{input}: { delete: { summary: Remove a queued input } }
+  /v1/sessions/{session}/inputs/{input}/steer: { post: { summary: Send a queued input to the current turn } }
   /v1/super/chats:
     get: { summary: List the Super Agent chats and their status }
     post: { summary: Create a Super Agent chat }
+  /v1/super/chats/default:
+    put:
+      summary: Get the default Super Agent chat or create it if none exists
+      description: >
+        The default is the oldest chat for the owner, even when it is
+        outside the list of the 200 most recently updated chats.
+      responses:
+        "200": { description: The default chat and its status }
+        "404": { description: No Super Agent is configured }
   /v1/super/chats/{chat}:
     patch: { summary: "Rename a Super Agent chat: {title}" }
   /v1/super/messages:

@@ -17,72 +17,86 @@ func TestChatOrderAndScope(t *testing.T) {
 	b := Chat{ID: "cht_b", OwnerID: "own_1", CreatedAt: t0, UpdatedAt: t0}
 	c := Chat{ID: "cht_c", OwnerID: "own_1", CreatedAt: t0.Add(time.Second), UpdatedAt: t0.Add(time.Second)}
 	other := Chat{ID: "cht_other", OwnerID: "own_2", UpdatedAt: t0.Add(time.Hour)}
-	atomic_(t, func(tx *sql.Tx) error {
+	atomic_(t, func(tx *Queries) error {
 		for _, id := range []string{a.OwnerID, other.OwnerID} {
-			if err := SaveOwner(ctx, tx, Owner{ID: id}); err != nil {
+			if err := tx.CreateOwner(ctx, id, time.Time{}); err != nil {
 				return err
 			}
 		}
 		for _, chat := range []Chat{other, c, b, a} {
-			if err := SaveChat(ctx, tx, chat); err != nil {
+			if err := tx.CreateChat(ctx, CreateChatParams(chat)); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 
-	if got, err := DefaultChat(ctx, ReadDB, a.OwnerID); err != nil || got != a {
+	if got, err := Read.DefaultChat(ctx, a.OwnerID); err != nil || got != a {
 		t.Fatalf("default = %+v, %v, want %+v", got, err, a)
 	}
-	for limit, want := range map[int][]Chat{0: {c, b, a}, 2: {c, b}} {
-		if got, err := ListChats(ctx, ReadDB, a.OwnerID, limit); err != nil || !slices.Equal(got, want) {
-			t.Fatalf("limit %d: got %+v, %v, want %+v", limit, got, err, want)
+	for limit, want := range map[int][]string{0: {c.ID, b.ID, a.ID}, 2: {c.ID, b.ID}} {
+		rows, err := Read.ListChatStates(ctx, a.OwnerID, Limit(limit))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range rows {
+			got = append(got, c.Chat.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("limit %d: got %v, want %v", limit, got, want)
 		}
 	}
-	if got, err := GetChat(ctx, ReadDB, other.ID); err != nil || got != other {
+	if got, err := Read.GetChat(ctx, other.ID); err != nil || got != other {
 		t.Fatalf("chat with zero creation time = %+v, %v", got, err)
 	}
-	if _, err := GetChatBySession(ctx, ReadDB, ""); !errors.Is(err, errs.ErrNotFound) {
+	if _, err := Read.GetChatBySession(ctx, ""); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("empty session: got %v, want not found", err)
 	}
-	if chats, err := ListChats(ctx, ReadDB, "own_missing", 0); err != nil || chats != nil {
+	if chats, err := Read.ListChatStates(ctx, "own_missing", Limit(0)); err != nil || chats != nil {
 		t.Fatalf("unknown owner: got %+v, %v, want nil, nil", chats, err)
 	}
 }
 
-func TestChatUpsertAndRollback(t *testing.T) {
+func TestChatUpdatesAndRollback(t *testing.T) {
 	open(t)
 	ctx := t.Context()
 	owner, _, _ := seed(t)
 	chat := Chat{ID: "cht_1", OwnerID: owner.ID, CreatedAt: t0}
-	atomic_(t, func(tx *sql.Tx) error {
-		if err := SaveChat(ctx, tx, chat); err != nil {
+	atomic_(t, func(tx *Queries) error {
+		if err := tx.CreateChat(ctx, CreateChatParams(chat)); err != nil {
 			return err
 		}
 		chat.Title, chat.SessionID, chat.UpdatedAt = "New title", "ses_1", t0.Add(time.Millisecond)
-		update := chat
-		update.OwnerID, update.CreatedAt = "own_other", time.Time{}
-		if err := SaveChat(ctx, tx, update); err != nil {
+		if err := tx.BindChatSession(ctx, chat.SessionID, chat.ID); err != nil {
 			return err
 		}
-		if got, err := GetChatBySession(ctx, tx, chat.SessionID); err != nil || got != chat {
+		if err := tx.TouchChat(ctx, chat.UpdatedAt, chat.ID); err != nil {
+			return err
+		}
+		if _, err := tx.RenameChat(ctx, "Wrong owner", "own_other", chat.ID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("rename by another owner: %v", err)
+		}
+		if got, err := tx.RenameChat(ctx, chat.Title, chat.OwnerID, chat.ID); err != nil || got != chat {
+			t.Fatalf("rename = %+v, %v", got, err)
+		}
+		if got, err := tx.GetChatBySession(ctx, chat.SessionID); err != nil || got != chat {
 			t.Fatalf("updated chat in transaction = %+v, %v, want %+v", got, err, chat)
 		}
 		return nil
 	})
-	err := Atomic(ctx, func(tx *sql.Tx) error {
-		changed := chat
-		changed.Title = "Rolled back"
-		if err := SaveChat(ctx, tx, changed); err != nil {
+	err := Atomic(ctx, func(tx *Queries) error {
+		if err := tx.UpdateChat(ctx, "Rolled back", t0.Add(2*time.Millisecond), chat.ID); err != nil {
 			return err
 		}
-		changed.ID = "cht_2"
-		return SaveChat(ctx, tx, changed)
+		other := chat
+		other.ID = "cht_2"
+		return tx.CreateChat(ctx, CreateChatParams(other))
 	})
 	if !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("duplicate session: got %v, want conflict", err)
 	}
-	if got, err := GetChat(ctx, ReadDB, chat.ID); err != nil || got != chat {
+	if got, err := Read.GetChat(ctx, chat.ID); err != nil || got != chat {
 		t.Fatalf("chat after rollback = %+v, %v, want %+v", got, err, chat)
 	}
 }

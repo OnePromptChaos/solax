@@ -118,6 +118,11 @@ func (c *Client) SuperChats(ctx context.Context) ([]protocol.Chat, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/super/chats", nil, nil, &out)
 }
 
+func (c *Client) DefaultSuperChat(ctx context.Context) (protocol.Chat, error) {
+	var out protocol.Chat
+	return out, c.do(ctx, http.MethodPut, "/v1/super/chats/default", nil, nil, &out)
+}
+
 func (c *Client) CreateSuperChat(ctx context.Context, title string) (protocol.Chat, error) {
 	var out protocol.Chat
 	return out, c.do(ctx, http.MethodPost, "/v1/super/chats", nil, protocol.CreateChatRequest{Title: title}, &out)

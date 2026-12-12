@@ -17,7 +17,7 @@ func TestSessionEvents(t *testing.T) {
 		e.SessionID, e.Seq = acp.SessionID(id), seq
 		return e
 	}
-	if commands, err := LastSessionCommands(ctx, ReadDB, id); err != nil || commands != nil {
+	if commands, err := Read.LastSessionCommands(ctx, id); err != nil || commands != nil {
 		t.Fatalf("commands of a session without events = %v (%v), want none", commands, err)
 	}
 	for _, e := range []protocol.Event{
@@ -25,16 +25,16 @@ func TestSessionEvents(t *testing.T) {
 		event(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}}.Update()),
 		event(3, command.Update([]command.Command{{Name: "build", ArgsHint: "target"}})),
 	} {
-		if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || !fresh {
+		if fresh, err := Write.AddSessionEvent(ctx, e); err != nil || !fresh {
 			t.Fatalf("insert %d: %v (%v)", e.Seq, fresh, err)
 		}
 	}
-	if fresh, err := AddSessionEvent(ctx, WriteDB, id, event(3, protocol.Running(protocol.CauseInput))); err != nil || fresh {
+	if fresh, err := Write.AddSessionEvent(ctx, event(3, protocol.Running(protocol.CauseInput))); err != nil || fresh {
 		t.Fatalf("duplicate seq: %v (%v)", fresh, err)
 	}
 
 	tags := map[int]string{}
-	rows, err := ReadDB.QueryContext(ctx, "SELECT seq, type, payload FROM session_events WHERE session_id = ? ORDER BY seq", id)
+	rows, err := readDB.QueryContext(ctx, "SELECT seq, type, payload FROM session_events WHERE session_id = ? ORDER BY seq", id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func TestSessionEvents(t *testing.T) {
 		t.Fatalf("stored types = %v", tags)
 	}
 
-	commands, err := LastSessionCommands(ctx, ReadDB, id)
+	commands, err := Read.LastSessionCommands(ctx, id)
 	if err != nil || len(commands) != 1 || commands[0].Name != "build" || commands[0].ArgsHint != "target" {
 		t.Fatalf("last commands = %v (%v), want build with its hint", commands, err)
 	}
-	events, err := ListSessionEvents(ctx, ReadDB, id, 1, 10)
+	events, err := Read.ListSessionEvents(ctx, id, 1, 10)
 	if err != nil || len(events) != 2 || events[0].Seq != 2 || events[1].Seq != 3 {
 		t.Fatalf("events after seq 1 = %+v (%v)", events, err)
 	}

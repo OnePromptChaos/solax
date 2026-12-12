@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
@@ -21,23 +22,23 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 		return model.Machine{}, err
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		existing, err := model.GetMachineByTokenHash(ctx, tx, tokenHash)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		existing, err := tx.GetMachineByTokenHash(ctx, tokenHash)
 		switch {
 		case err == nil:
 			if existing.OwnerID != a.OwnerID || existing.State == model.MachineRevoked {
 				return fmt.Errorf("%w: token already used", errs.ErrConflict)
 			}
-			existing.State, existing.PairCode, existing.PairUntil = model.MachineApproved, "", zeroTime
+			existing.State, existing.PairCode, existing.PairUntil = model.MachineApproved, "", time.Time{}
 			existing.Name = name
 			m = existing
-		case errors.Is(err, errs.ErrNotFound):
+		case errors.Is(err, sql.ErrNoRows):
 			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, clock()), OwnerID: a.OwnerID, Name: name,
 				State: model.MachineApproved, TokenHash: tokenHash}
 		default:
 			return err
 		}
-		return model.SaveMachine(ctx, tx, m)
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	return m, err
 }
@@ -47,15 +48,15 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 		return model.Machine{}, err
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		owners, err := model.ListOwners(ctx, tx)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		owners, err := tx.ListOwners(ctx)
 		if err != nil {
 			return err
 		}
 		if len(owners) == 0 {
 			return fmt.Errorf("%w: server not initialised", errs.ErrUnavailable)
 		}
-		existing, err := model.GetMachineByTokenHash(ctx, tx, tokenHash)
+		existing, err := tx.GetMachineByTokenHash(ctx, tokenHash)
 		switch {
 		case err == nil:
 			if existing.State != model.MachinePending {
@@ -68,13 +69,13 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 			}
 			existing.PairCode, existing.PairUntil = newPairCode(), clock().Add(model.PairTTL)
 			m = existing
-		case errors.Is(err, errs.ErrNotFound):
+		case errors.Is(err, sql.ErrNoRows):
 			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, clock()), OwnerID: owners[0].ID, Name: name,
 				State: model.MachinePending, TokenHash: tokenHash, PairCode: newPairCode(), PairUntil: clock().Add(model.PairTTL)}
 		default:
 			return err
 		}
-		return model.SaveMachine(ctx, tx, m)
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	return m, err
 }
@@ -88,9 +89,9 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 		return model.Machine{}, fmt.Errorf("%w: empty pairing code", errs.ErrInvalid)
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
-		m, err = model.GetMachineByPairCode(ctx, tx, code)
+		m, err = tx.GetMachineByPairCode(ctx, code)
 		if err != nil {
 			return err
 		}
@@ -100,8 +101,8 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 		if m.State != model.MachinePending || !clock().Before(m.PairUntil) {
 			return fmt.Errorf("%w: pairing code expired", errs.ErrNotFound)
 		}
-		m.State, m.PairCode, m.PairUntil = model.MachineApproved, "", zeroTime
-		return model.SaveMachine(ctx, tx, m)
+		m.State, m.PairCode, m.PairUntil = model.MachineApproved, "", time.Time{}
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	return m, err
 }
@@ -110,16 +111,16 @@ func RevokeMachine(ctx context.Context, a model.Actor, machineID string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		m, err := model.GetMachine(ctx, tx, machineID)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
 		if err := owned(a, m.OwnerID); err != nil {
 			return err
 		}
-		m.State, m.Online, m.PairCode, m.PairUntil = model.MachineRevoked, false, "", zeroTime
-		return model.SaveMachine(ctx, tx, m)
+		m.State, m.Online, m.PairCode, m.PairUntil = model.MachineRevoked, false, "", time.Time{}
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	if err != nil {
 		return err
@@ -166,9 +167,9 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) e
 		owner string
 		post  afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
-		m, err := model.GetMachine(ctx, tx, machineID)
+		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
@@ -177,10 +178,10 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) e
 		}
 		m.Online, m.LastSeen, m.Runtimes = true, clock(), h.Runtimes
 		owner = m.OwnerID
-		if err := model.SaveMachine(ctx, tx, m); err != nil {
+		if err := tx.SaveMachine(ctx, model.SaveMachineParams(m)); err != nil {
 			return err
 		}
-		sessions, err := model.ListSessionsOnMachine(ctx, tx, machineID)
+		sessions, err := tx.ListSessionsOnMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
@@ -195,7 +196,7 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) e
 			} else {
 				ses.State = model.SessionStopped
 			}
-			if err := model.SaveSession(ctx, tx, ses); err != nil {
+			if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 				return err
 			}
 			if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
@@ -214,14 +215,14 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.Hello) e
 
 func MachineDisconnected(ctx context.Context, machineID string) error {
 	var owner string
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		m, err := model.GetMachine(ctx, tx, machineID)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
 		owner = m.OwnerID
 		m.Online, m.LastSeen = false, clock()
-		return model.SaveMachine(ctx, tx, m)
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	if err == nil {
 		Publish(ctx, owner, PushMachines, nil)
@@ -230,13 +231,13 @@ func MachineDisconnected(ctx context.Context, machineID string) error {
 }
 
 func Heartbeat(ctx context.Context, machineID string, hb protocol.Heartbeat) error {
-	return model.Atomic(ctx, func(tx *sql.Tx) error {
-		m, err := model.GetMachine(ctx, tx, machineID)
+	return model.Atomic(ctx, func(tx *model.Queries) error {
+		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
 		m.Online, m.LastSeen = true, clock()
-		return model.SaveMachine(ctx, tx, m)
+		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 }
 
@@ -244,5 +245,5 @@ func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
-	return model.ListMachines(ctx, model.ReadDB, a.OwnerID)
+	return model.Read.ListMachines(ctx, a.OwnerID)
 }

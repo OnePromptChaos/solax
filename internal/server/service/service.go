@@ -51,8 +51,6 @@ func owned(a model.Actor, owner string) error {
 	return nil
 }
 
-var zeroTime time.Time
-
 func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
 
 func mustJSON(v any) json.RawMessage {

@@ -32,11 +32,11 @@ func wireAgent(v service.AgentView) protocol.Agent {
 
 func wireProject(v service.ProjectView) protocol.Project {
 	p := protocol.Project{
-		ID: v.ID, Name: v.Name, Description: v.Description, Kind: string(v.Source.Kind),
-		MachineID: v.Source.MachineID, Machine: v.MachineName, Path: v.Source.Path, Online: v.Online,
+		ID: v.ID, Name: v.Name, Description: v.Description, Kind: string(v.Kind),
+		MachineID: v.MachineID, Machine: v.MachineName, Path: v.Path, Online: v.Online,
 	}
-	if v.Source.Kind == model.SourceManaged {
-		p.Path = path.Join(protocol.ManagedRoot, v.Source.Path)
+	if v.Kind == model.SourceManaged {
+		p.Path = path.Join(protocol.ManagedRoot, v.Path)
 	}
 	return p
 }

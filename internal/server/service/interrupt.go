@@ -24,9 +24,9 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 		ses  model.Session
 		post afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post, ses = nil, model.Session{}
-		if _, err := superAgent(ctx, tx); err != nil {
+		if _, err := tx.SuperAgent(ctx); err != nil {
 			return err
 		}
 		var (
@@ -34,25 +34,25 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 			err  error
 		)
 		if chatID == "" {
-			chat, err = model.DefaultChat(ctx, tx, a.OwnerID)
-			if errors.Is(err, errs.ErrNotFound) {
+			chat, err = tx.DefaultChat(ctx, a.OwnerID)
+			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
-		} else if chat, err = model.GetChat(ctx, tx, chatID); err == nil {
+		} else if chat, err = tx.GetChat(ctx, chatID); err == nil {
 			err = owned(a, chat.OwnerID)
 		}
 		if err != nil || chat.SessionID == "" {
 			return err
 		}
-		ses, err = model.GetSession(ctx, tx, chat.SessionID)
-		if errors.Is(err, errs.ErrNotFound) {
+		ses, err = tx.GetSession(ctx, chat.SessionID)
+		if errors.Is(err, sql.ErrNoRows) {
 			ses = model.Session{}
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if ag, err = model.GetAgent(ctx, tx, ses.AgentID); err != nil {
+		if ag, err = tx.GetAgent(ctx, ses.AgentID); err != nil {
 			return err
 		}
 		busy, _, err := chatActivity(ctx, tx, ses)
@@ -62,12 +62,18 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 		if busy && Online(ag.MachineID) {
 			return nil
 		}
-		msgs, err := model.UnqueueInputs(ctx, tx, ses.ID)
+		msgs, err := tx.DeletePendingUserInputs(ctx, ses.ID)
 		if err != nil {
 			return err
 		}
+		if err := tx.ReleasePendingInputs(ctx, ses.ID); err != nil {
+			return err
+		}
 		for _, id := range msgs {
-			if err := model.DeleteMessage(ctx, tx, chat.OwnerID, id); err != nil {
+			if id == "" {
+				continue
+			}
+			if err := tx.DeleteMessage(ctx, chat.OwnerID, id); err != nil {
 				return err
 			}
 			post.add(func() {
@@ -95,15 +101,15 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Tas
 		ag  model.Agent
 		ses model.Session
 	)
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+	err := model.Snapshot(ctx, func(tx *model.Queries) error {
 		var err error
 		if j, err = ownedTask(ctx, tx, a, taskID); err != nil || j.State != model.TaskRunning {
 			return err
 		}
-		if ag, err = model.GetAgent(ctx, tx, j.AgentID); err != nil {
+		if ag, err = tx.GetAgent(ctx, j.AgentID); err != nil {
 			return err
 		}
-		ses, err = model.GetSession(ctx, tx, j.SessionID)
+		ses, err = tx.GetSession(ctx, j.SessionID)
 		return err
 	})
 	if err != nil || j.State != model.TaskRunning || !ses.Live || !Online(ag.MachineID) {

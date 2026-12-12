@@ -1,0 +1,118 @@
+package model
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+type Options map[string]any
+type Runtimes []protocol.RuntimeProbe
+type SessionRef struct{ *protocol.SessionRef }
+type EventPayload struct{ protocol.Event }
+type MessagePayload struct{ Update acp.SessionUpdate }
+
+func jsonValue(v any) (driver.Value, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+func jsonBytes(src any) ([]byte, error) {
+	switch v := src.(type) {
+	case string:
+		return []byte(v), nil
+	case []byte:
+		return v, nil
+	default:
+		return nil, fmt.Errorf("expected JSON text, got %T", src)
+	}
+}
+
+func (o Options) Value() (driver.Value, error) {
+	if o == nil {
+		return "{}", nil
+	}
+	return jsonValue(o)
+}
+
+func (o *Options) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	*o = nil
+	if len(b) == 0 || string(b) == "{}" {
+		return nil
+	}
+	return json.Unmarshal(b, o)
+}
+
+func (r Runtimes) Value() (driver.Value, error) {
+	if r == nil {
+		return "[]", nil
+	}
+	return jsonValue(r)
+}
+
+func (r *Runtimes) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, r)
+}
+
+func (r SessionRef) Value() (driver.Value, error) {
+	if r.SessionRef == nil {
+		return "", nil
+	}
+	return jsonValue(r.SessionRef)
+}
+
+func (r *SessionRef) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	r.SessionRef = nil
+	if len(b) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, &r.SessionRef)
+}
+
+func (p MessagePayload) Value() (driver.Value, error) {
+	if p.Update == nil {
+		return "", nil
+	}
+	b, err := jsonv2.Marshal(p.Update)
+	return string(b), err
+}
+
+func (p *MessagePayload) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	p.Update = nil
+	if len(b) == 0 {
+		return nil
+	}
+	return jsonv2.Unmarshal(b, &p.Update, jsonv2.WithUnmarshalers(acp.Unmarshalers()))
+}
+
+func (p EventPayload) Value() (driver.Value, error) {
+	return jsonValue(p.Event)
+}
+
+func (p *EventPayload) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, &p.Event)
+}

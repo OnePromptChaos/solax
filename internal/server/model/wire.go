@@ -43,17 +43,17 @@ func WireTask(j Task, agentName, projectName string) protocol.Task {
 	}
 }
 
-func WireChat(c Chat, busy bool) protocol.Chat {
+func WireChat(c Chat) protocol.Chat {
 	return protocol.Chat{
-		ID: c.ID, SessionID: c.SessionID, Title: c.Title, Busy: busy,
+		ID: c.ID, SessionID: c.SessionID, Title: c.Title,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
 func WireMessage(m Message) protocol.Message {
 	return protocol.Message{
-		ID: m.ID, ChatID: m.ChatID, Seq: m.Seq, Author: protocol.Author{Kind: string(m.Author.Kind), ID: m.Author.ID},
-		Kind: string(m.Kind), Text: m.Text, Update: m.Update, CreatedAt: m.CreatedAt,
+		ID: m.ID, ChatID: m.ChatID, Seq: m.Seq, Author: protocol.Author{Kind: string(m.AuthorKind), ID: m.AuthorID},
+		Kind: string(m.Kind), Text: m.Text, Update: m.Payload.Update, CreatedAt: m.CreatedAt,
 	}
 }
 
