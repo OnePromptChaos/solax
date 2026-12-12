@@ -8,13 +8,14 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Call struct {
 	ID      string
-	Input   ir.Input
-	Command ir.Command
+	Input   protocol.Input
+	Command command.Command
 	Matched bool
 	Name    string
 	Args    string
@@ -22,30 +23,30 @@ type Call struct {
 
 func (c Call) CanonicalText() string {
 	if c.Matched {
-		return ir.FormatSlash(c.Command.Name, c.Args)
+		return command.Format(c.Command.Name, c.Args)
 	}
-	return ir.FormatSlash(c.Name, c.Args)
+	return command.Format(c.Name, c.Args)
 }
 
 type Handler func(ctx context.Context, call Call) (agent.Accepted, error)
 
 type Router struct {
-	Kind     ir.Kind
-	Commands func() []ir.Command
+	Kind     protocol.Kind
+	Commands func() []command.Command
 	Handlers map[string]Handler
 	Fallback Handler
 }
 
-func (r Router) Parse(id string, in ir.Input) (Call, error) {
-	name, args, ok := ir.ParseSlash(in.Text())
+func (r Router) Parse(id string, in protocol.Input) (Call, error) {
+	name, args, ok := command.Parse(in.Text())
 	if !ok {
 		return Call{}, fmt.Errorf("%s: invalid command %q: %w", r.Kind, in.Text(), errs.ErrInvalid)
 	}
-	var cmds []ir.Command
+	var cmds []command.Command
 	if r.Commands != nil {
 		cmds = r.Commands()
 	}
-	if cmd, ok := ir.MatchCommand(cmds, name); ok {
+	if cmd, ok := command.Match(cmds, name); ok {
 		return Call{
 			ID:      id,
 			Input:   in,
@@ -63,7 +64,7 @@ func (r Router) Parse(id string, in ir.Input) (Call, error) {
 	}, nil
 }
 
-func (r Router) Dispatch(ctx context.Context, id string, in ir.Input, em *proc.Emitter, markSeen func(string)) (agent.Accepted, error) {
+func (r Router) Dispatch(ctx context.Context, id string, in protocol.Input, em *proc.Emitter, markSeen func(string)) (agent.Accepted, error) {
 	call, err := r.Parse(id, in)
 	if err != nil {
 		return agent.Accepted{}, err
@@ -94,16 +95,16 @@ func (r Router) Dispatch(ctx context.Context, id string, in ir.Input, em *proc.E
 	return acc, err
 }
 
-func Terminal(name, desc string) ir.Command {
-	return ir.Command{
+func Terminal(name, desc string) command.Command {
+	return command.Command{
 		Name:        name,
 		Description: desc,
-		Source:      ir.CommandBuiltin,
-		Unsupported: ir.UnsupportedTerminal,
+		Source:      command.SourceBuiltin,
+		Unsupported: command.UnsupportedTerminal,
 	}
 }
 
-func UnsupportedNotice(cmd ir.Command) ir.Event {
+func UnsupportedNotice(cmd command.Command) protocol.Event {
 	return agent.Notice("", "error", "command_unsupported", fmt.Sprintf("/%s is not supported: %s", cmd.Name, cmd.Unsupported))
 }
 

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -20,11 +19,11 @@ const (
 	sharedPlugin = "shared"
 )
 
-var pluginOf = map[ir.Kind]string{
-	ir.KindPi:     "pi",
-	ir.KindClaude: "claudecode",
-	ir.KindCodex:  "codex",
-	ir.KindAgy:    "agy",
+var pluginOf = map[protocol.Kind]string{
+	protocol.KindPi:     "pi",
+	protocol.KindClaude: "claudecode",
+	protocol.KindCodex:  "codex",
+	protocol.KindAgy:    "agy",
 }
 
 func Release(dir string) error {
@@ -68,7 +67,7 @@ func copyTree(root, target string) error {
 	})
 }
 
-func Plugin(dir string, kind ir.Kind) string {
+func Plugin(dir string, kind protocol.Kind) string {
 	name, ok := pluginOf[kind]
 	if !ok {
 		return ""

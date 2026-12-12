@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -19,7 +19,7 @@ type Live struct {
 }
 
 type Session struct {
-	Events []ir.Event
+	Events []protocol.Event
 	Live   map[string]Live
 	Inputs []protocol.PendingInput
 	Model  string
@@ -27,10 +27,10 @@ type Session struct {
 
 type session struct {
 	guard
-	events    []ir.Event
-	cmds      []ir.Command
-	caps      *ir.Caps
-	kind      ir.Kind
+	events    []protocol.Event
+	cmds      []command.Command
+	caps      *protocol.Caps
+	kind      protocol.Kind
 	model     string
 	live      map[string]Live
 	inputs    []protocol.PendingInput
@@ -64,20 +64,20 @@ func (s *State) touch(id string) *session {
 	return ses
 }
 
-func (s *State) SuperCommands(sessionID string) []ir.Command {
+func (s *State) SuperCommands(sessionID string) []command.Command {
 	ag, ok := s.SuperAgent()
 	if !ok {
 		return nil
 	}
-	return ir.FilterCommands(s.commandsFor(ag, sessionID), ir.CommandScopeSuper)
+	return command.Filter(s.commandsFor(ag, sessionID), command.ScopeSuper)
 }
 
-func (s *State) TaskCommands(j protocol.Task) []ir.Command {
+func (s *State) TaskCommands(j protocol.Task) []command.Command {
 	ag, ok := s.taskAgent(j)
 	if !ok {
-		return ir.FilterCommands(s.sessionCommands(j.SessionID), ir.CommandScopeAll)
+		return command.Filter(s.sessionCommands(j.SessionID), command.ScopeAll)
 	}
-	return ir.FilterCommands(s.commandsFor(ag, j.SessionID), ir.CommandScopeAll)
+	return command.Filter(s.commandsFor(ag, j.SessionID), command.ScopeAll)
 }
 
 func (s *State) taskAgent(j protocol.Task) (protocol.Agent, bool) {
@@ -90,7 +90,7 @@ func (s *State) taskAgent(j protocol.Task) (protocol.Agent, bool) {
 	return s.data.agents[i], true
 }
 
-func (s *State) commandsFor(ag protocol.Agent, sessionID string) []ir.Command {
+func (s *State) commandsFor(ag protocol.Agent, sessionID string) []command.Command {
 	if cmds := s.sessionCommands(sessionID); len(cmds) > 0 {
 		return cmds
 	}
@@ -106,7 +106,7 @@ func (s *State) commandsFor(ag protocol.Agent, sessionID string) []ir.Command {
 	return nil
 }
 
-func (s *State) sessionCommands(id string) []ir.Command {
+func (s *State) sessionCommands(id string) []command.Command {
 	if ses := s.touch(id); ses != nil {
 		return ses.cmds
 	}
@@ -118,21 +118,21 @@ func (s *State) SuperCanSteer(sessionID string) bool {
 	if !ok {
 		return false
 	}
-	return s.capsFor(ag, sessionID).Native[ir.ModeSteer]
+	return s.capsFor(ag, sessionID).Native[protocol.ModeSteer]
 }
 
 func (s *State) TaskCanSteer(j protocol.Task) bool {
 	ag, ok := s.taskAgent(j)
 	if !ok {
 		if ses := s.touch(j.SessionID); ses != nil && ses.caps != nil {
-			return ses.caps.Native[ir.ModeSteer]
+			return ses.caps.Native[protocol.ModeSteer]
 		}
 		return false
 	}
-	return s.capsFor(ag, j.SessionID).Native[ir.ModeSteer]
+	return s.capsFor(ag, j.SessionID).Native[protocol.ModeSteer]
 }
 
-func (s *State) capsFor(ag protocol.Agent, sessionID string) ir.Caps {
+func (s *State) capsFor(ag protocol.Agent, sessionID string) protocol.Caps {
 	if ses := s.touch(sessionID); ses != nil && ses.caps != nil {
 		return *ses.caps
 	}
@@ -145,19 +145,19 @@ func (s *State) capsFor(ag protocol.Agent, sessionID string) ir.Caps {
 			}
 		}
 	}
-	return ir.Caps{}
+	return protocol.Caps{}
 }
 
-func (ses *session) setEvents(evs []ir.Event) {
+func (ses *session) setEvents(evs []protocol.Event) {
 	ses.events, ses.cmds, ses.caps, ses.kind, ses.model = evs, nil, nil, "", ""
 	for i := len(evs) - 1; i >= 0 && (ses.cmds == nil || ses.caps == nil || ses.kind == "" || ses.model == ""); i-- {
 		ses.noteSession(evs[i])
 	}
 }
 
-func (ses *session) noteSession(e ir.Event) {
+func (ses *session) noteSession(e protocol.Event) {
 	switch e.Type() {
-	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
 		info := e.Session()
 		if info == nil {
 			return
@@ -178,9 +178,9 @@ func (ses *session) noteSession(e ir.Event) {
 	}
 }
 
-func (ses *session) applySession(e ir.Event) {
+func (ses *session) applySession(e protocol.Event) {
 	switch e.Type() {
-	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
 		info := e.Session()
 		if info == nil {
 			return
@@ -231,10 +231,10 @@ func (s *State) loadSession(id string, ses *session) {
 	}, ses.settle)
 }
 
-func (ses *session) merge(after uint64, fetched []ir.Event) {
+func (ses *session) merge(after uint64, fetched []protocol.Event) {
 	last := max(after, lastSeq(fetched))
-	evs := make([]ir.Event, 0, len(ses.events)+len(fetched))
-	var newer []ir.Event
+	evs := make([]protocol.Event, 0, len(ses.events)+len(fetched))
+	var newer []protocol.Event
 	for _, e := range ses.events {
 		switch {
 		case e.Seq <= after:
@@ -258,21 +258,21 @@ func (ses *session) merge(after uint64, fetched []ir.Event) {
 	}
 }
 
-func (ses *session) prune(batches ...[]ir.Event) {
-	var turn ir.EventType
+func (ses *session) prune(batches ...[]protocol.Event) {
+	var turn protocol.EventType
 	for _, evs := range batches {
 		for _, e := range evs {
 			switch e.Type() {
-			case ir.ItemCompleted:
+			case protocol.ItemCompleted:
 				if item := e.Item(); item != nil {
 					delete(ses.live, item.ID)
 				}
-			case ir.TurnStarted, ir.TurnCompleted, ir.SessionExitedEvent:
+			case protocol.TurnStarted, protocol.TurnCompleted, protocol.SessionExitedEvent:
 				turn = e.Type()
 			}
 		}
 	}
-	if turn == ir.TurnCompleted || turn == ir.SessionExitedEvent {
+	if turn == protocol.TurnCompleted || turn == protocol.SessionExitedEvent {
 		clear(ses.live)
 	}
 }
@@ -284,9 +284,9 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 		s.bindPlaceholder(n.SessionID)
 		var busy, set bool
 		switch e.Type() {
-		case ir.TurnStarted:
+		case protocol.TurnStarted:
 			busy, set = true, true
-		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+		case protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
 			busy, set = false, true
 		}
 		for i := range d.chats {
@@ -352,8 +352,8 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	s.notify()
 }
 
-func (ses *session) add(e ir.Event) {
-	if e.Type() == ir.ItemDelta {
+func (ses *session) add(e protocol.Event) {
+	if e.Type() == protocol.ItemDelta {
 		delta, ok := e.TextDelta()
 		if !ok {
 			return
@@ -366,7 +366,7 @@ func (ses *session) add(e ir.Event) {
 		ses.live[delta.ItemID] = l
 		return
 	}
-	if e.Type() == ir.ItemCompleted {
+	if e.Type() == protocol.ItemCompleted {
 		if item := e.Item(); item != nil {
 			delete(ses.live, item.ID)
 		}
@@ -374,7 +374,7 @@ func (ses *session) add(e ir.Event) {
 	if n := len(ses.events); n > 0 && ses.events[n-1].Seq >= e.Seq {
 		return
 	}
-	if e.Type() == ir.TurnCompleted || e.Type() == ir.SessionExitedEvent {
+	if e.Type() == protocol.TurnCompleted || e.Type() == protocol.SessionExitedEvent {
 		clear(ses.live)
 	}
 	ses.events = append(ses.events, e)
@@ -418,7 +418,7 @@ func (s *State) evict(keep string) {
 	}
 }
 
-func lastSeq(evs []ir.Event) uint64 {
+func lastSeq(evs []protocol.Event) uint64 {
 	if n := len(evs); n > 0 {
 		return evs[n-1].Seq
 	}

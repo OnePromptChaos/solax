@@ -7,11 +7,11 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type RuntimeModel struct {
-	Runtime ir.Kind
+	Runtime protocol.Kind
 	Model   string
 	Effort  string
 }
@@ -37,7 +37,7 @@ func (m RuntimeModel) Tip() string {
 	return locales.RuntimeModelTip(string(m.Runtime), model, effort)
 }
 
-func RuntimeChip(k ir.Kind) ui.Element {
+func RuntimeChip(k protocol.Kind) ui.Element {
 	return ui.Row().Key(string(k)).Style(
 		s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Padding(2, 7, 2, 6), s.Radius(6),
 		s.Background(theme.Chip),

@@ -22,7 +22,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
-      - run: go test ./pkg/acp/v2/... ./pkg/ir ./internal/agent/runtime/{pi,codex}
+      - run: go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}
 
   sync:
     if: github.event_name != 'pull_request'
@@ -51,4 +51,4 @@ jobs:
           title: "feat(acp): sync the upstream v2 schema"
           body: Review the upstream types, generated Go changes and validation results before merging.
       - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
-      - run: go test ./pkg/acp/v2/... ./pkg/ir ./internal/agent/runtime/{pi,codex}
+      - run: go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}

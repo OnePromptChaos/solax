@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type pendingInput struct {
@@ -18,7 +18,7 @@ type pendingInput struct {
 type Decoder struct {
 	turnID string
 	answer string
-	usage  *ir.Usage
+	usage  *protocol.Usage
 	inputs []pendingInput
 }
 
@@ -46,7 +46,7 @@ type envelope struct {
 	Params json.RawMessage `json:"params"`
 }
 
-func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
+func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	var e envelope
 	if err := json.Unmarshal(rec, &e); err != nil {
 		return nil, fmt.Errorf("codex: decode: %w", err)
@@ -87,7 +87,7 @@ type tokenCount struct {
 	OutputTokens      int64 `json:"outputTokens"`
 }
 
-func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, error) {
+func (d *Decoder) Notification(method string, raw json.RawMessage) ([]protocol.Event, error) {
 	var p params
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -101,23 +101,23 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 		}
 		d.turnID, d.answer = p.Turn.ID, ""
 		d.usage = nil
-		return []ir.Event{agent.TurnStarted(p.Turn.ID, ir.CauseInput)}, nil
+		return []protocol.Event{agent.TurnStarted(p.Turn.ID, protocol.CauseInput)}, nil
 	case "turn/completed":
 		if p.Turn == nil {
 			return nil, nil
 		}
-		status, msg := ir.TurnOK, ""
+		status, msg := protocol.TurnOK, ""
 		switch p.Turn.Status {
 		case "interrupted":
-			status = ir.TurnInterrupted
+			status = protocol.TurnInterrupted
 		case "failed":
-			status = ir.TurnFailed
+			status = protocol.TurnFailed
 			msg = "turn failed"
 			if p.Turn.Error != nil && p.Turn.Error.Message != "" {
 				msg = p.Turn.Error.Message
 			}
 		}
-		if status == ir.TurnOK {
+		if status == protocol.TurnOK {
 			if p.Turn.ID == d.turnID {
 				msg = d.answer
 			}
@@ -126,7 +126,7 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 			}
 		}
 		d.inputs = nil
-		return []ir.Event{agent.TurnCompleted(p.Turn.ID, status, msg, d.usage)}, nil
+		return []protocol.Event{agent.TurnCompleted(p.Turn.ID, status, msg, d.usage)}, nil
 	case "item/started", "item/completed":
 		var native item
 		if json.Unmarshal(p.Item, &native) != nil || native.ID == "" {
@@ -141,7 +141,7 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 			if in.emitted {
 				return nil, nil
 			}
-			return []ir.Event{agent.ItemCompleted(p.TurnID, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text})}, nil
+			return []protocol.Event{agent.ItemCompleted(p.TurnID, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text})}, nil
 		}
 		if p.TurnID == d.turnID {
 			d.answer = ""
@@ -154,24 +154,24 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 			return nil, nil
 		}
 		if method == "item/started" {
-			it.Status = ir.StatusInProgress
-			return []ir.Event{agent.ItemStarted(p.TurnID, it)}, nil
+			it.Status = protocol.StatusInProgress
+			return []protocol.Event{agent.ItemStarted(p.TurnID, it)}, nil
 		}
-		return []ir.Event{agent.ItemCompleted(p.TurnID, it)}, nil
+		return []protocol.Event{agent.ItemCompleted(p.TurnID, it)}, nil
 	case "item/agentMessage/delta":
-		return []ir.Event{ir.MessageChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.MessageChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
-		return []ir.Event{ir.ThoughtChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.ThoughtChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "item/commandExecution/outputDelta":
-		return []ir.Event{ir.ToolOutputChunk(p.TurnID, p.ItemID, p.Delta)}, nil
+		return []protocol.Event{protocol.ToolOutputChunk(p.TurnID, p.ItemID, p.Delta)}, nil
 	case "thread/tokenUsage/updated":
 		if p.TokenUsage == nil {
 			return nil, nil
 		}
 		t := p.TokenUsage.Total
-		u := ir.Usage{Input: t.InputTokens - t.CachedInputTokens, Output: t.OutputTokens, CacheRead: t.CachedInputTokens}
+		u := protocol.Usage{Input: t.InputTokens - t.CachedInputTokens, Output: t.OutputTokens, CacheRead: t.CachedInputTokens}
 		d.usage = &u
-		return []ir.Event{agent.UsageUpdated(p.TurnID, u)}, nil
+		return []protocol.Event{agent.UsageUpdated(p.TurnID, u)}, nil
 	case "error":
 		if p.Error == nil {
 			return nil, nil
@@ -180,7 +180,7 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]ir.Event, 
 		if p.WillRetry {
 			level, code = "warn", "retry"
 		}
-		return []ir.Event{agent.Notice(p.TurnID, level, code, p.Error.Message)}, nil
+		return []protocol.Event{agent.Notice(p.TurnID, level, code, p.Error.Message)}, nil
 	}
 	return nil, nil
 }
@@ -221,68 +221,68 @@ type item struct {
 	Query     string          `json:"query"`
 }
 
-func mapItem(it item) (ir.Item, bool) {
-	out := ir.Item{ID: it.ID, Native: it.Type, Status: itemStatus(it.Status)}
+func mapItem(it item) (protocol.Item, bool) {
+	out := protocol.Item{ID: it.ID, Native: it.Type, Status: itemStatus(it.Status)}
 	switch it.Type {
 	case "agentMessage":
-		out.Kind, out.Text = ir.ItemAgentMessage, it.Text
+		out.Kind, out.Text = protocol.ItemAgentMessage, it.Text
 	case "reasoning":
-		out.Kind = ir.ItemReasoning
+		out.Kind = protocol.ItemReasoning
 		out.Text = strings.Join(it.Summary, "\n")
 		if out.Text == "" {
 			out.Text = agent.TextOf(it.Content)
 		}
 	case "plan":
-		out.Kind, out.Text = ir.ItemPlan, it.Text
+		out.Kind, out.Text = protocol.ItemPlan, it.Text
 	case "contextCompaction":
-		out.Kind = ir.ItemCompaction
+		out.Kind = protocol.ItemCompaction
 	case "commandExecution":
-		out.Kind = ir.ItemToolCall
+		out.Kind = protocol.ItemToolCall
 		in, _ := json.Marshal(map[string]string{"command": it.Command, "cwd": it.Cwd})
-		tc := &ir.ToolCall{Name: it.Type, Class: ir.ToolShell, Input: in, ExitCode: it.ExitCode}
+		tc := &protocol.ToolCall{Name: it.Type, Class: protocol.ToolShell, Input: in, ExitCode: it.ExitCode}
 		if it.AggregatedOutput != nil {
 			tc.Output = agent.CapOutput(*it.AggregatedOutput)
 		}
 		out.Tool = tc
 	case "fileChange":
-		out.Kind = ir.ItemToolCall
-		tc := &ir.ToolCall{Name: it.Type, Class: ir.ToolFileChange}
+		out.Kind = protocol.ItemToolCall
+		tc := &protocol.ToolCall{Name: it.Type, Class: protocol.ToolFileChange}
 		for _, c := range it.Changes {
-			tc.Files = append(tc.Files, ir.FileChange{Path: c.Path, Op: changeOp(c.Kind), Diff: c.Diff})
+			tc.Files = append(tc.Files, protocol.FileChange{Path: c.Path, Op: changeOp(c.Kind), Diff: c.Diff})
 		}
 		out.Tool = tc
 	case "mcpToolCall":
-		out.Kind = ir.ItemToolCall
-		tc := &ir.ToolCall{Name: "mcp__" + it.Server + "__" + it.Tool, Class: ir.ToolMCP, Input: it.Arguments}
+		out.Kind = protocol.ItemToolCall
+		tc := &protocol.ToolCall{Name: "mcp__" + it.Server + "__" + it.Tool, Class: protocol.ToolMCP, Input: it.Arguments}
 		if len(it.Result) > 0 && string(it.Result) != "null" {
 			tc.Output = agent.CapOutput(string(it.Result))
 		}
 		out.Tool = tc
 	case "webSearch":
-		out.Kind = ir.ItemToolCall
+		out.Kind = protocol.ItemToolCall
 		in, _ := json.Marshal(map[string]string{"query": it.Query})
-		out.Tool = &ir.ToolCall{Name: it.Type, Class: ir.ToolWeb, Input: in}
+		out.Tool = &protocol.ToolCall{Name: it.Type, Class: protocol.ToolWeb, Input: in}
 	default:
 		class, ok := itemClass[it.Type]
 		if !ok {
-			return ir.Item{}, false
+			return protocol.Item{}, false
 		}
-		out.Kind = ir.ItemToolCall
-		out.Tool = &ir.ToolCall{Name: it.Type, Class: class}
+		out.Kind = protocol.ItemToolCall
+		out.Tool = &protocol.ToolCall{Name: it.Type, Class: class}
 	}
 	return out, true
 }
 
-func itemStatus(s string) ir.ItemStatus {
+func itemStatus(s string) protocol.ItemStatus {
 	switch s {
 	case "failed":
-		return ir.StatusFailed
+		return protocol.StatusFailed
 	case "declined":
-		return ir.StatusDeclined
+		return protocol.StatusDeclined
 	case "inProgress", "in_progress":
-		return ir.StatusInProgress
+		return protocol.StatusInProgress
 	case "interrupted":
-		return ir.StatusInterrupted
+		return protocol.StatusInterrupted
 	}
 	return ""
 }

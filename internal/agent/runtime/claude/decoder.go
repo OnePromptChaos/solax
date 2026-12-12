@@ -9,23 +9,24 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/slash"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Decoder struct {
-	Kind      ir.Kind
+	Kind      protocol.Kind
 	Mode      string
 	SessionID string
 	Run       string
 
-	model        string
-	rich         []ir.Command
-	names        []string
-	terminal     []string
-	cmds         []ir.Command
-	modeSeen     bool
-	resetPending bool
-	clearing     bool
+	model         string
+	rich          []command.Command
+	names         []string
+	terminal      []string
+	cmds          []command.Command
+	modeSeen      bool
+	resetPending  bool
+	clearing      bool
 	turns         int
 	turn          string
 	inputs        []input
@@ -34,11 +35,11 @@ type Decoder struct {
 	steered       bool
 	pendingSteers map[string]struct{}
 	heldResult    *record
-	segUsage      ir.Usage
+	segUsage      protocol.Usage
 
 	block map[string]int
 	seen  map[string]int
-	tools map[string]*ir.ToolCall
+	tools map[string]*protocol.ToolCall
 	paren map[string]string
 
 	answerMsg  string
@@ -48,13 +49,13 @@ type Decoder struct {
 
 func NewDecoder() *Decoder {
 	return &Decoder{
-		Kind: ir.KindClaude, cmds: slices.Clone(builtinCommands),
+		Kind: protocol.KindClaude, cmds: slices.Clone(builtinCommands),
 		pendingSteers: map[string]struct{}{},
-		block:         map[string]int{}, seen: map[string]int{}, tools: map[string]*ir.ToolCall{}, paren: map[string]string{},
+		block:         map[string]int{}, seen: map[string]int{}, tools: map[string]*protocol.ToolCall{}, paren: map[string]string{},
 	}
 }
 
-func (d *Decoder) Commands() []ir.Command { return slices.Clone(d.cmds) }
+func (d *Decoder) Commands() []command.Command { return slices.Clone(d.cmds) }
 
 type input struct {
 	id, text string
@@ -76,7 +77,7 @@ func (d *Decoder) NoteSteer(id, text, uuid string) {
 }
 
 func (d *Decoder) NoteCommand(id, text string) {
-	if c, ok := ir.FindCommand(d.cmds, text); ok && c.Resets {
+	if c, ok := command.Find(d.cmds, text); ok && c.Resets {
 		d.clearing = true
 	}
 	d.inputs = append(d.inputs, input{id: id, text: text, command: true})
@@ -100,23 +101,23 @@ type record struct {
 	UserMessageUUID  string          `json:"user_message_uuid"`
 	UserMessageUUIDs []string        `json:"user_message_uuids"`
 	Event            *streamEvent    `json:"event"`
-	Message         json.RawMessage `json:"message"`
-	StopReason      string          `json:"stop_reason"`
-	Result          string          `json:"result"`
-	IsError         bool            `json:"is_error"`
-	Usage           *usage          `json:"usage"`
-	TotalCostUSD    float64         `json:"total_cost_usd"`
-	Errors          []string        `json:"errors"`
-	Attempt         int             `json:"attempt"`
-	MaxRetries      int             `json:"max_retries"`
-	Error           json.RawMessage `json:"error"`
-	APIMessageID    string          `json:"api_message_id"`
-	PermissionMode  string          `json:"permissionMode"`
-	IsReplay        bool            `json:"isReplay"`
-	Model           string          `json:"model"`
-	SlashCommands   []string        `json:"slash_commands"`
-	TerminalOnly    []string        `json:"terminal_slash_commands"`
-	Response        json.RawMessage `json:"response"`
+	Message          json.RawMessage `json:"message"`
+	StopReason       string          `json:"stop_reason"`
+	Result           string          `json:"result"`
+	IsError          bool            `json:"is_error"`
+	Usage            *usage          `json:"usage"`
+	TotalCostUSD     float64         `json:"total_cost_usd"`
+	Errors           []string        `json:"errors"`
+	Attempt          int             `json:"attempt"`
+	MaxRetries       int             `json:"max_retries"`
+	Error            json.RawMessage `json:"error"`
+	APIMessageID     string          `json:"api_message_id"`
+	PermissionMode   string          `json:"permissionMode"`
+	IsReplay         bool            `json:"isReplay"`
+	Model            string          `json:"model"`
+	SlashCommands    []string        `json:"slash_commands"`
+	TerminalOnly     []string        `json:"terminal_slash_commands"`
+	Response         json.RawMessage `json:"response"`
 }
 
 type streamEvent struct {
@@ -158,7 +159,7 @@ type usage struct {
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 }
 
-func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
+func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	var r record
 	if err := json.Unmarshal(rec, &r); err != nil {
 		return nil, fmt.Errorf("claude: decode: %w", err)
@@ -187,17 +188,17 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	return nil, nil
 }
 
-func (d *Decoder) takeCommand() []ir.Event {
+func (d *Decoder) takeCommand() []protocol.Event {
 	if d.read || len(d.inputs) == 0 || !d.inputs[0].command {
 		return nil
 	}
 	in := d.inputs[0]
 	d.inputs = d.inputs[1:]
 	d.read = true
-	return []ir.Event{agent.UserMessage(in.id, in.text)}
+	return []protocol.Event{agent.UserMessage(in.id, in.text)}
 }
 
-func (d *Decoder) open() []ir.Event {
+func (d *Decoder) open() []protocol.Event {
 	if d.turn != "" {
 		return nil
 	}
@@ -205,15 +206,15 @@ func (d *Decoder) open() []ir.Event {
 	d.turns++
 	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
 	d.resetAnswer()
-	cause := ir.CauseAuto
+	cause := protocol.CauseAuto
 	if d.read {
-		cause = ir.CauseInput
+		cause = protocol.CauseInput
 	}
 	d.read = false
 	return append(out, agent.TurnStarted(d.turn, cause))
 }
 
-func (d *Decoder) stream(r record) []ir.Event {
+func (d *Decoder) stream(r record) []protocol.Event {
 	e := r.Event
 	if e == nil {
 		return nil
@@ -229,9 +230,9 @@ func (d *Decoder) stream(r record) []ir.Event {
 		id := fmt.Sprintf("%s:%d", msgID, e.Index)
 		switch e.ContentBlock.Type {
 		case "text":
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, ParentID: r.ParentToolUseID, Kind: ir.ItemAgentMessage, Native: "text"}))
+			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemAgentMessage, Native: "text"}))
 		case "thinking":
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, ParentID: r.ParentToolUseID, Kind: ir.ItemReasoning, Native: "thinking"}))
+			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemReasoning, Native: "thinking"}))
 		}
 	case "content_block_delta":
 		if e.Delta == nil {
@@ -240,17 +241,17 @@ func (d *Decoder) stream(r record) []ir.Event {
 		id := fmt.Sprintf("%s:%d", msgID, e.Index)
 		switch e.Delta.Type {
 		case "text_delta":
-			out = append(out, ir.MessageChunk(d.turn, id, e.Delta.Text))
+			out = append(out, protocol.MessageChunk(d.turn, id, e.Delta.Text))
 		case "thinking_delta":
 			if e.Delta.Thinking != "" {
-				out = append(out, ir.ThoughtChunk(d.turn, id, e.Delta.Thinking))
+				out = append(out, protocol.ThoughtChunk(d.turn, id, e.Delta.Thinking))
 			}
 		}
 	}
 	return out
 }
 
-func (d *Decoder) assistant(r record) []ir.Event {
+func (d *Decoder) assistant(r record) []protocol.Event {
 	msgID, blocks, ok := content(r)
 	if !ok {
 		return nil
@@ -267,14 +268,14 @@ func (d *Decoder) assistant(r record) []ir.Event {
 		id := fmt.Sprintf("%s:%d", msgID, idx)
 		switch b.Type {
 		case "text":
-			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: r.ParentToolUseID, Kind: ir.ItemAgentMessage, Text: b.Text, Native: "text"}))
+			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemAgentMessage, Text: b.Text, Native: "text"}))
 		case "thinking", "redacted_thinking":
-			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: r.ParentToolUseID, Kind: ir.ItemReasoning, Text: b.Thinking, Native: b.Type}))
+			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: r.ParentToolUseID, Kind: protocol.ItemReasoning, Text: b.Thinking, Native: b.Type}))
 		case "tool_use":
-			call := &ir.ToolCall{Name: b.Name, Class: agent.ClassOf(toolClass, b.Name), Input: b.Input}
+			call := &protocol.ToolCall{Name: b.Name, Class: agent.ClassOf(toolClass, b.Name), Input: b.Input}
 			d.tools[b.ID] = call
 			d.paren[b.ID] = r.ParentToolUseID
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: b.ID, ParentID: r.ParentToolUseID, Kind: ir.ItemToolCall, Tool: call, Native: "tool_use"}))
+			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: b.ID, ParentID: r.ParentToolUseID, Kind: protocol.ItemToolCall, Tool: call, Native: "tool_use"}))
 		}
 	}
 	if !d.hasStream(msgID) {
@@ -296,7 +297,7 @@ func (d *Decoder) hasStream(msgID string) bool {
 	return ok
 }
 
-func (d *Decoder) user(r record) []ir.Event {
+func (d *Decoder) user(r record) []protocol.Event {
 	if r.IsReplay {
 		return d.replay(r)
 	}
@@ -304,7 +305,7 @@ func (d *Decoder) user(r record) []ir.Event {
 	if !ok {
 		return nil
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	for _, b := range blocks {
 		if b.Type != "tool_result" {
 			continue
@@ -314,23 +315,23 @@ func (d *Decoder) user(r record) []ir.Event {
 		}
 		call, ok := d.tools[b.ToolUseID]
 		if !ok {
-			call = &ir.ToolCall{Class: ir.ToolOther}
+			call = &protocol.ToolCall{Class: protocol.ToolOther}
 		}
 		delete(d.tools, b.ToolUseID)
 		res := *call
 		res.Output = agent.CapOutput(agent.TextOf(b.Content))
-		status := ir.StatusCompleted
+		status := protocol.StatusCompleted
 		if b.IsError {
-			status = ir.StatusFailed
+			status = protocol.StatusFailed
 		}
 		parent := d.paren[b.ToolUseID]
 		delete(d.paren, b.ToolUseID)
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: b.ToolUseID, ParentID: parent, Kind: ir.ItemToolCall, Status: status, Tool: &res, Native: "tool_result"}))
+		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: b.ToolUseID, ParentID: parent, Kind: protocol.ItemToolCall, Status: status, Tool: &res, Native: "tool_result"}))
 	}
 	return out
 }
 
-func (d *Decoder) commandLifecycle(r record) []ir.Event {
+func (d *Decoder) commandLifecycle(r record) []protocol.Event {
 	if r.CommandUUID == "" {
 		return nil
 	}
@@ -378,7 +379,7 @@ func (d *Decoder) addUsage(u *usage, cost float64) {
 	d.segUsage.CostUSD += cost
 }
 
-func (d *Decoder) result(r record) []ir.Event {
+func (d *Decoder) result(r record) []protocol.Event {
 	out := d.open()
 	for _, u := range r.UserMessageUUIDs {
 		delete(d.pendingSteers, u)
@@ -395,7 +396,7 @@ func (d *Decoder) result(r record) []ir.Event {
 		}
 		if r.TerminalReason == "aborted_tools" {
 			for id, call := range d.tools {
-				out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: d.paren[id], Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call}))
+				out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: d.paren[id], Kind: protocol.ItemToolCall, Status: protocol.StatusInterrupted, Tool: call}))
 			}
 			clear(d.tools)
 			clear(d.paren)
@@ -414,21 +415,21 @@ func (d *Decoder) result(r record) []ir.Event {
 	return append(out, d.finishResult(r)...)
 }
 
-func (d *Decoder) finishResult(r record) []ir.Event {
-	var out []ir.Event
-	var u *ir.Usage
-	if r.Usage != nil || d.segUsage != (ir.Usage{}) {
+func (d *Decoder) finishResult(r record) []protocol.Event {
+	var out []protocol.Event
+	var u *protocol.Usage
+	if r.Usage != nil || d.segUsage != (protocol.Usage{}) {
 		d.addUsage(r.Usage, r.TotalCostUSD)
 		cp := d.segUsage
 		u = &cp
 		out = append(out, agent.UsageUpdated(d.turn, *u))
 	}
-	status, msg := ir.TurnOK, ""
+	status, msg := protocol.TurnOK, ""
 	switch {
 	case d.interrupted:
-		status = ir.TurnInterrupted
+		status = protocol.TurnInterrupted
 	case r.IsError || r.Subtype != "success":
-		status = ir.TurnFailed
+		status = protocol.TurnFailed
 		msg = r.Result
 		if msg == "" && len(r.Errors) > 0 {
 			msg = r.Errors[0]
@@ -438,11 +439,11 @@ func (d *Decoder) finishResult(r record) []ir.Event {
 		}
 	}
 	for id, call := range d.tools {
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, ParentID: d.paren[id], Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call}))
+		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, ParentID: d.paren[id], Kind: protocol.ItemToolCall, Status: protocol.StatusInterrupted, Tool: call}))
 	}
 	clear(d.tools)
 	clear(d.paren)
-	if status == ir.TurnOK && r.StopReason != "tool_use" {
+	if status == protocol.TurnOK && r.StopReason != "tool_use" {
 		msg = r.Result
 		if msg == "" {
 			msg = d.answer()
@@ -450,7 +451,7 @@ func (d *Decoder) finishResult(r record) []ir.Event {
 	}
 	out = append(out, agent.TurnCompleted(d.turn, status, msg, u))
 	d.turn, d.interrupted, d.clearing, d.steered = "", false, false, false
-	d.heldResult, d.segUsage = nil, ir.Usage{}
+	d.heldResult, d.segUsage = nil, protocol.Usage{}
 	clear(d.pendingSteers)
 	d.resetAnswer()
 	clear(d.block)
@@ -488,14 +489,14 @@ func (d *Decoder) answer() string {
 	return strings.Join(d.answerText, "\n")
 }
 
-func (d *Decoder) replay(r record) []ir.Event {
+func (d *Decoder) replay(r record) []protocol.Event {
 	if r.UUID != "" {
 		delete(d.pendingSteers, r.UUID)
 	}
 	if len(d.inputs) == 0 {
 		return nil
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	n := d.stale(r)
 	for _, in := range d.inputs[:n] {
 		out = append(out, agent.UserMessage(in.id, in.text))
@@ -511,7 +512,7 @@ func (d *Decoder) replay(r record) []ir.Event {
 	if d.turn == "" {
 		d.read = true
 	}
-	return append(out, agent.ItemCompleted(d.turn, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text}))
+	return append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text}))
 }
 
 func (d *Decoder) stale(r record) int {
@@ -553,20 +554,20 @@ func replayTexts(r record) []string {
 	return out
 }
 
-func (d *Decoder) system(r record) []ir.Event {
+func (d *Decoder) system(r record) []protocol.Event {
 	switch r.Subtype {
 	case "init":
 		return d.init(r)
 	case "compact_boundary":
 		out := d.open()
-		return append(out, agent.ItemCompleted(d.turn, ir.Item{ID: agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.turns)), Kind: ir.ItemCompaction, Native: "compact_boundary"}))
+		return append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: agent.RunScoped(d.Run, fmt.Sprintf("compact-%d", d.turns)), Kind: protocol.ItemCompaction, Native: "compact_boundary"}))
 	case "api_retry":
-		return []ir.Event{agent.Notice(d.turn, "warn", "retry", fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries))}
+		return []protocol.Event{agent.Notice(d.turn, "warn", "retry", fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries))}
 	}
 	return nil
 }
 
-func (d *Decoder) init(r record) []ir.Event {
+func (d *Decoder) init(r record) []protocol.Event {
 	if r.Model != "" {
 		d.model = r.Model
 	}
@@ -574,7 +575,7 @@ func (d *Decoder) init(r record) []ir.Event {
 		d.names = r.SlashCommands
 	}
 	d.terminal = r.TerminalOnly
-	var out []ir.Event
+	var out []protocol.Event
 	reset := false
 	if r.SessionID != "" {
 		moved := d.SessionID != "" && r.SessionID != d.SessionID
@@ -603,7 +604,7 @@ func (d *Decoder) init(r record) []ir.Event {
 	return out
 }
 
-func (d *Decoder) controlResponse(r record) []ir.Event {
+func (d *Decoder) controlResponse(r record) []protocol.Event {
 	cmds, ok := initCommands(r.Response)
 	if !ok {
 		return nil
@@ -612,26 +613,28 @@ func (d *Decoder) controlResponse(r record) []ir.Event {
 	return d.refresh()
 }
 
-func (d *Decoder) ref() ir.SessionRef { return ir.SessionRef{Kind: d.Kind, NativeID: d.SessionID} }
+func (d *Decoder) ref() protocol.SessionRef {
+	return protocol.SessionRef{Kind: d.Kind, NativeID: d.SessionID}
+}
 
-func (d *Decoder) refresh() []ir.Event {
+func (d *Decoder) refresh() []protocol.Event {
 	cmds := d.commands()
 	if reflect.DeepEqual(cmds, d.cmds) {
 		return nil
 	}
 	d.cmds = cmds
-	return []ir.Event{agent.SessionUpdated(d.ref(), d.model, d.Commands())}
+	return []protocol.Event{agent.SessionUpdated(d.ref(), d.model, d.Commands())}
 }
 
-func (d *Decoder) commands() []ir.Command {
-	var all []ir.Command
+func (d *Decoder) commands() []command.Command {
+	var all []command.Command
 	if d.rich != nil {
-		all = ir.MergeCommands(d.rich, builtinCommands)
+		all = command.Merge(d.rich, builtinCommands)
 	} else {
-		all = ir.MergeCommands(builtinCommands, commandsFromNames(d.names))
+		all = command.Merge(builtinCommands, commandsFromNames(d.names))
 	}
 	if len(d.terminal) > 0 {
-		term := make([]ir.Command, 0, len(d.terminal))
+		term := make([]command.Command, 0, len(d.terminal))
 		for _, raw := range d.terminal {
 			name := strings.TrimPrefix(strings.TrimSpace(raw), "/")
 			if name == "" || strings.HasPrefix(name, "__") {
@@ -639,19 +642,19 @@ func (d *Decoder) commands() []ir.Command {
 			}
 			term = append(term, slash.Terminal(name, ""))
 		}
-		all = ir.MergeCommands(all, term)
+		all = command.Merge(all, term)
 		for i := range all {
 			if slices.ContainsFunc(d.terminal, func(name string) bool {
 				return strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(name), "/"), all[i].Name)
 			}) {
-				all[i].Unsupported = ir.UnsupportedTerminal
+				all[i].Unsupported = command.UnsupportedTerminal
 			}
 		}
 	}
 	return all
 }
 
-func initCommands(raw json.RawMessage) ([]ir.Command, bool) {
+func initCommands(raw json.RawMessage) ([]command.Command, bool) {
 	var res struct {
 		Subtype   string `json:"subtype"`
 		RequestID string `json:"request_id"`
@@ -668,40 +671,40 @@ func initCommands(raw json.RawMessage) ([]ir.Command, bool) {
 	if json.Unmarshal(raw, &res) != nil || res.RequestID != initRequestID || res.Subtype != "success" || len(res.Response.Commands) == 0 {
 		return nil, false
 	}
-	out := make([]ir.Command, 0, len(res.Response.Commands))
+	out := make([]command.Command, 0, len(res.Response.Commands))
 	for _, c := range res.Response.Commands {
 		name := strings.TrimPrefix(strings.TrimSpace(c.Name), "/")
 		if name == "" || strings.HasPrefix(name, "__") {
 			continue
 		}
-		cmd := ir.Command{
+		cmd := command.Command{
 			Name:        name,
 			Description: strings.TrimSpace(c.Description),
 			ArgsHint:    strings.TrimSpace(c.ArgumentHint),
 			Aliases:     c.Aliases,
-			Source:      ir.CommandSkill,
+			Source:      command.SourceSkill,
 		}
 		if c.Builtin {
-			cmd.Source = ir.CommandBuiltin
+			cmd.Source = command.SourceBuiltin
 		}
 		if strings.EqualFold(name, "clear") {
-			cmd.Scope, cmd.Resets = ir.CommandScopeSuper, true
+			cmd.Scope, cmd.Resets = command.ScopeSuper, true
 		}
 		out = append(out, cmd)
 	}
 	return out, true
 }
 
-func commandsFromNames(names []string) []ir.Command {
-	out := make([]ir.Command, 0, len(names))
+func commandsFromNames(names []string) []command.Command {
+	out := make([]command.Command, 0, len(names))
 	for _, raw := range names {
 		name := strings.TrimPrefix(strings.TrimSpace(raw), "/")
 		if name == "" || strings.HasPrefix(name, "__") {
 			continue
 		}
-		c := ir.Command{Name: name, Source: ir.CommandBuiltin}
+		c := command.Command{Name: name, Source: command.SourceBuiltin}
 		if strings.EqualFold(name, "clear") {
-			c.Scope, c.Resets = ir.CommandScopeSuper, true
+			c.Scope, c.Resets = command.ScopeSuper, true
 		}
 		out = append(out, c)
 	}

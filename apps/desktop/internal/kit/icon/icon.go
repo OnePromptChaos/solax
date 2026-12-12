@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 //go:embed icons/*.svg
@@ -71,13 +71,13 @@ var byAction = map[string]*ui.SVG{
 
 func Action(id string) *ui.SVG { return byAction[id] }
 
-var byRuntime = map[ir.Kind]*ui.SVG{
-	ir.KindClaude: Claude,
-	ir.KindCodex:  Codex,
-	ir.KindPi:     Pi,
+var byRuntime = map[protocol.Kind]*ui.SVG{
+	protocol.KindClaude: Claude,
+	protocol.KindCodex:  Codex,
+	protocol.KindPi:     Pi,
 }
 
-func Runtime(k ir.Kind) *ui.SVG {
+func Runtime(k protocol.Kind) *ui.SVG {
 	if svg, ok := byRuntime[k]; ok {
 		return svg
 	}

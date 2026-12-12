@@ -3,12 +3,11 @@ package remote
 import (
 	"cmp"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type RuntimeModel struct {
-	Runtime ir.Kind
+	Runtime protocol.Kind
 	Model   string
 	Effort  string
 }

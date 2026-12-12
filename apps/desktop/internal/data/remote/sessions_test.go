@@ -6,34 +6,34 @@ import (
 	"testing"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func ev(seq uint64, typ ir.EventType) ir.Event {
-	e := ir.Event{Seq: seq}
+func ev(seq uint64, typ protocol.EventType) protocol.Event {
+	e := protocol.Event{Seq: seq}
 	switch typ {
-	case ir.TurnStarted:
-		e.Update = ir.Running(ir.CauseInput)
-	case ir.TurnCompleted:
-		e.Update = ir.Idle(ir.Turn{Status: ir.TurnOK})
-	case ir.ItemStarted:
-		e.Update = ir.StartItem(ir.Item{ID: "a1", Kind: ir.ItemAgentMessage})
+	case protocol.TurnStarted:
+		e.Update = protocol.Running(protocol.CauseInput)
+	case protocol.TurnCompleted:
+		e.Update = protocol.Idle(protocol.Turn{Status: protocol.TurnOK})
+	case protocol.ItemStarted:
+		e.Update = protocol.StartItem(protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage})
 	default:
-		e.Update = ir.Lifecycle(typ, ir.SessionInfo{})
+		e.Update = protocol.Lifecycle(typ, protocol.SessionInfo{})
 	}
 	return e
 }
 
-func done(seq uint64, item string) ir.Event {
-	return ir.Event{Seq: seq, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: item, Kind: ir.ItemAgentMessage})}}
+func done(seq uint64, item string) protocol.Event {
+	return protocol.Event{Seq: seq, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(protocol.Item{ID: item, Kind: protocol.ItemAgentMessage})}}
 }
 
-func note(id string, e ir.Event) protocol.SessionEventNote {
+func note(id string, e protocol.Event) protocol.SessionEventNote {
 	return protocol.SessionEventNote{SessionID: id, Event: e}
 }
 
-func seqs(evs []ir.Event) []uint64 {
+func seqs(evs []protocol.Event) []uint64 {
 	out := make([]uint64, len(evs))
 	for i, e := range evs {
 		out[i] = e.Seq
@@ -44,13 +44,13 @@ func seqs(evs []ir.Event) []uint64 {
 func TestSessionPushes(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.snap.Agents = []protocol.Agent{{ID: "a0", Role: "super", SessionID: "ses_s"}}
-		sv.events["ses_1"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
-		sv.events["ses_s"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
+		sv.events["ses_1"] = []protocol.Event{ev(1, protocol.TurnStarted), ev(2, protocol.ItemStarted)}
+		sv.events["ses_s"] = []protocol.Event{ev(1, protocol.TurnStarted), ev(2, protocol.ItemStarted)}
 	})
 	s, l, _ := connected(t, sv)
 
-	s.sessionEvent(note("ses_x", ev(1, ir.TurnStarted)))
-	s.sessionEvent(note("ses_x", ir.MessageChunk("", "a1", "Hi")))
+	s.sessionEvent(note("ses_x", ev(1, protocol.TurnStarted)))
+	s.sessionEvent(note("ses_x", protocol.MessageChunk("", "a1", "Hi")))
 	if s.data.sessions["ses_x"] != nil {
 		t.Fatal("a push for an unopened session made an entry")
 	}
@@ -58,10 +58,10 @@ func TestSessionPushes(t *testing.T) {
 	release := sv.hold("/v1/sessions/ses_1/events")
 	s.Session("ses_1")
 	s.Session("ses_1")
-	s.sessionEvent(note("ses_1", ev(2, ir.ItemStarted)))
-	s.sessionEvent(note("ses_1", ev(3, ir.ItemStarted)))
-	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "Hel")))
-	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "lo")))
+	s.sessionEvent(note("ses_1", ev(2, protocol.ItemStarted)))
+	s.sessionEvent(note("ses_1", ev(3, protocol.ItemStarted)))
+	s.sessionEvent(note("ses_1", protocol.MessageChunk("", "a1", "Hel")))
+	s.sessionEvent(note("ses_1", protocol.MessageChunk("", "a1", "lo")))
 	release()
 	l.until("session load", func() bool { return s.data.sessions["ses_1"].loaded })
 	ses := s.Session("ses_1")
@@ -72,7 +72,7 @@ func TestSessionPushes(t *testing.T) {
 		t.Fatalf("loads = %d, want 1", n)
 	}
 
-	s.sessionEvent(note("ses_s", ev(3, ir.ItemStarted)))
+	s.sessionEvent(note("ses_s", ev(3, protocol.ItemStarted)))
 	if x := s.data.sessions["ses_s"]; x == nil || len(x.events) != 1 || x.loaded {
 		t.Fatal("a push for the Super Agent session did not wait in a new entry")
 	}
@@ -85,21 +85,21 @@ func TestSessionPushes(t *testing.T) {
 
 func TestSessionLiveEndsWithTurn(t *testing.T) {
 	ses := &session{live: map[string]Live{}}
-	ses.add(ev(1, ir.TurnStarted))
-	ses.add(ir.ThoughtChunk("", "r1", "hm"))
-	ses.add(ev(2, ir.TurnCompleted))
+	ses.add(ev(1, protocol.TurnStarted))
+	ses.add(protocol.ThoughtChunk("", "r1", "hm"))
+	ses.add(ev(2, protocol.TurnCompleted))
 	if len(ses.live) != 0 {
 		t.Fatalf("live after turn end = %+v, want empty", ses.live)
 	}
 
-	ses.add(ev(3, ir.TurnStarted))
-	ses.add(ir.MessageChunk("", "a1", "Hi"))
-	ses.add(ev(2, ir.TurnCompleted))
+	ses.add(ev(3, protocol.TurnStarted))
+	ses.add(protocol.MessageChunk("", "a1", "Hi"))
+	ses.add(ev(2, protocol.TurnCompleted))
 	if ses.live["a1"].Text != "Hi" {
 		t.Fatalf("a stale turn end cleared live %+v", ses.live)
 	}
 
-	ses.add(ev(4, ir.SessionExitedEvent))
+	ses.add(ev(4, protocol.SessionExitedEvent))
 	if len(ses.live) != 0 {
 		t.Fatalf("live after session exit = %+v, want empty", ses.live)
 	}
@@ -107,18 +107,18 @@ func TestSessionLiveEndsWithTurn(t *testing.T) {
 
 func TestSuperAndTaskCommands(t *testing.T) {
 	s := New(func(fn func()) { fn() })
-	probeCmds := []ir.Command{
-		{Name: "new", Scope: ir.CommandScopeSuper},
+	probeCmds := []command.Command{
+		{Name: "new", Scope: command.ScopeSuper},
 		{Name: "compact"},
-		{Name: "vim", Unsupported: ir.UnsupportedTerminal},
+		{Name: "vim", Unsupported: command.UnsupportedTerminal},
 	}
 	s.data.machines = []protocol.Machine{{
 		ID: "mac_1", Name: "mac",
-		Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: probeCmds}},
+		Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: probeCmds}},
 	}}
 	s.data.agents = []protocol.Agent{
-		{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindClaude, MachineID: "mac_1"},
-		{ID: "a_wrk", Name: "coder", Runtime: ir.KindClaude, MachineID: "mac_1"},
+		{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindClaude, MachineID: "mac_1"},
+		{ID: "a_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
 	}
 
 	if got := s.SuperCommands(""); len(got) != 3 || got[0].Name != "new" {
@@ -131,11 +131,11 @@ func TestSuperAndTaskCommands(t *testing.T) {
 
 	ses := s.addSession("ses_w")
 	ses.loaded = true
-	ses.add(ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{
-		Commands: []ir.Command{
-			{Name: "new", Scope: ir.CommandScopeSuper},
+	ses.add(protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{
+		Commands: []command.Command{
+			{Name: "new", Scope: command.ScopeSuper},
 			{Name: "compact"},
-			{Name: "skill:demo", Source: ir.CommandSkill},
+			{Name: "skill:demo", Source: command.SourceSkill},
 		},
 	})}})
 	if got := s.TaskCommands(task); len(got) != 2 || got[1].Name != "skill:demo" {
@@ -146,50 +146,50 @@ func TestSuperAndTaskCommands(t *testing.T) {
 func TestChatAndTaskModel(t *testing.T) {
 	s := New(func(fn func()) { fn() })
 	s.data.agents = []protocol.Agent{
-		{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
-		{ID: "a_wrk", Name: "coder", Runtime: ir.KindPi, Options: map[string]any{"thinking": "low"}},
+		{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
+		{ID: "a_wrk", Name: "coder", Runtime: protocol.KindPi, Options: map[string]any{"thinking": "low"}},
 	}
 	chat := protocol.Chat{ID: "c1", SessionID: "ses_s"}
 
-	want := RuntimeModel{Runtime: ir.KindClaude, Model: "opus", Effort: "high"}
+	want := RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high"}
 	if got := s.ChatModel(chat); got != want {
 		t.Fatalf("ChatModel before the session reports = %+v, want %+v", got, want)
 	}
 
 	sup := s.addSession("ses_s")
 	sup.loaded = true
-	sup.add(ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Model: "claude-opus-5-5"})}})
-	sup.add(ir.Event{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{})}})
+	sup.add(protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Model: "claude-opus-5-5"})}})
+	sup.add(protocol.Event{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{})}})
 	want.Model = "claude-opus-5-5"
 	if got := s.ChatModel(chat); got != want {
 		t.Fatalf("ChatModel after the session reports = %+v, want %+v", got, want)
 	}
 
-	sup.setEvents([]ir.Event{
-		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"})}},
-		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-sonnet-5-5"})}},
-		{Seq: 3, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{})}},
+	sup.setEvents([]protocol.Event{
+		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Ref: protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-opus-5-5"})}},
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionReset, protocol.SessionInfo{Ref: protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-sonnet-5-5"})}},
+		{Seq: 3, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{})}},
 	})
 	if got := s.Session("ses_s").Model; got != "claude-sonnet-5-5" {
 		t.Fatalf("reloaded session model = %q, want the latest one", got)
 	}
 
 	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
-	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: ir.KindPi, Effort: "low"}); got != want {
+	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: protocol.KindPi, Effort: "low"}); got != want {
 		t.Fatalf("TaskModel = %+v, want %+v", got, want)
 	}
 	gone := protocol.Task{ID: "tsk_2", Agent: "removed", SessionID: "ses_s"}
-	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: ir.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
+	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
 		t.Fatalf("TaskModel of a removed agent = %+v, want %+v", got, want)
 	}
 }
 
 func TestSessionReload(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
-		sv.events["ses_1"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
+		sv.events["ses_1"] = []protocol.Event{ev(1, protocol.TurnStarted), ev(2, protocol.ItemStarted)}
 	})
 	s, l, _ := connected(t, sv)
-	add := func(evs ...ir.Event) {
+	add := func(evs ...protocol.Event) {
 		sv.with(func() { sv.events["ses_1"] = append(sv.events["ses_1"], evs...) })
 	}
 	reload := func(what string) Session {
@@ -203,8 +203,8 @@ func TestSessionReload(t *testing.T) {
 
 	s.Session("ses_1")
 	l.until("load", func() bool { return s.data.sessions["ses_1"].loaded })
-	s.sessionEvent(note("ses_1", ir.MessageChunk("", "a1", "Hi")))
-	s.sessionEvent(note("ses_1", ir.ThoughtChunk("", "r1", "hmm")))
+	s.sessionEvent(note("ses_1", protocol.MessageChunk("", "a1", "Hi")))
+	s.sessionEvent(note("ses_1", protocol.ThoughtChunk("", "r1", "hmm")))
 
 	add(done(3, "a1"))
 	ses := reload("item completed")
@@ -212,22 +212,22 @@ func TestSessionReload(t *testing.T) {
 		t.Fatalf("events %v live %+v", got, ses.Live)
 	}
 
-	add(ev(4, ir.TurnCompleted), ev(5, ir.TurnStarted))
+	add(ev(4, protocol.TurnCompleted), ev(5, protocol.TurnStarted))
 	ses = reload("new turn")
 	if len(ses.Live) != 1 {
 		t.Fatalf("a new turn dropped live text: %+v", ses.Live)
 	}
 
-	add(ev(6, ir.TurnCompleted))
+	add(ev(6, protocol.TurnCompleted))
 	ses = reload("turn end")
 	if got := seqs(ses.Events); !slices.Equal(got, []uint64{1, 2, 3, 4, 5, 6}) || len(ses.Live) != 0 {
 		t.Fatalf("events %v live %+v", got, ses.Live)
 	}
 
 	sv.with(func() { sv.afters = nil })
-	add(ev(7, ir.TurnStarted), ev(8, ir.ItemStarted))
+	add(ev(7, protocol.TurnStarted), ev(8, protocol.ItemStarted))
 	s.Reload()
-	s.push(push(t, "session.event", note("ses_1", ev(8, ir.ItemStarted))))
+	s.push(push(t, "session.event", note("ses_1", ev(8, protocol.ItemStarted))))
 	l.until("resync", func() bool { return !s.data.syncing })
 	if got := seqs(s.data.sessions["ses_1"].events); !slices.Equal(got, []uint64{1, 2, 3, 4, 5, 6, 8}) {
 		t.Fatalf("events before the reload = %v", got)
@@ -286,14 +286,14 @@ func TestSessionCap(t *testing.T) {
 func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.snap.Agents = []protocol.Agent{
-			{ID: "a_sup", Name: "solax", Role: "super", Runtime: ir.KindCodex, MachineID: "mac_1", SessionID: "ses_s"},
-			{ID: "a_wrk", Name: "coder", Runtime: ir.KindClaude, MachineID: "mac_1"},
+			{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindCodex, MachineID: "mac_1", SessionID: "ses_s"},
+			{ID: "a_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
 		}
 		sv.snap.Machines = []protocol.Machine{{
 			ID: "mac_1", Name: "mac",
 			Runtimes: []protocol.RuntimeProbe{
-				{Kind: ir.KindCodex, OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true}}},
-				{Kind: ir.KindClaude, OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeFollowUp: true}}},
+				{Kind: protocol.KindCodex, OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeSteer: true}}},
+				{Kind: protocol.KindClaude, OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeFollowUp: true}}},
 			},
 		}}
 		sv.snap.Messages = []protocol.Message{
@@ -301,7 +301,7 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 			{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "human"}, Text: "queued"},
 		}
 		sv.inputs["ses_1"] = []protocol.PendingInput{
-			{ID: "in_1", SessionID: "ses_1", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+			{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
 		}
 	})
 	s, l, _ := connected(t, sv)
@@ -322,7 +322,7 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 
 	s.apply(push(t, "session.inputs", protocol.SessionInputsNote{
 		SessionID: "ses_1",
-		Inputs:    []protocol.PendingInput{{ID: "in_1", SessionID: "ses_1", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "super", Text: "focus BiuBot"}},
+		Inputs:    []protocol.PendingInput{{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "super", Text: "focus BiuBot"}},
 	}))
 	if got := s.Session("ses_1").Inputs; len(got) != 1 || got[0].State != protocol.InputSteering {
 		t.Fatalf("pushed inputs = %+v, want steering", got)
@@ -340,7 +340,7 @@ func TestPlaceholderBusySyncOnLoad(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.noChats = true
 		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
-		sv.events["ses_s"] = []ir.Event{ev(1, ir.TurnStarted), ev(2, ir.ItemStarted)}
+		sv.events["ses_s"] = []protocol.Event{ev(1, protocol.TurnStarted), ev(2, protocol.ItemStarted)}
 	})
 	s, l, _ := connected(t, sv)
 	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
@@ -354,7 +354,7 @@ func TestPlaceholderBusySyncOnLoad(t *testing.T) {
 		t.Fatal("placeholder chat idle after loading an active turn, want busy")
 	}
 
-	sv.with(func() { sv.events["ses_s"] = append(sv.events["ses_s"], ev(3, ir.TurnCompleted)) })
+	sv.with(func() { sv.events["ses_s"] = append(sv.events["ses_s"], ev(3, protocol.TurnCompleted)) })
 	s.Reload()
 	l.until("resync", func() bool { return !s.data.syncing })
 	s.Session("ses_s")

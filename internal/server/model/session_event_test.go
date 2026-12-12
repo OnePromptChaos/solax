@@ -4,7 +4,8 @@ import (
 	"testing"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestMixedSessionHistory(t *testing.T) {
@@ -19,8 +20,8 @@ func TestMixedSessionHistory(t *testing.T) {
 	if err != nil || len(commands) != 1 || commands[0].Name != "old" {
 		t.Fatalf("legacy commands: %v (%v)", commands, err)
 	}
-	info := ir.SessionInfo{Commands: []ir.Command{{Name: "build", ArgsHint: "target"}}}
-	e := ir.NewEvent("", ir.Lifecycle(ir.SessionUpdated, info))
+	info := protocol.SessionInfo{Commands: []command.Command{{Name: "build", ArgsHint: "target"}}}
+	e := protocol.NewEvent("", protocol.Lifecycle(protocol.SessionUpdated, info))
 	e.SessionID, e.Seq = acp.SessionID(id), 2
 	if fresh, err := AddSessionEvent(ctx, WriteDB, id, e); err != nil || !fresh {
 		t.Fatalf("insert: %v (%v)", fresh, err)
@@ -42,7 +43,7 @@ func TestMixedSessionHistory(t *testing.T) {
 		t.Fatalf("ACP commands: %v (%v)", commands, err)
 	}
 	events, err := ListSessionEvents(ctx, ReadDB, id, 0, 10)
-	if err != nil || len(events) != 2 || events[0].Type() != ir.SessionStarted || events[1].Type() != ir.SessionUpdated || events[1].Seq != 2 {
+	if err != nil || len(events) != 2 || events[0].Type() != protocol.SessionStarted || events[1].Type() != protocol.SessionUpdated || events[1].Seq != 2 {
 		t.Fatalf("mixed history: %+v (%v)", events, err)
 	}
 }

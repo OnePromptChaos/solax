@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Agent struct {
@@ -14,7 +14,7 @@ type Agent struct {
 	Name          string
 	Description   string
 	Instructions  string
-	Runtime       ir.Kind
+	Runtime       protocol.Kind
 	Role          AgentRole
 	Model         string
 	Effort        string
@@ -70,7 +70,7 @@ func scanAgent(s scanner) (Agent, error) {
 	if err := s.Scan(&a.ID, &a.MachineID, &a.Name, &a.Description, &a.Instructions, &runtime, &role, &a.Model, &a.Effort, &opts, &a.MaxConcurrent, &deleted, &created); err != nil {
 		return a, mapErr(err)
 	}
-	a.Runtime, a.Role, a.Deleted, a.CreatedAt = ir.Kind(runtime), AgentRole(role), deleted != 0, tm(created)
+	a.Runtime, a.Role, a.Deleted, a.CreatedAt = protocol.Kind(runtime), AgentRole(role), deleted != 0, tm(created)
 	if opts != "" && opts != "{}" {
 		if err := json.Unmarshal([]byte(opts), &a.Options); err != nil {
 			return a, err

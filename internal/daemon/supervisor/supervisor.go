@@ -15,7 +15,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/session"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -33,7 +33,7 @@ const (
 type Config struct {
 	Runtimes    []agent.Runtime
 	Prompt      func(role protocol.SessionRole) (string, error)
-	Plugin      func(kind ir.Kind) string
+	Plugin      func(kind protocol.Kind) string
 	Env         func(e protocol.SessionEnsure) map[string]string
 	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
 	SendTimeout time.Duration
@@ -69,13 +69,13 @@ type running struct {
 	id    string
 	agent string
 	sess  agent.Session
-	caps  ir.Caps
+	caps  protocol.Caps
 	super bool
 
 	mu       sync.Mutex
 	state    *session.Machine
 	queue    *session.Queue
-	cmds     []ir.Command
+	cmds     []command.Command
 	await    awaiting
 	since    uint64
 	heard    time.Time
@@ -128,11 +128,11 @@ func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol
 	return protocol.Ack{OK: true}
 }
 
-func (s *Supervisor) States() map[string]ir.SessionState {
+func (s *Supervisor) States() map[string]protocol.SessionState {
 	s.mu.Lock()
 	all := maps.Clone(s.sessions)
 	s.mu.Unlock()
-	out := make(map[string]ir.SessionState, len(all))
+	out := make(map[string]protocol.SessionState, len(all))
 	for id, r := range all {
 		out[id] = r.state.State()
 	}
@@ -245,7 +245,7 @@ func (s *Supervisor) ensure(ctx context.Context, payload json.RawMessage) error 
 	s.sessions[e.SessionID] = r
 	s.mu.Unlock()
 	ref := sess.Ref()
-	s.report(protocol.SessionStateReport{SessionID: e.SessionID, State: ir.SessionStarting, Ref: &ref})
+	s.report(protocol.SessionStateReport{SessionID: e.SessionID, State: protocol.SessionStarting, Ref: &ref})
 	go s.pump(r)
 	s.cfg.Log.Info("session started", "session", e.SessionID, "agent", e.Agent, "runtime", e.Runtime, "role", e.Role)
 	return nil
@@ -283,8 +283,8 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	defer cancel()
 	waiting := r.await != awaitNothing
 	err := r.send(ctx, in)
-	if err != nil && in.Mode == ir.ModeSteer && errors.Is(err, errs.ErrConflict) {
-		in.Mode, queue = r.route(ir.ModeFollowUp)
+	if err != nil && in.Mode == protocol.ModeSteer && errors.Is(err, errs.ErrConflict) {
+		in.Mode, queue = r.route(protocol.ModeFollowUp)
 		if queue {
 			return r.queue.Push(in)
 		}
@@ -296,65 +296,65 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	return err
 }
 
-func (r *running) route(mode ir.InputMode) (_ ir.InputMode, queue bool) {
+func (r *running) route(mode protocol.InputMode) (_ protocol.InputMode, queue bool) {
 	switch mode {
-	case ir.ModeCommand:
+	case protocol.ModeCommand:
 		return mode, !r.ready()
-	case ir.ModePrompt, ir.ModeFollowUp, ir.ModeSteer:
+	case protocol.ModePrompt, protocol.ModeFollowUp, protocol.ModeSteer:
 	default:
 		return mode, false
 	}
 	if r.ready() {
-		return ir.ModePrompt, false
+		return protocol.ModePrompt, false
 	}
-	if mode == ir.ModePrompt {
-		mode = ir.ModeFollowUp
+	if mode == protocol.ModePrompt {
+		mode = protocol.ModeFollowUp
 	}
 	if r.native(mode) {
 		return mode, false
 	}
-	return ir.ModeFollowUp, true
+	return protocol.ModeFollowUp, true
 }
 
 func (r *running) idle() bool {
-	return r.state.State() == ir.SessionIdle && r.await == awaitNothing
+	return r.state.State() == protocol.SessionIdle && r.await == awaitNothing
 }
 
 func (r *running) ready() bool {
 	return r.idle() && r.queue.Len() == 0
 }
 
-func (r *running) native(mode ir.InputMode) bool {
+func (r *running) native(mode protocol.InputMode) bool {
 	switch {
-	case !r.caps.Native[mode], r.state.State() == ir.SessionStarting, r.await == awaitCommand:
+	case !r.caps.Native[mode], r.state.State() == protocol.SessionStarting, r.await == awaitCommand:
 		return false
-	case mode == ir.ModeSteer:
+	case mode == protocol.ModeSteer:
 		return true
 	}
 	return r.queue.Len() == 0
 }
 
-func (r *running) permit(in ir.Input) error {
+func (r *running) permit(in protocol.Input) error {
 	if r.super {
 		return nil
 	}
-	if c, ok := ir.SuperOnly(r.cmds, in.Text()); ok {
+	if c, ok := command.SuperOnly(r.cmds, in.Text()); ok {
 		return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
 	}
 	return nil
 }
 
-func (r *running) classify(in ir.Input) ir.Input {
+func (r *running) classify(in protocol.Input) protocol.Input {
 	switch in.Mode {
-	case ir.ModePrompt, ir.ModeFollowUp, ir.ModeSteer:
-		if _, ok := ir.FindCommand(r.cmds, in.Text()); ok && r.caps.Native[ir.ModeCommand] {
-			in.Mode = ir.ModeCommand
+	case protocol.ModePrompt, protocol.ModeFollowUp, protocol.ModeSteer:
+		if _, ok := command.Find(r.cmds, in.Text()); ok && r.caps.Native[protocol.ModeCommand] {
+			in.Mode = protocol.ModeCommand
 		}
 	}
 	return in
 }
 
-func (r *running) send(ctx context.Context, in ir.Input) error {
+func (r *running) send(ctx context.Context, in protocol.Input) error {
 	if !r.caps.Native[in.Mode] {
 		return fmt.Errorf("%w: runtime has no mode %q", errs.ErrInvalid, in.Mode)
 	}
@@ -369,25 +369,25 @@ func (r *running) send(ctx context.Context, in ir.Input) error {
 	r.queue.Remember(in.Ref())
 	switch {
 	case acc.Duplicate, acc.Handled:
-	case in.Mode == ir.ModePrompt:
+	case in.Mode == protocol.ModePrompt:
 		r.await, r.since = awaitTurn, since
-	case in.Mode == ir.ModeCommand:
+	case in.Mode == protocol.ModeCommand:
 		r.await, r.since = awaitCommand, since
 	}
 	return nil
 }
 
-func (r *running) observe(e ir.Event) {
+func (r *running) observe(e protocol.Event) {
 	switch e.Type() {
-	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
+	case protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset:
 		if info := e.Session(); info != nil && info.Commands != nil {
 			r.cmds = info.Commands
 		}
-	case ir.TurnStarted, ir.TurnCompleted:
+	case protocol.TurnStarted, protocol.TurnCompleted:
 		if e.Seq > r.since {
 			r.await = awaitNothing
 		}
-	case ir.CommandCompleted:
+	case protocol.CommandCompleted:
 		if r.await == awaitCommand && e.Seq > r.since {
 			r.await = awaitNothing
 		}
@@ -403,11 +403,11 @@ func (s *Supervisor) pump(r *running) {
 		if _, err := r.state.Apply(e); err != nil {
 			s.cfg.Log.Debug("event out of order", "session", r.id, "type", e.Type(), "err", err)
 		}
-		var dropped []ir.Event
+		var dropped []protocol.Event
 		if r.idle() {
 			dropped = s.flush(r)
 		}
-		skip := e.Type() == ir.CommandCompleted && !r.ready()
+		skip := e.Type() == protocol.CommandCompleted && !r.ready()
 		s.arm(r)
 		r.mu.Unlock()
 		if !skip {
@@ -447,14 +447,14 @@ func (s *Supervisor) release(r *running) {
 	}
 	s.mu.Unlock()
 	if current {
-		s.report(protocol.SessionStateReport{SessionID: r.id, State: ir.SessionExited})
+		s.report(protocol.SessionStateReport{SessionID: r.id, State: protocol.SessionExited})
 	}
 }
 
 // publish drops the events of a released session. After a failed Close,
 // the old process can still emit events, and a new session with the same
 // ID shares its sequence counter.
-func (s *Supervisor) publish(r *running, e ir.Event) {
+func (s *Supervisor) publish(r *running, e protocol.Event) {
 	id := r.id
 	s.mu.Lock()
 	if s.sessions[id] != r {
@@ -474,8 +474,8 @@ func (s *Supervisor) publish(r *running, e ir.Event) {
 	}
 }
 
-func (s *Supervisor) flush(r *running) []ir.Event {
-	var dropped []ir.Event
+func (s *Supervisor) flush(r *running) []protocol.Event {
+	var dropped []protocol.Event
 	for r.idle() {
 		batch := r.queue.Next()
 		if len(batch) == 0 {
@@ -521,7 +521,7 @@ func (s *Supervisor) expire(r *running) {
 	}
 	s.cfg.Log.Warn("agent did not answer; stop waiting", "session", r.id, "limit", s.cfg.AwaitLimit)
 	r.await = awaitNothing
-	out := []ir.Event{notice(r.id, "warn", "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
+	out := []protocol.Event{notice(r.id, "warn", "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
 	if r.idle() {
 		out = append(out, s.flush(r)...)
 	}
@@ -532,12 +532,12 @@ func (s *Supervisor) expire(r *running) {
 	}
 }
 
-func merge(batch []ir.Input) ir.Input {
-	if len(batch) == 1 && batch[0].Mode == ir.ModeCommand {
+func merge(batch []protocol.Input) protocol.Input {
+	if len(batch) == 1 && batch[0].Mode == protocol.ModeCommand {
 		return batch[0]
 	}
-	in := ir.Input{Mode: ir.ModePrompt}
-	var images []ir.Image
+	in := protocol.Input{Mode: protocol.ModePrompt}
+	var images []protocol.Image
 	var texts []string
 	for _, q := range batch {
 		if strings.TrimSpace(q.Text()) != "" {
@@ -546,12 +546,12 @@ func merge(batch []ir.Input) ir.Input {
 		in.Reminders = append(in.Reminders, q.Reminders...)
 		images = append(images, q.Images()...)
 	}
-	in.PromptRequest = ir.Prompt(strings.Join(texts, "\n\n---\n\n"), batch[len(batch)-1].Ref(), images...)
+	in.PromptRequest = protocol.Prompt(strings.Join(texts, "\n\n---\n\n"), batch[len(batch)-1].Ref(), images...)
 	in.SessionID = batch[0].SessionID
 	return in
 }
 
-func dropNotice(sessionID string, in ir.Input, err error) ir.Event {
+func dropNotice(sessionID string, in protocol.Input, err error) protocol.Event {
 	text := strings.Join(strings.Fields(in.Text()), " ")
 	if r := []rune(text); len(r) > dropPreview {
 		text = string(r[:dropPreview]) + "…"
@@ -560,10 +560,10 @@ func dropNotice(sessionID string, in ir.Input, err error) ir.Event {
 	if text == "" {
 		msg = fmt.Sprintf("input was not sent: %v", err)
 	}
-	return notice(sessionID, "error", ir.NoticeInputDropped, msg)
+	return notice(sessionID, "error", protocol.NoticeInputDropped, msg)
 }
 
-func notice(sessionID, level, code, msg string) ir.Event {
+func notice(sessionID, level, code, msg string) protocol.Event {
 	e := agent.Notice("", level, code, msg)
 	e.SessionID, e.At = acp.SessionID(sessionID), time.Now().UTC()
 	return e

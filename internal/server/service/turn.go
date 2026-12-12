@@ -5,7 +5,8 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const noteClip = 1000
@@ -14,72 +15,72 @@ func involvesSuper(j model.Task) bool {
 	return j.RequestedBy == model.AuthorSuper || j.TurnBy == model.AuthorSuper
 }
 
-func inputMode(state model.TaskState, mode ir.InputMode) ir.InputMode {
-	if mode == ir.ModeSteer && state == model.TaskRunning {
-		return ir.ModeSteer
+func inputMode(state model.TaskState, mode protocol.InputMode) protocol.InputMode {
+	if mode == protocol.ModeSteer && state == model.TaskRunning {
+		return protocol.ModeSteer
 	}
-	return ir.ModeFollowUp
+	return protocol.ModeFollowUp
 }
 
-func turnAfterInput(j model.Task, actor model.AuthorKind, mode ir.InputMode) (turnBy model.AuthorKind, note bool) {
+func turnAfterInput(j model.Task, actor model.AuthorKind, mode protocol.InputMode) (turnBy model.AuthorKind, note bool) {
 	turnBy = actor
-	if mode == ir.ModeSteer {
+	if mode == protocol.ModeSteer {
 		turnBy = j.TurnBy
 	}
 	return turnBy, actor != model.AuthorSuper && involvesSuper(j)
 }
 
-func finishMode(j model.Task) ir.InputMode {
+func finishMode(j model.Task) protocol.InputMode {
 	switch {
 	case j.TurnBy == model.AuthorSuper:
-		return ir.ModeFollowUp
+		return protocol.ModeFollowUp
 	case j.RequestedBy == model.AuthorSuper:
-		return ir.ModeNote
+		return protocol.ModeNote
 	}
 	return ""
 }
 
-func cancelMode(j model.Task, actor model.AuthorKind) ir.InputMode {
+func cancelMode(j model.Task, actor model.AuthorKind) protocol.InputMode {
 	if actor != model.AuthorSuper && involvesSuper(j) {
-		return ir.ModeNote
+		return protocol.ModeNote
 	}
 	return ""
 }
 
-func inputNote(j model.Task, agent string, mode ir.InputMode, text string) string {
+func inputNote(j model.Task, agent string, mode protocol.InputMode, text string) string {
 	verb := "followed up"
-	if mode == ir.ModeSteer {
+	if mode == protocol.ModeSteer {
 		verb = "steered"
 	}
 	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, taskTag(j), agent, clip(text, noteClip))
 }
 
-func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.ID, ok bool) {
+func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []model.ID, ok bool) {
 	var notes, events, texts []string
 	wake := false
 	hasPrompt := false
-	in.Mode = ir.ModeSteer
+	in.Mode = protocol.ModeSteer
 	for _, p := range pending {
 		if !p.System && isCommand(cmds, p.Mode, p.Text) {
 			if !wake {
-				return ir.Input{Mode: p.Mode, PromptRequest: ir.Prompt(p.Text, "")}, []model.ID{p.ID}, true
+				return protocol.Input{Mode: p.Mode, PromptRequest: protocol.Prompt(p.Text, "")}, []model.ID{p.ID}, true
 			}
 			break
 		}
-		if hasPrompt && p.Mode != ir.ModeNote {
+		if hasPrompt && p.Mode != protocol.ModeNote {
 			break
 		}
 		used = append(used, p.ID)
-		if p.Mode == ir.ModeNote {
+		if p.Mode == protocol.ModeNote {
 			notes = append(notes, "- "+strings.ReplaceAll(p.Text, "\n", "\n  "))
 			continue
 		}
 		wake = true
-		if p.Mode == ir.ModePrompt {
+		if p.Mode == protocol.ModePrompt {
 			hasPrompt = true
 		}
-		if p.Mode != ir.ModeSteer {
-			in.Mode = ir.ModeFollowUp
+		if p.Mode != protocol.ModeSteer {
+			in.Mode = protocol.ModeFollowUp
 		}
 		if p.System {
 			events = append(events, p.Text)
@@ -88,9 +89,9 @@ func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.
 		}
 	}
 	if !wake {
-		return ir.Input{}, nil, false
+		return protocol.Input{}, nil, false
 	}
-	in.PromptRequest = ir.Prompt(strings.Join(texts, "\n\n---\n\n"), "")
+	in.PromptRequest = protocol.Prompt(strings.Join(texts, "\n\n---\n\n"), "")
 	if len(notes) > 0 {
 		in.Reminders = []string{"[context]\n" + strings.Join(notes, "\n")}
 	}
@@ -98,13 +99,13 @@ func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.
 	return in, used, true
 }
 
-func isCommand(cmds []ir.Command, mode ir.InputMode, text string) bool {
+func isCommand(cmds []command.Command, mode protocol.InputMode, text string) bool {
 	switch mode {
-	case ir.ModeCommand:
+	case protocol.ModeCommand:
 		return true
-	case ir.ModeNote:
+	case protocol.ModeNote:
 		return false
 	}
-	_, ok := ir.FindCommand(cmds, text)
+	_, ok := command.Find(cmds, text)
 	return ok
 }

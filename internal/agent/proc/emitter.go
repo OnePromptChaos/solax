@@ -5,7 +5,7 @@ import (
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Emitter struct {
@@ -14,19 +14,19 @@ type Emitter struct {
 
 	mu     sync.Mutex
 	seq    uint64
-	queue  []ir.Event
+	queue  []protocol.Event
 	closed bool
 	wake   chan struct{}
-	out    chan ir.Event
+	out    chan protocol.Event
 }
 
 func NewEmitter(sessionID string) *Emitter {
-	e := &Emitter{sessionID: sessionID, now: time.Now, wake: make(chan struct{}, 1), out: make(chan ir.Event, 64)}
+	e := &Emitter{sessionID: sessionID, now: time.Now, wake: make(chan struct{}, 1), out: make(chan protocol.Event, 64)}
 	go e.forward()
 	return e
 }
 
-func (e *Emitter) Events() <-chan ir.Event { return e.out }
+func (e *Emitter) Events() <-chan protocol.Event { return e.out }
 
 func (e *Emitter) Emitted() uint64 {
 	e.mu.Lock()
@@ -34,7 +34,7 @@ func (e *Emitter) Emitted() uint64 {
 	return e.seq
 }
 
-func (e *Emitter) Emit(evs ...ir.Event) {
+func (e *Emitter) Emit(evs ...protocol.Event) {
 	if len(evs) == 0 {
 		return
 	}

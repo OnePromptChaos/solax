@@ -1,4 +1,4 @@
-package ir
+package protocol
 
 import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"

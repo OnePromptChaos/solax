@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var t0 = time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
@@ -36,8 +36,8 @@ func seed(t *testing.T) (Owner, Agent, Agent) {
 	ctx := context.Background()
 	o := Owner{ID: "own_1", CreatedAt: t0}
 	m := Machine{ID: "mch_1", OwnerID: o.ID, Name: "mac", State: MachineApproved, TokenHash: "h1"}
-	a := Agent{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: ir.KindClaude}
-	b := Agent{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: ir.KindCodex}
+	a := Agent{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: protocol.KindClaude}
+	b := Agent{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: protocol.KindCodex}
 	atomic_(t, func(tx *sql.Tx) error {
 		return errors.Join(
 			SaveOwner(ctx, tx, o),
@@ -69,7 +69,7 @@ func TestTopology(t *testing.T) {
 
 	err := Snapshot(ctx, func(tx *sql.Tx) error {
 		got, err := GetAgentByName(ctx, tx, "backend")
-		if err != nil || got.ID != a.ID || got.Runtime != ir.KindClaude {
+		if err != nil || got.ID != a.ID || got.Runtime != protocol.KindClaude {
 			t.Fatalf("AgentByName = %+v, %v", got, err)
 		}
 		if _, err := GetMachine(ctx, tx, "mch_x"); !errors.Is(err, errs.ErrNotFound) {
@@ -86,7 +86,7 @@ func TestTopology(t *testing.T) {
 	}
 
 	err = Atomic(ctx, func(tx *sql.Tx) error {
-		return SaveAgent(ctx, tx, Agent{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: ir.KindPi})
+		return SaveAgent(ctx, tx, Agent{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: protocol.KindPi})
 	})
 	if !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("duplicate agent: %v", err)
@@ -189,8 +189,8 @@ func TestSessions(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	_, a, _ := seed(t)
-	ses := Session{ID: "ses_1", AgentID: a.ID, TaskID: "tsk_1", State: ir.SessionIdle,
-		Ref: &ir.SessionRef{Kind: ir.KindClaude, NativeID: "abc"}, UpdatedAt: t0}
+	ses := Session{ID: "ses_1", AgentID: a.ID, TaskID: "tsk_1", State: protocol.SessionIdle,
+		Ref: &protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "abc"}, UpdatedAt: t0}
 	atomic_(t, func(tx *sql.Tx) error { return SaveSession(ctx, tx, ses) })
 	err := Snapshot(ctx, func(tx *sql.Tx) error {
 		got, err := GetSession(ctx, tx, ses.ID)
@@ -352,12 +352,12 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 	open(t)
 	o, a, _ := seed(t)
 	ctx := context.Background()
-	add := func(id ID, mode ir.InputMode, at time.Time) {
+	add := func(id ID, mode protocol.InputMode, at time.Time) {
 		atomic_(t, func(tx *sql.Tx) error {
 			return AddInput(ctx, tx, Input{ID: id, SessionID: "ses_1", Mode: mode, Text: string(id), CreatedAt: at})
 		})
 	}
-	add("inp_1", ir.ModeNote, t0)
+	add("inp_1", protocol.ModeNote, t0)
 	if ids, err := ListPendingSessions(ctx, ReadDB); err != nil || len(ids) != 0 {
 		t.Fatalf("pending with only a note = %v, %v; want none", ids, err)
 	}
@@ -367,7 +367,7 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 		t.Fatalf("pending = %v, %v; want ses_1", ids, err)
 	}
 	ins, err := ListPendingInputs(ctx, ReadDB, "ses_1")
-	if err != nil || len(ins) != 2 || ins[0].Mode != ir.ModeNote || ins[1].Mode != ir.ModeFollowUp {
+	if err != nil || len(ins) != 2 || ins[0].Mode != protocol.ModeNote || ins[1].Mode != protocol.ModeFollowUp {
 		t.Fatalf("inputs = %+v, %v", ins, err)
 	}
 

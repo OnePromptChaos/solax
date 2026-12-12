@@ -9,7 +9,6 @@ import (
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -17,8 +16,8 @@ func TestMultiChatIsolation(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a',
-		agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"},
-		agentDef{Name: "coder", Runtime: ir.KindClaude},
+		agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"},
+		agentDef{Name: "coder", Runtime: protocol.KindClaude},
 	)
 
 	c1, err := service.CreateChat(ctx, e.human, "")
@@ -86,9 +85,9 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a',
-		agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"},
-		agentDef{Name: "planner", Runtime: ir.KindClaude},
-		agentDef{Name: "coder", Runtime: ir.KindClaude},
+		agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"},
+		agentDef{Name: "planner", Runtime: protocol.KindClaude},
+		agentDef{Name: "coder", Runtime: protocol.KindClaude},
 	)
 	ids := agentIDs(t, e)
 	chat, err := service.CreateChat(ctx, e.human, "")
@@ -124,7 +123,7 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 		t.Fatalf("chat session agent = %q, want the new Super Agent %q", ses.AgentID, ids["planner"])
 	}
 	pending, err := model.ListPendingInputs(ctx, model.ReadDB, ses.ID)
-	if err != nil || len(pending) != 1 || pending[0].Mode != ir.ModeNote {
+	if err != nil || len(pending) != 1 || pending[0].Mode != protocol.ModeNote {
 		t.Fatalf("new session inputs = %+v, %v; want one note", pending, err)
 	}
 	old, err := model.ListPendingInputs(ctx, model.ReadDB, chat.SessionID)
@@ -136,7 +135,7 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 func TestChatTitleFitsRenameLimit(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	long := strings.Repeat("é", 100)
 	if _, err := service.SendToSuper(ctx, e.human, long); err != nil {
 		t.Fatal(err)
@@ -156,7 +155,7 @@ func TestChatTitleFitsRenameLimit(t *testing.T) {
 func TestInterruptUnknownChat(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	if err := service.InterruptSuperChat(ctx, e.human, ""); err != nil {
 		t.Fatalf("interrupt with no chat: %v", err)
 	}
@@ -166,7 +165,7 @@ func TestInterruptUnknownChat(t *testing.T) {
 func TestChatSessionIsUnique(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	c, err := service.CreateChat(ctx, e.human, "")
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +194,7 @@ func agentIDs(t *testing.T, e *env) map[string]model.ID {
 func TestLatestChatMessages(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	c1, err := service.CreateChat(ctx, e.human, "")
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +224,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 	ctx := context.Background()
 	setup := func(t *testing.T) (*env, model.Chat) {
 		e := newEnv(t)
-		e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+		e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 		chat, err := service.CreateChat(ctx, e.human, "")
 		if err != nil {
 			t.Fatal(err)
@@ -283,7 +282,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ses.Live, ses.State = true, ir.SessionIdle
+		ses.Live, ses.State = true, protocol.SessionIdle
 		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
 			t.Fatal(err)
 		}
@@ -300,14 +299,14 @@ func TestStopUnqueuesChat(t *testing.T) {
 		stub(t, &service.Online, func(model.ID) bool { return true })
 		now := e.clock.now()
 		if err := model.AddInput(ctx, model.WriteDB, model.Input{
-			ID: model.NewIDAt(model.PrefixInput, now), SessionID: chat.SessionID, Mode: ir.ModeFollowUp,
+			ID: model.NewIDAt(model.PrefixInput, now), SessionID: chat.SessionID, Mode: protocol.ModeFollowUp,
 			Text: "task t1 finished", System: true, CreatedAt: now,
 		}); err != nil {
 			t.Fatal(err)
 		}
 		claim(t)
 		pending := stop(t, e, chat)
-		if len(pending) != 1 || pending[0].Mode != ir.ModeNote || pending[0].Batch != "" {
+		if len(pending) != 1 || pending[0].Mode != protocol.ModeNote || pending[0].Batch != "" {
 			t.Fatalf("pending = %+v, want one unclaimed note", pending)
 		}
 		chats, err := service.SuperChats(ctx, e.human)
@@ -327,7 +326,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 func TestChatPushWhenSessionStops(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
+	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	chat, err := service.CreateChat(ctx, e.human, "")
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +350,7 @@ func TestChatPushWhenSessionStops(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ses.Live, ses.State = true, ir.SessionBusy
+		ses.Live, ses.State = true, protocol.SessionBusy
 		if err := model.SaveSession(ctx, model.WriteDB, ses); err != nil {
 			t.Fatal(err)
 		}

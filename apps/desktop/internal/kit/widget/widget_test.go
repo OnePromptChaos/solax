@@ -10,7 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -77,11 +77,11 @@ func TestComposerEnterWhileBusy(t *testing.T) {
 func TestComposerSendsTextThatOnlyMatchesUnsupportedCommands(t *testing.T) {
 	var sent []string
 	draft := ui.NewSignal("")
-	cmds := []ir.Command{{Name: "login", Unsupported: ir.UnsupportedTerminal}}
+	cmds := []command.Command{{Name: "login", Unsupported: command.UnsupportedTerminal}}
 	view := func() {
 		Composer{
 			Key: "c", Placeholder: "Write", Draft: draft,
-			Commands: func() []ir.Command { return cmds }, Focus: true,
+			Commands: func() []command.Command { return cmds }, Focus: true,
 			Send: func(s string) { sent = append(sent, s); draft.Set("") },
 		}.View()
 	}
@@ -129,15 +129,15 @@ func TestComposerStop(t *testing.T) {
 func TestComposerSlashMenuAndUnsupported(t *testing.T) {
 	var sent []string
 	draft := ui.NewSignal("")
-	cmds := []ir.Command{
-		{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Scope: ir.CommandScopeSuper},
+	cmds := []command.Command{
+		{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Scope: command.ScopeSuper},
 		{Name: "compact", Description: "Compact context", ArgsHint: "[instructions]"},
-		{Name: "vim", Description: "Toggle Vim mode", Unsupported: ir.UnsupportedTerminal},
+		{Name: "vim", Description: "Toggle Vim mode", Unsupported: command.UnsupportedTerminal},
 	}
 	view := func() {
 		Composer{
 			Key: "c", Placeholder: "Write", Draft: draft,
-			Commands: func() []ir.Command { return cmds }, Focus: true,
+			Commands: func() []command.Command { return cmds }, Focus: true,
 			Send: func(s string) { sent = append(sent, s); draft.Set("") },
 		}.View()
 	}
@@ -348,8 +348,8 @@ func TestPanelChrome(t *testing.T) {
 func TestPendingTray(t *testing.T) {
 	var steered, cancelled []string
 	inputs := []protocol.PendingInput{
-		{ID: "in_1", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
-		{ID: "in_2", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "check callback"},
+		{ID: "in_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+		{ID: "in_2", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "check callback"},
 	}
 	spec := PendingSpec{
 		CanSteer: func() bool { return true },
@@ -379,7 +379,7 @@ func TestRuntimeModelTip(t *testing.T) {
 	if tip := (RuntimeModel{Model: "claude-opus-5-5", Effort: "high"}).Tip(); tip != "" {
 		t.Fatalf("tip with no runtime = %q, want none", tip)
 	}
-	m := RuntimeModel{Runtime: ir.KindCodex}
+	m := RuntimeModel{Runtime: protocol.KindCodex}
 	if got, want := m.Tip(), locales.RuntimeModelTip("codex", locales.ModelDefault(), locales.EffortDefault()); got != want {
 		t.Fatalf("tip = %q, want %q", got, want)
 	}

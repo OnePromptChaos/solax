@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -22,7 +21,7 @@ type Machine struct {
 	Runtimes  []protocol.RuntimeProbe
 }
 
-func (m Machine) HasRuntime(k ir.Kind) bool {
+func (m Machine) HasRuntime(k protocol.Kind) bool {
 	for _, d := range m.Runtimes {
 		if d.Kind == k && d.OK {
 			return true
@@ -31,7 +30,7 @@ func (m Machine) HasRuntime(k ir.Kind) bool {
 	return false
 }
 
-func (m Machine) Reports(k ir.Kind) bool {
+func (m Machine) Reports(k protocol.Kind) bool {
 	for _, d := range m.Runtimes {
 		if d.Kind == k {
 			return true

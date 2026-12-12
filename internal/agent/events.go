@@ -4,61 +4,62 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStarted(ref ir.SessionRef, model string, caps ir.Caps, cmds ...ir.Command) ir.Event {
-	return ir.NewEvent("", ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}))
+func SessionStarted(ref protocol.SessionRef, model string, caps protocol.Caps, cmds ...command.Command) protocol.Event {
+	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}))
 }
 
-func SessionUpdated(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.NewEvent("", ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
+func SessionUpdated(ref protocol.SessionRef, model string, cmds []command.Command) protocol.Event {
+	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
 }
 
-func SessionReset(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.NewEvent("", ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
+func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) protocol.Event {
+	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionReset, protocol.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
 }
 
-func CommandCompleted() ir.Event {
-	return ir.NewEvent("", ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{}))
+func CommandCompleted() protocol.Event {
+	return protocol.NewEvent("", protocol.Lifecycle(protocol.CommandCompleted, protocol.SessionInfo{}))
 }
 
-func SessionExited(ref ir.SessionRef, code int, reason string) ir.Event {
-	return ir.NewEvent("", ir.Lifecycle(ir.SessionExitedEvent, ir.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}))
+func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Event {
+	return protocol.NewEvent("", protocol.Lifecycle(protocol.SessionExitedEvent, protocol.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}))
 }
 
-func TurnStarted(turnID string, cause ir.TurnCause) ir.Event {
-	return ir.NewEvent(turnID, ir.Running(cause))
+func TurnStarted(turnID string, cause protocol.TurnCause) protocol.Event {
+	return protocol.NewEvent(turnID, protocol.Running(cause))
 }
 
-func TurnCompleted(turnID string, status ir.TurnStatus, text string, usage *ir.Usage) ir.Event {
-	t := ir.Turn{Status: status, Usage: usage}
-	if status == ir.TurnOK {
+func TurnCompleted(turnID string, status protocol.TurnStatus, text string, usage *protocol.Usage) protocol.Event {
+	t := protocol.Turn{Status: status, Usage: usage}
+	if status == protocol.TurnOK {
 		t.Answer = &text
 	} else if text != "" {
-		t.Error = &ir.Error{Message: text}
+		t.Error = &protocol.Error{Message: text}
 	}
-	return ir.NewEvent(turnID, ir.Idle(t))
+	return protocol.NewEvent(turnID, protocol.Idle(t))
 }
 
-func ItemStarted(turnID string, it ir.Item) ir.Event {
-	return ir.NewEvent(turnID, ir.StartItem(it))
+func ItemStarted(turnID string, it protocol.Item) protocol.Event {
+	return protocol.NewEvent(turnID, protocol.StartItem(it))
 }
 
-func ItemCompleted(turnID string, it ir.Item) ir.Event {
-	return ir.NewEvent(turnID, ir.FinishItem(it))
+func ItemCompleted(turnID string, it protocol.Item) protocol.Event {
+	return protocol.NewEvent(turnID, protocol.FinishItem(it))
 }
 
-func UsageUpdated(turnID string, u ir.Usage) ir.Event {
-	return ir.NewEvent(turnID, ir.TokenUsage(u))
+func UsageUpdated(turnID string, u protocol.Usage) protocol.Event {
+	return protocol.NewEvent(turnID, protocol.TokenUsage(u))
 }
 
-func Notice(turnID, level, code, msg string) ir.Event {
-	return ir.NewEvent(turnID, ir.NoticeUpdate(ir.Notice{Level: level, Code: code, Message: msg}))
+func Notice(turnID, level, code, msg string) protocol.Event {
+	return protocol.NewEvent(turnID, protocol.NoticeUpdate(protocol.Notice{Level: level, Code: code, Message: msg}))
 }
 
-func UserMessage(id, text string) ir.Event {
-	return ItemCompleted("", ir.Item{ID: id, Kind: ir.ItemUserMessage, Text: text})
+func UserMessage(id, text string) protocol.Event {
+	return ItemCompleted("", protocol.Item{ID: id, Kind: protocol.ItemUserMessage, Text: text})
 }
 
 const MaxToolOutput = 16 << 10
@@ -76,14 +77,14 @@ func CapOutput(s string) string {
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
-func ClassOf(table map[string]ir.ToolClass, name string) ir.ToolClass {
+func ClassOf(table map[string]protocol.ToolClass, name string) protocol.ToolClass {
 	if c, ok := table[name]; ok {
 		return c
 	}
 	if strings.HasPrefix(name, "mcp__") {
-		return ir.ToolMCP
+		return protocol.ToolMCP
 	}
-	return ir.ToolOther
+	return protocol.ToolOther
 }
 
 func TextOf(raw json.RawMessage) string {

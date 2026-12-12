@@ -4,45 +4,45 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestMachineTransitions(t *testing.T) {
 	m := NewMachine()
 	steps := []struct {
-		typ ir.EventType
+		typ protocol.EventType
 		req string
-		in  ir.SessionState
-		out ir.SessionState
+		in  protocol.SessionState
+		out protocol.SessionState
 		ok  bool
 	}{
-		{ir.SessionStarted, "", ir.SessionStarting, ir.SessionIdle, true},
-		{ir.SessionUpdated, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.SessionReset, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.CommandCompleted, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
-		{ir.TurnStarted, "", ir.SessionBusy, ir.SessionBusy, false},
-		{ir.RequestOpened, "r1", ir.SessionBusy, ir.SessionWaiting, true},
-		{ir.TurnCompleted, "", ir.SessionWaiting, ir.SessionIdle, true},
-		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
-		{ir.TurnCompleted, "", ir.SessionBusy, ir.SessionIdle, true},
-		{ir.SessionExitedEvent, "", ir.SessionIdle, ir.SessionExited, true},
-		{ir.TurnStarted, "", ir.SessionExited, ir.SessionExited, false},
+		{protocol.SessionStarted, "", protocol.SessionStarting, protocol.SessionIdle, true},
+		{protocol.SessionUpdated, "", protocol.SessionIdle, protocol.SessionIdle, true},
+		{protocol.SessionReset, "", protocol.SessionIdle, protocol.SessionIdle, true},
+		{protocol.CommandCompleted, "", protocol.SessionIdle, protocol.SessionIdle, true},
+		{protocol.TurnStarted, "", protocol.SessionIdle, protocol.SessionBusy, true},
+		{protocol.TurnStarted, "", protocol.SessionBusy, protocol.SessionBusy, false},
+		{protocol.RequestOpened, "r1", protocol.SessionBusy, protocol.SessionWaiting, true},
+		{protocol.TurnCompleted, "", protocol.SessionWaiting, protocol.SessionIdle, true},
+		{protocol.TurnStarted, "", protocol.SessionIdle, protocol.SessionBusy, true},
+		{protocol.TurnCompleted, "", protocol.SessionBusy, protocol.SessionIdle, true},
+		{protocol.SessionExitedEvent, "", protocol.SessionIdle, protocol.SessionExited, true},
+		{protocol.TurnStarted, "", protocol.SessionExited, protocol.SessionExited, false},
 	}
 	for i, s := range steps {
 		if got := m.State(); got != s.in {
 			t.Fatalf("step %d: state = %q, want %q", i, got, s.in)
 		}
-		e := ir.Event{TurnID: "t1"}
+		e := protocol.Event{TurnID: "t1"}
 		switch s.typ {
-		case ir.TurnStarted:
-			e.Update = ir.Running(ir.CauseInput)
-		case ir.TurnCompleted:
-			e.Update = ir.Idle(ir.Turn{Status: ir.TurnOK})
-		case ir.RequestOpened, ir.RequestResolved:
-			e.Update = ir.RequestState(s.typ, ir.Request{ID: s.req})
+		case protocol.TurnStarted:
+			e.Update = protocol.Running(protocol.CauseInput)
+		case protocol.TurnCompleted:
+			e.Update = protocol.Idle(protocol.Turn{Status: protocol.TurnOK})
+		case protocol.RequestOpened, protocol.RequestResolved:
+			e.Update = protocol.RequestState(s.typ, protocol.Request{ID: s.req})
 		default:
-			e.Update = ir.Lifecycle(s.typ, ir.SessionInfo{})
+			e.Update = protocol.Lifecycle(s.typ, protocol.SessionInfo{})
 		}
 		got, err := m.Apply(e)
 		if s.ok && err != nil {
@@ -59,10 +59,10 @@ func TestMachineTransitions(t *testing.T) {
 
 func TestQueueDedup(t *testing.T) {
 	q := NewQueue()
-	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "bat_1")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "bat_1")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("b", "bat_2")},
+	for _, in := range []protocol.Input{
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "bat_2")},
 	} {
 		if err := q.Push(in); err != nil {
 			t.Fatal(err)
@@ -86,7 +86,7 @@ func TestQueueConcurrent(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := range 100 {
-			_ = q.Push(ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("", string(rune('a'+i%26)))})
+			_ = q.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", string(rune('a'+i%26)))})
 			_ = q.Next()
 		}
 	}()
@@ -104,15 +104,15 @@ func TestQueueConcurrent(t *testing.T) {
 
 func TestQueueNextBoundaries(t *testing.T) {
 	q := NewQueue()
-	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "r1")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("b", "r2")},
-		{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/new", "r3")},
-		{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact", "r4")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("c", "r5")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt(" /compact keep tests", "r6")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("d", "r7")},
-		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/ not a command", "r8")},
+	for _, in := range []protocol.Input{
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "r1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "r2")},
+		{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/new", "r3")},
+		{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "r4")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("c", "r5")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt(" /compact keep tests", "r6")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("d", "r7")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/ not a command", "r8")},
 	} {
 		_ = q.Push(in)
 	}

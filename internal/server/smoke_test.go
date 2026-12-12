@@ -23,7 +23,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -71,7 +70,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		t.Fatal(err)
 	}
 
-	r.fake = &agenttest.FakeRuntime{KindV: ir.KindClaude, TurnDelay: 20 * time.Millisecond}
+	r.fake = &agenttest.FakeRuntime{KindV: protocol.KindClaude, TurnDelay: 20 * time.Millisecond}
 	r.fake.Reply = func(spec agent.SessionSpec, text string) string { return reply(r, spec, text) }
 	for _, o := range opts {
 		o(r.fake)
@@ -80,7 +79,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	cn := conn.New(srv.URL, mtoken,
 		func(ctx context.Context) protocol.Hello {
 			return protocol.Hello{
-				Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Caps: r.fake.Caps()}},
+				Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Caps: r.fake.Caps()}},
 				Sessions: sup.States(),
 			}
 		},
@@ -113,7 +112,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 func (r *rig) addAgent(t *testing.T, name string, super bool) {
 	t.Helper()
 	_, err := r.client.CreateAgent(context.Background(), protocol.CreateAgentRequest{
-		Machine: "mac", Name: name, Runtime: ir.KindClaude, Description: name + " agent", Super: super,
+		Machine: "mac", Name: name, Runtime: protocol.KindClaude, Description: name + " agent", Super: super,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +398,7 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
 	ctx := context.Background()
 	a, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
-		Machine: "mac", Name: "reviewer", Runtime: ir.KindClaude,
+		Machine: "mac", Name: "reviewer", Runtime: protocol.KindClaude,
 		Instructions: "  Review Go code. Report bugs only.\n",
 	})
 	if err != nil {
@@ -551,7 +550,7 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 	ctx := context.Background()
 
 	coder, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
-		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Description: "coder", MaxConcurrent: 1,
+		Machine: "mac", Name: "coder", Runtime: protocol.KindClaude, Description: "coder", MaxConcurrent: 1,
 	})
 	if err != nil || coder.MaxConcurrent != 1 {
 		t.Fatalf("coder = %+v, %v; want MaxConcurrent=1", coder, err)
@@ -721,7 +720,7 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 		}
 		evs, _ := r.client.SessionEvents(ctx, superSes, 0)
 		for _, e := range evs {
-			if e.Type() == ir.TurnStarted {
+			if e.Type() == protocol.TurnStarted {
 				return true
 			}
 		}
@@ -775,7 +774,7 @@ func TestSuperChatsQueueEvictAndResume(t *testing.T) {
 		func(f *agenttest.FakeRuntime) { f.TurnDelay = 600 * time.Millisecond })
 	ctx := context.Background()
 	if _, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
-		Machine: "mac", Name: "router", Runtime: ir.KindClaude, Super: true, MaxConcurrent: 1,
+		Machine: "mac", Name: "router", Runtime: protocol.KindClaude, Super: true, MaxConcurrent: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

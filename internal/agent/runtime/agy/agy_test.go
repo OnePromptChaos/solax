@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakeAgy(t *testing.T) (bin, argsFile string) {
@@ -61,7 +61,7 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 	}
 	defer sess.Close(ctx)
 
-	if _, err := sess.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hello", "r1")}); err != nil {
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hello", "r1")}); err != nil {
 		t.Fatal(err)
 	}
 	var firstAnswer string
@@ -70,7 +70,7 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for turn")
 		case e := <-sess.Events():
-			if e.Type() == ir.TurnCompleted && e.Turn() != nil && e.Turn().Answer != nil {
+			if e.Type() == protocol.TurnCompleted && e.Turn() != nil && e.Turn().Answer != nil {
 				firstAnswer = *e.Turn().Answer
 			}
 		}
@@ -78,16 +78,16 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 	if firstAnswer != "ok-1" {
 		t.Fatalf("firstAnswer = %q, want ok-1", firstAnswer)
 	}
-	if got := sess.Ref(); got.Kind != ir.KindAgy || got.NativeID != "conv-fake" {
+	if got := sess.Ref(); got.Kind != protocol.KindAgy || got.NativeID != "conv-fake" {
 		t.Fatalf("ref = %+v", got)
 	}
 
-	acc, err := sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/model", "")})
+	acc, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/model", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/model = %+v, %v", acc, err)
 	}
 
-	acc, err = sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "")})
+	acc, err = sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear = %+v, %v", acc, err)
 	}
@@ -127,20 +127,20 @@ while :; do sleep 1; done
 	}
 	defer raw.Close(ctx)
 	s := raw.(*session)
-	send := func(mode ir.InputMode, text string) {
+	send := func(mode protocol.InputMode, text string) {
 		t.Helper()
-		if _, err := s.Send(ctx, ir.Input{Mode: mode, PromptRequest: ir.Prompt(text, "")}); err != nil {
+		if _, err := s.Send(ctx, protocol.Input{Mode: mode, PromptRequest: protocol.Prompt(text, "")}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wait := func(typ ir.EventType) ir.Event {
+	wait := func(typ protocol.EventType) protocol.Event {
 		t.Helper()
 		for {
 			select {
 			case <-ctx.Done():
 				t.Fatalf("missing event %s", typ)
 			case ev, ok := <-s.Events():
-				if !ok || (ev.Type() == ir.SessionExitedEvent && typ != ev.Type()) {
+				if !ok || (ev.Type() == protocol.SessionExitedEvent && typ != ev.Type()) {
 					t.Fatalf("session ended before %s: %v", typ, ev.Type())
 				}
 				if ev.Type() == typ {
@@ -149,13 +149,13 @@ while :; do sleep 1; done
 			}
 		}
 	}
-	send(ir.ModePrompt, "first")
-	if ev := wait(ir.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
+	send(protocol.ModePrompt, "first")
+	if ev := wait(protocol.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
 		t.Fatalf("turn ID = %q, want turn-1 in run %q", ev.TurnID, s.dec.Run)
 	}
-	send(ir.ModeInterrupt, "")
-	ev := wait(ir.TurnCompleted)
-	if ev.Turn() == nil || ev.Turn().Status != ir.TurnInterrupted {
+	send(protocol.ModeInterrupt, "")
+	ev := wait(protocol.TurnCompleted)
+	if ev.Turn() == nil || ev.Turn().Status != protocol.TurnInterrupted {
 		t.Fatalf("turn = %+v", ev.Turn())
 	}
 	for {
@@ -178,7 +178,7 @@ while :; do sleep 1; done
 	if err := s.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wait(ir.SessionExitedEvent)
+	wait(protocol.SessionExitedEvent)
 	select {
 	case _, ok := <-s.Events():
 		if ok {
@@ -187,7 +187,7 @@ while :; do sleep 1; done
 	case <-ctx.Done():
 		t.Fatal("event stream did not close")
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("no restart", "")}); err == nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("no restart", "")}); err == nil {
 		t.Fatal("closed session accepted input")
 	}
 }
@@ -205,7 +205,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range evs {
-		if ev.Item() != nil && ev.Item().Kind == ir.ItemUserMessage && ev.Item().ID == "new" {
+		if ev.Item() != nil && ev.Item().Kind == protocol.ItemUserMessage && ev.Item().ID == "new" {
 			return
 		}
 	}
@@ -214,7 +214,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 
 func TestImageInputIsRejected(t *testing.T) {
 	s := &session{}
-	if _, err := s.Send(context.Background(), ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("", "", []ir.Image{{MimeType: "image/png", Data: "sample"}}...)}); err == nil {
+	if _, err := s.Send(context.Background(), protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("", "", []protocol.Image{{MimeType: "image/png", Data: "sample"}}...)}); err == nil {
 		t.Fatal("image input was accepted")
 	}
 }

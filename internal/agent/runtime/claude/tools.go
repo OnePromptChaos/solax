@@ -1,17 +1,17 @@
 package claude
 
-import "github.com/austiecodes/solax/pkg/ir"
+import "github.com/austiecodes/solax/pkg/protocol"
 
-var toolClass = map[string]ir.ToolClass{
-	"Bash":         ir.ToolShell,
-	"Read":         ir.ToolFileRead,
-	"Grep":         ir.ToolFileSearch,
-	"Glob":         ir.ToolFileSearch,
-	"Edit":         ir.ToolFileChange,
-	"Write":        ir.ToolFileChange,
-	"NotebookEdit": ir.ToolFileChange,
-	"WebFetch":     ir.ToolWeb,
-	"WebSearch":    ir.ToolWeb,
-	"Agent":        ir.ToolSubagent,
-	"Task":         ir.ToolSubagent,
+var toolClass = map[string]protocol.ToolClass{
+	"Bash":         protocol.ToolShell,
+	"Read":         protocol.ToolFileRead,
+	"Grep":         protocol.ToolFileSearch,
+	"Glob":         protocol.ToolFileSearch,
+	"Edit":         protocol.ToolFileChange,
+	"Write":        protocol.ToolFileChange,
+	"NotebookEdit": protocol.ToolFileChange,
+	"WebFetch":     protocol.ToolWeb,
+	"WebSearch":    protocol.ToolWeb,
+	"Agent":        protocol.ToolSubagent,
+	"Task":         protocol.ToolSubagent,
 }

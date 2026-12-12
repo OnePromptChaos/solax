@@ -5,28 +5,29 @@ import (
 	"fmt"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Runtime interface {
-	Kind() ir.Kind
+	Kind() protocol.Kind
 	Probe(ctx context.Context) (Probe, error)
 	Start(ctx context.Context, spec SessionSpec) (Session, error)
 }
 
 type Session interface {
-	Ref() ir.SessionRef
-	Caps() ir.Caps
-	Send(ctx context.Context, in ir.Input) (Accepted, error)
+	Ref() protocol.SessionRef
+	Caps() protocol.Caps
+	Send(ctx context.Context, in protocol.Input) (Accepted, error)
 	Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error
-	Events() <-chan ir.Event
+	Events() <-chan protocol.Event
 	Emitted() uint64
 	Close(ctx context.Context) error
 }
 
 type SessionSpec struct {
 	SessionID    string
-	Resume       *ir.SessionRef
+	Resume       *protocol.SessionRef
 	Dir          string
 	Model        string
 	Effort       string
@@ -47,8 +48,8 @@ type Probe struct {
 	Version  string
 	OK       bool
 	Problem  string
-	Caps     ir.Caps
-	Commands []ir.Command
+	Caps     protocol.Caps
+	Commands []command.Command
 }
 
 type Accepted struct {
@@ -57,7 +58,7 @@ type Accepted struct {
 	Handled   bool
 }
 
-func Find(ds []Runtime, k ir.Kind) (Runtime, error) {
+func Find(ds []Runtime, k protocol.Kind) (Runtime, error) {
 	for _, d := range ds {
 		if d.Kind() == k {
 			return d, nil

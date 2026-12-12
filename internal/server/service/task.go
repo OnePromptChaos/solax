@@ -8,7 +8,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -78,7 +78,7 @@ func dispatch(ctx context.Context, tx *sql.Tx, a model.Actor, agentRef, projectR
 	if err := model.SaveTask(ctx, tx, j); err != nil {
 		return model.Task{}, false, err
 	}
-	return j, launched, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: ir.ModePrompt, Author: a.Kind, Text: prompt, CreatedAt: now})
+	return j, launched, model.AddInput(ctx, tx, model.Input{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: protocol.ModePrompt, Author: a.Kind, Text: prompt, CreatedAt: now})
 }
 
 func projectFor(ctx context.Context, tx *sql.Tx, a model.Actor, ag model.Agent, projectRef string) (model.Project, error) {
@@ -108,7 +108,7 @@ func dispatched(ctx context.Context, j model.Task, launched bool) {
 	Wake()
 }
 
-func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, mode ir.InputMode) (model.Task, error) {
+func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, mode protocol.InputMode) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
@@ -130,13 +130,13 @@ func FollowUp(ctx context.Context, a model.Actor, taskID model.ID, text string, 
 	return j, nil
 }
 
-func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, text string, mode ir.InputMode, post *afterCommit) (model.Task, error) {
+func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, text string, mode protocol.InputMode, post *afterCommit) (model.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return model.Task{}, fmt.Errorf("%w: empty text", errs.ErrInvalid)
 	}
 	switch mode {
-	case "", ir.ModeFollowUp, ir.ModeSteer:
+	case "", protocol.ModeFollowUp, protocol.ModeSteer:
 	default:
 		return model.Task{}, fmt.Errorf("%w: mode %q: want follow_up or steer", errs.ErrInvalid, mode)
 	}
@@ -157,7 +157,7 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 	mode = inputMode(j.State, mode)
 	turnBy, note := turnAfterInput(j, a.Kind, mode)
 	if note {
-		if _, err := superInput(ctx, tx, j.OwnerID, j.ChatID, ir.ModeNote, inputNote(j, ag.Name, mode, text)); err != nil {
+		if _, err := superInput(ctx, tx, j.OwnerID, j.ChatID, protocol.ModeNote, inputNote(j, ag.Name, mode, text)); err != nil {
 			return model.Task{}, err
 		}
 	}
@@ -180,7 +180,7 @@ func followUp(ctx context.Context, tx *sql.Tx, a model.Actor, taskID model.ID, t
 }
 
 func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID, text string) error {
-	if _, _, ok := ir.ParseSlash(text); !ok {
+	if _, _, ok := command.Parse(text); !ok {
 		return nil
 	}
 	cmds, err := commandsFor(ctx, db, ag, sessionID)
@@ -188,17 +188,17 @@ func permitCommand(ctx context.Context, db model.Querier, ag model.Agent, sessio
 		return err
 	}
 	if ag.Role != model.RoleSuper {
-		if c, ok := ir.SuperOnly(cmds, text); ok {
+		if c, ok := command.SuperOnly(cmds, text); ok {
 			return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
 		}
 	}
-	if c, ok := ir.UnsupportedCommand(cmds, text); ok {
+	if c, ok := command.Unsupported(cmds, text); ok {
 		return fmt.Errorf("%w: /%s is not supported: %s", errs.ErrInvalid, c.Name, c.Unsupported)
 	}
 	return nil
 }
 
-func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID) ([]ir.Command, error) {
+func commandsFor(ctx context.Context, db model.Querier, ag model.Agent, sessionID model.ID) ([]command.Command, error) {
 	if sessionID != "" {
 		cmds, err := model.LastSessionCommands(ctx, db, sessionID)
 		if err != nil || len(cmds) > 0 {
@@ -348,32 +348,32 @@ func wireTask(ctx context.Context, j model.Task) protocol.Task {
 	return model.WireTask(j, ag.Name, project)
 }
 
-func applyTaskEvent(j *model.Task, ev ir.Event) bool {
+func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 	if j.State == model.TaskCancelled {
 		return false
 	}
 	switch ev.Type() {
-	case ir.TurnStarted:
+	case protocol.TurnStarted:
 		j.State, j.Result, j.Error = model.TaskRunning, "", ""
 		return true
-	case ir.ItemCompleted:
+	case protocol.ItemCompleted:
 		item := ev.Item()
-		if j.State == model.TaskRunning && item != nil && item.Kind == ir.ItemAgentMessage && strings.TrimSpace(item.Text) != "" {
+		if j.State == model.TaskRunning && item != nil && item.Kind == protocol.ItemAgentMessage && strings.TrimSpace(item.Text) != "" {
 			j.Result = item.Text
 			return true
 		}
-	case ir.TurnCompleted:
+	case protocol.TurnCompleted:
 		turn := ev.Turn()
 		if turn == nil {
 			return false
 		}
 		switch turn.Status {
-		case ir.TurnOK:
+		case protocol.TurnOK:
 			j.State = model.TaskDone
 			if turn.Answer != nil {
 				j.Result = *turn.Answer
 			}
-		case ir.TurnInterrupted:
+		case protocol.TurnInterrupted:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "interrupted"
 		default:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "turn failed"
@@ -382,19 +382,19 @@ func applyTaskEvent(j *model.Task, ev ir.Event) bool {
 			}
 		}
 		return true
-	case ir.CommandCompleted:
+	case protocol.CommandCompleted:
 		if j.State == model.TaskQueued {
 			j.State, j.Result, j.Error = model.TaskDone, "", ""
 			return true
 		}
-	case ir.NoticeEmitted:
+	case protocol.NoticeEmitted:
 		notice := ev.Notice()
-		if notice == nil || notice.Code != ir.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
+		if notice == nil || notice.Code != protocol.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
 			return false
 		}
 		j.State, j.Result, j.Error = model.TaskFailed, "", notice.Message
 		return true
-	case ir.SessionExitedEvent:
+	case protocol.SessionExitedEvent:
 		if !j.State.Terminal() {
 			j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
 			if info := ev.Session(); info != nil && info.Reason != "" {

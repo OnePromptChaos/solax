@@ -1,11 +1,11 @@
-package ir
+package command
 
 import (
 	"slices"
 	"strings"
 )
 
-func ParseSlash(text string) (name, args string, ok bool) {
+func Parse(text string) (name, args string, ok bool) {
 	s := strings.TrimSpace(text)
 	if !strings.HasPrefix(s, "/") {
 		return "", "", false
@@ -25,7 +25,7 @@ func ParseSlash(text string) (name, args string, ok bool) {
 	return name, args, true
 }
 
-func FormatSlash(name, args string) string {
+func Format(name, args string) string {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
 	args = strings.TrimSpace(args)
 	if args == "" {
@@ -50,7 +50,7 @@ func validCommandName(s string) bool {
 	return true
 }
 
-func FilterCommands(cmds []Command, scope CommandScope) []Command {
+func Filter(cmds []Command, scope Scope) []Command {
 	if len(cmds) == 0 {
 		return nil
 	}
@@ -63,7 +63,7 @@ func FilterCommands(cmds []Command, scope CommandScope) []Command {
 	return out
 }
 
-func MatchCommand(cmds []Command, name string) (Command, bool) {
+func Match(cmds []Command, name string) (Command, bool) {
 	for _, c := range cmds {
 		if strings.EqualFold(c.Name, name) {
 			return c, true
@@ -77,34 +77,34 @@ func MatchCommand(cmds []Command, name string) (Command, bool) {
 	return Command{}, false
 }
 
-func ResolveCommand(cmds []Command, text string) (Command, string, bool) {
-	name, args, ok := ParseSlash(text)
+func Resolve(cmds []Command, text string) (Command, string, bool) {
+	name, args, ok := Parse(text)
 	if !ok {
 		return Command{}, "", false
 	}
-	c, ok := MatchCommand(cmds, name)
+	c, ok := Match(cmds, name)
 	if !ok {
 		return Command{}, "", false
 	}
 	return c, args, true
 }
 
-func FindCommand(cmds []Command, text string) (Command, bool) {
-	c, _, ok := ResolveCommand(cmds, text)
+func Find(cmds []Command, text string) (Command, bool) {
+	c, _, ok := Resolve(cmds, text)
 	return c, ok
 }
 
 func SuperOnly(cmds []Command, text string) (Command, bool) {
-	c, ok := FindCommand(cmds, text)
-	return c, ok && c.Scope == CommandScopeSuper
+	c, ok := Find(cmds, text)
+	return c, ok && c.Scope == ScopeSuper
 }
 
-func UnsupportedCommand(cmds []Command, text string) (Command, bool) {
-	c, ok := FindCommand(cmds, text)
+func Unsupported(cmds []Command, text string) (Command, bool) {
+	c, ok := Find(cmds, text)
 	return c, ok && !c.Supported()
 }
 
-func SlashPrefix(draft string) (query string, ok bool) {
+func Prefix(draft string) (query string, ok bool) {
 	s := strings.TrimLeft(draft, " \t")
 	if !strings.HasPrefix(s, "/") {
 		return "", false
@@ -119,8 +119,8 @@ func SlashPrefix(draft string) (query string, ok bool) {
 	return strings.ToLower(rest), true
 }
 
-func SuggestCommands(cmds []Command, scope CommandScope, draft string) []Command {
-	q, ok := SlashPrefix(draft)
+func Suggest(cmds []Command, scope Scope, draft string) []Command {
+	q, ok := Prefix(draft)
 	if !ok {
 		return nil
 	}
@@ -180,7 +180,7 @@ func matchRank(c Command, q string) int {
 	return -1
 }
 
-func MergeCommands(groups ...[]Command) []Command {
+func Merge(groups ...[]Command) []Command {
 	var out []Command
 	names := map[string]int{}
 	for _, g := range groups {

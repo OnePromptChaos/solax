@@ -7,7 +7,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -19,15 +19,15 @@ func Snapshot(now time.Time) remote.Snapshot {
 		Machines: []protocol.Machine{
 			{ID: "mac_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true, LastSeen: now,
 				Runtimes: []protocol.RuntimeProbe{
-					{Kind: "claude", Version: "2.1.0", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
-						{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-						{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
-						{Name: "vim", Description: "Toggle Vim editor mode", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},
+					{Kind: "claude", Version: "2.1.0", OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeSteer: true, protocol.ModeFollowUp: true, protocol.ModeInterrupt: true, protocol.ModeCommand: true}}, Commands: []command.Command{
+						{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+						{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
+						{Name: "vim", Description: "Toggle Vim editor mode", Source: command.SourceBuiltin, Unsupported: command.UnsupportedTerminal},
 					}},
-					{Kind: "pi", Version: "0.9.2", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
-						{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-						{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
-						{Name: "tree", Description: "Browse conversation tree in TUI", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},
+					{Kind: "pi", Version: "0.9.2", OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeSteer: true, protocol.ModeFollowUp: true, protocol.ModeInterrupt: true, protocol.ModeCommand: true}}, Commands: []command.Command{
+						{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+						{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
+						{Name: "tree", Description: "Browse conversation tree in TUI", Source: command.SourceBuiltin, Unsupported: command.UnsupportedTerminal},
 					}},
 					{Kind: "codex", Problem: "not found in PATH"},
 				}},
@@ -69,21 +69,21 @@ func Snapshot(now time.Time) remote.Snapshot {
 			{ID: "m3", Seq: 3, Author: protocol.Author{Kind: "human"}, Text: "can you add another pi as coder?", CreatedAt: now},
 			{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
 		},
-		Sessions: map[string]remote.Session{"ses_3": {Events: []ir.Event{
-			Completed(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
-			Completed(2, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
-			Completed(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: Bash("ls -la")}, now),
-			Completed(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: Bash("go list ./...")}, now),
-			Completed(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
-			Completed(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
-			Completed(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: Bash("cat apps/desktop/README.md")}, now),
-			Completed(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
+		Sessions: map[string]remote.Session{"ses_3": {Events: []protocol.Event{
+			Completed(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
+			Completed(2, protocol.Item{ID: "r1", Kind: protocol.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
+			Completed(3, protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Tool: Bash("ls -la")}, now),
+			Completed(4, protocol.Item{ID: "t2", Kind: protocol.ItemToolCall, Tool: Bash("go list ./...")}, now),
+			Completed(5, protocol.Item{ID: "a1", Kind: protocol.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
+			Completed(6, protocol.Item{ID: "u2", Kind: protocol.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
+			Completed(7, protocol.Item{ID: "t3", Kind: protocol.ItemToolCall, Tool: Bash("cat apps/desktop/README.md")}, now),
+			Completed(8, protocol.Item{ID: "a2", Kind: protocol.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
 		}}},
 	}
 }
 
-func LongSession(now time.Time) []ir.Event {
-	evs := []ir.Event{Completed(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Add a README to the repo."}, now)}
+func LongSession(now time.Time) []protocol.Event {
+	evs := []protocol.Event{Completed(1, protocol.Item{ID: "u1", Kind: protocol.ItemUserMessage, Text: "Add a README to the repo."}, now)}
 	thoughts := []string{
 		"The command failed: unknown command \"job\". The CLI may have changed; the help said \"task send\". Let me check the current help.",
 		"The CLI has been updated: job is now task. The command is solax task send. Let me use that.",
@@ -92,21 +92,21 @@ func LongSession(now time.Time) []ir.Event {
 	for i := range 9 {
 		seq := uint64(2 + 2*i)
 		evs = append(evs,
-			Completed(seq, ir.Item{ID: fmt.Sprintf("r%d", i), Kind: ir.ItemReasoning, Text: thoughts[i%len(thoughts)]}, now),
-			Completed(seq+1, ir.Item{ID: fmt.Sprintf("t%d", i), Kind: ir.ItemToolCall, Tool: Bash(fmt.Sprintf("solax task send tester step %d", i))}, now))
+			Completed(seq, protocol.Item{ID: fmt.Sprintf("r%d", i), Kind: protocol.ItemReasoning, Text: thoughts[i%len(thoughts)]}, now),
+			Completed(seq+1, protocol.Item{ID: fmt.Sprintf("t%d", i), Kind: protocol.ItemToolCall, Tool: Bash(fmt.Sprintf("solax task send tester step %d", i))}, now))
 	}
 	return evs
 }
 
-func Bash(cmd string) *ir.ToolCall {
-	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
+func Bash(cmd string) *protocol.ToolCall {
+	return &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
 }
 
-func Completed(seq uint64, it ir.Item, at time.Time) ir.Event {
+func Completed(seq uint64, it protocol.Item, at time.Time) protocol.Event {
 	if it.Status == "" {
-		it.Status = ir.StatusCompleted
+		it.Status = protocol.StatusCompleted
 	}
-	return ir.Event{Seq: seq, At: at, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(it)}}
+	return protocol.Event{Seq: seq, At: at, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(it)}}
 }
 
 const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };

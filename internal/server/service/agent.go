@@ -11,7 +11,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const DefaultMaxConcurrent = 4
@@ -21,7 +21,7 @@ type AgentSpec struct {
 	Name          string
 	Description   string
 	Instructions  string
-	Runtime       ir.Kind
+	Runtime       protocol.Kind
 	Model         string
 	Effort        string
 	Options       map[string]any
@@ -67,7 +67,7 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(ir.BuiltinKinds, spec.Runtime) && !m.Reports(spec.Runtime) {
+		if !slices.Contains(protocol.BuiltinKinds, spec.Runtime) && !m.Reports(spec.Runtime) {
 			return fmt.Errorf("%w: runtime %q: machine %s does not report it; the built-in runtimes are %s",
 				errs.ErrInvalid, spec.Runtime, m.Name, kindList())
 		}
@@ -165,8 +165,8 @@ func DeleteAgent(ctx context.Context, a model.Actor, ref string) error {
 }
 
 func kindList() string {
-	names := make([]string, len(ir.BuiltinKinds))
-	for i, k := range ir.BuiltinKinds {
+	names := make([]string, len(protocol.BuiltinKinds))
+	for i, k := range protocol.BuiltinKinds {
 		names[i] = string(k)
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]

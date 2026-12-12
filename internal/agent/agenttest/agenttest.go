@@ -12,22 +12,22 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent/framing"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var update = flag.Bool("update", false, "rewrite golden ACP notifications")
 
 type Decoder interface {
-	Decode(record []byte) ([]ir.Event, error)
+	Decode(record []byte) ([]protocol.Event, error)
 }
 
-func Transcript(kind ir.Kind, name string) string {
+func Transcript(kind protocol.Kind, name string) string {
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..", "..")
 	return filepath.Join(root, "testdata", "transcripts", string(kind), name)
 }
 
-func Decode(t *testing.T, d Decoder, path string) []ir.Event {
+func Decode(t *testing.T, d Decoder, path string) []protocol.Event {
 	t.Helper()
 	f, err := os.Open(path)
 	if err != nil {
@@ -40,7 +40,7 @@ func Decode(t *testing.T, d Decoder, path string) []ir.Event {
 	case interface{ NoteInput(id, text string) }:
 		n.NoteInput("input-1", "prompt")
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	r := framing.NewReader(f)
 	for {
 		rec, err := r.Next()
@@ -59,7 +59,7 @@ func Decode(t *testing.T, d Decoder, path string) []ir.Event {
 	return out
 }
 
-func Replay(t *testing.T, d Decoder, path string) []ir.Event {
+func Replay(t *testing.T, d Decoder, path string) []protocol.Event {
 	t.Helper()
 	evs := Decode(t, d, path)
 	for i, e := range evs {
@@ -70,7 +70,7 @@ func Replay(t *testing.T, d Decoder, path string) []ir.Event {
 		if err := acp.Validate[acp.UpdateSessionNotification](data); err != nil {
 			t.Fatalf("event %d: %v: %s", i, err, data)
 		}
-		var decoded ir.Event
+		var decoded protocol.Event
 		if err := json.Unmarshal(data, &decoded); err != nil {
 			t.Fatalf("event %d: %v", i, err)
 		}
@@ -101,25 +101,25 @@ func Replay(t *testing.T, d Decoder, path string) []ir.Event {
 	return evs
 }
 
-func CheckTurns(t *testing.T, evs []ir.Event) {
+func CheckTurns(t *testing.T, evs []protocol.Event) {
 	t.Helper()
 	open := ""
 	items := map[string]bool{}
 	for i, e := range evs {
 		switch e.Type() {
-		case ir.TurnStarted:
+		case protocol.TurnStarted:
 			if open != "" {
 				t.Fatalf("event %d: turn %q started inside turn %q", i, e.TurnID, open)
 			}
 			open = e.TurnID
-		case ir.TurnCompleted:
+		case protocol.TurnCompleted:
 			if open == "" || e.TurnID != open {
 				t.Fatalf("event %d: turn %q completed, open turn %q", i, e.TurnID, open)
 			}
 			open = ""
-		case ir.ItemStarted:
+		case protocol.ItemStarted:
 			items[e.Item().ID] = true
-		case ir.ItemCompleted:
+		case protocol.ItemCompleted:
 			delete(items, e.Item().ID)
 		}
 	}

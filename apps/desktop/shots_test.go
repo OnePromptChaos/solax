@@ -14,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -47,9 +46,9 @@ func TestShots(t *testing.T) {
 				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
 					sup := &s.Agents[1]
-					sup.Runtime, sup.Effort, sup.SessionID = ir.KindClaude, "high", "ses_s"
-					s.Sessions["ses_s"] = remote.Session{Events: []ir.Event{
-						{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Model: "claude-opus-5-5"})}},
+					sup.Runtime, sup.Effort, sup.SessionID = protocol.KindClaude, "high", "ses_s"
+					s.Sessions["ses_s"] = remote.Session{Events: []protocol.Event{
+						{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Model: "claude-opus-5-5"})}},
 					}}
 				})
 			},
@@ -177,10 +176,10 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 }
 
 func followSample(cn *connector) {
-	seedSample(cn, liveSession([]ir.Event{{Seq: 1, At: time.Now(), UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}))
+	seedSample(cn, liveSession([]protocol.Event{{Seq: 1, At: time.Now(), UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.StartItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}))
 }
 
-func liveSession(evs []ir.Event) func(*remote.Snapshot) {
+func liveSession(evs []protocol.Event) func(*remote.Snapshot) {
 	return func(s *remote.Snapshot) {
 		s.Tasks[0].SessionID = "ses_1"
 		s.Sessions["ses_1"] = remote.Session{Events: evs}

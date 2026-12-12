@@ -18,29 +18,30 @@ import (
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var Caps = ir.Caps{
-	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,
-		ir.ModeSteer:     true,
-		ir.ModeFollowUp:  true,
-		ir.ModeNote:      false,
-		ir.ModeInterrupt: true,
-		ir.ModeCommand:   true,
+var Caps = protocol.Caps{
+	Native: map[protocol.InputMode]bool{
+		protocol.ModePrompt:    true,
+		protocol.ModeSteer:     true,
+		protocol.ModeFollowUp:  true,
+		protocol.ModeNote:      false,
+		protocol.ModeInterrupt: true,
+		protocol.ModeCommand:   true,
 	},
 	Requests: false,
 	Deltas:   true,
 	Subagent: true,
 }
 
-var builtinCommands = []ir.Command{
-	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
+var builtinCommands = []command.Command{
+	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
 }
 
-var probeTerminalCommands = []ir.Command{
+var probeTerminalCommands = []command.Command{
 	slash.Terminal("vim", "Toggle Vim editor mode"),
 	slash.Terminal("login", "Sign in through terminal"),
 	slash.Terminal("resume", "Pick a session interactively"),
@@ -50,7 +51,7 @@ var probeTerminalCommands = []ir.Command{
 const initRequestID = "solax-init"
 
 type Config struct {
-	Kind         ir.Kind
+	Kind         protocol.Kind
 	Binary       string
 	StateDir     string
 	InlinePrompt bool
@@ -62,7 +63,7 @@ type Runtime struct {
 
 func New(cfg Config) *Runtime {
 	if cfg.Kind == "" {
-		cfg.Kind = ir.KindClaude
+		cfg.Kind = protocol.KindClaude
 	}
 	if cfg.Binary == "" {
 		cfg.Binary = string(cfg.Kind)
@@ -70,12 +71,12 @@ func New(cfg Config) *Runtime {
 	return &Runtime{cfg: cfg}
 }
 
-func (d *Runtime) Kind() ir.Kind { return d.cfg.Kind }
+func (d *Runtime) Kind() protocol.Kind { return d.cfg.Kind }
 
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
-	cmds := ir.MergeCommands(builtinCommands, probeTerminalCommands)
+	cmds := command.Merge(builtinCommands, probeTerminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
@@ -144,7 +145,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	dec.SessionID = native
 	dec.Run = agent.NewRun()
 	s := &session{
-		ref: ir.SessionRef{Kind: d.cfg.Kind, NativeID: native},
+		ref: protocol.SessionRef{Kind: d.cfg.Kind, NativeID: native},
 		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),
 		dec: dec, seen: map[string]bool{}, log: logw,
 	}
@@ -169,29 +170,29 @@ type session struct {
 	log io.Writer
 
 	mu   sync.Mutex
-	ref  ir.SessionRef
+	ref  protocol.SessionRef
 	dec  *Decoder
 	seen map[string]bool
 	n    int
 }
 
-func (s *session) Ref() ir.SessionRef {
+func (s *session) Ref() protocol.SessionRef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ref
 }
-func (s *session) Caps() ir.Caps           { return Caps }
-func (s *session) Events() <-chan ir.Event { return s.em.Events() }
-func (s *session) Emitted() uint64         { return s.em.Emitted() }
+func (s *session) Caps() protocol.Caps           { return Caps }
+func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
+func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
-func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
+func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if in.Ref() != "" && s.seen[in.Ref()] {
 		return agent.Accepted{Duplicate: true}, nil
 	}
 	switch in.Mode {
-	case ir.ModeInterrupt:
+	case protocol.ModeInterrupt:
 		if !s.dec.Busy() {
 			return agent.Accepted{}, nil
 		}
@@ -202,13 +203,13 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 			"request": map[string]any{"subtype": "interrupt"},
 		})
 		return agent.Accepted{}, err
-	case ir.ModeCommand:
+	case protocol.ModeCommand:
 		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
-	case ir.ModeSteer:
+	case protocol.ModeSteer:
 		if !s.dec.Busy() {
 			return agent.Accepted{}, fmt.Errorf("claude: steer with no open turn: %w", errs.ErrConflict)
 		}
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+		if _, ok := command.Find(s.dec.Commands(), in.Text()); ok {
 			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 		id := s.nextIDLocked(in.Ref())
@@ -219,8 +220,8 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		s.dec.NoteSteer(id, in.Text(), uuid)
 		s.markSeenLocked(in.Ref())
 		return agent.Accepted{}, nil
-	case ir.ModePrompt, ir.ModeFollowUp:
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+	case protocol.ModePrompt, protocol.ModeFollowUp:
+		if _, ok := command.Find(s.dec.Commands(), in.Text()); ok {
 			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 	default:
@@ -230,7 +231,7 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	if err := s.w.Write(userMessage(in)); err != nil {
 		return agent.Accepted{}, err
 	}
-	if _, _, slashOK := ir.ParseSlash(in.Text()); slashOK {
+	if _, _, slashOK := command.Parse(in.Text()); slashOK {
 		s.dec.NoteCommand(id, in.Text())
 	} else {
 		s.dec.NoteInput(id, in.Text())
@@ -258,7 +259,7 @@ func (s *session) slash() slash.Router {
 		Kind:     s.ref.Kind,
 		Commands: s.dec.Commands,
 		Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
-			msgIn := ir.Input{PromptRequest: ir.Prompt(strings.TrimSpace(call.Input.Text()), "", call.Input.Images()...)}
+			msgIn := protocol.Input{PromptRequest: protocol.Prompt(strings.TrimSpace(call.Input.Text()), "", call.Input.Images()...)}
 			if err := s.w.Write(userMessage(msgIn)); err != nil {
 				return agent.Accepted{}, err
 			}
@@ -268,7 +269,7 @@ func (s *session) slash() slash.Router {
 	}
 }
 
-func userMessage(in ir.Input) map[string]any {
+func userMessage(in protocol.Input) map[string]any {
 	content := []map[string]any{}
 	for _, img := range in.Images() {
 		content = append(content, map[string]any{
@@ -285,7 +286,7 @@ func userMessage(in ir.Input) map[string]any {
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }
 
-func steerMessage(in ir.Input, uuid string) map[string]any {
+func steerMessage(in protocol.Input, uuid string) map[string]any {
 	msg := userMessage(in)
 	msg["priority"] = "next"
 	msg["uuid"] = uuid
@@ -297,7 +298,7 @@ func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPe
 }
 
 func (s *session) Close(ctx context.Context) error {
-	_, _ = s.Send(ctx, ir.Input{Mode: ir.ModeInterrupt})
+	_, _ = s.Send(ctx, protocol.Input{Mode: protocol.ModeInterrupt})
 	return s.p.Stop(ctx, 3*time.Second)
 }
 
@@ -316,7 +317,7 @@ func (s *session) pump() {
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
 		for _, e := range evs {
-			if info := e.Session(); e.Type() == ir.SessionReset && info != nil && info.Ref.NativeID != "" {
+			if info := e.Session(); e.Type() == protocol.SessionReset && info != nil && info.Ref.NativeID != "" {
 				s.ref = info.Ref
 			}
 		}
@@ -330,9 +331,9 @@ func (s *session) pump() {
 	}
 	code, _ := s.p.Wait()
 	s.mu.Lock()
-	var tail []ir.Event
+	var tail []protocol.Event
 	if s.dec.Busy() {
-		tail = append(tail, agent.TurnCompleted(s.dec.turn, ir.TurnFailed, "agent process exited", nil))
+		tail = append(tail, agent.TurnCompleted(s.dec.turn, protocol.TurnFailed, "agent process exited", nil))
 	}
 	ref := s.ref
 	s.mu.Unlock()

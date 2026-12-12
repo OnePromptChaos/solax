@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -66,11 +65,11 @@ func TestReleasePlugins(t *testing.T) {
 	if err := Release(dir); err != nil {
 		t.Fatal(err)
 	}
-	for kind, manifest := range map[ir.Kind]string{
-		ir.KindPi:     "package.json",
-		ir.KindClaude: filepath.Join(".claude-plugin", "plugin.json"),
-		ir.KindCodex:  filepath.Join(".codex-plugin", "plugin.json"),
-		ir.KindAgy:    "plugin.json",
+	for kind, manifest := range map[protocol.Kind]string{
+		protocol.KindPi:     "package.json",
+		protocol.KindClaude: filepath.Join(".claude-plugin", "plugin.json"),
+		protocol.KindCodex:  filepath.Join(".codex-plugin", "plugin.json"),
+		protocol.KindAgy:    "plugin.json",
 	} {
 		root := Plugin(dir, kind)
 		for _, p := range []string{

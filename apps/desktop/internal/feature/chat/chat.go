@@ -17,7 +17,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -201,7 +201,7 @@ func (p *Page) View(r *ui.Route) {
 		Key:         "composer",
 		Placeholder: locales.ChatPlaceholder(),
 		Draft:       st.draft,
-		Commands: func() []ir.Command {
+		Commands: func() []command.Command {
 			ch, _ := selected()
 			return p.rem.SuperCommands(ch.SessionID)
 		},

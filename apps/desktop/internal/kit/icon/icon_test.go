@@ -3,7 +3,7 @@ package icon
 import (
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestAction(t *testing.T) {
@@ -16,7 +16,7 @@ func TestAction(t *testing.T) {
 }
 
 func TestRuntime(t *testing.T) {
-	if Runtime(ir.KindClaude) != Claude || Runtime(ir.KindCodex) != Codex || Runtime(ir.KindPi) != Pi {
+	if Runtime(protocol.KindClaude) != Claude || Runtime(protocol.KindCodex) != Codex || Runtime(protocol.KindPi) != Pi {
 		t.Fatal("a builtin runtime has the wrong icon")
 	}
 	if Runtime("claude-fork") != Agent {

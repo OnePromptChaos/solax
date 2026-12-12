@@ -5,21 +5,22 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Session struct {
 	ID        ID
 	AgentID   ID
 	TaskID    ID
-	State     ir.SessionState
-	Ref       *ir.SessionRef
+	State     protocol.SessionState
+	Ref       *protocol.SessionRef
 	Live      bool
 	LastSeq   int64
 	UpdatedAt time.Time
 }
 
-const SessionStopped ir.SessionState = "stopped"
+const SessionStopped protocol.SessionState = "stopped"
 
 const sessionCols = `s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at`
 
@@ -57,9 +58,9 @@ func scanSession(sc scanner) (Session, error) {
 	if err := sc.Scan(&s.ID, &s.AgentID, &s.TaskID, &state, &ref, &live, &s.LastSeq, &updated); err != nil {
 		return s, mapErr(err)
 	}
-	s.State, s.Live, s.UpdatedAt = ir.SessionState(state), live != 0, tm(updated)
+	s.State, s.Live, s.UpdatedAt = protocol.SessionState(state), live != 0, tm(updated)
 	if ref != "" {
-		s.Ref = new(ir.SessionRef)
+		s.Ref = new(protocol.SessionRef)
 		if err := json.Unmarshal([]byte(ref), s.Ref); err != nil {
 			return s, err
 		}
@@ -78,7 +79,7 @@ func limitOr(n int) int {
 	}
 }
 
-func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event) (bool, error) {
+func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e protocol.Event) (bool, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
 		return false, err
@@ -92,15 +93,15 @@ func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event)
 	return n > 0, err
 }
 
-func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int64, limit int) ([]ir.Event, error) {
+func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int64, limit int) ([]protocol.Event, error) {
 	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
 		sessionID, after, limitOr(limit))
 	return collect(rows, err, scanEvent)
 }
 
-func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]ir.Command, error) {
+func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]command.Command, error) {
 	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type IN (?, ?, ?, ?)
-		ORDER BY seq DESC LIMIT 20`, sessionID, ir.SessionStarted, ir.SessionUpdated, ir.SessionReset, "available_commands_update")
+		ORDER BY seq DESC LIMIT 20`, sessionID, protocol.SessionStarted, protocol.SessionUpdated, protocol.SessionReset, "available_commands_update")
 	evs, err := collect(rows, err, scanEvent)
 	if err != nil {
 		return nil, err
@@ -113,8 +114,8 @@ func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]ir.Co
 	return nil, nil
 }
 
-func scanEvent(s scanner) (ir.Event, error) {
-	var e ir.Event
+func scanEvent(s scanner) (protocol.Event, error) {
+	var e protocol.Event
 	var p string
 	if err := s.Scan(&p); err != nil {
 		return e, mapErr(err)

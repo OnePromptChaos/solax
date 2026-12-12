@@ -12,7 +12,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 )
 
 type Composer struct {
@@ -20,7 +20,7 @@ type Composer struct {
 	Placeholder     string
 	PlaceholderFunc func() string
 	Draft           *ui.Signal[string]
-	Commands        func() []ir.Command
+	Commands        func() []command.Command
 	Disabled        func() bool
 	Busy            func() bool
 	CanStop         func() bool
@@ -50,7 +50,7 @@ func (cm Composer) View() {
 		}
 		return true
 	}
-	getCommands := func() []ir.Command {
+	getCommands := func() []command.Command {
 		if cm.Commands == nil {
 			return nil
 		}
@@ -58,7 +58,7 @@ func (cm Composer) View() {
 	}
 
 	unsupName := ui.NewMemo(func() string {
-		u, ok := ir.UnsupportedCommand(getCommands(), cm.Draft.Get())
+		u, ok := command.Unsupported(getCommands(), cm.Draft.Get())
 		if !ok {
 			return ""
 		}
@@ -68,19 +68,19 @@ func (cm Composer) View() {
 	ready := ui.NewMemo(func() bool {
 		return !isDisabled() && !isBusy() && trimmed.Get() != "" && unsupName.Get() == ""
 	})
-	matches := ui.NewMemoFunc(func() []ir.Command {
+	matches := ui.NewMemoFunc(func() []command.Command {
 		draft := cm.Draft.Get()
 		if isDisabled() || isBusy() {
 			return nil
 		}
-		_, hasPrefix := ir.SlashPrefix(draft)
+		_, hasPrefix := command.Prefix(draft)
 		cmds := getCommands()
 		if !hasPrefix || len(cmds) == 0 {
 			return nil
 		}
-		return ir.SuggestCommands(cmds, ir.CommandScopeSuper, draft)
-	}, func(a, b []ir.Command) bool {
-		return slices.EqualFunc(a, b, func(x, y ir.Command) bool {
+		return command.Suggest(cmds, command.ScopeSuper, draft)
+	}, func(a, b []command.Command) bool {
+		return slices.EqualFunc(a, b, func(x, y command.Command) bool {
 			return x.Name == y.Name && x.ArgsHint == y.ArgsHint && x.Description == y.Description && x.Unsupported == y.Unsupported
 		})
 	})
@@ -97,7 +97,7 @@ func (cm Composer) View() {
 		sup int
 	}
 	ui.Watch(func() slashQuery {
-		q, has := ir.SlashPrefix(cm.Draft.Get())
+		q, has := command.Prefix(cm.Draft.Get())
 		return slashQuery{q: q, has: has, sup: countSupported(matches.Get())}
 	}, func(sq, prev slashQuery) {
 		if !sq.has || !prev.has || sq.q != prev.q {
@@ -120,7 +120,7 @@ func (cm Composer) View() {
 		if text == "" || isDisabled() || isBusy() {
 			return
 		}
-		if _, bad := ir.UnsupportedCommand(getCommands(), text); bad {
+		if _, bad := command.Unsupported(getCommands(), text); bad {
 			return
 		}
 		if cm.Send != nil {
@@ -280,7 +280,7 @@ func handleSlashKey(
 	dismissed *ui.Signal[string],
 	revealSeq *ui.Signal[int],
 	pick func(name string),
-	cmds []ir.Command,
+	cmds []command.Command,
 	blocked bool,
 	submit func(string),
 ) bool {
@@ -289,9 +289,9 @@ func handleSlashKey(
 		return enter
 	}
 	text := k.Text()
-	var live []ir.Command
-	if _, ok := ir.SlashPrefix(text); ok && len(cmds) > 0 && text != dismissed.Peek() {
-		live = ir.SuggestCommands(cmds, ir.CommandScopeSuper, text)
+	var live []command.Command
+	if _, ok := command.Prefix(text); ok && len(cmds) > 0 && text != dismissed.Peek() {
+		live = command.Suggest(cmds, command.ScopeSuper, text)
 	}
 	sup := countSupported(live)
 
@@ -323,7 +323,7 @@ func handleSlashKey(
 	if !enter {
 		return false
 	}
-	if _, bad := ir.UnsupportedCommand(cmds, text); bad {
+	if _, bad := command.Unsupported(cmds, text); bad {
 		return true
 	}
 	if sup > 0 {
@@ -337,8 +337,8 @@ func handleSlashKey(
 	return true
 }
 
-func exactCommandToken(cmd ir.Command, draft string) bool {
-	q, ok := ir.SlashPrefix(draft)
+func exactCommandToken(cmd command.Command, draft string) bool {
+	q, ok := command.Prefix(draft)
 	if !ok || q == "" {
 		return false
 	}
@@ -353,7 +353,7 @@ func exactCommandToken(cmd ir.Command, draft string) bool {
 	return false
 }
 
-func countSupported(cmds []ir.Command) int {
+func countSupported(cmds []command.Command) int {
 	n := 0
 	for _, c := range cmds {
 		if c.Supported() {

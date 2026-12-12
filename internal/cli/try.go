@@ -15,7 +15,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/runtime"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func tryCmd(g *globals) *cobra.Command {
@@ -73,7 +73,7 @@ func tryCmd(g *globals) *cobra.Command {
 						return nil
 					}
 					printEvent(out, e, g.json, raw)
-					if e.Type() != ir.TurnCompleted {
+					if e.Type() != protocol.TurnCompleted {
 						continue
 					}
 					if len(inputs) == 0 {
@@ -97,12 +97,12 @@ func tryCmd(g *globals) *cobra.Command {
 }
 
 func send(ctx context.Context, s agent.Session, text string) error {
-	_, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt(text, "")})
+	_, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt(text, "")})
 	return err
 }
 
-func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
-	if e.Type() == ir.ItemDelta && !deltas {
+func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
+	if e.Type() == protocol.ItemDelta && !deltas {
 		return
 	}
 	if asJSON {
@@ -133,7 +133,7 @@ func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
 		} else {
 			line += " " + short(item.Text)
 		}
-	case e.Type() == ir.ItemDelta:
+	case e.Type() == protocol.ItemDelta:
 		if delta, ok := e.TextDelta(); ok {
 			line += fmt.Sprintf(" %s %q", delta.Kind, delta.Text)
 		}

@@ -7,7 +7,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -19,7 +18,7 @@ func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.Ses
 			return err
 		}
 		ses.State, ses.UpdatedAt = r.State, clock()
-		ses.Live = r.State != ir.SessionExited && r.State != model.SessionStopped
+		ses.Live = r.State != protocol.SessionExited && r.State != model.SessionStopped
 		if !ses.Live {
 			ses.State = model.SessionStopped
 		}
@@ -74,36 +73,36 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
 		var consumed bool
 		switch ev.Type() {
-		case ir.SessionStarted:
-			ses.State, ses.Live = ir.SessionIdle, true
+		case protocol.SessionStarted:
+			ses.State, ses.Live = protocol.SessionIdle, true
 			if info := ev.Session(); info != nil {
 				ref := info.Ref
 				ses.Ref = &ref
 			}
-		case ir.SessionUpdated, ir.SessionReset:
-			if info := ev.Session(); info != nil && (ev.Type() == ir.SessionReset || info.Ref.NativeID != "") {
+		case protocol.SessionUpdated, protocol.SessionReset:
+			if info := ev.Session(); info != nil && (ev.Type() == protocol.SessionReset || info.Ref.NativeID != "") {
 				ref := info.Ref
 				ses.Ref = &ref
 			}
-		case ir.TurnStarted:
-			ses.State = ir.SessionBusy
-		case ir.TurnCompleted:
-			ses.State, wake = ir.SessionIdle, true
+		case protocol.TurnStarted:
+			ses.State = protocol.SessionBusy
+		case protocol.TurnCompleted:
+			ses.State, wake = protocol.SessionIdle, true
 			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
 				return err
 			}
-		case ir.CommandCompleted:
+		case protocol.CommandCompleted:
 			wake = true
 			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
 				return err
 			}
-		case ir.ItemCompleted:
-			if item := ev.Item(); item != nil && item.Kind == ir.ItemUserMessage {
+		case protocol.ItemCompleted:
+			if item := ev.Item(); item != nil && item.Kind == protocol.ItemUserMessage {
 				if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(item.ID)); err != nil {
 					return err
 				}
 			}
-		case ir.SessionExitedEvent:
+		case protocol.SessionExitedEvent:
 			ses.State, ses.Live, wake = model.SessionStopped, false, true
 			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
 				return err
@@ -119,7 +118,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 			}
 		} else {
 			switch ev.Type() {
-			case ir.SessionStarted, ir.TurnStarted, ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+			case protocol.SessionStarted, protocol.TurnStarted, protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
 				if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
 					return err
 				}
@@ -179,11 +178,11 @@ func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model
 	return ses, nil
 }
 
-func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after int64, limit int) ([]ir.Event, error) {
+func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after int64, limit int) ([]protocol.Event, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
 		if _, _, _, err := ownedSession(ctx, tx, a, sessionID); err != nil {
 			return err
@@ -271,10 +270,10 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID mo
 		if err != nil {
 			return err
 		}
-		if !ses.Live || ses.State != ir.SessionBusy {
+		if !ses.Live || ses.State != protocol.SessionBusy {
 			return fmt.Errorf("%w: session is not running", errs.ErrConflict)
 		}
-		if !runtimeCaps(m, ag.Runtime).Native[ir.ModeSteer] {
+		if !runtimeCaps(m, ag.Runtime).Native[protocol.ModeSteer] {
 			return fmt.Errorf("%w: runtime %s does not support steering", errs.ErrConflict, ag.Runtime)
 		}
 		in, err := model.GetInput(ctx, tx, inputID)
@@ -294,7 +293,7 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID mo
 		if isCommand(cmds, in.Mode, in.Text) {
 			return fmt.Errorf("%w: slash commands cannot steer a running turn", errs.ErrConflict)
 		}
-		ok, err := model.PromotePendingInput(ctx, tx, sessionID, inputID, ir.ModeSteer)
+		ok, err := model.PromotePendingInput(ctx, tx, sessionID, inputID, protocol.ModeSteer)
 		if err != nil {
 			return err
 		}

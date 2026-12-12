@@ -18,7 +18,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -444,7 +443,7 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.DynamicOn(func() ir.Kind { return agent().Runtime }, func(k ir.Kind) {
+				ui.DynamicOn(func() protocol.Kind { return agent().Runtime }, func(k protocol.Kind) {
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
 						widget.Choose(p.effort.value, effortChoices(k, p.effort.base.Peek()), effortLabel, func(next string) {
 							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
@@ -647,10 +646,10 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			f.machine.Set(machine)
 		}
 		runtimes := readyRuntimes(probesOf(p.rem.Machines(), machine))
-		if !slices.Contains(runtimes, ir.Kind(fk.runtime)) && len(runtimes) > 0 {
+		if !slices.Contains(runtimes, protocol.Kind(fk.runtime)) && len(runtimes) > 0 {
 			f.runtime.Set(string(runtimes[0]))
 		}
-		if !slices.Contains(effortChoices(ir.Kind(f.runtime.Peek()), ""), f.effort.Peek()) {
+		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), ""), f.effort.Peek()) {
 			f.effort.Set("")
 		}
 	})
@@ -721,7 +720,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			widget.Row("effort", locales.FieldEffort(), "", func() {
 				ui.DynamicOn(func() string { return f.runtime.Get() }, func(k string) {
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(f.effort, effortChoices(ir.Kind(k), ""), effortLabel)
+						widget.Choose(f.effort, effortChoices(protocol.Kind(k), ""), effortLabel)
 					})
 				})
 			})
@@ -773,7 +772,7 @@ func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 func (p *Page) add(rt *ui.Router) {
 	f := &p.form
 	req := protocol.CreateAgentRequest{
-		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: ir.Kind(f.runtime.Peek()),
+		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: protocol.Kind(f.runtime.Peek()),
 		Model: strings.TrimSpace(f.model.Peek()), Effort: strings.TrimSpace(f.effort.Peek()),
 		Description: strings.TrimSpace(f.desc.Peek()), Super: f.super.Peek(),
 		Instructions: strings.TrimSpace(f.instructions.Peek()),
@@ -800,12 +799,12 @@ const (
 	maxLimit     = 8
 )
 
-func effortChoices(runtime ir.Kind, cur string) []string {
+func effortChoices(runtime protocol.Kind, cur string) []string {
 	var out []string
 	switch runtime {
-	case ir.KindPi:
+	case protocol.KindPi:
 		out = []string{"", "off", "minimal", "low", "medium", "high", "xhigh"}
-	case ir.KindCodex:
+	case protocol.KindCodex:
 		out = []string{"", "minimal", "low", "medium", "high", "xhigh"}
 	default:
 		out = []string{"", "low", "medium", "high", "xhigh", "max"}
@@ -841,15 +840,15 @@ func probesOf(machines []protocol.Machine, machine string) []protocol.RuntimePro
 			return m.Runtimes
 		}
 	}
-	out := make([]protocol.RuntimeProbe, len(ir.BuiltinKinds))
-	for i, k := range ir.BuiltinKinds {
+	out := make([]protocol.RuntimeProbe, len(protocol.BuiltinKinds))
+	for i, k := range protocol.BuiltinKinds {
 		out[i] = protocol.RuntimeProbe{Kind: k, OK: true}
 	}
 	return out
 }
 
-func readyRuntimes(probes []protocol.RuntimeProbe) []ir.Kind {
-	var out []ir.Kind
+func readyRuntimes(probes []protocol.RuntimeProbe) []protocol.Kind {
+	var out []protocol.Kind
 	for _, pr := range probes {
 		if pr.OK {
 			out = append(out, pr.Kind)

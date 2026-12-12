@@ -13,16 +13,16 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Status struct {
-	PID       int                        `json:"pid"`
-	Version   string                     `json:"version"`
-	Machine   string                     `json:"machine"`
-	Backend   string                     `json:"backend"`
-	Connected bool                       `json:"connected"`
-	Sessions  map[string]ir.SessionState `json:"sessions"`
+	PID       int                              `json:"pid"`
+	Version   string                           `json:"version"`
+	Machine   string                           `json:"machine"`
+	Backend   string                           `json:"backend"`
+	Connected bool                             `json:"connected"`
+	Sessions  map[string]protocol.SessionState `json:"sessions"`
 }
 
 type Daemon interface {

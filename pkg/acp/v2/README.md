@@ -11,7 +11,7 @@ revision=$(bash pkg/acp/v2/tools/latest.sh)
 bash pkg/acp/v2/update.sh "$revision"
 go generate ./pkg/acp/v2
 go -C pkg/acp/v2/internal/cmd/schema test ./...
-go test ./pkg/acp/v2/... ./pkg/ir ./internal/agent/runtime/{pi,codex}
+go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}
 ```
 
 The scheduled workflow opens a pull request when the generated schema or source snapshot changes. Review the upstream field semantics, especially the difference between a missing field and an explicit null. Record those fields in `internal/cmd/schema/overrides.yaml`. See [validation fixtures](testdata/README.md) before updating a snapshot.

@@ -20,32 +20,33 @@ import (
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var Caps = ir.Caps{
-	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,
-		ir.ModeSteer:     false,
-		ir.ModeFollowUp:  false,
-		ir.ModeNote:      false,
-		ir.ModeInterrupt: true,
-		ir.ModeCommand:   true,
+var Caps = protocol.Caps{
+	Native: map[protocol.InputMode]bool{
+		protocol.ModePrompt:    true,
+		protocol.ModeSteer:     false,
+		protocol.ModeFollowUp:  false,
+		protocol.ModeNote:      false,
+		protocol.ModeInterrupt: true,
+		protocol.ModeCommand:   true,
 	},
 	Requests: false,
 	Deltas:   true,
 	Subagent: true,
 }
 
-var builtinCommands = []ir.Command{
-	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"new", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
-	{Name: "goal", Description: "Run autonomously until the goal is complete", ArgsHint: "<objective>", Source: ir.CommandBuiltin},
-	{Name: "boost", Description: "Run multi-agent deep reasoning loops", ArgsHint: "<task>", Source: ir.CommandBuiltin},
-	{Name: "plan", Description: "Outline steps before writing code", ArgsHint: "[task]", Source: ir.CommandBuiltin},
+var builtinCommands = []command.Command{
+	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"new", "reset"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
+	{Name: "goal", Description: "Run autonomously until the goal is complete", ArgsHint: "<objective>", Source: command.SourceBuiltin},
+	{Name: "boost", Description: "Run multi-agent deep reasoning loops", ArgsHint: "<task>", Source: command.SourceBuiltin},
+	{Name: "plan", Description: "Outline steps before writing code", ArgsHint: "[task]", Source: command.SourceBuiltin},
 }
 
-var terminalCommands = []ir.Command{
+var terminalCommands = []command.Command{
 	slash.Terminal("agents", "Open interactive Agent Manager panel"),
 	slash.Terminal("config", "Open interactive Settings Editor"),
 	slash.Terminal("settings", "Open interactive Settings Editor"),
@@ -76,17 +77,17 @@ type Runtime struct {
 
 func New(cfg Config) *Runtime {
 	if cfg.Binary == "" {
-		cfg.Binary = string(ir.KindAgy)
+		cfg.Binary = string(protocol.KindAgy)
 	}
 	return &Runtime{cfg: cfg}
 }
 
-func (d *Runtime) Kind() ir.Kind { return ir.KindAgy }
+func (d *Runtime) Kind() protocol.Kind { return protocol.KindAgy }
 
 func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
-	cmds := ir.MergeCommands(builtinCommands, terminalCommands)
+	cmds := command.Merge(builtinCommands, terminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
@@ -119,7 +120,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		tempDir: tempDir,
 		em:      proc.NewEmitter(spec.SessionID),
 		log:     logw,
-		ref:     ir.SessionRef{Kind: ir.KindAgy, NativeID: resumeID},
+		ref:     protocol.SessionRef{Kind: protocol.KindAgy, NativeID: resumeID},
 		dec:     dec,
 		seen:    map[string]bool{},
 	}
@@ -150,21 +151,21 @@ type session struct {
 	interruptSent       bool
 	inputAfterInterrupt bool
 	closing             bool
-	ref                 ir.SessionRef
+	ref                 protocol.SessionRef
 	dec                 *Decoder
 	seen                map[string]bool
 	n                   int
 }
 
-func (s *session) Ref() ir.SessionRef {
+func (s *session) Ref() protocol.SessionRef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ref
 }
 
-func (s *session) Caps() ir.Caps           { return Caps }
-func (s *session) Events() <-chan ir.Event { return s.em.Events() }
-func (s *session) Emitted() uint64         { return s.em.Emitted() }
+func (s *session) Caps() protocol.Caps           { return Caps }
+func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
+func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
 func (s *session) spawnLocked(resumeID string) error {
 	args, err := buildArgs(s.spec, s.roleDir, resumeID)
@@ -229,7 +230,7 @@ func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, erro
 	return args, nil
 }
 
-func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
+func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
@@ -242,7 +243,7 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		return agent.Accepted{Duplicate: true}, nil
 	}
 	switch in.Mode {
-	case ir.ModeInterrupt:
+	case protocol.ModeInterrupt:
 		if !s.dec.Busy() || s.p == nil {
 			return agent.Accepted{}, nil
 		}
@@ -250,10 +251,10 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		s.interruptSent, s.inputAfterInterrupt = true, false
 		s.p.Signal(syscall.SIGINT)
 		return agent.Accepted{}, nil
-	case ir.ModeCommand:
+	case protocol.ModeCommand:
 		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
-	case ir.ModePrompt:
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+	case protocol.ModePrompt:
+		if _, ok := command.Find(s.dec.Commands(), in.Text()); ok {
 			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 	default:
@@ -272,7 +273,7 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	return agent.Accepted{}, nil
 }
 
-func (s *session) sendLocked(id string, in ir.Input) error {
+func (s *session) sendLocked(id string, in protocol.Input) error {
 	if err := s.w.Write(userMessage(in)); err != nil {
 		return err
 	}
@@ -299,7 +300,7 @@ func (s *session) markSeenLocked(ref string) {
 
 func (s *session) slash() slash.Router {
 	return slash.Router{
-		Kind:     ir.KindAgy,
+		Kind:     protocol.KindAgy,
 		Commands: s.dec.Commands,
 		Handlers: map[string]slash.Handler{
 			"clear": s.resetLocked,
@@ -310,7 +311,7 @@ func (s *session) slash() slash.Router {
 					return agent.Accepted{}, err
 				}
 			}
-			msgIn := ir.Input{Reminders: call.Input.Reminders, PromptRequest: ir.Prompt(strings.TrimSpace(call.Input.Text()), "")}
+			msgIn := protocol.Input{Reminders: call.Input.Reminders, PromptRequest: protocol.Prompt(strings.TrimSpace(call.Input.Text()), "")}
 			return agent.Accepted{}, s.sendLocked(call.ID, msgIn)
 		},
 	}
@@ -322,7 +323,7 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	s.gen++
 	s.dec.ResetProcess()
 	s.dec.SessionID = ""
-	s.ref = ir.SessionRef{Kind: ir.KindAgy}
+	s.ref = protocol.SessionRef{Kind: protocol.KindAgy}
 	if old != nil {
 		go func() { _ = old.Stop(context.WithoutCancel(ctx), 2*time.Second) }()
 	}
@@ -339,7 +340,7 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	return agent.Accepted{Handled: true}, nil
 }
 
-func userMessage(in ir.Input) map[string]any {
+func userMessage(in protocol.Input) map[string]any {
 	blocks := make([]map[string]any, 0, len(in.Reminders)+1)
 	for _, r := range in.Reminders {
 		blocks = append(blocks, map[string]any{"type": "text", "text": agent.Reminder(r)})
@@ -398,7 +399,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		evs, derr := s.dec.Decode(rec)
 		if s.inputAfterInterrupt {
 			for _, ev := range evs {
-				if item := ev.Item(); ev.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
+				if item := ev.Item(); ev.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
 					s.interruptSent, s.inputAfterInterrupt = false, false
 					break
 				}
@@ -435,7 +436,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		s.mu.Unlock()
 		return
 	}
-	var tail []ir.Event
+	var tail []protocol.Event
 	if s.dec.Busy() {
 		tail = append(tail, s.dec.AbortTurn("agent process exited")...)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -149,7 +149,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			return locales.TaskFollowUp(j.Agent)
 		},
 		Draft:    p.draft,
-		Commands: func() []ir.Command { return p.rem.TaskCommands(task()) },
+		Commands: func() []command.Command { return p.rem.TaskCommands(task()) },
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
 		CanStop:  func() bool { return task().State == protocol.TaskRunning },
 		Info: func() {

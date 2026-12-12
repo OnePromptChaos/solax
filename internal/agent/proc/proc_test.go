@@ -6,16 +6,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestEmitterOrderAndNoBlock(t *testing.T) {
 	e := NewEmitter("ses_1")
 	for range 10000 {
-		e.Emit(ir.MessageChunk("turn", "msg", "x"))
+		e.Emit(protocol.MessageChunk("turn", "msg", "x"))
 	}
 	e.Close()
-	e.Emit(ir.NewEvent("", ir.Running("")))
+	e.Emit(protocol.NewEvent("", protocol.Running("")))
 	var n uint64
 	for ev := range e.Events() {
 		n++

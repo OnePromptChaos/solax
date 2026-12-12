@@ -11,7 +11,6 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -90,12 +89,12 @@ func (c *Client) InterruptTask(ctx context.Context, id string) (protocol.Task, e
 	return out, c.do(ctx, http.MethodPost, "/v1/tasks/"+esc(id)+"/interrupt", nil, nil, &out)
 }
 
-func (c *Client) SessionEvents(ctx context.Context, session string, after int64) ([]ir.Event, error) {
+func (c *Client) SessionEvents(ctx context.Context, session string, after int64) ([]protocol.Event, error) {
 	v := url.Values{}
 	if after > 0 {
 		v.Set("after", strconv.FormatInt(after, 10))
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	return out, c.do(ctx, http.MethodGet, "/v1/sessions/"+esc(session)+"/events", v, nil, &out)
 }
 

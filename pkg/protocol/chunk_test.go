@@ -1,23 +1,22 @@
-package ir_test
+package protocol_test
 
 import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestSessionEventChunk(t *testing.T) {
 	for _, tc := range []struct {
 		kind   string
-		make   func(string, string, string) ir.Event
+		make   func(string, string, string) protocol.Event
 		update string
 	}{
-		{"text", ir.MessageChunk, `{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}`},
-		{"reasoning", ir.ThoughtChunk, `{"sessionUpdate":"agent_thought_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}`},
-		{"tool_output", ir.ToolOutputChunk, `{"sessionUpdate":"tool_call_content_chunk","toolCallId":"m1","content":{"type":"content","content":{"type":"text","text":"hi"}}}`},
+		{"text", protocol.MessageChunk, `{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}`},
+		{"reasoning", protocol.ThoughtChunk, `{"sessionUpdate":"agent_thought_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}`},
+		{"tool_output", protocol.ToolOutputChunk, `{"sessionUpdate":"tool_call_content_chunk","toolCallId":"m1","content":{"type":"content","content":{"type":"text","text":"hi"}}}`},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			sent := protocol.SessionEvent{Channel: protocol.ChannelLive, Event: tc.make("turn1", "m1", "hi")}

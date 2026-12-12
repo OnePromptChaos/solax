@@ -5,13 +5,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Input struct {
 	ID        ID
 	SessionID ID
-	Mode      ir.InputMode
+	Mode      protocol.InputMode
 	Author    AuthorKind
 	Text      string
 	MessageID ID
@@ -26,7 +26,7 @@ const inputCols = `id, session_id, mode, author, text, message_id, system, sent,
 
 func AddInput(ctx context.Context, db Executor, in Input) error {
 	if in.Mode == "" {
-		in.Mode = ir.ModeFollowUp
+		in.Mode = protocol.ModeFollowUp
 	}
 	_, err := exec(ctx, db, `INSERT INTO inputs(id, session_id, mode, author, text, message_id, system, sent, consumed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.ID, in.SessionID, in.Mode, in.Author, in.Text, in.MessageID, b2i(in.System), b2i(in.Sent), b2i(in.Consumed), ms(in.CreatedAt))
@@ -66,7 +66,7 @@ func scanInput(s scanner) (Input, error) {
 	var mode, author string
 	var system, sent, consumed, created int64
 	err := s.Scan(&in.ID, &in.SessionID, &mode, &author, &in.Text, &in.MessageID, &system, &sent, &consumed, &in.Batch, &created)
-	in.Mode, in.Author = ir.InputMode(mode), AuthorKind(author)
+	in.Mode, in.Author = protocol.InputMode(mode), AuthorKind(author)
 	in.System, in.Sent, in.Consumed, in.CreatedAt = system != 0, sent != 0, consumed != 0, tm(created)
 	return in, mapErr(err)
 }
@@ -117,7 +117,7 @@ func DeletePendingInput(ctx context.Context, db Executor, sessionID, id ID) (boo
 	return n > 0, mapErr(err)
 }
 
-func PromotePendingInput(ctx context.Context, db Executor, sessionID, id ID, mode ir.InputMode) (bool, error) {
+func PromotePendingInput(ctx context.Context, db Executor, sessionID, id ID, mode protocol.InputMode) (bool, error) {
 	res, err := exec(ctx, db, `UPDATE inputs SET mode = ? WHERE id = ? AND session_id = ? AND sent = 0 AND batch = ''`, mode, id, sessionID)
 	if err != nil {
 		return false, err

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type pendingInput struct {
@@ -24,7 +24,7 @@ type Decoder struct {
 	msgs       int
 	answer     string
 	lastErr    string
-	usage      ir.Usage
+	usage      protocol.Usage
 	partial    map[string]string
 	args       map[string]json.RawMessage
 	compact    int
@@ -124,7 +124,7 @@ func (t *toolResult) exitCode() *int {
 	return sc.ExitCode
 }
 
-func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
+func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	var r record
 	if err := json.Unmarshal(rec, &r); err != nil {
 		return nil, fmt.Errorf("pi: decode: %w", err)
@@ -150,62 +150,62 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	case "tool_execution_start":
 		out := d.open()
 		d.args[r.ToolCallID] = r.Args
-		return append(out, agent.ItemStarted(d.turn, ir.Item{
-			ID: r.ToolCallID, Kind: ir.ItemToolCall, Native: r.ToolName,
-			Tool: &ir.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: r.Args},
+		return append(out, agent.ItemStarted(d.turn, protocol.Item{
+			ID: r.ToolCallID, Kind: protocol.ItemToolCall, Native: r.ToolName,
+			Tool: &protocol.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: r.Args},
 		})), nil
 	case "tool_execution_update":
 		return d.toolUpdate(r), nil
 	case "tool_execution_end":
 		return d.toolEnd(r), nil
 	case "compaction_start":
-		var out []ir.Event
+		var out []protocol.Event
 		if r.Reason == "threshold" || r.Reason == "overflow" {
 			out = d.open()
 		}
 		d.compact++
 		d.compacting = true
-		return append(out, agent.ItemStarted(d.turn, ir.Item{ID: d.compactID(), Kind: ir.ItemCompaction, Native: "compaction"})), nil
+		return append(out, agent.ItemStarted(d.turn, protocol.Item{ID: d.compactID(), Kind: protocol.ItemCompaction, Native: "compaction"})), nil
 	case "compaction_end":
 		if !d.compacting {
 			d.compact++
 		}
 		d.compacting = false
-		it := ir.Item{ID: d.compactID(), Kind: ir.ItemCompaction, Native: "compaction"}
+		it := protocol.Item{ID: d.compactID(), Kind: protocol.ItemCompaction, Native: "compaction"}
 		switch {
 		case r.Aborted:
-			it.Status = ir.StatusInterrupted
+			it.Status = protocol.StatusInterrupted
 		case r.ErrorMessage != "":
-			it.Status, it.Text = ir.StatusFailed, r.ErrorMessage
+			it.Status, it.Text = protocol.StatusFailed, r.ErrorMessage
 		}
-		return []ir.Event{agent.ItemCompleted(d.turn, it)}, nil
+		return []protocol.Event{agent.ItemCompleted(d.turn, it)}, nil
 	case "auto_retry_start":
-		return []ir.Event{agent.Notice(d.turn, "warn", "retry",
+		return []protocol.Event{agent.Notice(d.turn, "warn", "retry",
 			fmt.Sprintf("retry %d/%d: %s", r.Attempt, r.MaxAttempts, r.ErrorMessage))}, nil
 	case "auto_retry_end":
 		if !r.Success {
-			return []ir.Event{agent.Notice(d.turn, "error", "retry_failed", r.FinalError)}, nil
+			return []protocol.Event{agent.Notice(d.turn, "error", "retry_failed", r.FinalError)}, nil
 		}
 	case "extension_error":
-		return []ir.Event{agent.Notice(d.turn, "error", "extension_error", r.Error)}, nil
+		return []protocol.Event{agent.Notice(d.turn, "error", "extension_error", r.Error)}, nil
 	case "agent_settled":
 		return d.settled(r), nil
 	}
 	return nil, nil
 }
 
-func (d *Decoder) open() []ir.Event {
+func (d *Decoder) open() []protocol.Event {
 	if d.turn != "" {
 		return nil
 	}
 	d.turns++
 	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
-	d.msgs, d.lastErr, d.usage = 0, "", ir.Usage{}
-	cause := ir.CauseAuto
+	d.msgs, d.lastErr, d.usage = 0, "", protocol.Usage{}
+	cause := protocol.CauseAuto
 	if d.pending > 0 {
-		cause = ir.CauseInput
+		cause = protocol.CauseInput
 	}
-	return []ir.Event{agent.TurnStarted(d.turn, cause)}
+	return []protocol.Event{agent.TurnStarted(d.turn, cause)}
 }
 
 func (d *Decoder) blockID(idx int) string { return fmt.Sprintf("%s:m%d:%d", d.turn, d.msgs, idx) }
@@ -217,7 +217,7 @@ func (d *Decoder) compactID() string {
 	return fmt.Sprintf("%s:compact-%d", d.turn, d.compact)
 }
 
-func (d *Decoder) update(r record) []ir.Event {
+func (d *Decoder) update(r record) []protocol.Event {
 	if r.Event == nil {
 		return nil
 	}
@@ -225,69 +225,69 @@ func (d *Decoder) update(r record) []ir.Event {
 	id := d.blockID(r.Event.ContentIndex)
 	switch r.Event.Type {
 	case "text_start":
-		kind := ir.ItemAgentMessage
+		kind := protocol.ItemAgentMessage
 		if r.Event.ContentIndex == 0 && d.inline {
-			kind = ir.ItemReasoning
+			kind = protocol.ItemReasoning
 		}
-		out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: kind, Native: "text"}))
+		out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, Kind: kind, Native: "text"}))
 	case "thinking_start":
-		out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Native: "thinking"}))
+		out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Native: "thinking"}))
 	case "text_delta":
 		if r.Event.ContentIndex == 0 {
 			return append(out, d.leadDelta(id, r.Event.Delta)...)
 		}
-		out = append(out, ir.MessageChunk(d.turn, id, r.Event.Delta))
+		out = append(out, protocol.MessageChunk(d.turn, id, r.Event.Delta))
 	case "thinking_delta":
-		out = append(out, ir.ThoughtChunk(d.turn, id, r.Event.Delta))
+		out = append(out, protocol.ThoughtChunk(d.turn, id, r.Event.Delta))
 	}
 	return out
 }
 
-func (d *Decoder) leadDelta(id, delta string) []ir.Event {
+func (d *Decoder) leadDelta(id, delta string) []protocol.Event {
 	l := &d.lead
 	l.thought.Write(delta)
 	thought, answer, ok := l.thought.Parts()
 	if !ok {
 		if d.inline {
-			return []ir.Event{ir.ThoughtChunk(d.turn, id, delta)}
+			return []protocol.Event{protocol.ThoughtChunk(d.turn, id, delta)}
 		}
-		return []ir.Event{ir.MessageChunk(d.turn, id, delta)}
+		return []protocol.Event{protocol.MessageChunk(d.turn, id, delta)}
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	if !l.split {
 		l.split, d.inline = true, true
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Text: thought, Native: "text"}))
+		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Text: thought, Native: "text"}))
 	}
 	if len(answer) > l.sent {
 		aid := answerID(id)
 		if l.sent == 0 {
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: aid, Kind: ir.ItemAgentMessage, Native: "text"}))
+			out = append(out, agent.ItemStarted(d.turn, protocol.Item{ID: aid, Kind: protocol.ItemAgentMessage, Native: "text"}))
 		}
-		out = append(out, ir.MessageChunk(d.turn, aid, answer[l.sent:]))
+		out = append(out, protocol.MessageChunk(d.turn, aid, answer[l.sent:]))
 		l.sent = len(answer)
 	}
 	return out
 }
 
-func (d *Decoder) leadDone(id, text string) []ir.Event {
+func (d *Decoder) leadDone(id, text string) []protocol.Event {
 	thought, answer, ok := agent.SplitThought(text)
 	if !ok {
-		return []ir.Event{agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemAgentMessage, Text: text, Native: "text"})}
+		return []protocol.Event{agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemAgentMessage, Text: text, Native: "text"})}
 	}
-	var out []ir.Event
+	var out []protocol.Event
 	if !d.lead.split {
 		d.inline = true
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemReasoning, Text: thought, Native: "text"}))
+		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: id, Kind: protocol.ItemReasoning, Text: thought, Native: "text"}))
 	}
 	if answer != "" || d.lead.sent > 0 {
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: answerID(id), Kind: ir.ItemAgentMessage, Text: answer, Native: "text"}))
+		out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: answerID(id), Kind: protocol.ItemAgentMessage, Text: answer, Native: "text"}))
 	}
 	return out
 }
 
 func answerID(id string) string { return id + ":answer" }
 
-func (d *Decoder) messageEnd(r record) []ir.Event {
+func (d *Decoder) messageEnd(r record) []protocol.Event {
 	m := r.Message
 	if m == nil {
 		return nil
@@ -301,7 +301,7 @@ func (d *Decoder) messageEnd(r record) []ir.Event {
 		if in.emitted {
 			return nil
 		}
-		return []ir.Event{agent.ItemCompleted(d.turn, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text})}
+		return []protocol.Event{agent.ItemCompleted(d.turn, protocol.Item{ID: in.id, Kind: protocol.ItemUserMessage, Text: in.text})}
 	}
 	if m.Role != "assistant" {
 		return nil
@@ -319,10 +319,10 @@ func (d *Decoder) messageEnd(r record) []ir.Event {
 			if i == 0 {
 				out = append(out, d.leadDone(d.blockID(i), b.Text)...)
 			} else {
-				out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: d.blockID(i), Kind: ir.ItemAgentMessage, Text: b.Text, Native: "text"}))
+				out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: d.blockID(i), Kind: protocol.ItemAgentMessage, Text: b.Text, Native: "text"}))
 			}
 		case "thinking":
-			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: d.blockID(i), Kind: ir.ItemReasoning, Text: b.Thinking, Native: "thinking"}))
+			out = append(out, agent.ItemCompleted(d.turn, protocol.Item{ID: d.blockID(i), Kind: protocol.ItemReasoning, Text: b.Thinking, Native: "thinking"}))
 		}
 	}
 	d.lastErr = ""
@@ -343,7 +343,7 @@ func (d *Decoder) messageEnd(r record) []ir.Event {
 	return out
 }
 
-func (d *Decoder) toolUpdate(r record) []ir.Event {
+func (d *Decoder) toolUpdate(r record) []protocol.Event {
 	if r.PartialResult == nil {
 		return nil
 	}
@@ -357,26 +357,26 @@ func (d *Decoder) toolUpdate(r record) []ir.Event {
 	if delta == "" {
 		return nil
 	}
-	return []ir.Event{ir.ToolOutputChunk(d.turn, r.ToolCallID, delta)}
+	return []protocol.Event{protocol.ToolOutputChunk(d.turn, r.ToolCallID, delta)}
 }
 
-func (d *Decoder) toolEnd(r record) []ir.Event {
+func (d *Decoder) toolEnd(r record) []protocol.Event {
 	delete(d.partial, r.ToolCallID)
 	in := r.Args
 	if len(in) == 0 {
 		in = d.args[r.ToolCallID]
 	}
 	delete(d.args, r.ToolCallID)
-	tc := &ir.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: in}
+	tc := &protocol.ToolCall{Name: r.ToolName, Class: agent.ClassOf(toolClass, r.ToolName), Input: in}
 	if r.Result != nil {
 		tc.Output = agent.CapOutput(agent.TextOf(r.Result.Content))
 		tc.ExitCode = r.Result.exitCode()
 	}
-	it := ir.Item{ID: r.ToolCallID, Kind: ir.ItemToolCall, Native: r.ToolName, Tool: tc}
+	it := protocol.Item{ID: r.ToolCallID, Kind: protocol.ItemToolCall, Native: r.ToolName, Tool: tc}
 	if r.IsError {
-		it.Status = ir.StatusFailed
+		it.Status = protocol.StatusFailed
 	}
-	return []ir.Event{agent.ItemCompleted(d.turn, it)}
+	return []protocol.Event{agent.ItemCompleted(d.turn, it)}
 }
 
 func stepAnswer(m *message) string {
@@ -410,35 +410,35 @@ func stepAnswer(m *message) string {
 	return strings.Join(text, "\n")
 }
 
-func (d *Decoder) settled(r record) []ir.Event {
+func (d *Decoder) settled(r record) []protocol.Event {
 	if d.turn == "" {
 		return nil
 	}
-	status, msg := ir.TurnOK, ""
+	status, msg := protocol.TurnOK, ""
 	switch {
 	case r.Aborted:
-		status = ir.TurnInterrupted
+		status = protocol.TurnInterrupted
 	case d.lastErr != "":
-		status, msg = ir.TurnFailed, d.lastErr
+		status, msg = protocol.TurnFailed, d.lastErr
 	}
-	if status == ir.TurnOK {
+	if status == protocol.TurnOK {
 		msg = d.answer
 	}
 	d.pending = max(d.pending-1, 0)
-	return []ir.Event{d.finish(status, msg)}
+	return []protocol.Event{d.finish(status, msg)}
 }
 
-func (d *Decoder) Refused(reason string) []ir.Event {
+func (d *Decoder) Refused(reason string) []protocol.Event {
 	d.pending = max(d.pending-1, 0)
 	if d.turn == "" || d.running {
 		return nil
 	}
-	return []ir.Event{d.finish(ir.TurnFailed, reason)}
+	return []protocol.Event{d.finish(protocol.TurnFailed, reason)}
 }
 
-func (d *Decoder) finish(status ir.TurnStatus, msg string) ir.Event {
-	var u *ir.Usage
-	if d.usage != (ir.Usage{}) {
+func (d *Decoder) finish(status protocol.TurnStatus, msg string) protocol.Event {
+	var u *protocol.Usage
+	if d.usage != (protocol.Usage{}) {
 		cp := d.usage
 		u = &cp
 	}

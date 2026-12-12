@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestAllClaudeCompatible(t *testing.T) {
@@ -13,11 +13,11 @@ func TestAllClaudeCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kinds []ir.Kind
+	var kinds []protocol.Kind
 	for _, d := range ds {
 		kinds = append(kinds, d.Kind())
 	}
-	want := []ir.Kind{ir.KindPi, ir.KindCodex, ir.KindClaude, ir.KindAgy, "mycc", "other-cc"}
+	want := []protocol.Kind{protocol.KindPi, protocol.KindCodex, protocol.KindClaude, protocol.KindAgy, "mycc", "other-cc"}
 	if len(kinds) != len(want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
@@ -38,10 +38,10 @@ func TestAllBuiltinBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(ds); n != len(ir.BuiltinKinds) {
-		t.Fatalf("%d runtimes, want the %d built-ins", n, len(ir.BuiltinKinds))
+	if n := len(ds); n != len(protocol.BuiltinKinds) {
+		t.Fatalf("%d runtimes, want the %d built-ins", n, len(protocol.BuiltinKinds))
 	}
-	d, err := agent.Find(ds, ir.KindClaude)
+	d, err := agent.Find(ds, protocol.KindClaude)
 	if err != nil {
 		t.Fatal(err)
 	}

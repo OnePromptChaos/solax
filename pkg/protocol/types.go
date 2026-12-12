@@ -1,7 +1,10 @@
-// Package ir adapts ACP v2 messages to Solax scheduling and display operations.
-package ir
+package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/austiecodes/solax/pkg/command"
+)
 
 type Kind string
 
@@ -53,48 +56,13 @@ const (
 func (t EventType) Reliable() bool { return t != ItemDelta }
 
 type SessionInfo struct {
-	Ref      SessionRef `json:"ref"`
-	Model    string     `json:"model,omitempty"`
-	Tools    []string   `json:"tools,omitempty"`
-	Caps     *Caps      `json:"caps,omitempty"`
-	Commands []Command  `json:"commands,omitempty"`
-	ExitCode *int       `json:"exit_code,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
-}
-
-type CommandSource string
-
-const (
-	CommandBuiltin   CommandSource = "builtin"
-	CommandExtension CommandSource = "extension"
-	CommandPrompt    CommandSource = "prompt"
-	CommandSkill     CommandSource = "skill"
-)
-
-type CommandScope string
-
-const (
-	CommandScopeAll   CommandScope = ""
-	CommandScopeSuper CommandScope = "super"
-)
-
-const UnsupportedTerminal = "requires an interactive terminal"
-
-type Command struct {
-	Name        string        `json:"name"`
-	Description string        `json:"description,omitempty"`
-	ArgsHint    string        `json:"args_hint,omitempty"`
-	Aliases     []string      `json:"aliases,omitempty"`
-	Source      CommandSource `json:"source,omitempty"`
-	Scope       CommandScope  `json:"scope,omitempty"`
-	Resets      bool          `json:"resets,omitempty"`
-	Unsupported string        `json:"unsupported,omitempty"`
-}
-
-func (c Command) Supported() bool { return c.Unsupported == "" }
-
-func (c Command) Allowed(scope CommandScope) bool {
-	return c.Scope != CommandScopeSuper || scope == CommandScopeSuper
+	Ref      SessionRef        `json:"ref"`
+	Model    string            `json:"model,omitempty"`
+	Tools    []string          `json:"tools,omitempty"`
+	Caps     *Caps             `json:"caps,omitempty"`
+	Commands []command.Command `json:"commands,omitempty"`
+	ExitCode *int              `json:"exit_code,omitempty"`
+	Reason   string            `json:"reason,omitempty"`
 }
 
 type ItemKind string

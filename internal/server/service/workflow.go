@@ -12,7 +12,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -203,7 +202,7 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id model.ID) (model.Work
 			return err
 		}
 		if a.Kind != model.AuthorSuper && w.RequestedBy == model.AuthorSuper {
-			return toSuper(ctx, tx, w.OwnerID, w.ChatID, workflowHead(w, "cancelled by the user"), "", ir.ModeNote, &post)
+			return toSuper(ctx, tx, w.OwnerID, w.ChatID, workflowHead(w, "cancelled by the user"), "", protocol.ModeNote, &post)
 		}
 		return nil
 	})
@@ -310,7 +309,7 @@ func StepReply(ctx context.Context, w model.Workflow, st model.WorkflowStep, tex
 	)
 	err := model.Atomic(ctx, func(tx *sql.Tx) (err error) {
 		post = nil
-		if j, err = followUp(ctx, tx, WorkflowActor(w), model.ID(st.TargetID), text, ir.ModeFollowUp, &post); err != nil {
+		if j, err = followUp(ctx, tx, WorkflowActor(w), model.ID(st.TargetID), text, protocol.ModeFollowUp, &post); err != nil {
 			return err
 		}
 		st.State = model.StepPending
@@ -450,7 +449,7 @@ func FinishWorkflow(ctx context.Context, id model.ID, result json.RawMessage, fa
 
 func tellRequester(ctx context.Context, tx *sql.Tx, w model.Workflow, head, text string, post *afterCommit) error {
 	if w.RequestedBy == model.AuthorSuper {
-		return toSuper(ctx, tx, w.OwnerID, w.ChatID, head, text, ir.ModeFollowUp, post)
+		return toSuper(ctx, tx, w.OwnerID, w.ChatID, head, text, protocol.ModeFollowUp, post)
 	}
 	chatID, err := resolveChatID(ctx, tx, w.OwnerID, "")
 	if err != nil {

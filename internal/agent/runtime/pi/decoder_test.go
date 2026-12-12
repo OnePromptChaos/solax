@@ -6,25 +6,25 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestGoldenToolAndText(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "tool_and_text.jsonl"))
+	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindPi, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	last := evs[len(evs)-1]
-	if last.Type() != ir.TurnCompleted || last.Turn().Status != ir.TurnOK {
+	if last.Type() != protocol.TurnCompleted || last.Turn().Status != protocol.TurnOK {
 		t.Fatalf("last event = %+v, want a completed turn", last)
 	}
 	var tool, text bool
 	for _, e := range evs {
-		if e.Type() != ir.ItemCompleted {
+		if e.Type() != protocol.ItemCompleted {
 			continue
 		}
 		switch e.Item().Kind {
-		case ir.ItemToolCall:
-			tool = e.Item().Tool.Class == ir.ToolShell && e.Item().Tool.Output != ""
-		case ir.ItemAgentMessage:
+		case protocol.ItemToolCall:
+			tool = e.Item().Tool.Class == protocol.ToolShell && e.Item().Tool.Output != ""
+		case protocol.ItemAgentMessage:
 			text = text || e.Item().Text == "hello"
 		}
 	}
@@ -34,18 +34,18 @@ func TestGoldenToolAndText(t *testing.T) {
 }
 
 func TestGoldenErrorRetry(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "error_retry.jsonl"))
+	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(protocol.KindPi, "error_retry.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	last := evs[len(evs)-1]
-	if last.Type() != ir.TurnCompleted || last.Turn().Status != ir.TurnFailed || last.Turn().Error.Message != "Connection error." {
+	if last.Type() != protocol.TurnCompleted || last.Turn().Status != protocol.TurnFailed || last.Turn().Error.Message != "Connection error." {
 		t.Fatalf("last event = %+v, want a failed turn", last.Turn())
 	}
 	var retries int
 	for i, e := range evs {
-		if e.Type() == ir.TurnStarted && i != 0 {
+		if e.Type() == protocol.TurnStarted && i != 0 {
 			t.Fatal("a retry opened a second turn")
 		}
-		if e.Type() == ir.NoticeEmitted && e.Notice().Code == "retry" {
+		if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "retry" {
 			retries++
 		}
 	}
@@ -63,14 +63,14 @@ func TestToolEndAnyStructuredContent(t *testing.T) {
 		`{"type":"tool_execution_end","toolCallId":"r1","toolName":"read","result":{"content":[{"type":"text","text":"# Title"}],"structuredContent":"# Title"},"isError":false}`,
 		`{"type":"tool_execution_end","toolCallId":"b1","toolName":"bash","result":{"content":[{"type":"text","text":""}],"structuredContent":{"exit_code":1}},"isError":true}`,
 	}
-	done := map[string]ir.Item{}
+	done := map[string]protocol.Item{}
 	for _, rec := range recs {
 		evs, err := d.Decode([]byte(rec))
 		if err != nil {
 			t.Fatalf("Decode(%s): %v", rec, err)
 		}
 		for _, e := range evs {
-			if e.Type() == ir.ItemCompleted {
+			if e.Type() == protocol.ItemCompleted {
 				done[e.Item().ID] = *e.Item()
 			}
 		}
@@ -80,28 +80,28 @@ func TestToolEndAnyStructuredContent(t *testing.T) {
 		t.Errorf("read: completed=%t item=%+v; want output \"# Title\" and no exit code", ok, read.Tool)
 	}
 	bash, ok := done["b1"]
-	if !ok || bash.Tool.ExitCode == nil || *bash.Tool.ExitCode != 1 || bash.Status != ir.StatusFailed {
+	if !ok || bash.Tool.ExitCode == nil || *bash.Tool.ExitCode != 1 || bash.Status != protocol.StatusFailed {
 		t.Errorf("bash: completed=%t item=%+v; want exit code 1, failed", ok, bash)
 	}
 }
 
 type step struct {
-	typ   ir.EventType
+	typ   protocol.EventType
 	turn  string
 	item  string
 	state string
 }
 
-func steps(evs []ir.Event) []step {
+func steps(evs []protocol.Event) []step {
 	out := make([]step, 0, len(evs))
 	for _, e := range evs {
 		s := step{typ: e.Type(), turn: e.TurnID}
 		switch {
 		case e.Item() != nil:
 			s.item, s.state = e.Item().ID, string(e.Item().Status)
-		case e.Type() == ir.TurnStarted:
+		case e.Type() == protocol.TurnStarted:
 			s.state = string(e.Turn().Cause)
-		case e.Type() == ir.TurnCompleted:
+		case e.Type() == protocol.TurnCompleted:
 			s.state = string(e.Turn().Status)
 		}
 		out = append(out, s)
@@ -109,9 +109,9 @@ func steps(evs []ir.Event) []step {
 	return out
 }
 
-func decodeAll(t *testing.T, d *Decoder, recs ...string) []ir.Event {
+func decodeAll(t *testing.T, d *Decoder, recs ...string) []protocol.Event {
 	t.Helper()
-	var evs []ir.Event
+	var evs []protocol.Event
 	for _, rec := range recs {
 		out, err := d.Decode([]byte(rec))
 		if err != nil {
@@ -137,14 +137,14 @@ func TestCompactionTurns(t *testing.T) {
 	)
 	agenttest.CheckTurns(t, evs)
 	want := []step{
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, "turn-1", "turn-1:m0:0", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-2", string(ir.StatusFailed)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnOK)},
-		{ir.ItemStarted, "", "compact-3", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "", "compact-3", string(ir.StatusInterrupted)},
+		{protocol.TurnStarted, "turn-1", "", string(protocol.CauseInput)},
+		{protocol.ItemStarted, "turn-1", "turn-1:compact-1", string(protocol.StatusInProgress)},
+		{protocol.ItemCompleted, "turn-1", "turn-1:compact-1", string(protocol.StatusCompleted)},
+		{protocol.ItemCompleted, "turn-1", "turn-1:m0:0", string(protocol.StatusCompleted)},
+		{protocol.ItemCompleted, "turn-1", "turn-1:compact-2", string(protocol.StatusFailed)},
+		{protocol.TurnCompleted, "turn-1", "", string(protocol.TurnOK)},
+		{protocol.ItemStarted, "", "compact-3", string(protocol.StatusInProgress)},
+		{protocol.ItemCompleted, "", "compact-3", string(protocol.StatusInterrupted)},
 	}
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
@@ -169,12 +169,12 @@ func TestRefusedPrompt(t *testing.T) {
 	evs = append(evs, decodeAll(t, d, `{"type":"agent_settled","aborted":false}`)...)
 	agenttest.CheckTurns(t, evs)
 	want := []step{
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnFailed)},
-		{ir.TurnStarted, "turn-2", "", string(ir.CauseAuto)},
-		{ir.TurnCompleted, "turn-2", "", string(ir.TurnOK)},
+		{protocol.TurnStarted, "turn-1", "", string(protocol.CauseInput)},
+		{protocol.ItemStarted, "turn-1", "turn-1:compact-1", string(protocol.StatusInProgress)},
+		{protocol.ItemCompleted, "turn-1", "turn-1:compact-1", string(protocol.StatusCompleted)},
+		{protocol.TurnCompleted, "turn-1", "", string(protocol.TurnFailed)},
+		{protocol.TurnStarted, "turn-2", "", string(protocol.CauseAuto)},
+		{protocol.TurnCompleted, "turn-2", "", string(protocol.TurnOK)},
 	}
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
@@ -211,7 +211,7 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 
 	type ev struct {
-		typ  ir.EventType
+		typ  protocol.EventType
 		id   string
 		kind string
 		text string
@@ -221,7 +221,7 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 		switch {
 		case e.Item() != nil:
 			got = append(got, ev{e.Type(), e.Item().ID, string(e.Item().Kind), e.Item().Text})
-		case e.Type() == ir.ItemDelta:
+		case e.Type() == protocol.ItemDelta:
 			d, ok := e.TextDelta()
 			if !ok {
 				t.Fatal("expected text delta")
@@ -234,30 +234,30 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 		m2 = "turn-1:m2:0"
 		m3 = "turn-1:m3:0"
 	)
-	msg, rsn := string(ir.ItemAgentMessage), string(ir.ItemReasoning)
+	msg, rsn := string(protocol.ItemAgentMessage), string(protocol.ItemReasoning)
 	want := []ev{
-		{ir.ItemStarted, m1, msg, ""},
-		{ir.ItemDelta, m1, "text", "The user asks.\n</th"},
-		{ir.ItemCompleted, m1, rsn, "The user asks."},
-		{ir.ItemStarted, m1 + ":answer", msg, ""},
-		{ir.ItemDelta, m1 + ":answer", "text", "Hi"},
-		{ir.ItemDelta, m1 + ":answer", "text", " there"},
-		{ir.ItemCompleted, m1 + ":answer", msg, "Hi there"},
-		{ir.ItemStarted, m2, rsn, ""},
-		{ir.ItemDelta, m2, "reasoning", "Check `a.go`."},
-		{ir.ItemCompleted, m2, rsn, "Check `a.go`."},
-		{ir.ItemStarted, m2 + ":answer", msg, ""},
-		{ir.ItemDelta, m2 + ":answer", "text", "Done."},
-		{ir.ItemCompleted, m2 + ":answer", msg, "Done."},
-		{ir.ItemStarted, m3, rsn, ""},
-		{ir.ItemDelta, m3, "reasoning", "No tag "},
-		{ir.ItemDelta, m3, "reasoning", "here."},
-		{ir.ItemCompleted, m3, msg, "No tag here."},
+		{protocol.ItemStarted, m1, msg, ""},
+		{protocol.ItemDelta, m1, "text", "The user asks.\n</th"},
+		{protocol.ItemCompleted, m1, rsn, "The user asks."},
+		{protocol.ItemStarted, m1 + ":answer", msg, ""},
+		{protocol.ItemDelta, m1 + ":answer", "text", "Hi"},
+		{protocol.ItemDelta, m1 + ":answer", "text", " there"},
+		{protocol.ItemCompleted, m1 + ":answer", msg, "Hi there"},
+		{protocol.ItemStarted, m2, rsn, ""},
+		{protocol.ItemDelta, m2, "reasoning", "Check `a.go`."},
+		{protocol.ItemCompleted, m2, rsn, "Check `a.go`."},
+		{protocol.ItemStarted, m2 + ":answer", msg, ""},
+		{protocol.ItemDelta, m2 + ":answer", "text", "Done."},
+		{protocol.ItemCompleted, m2 + ":answer", msg, "Done."},
+		{protocol.ItemStarted, m3, rsn, ""},
+		{protocol.ItemDelta, m3, "reasoning", "No tag "},
+		{protocol.ItemDelta, m3, "reasoning", "here."},
+		{protocol.ItemCompleted, m3, msg, "No tag here."},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("events:\n%+v\nwant:\n%+v", got, want)
 	}
-	if last := evs[len(evs)-1]; last.Type() != ir.TurnCompleted || last.Turn().Answer == nil || *last.Turn().Answer != third {
+	if last := evs[len(evs)-1]; last.Type() != protocol.TurnCompleted || last.Turn().Answer == nil || *last.Turn().Answer != third {
 		t.Fatalf("last event = %+v, want turn answer %q", last.Turn(), third)
 	}
 }
@@ -276,7 +276,7 @@ func TestInlineThoughtTurnAnswer(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 	var items []string
 	for _, e := range evs {
-		if e.Type() == ir.ItemCompleted {
+		if e.Type() == protocol.ItemCompleted {
 			items = append(items, string(e.Item().Kind)+"="+e.Item().Text)
 		}
 	}

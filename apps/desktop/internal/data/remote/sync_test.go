@@ -8,7 +8,6 @@ import (
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -81,32 +80,32 @@ func TestStreamPushes(t *testing.T) {
 	}
 
 	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
-	superEvent := func(typ ir.EventType) {
+	superEvent := func(typ protocol.EventType) {
 		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ev(0, typ)}))
 	}
-	superEvent(ir.TurnStarted)
+	superEvent(protocol.TurnStarted)
 	if !busy() {
 		t.Fatal("Super Agent turn start left the chat idle")
 	}
-	superEvent(ir.TurnCompleted)
+	superEvent(protocol.TurnCompleted)
 	if busy() {
 		t.Fatal("Super Agent turn end left the chat busy")
 	}
-	superEvent(ir.TurnStarted)
-	superEvent(ir.CommandCompleted)
+	superEvent(protocol.TurnStarted)
+	superEvent(protocol.CommandCompleted)
 	if busy() {
 		t.Fatal("Super Agent command end left the chat busy")
 	}
 
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", CreatedAt: now}
 	s.apply(push(t, "task", task))
-	tool := &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
-	for _, e := range []ir.Event{
-		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running(ir.CauseInput)}},
-		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool})}},
-		ir.MessageChunk("", "a1", "Fix"),
-		ir.MessageChunk("", "a1", "ed"),
-		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.StartItem(ir.Item{})}},
+	tool := &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
+	for _, e := range []protocol.Event{
+		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running(protocol.CauseInput)}},
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusCompleted, Tool: tool})}},
+		protocol.MessageChunk("", "a1", "Fix"),
+		protocol.MessageChunk("", "a1", "ed"),
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.StartItem(protocol.Item{})}},
 	} {
 		s.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))
 	}

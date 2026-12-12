@@ -8,7 +8,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/middleware"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -22,7 +21,7 @@ func ListSessionEvents(c *gin.Context) {
 	}
 	evs, err := service.SessionEvents(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("session")), q.After, q.Limit)
 	if evs == nil {
-		evs = []ir.Event{}
+		evs = []protocol.Event{}
 	}
 	reply(c, http.StatusOK, evs, err)
 }

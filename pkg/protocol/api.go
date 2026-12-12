@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/austiecodes/solax/pkg/ir"
 )
 
 type Machine struct {
@@ -51,7 +49,7 @@ type Agent struct {
 	MachineID     string         `json:"machine_id"`
 	Machine       string         `json:"machine"`
 	Online        bool           `json:"online"`
-	Runtime       ir.Kind        `json:"runtime"`
+	Runtime       Kind           `json:"runtime"`
 	Role          string         `json:"role,omitempty"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
@@ -65,7 +63,7 @@ type CreateAgentRequest struct {
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
 	Instructions  string         `json:"instructions,omitempty"`
-	Runtime       ir.Kind        `json:"runtime"`
+	Runtime       Kind           `json:"runtime"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
@@ -209,7 +207,7 @@ const (
 type PendingInput struct {
 	ID        string            `json:"id"`
 	SessionID string            `json:"session_id"`
-	Mode      ir.InputMode      `json:"mode"`
+	Mode      InputMode         `json:"mode"`
 	State     PendingInputState `json:"state"`
 	Author    string            `json:"author,omitempty"`
 	MessageID string            `json:"message_id,omitempty"`
@@ -229,11 +227,11 @@ type MessageDeleted struct {
 }
 
 type SessionEventNote struct {
-	SessionID string   `json:"session_id"`
-	Agent     string   `json:"agent"`
-	TaskID    string   `json:"task_id,omitempty"`
-	Super     bool     `json:"super,omitempty"`
-	Event     ir.Event `json:"event"`
+	SessionID string `json:"session_id"`
+	Agent     string `json:"agent"`
+	TaskID    string `json:"task_id,omitempty"`
+	Super     bool   `json:"super,omitempty"`
+	Event     Event  `json:"event"`
 }
 
 type Push struct {

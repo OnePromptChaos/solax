@@ -14,7 +14,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -58,7 +58,7 @@ func hash(c byte) string { return strings.Repeat(string(c), 64) }
 
 type agentDef struct {
 	Name    string
-	Runtime ir.Kind
+	Runtime protocol.Kind
 	Role    string
 }
 
@@ -171,10 +171,10 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	m := e.machine(t, "mac", 'a',
-		agentDef{Name: "backend", Runtime: ir.KindClaude},
-		agentDef{Name: "super", Runtime: ir.KindPi, Role: "super"})
+		agentDef{Name: "backend", Runtime: protocol.KindClaude},
+		agentDef{Name: "super", Runtime: protocol.KindPi, Role: "super"})
 	err := service.MachineConnected(ctx, m.ID, protocol.Hello{Runtimes: []protocol.RuntimeProbe{
-		{Kind: ir.KindClaude, OK: true, Version: "2.1"}, {Kind: ir.KindPi, OK: false, Problem: "not found"}}})
+		{Kind: protocol.KindClaude, OK: true, Version: "2.1"}, {Kind: protocol.KindPi, OK: false, Problem: "not found"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "linux", Name: "backend", Runtime: ir.KindCodex})
+	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "linux", Name: "backend", Runtime: protocol.KindCodex})
 	is(t, err, errs.ErrConflict)
 	machines, _ := service.Machines(ctx, e.human)
 	if len(machines) != 2 || other.Online {
@@ -218,11 +218,11 @@ func TestCreateAgentRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	add := func(name string, k ir.Kind) error {
+	add := func(name string, k protocol.Kind) error {
 		_, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: name, Runtime: k})
 		return err
 	}
-	if err := add("cc", ir.KindClaude); err != nil {
+	if err := add("cc", protocol.KindClaude); err != nil {
 		t.Fatalf("claude before any report: %v", err)
 	}
 	is(t, add("fork", "mycc"), errs.ErrInvalid)
@@ -238,12 +238,12 @@ func TestCreateAgentRuntimes(t *testing.T) {
 func TestSuperCreatesWorkerAgents(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindPi, Role: "super"})
+	m := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindPi, Role: "super"})
 	remote := e.machine(t, "linux", 'b')
 	ags, _ := service.Agents(ctx, e.human)
 	super := model.Actor{Kind: model.AuthorSuper, ID: ags[0].ID, OwnerID: e.owner.ID}
 
-	ag, err := service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "tester", Runtime: ir.KindClaude,
+	ag, err := service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "tester", Runtime: protocol.KindClaude,
 		Description: "Writes Go tests", Instructions: "Use table tests."})
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 		t.Fatalf("agent = %+v, want a worker on mac with default concurrency", ag)
 	}
 	remoteAg, err := service.CreateAgent(ctx, super, service.AgentSpec{
-		Machine: "linux", Name: "linux-coder", Runtime: ir.KindCodex, Model: "gpt-5.3-codex", Effort: "high",
+		Machine: "linux", Name: "linux-coder", Runtime: protocol.KindCodex, Model: "gpt-5.3-codex", Effort: "high",
 		Description: "Builds Linux services", Instructions: "Run go test.", MaxConcurrent: 2,
 	})
 	if err != nil {
@@ -261,7 +261,7 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 	if remoteAg.MachineID != remote.ID || remoteAg.Model != "gpt-5.3-codex" || remoteAg.Effort != "high" || remoteAg.MaxConcurrent != 2 {
 		t.Fatalf("remote agent = %+v, want worker on linux with model, effort and max_concurrent", remoteAg)
 	}
-	_, err = service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "router2", Runtime: ir.KindPi, Super: true})
+	_, err = service.CreateAgent(ctx, super, service.AgentSpec{Machine: "mac", Name: "router2", Runtime: protocol.KindPi, Super: true})
 	is(t, err, errs.ErrForbidden)
 	desc := "x"
 	_, err = service.UpdateAgent(ctx, super, "tester", service.AgentPatch{Description: &desc})
@@ -271,7 +271,7 @@ func TestSuperCreatesWorkerAgents(t *testing.T) {
 	workflow := model.Actor{Kind: model.AuthorWorkflow, ID: "wfl_1", OwnerID: e.owner.ID}
 	worker := model.Actor{Kind: model.AuthorAgent, ID: ag.ID, OwnerID: e.owner.ID}
 	for _, a := range []model.Actor{workflow, worker} {
-		_, err = service.CreateAgent(ctx, a, service.AgentSpec{Machine: "mac", Name: "other", Runtime: ir.KindClaude})
+		_, err = service.CreateAgent(ctx, a, service.AgentSpec{Machine: "mac", Name: "other", Runtime: protocol.KindClaude})
 		is(t, err, errs.ErrForbidden)
 	}
 	if ags, _ := service.Agents(ctx, e.human); len(ags) != 3 {
@@ -283,8 +283,8 @@ func TestScopesAndRecall(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	m := e.machine(t, "mac", 'a',
-		agentDef{Name: "backend", Runtime: ir.KindClaude},
-		agentDef{Name: "router", Runtime: ir.KindPi, Role: "super"})
+		agentDef{Name: "backend", Runtime: protocol.KindClaude},
+		agentDef{Name: "router", Runtime: protocol.KindPi, Role: "super"})
 	views, err := service.Agents(ctx, e.human)
 	if err != nil || len(views) != 2 {
 		t.Fatalf("agents = %+v, %v", views, err)
@@ -336,11 +336,11 @@ func TestSuperStatus(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
-	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: ir.KindClaude})
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
 	connect := func(m model.Machine) {
 		t.Helper()
-		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{{Name: "compact"}}}}}
+		h := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
 		if err := service.MachineConnected(ctx, m.ID, h); err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +353,7 @@ func TestSuperStatus(t *testing.T) {
 	}
 	connect(mac)
 	connect(dgx)
-	say := func(text string) ir.Input {
+	say := func(text string) protocol.Input {
 		t.Helper()
 		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
 			t.Fatal(err)
@@ -386,7 +386,7 @@ func TestSuperStatus(t *testing.T) {
 	expect("again", "")
 
 	disconnect(dgx)
-	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "reviewer", Runtime: ir.KindCodex}); err != nil {
+	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "reviewer", Runtime: protocol.KindCodex}); err != nil {
 		t.Fatal(err)
 	}
 	if ds, _ := service.PendingDeliveries(ctx); len(ds) != 0 {
@@ -427,10 +427,10 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
-	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: ir.KindClaude})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{
-		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: ir.CommandScopeSuper, Resets: true},
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	dgx := e.machine(t, "dgx0", 'b', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{
+		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: command.ScopeSuper, Resets: true},
 	}}}}
 	for _, m := range []model.Machine{mac, dgx} {
 		if err := service.MachineConnected(ctx, m.ID, hello); err != nil {
@@ -468,7 +468,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err := service.MachineConnected(ctx, dgx.ID, hello); err != nil {
 		t.Fatal(err)
 	}
-	reset := ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude, NativeID: "fresh"}})}}
+	reset := protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: protocol.Lifecycle(protocol.SessionReset, protocol.SessionInfo{Ref: protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "fresh"}})}}
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: reset}); err != nil {
 		t.Fatal(err)
 	}
@@ -496,8 +496,8 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: []ir.Command{{Name: "compact"}}}}}
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: []command.Command{{Name: "compact"}}}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	}
 	say("hi")
 	sid := next().SessionID
-	updated := ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{Commands: []ir.Command{{Name: "compact"}, {Name: "review", Source: ir.CommandSkill}}})}}
+	updated := protocol.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: protocol.Lifecycle(protocol.SessionUpdated, protocol.SessionInfo{Commands: []command.Command{{Name: "compact"}, {Name: "review", Source: command.SourceSkill}}})}}
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: updated}); err != nil {
 		t.Fatal(err)
 	}
@@ -546,13 +546,13 @@ func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	mac := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: ir.KindClaude}, agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
-	cmds := []ir.Command{
-		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: ir.CommandScopeSuper},
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude}, agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	cmds := []command.Command{
+		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: command.ScopeSuper},
 		{Name: "compact"},
-		{Name: "vim", Unsupported: ir.UnsupportedTerminal},
+		{Name: "vim", Unsupported: command.UnsupportedTerminal},
 	}
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true, Commands: cmds}}}
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: cmds}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -567,12 +567,12 @@ func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.FollowUp(ctx, e.human, j.ID, "/RESET", ir.ModeFollowUp)
+	_, err = service.FollowUp(ctx, e.human, j.ID, "/RESET", protocol.ModeFollowUp)
 	is(t, err, errs.ErrForbidden)
-	_, err = service.FollowUp(ctx, e.human, j.ID, "/vim", ir.ModeFollowUp)
+	_, err = service.FollowUp(ctx, e.human, j.ID, "/vim", protocol.ModeFollowUp)
 	is(t, err, errs.ErrInvalid)
 	for _, text := range []string{"/compact keep the tests", "/etc/hosts has a clear typo", "please /clear the cache"} {
-		if _, err := service.FollowUp(ctx, e.human, j.ID, text, ir.ModeFollowUp); err != nil {
+		if _, err := service.FollowUp(ctx, e.human, j.ID, text, protocol.ModeFollowUp); err != nil {
 			t.Fatalf("follow-up %q: %v", text, err)
 		}
 	}
@@ -582,8 +582,8 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: ir.KindClaude, Role: "super"})
-	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: ir.KindClaude, OK: true}}}
+	mac := e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	hello := protocol.Hello{Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true}}}
 	if err := service.MachineConnected(ctx, mac.ID, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -654,11 +654,11 @@ func TestAgentMaxConcurrent(t *testing.T) {
 	e.machine(t, "mac", 'a')
 	stub(t, &service.Online, func(model.ID) bool { return true })
 
-	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "coder", Runtime: ir.KindClaude})
+	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "coder", Runtime: protocol.KindClaude})
 	if err != nil || ag.MaxConcurrent != 4 {
 		t.Fatalf("default MaxConcurrent = %d, %v; want 4", ag.MaxConcurrent, err)
 	}
-	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "bad", Runtime: ir.KindClaude, MaxConcurrent: -1})
+	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "bad", Runtime: protocol.KindClaude, MaxConcurrent: -1})
 	is(t, err, errs.ErrInvalid)
 	zero := 0
 	_, err = service.UpdateAgent(ctx, e.human, "coder", service.AgentPatch{MaxConcurrent: &zero})
@@ -685,7 +685,7 @@ func TestAgentEffort(t *testing.T) {
 	stub(t, &service.Online, func(model.ID) bool { return true })
 
 	ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{
-		Machine: "mac", Name: "coder", Runtime: ir.KindClaude, Model: "claude-sonnet-4-6", Effort: "high",
+		Machine: "mac", Name: "coder", Runtime: protocol.KindClaude, Model: "claude-sonnet-4-6", Effort: "high",
 	})
 	if err != nil || ag.Effort != "high" || ag.Model != "claude-sonnet-4-6" {
 		t.Fatalf("agent = %+v, %v; want effort=high", ag, err)
@@ -714,7 +714,7 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	ctx := context.Background()
 	e.machine(t, "mac", 'a')
 	stub(t, &service.Online, func(model.ID) bool { return true })
-	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "solax", Runtime: ir.KindPi, Super: true}); err != nil {
+	if _, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: "solax", Runtime: protocol.KindPi, Super: true}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -3,12 +3,13 @@ package session
 import (
 	"sync"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Queue struct {
 	mu      sync.Mutex
-	pending []ir.Input
+	pending []protocol.Input
 	seen    map[string]struct{}
 }
 
@@ -36,7 +37,7 @@ func (q *Queue) Remember(ref string) {
 	q.seen[ref] = struct{}{}
 }
 
-func (q *Queue) Push(in ir.Input) error {
+func (q *Queue) Push(in protocol.Input) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if in.Ref() != "" {
@@ -49,7 +50,7 @@ func (q *Queue) Push(in ir.Input) error {
 	return nil
 }
 
-func (q *Queue) Next() []ir.Input {
+func (q *Queue) Next() []protocol.Input {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.pending) == 0 {
@@ -66,10 +67,10 @@ func (q *Queue) Next() []ir.Input {
 	return out
 }
 
-func alone(in ir.Input) bool {
-	if in.Mode == ir.ModeCommand {
+func alone(in protocol.Input) bool {
+	if in.Mode == protocol.ModeCommand {
 		return true
 	}
-	_, _, ok := ir.ParseSlash(in.Text())
+	_, _, ok := command.Parse(in.Text())
 	return ok
 }

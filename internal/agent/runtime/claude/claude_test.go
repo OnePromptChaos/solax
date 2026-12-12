@@ -12,7 +12,8 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakeCLI(t *testing.T) (bin, argsFile string) {
@@ -128,7 +129,7 @@ func scriptCLI(t *testing.T, body string) string {
 	return bin
 }
 
-func run(t *testing.T, bin string) []ir.Event {
+func run(t *testing.T, bin string) []protocol.Event {
 	t.Helper()
 	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -137,7 +138,7 @@ func run(t *testing.T, bin string) []ir.Event {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var evs []ir.Event
+	var evs []protocol.Event
 	for e := range s.Events() {
 		evs = append(evs, e)
 	}
@@ -195,9 +196,9 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var updated *ir.Event
+	var updated *protocol.Event
 	for e := range s.Events() {
-		if e.Type() == ir.SessionUpdated {
+		if e.Type() == protocol.SessionUpdated {
 			cp := e
 			updated = &cp
 			break
@@ -206,21 +207,21 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	if updated == nil || len(updated.Session().Commands) != 3 {
 		t.Fatalf("updated = %+v, want 3 commands (excluding __internal)", updated)
 	}
-	if updated.Session().Commands[0].Name != "clear" || updated.Session().Commands[0].Scope != ir.CommandScopeSuper {
+	if updated.Session().Commands[0].Name != "clear" || updated.Session().Commands[0].Scope != command.ScopeSuper {
 		t.Fatalf("clear command = %+v, want super scope", updated.Session().Commands[0])
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Reminders: []string{"should not be sent"}, PromptRequest: ir.Prompt("/new", "cmd_1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"should not be sent"}, PromptRequest: protocol.Prompt("/new", "cmd_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawUserNew, sawReset, sawTurn bool
 	for e := range s.Events() {
-		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().Text == "/new" {
+		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().Text == "/new" {
 			sawUserNew = true
 		}
-		if e.Type() == ir.SessionReset && e.Session() != nil && e.Session().Ref.NativeID == "new-sid" {
+		if e.Type() == protocol.SessionReset && e.Session() != nil && e.Session().Ref.NativeID == "new-sid" {
 			sawReset = true
 		}
-		if e.Type() == ir.TurnCompleted && e.Turn().Status == ir.TurnOK {
+		if e.Type() == protocol.TurnCompleted && e.Turn().Status == protocol.TurnOK {
 			sawTurn = true
 		}
 	}
@@ -259,8 +260,8 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	var evs []ir.Event
-	turn := func(in ir.Input) {
+	var evs []protocol.Event
+	turn := func(in protocol.Input) {
 		t.Helper()
 		if _, err := s.Send(ctx, in); err != nil {
 			t.Fatal(err)
@@ -272,7 +273,7 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 					t.Fatalf("events closed after %q: %+v", in.Text(), evs)
 				}
 				evs = append(evs, e)
-				if e.Type() == ir.TurnCompleted {
+				if e.Type() == protocol.TurnCompleted {
 					return
 				}
 			case <-ctx.Done():
@@ -280,22 +281,22 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 			}
 		}
 	}
-	turn(ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("/context", "in_1")})
-	turn(ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hello", "in_2")})
+	turn(protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("/context", "in_1")})
+	turn(protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hello", "in_2")})
 	var users []string
-	var causes []ir.TurnCause
+	var causes []protocol.TurnCause
 	for _, e := range evs {
 		switch {
-		case e.Type() == ir.ItemCompleted && e.Item().Kind == ir.ItemUserMessage:
+		case e.Type() == protocol.ItemCompleted && e.Item().Kind == protocol.ItemUserMessage:
 			users = append(users, e.Item().ID+":"+e.Item().Text)
-		case e.Type() == ir.TurnStarted:
+		case e.Type() == protocol.TurnStarted:
 			causes = append(causes, e.Turn().Cause)
 		}
 	}
 	if want := []string{"in_1:/context", "in_2:hello"}; !slices.Equal(users, want) {
 		t.Fatalf("user messages = %q, want %q", users, want)
 	}
-	if want := []ir.TurnCause{ir.CauseInput, ir.CauseInput}; !slices.Equal(causes, want) {
+	if want := []protocol.TurnCause{protocol.CauseInput, protocol.CauseInput}; !slices.Equal(causes, want) {
 		t.Fatalf("turn causes = %q, want %q", causes, want)
 	}
 }
@@ -303,7 +304,7 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 func TestRootRefusal(t *testing.T) {
 	evs := run(t, scriptCLI(t, "echo '"+rootRefusal+" for security reasons' >&2\nexit 1\n"))
 	last := evs[len(evs)-1]
-	if last.Type() != ir.SessionExitedEvent || !strings.Contains(last.Session().Reason, "IS_SANDBOX=1") {
+	if last.Type() != protocol.SessionExitedEvent || !strings.Contains(last.Session().Reason, "IS_SANDBOX=1") {
 		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last.Session())
 	}
 }
@@ -323,7 +324,7 @@ func TestPromptFileOrInline(t *testing.T) {
 }
 
 func TestKindDefaults(t *testing.T) {
-	if d := New(Config{}); d.Kind() != ir.KindClaude || d.cfg.Binary != "claude" {
+	if d := New(Config{}); d.Kind() != protocol.KindClaude || d.cfg.Binary != "claude" {
 		t.Fatalf("default = %+v", d.cfg)
 	}
 	if d := New(Config{Kind: "mycc"}); d.cfg.Binary != "mycc" {
@@ -342,14 +343,14 @@ func TestPluginDir(t *testing.T) {
 }
 
 func TestUserMessageReminders(t *testing.T) {
-	texts := func(in ir.Input) []string {
+	texts := func(in protocol.Input) []string {
 		var out []string
 		for _, c := range userMessage(in)["message"].(map[string]any)["content"].([]map[string]any) {
 			out = append(out, c["text"].(string))
 		}
 		return out
 	}
-	got := texts(ir.Input{Reminders: []string{"[status] a", "[context]\n- b"}, PromptRequest: ir.Prompt("hi", "")})
+	got := texts(protocol.Input{Reminders: []string{"[status] a", "[context]\n- b"}, PromptRequest: protocol.Prompt("hi", "")})
 	want := []string{
 		"<system-reminder>\n[status] a\n</system-reminder>",
 		"<system-reminder>\n[context]\n- b\n</system-reminder>",
@@ -358,7 +359,7 @@ func TestUserMessageReminders(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("content = %q, want %q", got, want)
 	}
-	got = texts(ir.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
+	got = texts(protocol.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
 	if want := []string{"<system-reminder>\n[task tsk_1] agent coder: done\n</system-reminder>"}; !slices.Equal(got, want) {
 		t.Fatalf("content without text = %q, want %q", got, want)
 	}
@@ -392,29 +393,29 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("too early", "s0")}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("too early", "s0")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer while idle = %v, want ErrConflict", err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("start", "p1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("start", "p1")}); err != nil {
 		t.Fatal(err)
 	}
 	for e := range s.Events() {
-		if e.Type() == ir.TurnStarted {
+		if e.Type() == protocol.TurnStarted {
 			if run := s.(*session).dec.Run; run == "" || e.TurnID != agent.RunScoped(run, "turn-1") {
 				t.Fatalf("turn ID = %q, want turn-1 in run %q", e.TurnID, run)
 			}
 			break
 		}
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("focus", "s1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("focus", "s1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawSteer, sawDone bool
 	for e := range s.Events() {
-		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().ID == "s1" {
+		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().ID == "s1" {
 			sawSteer = true
 		}
-		if e.Type() == ir.TurnCompleted && e.Turn().Status == ir.TurnOK && e.Turn().Answer != nil && *e.Turn().Answer == "focused" {
+		if e.Type() == protocol.TurnCompleted && e.Turn().Status == protocol.TurnOK && e.Turn().Answer != nil && *e.Turn().Answer == "focused" {
 			sawDone = true
 			break
 		}

@@ -19,7 +19,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -424,21 +423,21 @@ func stepIcons(blk *ui.Memo[Block]) {
 }
 
 func stepIcon(st step) *ui.SVG {
-	if st.kind == ir.ItemReasoning {
+	if st.kind == protocol.ItemReasoning {
 		return icon.Thought
 	}
 	switch st.tool.Class {
-	case ir.ToolShell, ir.ToolScript:
+	case protocol.ToolShell, protocol.ToolScript:
 		return icon.Agent
-	case ir.ToolFileRead:
+	case protocol.ToolFileRead:
 		return icon.Doc
-	case ir.ToolFileSearch:
+	case protocol.ToolFileSearch:
 		return icon.Search
-	case ir.ToolFileChange:
+	case protocol.ToolFileChange:
 		return icon.Pencil
-	case ir.ToolWeb:
+	case protocol.ToolWeb:
 		return icon.Globe
-	case ir.ToolSubagent:
+	case protocol.ToolSubagent:
 		return icon.Sparkles
 	}
 	return icon.Tool
@@ -452,7 +451,7 @@ func workingView() {
 }
 
 func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
-	if st.Peek().kind == ir.ItemReasoning {
+	if st.Peek().kind == protocol.ItemReasoning {
 		ui.Column().Style(s.Gap(3)).Children(func() {
 			ui.Text(func() string {
 				cur := st.Get()
@@ -490,7 +489,7 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 		}, func() {
 			ui.Show(func() bool {
 				cur := st.Get()
-				return cur.status == ir.StatusFailed || cur.status == ir.StatusDeclined || exitFailed(cur.tool)
+				return cur.status == protocol.StatusFailed || cur.status == protocol.StatusDeclined || exitFailed(cur.tool)
 			}, func() {
 				ui.Text(func() string { return failure(st.Get()) }).Style(
 					s.FontSize(11.5), s.TextColor(theme.Danger), s.SingleLine(true), s.NoShrink(true),
@@ -573,7 +572,7 @@ func stepEqual(a, b step) bool {
 	return toolEqual(a.tool, b.tool)
 }
 
-func toolEqual(a, b *ir.ToolCall) bool {
+func toolEqual(a, b *protocol.ToolCall) bool {
 	if a == b {
 		return true
 	}
@@ -592,11 +591,11 @@ func toolEqual(a, b *ir.ToolCall) bool {
 	return slices.Equal(a.Files, b.Files)
 }
 
-func exitFailed(t *ir.ToolCall) bool { return t != nil && t.ExitCode != nil && *t.ExitCode != 0 }
+func exitFailed(t *protocol.ToolCall) bool { return t != nil && t.ExitCode != nil && *t.ExitCode != 0 }
 
 func failure(st step) string {
 	switch {
-	case st.status == ir.StatusDeclined:
+	case st.status == protocol.StatusDeclined:
 		return locales.StepDeclined()
 	case st.tool != nil && st.tool.ExitCode != nil && *st.tool.ExitCode != 0:
 		return locales.StepExit(*st.tool.ExitCode)

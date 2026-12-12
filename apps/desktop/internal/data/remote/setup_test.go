@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -46,12 +45,12 @@ func TestSetupPush(t *testing.T) {
 func TestChatModelFollowsAgentSwitch(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 		sv.snap.Agents = []protocol.Agent{
-			{ID: "a1", Name: "solax", Role: "super", Runtime: ir.KindClaude, SessionID: "ses_1"},
-			{ID: "a2", Name: "helper", Runtime: ir.KindCodex, Model: "gpt-5.5"},
+			{ID: "a1", Name: "solax", Role: "super", Runtime: protocol.KindClaude, SessionID: "ses_1"},
+			{ID: "a2", Name: "helper", Runtime: protocol.KindCodex, Model: "gpt-5.5"},
 		}
 		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}}
-		sv.events["ses_1"] = []ir.Event{
-			{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"})}},
+		sv.events["ses_1"] = []protocol.Event{
+			{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Lifecycle(protocol.SessionStarted, protocol.SessionInfo{Ref: protocol.SessionRef{Kind: protocol.KindClaude}, Model: "claude-opus-5-5"})}},
 		}
 	})
 	s, l, _ := connected(t, sv)
@@ -60,13 +59,13 @@ func TestChatModelFollowsAgentSwitch(t *testing.T) {
 
 	sv.with(func() {
 		sv.snap.Agents = []protocol.Agent{
-			{ID: "a1", Name: "solax", Runtime: ir.KindClaude},
-			{ID: "a2", Name: "helper", Role: "super", Runtime: ir.KindCodex, Model: "gpt-5.5"},
+			{ID: "a1", Name: "solax", Runtime: protocol.KindClaude},
+			{ID: "a2", Name: "helper", Role: "super", Runtime: protocol.KindCodex, Model: "gpt-5.5"},
 		}
 	})
 	s.apply(protocol.Push{Event: "agents.changed"})
 	l.until("switch", func() bool { a, _ := s.SuperAgent(); return a.ID == "a2" })
-	if got, want := s.ChatModel(chat), (RuntimeModel{Runtime: ir.KindCodex, Model: "gpt-5.5"}); got != want {
+	if got, want := s.ChatModel(chat), (RuntimeModel{Runtime: protocol.KindCodex, Model: "gpt-5.5"}); got != want {
 		t.Fatalf("ChatModel after the switch = %+v, want %+v: the Claude session belongs to the former agent", got, want)
 	}
 

@@ -4,68 +4,68 @@ import (
 	"sync"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Machine struct {
 	mu    sync.Mutex
-	state ir.SessionState
+	state protocol.SessionState
 	turn  string
 	open  map[string]struct{}
 }
 
 func NewMachine() *Machine {
-	return &Machine{state: ir.SessionStarting, open: map[string]struct{}{}}
+	return &Machine{state: protocol.SessionStarting, open: map[string]struct{}{}}
 }
 
-func (m *Machine) State() ir.SessionState {
+func (m *Machine) State() protocol.SessionState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
 }
 
-func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
+func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.state == ir.SessionExited {
+	if m.state == protocol.SessionExited {
 		return m.state, errs.ErrConflict
 	}
 	switch e.Type() {
-	case ir.SessionStarted:
-		if m.state != ir.SessionStarting {
+	case protocol.SessionStarted:
+		if m.state != protocol.SessionStarting {
 			return m.state, errs.ErrConflict
 		}
-		m.state = ir.SessionIdle
-	case ir.SessionUpdated, ir.SessionReset, ir.CommandCompleted:
-	case ir.TurnStarted:
-		if m.state != ir.SessionIdle {
+		m.state = protocol.SessionIdle
+	case protocol.SessionUpdated, protocol.SessionReset, protocol.CommandCompleted:
+	case protocol.TurnStarted:
+		if m.state != protocol.SessionIdle {
 			return m.state, errs.ErrConflict
 		}
-		m.state, m.turn = ir.SessionBusy, e.TurnID
-	case ir.TurnCompleted:
-		if m.state != ir.SessionBusy && m.state != ir.SessionWaiting {
+		m.state, m.turn = protocol.SessionBusy, e.TurnID
+	case protocol.TurnCompleted:
+		if m.state != protocol.SessionBusy && m.state != protocol.SessionWaiting {
 			return m.state, errs.ErrConflict
 		}
-		m.state, m.turn, m.open = ir.SessionIdle, "", map[string]struct{}{}
-	case ir.RequestOpened:
+		m.state, m.turn, m.open = protocol.SessionIdle, "", map[string]struct{}{}
+	case protocol.RequestOpened:
 		req := e.Request()
-		if m.state != ir.SessionBusy || req == nil || req.ID == "" {
+		if m.state != protocol.SessionBusy || req == nil || req.ID == "" {
 			return m.state, errs.ErrConflict
 		}
 		m.open[req.ID] = struct{}{}
-		m.state = ir.SessionWaiting
-	case ir.RequestResolved:
+		m.state = protocol.SessionWaiting
+	case protocol.RequestResolved:
 		req := e.Request()
-		if m.state != ir.SessionWaiting || req == nil {
+		if m.state != protocol.SessionWaiting || req == nil {
 			return m.state, errs.ErrConflict
 		}
 		delete(m.open, req.ID)
 		if len(m.open) == 0 {
-			m.state = ir.SessionBusy
+			m.state = protocol.SessionBusy
 		}
-	case ir.SessionExitedEvent:
-		m.state, m.open = ir.SessionExited, map[string]struct{}{}
+	case protocol.SessionExitedEvent:
+		m.state, m.open = protocol.SessionExited, map[string]struct{}{}
 	}
 	return m.state, nil
 }

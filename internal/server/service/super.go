@@ -9,7 +9,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -151,7 +150,7 @@ func wireChatState(ctx context.Context, db model.Querier, c model.Chat) (protoco
 // session, and whether inputs wait to start a turn.
 func chatActivity(ctx context.Context, db model.Querier, ses model.Session) (busy, queued bool, err error) {
 	sent, queued, err := model.ChatInputActivity(ctx, db, ses.ID)
-	return ses.Live && (ses.State == ir.SessionBusy || sent), queued, err
+	return ses.Live && (ses.State == protocol.SessionBusy || sent), queued, err
 }
 
 func queueChatUpdate(ctx context.Context, db model.Querier, ses model.Session, post *afterCommit) error {
@@ -177,7 +176,7 @@ func queueChatPush(ctx context.Context, db model.Querier, c model.Chat, post *af
 	return nil
 }
 
-func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text string, mode ir.InputMode) (model.Message, error) {
+func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text string, mode protocol.InputMode) (model.Message, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Message{}, err
 	}
@@ -186,7 +185,7 @@ func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text s
 		return model.Message{}, fmt.Errorf("%w: empty message", errs.ErrInvalid)
 	}
 	switch mode {
-	case "", ir.ModeFollowUp, ir.ModeSteer:
+	case "", protocol.ModeFollowUp, protocol.ModeSteer:
 	default:
 		return model.Message{}, fmt.Errorf("%w: mode %q: want follow_up or steer", errs.ErrInvalid, mode)
 	}
@@ -220,11 +219,11 @@ func SendToSuperChat(ctx context.Context, a model.Actor, chatID model.ID, text s
 		if err != nil {
 			return err
 		}
-		inMode := ir.ModePrompt
+		inMode := protocol.ModePrompt
 		if busy {
-			inMode = ir.ModeFollowUp
-			if mode == ir.ModeSteer {
-				inMode = ir.ModeSteer
+			inMode = protocol.ModeFollowUp
+			if mode == protocol.ModeSteer {
+				inMode = protocol.ModeSteer
 			}
 		}
 		now := clock()
@@ -277,7 +276,7 @@ func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message,
 }
 
 func chatBusy(ctx context.Context, tx *sql.Tx, ses model.Session) (bool, error) {
-	if ses.Live && ses.State == ir.SessionBusy {
+	if ses.Live && ses.State == protocol.SessionBusy {
 		return true, nil
 	}
 	return model.HasActiveInput(ctx, tx, ses.ID)
@@ -342,16 +341,16 @@ func appendSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, author
 	})
 }
 
-func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event, post *afterCommit) error {
+func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev protocol.Event, post *afterCommit) error {
 	var (
 		author model.Author
 		kind   model.MessageKind
 		text   string
 	)
 	switch item := ev.Item(); {
-	case ev.Type() == ir.SessionReset:
+	case ev.Type() == protocol.SessionReset:
 		author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."
-	case ev.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemAgentMessage:
+	case ev.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemAgentMessage:
 		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(item.Text)
 	}
 	if text == "" {
@@ -406,13 +405,13 @@ func taskFinished(ctx context.Context, tx *sql.Tx, j model.Task, ag model.Agent,
 		b.WriteString(j.Result)
 	}
 	text := b.String()
-	if mode == ir.ModeNote {
+	if mode == protocol.ModeNote {
 		text = clip(text, noteClip)
 	}
 	return toSuper(ctx, tx, j.OwnerID, j.ChatID, head, text, mode, post)
 }
 
-func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text string, mode ir.InputMode, post *afterCommit) error {
+func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text string, mode protocol.InputMode, post *afterCommit) error {
 	if text == "" {
 		text = head
 	}
@@ -440,7 +439,7 @@ func toSuper(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, head, text
 	return nil
 }
 
-func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode ir.InputMode, text string) (model.ID, error) {
+func superInput(ctx context.Context, tx *sql.Tx, owner, chatID model.ID, mode protocol.InputMode, text string) (model.ID, error) {
 	ag, err := superAgent(ctx, tx)
 	if errors.Is(err, errs.ErrNotFound) {
 		return chatID, nil

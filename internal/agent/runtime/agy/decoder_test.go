@@ -3,7 +3,7 @@ package agy
 import (
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
@@ -18,7 +18,7 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"le\n"}}`,
 		`{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"apple\n","num_turns":1,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_tokens":40,"total_tokens":120}}}`,
 	}
-	var all []ir.Event
+	var all []protocol.Event
 	for _, l := range lines {
 		evs, err := dec.Decode([]byte(l))
 		if err != nil {
@@ -30,15 +30,15 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 		t.Fatalf("session = %q %q", dec.SessionID, dec.Model())
 	}
 	var gotAnswer string
-	var gotTool *ir.ToolCall
-	var gotUsage *ir.Usage
+	var gotTool *protocol.ToolCall
+	var gotUsage *protocol.Usage
 	for _, e := range all {
 		switch e.Type() {
-		case ir.ItemCompleted:
-			if e.Item() != nil && e.Item().Kind == ir.ItemToolCall {
+		case protocol.ItemCompleted:
+			if e.Item() != nil && e.Item().Kind == protocol.ItemToolCall {
 				gotTool = e.Item().Tool
 			}
-		case ir.TurnCompleted:
+		case protocol.TurnCompleted:
 			if e.Turn() == nil || e.Turn().Answer == nil {
 				t.Fatalf("turn = %+v", e.Turn())
 			}
@@ -49,7 +49,7 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 	if gotAnswer != "apple" {
 		t.Errorf("answer = %q, want apple", gotAnswer)
 	}
-	if gotTool == nil || gotTool.Class != ir.ToolShell || gotTool.Output != "apple\n" {
+	if gotTool == nil || gotTool.Class != protocol.ToolShell || gotTool.Output != "apple\n" {
 		t.Errorf("tool = %+v", gotTool)
 	}
 	if gotUsage == nil || gotUsage.Input != 100 || gotUsage.Output != 20 || gotUsage.CacheRead != 40 {
@@ -62,14 +62,14 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":4,"state":"DONE","step_type":"agent_response","text_delta":"apple\n"}}`,
 		`{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"apple\n","num_turns":2,"usage":{"input_tokens":150,"output_tokens":35,"cache_read_tokens":130,"total_tokens":185}}}`,
 	}
-	var u2 *ir.Usage
+	var u2 *protocol.Usage
 	for _, l := range turn2 {
 		evs, err := dec.Decode([]byte(l))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range evs {
-			if e.Type() == ir.TurnCompleted && e.Turn() != nil {
+			if e.Type() == protocol.TurnCompleted && e.Turn() != nil {
 				u2 = e.Turn().Usage
 			}
 		}
@@ -86,13 +86,13 @@ func TestDecodeErrorResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var done *ir.Turn
+	var done *protocol.Turn
 	for _, e := range evs {
-		if e.Type() == ir.TurnCompleted {
+		if e.Type() == protocol.TurnCompleted {
 			done = e.Turn()
 		}
 	}
-	if done == nil || done.Status != ir.TurnFailed || done.Error == nil || done.Error.Message != "authentication required" {
+	if done == nil || done.Status != protocol.TurnFailed || done.Error == nil || done.Error.Message != "authentication required" {
 		t.Fatalf("failed turn = %+v", done)
 	}
 }

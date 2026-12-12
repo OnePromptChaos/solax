@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -16,7 +16,7 @@ type Delivery struct {
 	AgentID   model.ID
 	SessionID model.ID
 	Ensure    *protocol.SessionEnsure
-	Input     ir.Input
+	Input     protocol.Input
 	InputIDs  []model.ID
 
 	facts []model.Fact
@@ -69,8 +69,8 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		return Delivery{}, false, err
 	}
 	ready := claimed(pending)
-	if ses.Live && ses.State == ir.SessionBusy {
-		if !runtimeCaps(m, ag.Runtime).Native[ir.ModeSteer] {
+	if ses.Live && ses.State == protocol.SessionBusy {
+		if !runtimeCaps(m, ag.Runtime).Native[protocol.ModeSteer] {
 			return Delivery{}, false, nil
 		}
 		ready = steerOnly(ready, cmds)
@@ -83,7 +83,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		return Delivery{}, false, nil
 	}
 	d := Delivery{MachineID: m.ID, AgentID: ag.ID, SessionID: sid, InputIDs: used}
-	if c, ok := ir.FindCommand(cmds, in.Text()); ok {
+	if c, ok := command.Find(cmds, in.Text()); ok {
 		d.reset = c.Resets
 	}
 	if ag.Role == model.RoleSuper && !isCommand(cmds, in.Mode, in.Text()) {
@@ -116,23 +116,23 @@ func claimed(pending []model.Input) []model.Input {
 	return slices.DeleteFunc(slices.Clone(pending), func(p model.Input) bool { return p.Batch != b })
 }
 
-func steerOnly(pending []model.Input, cmds []ir.Command) []model.Input {
+func steerOnly(pending []model.Input, cmds []command.Command) []model.Input {
 	var out []model.Input
 	for _, p := range pending {
-		if p.Mode == ir.ModeSteer && !p.System && !isCommand(cmds, p.Mode, p.Text) {
+		if p.Mode == protocol.ModeSteer && !p.System && !isCommand(cmds, p.Mode, p.Text) {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func runtimeCaps(m model.Machine, kind ir.Kind) ir.Caps {
+func runtimeCaps(m model.Machine, kind protocol.Kind) protocol.Caps {
 	for _, rt := range m.Runtimes {
 		if rt.Kind == kind {
 			return rt.Caps
 		}
 	}
-	return ir.Caps{}
+	return protocol.Caps{}
 }
 
 var errStale = errors.New("delivery: plan is stale")

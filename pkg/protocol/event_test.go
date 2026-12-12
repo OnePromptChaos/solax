@@ -1,4 +1,4 @@
-package ir_test
+package protocol_test
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -27,7 +27,7 @@ func TestLegacyHistoryBecomesACP(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.tag, func(t *testing.T) {
 			raw := `{"seq":42,"at":"2026-12-12T00:00:00Z","turn_id":"t","session_id":"s",` + tc.legacy[1:]
-			var old ir.Event
+			var old protocol.Event
 			if err := json.Unmarshal([]byte(raw), &old); err != nil {
 				t.Fatal(err)
 			}
@@ -39,7 +39,7 @@ func TestLegacyHistoryBecomesACP(t *testing.T) {
 			if err != nil || notification.SessionID != "s" || notification.Update.Tag() != tc.tag {
 				t.Fatalf("invalid ACP notification: %s (%v)", data, err)
 			}
-			var got ir.Event
+			var got protocol.Event
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
@@ -49,12 +49,12 @@ func TestLegacyHistoryBecomesACP(t *testing.T) {
 			switch tc.tag {
 			case "available_commands_update":
 				info := got.Session()
-				if info.Ref.NativeID != "abc" || len(info.Commands) != 1 || info.Commands[0].Source != ir.CommandSkill || info.Commands[0].Aliases[0] != "b" {
+				if info.Ref.NativeID != "abc" || len(info.Commands) != 1 || info.Commands[0].Source != command.SourceSkill || info.Commands[0].Aliases[0] != "b" {
 					t.Fatalf("lost command: %+v", info)
 				}
 			case "tool_call_update":
 				item := got.Item()
-				if item.Status != ir.StatusFailed || item.Tool.Output != "failed" || item.Tool.ExitCode == nil || *item.Tool.ExitCode != 1 {
+				if item.Status != protocol.StatusFailed || item.Tool.Output != "failed" || item.Tool.ExitCode == nil || *item.Tool.ExitCode != 1 {
 					t.Fatalf("lost result: %+v", item)
 				}
 			case "state_update":
@@ -74,7 +74,7 @@ func TestNativeUpdateSurvivesForwarding(t *testing.T) {
 		`{"sessionUpdate":"usage_update","used":null,"size":0}`,
 	} {
 		source := `{"sessionId":"s","update":` + update + `,"_meta":{"example.org/id":"test"}}`
-		var e ir.Event
+		var e protocol.Event
 		if err := json.Unmarshal([]byte(source), &e); err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestNativeUpdateSurvivesForwarding(t *testing.T) {
 }
 
 func TestSessionDeliveryUsesPromptRequest(t *testing.T) {
-	input := ir.Input{Mode: ir.ModeSteer, Reminders: []string{"note"}, PromptRequest: ir.Prompt("look", "ref", ir.Image{MimeType: "image/png", Data: "YWJj"})}
+	input := protocol.Input{Mode: protocol.ModeSteer, Reminders: []string{"note"}, PromptRequest: protocol.Prompt("look", "ref", protocol.Image{MimeType: "image/png", Data: "YWJj"})}
 	data, err := json.Marshal(protocol.SessionDeliver{SessionID: "s", Input: input})
 	if err != nil {
 		t.Fatal(err)
@@ -111,17 +111,17 @@ func TestSessionDeliveryUsesPromptRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		in := delivery.Input
-		if delivery.SessionID != "s" || in.Text() != "look" || in.Ref() != "ref" || in.Mode != ir.ModeSteer || !reflect.DeepEqual(in.Images(), input.Images()) || !reflect.DeepEqual(in.Reminders, input.Reminders) {
+		if delivery.SessionID != "s" || in.Text() != "look" || in.Ref() != "ref" || in.Mode != protocol.ModeSteer || !reflect.DeepEqual(in.Images(), input.Images()) || !reflect.DeepEqual(in.Reminders, input.Reminders) {
 			t.Fatalf("lost prompt: %+v", delivery)
 		}
 	}
-	data, err = json.Marshal(protocol.SessionDeliver{SessionID: "s", Input: ir.Input{Mode: ir.ModeInterrupt}})
+	data, err = json.Marshal(protocol.SessionDeliver{SessionID: "s", Input: protocol.Input{Mode: protocol.ModeInterrupt}})
 	var cancel acp.CancelSessionNotification
 	if err != nil || jsonv2.Unmarshal(data, &cancel) != nil || cancel.SessionID != "s" {
 		t.Fatalf("invalid cancel: %s (%v)", data, err)
 	}
 	var delivery protocol.SessionDeliver
-	if err := json.Unmarshal(data, &delivery); err != nil || delivery.Input.Mode != ir.ModeInterrupt {
+	if err := json.Unmarshal(data, &delivery); err != nil || delivery.Input.Mode != protocol.ModeInterrupt {
 		t.Fatalf("invalid interrupt: %s (%v)", data, err)
 	}
 }
@@ -129,18 +129,18 @@ func TestSessionDeliveryUsesPromptRequest(t *testing.T) {
 func TestACPWorkStates(t *testing.T) {
 	for _, tc := range []struct {
 		update acp.SessionUpdate
-		kind   ir.EventType
+		kind   protocol.EventType
 		state  string
 		stop   string
 	}{
-		{ir.Running(ir.CauseInput), ir.TurnStarted, "running", ""},
-		{ir.RequestState(ir.RequestOpened, ir.Request{ID: "req"}), ir.RequestOpened, "requires_action", ""},
-		{ir.RequestState(ir.RequestResolved, ir.Request{ID: "req"}), ir.RequestResolved, "running", ""},
-		{ir.Idle(ir.Turn{Status: ir.TurnOK}), ir.TurnCompleted, "idle", "end_turn"},
-		{ir.Idle(ir.Turn{Status: ir.TurnInterrupted}), ir.TurnCompleted, "idle", "cancelled"},
-		{ir.Idle(ir.Turn{Status: ir.TurnFailed, Error: &ir.Error{Message: "failed"}}), ir.TurnCompleted, "idle", "error"},
+		{protocol.Running(protocol.CauseInput), protocol.TurnStarted, "running", ""},
+		{protocol.RequestState(protocol.RequestOpened, protocol.Request{ID: "req"}), protocol.RequestOpened, "requires_action", ""},
+		{protocol.RequestState(protocol.RequestResolved, protocol.Request{ID: "req"}), protocol.RequestResolved, "running", ""},
+		{protocol.Idle(protocol.Turn{Status: protocol.TurnOK}), protocol.TurnCompleted, "idle", "end_turn"},
+		{protocol.Idle(protocol.Turn{Status: protocol.TurnInterrupted}), protocol.TurnCompleted, "idle", "cancelled"},
+		{protocol.Idle(protocol.Turn{Status: protocol.TurnFailed, Error: &protocol.Error{Message: "failed"}}), protocol.TurnCompleted, "idle", "error"},
 	} {
-		e := ir.NewEvent("t", tc.update)
+		e := protocol.NewEvent("t", tc.update)
 		e.SessionID = "s"
 		data, err := json.Marshal(e)
 		if err != nil {
@@ -157,7 +157,7 @@ func TestACPWorkStates(t *testing.T) {
 		if idle, ok := state.Value.As[acp.StateUpdateIdle](); ok && idle.Value.Tag() != tc.stop {
 			t.Fatalf("want %s, got %s", tc.stop, data)
 		}
-		var decoded ir.Event
+		var decoded protocol.Event
 		if err := json.Unmarshal(data, &decoded); err != nil || decoded.Type() != tc.kind {
 			t.Fatalf("want %s, got %s (%v)", tc.kind, data, err)
 		}

@@ -8,7 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime/claude"
 	"github.com/austiecodes/solax/internal/agent/runtime/codex"
 	"github.com/austiecodes/solax/internal/agent/runtime/pi"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestTurnAnswer(t *testing.T) {
@@ -89,14 +89,14 @@ func TestTurnAnswer(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var completed []*ir.Turn
+			var completed []*protocol.Turn
 			for _, record := range tc.records {
 				events, err := tc.decoder.Decode([]byte(record))
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, e := range events {
-					if e.Type() == ir.TurnCompleted {
+					if e.Type() == protocol.TurnCompleted {
 						completed = append(completed, e.Turn())
 					}
 				}

@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -165,7 +164,7 @@ func bySeq(a, b protocol.Message) int { return cmp.Compare(a.Seq, b.Seq) }
 
 // syncPlaceholderBusy sets the busy state of the placeholder chat from
 // the events of its session.
-func (s *State) syncPlaceholderBusy(sessionID string, evs []ir.Event) {
+func (s *State) syncPlaceholderBusy(sessionID string, evs []protocol.Event) {
 	d := &s.data
 	i := slices.IndexFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" && c.SessionID == sessionID })
 	if i < 0 {
@@ -173,10 +172,10 @@ func (s *State) syncPlaceholderBusy(sessionID string, evs []ir.Event) {
 	}
 	for j := len(evs) - 1; j >= 0; j-- {
 		switch evs[j].Type() {
-		case ir.TurnStarted:
+		case protocol.TurnStarted:
 			d.chats[i].Busy = true
 			return
-		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
+		case protocol.TurnCompleted, protocol.CommandCompleted, protocol.SessionExitedEvent:
 			d.chats[i].Busy = false
 			return
 		}

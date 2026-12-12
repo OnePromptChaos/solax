@@ -18,7 +18,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -84,13 +83,13 @@ func (f *fixture) click(t *testing.T, label string) {
 
 func TestTaskTranscript(t *testing.T) {
 	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: time.Now()}
-	tool := &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
+	tool := &protocol.ToolCall{Name: "Bash", Class: protocol.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
 	snap := remote.Snapshot{
 		Tasks: []protocol.Task{task},
 		Sessions: map[string]remote.Session{"ses_1": {
-			Events: []ir.Event{
-				{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running(ir.CauseInput)}},
-				{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool})}},
+			Events: []protocol.Event{
+				{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running(protocol.CauseInput)}},
+				{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.FinishItem(protocol.Item{ID: "t1", Kind: protocol.ItemToolCall, Status: protocol.StatusCompleted, Tool: tool})}},
 			},
 			Live: map[string]remote.Live{"a1": {Kind: "text", Text: "Fixed"}},
 		}},
@@ -154,7 +153,7 @@ func TestStepsWindowFollowsEnd(t *testing.T) {
 		t.Fatalf("the window does not show the newest step: %q", f.tt.Texts())
 	}
 	add := func(id, cmd string) {
-		evs = append(evs, remotetest.Completed(uint64(len(evs)+1), ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: remotetest.Bash(cmd)}, now))
+		evs = append(evs, remotetest.Completed(uint64(len(evs)+1), protocol.Item{ID: id, Kind: protocol.ItemToolCall, Tool: remotetest.Bash(cmd)}, now))
 		seed(f)
 		f.tt.Frame()
 		f.tt.Advance(time.Second)
@@ -227,8 +226,8 @@ func TestStagingTrayShowsSuperForwardedAndSteer(t *testing.T) {
 	snap.Tasks[0].SessionID = "ses_live"
 	snap.Sessions["ses_live"] = remote.Session{
 		Inputs: []protocol.PendingInput{
-			{ID: "in_1", SessionID: "ses_live", Mode: ir.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "check BiuBot callback"},
-			{ID: "in_2", SessionID: "ses_live", Mode: ir.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "only look at BiuBot"},
+			{ID: "in_1", SessionID: "ses_live", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "check BiuBot callback"},
+			{ID: "in_2", SessionID: "ses_live", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "only look at BiuBot"},
 		},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)

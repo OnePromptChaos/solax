@@ -17,7 +17,6 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/server/workflow"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -292,7 +291,7 @@ func TestWorkflowResumeAfterFailedTask(t *testing.T) {
 	outage.Store(true)
 	r := newRig(t, reply, func(f *agenttest.FakeRuntime) {
 		f.RefuseTurn = true
-		f.Reject = func(in ir.Input) error {
+		f.Reject = func(in protocol.Input) error {
 			if outage.Load() && strings.HasPrefix(in.Text(), "fix ") {
 				return errors.New("API Error: the model can't help with this")
 			}

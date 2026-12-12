@@ -1,4 +1,4 @@
-package ir
+package protocol
 
 import (
 	"encoding/json"
@@ -9,6 +9,7 @@ import (
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/command"
 )
 
 // Event carries one ACP session update and its Solax delivery coordinates.
@@ -165,7 +166,7 @@ func Lifecycle(kind EventType, info SessionInfo) acp.SessionUpdate {
 	}
 	list := make([]acp.AvailableCommand, 0, len(cmds))
 	for _, cmd := range cmds {
-		if cmd.Source == CommandSkill {
+		if cmd.Source == command.SourceSkill {
 			skill := acp.AvailableCommandSkill{Name: cmd.Name, Description: cmd.Description}
 			cmd.Name, cmd.Description, cmd.Source = "", "", ""
 			skill.Meta = metadata("command", cmd)
@@ -190,11 +191,11 @@ func (e Event) Session() *SessionInfo {
 		return &info
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		info := readMeta[SessionInfo](u.Meta, "session")
-		info.Commands = make([]Command, 0, len(u.AvailableCommands))
+		info.Commands = make([]command.Command, 0, len(u.AvailableCommands))
 		for _, entry := range u.AvailableCommands {
 			if skill, ok := entry.As[acp.AvailableCommandSkill](); ok {
-				cmd := readMeta[Command](skill.Meta, "command")
-				cmd.Name, cmd.Description, cmd.Source = skill.Name, skill.Description, CommandSkill
+				cmd := readMeta[command.Command](skill.Meta, "command")
+				cmd.Name, cmd.Description, cmd.Source = skill.Name, skill.Description, command.SourceSkill
 				info.Commands = append(info.Commands, cmd)
 				continue
 			}
@@ -202,7 +203,7 @@ func (e Event) Session() *SessionInfo {
 			if !ok {
 				continue
 			}
-			cmd := readMeta[Command](c.Meta, "command")
+			cmd := readMeta[command.Command](c.Meta, "command")
 			cmd.Name, cmd.Description = c.Name, c.Description
 			if i, ok := c.Input.As[acp.AvailableCommandInputText](); ok {
 				cmd.ArgsHint = i.Hint

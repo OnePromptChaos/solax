@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
 )
 
 func (d SessionDeliver) MarshalJSON() ([]byte, error) {
@@ -16,13 +15,13 @@ func (d SessionDeliver) MarshalJSON() ([]byte, error) {
 
 func (d *SessionDeliver) UnmarshalJSON(data []byte) error {
 	var legacy struct {
-		SessionID string    `json:"session_id"`
-		Input     *ir.Input `json:"input"`
+		SessionID string `json:"session_id"`
+		Input     *Input `json:"input"`
 	}
 	if err := json.Unmarshal(data, &legacy); err != nil {
 		return err
 	}
-	var input ir.Input
+	var input Input
 	if legacy.Input != nil {
 		input = *legacy.Input
 		input.SessionID = acp.SessionID(legacy.SessionID)

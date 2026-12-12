@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -90,7 +89,7 @@ type server struct {
 	noChats bool
 	tasks   map[string]protocol.Task
 	items   map[string]protocol.WorkflowItem
-	events  map[string][]ir.Event
+	events  map[string][]protocol.Event
 	inputs  map[string][]protocol.PendingInput
 	hits    map[string]int
 	afters  []string
@@ -104,7 +103,7 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 	t.Helper()
 	sv := &server{
 		tasks: map[string]protocol.Task{}, items: map[string]protocol.WorkflowItem{},
-		events: map[string][]ir.Event{}, inputs: map[string][]protocol.PendingInput{}, hits: map[string]int{}, fails: map[string]int{},
+		events: map[string][]protocol.Event{}, inputs: map[string][]protocol.PendingInput{}, hits: map[string]int{}, fails: map[string]int{},
 		gates: map[string]chan struct{}{}, ws: make(chan net.Conn, 8), done: make(chan struct{}),
 	}
 	if init != nil {
@@ -139,7 +138,7 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 	mux.HandleFunc("GET /v1/sessions/{id}/events", sv.one(func(r *http.Request) (any, bool) {
 		after, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
 		sv.afters = append(sv.afters, r.URL.Query().Get("after"))
-		out := []ir.Event{}
+		out := []protocol.Event{}
 		for _, e := range sv.events[r.PathValue("id")] {
 			if e.Seq > after {
 				out = append(out, e)

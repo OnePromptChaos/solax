@@ -13,7 +13,8 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
@@ -45,7 +46,7 @@ func TestFullAccess(t *testing.T) {
 		d := New(Config{Binary: bin, StateDir: t.TempDir()})
 		spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Model: "gpt-5.3-codex", Effort: "high"}
 		if method == "thread/resume" {
-			spec.Resume = &ir.SessionRef{Kind: ir.KindCodex, NativeID: "th_1"}
+			spec.Resume = &protocol.SessionRef{Kind: protocol.KindCodex, NativeID: "th_1"}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		s, err := d.Start(ctx, spec)
@@ -53,7 +54,7 @@ func TestFullAccess(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hi", "")}); err != nil {
+		if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", "")}); err != nil {
 			cancel()
 			t.Fatal(err)
 		}
@@ -191,7 +192,7 @@ func turnText(t *testing.T, params map[string]any) string {
 }
 
 func TestReminders(t *testing.T) {
-	in := ir.Input{Mode: ir.ModePrompt, Reminders: []string{"[status] machine mac: offline"}, PromptRequest: ir.Prompt("hi", "")}
+	in := protocol.Input{Mode: protocol.ModePrompt, Reminders: []string{"[status] machine mac: offline"}, PromptRequest: protocol.Prompt("hi", "")}
 	for _, older := range []bool{false, true} {
 		var reject []string
 		if older {
@@ -245,7 +246,7 @@ func TestRemindersWithoutText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Reminders: []string{"[task tsk_1] agent coder: done"}}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, Reminders: []string{"[task tsk_1] agent coder: done"}}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close(ctx)
@@ -299,27 +300,27 @@ done
 	defer s.Close(ctx)
 
 	started := <-s.Events()
-	if started.Type() != ir.SessionStarted || len(started.Session().Commands) < 4 {
+	if started.Type() != protocol.SessionStarted || len(started.Session().Commands) < 4 {
 		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session())
 	}
 	if started.Session().Commands[2].Name != "demo-skill" || started.Session().Commands[2].Description != "Demo short" {
 		t.Fatalf("skill command = %+v", started.Session().Commands[2])
 	}
-	if resume, ok := ir.MatchCommand(started.Session().Commands, "resume"); !ok || resume.Unsupported != ir.UnsupportedTerminal {
+	if resume, ok := command.Match(started.Session().Commands, "resume"); !ok || resume.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("resume command = (%+v, %v), want terminal unsupported", resume, ok)
 	}
 
-	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "c1")})
+	acc, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "c1")})
 	if err != nil || !acc.Handled || s.Ref().NativeID != "th_2" {
 		t.Fatalf("/clear alias = (%+v, %v), ref=%+v", acc, err, s.Ref())
 	}
 	var sawReset, sawDone bool
 	for !sawDone {
 		e := <-s.Events()
-		if e.Type() == ir.SessionReset && e.Session().Ref.NativeID == "th_2" {
+		if e.Type() == protocol.SessionReset && e.Session().Ref.NativeID == "th_2" {
 			sawReset = true
 		}
-		if e.Type() == ir.CommandCompleted {
+		if e.Type() == protocol.CommandCompleted {
 			sawDone = true
 		}
 	}
@@ -327,17 +328,17 @@ done
 		t.Fatal("missing SessionReset after /clear")
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/resume", "c_unsup")})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/resume", "c_unsup")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/resume = (%+v, %v), want handled unsupported notice", acc, err)
 	}
 	var sawUnsup bool
 	for {
 		e := <-s.Events()
-		if e.Type() == ir.NoticeEmitted && e.Notice().Code == "command_unsupported" {
+		if e.Type() == protocol.NoticeEmitted && e.Notice().Code == "command_unsupported" {
 			sawUnsup = true
 		}
-		if e.Type() == ir.CommandCompleted {
+		if e.Type() == protocol.CommandCompleted {
 			break
 		}
 	}
@@ -345,10 +346,10 @@ done
 		t.Fatal("missing command_unsupported notice for /resume")
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact", "c2")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "c2")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/demo-skill check auth", "c3")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/demo-skill check auth", "c3")}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close(ctx)
@@ -419,10 +420,10 @@ done
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("first", "in_1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("steer", "in_2")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("steer", "in_2")}); err != nil {
 		t.Fatalf("steer before turn/started: %v", err)
 	}
 	var steer request
@@ -438,16 +439,16 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			done = e.Type() == ir.TurnCompleted && e.TurnID == "turn_1"
+			done = e.Type() == protocol.TurnCompleted && e.TurnID == "turn_1"
 		case <-timeout:
 			t.Fatal("no TurnCompleted for turn_1")
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("quick", "in_3")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("quick", "in_3")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("too late", "in_4")}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("too late", "in_4")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer after the turn ended = %v, want ErrConflict", err)
 	}
 }
@@ -496,7 +497,7 @@ done
 	}
 	defer s.Close(ctx)
 
-	supported := func(cmds []ir.Command) []string {
+	supported := func(cmds []command.Command) []string {
 		var out []string
 		for _, c := range cmds {
 			if c.Supported() {
@@ -505,11 +506,11 @@ done
 		}
 		return out
 	}
-	if e := <-s.Events(); e.Type() != ir.SessionStarted || !slices.Equal(supported(e.Session().Commands), []string{"new", "compact", "alpha"}) {
+	if e := <-s.Events(); e.Type() != protocol.SessionStarted || !slices.Equal(supported(e.Session().Commands), []string{"new", "compact", "alpha"}) {
 		t.Fatalf("first event = %+v, want SessionStarted with supported [new compact alpha]", e)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("reload", "in_1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("reload", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var updates [][]string
@@ -517,7 +518,7 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			if e.Type() == ir.SessionUpdated {
+			if e.Type() == protocol.SessionUpdated {
 				updates = append(updates, supported(e.Session().Commands))
 			}
 		case <-timeout:
@@ -662,21 +663,21 @@ done
 	defer s.Close(ctx)
 	<-s.Events()
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("first", "in_1")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawPromptMsg, sawTurnStart bool
 	for !(sawPromptMsg && sawTurnStart) {
 		e := <-s.Events()
-		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().ID == "in_1" {
+		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage && e.Item().ID == "in_1" {
 			sawPromptMsg = true
 		}
-		if e.Type() == ir.TurnStarted {
+		if e.Type() == protocol.TurnStarted {
 			sawTurnStart = true
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("focus on BiuBot", "in_2")}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("focus on BiuBot", "in_2")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -685,13 +686,13 @@ done
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	var userMsgs []ir.Item
+	var userMsgs []protocol.Item
 	for {
 		e := <-s.Events()
-		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage {
+		if e.Type() == protocol.ItemCompleted && e.Item() != nil && e.Item().Kind == protocol.ItemUserMessage {
 			userMsgs = append(userMsgs, *e.Item())
 		}
-		if e.Type() == ir.TurnCompleted {
+		if e.Type() == protocol.TurnCompleted {
 			break
 		}
 	}

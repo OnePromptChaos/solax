@@ -1,14 +1,14 @@
 package pi
 
-import "github.com/austiecodes/solax/pkg/ir"
+import "github.com/austiecodes/solax/pkg/protocol"
 
-var toolClass = map[string]ir.ToolClass{
-	"bash":     ir.ToolShell,
-	"read":     ir.ToolFileRead,
-	"ls":       ir.ToolFileRead,
-	"grep":     ir.ToolFileSearch,
-	"find":     ir.ToolFileSearch,
-	"edit":     ir.ToolFileChange,
-	"write":    ir.ToolFileChange,
-	"codemode": ir.ToolScript,
+var toolClass = map[string]protocol.ToolClass{
+	"bash":     protocol.ToolShell,
+	"read":     protocol.ToolFileRead,
+	"ls":       protocol.ToolFileRead,
+	"grep":     protocol.ToolFileSearch,
+	"find":     protocol.ToolFileSearch,
+	"edit":     protocol.ToolFileChange,
+	"write":    protocol.ToolFileChange,
+	"codemode": protocol.ToolScript,
 }

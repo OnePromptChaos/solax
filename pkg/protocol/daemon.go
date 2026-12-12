@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 )
 
 const DaemonPath = "/v1/daemon"
@@ -32,24 +32,24 @@ const (
 )
 
 type Hello struct {
-	MachineID     string                     `json:"machine_id"`
-	MachineName   string                     `json:"machine_name"`
-	DaemonVersion string                     `json:"daemon_version"`
-	Runtimes      []RuntimeProbe             `json:"runtimes"`
-	Sessions      map[string]ir.SessionState `json:"sessions,omitempty"`
+	MachineID     string                  `json:"machine_id"`
+	MachineName   string                  `json:"machine_name"`
+	DaemonVersion string                  `json:"daemon_version"`
+	Runtimes      []RuntimeProbe          `json:"runtimes"`
+	Sessions      map[string]SessionState `json:"sessions,omitempty"`
 }
 
 type RuntimeProbe struct {
-	Kind     ir.Kind      `json:"kind"`
-	Version  string       `json:"version"`
-	OK       bool         `json:"ok"`
-	Problem  string       `json:"problem,omitempty"`
-	Caps     ir.Caps      `json:"caps"`
-	Commands []ir.Command `json:"commands,omitempty"`
+	Kind     Kind              `json:"kind"`
+	Version  string            `json:"version"`
+	OK       bool              `json:"ok"`
+	Problem  string            `json:"problem,omitempty"`
+	Caps     Caps              `json:"caps"`
+	Commands []command.Command `json:"commands,omitempty"`
 }
 
 type Heartbeat struct {
-	Sessions map[string]ir.SessionState `json:"sessions"`
+	Sessions map[string]SessionState `json:"sessions"`
 }
 
 type SessionRole string
@@ -65,8 +65,8 @@ type SessionEnsure struct {
 	Role          SessionRole    `json:"role"`
 	Task          string         `json:"task,omitempty"`
 	AgentToken    string         `json:"agent_token"`
-	Resume        *ir.SessionRef `json:"resume,omitempty"`
-	Runtime       ir.Kind        `json:"runtime"`
+	Resume        *SessionRef    `json:"resume,omitempty"`
+	Runtime       Kind           `json:"runtime"`
 	Workspace     Workspace      `json:"workspace"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
@@ -78,7 +78,7 @@ type SessionEnsure struct {
 
 type SessionDeliver struct {
 	SessionID string
-	Input     ir.Input
+	Input     Input
 }
 
 type SessionResolve struct {
@@ -93,10 +93,10 @@ type SessionStop struct {
 }
 
 type SessionStateReport struct {
-	SessionID string          `json:"session_id"`
-	State     ir.SessionState `json:"state"`
-	Ref       *ir.SessionRef  `json:"ref,omitempty"`
-	Reason    string          `json:"reason,omitempty"`
+	SessionID string       `json:"session_id"`
+	State     SessionState `json:"state"`
+	Ref       *SessionRef  `json:"ref,omitempty"`
+	Reason    string       `json:"reason,omitempty"`
 }
 
 type Channel string
@@ -107,8 +107,8 @@ const (
 )
 
 type SessionEvent struct {
-	Channel Channel  `json:"channel"`
-	Event   ir.Event `json:"event"`
+	Channel Channel `json:"channel"`
+	Event   Event   `json:"event"`
 }
 
 const (

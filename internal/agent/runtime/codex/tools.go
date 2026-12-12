@@ -1,13 +1,13 @@
 package codex
 
-import "github.com/austiecodes/solax/pkg/ir"
+import "github.com/austiecodes/solax/pkg/protocol"
 
-var itemClass = map[string]ir.ToolClass{
-	"commandExecution": ir.ToolShell,
-	"fileChange":       ir.ToolFileChange,
-	"mcpToolCall":      ir.ToolMCP,
-	"webSearch":        ir.ToolWeb,
-	"collabToolCall":   ir.ToolSubagent,
-	"dynamicToolCall":  ir.ToolOther,
-	"imageView":        ir.ToolFileRead,
+var itemClass = map[string]protocol.ToolClass{
+	"commandExecution": protocol.ToolShell,
+	"fileChange":       protocol.ToolFileChange,
+	"mcpToolCall":      protocol.ToolMCP,
+	"webSearch":        protocol.ToolWeb,
+	"collabToolCall":   protocol.ToolSubagent,
+	"dynamicToolCall":  protocol.ToolOther,
+	"imageView":        protocol.ToolFileRead,
 }

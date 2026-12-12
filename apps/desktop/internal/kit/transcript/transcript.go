@@ -9,7 +9,6 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -41,7 +40,7 @@ func LiveItems[L ~struct{ Kind, Text string }](m map[string]L) map[string]Live {
 }
 
 type Block struct {
-	start *ir.Event
+	start *protocol.Event
 	kind  blockKind
 	key   string
 	text  string
@@ -53,51 +52,51 @@ type Block struct {
 
 type step struct {
 	id     string
-	kind   ir.ItemKind
+	kind   protocol.ItemKind
 	text   string
-	tool   *ir.ToolCall
-	status ir.ItemStatus
+	tool   *protocol.ToolCall
+	status protocol.ItemStatus
 	took   time.Duration
 }
 
-func (s step) running() bool { return s.status == ir.StatusInProgress }
+func (s step) running() bool { return s.status == protocol.StatusInProgress }
 
-func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
+func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block {
 	var t builder
 	started := map[string]time.Time{}
-	itemWork := map[string]*ir.Event{}
-	var work *ir.Event
+	itemWork := map[string]*protocol.Event{}
+	var work *protocol.Event
 	for i := range evs {
 		e := &evs[i]
 		item := e.Item()
-		if e.Type() == ir.TurnStarted || (work == nil && item != nil && item.Kind != ir.ItemUserMessage) {
+		if e.Type() == protocol.TurnStarted || (work == nil && item != nil && item.Kind != protocol.ItemUserMessage) {
 			work = e
 		}
 		before := len(t.blocks)
-		var origin *ir.Event
+		var origin *protocol.Event
 		switch e.Type() {
-		case ir.ItemStarted:
+		case protocol.ItemStarted:
 			if item == nil {
 				continue
 			}
 			started[item.ID] = e.At
 			itemWork[item.ID] = work
-			if item.Kind == ir.ItemToolCall && item.Tool != nil {
-				t.addStep(step{id: item.ID, kind: ir.ItemToolCall, tool: item.Tool, status: ir.StatusInProgress})
+			if item.Kind == protocol.ItemToolCall && item.Tool != nil {
+				t.addStep(step{id: item.ID, kind: protocol.ItemToolCall, tool: item.Tool, status: protocol.StatusInProgress})
 				origin = itemWork[item.ID]
 			}
-		case ir.ItemCompleted:
+		case protocol.ItemCompleted:
 			if item != nil {
 				origin = itemWork[item.ID]
 				t.item(item, took(started[item.ID], e.At))
 			}
-		case ir.TurnCompleted:
+		case protocol.TurnCompleted:
 			turn := e.Turn()
 			t.endTurn(turn)
 			if turn != nil && turn.Error != nil {
 				t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(turn.Error.Message), warn: true})
 			}
-		case ir.NoticeEmitted:
+		case protocol.NoticeEmitted:
 			if n := e.Notice(); n != nil && n.Level != "info" {
 				t.note(Block{key: noteKey(*e), text: n.Message, warn: true})
 			}
@@ -111,10 +110,10 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 				work = nil
 			}
 		}
-		if e.Type() == ir.TurnCompleted || e.Type() == ir.SessionExitedEvent {
+		if e.Type() == protocol.TurnCompleted || e.Type() == protocol.SessionExitedEvent {
 			work = nil
 		}
-		if e.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
+		if e.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
 			work = nil
 		}
 	}
@@ -124,7 +123,7 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 		switch l.Kind {
 		case "reasoning":
 			before := len(t.blocks)
-			t.addStep(step{id: id, kind: ir.ItemReasoning, text: l.Text, status: ir.StatusInProgress})
+			t.addStep(step{id: id, kind: protocol.ItemReasoning, text: l.Text, status: protocol.StatusInProgress})
 			if len(t.blocks) > before {
 				t.blocks[before].start = start
 			}
@@ -147,7 +146,7 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 	return t.blocks
 }
 
-func Activity(evs []ir.Event, live map[string]Live) string {
+func Activity(evs []protocol.Event, live map[string]Live) string {
 	if len(evs) == 0 {
 		return ""
 	}
@@ -165,10 +164,10 @@ type builder struct {
 
 type stepRef struct{ block, step int }
 
-func (t *builder) endTurn(turn *ir.Turn) {
-	status := ir.StatusInterrupted
-	if turn != nil && turn.Status == ir.TurnOK {
-		status = ir.StatusCompleted
+func (t *builder) endTurn(turn *protocol.Turn) {
+	status := protocol.StatusInterrupted
+	if turn != nil && turn.Status == protocol.TurnOK {
+		status = protocol.StatusCompleted
 	}
 	for i := range t.blocks {
 		for j := range t.blocks[i].steps {
@@ -179,25 +178,25 @@ func (t *builder) endTurn(turn *ir.Turn) {
 	}
 }
 
-func (t *builder) item(it *ir.Item, d time.Duration) {
+func (t *builder) item(it *protocol.Item, d time.Duration) {
 	switch it.Kind {
-	case ir.ItemUserMessage:
+	case protocol.ItemUserMessage:
 		if text := strings.TrimSpace(it.Text); text != "" {
 			t.blocks = append(t.blocks, Block{kind: blockUser, key: it.ID, text: text})
 		}
-	case ir.ItemAgentMessage:
+	case protocol.ItemAgentMessage:
 		if text := strings.TrimSpace(it.Text); text != "" {
 			t.blocks = append(t.blocks, Block{kind: blockReply, key: it.ID, text: text})
 		}
-	case ir.ItemReasoning:
+	case protocol.ItemReasoning:
 		if strings.TrimSpace(it.Text) != "" || d > 0 {
-			t.addStep(step{id: it.ID, kind: ir.ItemReasoning, text: strings.TrimSpace(it.Text), status: it.Status, took: d})
+			t.addStep(step{id: it.ID, kind: protocol.ItemReasoning, text: strings.TrimSpace(it.Text), status: it.Status, took: d})
 		}
-	case ir.ItemToolCall:
+	case protocol.ItemToolCall:
 		if it.Tool != nil {
-			t.addStep(step{id: it.ID, kind: ir.ItemToolCall, tool: it.Tool, status: it.Status, took: d})
+			t.addStep(step{id: it.ID, kind: protocol.ItemToolCall, tool: it.Tool, status: it.Status, took: d})
 		}
-	case ir.ItemCompaction:
+	case protocol.ItemCompaction:
 		t.note(Block{key: it.ID, text: locales.Compacted()})
 	}
 }
@@ -225,7 +224,7 @@ func (t *builder) note(b Block) {
 	t.blocks = append(t.blocks, b)
 }
 
-func noteKey(e ir.Event) string {
+func noteKey(e protocol.Event) string {
 	return "note-" + string(e.SessionID) + "-" + strings.TrimSpace(e.At.Format(time.RFC3339Nano))
 }
 
@@ -236,9 +235,9 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, busy bool, stagedInputs ...protocol.PendingInput) []Block {
+func ChatBlocks(msgs []protocol.Message, evs []protocol.Event, live map[string]Live, busy bool, stagedInputs ...protocol.PendingInput) []Block {
 	type lead struct {
-		start *ir.Event
+		start *protocol.Event
 		text  string
 		steps []step
 	}
@@ -276,7 +275,7 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 	var out []Block
 	inputs := chatInputEvents(msgs, evs)
 	received := make(map[string]time.Time)
-	insertWork := func(start *ir.Event, blocks ...Block) {
+	insertWork := func(start *protocol.Event, blocks ...Block) {
 		at := len(out)
 		for start != nil && at > 0 && out[at-1].kind == blockUser {
 			id := out[at-1].key
@@ -361,7 +360,7 @@ func ChatBlocks(msgs []protocol.Message, evs []ir.Event, live map[string]Live, b
 	return out
 }
 
-func earlierEvent(a, b *ir.Event) *ir.Event {
+func earlierEvent(a, b *protocol.Event) *protocol.Event {
 	switch {
 	case a == nil:
 		return b
@@ -384,10 +383,10 @@ func earlierEvent(a, b *ir.Event) *ir.Event {
 
 const legacyUserPrefix = "[user] "
 
-func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 {
+func chatInputEvents(msgs []protocol.Message, evs []protocol.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
-		if item := e.Item(); e.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
+		if item := e.Item(); e.Type() == protocol.ItemCompleted && item != nil && item.Kind == protocol.ItemUserMessage {
 			if text := item.Text; text != "" {
 				echoes[text] = append(echoes[text], e.Seq)
 			}
@@ -410,7 +409,7 @@ func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 
 	return inputs
 }
 
-func TaskBlocks(j protocol.Task, evs []ir.Event, live map[string]Live) []Block {
+func TaskBlocks(j protocol.Task, evs []protocol.Event, live map[string]Live) []Block {
 	blocks := eventBlocks(evs, live, j.State.Active())
 	prompt := strings.TrimSpace(j.Prompt)
 	if prompt != "" && !slices.ContainsFunc(blocks, func(b Block) bool { return b.kind == blockUser && b.text == prompt }) {
@@ -435,27 +434,27 @@ func WithWorking(blocks []Block, busy bool) []Block {
 	return append(blocks, Block{kind: blockWorking, key: "working"})
 }
 
-func toolVerb(t *ir.ToolCall) string {
+func toolVerb(t *protocol.ToolCall) string {
 	switch t.Class {
-	case ir.ToolShell:
+	case protocol.ToolShell:
 		return locales.ToolRan()
-	case ir.ToolFileRead:
+	case protocol.ToolFileRead:
 		return locales.ToolRead()
-	case ir.ToolFileSearch:
+	case protocol.ToolFileSearch:
 		return locales.ToolSearched()
-	case ir.ToolFileChange:
+	case protocol.ToolFileChange:
 		return locales.ToolEdited()
-	case ir.ToolWeb:
+	case protocol.ToolWeb:
 		return locales.ToolFetched()
-	case ir.ToolSubagent:
+	case protocol.ToolSubagent:
 		return locales.ToolDelegated()
-	case ir.ToolScript:
+	case protocol.ToolScript:
 		return locales.ToolRanScript()
 	}
 	return locales.ToolUsed(t.Name)
 }
 
-func toolArg(t *ir.ToolCall) string {
+func toolArg(t *protocol.ToolCall) string {
 	if len(t.Files) > 0 {
 		paths := make([]string, len(t.Files))
 		for i, f := range t.Files {
@@ -470,7 +469,7 @@ func toolArg(t *ir.ToolCall) string {
 			return text.Clip(v, 120)
 		}
 	}
-	if t.Class == ir.ToolMCP || t.Class == ir.ToolOther {
+	if t.Class == protocol.ToolMCP || t.Class == protocol.ToolOther {
 		return ""
 	}
 	return t.Name
@@ -479,18 +478,18 @@ func toolArg(t *ir.ToolCall) string {
 func stepsTitle(b Block) string {
 	if b.live {
 		for _, s := range slices.Backward(b.steps) {
-			if s.running() && s.kind == ir.ItemToolCall {
+			if s.running() && s.kind == protocol.ItemToolCall {
 				return strings.TrimSpace(presentVerb(s.tool) + " " + toolArg(s.tool))
 			}
 		}
-		if n := len(b.steps); n > 0 && b.steps[n-1].kind == ir.ItemReasoning && b.steps[n-1].running() {
+		if n := len(b.steps); n > 0 && b.steps[n-1].kind == protocol.ItemReasoning && b.steps[n-1].running() {
 			return locales.Thinking()
 		}
 		return locales.Working()
 	}
 	tools, thought := 0, time.Duration(0)
 	for _, s := range b.steps {
-		if s.kind == ir.ItemToolCall {
+		if s.kind == protocol.ItemToolCall {
 			tools++
 		} else {
 			thought += s.took
@@ -502,19 +501,19 @@ func stepsTitle(b Block) string {
 	return locales.ToolsUsed(tools)
 }
 
-func presentVerb(t *ir.ToolCall) string {
+func presentVerb(t *protocol.ToolCall) string {
 	switch t.Class {
-	case ir.ToolShell, ir.ToolScript:
+	case protocol.ToolShell, protocol.ToolScript:
 		return locales.ToolRunning()
-	case ir.ToolFileRead:
+	case protocol.ToolFileRead:
 		return locales.ToolReading()
-	case ir.ToolFileSearch:
+	case protocol.ToolFileSearch:
 		return locales.ToolSearching()
-	case ir.ToolFileChange:
+	case protocol.ToolFileChange:
 		return locales.ToolEditing()
-	case ir.ToolWeb:
+	case protocol.ToolWeb:
 		return locales.ToolFetching()
-	case ir.ToolSubagent:
+	case protocol.ToolSubagent:
 		return locales.ToolDelegating()
 	}
 	return locales.ToolUsing(t.Name)
