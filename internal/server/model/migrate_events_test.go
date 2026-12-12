@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -106,6 +107,69 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A database at version 22 holds the events that migration 21 wrote in the
+// layout of commit c41c0d5. Migration 23 converts them to the current layout.
+func TestMigrateReconvertsSessionEvents(t *testing.T) {
+	ctx := context.Background()
+	// stored numbers the events of a fixture as migration 21 stored them: an
+	// event with the seq of the event before it moves it and the later
+	// events up by one.
+	stored := func(name string) []protocol.Event {
+		var evs []protocol.Event
+		var prev, shift uint64
+		for i, line := range fixture(t, name) {
+			var e protocol.Event
+			if err := json.Unmarshal(line, &e); err != nil {
+				t.Fatal(err)
+			}
+			if i > 0 && e.Seq == prev {
+				shift++
+			}
+			prev = e.Seq
+			e.SessionID, e.Seq = "", e.Seq+shift
+			evs = append(evs, e)
+		}
+		return evs
+	}
+	path := filepath.Join(t.TempDir(), "solax.db")
+	db := databaseAt(t, path, 22)
+	old := stored("c41c0d5.jsonl")
+	for _, q := range []string{
+		"INSERT INTO owners(id, created_at) VALUES ('own_a', 1)",
+		`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES ('mch_a', 'own_a', 'mac', 'approved', 'hash')`,
+		`INSERT INTO agents(id, machine_id, name, runtime) VALUES ('agt_a', 'mch_a', 'worker', 'codex')`,
+		fmt.Sprintf(`INSERT INTO sessions(id, agent_id, task_id, state, last_seq, updated_at) VALUES ('ses_c', 'agt_a', 'ses_c', 'idle', %d, 0)`, old[len(old)-1].Seq),
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for _, e := range old {
+		e.SessionID = "ses_c"
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO session_events(session_id, seq, type, payload) VALUES ('ses_c', ?, ?, ?)", e.Seq, e.Update.Tag(), string(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	if err := Open(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	defer Close()
+
+	want := stored("current.jsonl")
+	if got := sessionEvents(t, "ses_c"); !reflect.DeepEqual(got, want) {
+		t.Errorf("events = %v, want the events of testdata/current.jsonl", got)
+	}
+	if s, err := GetSession(ctx, ReadDB, "ses_c"); err != nil || s.LastSeq != int64(want[len(want)-1].Seq) {
+		t.Errorf("last seq = %d (%v), want %d", s.LastSeq, err, want[len(want)-1].Seq)
 	}
 }
 

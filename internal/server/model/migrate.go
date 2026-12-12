@@ -27,6 +27,9 @@ type migration struct {
 var goMigrations = []migration{
 	{version: 21, name: "0021_acp_session_events", run: convertSessionEvents},
 	{version: 22, name: "0022_message_updates", run: addMessageUpdates},
+	// 23 converts the events that version 21 and the daemons after it wrote in
+	// the layout of commit c41c0d5.
+	{version: 23, name: "0023_reconvert_session_events", run: convertSessionEvents},
 }
 
 func migrations() ([]migration, error) {
