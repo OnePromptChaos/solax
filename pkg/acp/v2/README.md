@@ -25,16 +25,14 @@ Untagged unions such as `acp.RequestID` keep the raw JSON. Use `acp.NewRequestID
 
 ## Update the schema
 
-The input is the official TypeScript SDK's `src/v2/unstable/schema` view. It includes experimental methods. The exact upstream commit is in `typescript/REVISION`. Run these commands from the Solax root with Go 1.27.4 and a C compiler.
+Run this command from the Solax root to fetch the latest stable v2 release of the [TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) and regenerate the Go package.
 
 ```sh
-revision=$(bash pkg/acp/v2/tools/latest.sh)
-bash pkg/acp/v2/update.sh "$revision"
-go generate ./pkg/acp/v2
-go -C pkg/acp/v2/internal/cmd/schema test ./...
-go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}
+ACP_UPSTREAM=latest go generate ./pkg/acp/v2
 ```
 
-The scheduled workflow opens a pull request when the generated schema or source snapshot changes. Review the upstream field semantics, especially the difference between a missing field and an explicit null. Record those fields in `internal/cmd/schema/overrides.yaml`. See [validation fixtures](testdata/README.md) before updating a snapshot.
+With `ACP_UPSTREAM` unset, `go generate ./pkg/acp/v2` reads the checked-in snapshot. Its commit is in [typescript/REVISION](typescript/REVISION). The SDK's `src/v2/unstable/schema` includes experimental methods.
+
+See the [maintenance guide](MAINTENANCE.md) for automatic release checks, exact revisions, local verification, review steps, and recovery.
 
 The Go generator and runtime helpers derive from [ironpark/acp-go at f515481](https://github.com/ironpark/acp-go/tree/f515481). The Go code and the TypeScript inputs retain their respective licenses in `LICENSE` and `typescript/LICENSE`.

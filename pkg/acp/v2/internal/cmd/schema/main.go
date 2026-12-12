@@ -26,23 +26,42 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("acp-schema", flag.ContinueOnError)
-	source := flags.String("source", "../../../typescript/v2", "ACP v2 TypeScript schema directory")
+	source := flags.String("source", "", "Local TypeScript schema directory")
+	upstream := flags.String("upstream", "", "Fetch latest, a v2 release tag, main, or a full commit SHA")
 	output := flags.String("out", "../../..", "Go schema output directory")
-	check := flags.Bool("check", false, "Check generated files without writing")
+	check := flags.Bool("check", false, "Check the generated files and any requested snapshot without writing")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", flags.Args())
 	}
-	var results []result
+	if *source != "" && *upstream != "" {
+		return fmt.Errorf("use only one of -source and -upstream")
+	}
+	if *upstream != "" {
+		revision, err := resolve(*upstream)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("ACP v2 TypeScript SDK %s at %s\n", *upstream, revision)
+		return syncSDK(sdkURL, revision, *output, *check)
+	}
+	if *source == "" {
+		*source = "../../../typescript/v2"
+	}
+	return generate(*source, *output, nil, *check)
+}
+
+func generate(source, output string, snapshot []result, check bool) error {
 	overrides, err := tsdef.ParseOverrides(overridesYAML)
 	if err != nil {
 		return err
 	}
-	schema, err := tsdef.ParseDir(*source)
+	schema, err := tsdef.ParseDir(source)
 	if err != nil {
 		return err
 	}
@@ -54,46 +73,41 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		results = append(results, result{filepath.Join(*output, name), files[name]})
-	}
 	for _, key := range slices.Sorted(maps.Keys(overrides.Numbers)) {
 		if !applied[key] {
 			return fmt.Errorf("overrides: numbers.%s names nothing in the v2 schema", key)
 		}
 	}
-	// A result is stale when its file differs. Every *.gen.go in an output
-	// directory is ours: one the generator no longer produces is an orphan.
-	// -check reports both; a write replaces the one and removes the other.
-	produced := map[string]bool{}
-	for _, r := range results {
-		produced[r.path] = true
+	var results []result
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		results = append(results, result{filepath.Join(output, name), files[name]})
+	}
+	for _, file := range snapshot {
+		results = append(results, result{filepath.Join(output, "typescript", file.path), file.data})
+	}
+	matches, err := filepath.Glob(filepath.Join(output, "*.gen.go"))
+	if err != nil {
+		return err
+	}
+	var orphans []string
+	for _, path := range matches {
+		if _, ok := files[filepath.Base(path)]; !ok {
+			orphans = append(orphans, path)
+		}
 	}
 	var stale []result
-	var orphans []string
-	globbed := map[string]bool{}
 	for _, r := range results {
-		if existing, err := os.ReadFile(r.path); err != nil || !bytes.Equal(existing, r.data) {
-			stale = append(stale, r)
-		}
-		dir := filepath.Dir(r.path)
-		if globbed[dir] {
-			continue
-		}
-		globbed[dir] = true
-		matches, err := filepath.Glob(filepath.Join(dir, "*.gen.go"))
-		if err != nil {
+		existing, err := os.ReadFile(r.path)
+		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		for _, path := range matches {
-			if !produced[path] {
-				orphans = append(orphans, path)
-			}
+		if err != nil || !bytes.Equal(existing, r.data) {
+			stale = append(stale, r)
 		}
 	}
-	if *check {
+	if check {
 		if len(stale) > 0 {
-			return fmt.Errorf("%s is stale; run go generate ./...", stale[0].path)
+			return fmt.Errorf("%s is stale", stale[0].path)
 		}
 		if len(orphans) > 0 {
 			return fmt.Errorf("%s is no longer generated; run go generate ./...", orphans[0])

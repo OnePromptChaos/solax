@@ -2,7 +2,7 @@ name: ACP v2 schema
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
   pull_request:
     paths:
@@ -12,43 +12,124 @@ on:
 permissions:
   contents: read
 
-jobs:
-  verify:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
-      - run: go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}
+concurrency:
+  group: acp-v2-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-  sync:
+jobs:
+  release:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      current: ${{ steps.sdk.outputs.current }}
+      revision: ${{ steps.sdk.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: sdk
+        name: Find the latest stable v2 tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(cat pkg/acp/v2/typescript/REVISION)
+          revision=$(bash pkg/acp/v2/tools/latest.sh)
+          echo "Pinned $current, upstream $revision" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            if [[ "$current" == "$revision" ]]; then exit 0; fi
+            branch="refs/heads/automation/acp-v2-$revision"
+            existing=$(git ls-remote --heads origin "$branch")
+            if [[ -n "$existing" ]]; then exit 0; fi
+            artifact="acp-$revision-$GITHUB_SHA"
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '.total_count')
+            if [[ "$count" != 0 ]]; then exit 0; fi
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: release
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' ||
+      (needs.release.result == 'success' && needs.release.outputs.revision != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            pkg/acp/v2/internal/cmd/schema/go.sum
+            apps/desktop/go.sum
+      - name: Check the pinned sources and generated files
+        if: github.event_name == 'pull_request' || needs.release.outputs.current == needs.release.outputs.revision
+        run: |
+          revision=$(cat pkg/acp/v2/typescript/REVISION)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          go -C pkg/acp/v2/internal/cmd/schema run . -upstream="$revision" -check
+      - name: Generate from the resolved commit
+        if: github.event_name != 'pull_request' && needs.release.outputs.current != needs.release.outputs.revision
+        env:
+          ACP_UPSTREAM: ${{ needs.release.outputs.revision }}
+        run: |
+          go generate ./pkg/acp/v2
+          git add -A -- pkg/acp/v2
+          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          git diff --cached --binary -- pkg/acp/v2 > "$RUNNER_TEMP/acp.patch"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && needs.release.outputs.current != needs.release.outputs.revision
+        with:
+          name: acp-${{ needs.release.outputs.revision }}-${{ github.sha }}
+          path: ${{ runner.temp }}/acp.patch
+          retention-days: 14
+          overwrite: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node pkg/acp/v2/tools/check-zod.mjs
+      - run: bash pkg/acp/v2/tools/verify.sh
+
+  publish:
+    needs: [release, verify]
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref_name == github.event.repository.default_branch &&
+      needs.release.outputs.current != needs.release.outputs.revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          go-version-file: go.mod
-      - name: Sync the latest v2 release
+          name: acp-${{ needs.release.outputs.revision }}-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - name: Open the review without overwriting maintainer edits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          OLD: ${{ needs.release.outputs.current }}
+          SDK: ${{ needs.release.outputs.revision }}
         run: |
-          revision=$(bash pkg/acp/v2/tools/latest.sh)
-          if [[ "$revision" != "$(cat pkg/acp/v2/typescript/REVISION)" ]]; then
-            bash pkg/acp/v2/update.sh "$revision"
+          branch="automation/acp-v2-$SDK"
+          existing=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$existing" ]]; then
+            echo "Review branch $branch already exists." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          go generate ./pkg/acp/v2
-      - name: Open a schema review
-        uses: peter-evans/create-pull-request@v7
-        with:
-          branch: automation/acp-v2-schema
-          add-paths: pkg/acp/v2
-          commit-message: "feat(acp): sync the upstream v2 schema"
-          title: "feat(acp): sync the upstream v2 schema"
-          body: Review the upstream types, generated Go changes and validation results before merging.
-      - run: go -C pkg/acp/v2/internal/cmd/schema test ./...
-      - run: go test ./pkg/acp/v2/... ./pkg/protocol ./internal/agent/runtime/{pi,codex}
+          git apply --index "$RUNNER_TEMP/acp.patch"
+          title="feat(acp): sync TypeScript SDK ${SDK:0:12}"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
+          git push origin "HEAD:refs/heads/$branch"
+          echo "[Open review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+          gh pr create --base "$BASE" --head "$branch" --title "$title" \
+            --body "Review [upstream changes](https://github.com/agentclientprotocol/typescript-sdk/compare/$OLD...$SDK) and [test results]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Check field presence, new variants, and session replay before merging."
