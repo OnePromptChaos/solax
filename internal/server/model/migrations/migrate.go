@@ -1,4 +1,4 @@
-package model
+package migrations
 
 import (
 	"context"
@@ -12,10 +12,11 @@ import (
 	"time"
 )
 
-//go:embed migrations/*.sql
+const Latest = -1
+
+//go:embed *.sql
 var migrationFS embed.FS
 
-// A migration runs sql, or run when SQL cannot do the change.
 type migration struct {
 	version int
 	name    string
@@ -23,36 +24,32 @@ type migration struct {
 	run     func(context.Context, *sql.Tx) error
 }
 
-// goMigrations share the sequence of versions with the SQL files.
 var goMigrations = []migration{
 	{version: 21, name: "0021_acp_session_events", run: convertSessionEvents},
 	{version: 22, name: "0022_message_updates", run: addMessageUpdates},
-	// 23 converts the events that version 21 and the daemons after it wrote in
-	// the layout of commit c41c0d5.
 	{version: 23, name: "0023_reconvert_session_events", run: convertSessionEvents},
 }
 
-func migrations() ([]migration, error) {
-	files, err := fs.Glob(migrationFS, "migrations/*.sql")
+func load() ([]migration, error) {
+	files, err := fs.Glob(migrationFS, "*.sql")
 	if err != nil {
 		return nil, err
 	}
 	var out []migration
-	for _, f := range files {
-		base := strings.TrimPrefix(f, "migrations/")
-		num, _, ok := strings.Cut(base, "_")
+	for _, name := range files {
+		num, _, ok := strings.Cut(name, "_")
 		if !ok {
-			return nil, fmt.Errorf("model: migration %q: want NNNN_name.sql", base)
+			return nil, fmt.Errorf("model: migration %q: want NNNN_name.sql", name)
 		}
 		v, err := strconv.Atoi(num)
 		if err != nil {
-			return nil, fmt.Errorf("model: migration %q: %w", base, err)
+			return nil, fmt.Errorf("model: migration %q: %w", name, err)
 		}
-		b, err := migrationFS.ReadFile(f)
+		b, err := migrationFS.ReadFile(name)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, migration{version: v, name: base, sql: string(b)})
+		out = append(out, migration{version: v, name: name, sql: string(b)})
 	}
 	out = append(out, goMigrations...)
 	slices.SortFunc(out, func(a, b migration) int { return a.version - b.version })
@@ -64,17 +61,17 @@ func migrations() ([]migration, error) {
 	return out, nil
 }
 
-func migrate(ctx context.Context, w *sql.DB) error {
-	ms, err := migrations()
+func Apply(ctx context.Context, w *sql.DB, target int) error {
+	ms, err := load()
 	if err != nil {
 		return err
 	}
-	return applyMigrations(ctx, w, ms)
-}
-
-// applyMigrations brings the schema of w to the last version in ms. It skips
-// the migrations that w already has.
-func applyMigrations(ctx context.Context, w *sql.DB, ms []migration) error {
+	if target == Latest {
+		target = len(ms)
+	}
+	if target < 0 || target > len(ms) {
+		return fmt.Errorf("model: unknown schema version %d", target)
+	}
 	if _, err := w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
 		return fmt.Errorf("model: migrations table: %w", err)
@@ -83,10 +80,10 @@ func applyMigrations(ctx context.Context, w *sql.DB, ms []migration) error {
 	if err := w.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&cur); err != nil {
 		return err
 	}
-	if cur > len(ms) {
-		return fmt.Errorf("model: database schema v%d is newer than this server (v%d)", cur, len(ms))
+	if cur > target {
+		return fmt.Errorf("model: database schema v%d is newer than this server (v%d)", cur, target)
 	}
-	for _, m := range ms[cur:] {
+	for _, m := range ms[cur:target] {
 		tx, err := w.BeginTx(ctx, nil)
 		if err != nil {
 			return err

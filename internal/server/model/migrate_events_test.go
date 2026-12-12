@@ -3,7 +3,6 @@ package model
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -171,23 +170,6 @@ func TestMigrateReconvertsSessionEvents(t *testing.T) {
 	if s, err := GetSession(ctx, ReadDB, "ses_c"); err != nil || s.LastSeq != int64(want[len(want)-1].Seq) {
 		t.Errorf("last seq = %d (%v), want %d", s.LastSeq, err, want[len(want)-1].Seq)
 	}
-}
-
-// databaseAt returns a database at path with the schema of version.
-func databaseAt(t *testing.T, path string, version int) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := applyMigrations(context.Background(), db, ms[:version]); err != nil {
-		t.Fatal(err)
-	}
-	return db
 }
 
 func fixture(t *testing.T, name string) [][]byte {

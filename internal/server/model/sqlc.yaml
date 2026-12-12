@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: schema.sql
+    queries: queries
+    gen:
+      go:
+        package: db
+        out: db
+        sql_package: database/sql
+        emit_interface: false
+        omit_unused_structs: true

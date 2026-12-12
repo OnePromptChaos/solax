@@ -15,6 +15,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/server/model/migrations"
 )
 
 var (
@@ -42,7 +43,7 @@ func Open(ctx context.Context, path string) error {
 	w.SetMaxOpenConns(1)
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
-	if err := migrate(ctx, w); err != nil {
+	if err := migrations.Apply(ctx, w, migrations.Latest); err != nil {
 		w.Close()
 		return err
 	}

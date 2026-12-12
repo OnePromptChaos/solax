@@ -291,11 +291,30 @@ go test -race ./...
 go run tools/stripcomments/main.go cmd internal pkg
 ```
 
-Go, SQL, JS and TOML sources have no comments. The last command reports
-comments; `-write` removes them. For the desktop app, see
+Keep Go, SQL, JS and TOML sources free of comments. The last command
+reports comments. Use `-write` to remove them. It preserves Go directives
+and sqlc query annotations. For the desktop app, see
 [`apps/desktop/README.md`](apps/desktop/README.md).
 
 Commit messages use [Conventional Commits](https://www.conventionalcommits.org/).
+
+### SQLite queries
+
+The [chat queries](internal/server/model/queries/chat.sql) use sqlc.
+Edit the query file for changes to SQL. For a schema change, add a
+[migration](internal/server/model/migrations). Run these commands from
+the repository root.
+
+```sh
+go generate ./internal/server/model
+go test ./internal/server/model/... ./internal/server/service
+```
+
+The generator runs all SQL and Go migrations in an empty, in-memory
+SQLite database. It writes `schema.sql` and runs the sqlc version pinned
+in [generate.go](internal/server/model/generate.go). Commit the snapshot
+and the generated [db package](internal/server/model/db) with the changes.
+The server uses the checked-in Go files and runs migrations at startup.
 
 ## Credits
 

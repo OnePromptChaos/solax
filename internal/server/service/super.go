@@ -47,14 +47,14 @@ func SuperChats(ctx context.Context, a model.Actor) ([]protocol.Chat, error) {
 	return out, err
 }
 
-func listChatStates(ctx context.Context, db model.Querier, ownerID model.ID) ([]protocol.Chat, error) {
-	chats, err := model.ListChats(ctx, db, ownerID, 200)
+func listChatStates(ctx context.Context, tx *sql.Tx, ownerID model.ID) ([]protocol.Chat, error) {
+	chats, err := model.ListChats(ctx, tx, ownerID, 200)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]protocol.Chat, 0, len(chats))
 	for _, c := range chats {
-		ch, err := wireChatState(ctx, db, c)
+		ch, err := wireChatState(ctx, tx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -154,18 +154,18 @@ func chatActivity(ctx context.Context, db model.Querier, ses model.Session) (bus
 	return ses.Live && (ses.State == protocol.SessionBusy || sent), queued, err
 }
 
-func queueChatUpdate(ctx context.Context, db model.Querier, ses model.Session, post *afterCommit) error {
+func queueChatUpdate(ctx context.Context, tx *sql.Tx, ses model.Session, post *afterCommit) error {
 	if ses.TaskID != "" {
 		return nil
 	}
-	c, err := model.GetChatBySession(ctx, db, ses.ID)
+	c, err := model.GetChatBySession(ctx, tx, ses.ID)
 	if errors.Is(err, errs.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return queueChatPush(ctx, db, c, post)
+	return queueChatPush(ctx, tx, c, post)
 }
 
 func queueChatPush(ctx context.Context, db model.Querier, c model.Chat, post *afterCommit) error {
@@ -317,18 +317,18 @@ func ensureChatSession(ctx context.Context, tx *sql.Tx, chat *model.Chat, agentI
 	return ses, nil
 }
 
-func sessionChat(ctx context.Context, db model.Querier, ownerID, sessionID model.ID) (model.Chat, error) {
+func sessionChat(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) (model.Chat, error) {
 	if sessionID != "" {
-		c, err := model.GetChatBySession(ctx, db, sessionID)
+		c, err := model.GetChatBySession(ctx, tx, sessionID)
 		if !errors.Is(err, errs.ErrNotFound) {
 			return c, err
 		}
 	}
-	return model.DefaultChat(ctx, db, ownerID)
+	return model.DefaultChat(ctx, tx, ownerID)
 }
 
-func resolveChatID(ctx context.Context, db model.Querier, ownerID, sessionID model.ID) (model.ID, error) {
-	c, err := sessionChat(ctx, db, ownerID, sessionID)
+func resolveChatID(ctx context.Context, tx *sql.Tx, ownerID, sessionID model.ID) (model.ID, error) {
+	c, err := sessionChat(ctx, tx, ownerID, sessionID)
 	if errors.Is(err, errs.ErrNotFound) {
 		return "", nil
 	}

@@ -1,4 +1,4 @@
-package model
+package migrations
 
 import (
 	"context"
@@ -10,11 +10,6 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-// convertSessionEvents writes the stored session events again in the current
-// layout, with the ACP tag of each update as its type. A stored event can become
-// more than one event, such as the commands, the model and the start of a
-// session. Each added event moves the later events of the session up by one
-// seq, and sessions.last_seq with them.
 func convertSessionEvents(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `ALTER TABLE session_events RENAME TO session_events_old;
 		CREATE TABLE session_events (

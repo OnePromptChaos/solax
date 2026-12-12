@@ -11,10 +11,24 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/server/model/migrations"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var t0 = time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+
+func databaseAt(t *testing.T, path string, version int) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := migrations.Apply(t.Context(), db, version); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
 func open(t *testing.T) {
 	t.Helper()
@@ -211,26 +225,12 @@ func TestSessions(t *testing.T) {
 func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms {
-		if m.version >= 20 {
-			break
-		}
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 19)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 1, 0)`,
 		`INSERT INTO chats(id, owner_id, session_id, created_at, updated_at)
 			VALUES ('cht_b', 'own_1', 'ses_1', 0, 0), ('cht_a', 'own_1', 'ses_1', 0, 0), ('cht_c', 'own_1', 'ses_2', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -243,7 +243,7 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 	}
 	defer Close()
 	want := map[ID]ID{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
-	err = Snapshot(ctx, func(tx *sql.Tx) error {
+	err := Snapshot(ctx, func(tx *sql.Tx) error {
 		for id, ses := range want {
 			c, err := GetChat(ctx, tx, id)
 			if err != nil || c.SessionID != ses {
@@ -266,19 +266,8 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 func TestMigrateDropsTasks(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:2] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 2)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 1, 0)`,
 		`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES ('mch_1', 'own_1', 'mac', 'approved', 'h')`,
 		`INSERT INTO agents(id, machine_id, name, driver) VALUES ('agt_a', 'mch_1', 'backend', 'claude')`,
@@ -288,7 +277,7 @@ func TestMigrateDropsTasks(t *testing.T) {
 			VALUES ('msg_s', 'own_1', '', '', 1, 'human', 'chat', 'hello super', 0),
 			       ('msg_t', 'own_1', 'ws_1', 'tsk_1', 1, 'agent', 'chat', 'task talk', 0)`,
 		`INSERT INTO sessions(id, agent_id, task_id, state, updated_at) VALUES ('ses_1', 'agt_a', 'tsk_1', 'idle', 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -300,7 +289,7 @@ func TestMigrateDropsTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	err = Snapshot(ctx, func(tx *sql.Tx) error {
+	err := Snapshot(ctx, func(tx *sql.Tx) error {
 		msgs, err := ListMessages(ctx, tx, "own_1", "", 0, 0)
 		if err != nil || len(msgs) != 1 || msgs[0].Text != "hello super" {
 			t.Fatalf("messages = %+v, %v", msgs, err)
@@ -385,19 +374,8 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 func TestMigrateMakesProjects(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:9] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 9)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 0, 0)`,
 		`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES
 			('mch_1', 'own_1', 'mac', 'approved', 'h1'), ('mch_2', 'own_1', 'dev', 'approved', 'h2')`,
@@ -410,7 +388,7 @@ func TestMigrateMakesProjects(t *testing.T) {
 		`INSERT INTO tasks(id, owner_id, agent_id, session_id, prompt, state, created_at, updated_at) VALUES
 			('tsk_1', 'own_1', 'agt_000000003aa', 'ses_1', 'review', 'done', 0, 0),
 			('tsk_2', 'own_1', 'agt_000000004aa', 'ses_2', 'build', 'done', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -452,26 +430,15 @@ func TestMigrateMakesProjects(t *testing.T) {
 func TestMigrateCopiesSavedMetaToRuns(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:15] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 15)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 0, 0)`,
 		`INSERT INTO saved_workflows(owner_id, name, meta_json, source, created_at, updated_at)
 			VALUES ('own_1', 'ship', '{"name":"ship","phases":[{"title":"Build"}]}', 'src', 0, 0)`,
 		`INSERT INTO workflows(id, owner_id, requested_by, name, source, state, created_at, updated_at) VALUES
 			('wfl_1', 'own_1', 'human', 'ship', 'src', 'done', 0, 0),
 			('wfl_2', 'own_1', 'super', 'adhoc', 'src', 'done', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)

@@ -337,20 +337,20 @@ func wirePendingInputs(ins []model.Input) []protocol.PendingInput {
 	return out
 }
 
-func queueSessionInputs(ctx context.Context, db model.Querier, ses model.Session, post *afterCommit) error {
-	ag, err := model.GetAgent(ctx, db, ses.AgentID)
+func queueSessionInputs(ctx context.Context, tx *sql.Tx, ses model.Session, post *afterCommit) error {
+	ag, err := model.GetAgent(ctx, tx, ses.AgentID)
 	if err != nil {
 		return err
 	}
-	m, err := model.GetMachine(ctx, db, ag.MachineID)
+	m, err := model.GetMachine(ctx, tx, ag.MachineID)
 	if err != nil {
 		return err
 	}
-	return queueSessionInputsFor(ctx, db, m.OwnerID, ses, ag, post)
+	return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, post)
 }
 
-func queueSessionInputsFor(ctx context.Context, db model.Querier, owner model.ID, ses model.Session, ag model.Agent, post *afterCommit) error {
-	ins, err := model.ListStagedInputs(ctx, db, ses.ID)
+func queueSessionInputsFor(ctx context.Context, tx *sql.Tx, owner model.ID, ses model.Session, ag model.Agent, post *afterCommit) error {
+	ins, err := model.ListStagedInputs(ctx, tx, ses.ID)
 	if err != nil {
 		return err
 	}
@@ -361,5 +361,5 @@ func queueSessionInputsFor(ctx context.Context, db model.Querier, owner model.ID
 		Inputs:    wirePendingInputs(ins),
 	}
 	post.add(func() { Publish(context.WithoutCancel(ctx), owner, PushSessionInputs, note) })
-	return queueChatUpdate(ctx, db, ses, post)
+	return queueChatUpdate(ctx, tx, ses, post)
 }
