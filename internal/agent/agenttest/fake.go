@@ -225,10 +225,6 @@ func (s *fakeSession) compact() {
 	s.em.Emit(protocol.NewEvent("", protocol.Compaction(id, acp.CompactionStatusCompleted, "")), agent.CommandCompleted())
 }
 
-func (s *fakeSession) Resolve(context.Context, string, acp.RequestPermissionResponse) error {
-	return nil
-}
-
 func (s *fakeSession) Close(context.Context) error {
 	if s.d.StuckOnClose {
 		return s.d.CloseErr

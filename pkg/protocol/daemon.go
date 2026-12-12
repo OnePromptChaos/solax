@@ -3,7 +3,6 @@ package protocol
 import (
 	"encoding/json"
 
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 )
 
@@ -25,7 +24,6 @@ const (
 
 	TypeSessionEnsure  MessageType = "session.ensure"
 	TypeSessionDeliver MessageType = "session.deliver"
-	TypeSessionResolve MessageType = "session.resolve"
 	TypeSessionStop    MessageType = "session.stop"
 
 	TypeAck MessageType = "ack"
@@ -74,12 +72,6 @@ type SessionEnsure struct {
 	Instructions  string         `json:"instructions,omitempty"`
 	MaxConcurrent int            `json:"max_concurrent,omitempty"`
 	LastSeq       uint64         `json:"last_seq,omitempty"`
-}
-
-type SessionResolve struct {
-	SessionID string                        `json:"session_id"`
-	RequestID string                        `json:"request_id"`
-	Decision  acp.RequestPermissionResponse `json:"decision"`
 }
 
 type SessionStop struct {

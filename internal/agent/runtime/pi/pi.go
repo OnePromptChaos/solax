@@ -31,7 +31,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Requests: false,
 	Deltas:   true,
 	Subagent: false,
 }
@@ -489,10 +488,6 @@ func (s *session) slash() slash.Router {
 			return s.submit(ctx, map[string]any{"type": "prompt", "message": call.CanonicalText()}, call.Input, call.ID)
 		},
 	}
-}
-
-func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
-	return fmt.Errorf("pi: no open requests: %w", errs.ErrInvalid)
 }
 
 func (s *session) Close(ctx context.Context) error {

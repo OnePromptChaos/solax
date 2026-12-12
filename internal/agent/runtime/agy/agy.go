@@ -33,7 +33,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Requests: false,
 	Deltas:   true,
 	Subagent: true,
 }
@@ -350,10 +349,6 @@ func userMessage(in protocol.Input) map[string]any {
 		"event":   "user",
 		"message": map[string]any{"content": blocks},
 	}
-}
-
-func (s *session) Resolve(context.Context, string, acp.RequestPermissionResponse) error {
-	return fmt.Errorf("agy: no open requests: %w", errs.ErrInvalid)
 }
 
 func (s *session) Close(ctx context.Context) error {

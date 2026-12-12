@@ -31,7 +31,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Requests: false,
 	Deltas:   true,
 	Subagent: true,
 }
@@ -291,10 +290,6 @@ func steerMessage(in protocol.Input, uuid string) map[string]any {
 	msg["priority"] = "next"
 	msg["uuid"] = uuid
 	return msg
-}
-
-func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
-	return fmt.Errorf("claude: no open requests: %w", errs.ErrInvalid)
 }
 
 func (s *session) Close(ctx context.Context) error {

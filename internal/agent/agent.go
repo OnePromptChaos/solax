@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -19,7 +18,6 @@ type Session interface {
 	Ref() protocol.SessionRef
 	Caps() protocol.Caps
 	Send(ctx context.Context, in protocol.Input) (Accepted, error)
-	Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error
 	Events() <-chan protocol.Event
 	Emitted() uint64
 	Close(ctx context.Context) error

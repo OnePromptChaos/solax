@@ -110,8 +110,6 @@ func (s *Supervisor) Handle(ctx context.Context, env protocol.Envelope) protocol
 		err = s.deliver(ctx, env.Payload)
 	case protocol.TypeSessionStop:
 		err = s.stop(ctx, env.Payload)
-	case protocol.TypeSessionResolve:
-		err = s.resolve(ctx, env.Payload)
 	default:
 		err = fmt.Errorf("%w: unknown command %q", errs.ErrInvalid, env.Type)
 	}
@@ -573,18 +571,6 @@ func (s *Supervisor) stop(ctx context.Context, payload json.RawMessage) error {
 		return nil
 	}
 	return r.sess.Close(ctx)
-}
-
-func (s *Supervisor) resolve(ctx context.Context, payload json.RawMessage) error {
-	var rs protocol.SessionResolve
-	if err := json.Unmarshal(payload, &rs); err != nil {
-		return fmt.Errorf("%w: bad session.resolve", errs.ErrInvalid)
-	}
-	r := s.get(rs.SessionID)
-	if r == nil {
-		return fmt.Errorf("%s: %w", rs.SessionID, ErrUnknownSession)
-	}
-	return r.sess.Resolve(ctx, rs.RequestID, rs.Decision)
 }
 
 func (s *Supervisor) agentCount(agent string) int {

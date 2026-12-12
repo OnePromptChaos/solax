@@ -45,7 +45,6 @@ const (
 // is not native.
 type Caps struct {
 	Native   map[InputMode]bool `json:"native"`
-	Requests bool               `json:"requests"`
 	Deltas   bool               `json:"deltas"`
 	Subagent bool               `json:"subagent"`
 }

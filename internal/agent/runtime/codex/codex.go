@@ -36,7 +36,6 @@ var Caps = protocol.Caps{
 		protocol.ModeInterrupt: true,
 		protocol.ModeCommand:   true,
 	},
-	Requests: false,
 	Deltas:   true,
 	Subagent: false,
 }
@@ -540,10 +539,6 @@ func input(text string, images []acp.ContentBlockImage) []map[string]any {
 		out = append(out, map[string]any{"type": "image", "url": "data:" + string(img.MIMEType) + ";base64," + img.Data})
 	}
 	return out
-}
-
-func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
-	return fmt.Errorf("codex: no open requests: %w", errs.ErrInvalid)
 }
 
 func (s *session) Close(ctx context.Context) error {
