@@ -1,15 +1,27 @@
 # Maintain the ACP v2 Go schema
 
-Solax tracks stable `v2.x.y` tags from the [official TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk/releases). Each tag selects one commit. At that commit we use the **unstable v2 schema**, which includes experimental methods. A release can change a field, a default, or a validation rule without changing the protocol major version.
+Maintainers check [TypeScript SDK releases](https://github.com/agentclientprotocol/typescript-sdk/releases) manually and decide when to upgrade. Solax stays on the commit in [typescript/REVISION](typescript/REVISION) until a maintainer selects an update. We use the **unstable v2 schema**, which includes experimental methods. A release can change a field, a default, or a validation rule without changing the protocol major version.
 
 Run the commands below from the Solax root. Use the Go version in [go.mod](../../../go.mod), CGO, a C compiler, Git, and Bash. The generator uses Tree-sitter in its own Go module. Only the separate TypeScript reference check needs Node.js 24 and npm. A normal Solax build uses the committed Go files.
 
-## Update and verify a release
+## Inspect a release before updating
 
-Start on a review branch with no local edits to the snapshot or generated files. The first command below updates the package. To inspect a release without writing files, use the read-only check in the next section.
+Read the release notes and choose a `v2.x.y` tag. Replace the example tag below. These commands print a comparison link and leave the working copy unchanged.
 
 ```sh
-ACP_UPSTREAM=latest go generate ./pkg/acp/v2
+pinned=$(cat pkg/acp/v2/typescript/REVISION)
+candidate=$(bash pkg/acp/v2/tools/latest.sh v2.15.0)
+printf 'https://github.com/agentclientprotocol/typescript-sdk/compare/%s...%s\n' "$pinned" "$candidate"
+```
+
+If the commits match, the package already uses that release. Otherwise, check for removed methods, changed field types, new required fields, and changes to validation or replay. If the release would break a consumer, keep the current pin until you can test the required changes together.
+
+## Update and verify the selected commit
+
+Start on a review branch with no local edits to the snapshot or generated files. Use the commit you inspected above in the same shell.
+
+```sh
+ACP_UPSTREAM="${candidate:?Select a release first}" go generate ./pkg/acp/v2
 git diff --stat -- pkg/acp/v2
 git status --short -- pkg/acp/v2
 node pkg/acp/v2/tools/check-zod.mjs
@@ -26,6 +38,7 @@ The Node check compares the SDK's `safeParse` results with [the reference cases]
 | --- | --- |
 | Regenerate from local files | `go generate ./pkg/acp/v2` |
 | Print the latest release commit | `bash pkg/acp/v2/tools/latest.sh` |
+| Fetch and apply the latest stable v2 tag in one step | `ACP_UPSTREAM=latest go generate ./pkg/acp/v2` |
 | Update to a specific tag | `ACP_UPSTREAM=v2.15.0 go generate ./pkg/acp/v2` |
 | Reproduce a specific commit | `ACP_UPSTREAM=757d4abe4a7486dd60302bbd148b746ab0c99644 go generate ./pkg/acp/v2` |
 | Preview unreleased changes on a separate branch | `ACP_UPSTREAM=main go generate ./pkg/acp/v2` |
@@ -43,12 +56,9 @@ go -C pkg/acp/v2/internal/cmd/schema run . -upstream="$revision" -check
 
 ## Review the change
 
-Compare the previous and proposed commits before you stage the update.
+Inspect the local changes before you stage the update.
 
 ```sh
-old=$(git show HEAD:pkg/acp/v2/typescript/REVISION)
-new=$(cat pkg/acp/v2/typescript/REVISION)
-printf 'https://github.com/agentclientprotocol/typescript-sdk/compare/%s...%s\n' "$old" "$new"
 git diff -- pkg/acp/v2/typescript
 git diff -- 'pkg/acp/v2/*.gen.go'
 ```
@@ -91,16 +101,9 @@ go -C "$scratch/v2/internal/cmd/schema" test -count=1 -run '^TestTristateMatches
 
 Check that the named test reports `PASS`. A `SKIP` means the reference path was missing. The test compares the override list with Rust's `MaybeUndefined` fields. It excludes raw JSON fields because their bytes already distinguish an omitted value from `null`.
 
-## Automated checks
+## Pull request checks
 
-[ACP v2 schema](../../../.github/workflows/acp-upstream.yml) checks for releases at minutes 07, 22, 37, and 52 of each hour. [GitHub runs schedules on the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) and can delay or skip a run. Use **Actions → ACP v2 schema → Run workflow** to request an immediate check.
-
-- The probe skips unchanged releases. It also skips an existing review branch or a saved patch for the same SDK and Solax commits. A manual run bypasses the probe shortcuts.
-- The read-only verification job generates from the resolved SHA. It saves `acp.patch` for 14 days before the checks run. A patch can contain failing changes. Inspect the job result first.
-- Only a successful update from the default branch can publish. The write job applies the patch and creates `automation/acp-v2-<full SDK SHA>`. It leaves an existing branch intact. It opens a review and never merges it.
-- A pull request that changes this package or the workflow runs the checks against its own pinned SHA. It cannot publish an update.
-
-For automatic PRs, enable Actions and [allow GitHub Actions to create pull requests](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#configuring-the-default-github_token-permissions). If GitHub blocks PR creation after the branch push, use **Open review** in the run summary. If publishing cannot push a branch, download and extract the patch artifact. In a clean checkout at the run's Solax commit, run `git apply --check acp.patch` and then `git apply acp.patch`. Repeat the checks before review.
+[Verify ACP v2 schema](../../../.github/workflows/acp-upstream.yml) runs only on pull requests that change this package or the workflow. It checks the snapshot and generated files against the exact commit in the pull request, runs the TypeScript reference cases, and tests all three Go modules. It has read-only access. It never polls for releases, changes the pin, or opens a pull request.
 
 ## Handle a failed update
 

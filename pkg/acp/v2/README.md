@@ -25,14 +25,14 @@ Untagged unions such as `acp.RequestID` keep the raw JSON. Use `acp.NewRequestID
 
 ## Update the schema
 
-Run this command from the Solax root to fetch the latest stable v2 release of the [TypeScript SDK](https://github.com/agentclientprotocol/typescript-sdk) and regenerate the Go package.
+Review the [TypeScript SDK releases](https://github.com/agentclientprotocol/typescript-sdk/releases) when you need an update. Choose a tag and run the command below from the Solax root. Replace the example tag with the release you reviewed.
 
 ```sh
-ACP_UPSTREAM=latest go generate ./pkg/acp/v2
+ACP_UPSTREAM=v2.15.0 go generate ./pkg/acp/v2
 ```
 
 With `ACP_UPSTREAM` unset, `go generate ./pkg/acp/v2` reads the checked-in snapshot. Its commit is in [typescript/REVISION](typescript/REVISION). The SDK's `src/v2/unstable/schema` includes experimental methods.
 
-See the [maintenance guide](MAINTENANCE.md) for automatic release checks, exact revisions, local verification, review steps, and recovery.
+See the [maintenance guide](MAINTENANCE.md) for release comparison, local verification, review steps, and recovery.
 
 The Go generator and runtime helpers derive from [ironpark/acp-go at f515481](https://github.com/ironpark/acp-go/tree/f515481). The Go code and the TypeScript inputs retain their respective licenses in `LICENSE` and `typescript/LICENSE`.
