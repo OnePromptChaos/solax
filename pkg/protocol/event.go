@@ -36,6 +36,9 @@ type coordinates struct {
 }
 
 func (e Event) MarshalJSON() ([]byte, error) {
+	if e.Update == nil {
+		return nil, fmt.Errorf("protocol: session update is missing")
+	}
 	n := e.UpdateSessionNotification
 	if c := (coordinates{e.Seq, e.At, e.TurnID}); c != (coordinates{}) {
 		n.Meta = maps.Clone(n.Meta)
@@ -47,12 +50,12 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	return jsonv2.Marshal(n, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 }
 
-func (e *Event) UnmarshalJSON(data []byte) error {
+func (e *Event) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var n acp.UpdateSessionNotification
-	if err := jsonv2.Unmarshal(data, &n); err != nil {
+	if err := jsonv2.UnmarshalDecode(dec, &n, jsonv2.DefaultOptionsV2()); err != nil {
 		return err
 	}
-	if n.Update.IsZero() {
+	if n.Update == nil {
 		return fmt.Errorf("protocol: session update is missing")
 	}
 	c, _, err := n.Meta.Get[coordinates](metaEvent)
@@ -71,7 +74,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 // live and are not stored: the complete message that follows them replaces
 // them.
 func ChannelOf(u acp.SessionUpdate) Channel {
-	switch u.Variant().(type) {
+	switch u.(type) {
 	case acp.SessionUpdateAgentMessageChunk, acp.SessionUpdateAgentThoughtChunk, acp.SessionUpdateUserMessageChunk,
 		acp.SessionUpdateToolCallContentChunk, acp.SessionUpdateTerminalOutputChunk,
 		acp.SessionUpdateCompactionSummaryChunk, acp.SessionUpdateSessionMessageChunk:

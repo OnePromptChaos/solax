@@ -28,7 +28,7 @@ func shell(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	if status == acp.ToolCallStatusCompleted {
 		call.Content = protocol.ToolOutput("ok")
 	}
-	return acp.NewSessionUpdate(call)
+	return call
 }
 
 func event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
@@ -166,7 +166,7 @@ func TestFolds(t *testing.T) {
 		t.Fatal("a live group is closed")
 	}
 	ls := func(status acp.ToolCallStatus) []step {
-		call, _ := shell("t1", "ls", status).As[acp.SessionUpdateToolCallUpdate]()
+		call, _ := shell("t1", "ls", status).(acp.SessionUpdateToolCallUpdate)
 		return []step{{id: "t1", kind: stepTool, call: call, status: status}}
 	}
 	blocks := ui.NewSignalFunc([]Block{
@@ -346,12 +346,12 @@ func TestChildEvent(t *testing.T) {
 		}
 	}
 	for _, u := range []acp.SessionUpdate{
-		{},
+		nil,
 		protocol.AgentMessage("a1", "[task tsk_9] agent coder: done"),
-		acp.NewSessionUpdate(acp.SessionUpdateSubagentUpdate{SessionID: "ses_9"}),
+		acp.SessionUpdateSubagentUpdate{SessionID: "ses_9"},
 	} {
 		if _, ok := childEvent(u); ok {
-			t.Errorf("childEvent(%s) reads an event", u.Tag())
+			t.Errorf("childEvent(%T) reads an event", u)
 		}
 	}
 }
@@ -558,14 +558,15 @@ func TestToolCallPatches(t *testing.T) {
 		ToolCallID: "t1",
 		Status:     optional.Of(acp.ToolCallStatusFailed),
 		Content: optional.Of([]acp.ToolCallContent{
-			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeModify{Path: "/src/a.go"}), ""),
-			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeMove{OldPath: "/src/b.go", Path: "/src/c.go"}), ""),
+			protocol.FileDiff(acp.DiffChangeModify{Path: "/src/a.go"}, ""),
+			acp.ToolCallContentDiff{Changes: []acp.DiffChange{nil}},
+			protocol.FileDiff(acp.DiffChangeMove{OldPath: "/src/b.go", Path: "/src/c.go"}, ""),
 		}),
 		Meta: protocol.ToolMeta{ExitCode: &exit}.Meta(),
 	}
 	bs := eventBlocks([]protocol.Event{
-		event(1, t0, acp.NewSessionUpdate(start)),
-		event(2, t0.Add(3*time.Second), acp.NewSessionUpdate(end)),
+		event(1, t0, start),
+		event(2, t0.Add(3*time.Second), end),
 	}, nil, false)
 	if len(bs) != 1 || len(bs[0].steps) != 1 {
 		t.Fatalf("blocks = %+v, want one step", bs)

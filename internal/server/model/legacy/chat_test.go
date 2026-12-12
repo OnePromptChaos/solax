@@ -23,11 +23,11 @@ func TestChildUpdate(t *testing.T) {
 		{"[workflow wfl_1] demo: asks: Ship it? Yes: or no", child{protocol.Child{Kind: protocol.ChildWorkflow, Question: "Ship it? Yes: or no"}, "wfl_1", "demo", "requires_action"}},
 	} {
 		u, ok := ChildUpdate(tc.text)
-		sub, _ := u.As[acp.SessionUpdateSubagentUpdate]()
+		sub, _ := u.(acp.SessionUpdateSubagentUpdate)
 		c, _ := protocol.ChildOf(sub)
-		state := sub.State.Or(acp.StateUpdate{})
+		state := sub.State.Or(nil)
 		tag := state.Tag()
-		if idle, isIdle := state.Variant().(acp.StateUpdateIdle); isIdle {
+		if idle, isIdle := state.(acp.StateUpdateIdle); isIdle {
 			tag = idle.Value.Tag()
 		}
 		got := child{c, string(sub.SessionID), sub.Title.Or(""), tag}

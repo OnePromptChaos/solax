@@ -389,7 +389,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		evs, derr := s.dec.Decode(rec)
 		if s.inputAfterInterrupt {
 			for _, ev := range evs {
-				if _, ok := ev.Update.As[acp.SessionUpdateUserMessage](); ok {
+				if _, ok := ev.Update.(acp.SessionUpdateUserMessage); ok {
 					s.interruptSent, s.inputAfterInterrupt = false, false
 					break
 				}

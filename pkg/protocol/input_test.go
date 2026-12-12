@@ -70,6 +70,8 @@ func TestInputRef(t *testing.T) {
 func TestInputRejectsBadPrompts(t *testing.T) {
 	for _, data := range []string{
 		`{"sessionId":"s","prompt":[]}`,
+		`{"sessionId":"s","prompt":[null]}`,
+		`{"sessionId":"s","prompt":[{"type":"text","text":"a","text":"b"}]}`,
 		`{"sessionId":"s","prompt":[{"type":"resource_link","name":"a","uri":"file:///a"}]}`,
 	} {
 		var in protocol.Input

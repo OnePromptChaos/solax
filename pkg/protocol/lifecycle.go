@@ -39,12 +39,12 @@ func (l Lifecycle) Update() acp.SessionUpdate {
 	if len(members) == 0 {
 		members = nil
 	}
-	return acp.NewSessionUpdate(acp.SessionUpdateCustom{SessionUpdate: string(l.Kind), AdditionalProperties: members})
+	return acp.SessionUpdateCustom{SessionUpdate: string(l.Kind), AdditionalProperties: members}
 }
 
 // LifecycleOf returns the Lifecycle in u, and false if u is not one.
 func LifecycleOf(u acp.SessionUpdate) (Lifecycle, bool) {
-	c, ok := u.As[acp.SessionUpdateCustom]()
+	c, ok := u.(acp.SessionUpdateCustom)
 	if !ok || !strings.HasPrefix(c.SessionUpdate, lifecyclePrefix) {
 		return Lifecycle{}, false
 	}

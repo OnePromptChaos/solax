@@ -27,7 +27,6 @@ type generator struct {
 	unmarshalers []string               // json.UnmarshalFromFunc entries for variant interfaces
 	openTags     map[string]openTags    // Go union name -> tags known to its Unknown variant
 	usesMeta     bool                   // some struct has a _meta field typed as Meta
-	getters      []getter               // pointer fields of payload structs, emitted last
 	wires        map[string]bool        // tag names whose generic variant wire is declared, emitted last
 	forms        map[*tsdef.Type]formed // memoized form results
 	pkg          string
@@ -45,7 +44,6 @@ const (
 	fileTypes    = "types.gen.go"    // object structs and aliases
 	fileUnions   = "unions.gen.go"   // tagged and raw payload unions, plus the shared helpers
 	fileEnvelope = "envelope.gen.go" // JSON-RPC envelope types: requests, responses, ids, errors
-	fileGetters  = "getters.gen.go"  // nil-safe getters for pointer fields
 	fileZod      = "zod.gen.go"      // Zod rule tables and Validated/Decode/Validate
 )
 
@@ -175,10 +173,9 @@ func generate(schema *tsdef.Schema, pkg string) (*generator, error) {
 	}
 	if len(g.unmarshalers) > 0 {
 		g.use(fileUnions)
-		g.write("\n// Unmarshalers returns the unmarshalers that decode the tagged-union variant\n// interfaces directly, for callers that declare fields of those interface\n// types instead of the wrapper structs:\n//\n//\tjson.Unmarshal(data, &v, json.WithUnmarshalers(schema.Unmarshalers()))\nfunc Unmarshalers() *json.Unmarshalers { return unmarshalers }\n\nvar unmarshalers = json.JoinUnmarshalers(\n%s,\n)\n", strings.Join(g.unmarshalers, ",\n"))
+		g.write("\n// Unmarshalers returns the unmarshalers that decode the union interfaces. The\n// generated types use them for their own fields. Pass them to decode a union\n// value, or a type of your own with a union field:\n//\n//\tjson.Unmarshal(data, &v, json.WithUnmarshalers(%s.Unmarshalers()))\nfunc Unmarshalers() *json.Unmarshalers { return unmarshalers }\n\nvar unmarshalers = json.JoinUnmarshalers(\n%s,\n)\n", g.pkg, strings.Join(g.unmarshalers, ",\n"))
 	}
 	g.emitTaggedWires()
-	g.emitGetters()
 	g.use(fileZod)
 	if err := g.zod(schema); err != nil {
 		return nil, err

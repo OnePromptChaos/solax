@@ -359,7 +359,7 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 		j.State, j.Error = model.TaskRunning, ""
 		return true
 	case acp.StateUpdateIdle:
-		switch end := s.Value.Variant().(type) {
+		switch end := s.Value.(type) {
 		case acp.IdleStateUpdateEndTurn:
 			j.State = model.TaskDone
 			if answer, ok := protocol.Answer(end); ok {
@@ -377,7 +377,7 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 		}
 		return true
 	}
-	switch u := ev.Update.Variant().(type) {
+	switch u := ev.Update.(type) {
 	case acp.SessionUpdateAgentMessage:
 		text := protocol.Text(u.Content.Or(nil))
 		if j.State == model.TaskRunning && strings.TrimSpace(text) != "" {

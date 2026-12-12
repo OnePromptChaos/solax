@@ -62,8 +62,8 @@ func TestZodCustomUnion(t *testing.T) {
 	if strings.Contains(raw, `"_meta"`) || strings.Contains(raw, `"__proto__"`) {
 		t.Fatalf("salvaged/excluded fields restored: %s", raw)
 	}
-	if _, ok := custom.Variant().(MessageCustom); !ok {
-		t.Fatalf("custom payload decoded as %T", custom.Variant())
+	if _, ok := custom.(MessageCustom); !ok {
+		t.Fatalf("custom payload decoded as %T", custom)
 	}
 }
 func TestZodStringConstraints(t *testing.T) {
@@ -107,6 +107,15 @@ func TestValidatedOption(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"inner":{"required":[]},"list":[11]}`), &holder); err != nil {
 		t.Fatal("plain decoding must stay lenient")
 	}
+	var withUnion struct {
+		Message Message `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(`{"message":{"kind":"text","text":"ok","note":1}}`), &withUnion, Validated()); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := withUnion.Message.(MessageText); !ok || m.Text != "ok" {
+		t.Fatalf("a union under Validated: %#v", withUnion.Message)
+	}
 	if _, err := Decode[struct{}]([]byte(`{}`)); err == nil {
 		t.Fatal("unknown type accepted")
 	}
@@ -120,23 +129,23 @@ func TestZodOptionalTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, ok := v.As[IdleUntagged](); !ok || u.Usage == nil || *u.Usage != 2 {
-		t.Fatalf("malformed reason: got %#v", v.Variant())
+	if u, ok := v.(IdleUntagged); !ok || u.Usage == nil || *u.Usage != 2 {
+		t.Fatalf("malformed reason: got %#v", v)
 	}
 	v, err = Decode[Idle]([]byte(`{"reason":"error","error":"boom"}`))
-	if e, ok := v.As[IdleError](); err != nil || !ok || e.Error == nil || *e.Error != "boom" {
-		t.Fatalf("error reason: got %#v %v", v.Variant(), err)
+	if e, ok := v.(IdleError); err != nil || !ok || e.Error == nil || *e.Error != "boom" {
+		t.Fatalf("error reason: got %#v %v", v, err)
 	}
 	v, err = Decode[Idle]([]byte(`{"reason":"_custom","k":1}`))
-	if c, ok := v.As[IdleCustom](); err != nil || !ok || c.Reason != "_custom" || c.AdditionalProperties["k"] == nil {
-		t.Fatalf("custom reason: got %#v %v", v.Variant(), err)
+	if c, ok := v.(IdleCustom); err != nil || !ok || c.Reason != "_custom" || c.AdditionalProperties["k"] == nil {
+		t.Fatalf("custom reason: got %#v %v", v, err)
 	}
 	for _, raw := range []string{`{}`, `{"reason":null}`} {
 		if v, err := Decode[Idle]([]byte(raw)); err != nil || v.Tag() != "" {
-			t.Fatalf("%s: got %#v %v, want no reason", raw, v.Variant(), err)
+			t.Fatalf("%s: got %#v %v, want no reason", raw, v, err)
 		}
 	}
-	out, err := json.Marshal(NewIdle(IdleDone{}))
+	out, err := json.Marshal(Idle(IdleDone{}))
 	if err != nil || string(out) != `{"reason":"done"}` {
 		t.Fatalf("encoded %s %v", out, err)
 	}

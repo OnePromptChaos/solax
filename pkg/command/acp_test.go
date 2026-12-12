@@ -28,17 +28,17 @@ func TestACPRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, ok := n.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	u, ok := n.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	if !ok {
 		t.Fatalf("update = %s, want available_commands_update", n.Update.Tag())
 	}
 	if got := FromACP(u.AvailableCommands); !reflect.DeepEqual(got, cmds) {
 		t.Fatalf("FromACP = %+v, want %+v", got, cmds)
 	}
-	if _, ok := u.AvailableCommands[2].As[acp.AvailableCommandSkill](); !ok {
+	if _, ok := u.AvailableCommands[2].(acp.AvailableCommandSkill); !ok {
 		t.Fatalf("skill = %+v, want an ACP skill", u.AvailableCommands[2])
 	}
-	plain, _ := u.AvailableCommands[4].As[acp.AvailableCommandCommand]()
+	plain, _ := u.AvailableCommands[4].(acp.AvailableCommandCommand)
 	if plain.Meta != nil {
 		t.Fatalf("command without Solax fields has _meta %v", plain.Meta)
 	}
@@ -46,7 +46,7 @@ func TestACPRoundTrip(t *testing.T) {
 
 func TestFromACPIgnoresForeignMeta(t *testing.T) {
 	cmd := acp.AvailableCommandCommand{Name: "x", Description: "y", Meta: acp.Meta{"example.org/key": jsontext.Value(`1`)}}
-	got := FromACP([]acp.AvailableCommand{acp.NewAvailableCommand(cmd)})
+	got := FromACP([]acp.AvailableCommand{cmd})
 	if want := []Command{{Name: "x", Description: "y"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("FromACP = %+v, want %+v", got, want)
 	}

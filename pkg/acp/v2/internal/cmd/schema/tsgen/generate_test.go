@@ -45,6 +45,11 @@ func TestGeneratedWireTypes(t *testing.T) {
  export type Scoped = (ScopeA | ScopeB) & { x: number; };
  export type Job = (Scoped & { kind: "scoped" }) | { kind: "plain"; y: number; };
  export type Ask = (ScopeA | ScopeB) & { mode: "form"; };
+ export type Note = { message: Message; history?: Array<Message>; byName?: { [key: string]: Shape }; };
+ export type Thread = { notes: Note[]; };
+ export type ShapeOrSize = Shape | number;
+ export type ShapesOrSize = Shape[] | number;
+ export type Drawing = { shape: Shape | null; };
  export const PROTOCOL_VERSION = 2;
  `))
 	if err != nil {
@@ -59,7 +64,7 @@ func TestGeneratedWireTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No validators, so no zod file; the other kinds are all present.
-	want := []string{"methods.gen.go", "enums.gen.go", "types.gen.go", "unions.gen.go", "getters.gen.go"}
+	want := []string{"methods.gen.go", "enums.gen.go", "types.gen.go", "unions.gen.go"}
 	if len(a) != len(want) {
 		t.Fatalf("generated %d files, want %v", len(a), want)
 	}
@@ -108,15 +113,22 @@ func TestNoNumberedTypes(t *testing.T) {
 		if base := strings.TrimRightFunc(name, unicode.IsDigit); base != name && names[base] {
 			t.Errorf("%s: %s is %s with a number", version, name, base)
 		}
-		// A union's own interface is <Union>Variant; any other type with
-		// the suffix is a variant renamed because its name was taken.
-		if base, ok := strings.CutSuffix(name, "Variant"); ok && names[base] && !strings.Contains(string(files["unions.gen.go"]), "type "+name+" interface") {
+		if base, ok := strings.CutSuffix(name, "Variant"); ok && names[base] {
 			t.Errorf("%s: %s is %s renamed to avoid a collision", version, name, base)
 		}
 	}
 }
 
 func TestGenerationErrors(t *testing.T) {
+	t.Run("unresolved field", func(t *testing.T) {
+		s, err := tsdef.Parse("fixture.ts", []byte(`export type X = { field: Missing; };`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Generate(s, "fixture"); err == nil || !strings.Contains(err.Error(), "unresolved type Missing") {
+			t.Fatalf("got %v, want an unresolved type error", err)
+		}
+	})
 	for _, source := range []string{`export type X = Missing;`, `export type X = { url: string; URL: number; };`, `export type X = {a:string} & {a:number};`, `export type X = {a:string; [k: string]: string} & {b:string; [k: string]: number};`, `export type State = "ready"; export type StateReady = string;`, `export type X = string | number; export type NewX = string;`, `export type X = string | number; export type XAlternative = string;`} {
 		s, err := tsdef.Parse("fixture.ts", []byte(source))
 		if err != nil {

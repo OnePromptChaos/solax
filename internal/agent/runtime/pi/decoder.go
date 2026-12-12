@@ -152,7 +152,7 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 		out := d.open()
 		d.args[r.ToolCallID] = r.Args
 		call := tools.Call(r.ToolCallID, r.ToolName, r.Args, protocol.ToolMeta{})
-		return append(out, d.event(acp.NewSessionUpdate(call))), nil
+		return append(out, d.event(call)), nil
 	case "tool_execution_update":
 		return d.toolUpdate(r), nil
 	case "tool_execution_end":
@@ -379,7 +379,7 @@ func (d *Decoder) toolEnd(r record) []protocol.Event {
 	if output != "" {
 		call.Content = protocol.ToolOutput(output)
 	}
-	return []protocol.Event{d.event(acp.NewSessionUpdate(call))}
+	return []protocol.Event{d.event(call)}
 }
 
 func stepAnswer(m *message) string {

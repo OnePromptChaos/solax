@@ -10,17 +10,17 @@ import (
 )
 
 func TestChildUpdate(t *testing.T) {
-	waiting := acp.NewStateUpdate(acp.StateUpdateRequiresAction{})
+	waiting := acp.StateUpdateRequiresAction{}
 	c := protocol.Child{Kind: protocol.ChildWorkflow, Question: "Ship it?"}
 	e, data := roundTrip(t, protocol.NewEvent("", protocol.ChildUpdate("wfl_1", "release", c, waiting)))
-	u, ok := e.Update.As[acp.SessionUpdateSubagentUpdate]()
+	u, ok := e.Update.(acp.SessionUpdateSubagentUpdate)
 	if !ok || u.SessionID != "wfl_1" || u.Title.Or("") != "release" {
 		t.Fatalf("decoded %s as %+v", data, e.Update)
 	}
 	if got, ok := protocol.ChildOf(u); !ok || got != c {
 		t.Fatalf("ChildOf = %+v, %v; want %+v", got, ok, c)
 	}
-	if _, ok := u.State.Or(acp.StateUpdate{}).Variant().(acp.StateUpdateRequiresAction); !ok {
+	if _, ok := u.State.Or(nil).(acp.StateUpdateRequiresAction); !ok {
 		t.Fatalf("state of %s is not requires_action", data)
 	}
 	if _, ok := protocol.ChildOf(acp.SessionUpdateSubagentUpdate{SessionID: "ses_9"}); ok {
@@ -29,7 +29,7 @@ func TestChildUpdate(t *testing.T) {
 }
 
 func TestMessageCarriesUpdate(t *testing.T) {
-	done := acp.NewStateUpdate(acp.StateUpdateIdle{Value: acp.NewIdleStateUpdate(acp.IdleStateUpdateEndTurn{})})
+	done := acp.StateUpdateIdle{Value: acp.IdleStateUpdateEndTurn{}}
 	m := protocol.Message{ID: "msg_1", Kind: "system", Text: "[task tsk_1] agent coder: done",
 		Update: protocol.ChildUpdate("tsk_1", "coder", protocol.Child{Kind: protocol.ChildTask, Code: "T-1"}, done)}
 	data, err := json.Marshal(m)
@@ -43,7 +43,7 @@ func TestMessageCarriesUpdate(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	u, ok := got.Update.As[acp.SessionUpdateSubagentUpdate]()
+	u, ok := got.Update.(acp.SessionUpdateSubagentUpdate)
 	if c, _ := protocol.ChildOf(u); !ok || c.Code != "T-1" || got.Text != m.Text {
 		t.Fatalf("decoded %s as %+v", data, got)
 	}

@@ -59,10 +59,10 @@ func TestSpliceTag(t *testing.T) {
 		t.Fatalf("spliced: %s", got)
 	}
 	var out payloadT
-	if err := UnspliceTag(jsontext.NewDecoder(strings.NewReader(buf.String())), "type", "text", &out); err != nil || out.Text != "hi" {
+	if err := UnspliceTag(jsontext.NewDecoder(strings.NewReader(buf.String())), "type", "text", &out, nil); err != nil || out.Text != "hi" {
 		t.Fatalf("unspliced: %v %+v", err, out)
 	}
-	if err := UnspliceTag(jsontext.NewDecoder(strings.NewReader(`{"type":"image"}`)), "type", "text", &out); err == nil {
+	if err := UnspliceTag(jsontext.NewDecoder(strings.NewReader(`{"type":"image"}`)), "type", "text", &out, nil); err == nil {
 		t.Fatal("wrong discriminator accepted")
 	}
 }

@@ -113,7 +113,7 @@ func Bash(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	if status == acp.ToolCallStatusCompleted {
 		call.Content = protocol.ToolOutput("ok")
 	}
-	return acp.NewSessionUpdate(call)
+	return call
 }
 
 func Event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {

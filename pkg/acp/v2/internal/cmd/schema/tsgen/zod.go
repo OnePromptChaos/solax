@@ -61,10 +61,16 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 
 	defs := append([]tsdef.Definition(nil), schema.Types...)
 	slices.SortFunc(defs, func(a, b tsdef.Definition) int { return strings.Compare(a.Name, b.Name) })
+	// The normalized value decodes with the union unmarshalers, so that a
+	// rule for a union interface can fill it.
+	unions := ""
+	if len(g.unmarshalers) > 0 {
+		unions = ", json.WithUnmarshalers(unmarshalers)"
+	}
 	var types, unmarshalers []string
-	register := func(goName, key string) {
+	register := func(goName, key, opts string) {
 		types = append(types, fmt.Sprintf("reflect.TypeFor[%s](): %q", goName, key))
-		unmarshalers = append(unmarshalers, fmt.Sprintf("zod.Unmarshaler[%s](zodSchemas, %q)", goName, key))
+		unmarshalers = append(unmarshalers, fmt.Sprintf("zod.Unmarshaler[%s](zodSchemas, %q%s)", goName, key, opts))
 	}
 	for _, d := range defs {
 		key := "z" + d.Name
@@ -80,7 +86,11 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 		if g.isAbsorbed(name) {
 			continue // registered below under the rule its variant carries
 		}
-		register(name, key)
+		opts := ""
+		if g.unionKind(d.Type).needsDecoder() {
+			opts = unions
+		}
+		register(name, key, opts)
 	}
 	for _, goName := range slices.Sorted(maps.Keys(g.absorbed)) {
 		v := g.absorbed[goName]
@@ -94,7 +104,7 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 			{Kind: "ref", Ref: "z" + v.base},
 			{Kind: "object", Fields: []tsdef.ZodField{{Name: v.tag, Schema: &tsdef.Zod{Kind: "literal", Value: jsontext.Value(v.value)}}}},
 		}}})
-		register(v.variant, key)
+		register(v.variant, key, "")
 	}
 
 	r := &zodRenderer{keys: map[*tsdef.Zod]string{}, counts: map[string]int{}, first: map[string]*tsdef.Zod{}}
@@ -114,7 +124,7 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 	g.write("// zodSchemas holds the SDK Zod rules; one rule tree per schema name, linked\n// once for evaluation.\nvar zodSchemas = zod.Link(zod.Registry{\n%s\n})\n\n", strings.Join(registry, "\n"))
 	g.write("// zodTypes maps generated Go types to their Zod rule. Type aliases are not\n// listed; they share a reflect.Type with their underlying type.\nvar zodTypes = map[reflect.Type]string{\n%s,\n}\n\n", strings.Join(types, ",\n"))
 	g.write("// Validated returns the json.Options that apply the SDK Zod validation, default\n// and recovery rules to every generated type encountered while unmarshaling:\n//\n//\tjson.Unmarshal(data, &v, schema.Validated())\n//\n// Type aliases are decoded as their underlying type.\nfunc Validated() json.Options { return validated }\n\nvar validated = json.WithUnmarshalers(json.JoinUnmarshalers(\n%s,\n))\n\n", strings.Join(unmarshalers, ",\n"))
-	g.out.WriteString(`// zodRule returns the Zod rule registered for T.
+	g.out.WriteString(strings.ReplaceAll(`// zodRule returns the Zod rule registered for T.
 func zodRule[T any]() (string, error) {
 	name, ok := zodTypes[reflect.TypeFor[T]()]
 	if !ok {
@@ -132,7 +142,7 @@ func Decode[T any](raw []byte) (T, error) {
 		var zero T
 		return zero, err
 	}
-	return zod.Decode[T](zodSchemas, name, raw)
+	return zod.Decode[T](zodSchemas, name, raw<unions>)
 }
 
 // Validate reports whether the supported SDK Zod parser accepts raw as a T.
@@ -147,7 +157,7 @@ func Validate[T any](raw []byte) error {
 	_, err = zodSchemas.Normalize(name, raw)
 	return err
 }
-`)
+`, "<unions>", unions))
 	return nil
 }
 

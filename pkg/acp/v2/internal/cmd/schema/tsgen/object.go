@@ -4,14 +4,15 @@ package tsgen
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsdef"
 )
 
 // structType emits a struct declaration, omitting the JSON member named skip
-// (used for union discriminators that are implied by the Go type).
+// (used for union discriminators that are implied by the Go type). A struct
+// with a union field decodes it itself, so that a plain json.Unmarshal
+// works; a variant with a skipped tag does so in its own decoder.
 func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 	if len(t.Fields) == 0 {
 		expr, err := g.expr(t, name+"Value")
@@ -22,9 +23,8 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		return nil
 	}
 	g.write("type %s struct {\n", name)
-	payload := !Envelope(name)
 	names := map[string]bool{}
-	var pointers []getter
+	unions := false
 	for _, f := range t.Fields {
 		if f.Name == skip {
 			continue
@@ -38,6 +38,8 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		}
 		names[field] = true
 		typ := f.Type
+		kind := g.unionKind(typ)
+		unions = unions || kind.needsDecoder()
 		if f.Tristate {
 			typ, _ = typ.NonNull()
 		}
@@ -60,16 +62,13 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 			// Absent and null mean different things here, which no Go
 			// zero value can carry for both.
 			g.write("%s%s optional.Value[%s] `json:%q`\n", comment(text), field, expr, tag+",omitzero")
-			if payload {
-				pointers = append(pointers, getter{typ: name, field: field, elem: expr, object: g.isStruct(typ), tristate: true})
-			}
 			continue
 		}
 		if f.Optional {
 			// omitzero already distinguishes nil collections from empty ones, so
 			// optional slices and maps do not need a pointer. Optional null and
 			// absence share the nil representation.
-			if collection(strings.TrimPrefix(expr, "*")) || g.isUnion(f.Type) {
+			if collection(strings.TrimPrefix(expr, "*")) || kind != noUnion {
 				expr = strings.TrimPrefix(expr, "*")
 			} else if !strings.HasPrefix(expr, "*") && expr != "jsontext.Value" {
 				expr = "*" + expr
@@ -81,21 +80,13 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		}
 		meta()
 		g.write("%s%s %s `json:%q`\n", comment(text), field, expr, tag)
-		if payload && strings.HasPrefix(expr, "*") {
-			pointers = append(pointers, getter{typ: name, field: field, elem: strings.TrimPrefix(expr, "*"), object: g.isStruct(f.Type)})
-		}
 	}
-	for _, p := range pointers {
-		if names["Get"+p.field] {
-			return fmt.Errorf("getter Get%s collides with a field", p.field)
-		}
-	}
-	g.getters = append(g.getters, pointers...)
 	if t.Element != nil {
 		element, err := g.expr(t.Element, name+"AdditionalProperty")
 		if err != nil {
 			return err
 		}
+		unions = unions || g.unionKind(t.Element).needsDecoder()
 		g.write("AdditionalProperties map[string]%s `json:\",embed\"`\n", element)
 	}
 	g.write("}\n")
@@ -112,60 +103,9 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		g.write("// MarshalJSONTo encodes v with its literal members fixed.\n")
 		g.write("func (v %s) MarshalJSONTo(enc *jsontext.Encoder) error { %stype plain %s; return json.MarshalEncode(enc, plain(v)) }\n", name, set, name)
 	}
+	if unions && skip == "" {
+		g.write("// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.\n")
+		g.write("func (v *%s) UnmarshalJSONFrom(dec *jsontext.Decoder) error { type plain %s; return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers)) }\n", name, name)
+	}
 	return nil
-}
-
-// getter is a pointer or tristate field that gets a nil-safe accessor.
-type getter struct {
-	typ, field, elem string // struct, field and pointed-to (or held) type
-	object           bool   // elem is a struct, returned as a pointer
-	tristate         bool   // the field is an optional.Value of elem
-}
-
-// emitGetters writes a GetX method for every pointer field of a payload
-// struct, protobuf style. A pointer to a struct is returned as is, so calls
-// chain through absent objects; any other pointer is dereferenced, giving the
-// zero value when it is nil. The receiver may be nil too.
-func (g *generator) emitGetters() {
-	if len(g.getters) == 0 {
-		return
-	}
-	g.use(fileGetters)
-	// Group by type; within a type, fields keep their declaration order.
-	slices.SortStableFunc(g.getters, func(a, b getter) int { return strings.Compare(a.typ, b.typ) })
-	for _, p := range g.getters {
-		if p.tristate && p.object {
-			g.write("// Get%[2]s returns a copy of %[2]s, or nil if x is nil or %[2]s is absent or null.\n", p.typ, p.field)
-			g.write("func (x *%s) Get%s() *%s {\nif x != nil {\nif v, ok := x.%s.Get(); ok {\nreturn &v\n}\n}\nreturn nil\n}\n\n", p.typ, p.field, p.elem, p.field)
-			continue
-		}
-		if p.tristate {
-			g.write("// Get%[2]s returns the value of %[2]s, or the zero value if x is nil or %[2]s is absent or null.\n", p.typ, p.field)
-			g.write("func (x *%s) Get%s() %s {\nif x == nil {\nvar zero %s\nreturn zero\n}\nv, _ := x.%s.Get()\nreturn v\n}\n\n", p.typ, p.field, p.elem, p.elem, p.field)
-			continue
-		}
-		if p.object {
-			g.write("// Get%[2]s returns %[2]s, or nil if x is nil.\n", p.typ, p.field)
-			g.write("func (x *%s) Get%s() *%s {\nif x == nil {\nreturn nil\n}\nreturn x.%s\n}\n\n", p.typ, p.field, p.elem, p.field)
-			continue
-		}
-		g.write("// Get%[2]s returns the value of %[2]s, or the zero value if x or %[2]s is nil.\n", p.typ, p.field)
-		g.write("func (x *%s) Get%s() %s {\nif x != nil && x.%s != nil {\nreturn *x.%s\n}\nvar zero %s\nreturn zero\n}\n\n", p.typ, p.field, p.elem, p.field, p.field, p.elem)
-	}
-}
-
-// isStruct reports whether a field of schema type t is emitted as a struct,
-// following references through aliases.
-func (g *generator) isStruct(t *tsdef.Type) bool {
-	for {
-		t, _ = t.NonNull()
-		if t.Kind != tsdef.KindRef {
-			break
-		}
-		if t = g.defs[t.Name]; t == nil {
-			return false
-		}
-	}
-	f, _, err := g.form(t)
-	return err == nil && f == formStruct
 }

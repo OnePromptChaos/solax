@@ -19,7 +19,7 @@ type chatEvent struct {
 // childEvent returns the chat event in u, the update of a system message,
 // and false if u does not report a child of the super agent.
 func childEvent(u acp.SessionUpdate) (chatEvent, bool) {
-	sub, ok := u.As[acp.SessionUpdateSubagentUpdate]()
+	sub, ok := u.(acp.SessionUpdateSubagentUpdate)
 	if !ok {
 		return chatEvent{}, false
 	}
@@ -28,11 +28,11 @@ func childEvent(u acp.SessionUpdate) (chatEvent, bool) {
 		return chatEvent{}, false
 	}
 	ev := chatEvent{kind: c.Kind, id: string(sub.SessionID), code: c.Code, name: sub.Title.Or(""), question: c.Question, state: "running"}
-	switch s := sub.State.Or(acp.StateUpdate{}).Variant().(type) {
+	switch s := sub.State.Or(nil).(type) {
 	case acp.StateUpdateRequiresAction:
 		ev.state = "waiting"
 	case acp.StateUpdateIdle:
-		switch s.Value.Variant().(type) {
+		switch s.Value.(type) {
 		case acp.IdleStateUpdateEndTurn:
 			ev.state = "done"
 		case acp.IdleStateUpdateCancelled:

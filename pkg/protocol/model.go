@@ -14,16 +14,16 @@ func ModelOption(model string) acp.SessionUpdate {
 		panic("protocol: encode model options: " + err.Error())
 	}
 	category := acp.SessionConfigOptionCategoryModel
-	return acp.NewSessionUpdate(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: []acp.SessionConfigOption{
-		acp.NewSessionConfigOption(acp.SessionConfigOptionSelect{ConfigID: "model", Name: "Model", Category: &category, CurrentValue: value, Options: options}),
-	}})
+	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: []acp.SessionConfigOption{
+		acp.SessionConfigOptionSelect{ConfigID: "model", Name: "Model", Category: &category, CurrentValue: value, Options: options},
+	}}
 }
 
 // ModelOf returns the current value of the first select option in the model
 // category, and false if u has none.
 func ModelOf(u acp.SessionUpdateConfigOptionUpdate) (string, bool) {
 	for _, o := range u.ConfigOptions {
-		s, ok := o.As[acp.SessionConfigOptionSelect]()
+		s, ok := o.(acp.SessionConfigOptionSelect)
 		if ok && s.Category != nil && *s.Category == acp.SessionConfigOptionCategoryModel {
 			return string(s.CurrentValue), true
 		}

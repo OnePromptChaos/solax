@@ -15,8 +15,8 @@ func TestToolMeta(t *testing.T) {
 	}
 	exit := 0
 	want := protocol.ToolMeta{Class: protocol.ToolSubagent, ExitCode: &exit, Parent: "c0"}
-	e, _ := roundTrip(t, protocol.NewEvent("", acp.NewSessionUpdate(acp.SessionUpdateToolCallUpdate{ToolCallID: "c1", Meta: want.Meta()})))
-	call, _ := e.Update.As[acp.SessionUpdateToolCallUpdate]()
+	e, _ := roundTrip(t, protocol.NewEvent("", acp.SessionUpdateToolCallUpdate{ToolCallID: "c1", Meta: want.Meta()}))
+	call, _ := e.Update.(acp.SessionUpdateToolCallUpdate)
 	if got := protocol.ToolMetaOf(call); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ToolMetaOf = %+v, want %+v", got, want)
 	}
@@ -65,9 +65,9 @@ func TestMergeToolCall(t *testing.T) {
 
 func TestToolText(t *testing.T) {
 	content := []acp.ToolCallContent{
-		acp.NewToolCallContent(acp.ToolCallContentContent{Content: acp.NewContentBlock(acp.ContentBlockText{Text: "a"})}),
-		protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeAdd{Path: "/x"}), ""),
-		acp.NewToolCallContent(acp.ToolCallContentContent{Content: acp.NewContentBlock(acp.ContentBlockText{Text: "b"})}),
+		acp.ToolCallContentContent{Content: acp.ContentBlockText{Text: "a"}},
+		protocol.FileDiff(acp.DiffChangeAdd{Path: "/x"}, ""),
+		acp.ToolCallContentContent{Content: acp.ContentBlockText{Text: "b"}},
 	}
 	if got := protocol.ToolText(content); got != "ab" {
 		t.Fatalf("ToolText = %q, want ab", got)

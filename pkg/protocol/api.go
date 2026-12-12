@@ -281,7 +281,7 @@ type messageFields Message
 func (m Message) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(messageFields(m)) }
 
 func (m *Message) UnmarshalJSON(data []byte) error {
-	return jsonv2.Unmarshal(data, (*messageFields)(m))
+	return jsonv2.Unmarshal(data, (*messageFields)(m), jsonv2.WithUnmarshalers(acp.Unmarshalers()))
 }
 
 type Author struct {

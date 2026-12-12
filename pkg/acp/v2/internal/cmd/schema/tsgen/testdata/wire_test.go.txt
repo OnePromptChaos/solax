@@ -15,8 +15,11 @@ func parse[T any](b []byte) (T, error) {
 	return v, err
 }
 
+// unions decodes the union interfaces, as a bare union value needs.
+var unions = json.WithUnmarshalers(Unmarshalers())
+
 func TestTaggedUnionRoundTrip(t *testing.T) {
-	v := NewMessage(MessageText{Text: "hello"})
+	var v Message = MessageText{Text: "hello"}
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -28,10 +31,13 @@ func TestTaggedUnionRoundTrip(t *testing.T) {
 		t.Fatalf("wrong tag %q", v.Tag())
 	}
 	var back Message
-	if err := json.Unmarshal(b, &back); err != nil {
+	if err := json.Unmarshal(b, &back); err == nil {
+		t.Fatal("a bare union decoded without Unmarshalers")
+	}
+	if err := json.Unmarshal(b, &back, unions); err != nil {
 		t.Fatal(err)
 	}
-	switch m := back.Variant().(type) {
+	switch m := back.(type) {
 	case MessageText:
 		if m.Text != "hello" {
 			t.Fatalf("lost text: %+v", m)
@@ -39,41 +45,39 @@ func TestTaggedUnionRoundTrip(t *testing.T) {
 	default:
 		t.Fatalf("wrong variant %T", m)
 	}
-	if b, err := json.Marshal(Message{}); err == nil {
-		t.Fatalf("zero value encoded as %s; want an error", b)
+	var holder struct {
+		M Message `json:"m"`
+		O Message `json:"o,omitzero"`
 	}
-	var optional struct {
-		M Message `json:"m,omitzero"`
+	if b, err := json.Marshal(holder); err != nil || string(b) != `{"m":null}` {
+		t.Fatalf("nil unions: %s, %v; want null and omitted", b, err)
 	}
-	if b, err := json.Marshal(optional); err != nil || string(b) != "{}" {
-		t.Fatalf("omitzero field: %s, %v; want {}", b, err)
-	}
-	if err := json.Unmarshal([]byte("null"), &back); err != nil || back.Variant() != nil {
-		t.Fatalf("null should reset the union: %v %v", err, back.Variant())
+	if err := json.Unmarshal([]byte("null"), &back, unions); err != nil || back != nil {
+		t.Fatalf("null should reset the union: %v %v", err, back)
 	}
 	for _, bad := range []string{`42`, `{"kind":"text","text":42}`, `{"kind":"text","kind":"detail"}`, `{"kind":7}`} {
-		if err := json.Unmarshal([]byte(bad), &back); err == nil {
+		if err := json.Unmarshal([]byte(bad), &back, unions); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
-	if err := json.Unmarshal([]byte(`{"kind":"text","kind":"detail","level":"info","text":"x"}`), &back, jsontext.AllowDuplicateNames(true)); err != nil {
+	if err := json.Unmarshal([]byte(`{"kind":"text","kind":"detail","level":"info","text":"x"}`), &back, unions, jsontext.AllowDuplicateNames(true)); err != nil {
 		t.Fatalf("decoder options did not reach the variant: %v", err)
 	}
 	// Detail has no default variant, so its catch-all still needs a level.
-	if err := json.Unmarshal([]byte(`{"kind":"detail"}`), &back); err == nil {
-		t.Fatalf("accepted a detail without its level as %T", back.Variant())
+	if err := json.Unmarshal([]byte(`{"kind":"detail"}`), &back, unions); err == nil {
+		t.Fatalf("accepted a detail without its level as %T", back)
 	}
 }
 
 func TestTaggedUnionCustomVariant(t *testing.T) {
 	raw := []byte(`{"kind":"future","vendor":{"x":9007199254740993}}`)
 	var v Message
-	if err := json.Unmarshal(raw, &v); err != nil {
+	if err := json.Unmarshal(raw, &v, unions); err != nil {
 		t.Fatal(err)
 	}
-	custom, ok := v.Variant().(MessageCustom)
+	custom, ok := v.(MessageCustom)
 	if !ok || custom.Kind != "future" || v.Tag() != "future" {
-		t.Fatalf("unknown tag was not preserved: %T %+v", v.Variant(), v.Variant())
+		t.Fatalf("unknown tag was not preserved: %T %+v", v, v)
 	}
 	encoded, err := json.Marshal(v)
 	if err != nil {
@@ -89,7 +93,7 @@ func TestTaggedUnionCustomVariant(t *testing.T) {
 }
 
 func TestNestedTaggedUnion(t *testing.T) {
-	v := NewMessage(MessageDetail{Value: NewDetail(DetailWarn{Code: 3})})
+	var v Message = MessageDetail{Value: DetailWarn{Code: 3}}
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -98,20 +102,24 @@ func TestNestedTaggedUnion(t *testing.T) {
 		t.Fatalf("unexpected wire value: %s", b)
 	}
 	var back Message
-	if err := json.Unmarshal(b, &back); err != nil {
+	if err := json.Unmarshal(b, &back, unions); err != nil {
 		t.Fatal(err)
 	}
-	detail, ok := back.Variant().(MessageDetail)
+	detail, ok := back.(MessageDetail)
 	if !ok {
-		t.Fatalf("wrong variant %T", back.Variant())
+		t.Fatalf("wrong variant %T", back)
 	}
-	if warn, ok := detail.Value.Variant().(DetailWarn); !ok || warn.Code != 3 {
-		t.Fatalf("nested variant lost: %+v", detail.Value.Variant())
+	if warn, ok := detail.Value.(DetailWarn); !ok || warn.Code != 3 {
+		t.Fatalf("nested variant lost: %+v", detail.Value)
 	}
-	if err := json.Unmarshal([]byte(`{"kind":"detail","level":"custom","extra":1}`), &back); err != nil {
+	var standalone MessageDetail
+	if err := json.Unmarshal(b, &standalone); err != nil || standalone.Value.(DetailWarn).Code != 3 {
+		t.Fatalf("a nested variant did not decode its union itself: %+v %v", standalone, err)
+	}
+	if err := json.Unmarshal([]byte(`{"kind":"detail","level":"custom","extra":1}`), &back, unions); err != nil {
 		t.Fatal(err)
 	}
-	inner := back.Variant().(MessageDetail).Value.Variant().(DetailCustom)
+	inner := back.(MessageDetail).Value.(DetailCustom)
 	if _, leaked := inner.AdditionalProperties["kind"]; leaked || inner.Level != "custom" {
 		t.Fatalf("outer tag leaked into the nested custom payload: %+v", inner)
 	}
@@ -122,13 +130,13 @@ func TestNestedTaggedUnion(t *testing.T) {
 	if string(again) != `{"kind":"detail","level":"custom","extra":1}` {
 		t.Fatalf("nested custom payload did not round-trip: %s", again)
 	}
-	if err := json.Unmarshal([]byte(`{"kind":"detail","level":"info"}`), &back); err != nil {
+	if err := json.Unmarshal([]byte(`{"kind":"detail","level":"info"}`), &back, unions); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := back.Variant().(MessageDetail).Value.Variant().(DetailInfo); !ok {
+	if _, ok := back.(MessageDetail).Value.(DetailInfo); !ok {
 		t.Fatal("nested known variant not decoded")
 	}
-	b, err = json.Marshal(NewMessage(MessageDetail{Value: NewDetail(DetailInfo{})}))
+	b, err = json.Marshal(MessageDetail{Value: DetailInfo{}})
 	if err != nil || string(b) != `{"kind":"detail","level":"info"}` {
 		t.Fatalf("empty nested payload: %s %v", b, err)
 	}
@@ -149,27 +157,72 @@ func TestVariantStandalone(t *testing.T) {
 	if text.Tag() != "text" {
 		t.Fatal("wrong variant tag")
 	}
-	var _ MessageVariant = text
+	var _ Message = text
 }
 
 func TestStreams(t *testing.T) {
 	dec := jsontext.NewDecoder(bytes.NewBufferString(`{"kind":"text","text":"first"} {"kind":"text","text":"other"}`))
 	var a, b Message
-	if err := json.UnmarshalDecode(dec, &a); err != nil {
+	if err := json.UnmarshalDecode(dec, &a, unions); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.UnmarshalDecode(dec, &b); err != nil {
+	if err := json.UnmarshalDecode(dec, &b, unions); err != nil {
 		t.Fatal(err)
 	}
-	if a.Variant().(MessageText).Text != "first" || b.Variant().(MessageText).Text != "other" {
+	if a.(MessageText).Text != "first" || b.(MessageText).Text != "other" {
 		t.Fatal("decoder buffer was retained")
 	}
 	var out bytes.Buffer
 	if err := json.MarshalEncode(jsontext.NewEncoder(&out), &a); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(out.Bytes(), &b); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &b, unions); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A generated struct decodes its union fields, in lists and maps too,
+// without options from the caller; a struct that holds it needs none either.
+func TestStructUnionFields(t *testing.T) {
+	data := `{"notes":[{"message":{"kind":"detail","level":"warn","code":2},"history":[{"kind":"text","text":"a"}],"byName":{"c":{"form":"circle","r":1}}}]}`
+	var th Thread
+	if err := json.Unmarshal([]byte(data), &th); err != nil {
+		t.Fatal(err)
+	}
+	n := th.Notes[0]
+	if n.Message.(MessageDetail).Value.(DetailWarn).Code != 2 || n.History[0].(MessageText).Text != "a" || n.ByName["c"].(ShapeCircle).R != 1 {
+		t.Fatalf("union fields not decoded: %+v", n)
+	}
+	if b, err := json.Marshal(th, json.Deterministic(true)); err != nil || string(b) != data {
+		t.Fatalf("encoded as %s %v", b, err)
+	}
+	var custom struct {
+		Note    Note    `json:"note"`
+		Message Message `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(`{"note":{"message":{"kind":"text","text":"b"}}}`), &custom); err != nil || custom.Note.Message.(MessageText).Text != "b" {
+		t.Fatalf("a generated field of a struct of your own: %+v %v", custom, err)
+	}
+	if err := json.Unmarshal([]byte(`{"message":{"kind":"text","text":"c"}}`), &custom); err == nil {
+		t.Fatal("a union field of a struct of your own decoded without Unmarshalers")
+	}
+	if err := json.Unmarshal([]byte(`{"message":{"kind":"text","text":"c"}}`), &custom, unions); err != nil || custom.Message.(MessageText).Text != "c" {
+		t.Fatalf("a union field of a struct of your own: %+v %v", custom, err)
+	}
+}
+
+func TestNestedUnionKeepsCallerDecoder(t *testing.T) {
+	decoder := json.UnmarshalFunc(func(_ []byte, code *float64) error {
+		*code = 42
+		return nil
+	})
+	var note Note
+	data := []byte(`{"message":{"kind":"detail","level":"warn","code":2}}`)
+	if err := json.Unmarshal(data, &note, json.WithUnmarshalers(decoder)); err != nil {
+		t.Fatal(err)
+	}
+	if got := note.Message.(MessageDetail).Value.(DetailWarn).Code; got != 42 {
+		t.Fatalf("code = %v, want 42 from the caller's decoder", got)
 	}
 }
 
@@ -190,6 +243,16 @@ func TestOptionalFields(t *testing.T) {
 	}
 	if string(b) != `{"count":null}` {
 		t.Fatalf("nil optional collection was not omitted: %s", b)
+	}
+}
+
+func TestNullableUnion(t *testing.T) {
+	d := Drawing{Shape: ShapeCircle{R: 1}}
+	if err := json.Unmarshal([]byte(`{"shape":null}`), &d); err != nil || d.Shape != nil {
+		t.Fatalf("null shape = %#v, %v", d.Shape, err)
+	}
+	if b, err := json.Marshal(d); err != nil || string(b) != `{"shape":null}` {
+		t.Fatalf("encoded drawing = %s, %v", b, err)
 	}
 }
 
@@ -338,42 +401,21 @@ func TestOpenEnum(t *testing.T) {
 	}
 }
 
-func TestVariantInterfaceFields(t *testing.T) {
-	var direct struct {
-		Block MessageVariant   `json:"block"`
-		Many  []MessageVariant `json:"many"`
-	}
-	data := []byte(`{"block":{"kind":"text","text":"a"},"many":[{"kind":"zzz","x":1}]}`)
-	if err := json.Unmarshal(data, &direct); err == nil {
-		t.Fatal("interface field decoded without Unmarshalers")
-	}
-	if err := json.Unmarshal(data, &direct, json.WithUnmarshalers(Unmarshalers())); err != nil {
-		t.Fatal(err)
-	}
-	if direct.Block.(MessageText).Text != "a" || direct.Many[0].(MessageCustom).Kind != "zzz" {
-		t.Fatalf("interface fields not decoded: %+v", direct)
-	}
-	b, err := json.Marshal(direct)
-	if err != nil || string(b) != `{"block":{"kind":"text","text":"a"},"many":[{"kind":"zzz","x":1}]}` {
-		t.Fatalf("interface fields did not encode: %s %v", b, err)
-	}
-}
-
 func TestTaggedUnionUnknownVariant(t *testing.T) {
 	raw := `{"form":"hexagon","side":2,"vendor":{"x":9007199254740993}}`
 	var v Shape
-	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+	if err := json.Unmarshal([]byte(raw), &v, unions); err != nil {
 		t.Fatal(err)
 	}
-	unknown, ok := v.Variant().(ShapeUnknown)
+	unknown, ok := v.(ShapeUnknown)
 	if !ok || v.Tag() != "hexagon" {
-		t.Fatalf("unknown tag was not preserved: %T %+v", v.Variant(), v.Variant())
+		t.Fatalf("unknown tag was not preserved: %T %+v", v, v)
 	}
 	encoded, err := json.Marshal(v)
 	if err != nil || string(encoded) != raw || string(unknown.Raw) != raw {
 		t.Fatalf("unknown variant did not round-trip: %s %v", encoded, err)
 	}
-	if err := json.Unmarshal([]byte(`{"form":"circle","r":"x"}`), &v); err == nil {
+	if err := json.Unmarshal([]byte(`{"form":"circle","r":"x"}`), &v, unions); err == nil {
 		t.Fatal("known tag with a bad payload accepted")
 	}
 }
@@ -387,7 +429,7 @@ func TestUnionIsZero(t *testing.T) {
 	if err != nil || string(b) != `{}` {
 		t.Fatalf("zero unions not omitted: %s %v", b, err)
 	}
-	holder.Tagged = NewMessage(MessageText{})
+	holder.Tagged = MessageText{}
 	holder.Raw, _ = NewLiteralChoice(float64(1))
 	b, err = json.Marshal(holder)
 	if err != nil || string(b) != `{"tagged":{"kind":"text","text":""},"raw":1}` {
@@ -403,31 +445,31 @@ func TestUnionIsZero(t *testing.T) {
 // base type is named like the variant is that type.
 func TestDefaultVariant(t *testing.T) {
 	var s Server
-	if err := json.Unmarshal([]byte(`{"command":"run"}`), &s); err != nil {
+	if err := json.Unmarshal([]byte(`{"command":"run"}`), &s, unions); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := s.As[ServerStdio](); !ok || v.Command != "run" || s.Tag() != "" {
-		t.Fatalf("untagged payload: %#v", s.Variant())
+	if v, ok := s.(ServerStdio); !ok || v.Command != "run" || s.Tag() != "" {
+		t.Fatalf("untagged payload: %#v", s)
 	}
 	if b, err := json.Marshal(s); err != nil || string(b) != `{"command":"run"}` {
 		t.Fatalf("default variant encoded as %s %v", b, err)
 	}
-	if err := json.Unmarshal([]byte(`{"type":"http","url":"u"}`), &s); err != nil {
+	if err := json.Unmarshal([]byte(`{"type":"http","url":"u"}`), &s, unions); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := s.As[ServerHTTP](); !ok || v.URL != "u" {
-		t.Fatalf("tagged payload: %#v", s.Variant())
+	if v, ok := s.(ServerHTTP); !ok || v.URL != "u" {
+		t.Fatalf("tagged payload: %#v", s)
 	}
 	if b, err := json.Marshal(s); err != nil || string(b) != `{"type":"http","url":"u"}` {
 		t.Fatalf("tagged variant encoded as %s %v", b, err)
 	}
 	// As in the SDK, an unknown tag does not stop a payload that fits the
 	// default variant.
-	if err := json.Unmarshal([]byte(`{"type":"ws","command":"run"}`), &s); err != nil {
+	if err := json.Unmarshal([]byte(`{"type":"ws","command":"run"}`), &s, unions); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := s.As[ServerStdio](); !ok || v.Command != "run" {
-		t.Fatalf("unknown tag: %#v", s.Variant())
+	if v, ok := s.(ServerStdio); !ok || v.Command != "run" {
+		t.Fatalf("unknown tag: %#v", s)
 	}
 }
 
@@ -435,12 +477,12 @@ func TestDefaultVariant(t *testing.T) {
 func TestNestedIntersectionVariant(t *testing.T) {
 	input := `{"kind":"scoped","a":"s","x":1}`
 	var j Job
-	if err := json.Unmarshal([]byte(input), &j); err != nil {
+	if err := json.Unmarshal([]byte(input), &j, unions); err != nil {
 		t.Fatal(err)
 	}
-	v, ok := j.As[JobScoped]()
+	v, ok := j.(JobScoped)
 	if !ok {
-		t.Fatalf("got %#v", j.Variant())
+		t.Fatalf("got %#v", j)
 	}
 	if scoped, err := v.Value.As[ScopedA](); err != nil || scoped.A != "s" || scoped.X != 1 {
 		t.Fatalf("payload: %+v %v", scoped, err)
@@ -461,19 +503,35 @@ func TestDistinguishedLabels(t *testing.T) {
 	}
 }
 
-func TestGetters(t *testing.T) {
-	// A nil receiver and a nil struct pointer chain to the zero value.
-	var holder *Holder
-	if holder.GetOptions().GetEnabled() || holder.GetOptions().GetLabel() != "" || holder.GetStatus() != "" {
-		t.Fatal("getters on nil did not return zero values")
+// A raw union can hold a union interface; As checks T at run time.
+func TestRawUnionOfInterface(t *testing.T) {
+	v, err := parse[ShapeOrSize]([]byte(`{"form":"circle","r":1}`))
+	if err != nil {
+		t.Fatal(err)
 	}
-	enabled, label, status := true, "x", StatusDone
-	holder = &Holder{Options: &Options{Enabled: &enabled, Label: &label}, Status: &status}
-	if !holder.GetOptions().GetEnabled() || holder.GetOptions().GetLabel() != "x" || holder.GetStatus() != StatusDone {
-		t.Fatal("getters did not return the set values")
+	if s, err := v.As[Shape](); err != nil || s.(ShapeCircle).R != 1 {
+		t.Fatalf("As[Shape] = %#v, %v", s, err)
 	}
-	if holder.GetOptions() != holder.Options {
-		t.Fatal("a struct getter must return the field's pointer")
+	if _, err := v.As[float64](); err == nil {
+		t.Fatal("a shape matched a number")
+	}
+	if _, err := v.As[string](); err == nil {
+		t.Fatal("As accepted a type that the union cannot hold")
+	}
+	built, err := NewShapeOrSize(ShapeSquare{Side: 2})
+	if err != nil || string(built.RawJSON()) != `{"form":"square","side":2}` {
+		t.Fatalf("built %s, %v", built.RawJSON(), err)
+	}
+}
+
+func TestRawUnionOfList(t *testing.T) {
+	v, err := NewShapesOrSize([]Shape{ShapeSquare{Side: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes, err := v.As[[]Shape]()
+	if err != nil || len(shapes) != 1 || shapes[0].(ShapeSquare).Side != 2 {
+		t.Fatalf("As[[]Shape] = %#v, %v", shapes, err)
 	}
 }
 

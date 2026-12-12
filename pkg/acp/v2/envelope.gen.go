@@ -4,6 +4,7 @@ package acp
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/union"
@@ -362,10 +363,9 @@ func (v *AgentNotificationParams) UnmarshalJSONFrom(dec *jsontext.Decoder) error
 // The zero value holds no payload and encodes as null.
 type ClientRequestParams struct{ raw jsontext.Value }
 
-// ClientRequestParamsAlternative is the set of Go types ClientRequestParams can hold.
-type ClientRequestParamsAlternative interface {
-	InitializeRequest | LoginAuthRequest | ListProvidersRequest | SetProviderRequest | DisableProviderRequest | LogoutAuthRequest | AuthStatusRequest | QuotaStatusRequest | NewSessionRequest | ListSessionsRequest | DeleteSessionRequest | ForkSessionRequest | RewindSessionRequest | ArchiveSessionRequest | UnarchiveSessionRequest | SessionStatusRequest | SessionOptionsRequest | SetSessionTitleRequest | ResumeSessionRequest | CloseSessionRequest | CancelToolCallRequest | CancelTerminalRequest | SetSessionConfigOptionRequest | PromptRequest | jsontext.Value
-}
+// ClientRequestParamsAlternative is any Go type: ClientRequestParams can hold a union interface, which a type
+// set cannot list. As and NewClientRequestParams accept only the types it can hold.
+type ClientRequestParamsAlternative = any
 
 var clientRequestParamsAlternatives = union.Table(
 	union.Alt[InitializeRequest](union.Rule{NonNull: true, Required: []string{"protocolVersion", "info"}, NotNull: []string{"protocolVersion", "info", "capabilities"}}),
@@ -404,7 +404,7 @@ func NewClientRequestParams[T ClientRequestParamsAlternative](value T) (ClientRe
 
 // As decodes the payload as the alternative T, or reports why it is not one.
 func (v ClientRequestParams) As[T ClientRequestParamsAlternative]() (T, error) {
-	return union.As[T]("ClientRequestParams", clientRequestParamsAlternatives, v.raw)
+	return union.As[T]("ClientRequestParams", clientRequestParamsAlternatives, v.raw, json.WithUnmarshalers(unmarshalers))
 }
 
 // RawJSON returns a copy of the payload as received or built.
@@ -629,10 +629,9 @@ func (v *AgentResponseErrorID) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // The zero value holds no payload and encodes as null.
 type ClientResponseResultResult struct{ raw jsontext.Value }
 
-// ClientResponseResultResultAlternative is the set of Go types ClientResponseResultResult can hold.
-type ClientResponseResultResultAlternative interface {
-	RequestPermissionResponse | CreateElicitationResponse | MessageMCPResponse | jsontext.Value
-}
+// ClientResponseResultResultAlternative is any Go type: ClientResponseResultResult can hold a union interface, which a type
+// set cannot list. As and NewClientResponseResultResult accept only the types it can hold.
+type ClientResponseResultResultAlternative = any
 
 var clientResponseResultResultAlternatives = union.Table(
 	union.Alt[RequestPermissionResponse](union.Rule{NonNull: true, Required: []string{"outcome"}, NotNull: []string{"outcome"}}),
@@ -650,7 +649,7 @@ func NewClientResponseResultResult[T ClientResponseResultResultAlternative](valu
 
 // As decodes the payload as the alternative T, or reports why it is not one.
 func (v ClientResponseResultResult) As[T ClientResponseResultResultAlternative]() (T, error) {
-	return union.As[T]("ClientResponseResultResult", clientResponseResultResultAlternatives, v.raw)
+	return union.As[T]("ClientResponseResultResult", clientResponseResultResultAlternatives, v.raw, json.WithUnmarshalers(unmarshalers))
 }
 
 // RawJSON returns a copy of the payload as received or built.

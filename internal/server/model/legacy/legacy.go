@@ -138,18 +138,16 @@ type fileChange struct {
 // the old path, because the earlier layouts did not keep the new path.
 func (f fileChange) diff() acp.ToolCallContent {
 	path := acp.AbsolutePath(f.Path)
-	change := acp.NewDiffChange(acp.DiffChangeModify{Path: path})
+	var change acp.DiffChange = acp.DiffChangeModify{Path: path}
 	switch f.Op {
 	case "add":
-		change = acp.NewDiffChange(acp.DiffChangeAdd{Path: path})
+		change = acp.DiffChangeAdd{Path: path}
 	case "delete":
-		change = acp.NewDiffChange(acp.DiffChangeDelete{Path: path})
+		change = acp.DiffChangeDelete{Path: path}
 	}
 	return protocol.FileDiff(change, f.Diff)
 }
 
-func idle[T acp.IdleStateUpdateVariants](v T) acp.SessionUpdate {
-	return acp.NewSessionUpdate(acp.SessionUpdateStateUpdate{
-		Value: acp.NewStateUpdate(acp.StateUpdateIdle{Value: acp.NewIdleStateUpdate(v)}),
-	})
+func idle(end acp.IdleStateUpdate) acp.SessionUpdate {
+	return acp.SessionUpdateStateUpdate{Value: acp.StateUpdateIdle{Value: end}}
 }

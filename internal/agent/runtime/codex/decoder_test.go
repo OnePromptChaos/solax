@@ -16,7 +16,7 @@ func TestGoldenToolAndText(t *testing.T) {
 	}
 	var tool, text bool
 	for _, e := range evs {
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateToolCallUpdate:
 			tool = tool || (u.Kind.Or("") == acp.ToolKindExecute && protocol.ToolText(u.Content.Or(nil)) != "")
 		case acp.SessionUpdateAgentMessage:

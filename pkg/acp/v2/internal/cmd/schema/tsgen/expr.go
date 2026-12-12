@@ -176,33 +176,68 @@ func (g *generator) render(t *tsdef.Type, hint string, seen map[string]bool) (st
 	default:
 		return "", false, fmt.Errorf("unsupported IR type %s", t.Kind)
 	}
-	if isNull && out != "jsontext.Value" {
+	if isNull && out != "jsontext.Value" && g.unionKind(t) != taggedUnion {
 		out = "*" + out
 	}
 	return out, true, nil
 }
 
-// isUnion reports whether t (through references and an optional null) is
-// generated as a union wrapper, which implements IsZero for omitzero.
-func (g *generator) isUnion(t *tsdef.Type) bool {
+type unionKind uint8
+
+const (
+	noUnion unionKind = iota
+	rawUnion
+	taggedUnion
+	unionCollection
+)
+
+func (k unionKind) needsDecoder() bool {
+	return k == taggedUnion || k == unionCollection
+}
+
+// unionKind follows aliases and collections up to the first struct.
+// A generated struct decodes its own fields. Slices and maps cannot.
+func (g *generator) unionKind(t *tsdef.Type) unionKind {
 	seen := map[string]bool{}
-	for {
+	inCollection := false
+	for t != nil {
 		t, _ = t.NonNull()
-		if t.Kind != tsdef.KindRef || seen[t.Name] {
-			break
-		}
-		seen[t.Name] = true
-		if t = g.defs[t.Name]; t == nil {
-			return false
+		switch t.Kind {
+		case tsdef.KindRef:
+			if seen[t.Name] {
+				return noUnion
+			}
+			seen[t.Name] = true
+			t = g.defs[t.Name]
+		case tsdef.KindArray, tsdef.KindObject:
+			if len(t.Fields) != 0 {
+				return noUnion
+			}
+			inCollection = true
+			t = t.Element
+		case tsdef.KindUnion, tsdef.KindIntersection:
+			f, expanded, err := g.form(t)
+			if err != nil || f != formUnion {
+				return noUnion
+			}
+			_, _, tagged, err := g.tagged(expanded)
+			switch {
+			case err != nil:
+				return noUnion
+			case tagged && inCollection:
+				return unionCollection
+			case tagged:
+				return taggedUnion
+			case inCollection:
+				return noUnion
+			default:
+				return rawUnion
+			}
+		default:
+			return noUnion
 		}
 	}
-	// Unions become payload wrappers unless they are emitted as named enums.
-	if t.Kind != tsdef.KindUnion {
-		return false
-	}
-	_, lit := literals(t)
-	_, _, open := openEnum(t)
-	return !lit && !open
+	return noUnion
 }
 
 // requiredLiterals returns the required literal members of an object: the

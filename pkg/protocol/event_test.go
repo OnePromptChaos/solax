@@ -40,7 +40,7 @@ func TestEventKeepsCoordinates(t *testing.T) {
 	if string(got.Meta["example.org/trace"]) != `"abc"` || len(got.Meta) != 1 {
 		t.Fatalf("_meta = %v, want only the foreign key", got.Meta)
 	}
-	if u, ok := got.Update.As[acp.SessionUpdateAgentMessage](); !ok || protocol.Text(u.Content.Or(nil)) != "hello" {
+	if u, ok := got.Update.(acp.SessionUpdateAgentMessage); !ok || protocol.Text(u.Content.Or(nil)) != "hello" {
 		t.Fatalf("update = %+v, want the agent message", got.Update)
 	}
 	if len(e.Meta) != 1 {
@@ -81,8 +81,17 @@ func TestForeignUpdateSurvivesForwarding(t *testing.T) {
 
 func TestEventNeedsUpdate(t *testing.T) {
 	var e protocol.Event
-	if err := json.Unmarshal([]byte(`{"sessionId":"s"}`), &e); err == nil {
-		t.Fatal("decoded a notification without an update")
+	if _, err := json.Marshal(e); err == nil {
+		t.Fatal("encoded a notification without an update")
+	}
+	for _, data := range []string{
+		`{"sessionId":"s"}`,
+		`{"sessionId":"s","update":null}`,
+		`{"sessionId":"s","update":null,"update":{"sessionUpdate":"_test/update"}}`,
+	} {
+		if err := json.Unmarshal([]byte(data), &e); err == nil {
+			t.Errorf("decoded %s", data)
+		}
 	}
 }
 

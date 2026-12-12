@@ -72,10 +72,10 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 	if _, ok := protocol.StateOf(e0.Update).(acp.StateUpdateRunning); !ok || e0.TurnID != "i3" {
 		t.Fatalf("event 0 = %+v, want the start of turn i3", e0)
 	}
-	if u, ok := e1.Update.As[acp.SessionUpdateUserMessage](); !ok || protocol.Text(u.Content.Or(nil)) != "/DOCTOR" {
+	if u, ok := e1.Update.(acp.SessionUpdateUserMessage); !ok || protocol.Text(u.Content.Or(nil)) != "/DOCTOR" {
 		t.Fatalf("event 1 = %+v, want user message /DOCTOR", e1)
 	}
-	if n, ok := e2.Update.As[acp.SessionUpdateNotice](); !ok || protocol.NoticeCode(n) != "command_unsupported" || n.Severity != acp.NoticeSeverityError {
+	if n, ok := e2.Update.(acp.SessionUpdateNotice); !ok || protocol.NoticeCode(n) != "command_unsupported" || n.Severity != acp.NoticeSeverityError {
 		t.Fatalf("event 2 = %+v, want command_unsupported error notice", e2)
 	}
 	if _, ok := protocol.StateOf(e3.Update).(acp.StateUpdateIdle); !ok || e3.TurnID != "i3" {

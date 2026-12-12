@@ -240,16 +240,16 @@ func update(it item, done bool) (acp.SessionUpdate, bool) {
 		return protocol.AgentThought(it.ID, text), true
 	case "plan":
 		if !done {
-			return acp.SessionUpdate{}, false
+			return nil, false
 		}
 		return protocol.Plan(it.ID, it.Text), true
 	case "contextCompaction":
 		return protocol.Compaction(it.ID, compactionStatus(it.Status, done), ""), true
 	}
 	if _, ok := tools.Kinds[it.Type]; !ok {
-		return acp.SessionUpdate{}, false
+		return nil, false
 	}
-	return acp.NewSessionUpdate(toolCall(it, done)), true
+	return toolCall(it, done), true
 }
 
 func toolCall(it item, done bool) acp.SessionUpdateToolCallUpdate {
@@ -324,15 +324,15 @@ func diffChange(path string, kind json.RawMessage) acp.DiffChange {
 		var o diffKind
 		_ = json.Unmarshal(kind, &o)
 		if o.MovePath != "" {
-			return acp.NewDiffChange(acp.DiffChangeMove{OldPath: acp.AbsolutePath(path), Path: acp.AbsolutePath(o.MovePath)})
+			return acp.DiffChangeMove{OldPath: acp.AbsolutePath(path), Path: acp.AbsolutePath(o.MovePath)}
 		}
 		op = o.Type
 	}
 	switch op {
 	case "add", "create":
-		return acp.NewDiffChange(acp.DiffChangeAdd{Path: acp.AbsolutePath(path)})
+		return acp.DiffChangeAdd{Path: acp.AbsolutePath(path)}
 	case "delete", "remove":
-		return acp.NewDiffChange(acp.DiffChangeDelete{Path: acp.AbsolutePath(path)})
+		return acp.DiffChangeDelete{Path: acp.AbsolutePath(path)}
 	}
-	return acp.NewDiffChange(acp.DiffChangeModify{Path: acp.AbsolutePath(path)})
+	return acp.DiffChangeModify{Path: acp.AbsolutePath(path)}
 }

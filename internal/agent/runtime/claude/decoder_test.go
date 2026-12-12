@@ -18,7 +18,7 @@ func TestGoldenToolAndText(t *testing.T) {
 	}
 	var tool, text bool
 	for _, e := range evs {
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateToolCallUpdate:
 			tool = tool || (u.Kind.Or("") == acp.ToolKindExecute && protocol.ToolText(u.Content.Or(nil)) != "")
 		case acp.SessionUpdateAgentMessage:
@@ -47,7 +47,7 @@ func TestPermissionDenied(t *testing.T) {
 			last = evs[len(evs)-1]
 		}
 	}
-	if call, ok := last.Update.As[acp.SessionUpdateToolCallUpdate](); !ok || call.ToolCallID != "toolu_1" || call.Status.Or("") != acp.ToolCallStatusFailed {
+	if call, ok := last.Update.(acp.SessionUpdateToolCallUpdate); !ok || call.ToolCallID != "toolu_1" || call.Status.Or("") != acp.ToolCallStatusFailed {
 		t.Fatalf("last event = %+v, want a failed toolu_1", last)
 	}
 }
@@ -72,7 +72,7 @@ func TestPermissionModeWarning(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range evs {
-				if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "permission_mode" {
+				if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "permission_mode" {
 					got++
 				}
 			}
@@ -183,7 +183,7 @@ func TestCommandList(t *testing.T) {
 	if got, want := agenttest.Lines(evs), []string{"config_option_update", string(protocol.LifecycleUpdated), "available_commands_update"}; !slices.Equal(got, want) {
 		t.Fatalf("init events = %q, want %q", got, want)
 	}
-	config, _ := evs[0].Update.As[acp.SessionUpdateConfigOptionUpdate]()
+	config, _ := evs[0].Update.(acp.SessionUpdateConfigOptionUpdate)
 	if model, _ := protocol.ModelOf(config); model != "m1" {
 		t.Fatalf("model = %q, want m1", model)
 	}
@@ -413,6 +413,6 @@ func TestSteerHeldResultSettlesOnCancelOrReplay(t *testing.T) {
 }
 
 func commandsOf(e protocol.Event) []command.Command {
-	u, _ := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	u, _ := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	return command.FromACP(u.AvailableCommands)
 }

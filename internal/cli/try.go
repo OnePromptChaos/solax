@@ -112,7 +112,7 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 		return
 	}
 	line := fmt.Sprintf("%4d %-25s", e.Seq, e.Update.Tag())
-	switch u := e.Update.Variant().(type) {
+	switch u := e.Update.(type) {
 	case acp.SessionUpdateCustom:
 		l, _ := protocol.LifecycleOf(e.Update)
 		if l.Ref != nil {
@@ -126,12 +126,12 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 			line += " model=" + model
 		}
 	case acp.SessionUpdateStateUpdate:
-		switch s := u.Value.Variant().(type) {
+		switch s := u.Value.(type) {
 		case acp.StateUpdateRunning:
 			line += " running " + string(protocol.CauseOf(s))
 		case acp.StateUpdateIdle:
 			line += " " + s.Value.Tag()
-			switch end := s.Value.Variant().(type) {
+			switch end := s.Value.(type) {
 			case acp.IdleStateUpdateEndTurn:
 				line += tokens(end.Usage)
 			case acp.IdleStateUpdateCancelled:

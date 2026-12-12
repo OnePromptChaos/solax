@@ -116,18 +116,19 @@ func anyMatch(rules []Rule, p *payload) bool {
 	return false
 }
 
-// As decodes raw as T once one of T's rules in the union's table accepts it.
-func As[T any](union string, rules Rules, raw jsontext.Value) (T, error) {
+// As decodes raw as T with opts once one of T's rules in the union's table
+// accepts it.
+func As[T any](union string, rules Rules, raw jsontext.Value, opts ...json.Options) (T, error) {
 	var out T
 	if !anyMatch(rules[reflect.TypeFor[T]()], &payload{raw: raw}) {
-		return out, fmt.Errorf("%s: payload is not a %T", union, out)
+		return out, fmt.Errorf("%s: payload is not a %v", union, reflect.TypeFor[T]())
 	}
 	if v, ok := any(&out).(*jsontext.Value); ok {
 		*v = raw.Clone()
 		return out, nil
 	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("%s: decode %T: %w", union, out, err)
+	if err := json.Unmarshal(raw, &out, opts...); err != nil {
+		return out, fmt.Errorf("%s: decode %v: %w", union, reflect.TypeFor[T](), err)
 	}
 	return out, nil
 }
@@ -140,8 +141,15 @@ func New[T any](union string, rules Rules, value T) (jsontext.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	if anyMatch(rules[reflect.TypeFor[T]()], &payload{raw: raw}) {
+	t := reflect.TypeFor[T]()
+	p := payload{raw: raw}
+	if anyMatch(rules[t], &p) {
 		return raw, nil
+	}
+	for alt, checks := range rules {
+		if alt.Kind() == reflect.Interface && t.Implements(alt) && anyMatch(checks, &p) {
+			return raw, nil
+		}
 	}
 	return nil, fmt.Errorf("%s: %v is not a valid %T alternative", union, value, value)
 }
@@ -256,8 +264,19 @@ func SpliceTag(enc *jsontext.Encoder, tag, value string, payload any) error {
 	return enc.WriteValue(out)
 }
 
-// UnspliceTag checks the discriminator, removes it and decodes the rest into payload.
-func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any) error {
+// Unmarshalers returns an option with the unmarshalers in opts and us, so
+// that a decode keeps the unmarshalers of its caller and also decodes the
+// union interfaces that us holds.
+func Unmarshalers(opts json.Options, us *json.Unmarshalers) json.Options {
+	if have, ok := json.GetOption(opts, json.WithUnmarshalers); ok && have != nil && have != us {
+		us = json.JoinUnmarshalers(have, us)
+	}
+	return json.WithUnmarshalers(us)
+}
+
+// UnspliceTag checks the discriminator, removes it and decodes the rest into
+// payload, a union interface that us decodes.
+func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any, us *json.Unmarshalers) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -298,5 +317,5 @@ func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any) error {
 	if err := json.Unmarshal(got, &s); err != nil || s != value {
 		return fmt.Errorf("expected %s %q, got %s", tag, value, got)
 	}
-	return json.Unmarshal(append(rest, '}'), payload, dec.Options())
+	return json.Unmarshal(append(rest, '}'), payload, dec.Options(), Unmarshalers(dec.Options(), us))
 }

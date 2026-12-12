@@ -31,12 +31,12 @@ type Child struct {
 
 // ChildUpdate reports the state of the child id.
 func ChildUpdate(id, title string, c Child, state acp.StateUpdate) acp.SessionUpdate {
-	return acp.NewSessionUpdate(acp.SessionUpdateSubagentUpdate{
+	return acp.SessionUpdateSubagentUpdate{
 		SessionID: acp.SessionID(id),
 		Title:     optional.Of(title),
 		State:     optional.Of(state),
 		Meta:      optional.Of(meta(metaChild, c)),
-	})
+	}
 }
 
 // ChildOf returns the child that u reports, and false if u is not about a
@@ -52,19 +52,19 @@ func ChildState[S TaskState | WorkflowState](s S, failure string) acp.StateUpdat
 	var end acp.IdleStateUpdate
 	switch string(s) {
 	case "done":
-		end = acp.NewIdleStateUpdate(acp.IdleStateUpdateEndTurn{})
+		end = acp.IdleStateUpdateEndTurn{}
 	case "failed":
 		failed := acp.IdleStateUpdateError{}
 		if failure != "" {
 			failed.Error = &acp.Error{Code: acp.ErrorCodeInternalError, Message: failure}
 		}
-		end = acp.NewIdleStateUpdate(failed)
+		end = failed
 	case "cancelled":
-		end = acp.NewIdleStateUpdate(acp.IdleStateUpdateCancelled{})
+		end = acp.IdleStateUpdateCancelled{}
 	case "waiting":
-		return acp.NewStateUpdate(acp.StateUpdateRequiresAction{})
+		return acp.StateUpdateRequiresAction{}
 	default:
-		return acp.NewStateUpdate(acp.StateUpdateRunning{})
+		return acp.StateUpdateRunning{}
 	}
-	return acp.NewStateUpdate(acp.StateUpdateIdle{Value: end})
+	return acp.StateUpdateIdle{Value: end}
 }

@@ -381,11 +381,11 @@ func (r *running) send(ctx context.Context, in protocol.Input) error {
 }
 
 func (r *running) observe(e protocol.Event) {
-	switch u := e.Update.Variant().(type) {
+	switch u := e.Update.(type) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		r.cmds = command.FromACP(u.AvailableCommands)
 	case acp.SessionUpdateStateUpdate:
-		_, idle := u.Value.Variant().(acp.StateUpdateIdle)
+		_, idle := u.Value.(acp.StateUpdateIdle)
 		if e.Seq > r.since && (idle || r.await == awaitTurn) {
 			r.await = awaitNothing
 		}

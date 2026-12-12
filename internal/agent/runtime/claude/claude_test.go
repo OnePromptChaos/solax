@@ -201,7 +201,7 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	var cmds []command.Command
 	updates := 0
 	for e := range s.Events() {
-		if u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate](); ok {
+		if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
 			// The first update holds the builtin commands of the start.
 			if updates++; updates == 2 {
 				cmds = command.FromACP(u.AvailableCommands)
@@ -220,7 +220,7 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	}
 	var sawUserNew, sawReset, sawTurn bool
 	for e := range s.Events() {
-		if _, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && agenttest.Text(e.Update) == "/new" {
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok && agenttest.Text(e.Update) == "/new" {
 			sawUserNew = true
 		}
 		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "new-sid" {
@@ -291,11 +291,11 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 	var users []string
 	var causes []protocol.TurnCause
 	for _, e := range evs {
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateUserMessage:
 			users = append(users, string(u.MessageID)+":"+agenttest.Text(e.Update))
 		case acp.SessionUpdateStateUpdate:
-			if running, ok := u.Value.As[acp.StateUpdateRunning](); ok {
+			if running, ok := u.Value.(acp.StateUpdateRunning); ok {
 				causes = append(causes, protocol.CauseOf(running))
 			}
 		}
@@ -419,7 +419,7 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	var sawSteer, sawDone bool
 	for e := range s.Events() {
-		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "s1" {
+		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "s1" {
 			sawSteer = true
 		}
 		if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {

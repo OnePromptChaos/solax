@@ -29,7 +29,7 @@ const (
 	formOpenEnum             // literal union that also admits its base type
 	formNamed                // distinct scalar type, e.g. SessionID string
 	formStruct               // object with fields
-	formUnion                // union wrapper
+	formUnion                // tagged union interface or raw union
 	formAlias                // type X = expr
 )
 

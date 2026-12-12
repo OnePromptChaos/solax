@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
@@ -30,10 +31,10 @@ type routing struct {
 func Prompt(text, ref string, images ...acp.ContentBlockImage) acp.PromptRequest {
 	var req acp.PromptRequest
 	if text != "" || len(images) == 0 {
-		req.Prompt = append(req.Prompt, textBlock(text))
+		req.Prompt = append(req.Prompt, acp.ContentBlockText{Text: text})
 	}
 	for _, img := range images {
-		req.Prompt = append(req.Prompt, acp.NewContentBlock(img))
+		req.Prompt = append(req.Prompt, img)
 	}
 	if ref != "" {
 		req.IdempotencyKey = new(acp.IdempotencyKey(ref))
@@ -46,7 +47,7 @@ func (in Input) Text() string { return Text(in.Prompt) }
 func (in Input) Images() []acp.ContentBlockImage {
 	var images []acp.ContentBlockImage
 	for _, block := range in.Prompt {
-		if img, ok := block.As[acp.ContentBlockImage](); ok {
+		if img, ok := block.(acp.ContentBlockImage); ok {
 			images = append(images, img)
 		}
 	}
@@ -81,14 +82,14 @@ func (in Input) MarshalJSON() ([]byte, error) {
 	req := in.PromptRequest
 	req.Meta = m
 	if len(req.Prompt) == 0 {
-		req.Prompt = []acp.ContentBlock{textBlock("")}
+		req.Prompt = []acp.ContentBlock{acp.ContentBlockText{Text: ""}}
 	}
 	return jsonv2.Marshal(req)
 }
 
-func (in *Input) UnmarshalJSON(data []byte) error {
+func (in *Input) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var req acp.PromptRequest
-	if err := jsonv2.Unmarshal(data, &req); err != nil {
+	if err := jsonv2.UnmarshalDecode(dec, &req, jsonv2.DefaultOptionsV2()); err != nil {
 		return err
 	}
 	r, _ := readMeta[routing](req.Meta, metaRouting)
@@ -99,8 +100,10 @@ func (in *Input) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("protocol: empty prompt")
 	}
 	for _, block := range req.Prompt {
-		switch block.Variant().(type) {
+		switch block.(type) {
 		case acp.ContentBlockText, acp.ContentBlockImage:
+		case nil:
+			return fmt.Errorf("protocol: null prompt content")
 		default:
 			return fmt.Errorf("protocol: unsupported prompt content %q", block.Tag())
 		}

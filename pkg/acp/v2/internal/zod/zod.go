@@ -332,14 +332,15 @@ func (l *linker) literalField(m *Rule, name string) (string, bool) {
 	return "", false
 }
 
-// Decode validates and normalizes raw with the named rule before decoding it into T.
-func Decode[T any](r Registry, name string, raw []byte) (T, error) {
+// Decode validates and normalizes raw with the named rule before it decodes
+// it into T with opts.
+func Decode[T any](r Registry, name string, raw []byte, opts ...json.Options) (T, error) {
 	var value T
 	normalized, err := r.normalize(name, raw)
 	if err != nil {
 		return value, err
 	}
-	if err = json.Unmarshal(normalized, &value); err != nil {
+	if err = json.Unmarshal(normalized, &value, opts...); err != nil {
 		return value, fmt.Errorf("%s: decode normalized value: %w", name, err)
 	}
 	return value, nil
@@ -387,16 +388,16 @@ func Equal(a, b jsontext.Value) bool {
 }
 
 // Unmarshaler returns a json.Unmarshalers entry that decodes values of T
-// through Decode with the named rule. The normalized value is decoded without
-// unmarshalers: the rule already covers nested values, so they are not
-// normalized a second time.
-func Unmarshaler[T any](r Registry, name string) *json.Unmarshalers {
+// through Decode with the named rule. The normalized value is decoded with
+// opts only, not with the unmarshaler that called it: the rule already covers
+// nested values, so they are not normalized a second time.
+func Unmarshaler[T any](r Registry, name string, opts ...json.Options) *json.Unmarshalers {
 	return json.UnmarshalFromFunc(func(dec *jsontext.Decoder, out *T) error {
 		raw, err := dec.ReadValue()
 		if err != nil {
 			return err
 		}
-		v, err := Decode[T](r, name, raw)
+		v, err := Decode[T](r, name, raw, opts...)
 		if err != nil {
 			return err
 		}

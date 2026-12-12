@@ -277,7 +277,7 @@ func (d *Decoder) assistant(r record) []protocol.Event {
 		case "tool_use":
 			call := tools.Call(b.ID, b.Name, b.Input, protocol.ToolMeta{Parent: r.ParentToolUseID})
 			d.calls[b.ID] = call
-			out = append(out, d.event(acp.NewSessionUpdate(call)))
+			out = append(out, d.event(call))
 		}
 	}
 	if !d.hasStream(msgID) {
@@ -327,7 +327,7 @@ func (d *Decoder) user(r record) []protocol.Event {
 		if output := agent.CapOutput(agent.TextOf(b.Content)); output != "" {
 			call.Content = protocol.ToolOutput(output)
 		}
-		out = append(out, d.event(acp.NewSessionUpdate(call)))
+		out = append(out, d.event(call))
 	}
 	return out
 }
@@ -387,7 +387,7 @@ func (d *Decoder) cancelOpenCalls() []protocol.Event {
 	for _, id := range slices.Sorted(maps.Keys(d.calls)) {
 		call := d.calls[id]
 		call.Status = optional.Of(acp.ToolCallStatusCancelled)
-		out = append(out, d.event(acp.NewSessionUpdate(call)))
+		out = append(out, d.event(call))
 	}
 	clear(d.calls)
 	return out

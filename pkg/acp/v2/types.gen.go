@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
+	"github.com/austiecodes/solax/pkg/acp/v2/internal/union"
 	"github.com/austiecodes/solax/pkg/acp/v2/meta"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 )
@@ -41,6 +42,12 @@ type RequestPermissionRequest struct {
 	Options []PermissionOption `json:"options"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *RequestPermissionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain RequestPermissionRequest
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Represents an upsert for a tool call that the language model has requested.
@@ -104,6 +111,12 @@ type ToolCallUpdate struct {
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta optional.Value[Meta] `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ToolCallUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ToolCallUpdate
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Optional annotations for the Client. The Client can use annotations to inform how objects are used or displayed
@@ -307,6 +320,12 @@ type ElicitationSchema struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ElicitationSchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ElicitationSchema
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // EnumOption is a titled enum option with a const value, human-readable title, and optional description.
 type EnumOption struct {
 	// The constant value for this option.
@@ -406,6 +425,12 @@ type InitializeResponse struct {
 	AuthMethods []AuthMethod `json:"authMethods,omitzero"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *InitializeResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain InitializeResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Metadata about the implementation of the Client or Agent.
@@ -1153,6 +1178,12 @@ type NewSessionResponse struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *NewSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain NewSessionResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // SessionConfigSelectOption is a possible value for a session configuration option.
 type SessionConfigSelectOption struct {
 	// Unique identifier for this option value.
@@ -1271,6 +1302,12 @@ type ForkSessionResponse struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ForkSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ForkSessionResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // RewindSessionResponse is a response from rewinding a session.
 //
 // Experimental: not part of the spec yet; it may change or be removed.
@@ -1316,6 +1353,12 @@ type SessionStatusResponse struct {
 	State StateUpdate `json:"state,omitzero"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *SessionStatusResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SessionStatusResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Data for the `-32022` (Unsupported protocol version) error.
@@ -1431,6 +1474,12 @@ type SessionOptionsResponse struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *SessionOptionsResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SessionOptionsResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // SetSessionTitleResponse is a response from setting the title of a session.
 //
 // See protocol docs: [Setting a title]
@@ -1472,6 +1521,12 @@ type ResumeSessionResponse struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ResumeSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ResumeSessionResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // CloseSessionResponse is a response from closing a session.
 type CloseSessionResponse struct {
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
@@ -1496,6 +1551,12 @@ type SetSessionConfigOptionResponse struct {
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *SetSessionConfigOptionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SetSessionConfigOptionResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Response acknowledging that a user prompt was inserted into the ACP conversation.
@@ -1546,6 +1607,12 @@ type UpdateSessionNotification struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *UpdateSessionNotification) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain UpdateSessionNotification
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // ContentChunk is a streamed item of message content.
 type ContentChunk struct {
 	// A unique identifier for the message this chunk belongs to.
@@ -1557,6 +1624,12 @@ type ContentChunk struct {
 	Content ContentBlock `json:"content"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize. This metadata is scoped to the chunk and does not patch stored metadata.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ContentChunk) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ContentChunk
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // TerminalOutput is an authoritative replacement snapshot of terminal output bytes.
@@ -1667,6 +1740,12 @@ type PromptSuggestion struct {
 	Prompt []ContentBlock `json:"prompt"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *PromptSuggestion) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain PromptSuggestion
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // CursorCapabilities is the methods that currently accept a session cursor.
@@ -2198,6 +2277,12 @@ type NewSessionRequest struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *NewSessionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain NewSessionRequest
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // HTTPHeader is an HTTP header to set when making requests to the MCP server.
 type HTTPHeader struct {
 	// The name of the HTTP header.
@@ -2232,6 +2317,12 @@ type SystemPrompt struct {
 	Content []ContentBlock `json:"content"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *SystemPrompt) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SystemPrompt
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Request parameters for listing existing sessions.
@@ -2335,6 +2426,12 @@ type ForkSessionRequest struct {
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitzero"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ForkSessionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ForkSessionRequest
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // Request parameters for rewinding a session to a session cursor.
@@ -2546,6 +2643,12 @@ type ResumeSessionRequest struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *ResumeSessionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ResumeSessionRequest
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // Request parameters for closing an active session.
 //
 // The Agent MUST cancel any ongoing work related to the session as if `session/cancel`
@@ -2674,12 +2777,24 @@ type PromptRequest struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *PromptRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain PromptRequest
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
+
 // RequestPermissionResponse is a response to a permission request.
 type RequestPermissionResponse struct {
 	// The user's decision on the permission request.
 	Outcome RequestPermissionOutcome `json:"outcome"`
 	// Omitted and `null` are equivalent and mean no metadata. Implementations MUST NOT assign meaning to keys they do not recognize.
 	Meta Meta `json:"_meta,omitzero"`
+}
+
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *RequestPermissionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain RequestPermissionResponse
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
 }
 
 // ElicitationAcceptAction is the user accepted the elicitation and provided content.

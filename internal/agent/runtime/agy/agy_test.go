@@ -211,7 +211,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range evs {
-		if u, ok := ev.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "new" {
+		if u, ok := ev.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "new" {
 			return
 		}
 	}

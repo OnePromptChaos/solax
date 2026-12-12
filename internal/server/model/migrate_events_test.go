@@ -71,10 +71,10 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	if len(seqs) != 44 || !slices.Equal(seqs[:4], []uint64{2, 3, 4, 6}) || !slices.Equal(seqs[40:], []uint64{92, 93, 95, 97}) {
 		t.Errorf("seqs = %v, want 44 events that move up after each split session event", seqs)
 	}
-	if _, ok := want[0].Update.As[acp.SessionUpdateAvailableCommandsUpdate](); !ok {
+	if _, ok := want[0].Update.(acp.SessionUpdateAvailableCommandsUpdate); !ok {
 		t.Errorf("first event = %s, want the commands", want[0].Update.Tag())
 	}
-	if _, ok := want[1].Update.As[acp.SessionUpdateConfigOptionUpdate](); !ok {
+	if _, ok := want[1].Update.(acp.SessionUpdateConfigOptionUpdate); !ok {
 		t.Errorf("second event = %s, want the model", want[1].Update.Tag())
 	}
 	if l, ok := protocol.LifecycleOf(want[2].Update); !ok || l.Kind != protocol.LifecycleStarted {

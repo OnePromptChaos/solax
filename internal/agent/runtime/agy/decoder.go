@@ -360,7 +360,7 @@ func (d *Decoder) toolCall(idx int, s toolStep, status acp.ToolCallStatus) acp.S
 	if s.output != "" {
 		call.Content = protocol.ToolOutput(s.output)
 	}
-	return acp.NewSessionUpdate(call)
+	return call
 }
 
 // cancelOpenSteps ends the tool steps that are still open when the turn stops.

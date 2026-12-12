@@ -19,25 +19,25 @@ func Update(cmds []Command) acp.SessionUpdate {
 		extra.Name, extra.Description = "", ""
 		if c.Source == SourceSkill {
 			extra.Source = ""
-			list = append(list, acp.NewAvailableCommand(acp.AvailableCommandSkill{Name: c.Name, Description: c.Description, Meta: meta(extra)}))
+			list = append(list, acp.AvailableCommandSkill{Name: c.Name, Description: c.Description, Meta: meta(extra)})
 			continue
 		}
 		cmd := acp.AvailableCommandCommand{Name: c.Name, Description: c.Description}
 		if c.ArgsHint != "" {
-			cmd.Input = acp.NewAvailableCommandInput(acp.AvailableCommandInputText{Hint: c.ArgsHint})
+			cmd.Input = acp.AvailableCommandInputText{Hint: c.ArgsHint}
 			extra.ArgsHint = ""
 		}
 		cmd.Meta = meta(extra)
-		list = append(list, acp.NewAvailableCommand(cmd))
+		list = append(list, cmd)
 	}
-	return acp.NewSessionUpdate(acp.SessionUpdateAvailableCommandsUpdate{AvailableCommands: list})
+	return acp.SessionUpdateAvailableCommandsUpdate{AvailableCommands: list}
 }
 
 // FromACP returns the commands in an ACP available_commands_update.
 func FromACP(list []acp.AvailableCommand) []Command {
 	out := make([]Command, 0, len(list))
 	for _, entry := range list {
-		switch v := entry.Variant().(type) {
+		switch v := entry.(type) {
 		case acp.AvailableCommandSkill:
 			c := extraOf(v.Meta)
 			c.Name, c.Description, c.Source = v.Name, v.Description, SourceSkill
@@ -45,7 +45,7 @@ func FromACP(list []acp.AvailableCommand) []Command {
 		case acp.AvailableCommandCommand:
 			c := extraOf(v.Meta)
 			c.Name, c.Description = v.Name, v.Description
-			if in, ok := v.Input.As[acp.AvailableCommandInputText](); ok {
+			if in, ok := v.Input.(acp.AvailableCommandInputText); ok {
 				c.ArgsHint = in.Hint
 			}
 			out = append(out, c)

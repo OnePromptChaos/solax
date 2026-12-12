@@ -347,7 +347,7 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev protocol.
 		kind   model.MessageKind
 		text   string
 	)
-	switch u := ev.Update.Variant().(type) {
+	switch u := ev.Update.(type) {
 	case acp.SessionUpdateCustom:
 		if protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleReset {
 			author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."

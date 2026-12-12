@@ -14,70 +14,19 @@ import (
 
 // RequestPermissionSubject is the operation requiring permission.
 //
-// RequestPermissionSubject is a tagged union discriminated by the "type" member. Use [NewRequestPermissionSubject]
-// or a type switch on [RequestPermissionSubject.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type RequestPermissionSubject struct {
-	value RequestPermissionSubjectVariant
-}
-
-// RequestPermissionSubjectVariant is implemented by [RequestPermissionSubjectToolCall], [RequestPermissionSubjectCommand], [RequestPermissionSubjectCustom].
-type RequestPermissionSubjectVariant interface {
+// RequestPermissionSubject is a union discriminated by the "type" member. A nil RequestPermissionSubject encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [RequestPermissionSubjectToolCall]
+//   - [RequestPermissionSubjectCommand]
+//   - [RequestPermissionSubjectCustom]
+type RequestPermissionSubject interface {
 	requestPermissionSubjectVariant()
 	Tag() string
 }
 
-// RequestPermissionSubjectVariants is the set of RequestPermissionSubject variant types. It lists the types
-// themselves: a pointer to a variant also has the RequestPermissionSubjectVariant
-// methods, but is not one.
-type RequestPermissionSubjectVariants interface {
-	RequestPermissionSubjectToolCall |
-		RequestPermissionSubjectCommand |
-		RequestPermissionSubjectCustom
-	RequestPermissionSubjectVariant
-}
-
-// NewRequestPermissionSubject wraps a variant.
-func NewRequestPermissionSubject[T RequestPermissionSubjectVariants](v T) RequestPermissionSubject {
-	return RequestPermissionSubject{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u RequestPermissionSubject) Variant() RequestPermissionSubjectVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u RequestPermissionSubject) As[T RequestPermissionSubjectVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u RequestPermissionSubject) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u RequestPermissionSubject) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u RequestPermissionSubject) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("RequestPermissionSubject: no variant set; use NewRequestPermissionSubject")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *RequestPermissionSubject) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalRequestPermissionSubjectVariant(dec, &u.value)
-}
-
-// unmarshalRequestPermissionSubjectVariant decodes a RequestPermissionSubjectVariant by its "type" member; it backs Unmarshalers.
-func unmarshalRequestPermissionSubjectVariant(dec *jsontext.Decoder, out *RequestPermissionSubjectVariant) error {
+// unmarshalRequestPermissionSubject decodes a RequestPermissionSubject by its "type" member. [Unmarshalers] holds it.
+func unmarshalRequestPermissionSubject(dec *jsontext.Decoder, out *RequestPermissionSubject) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -199,9 +148,14 @@ func (RequestPermissionSubjectCustom) requestPermissionSubjectVariant() {}
 // Tag returns the "type" member.
 func (v RequestPermissionSubjectCustom) Tag() string { return v.Type }
 
-// ToolCallContent is a tagged union discriminated by the "type" member. Use [NewToolCallContent]
-// or a type switch on [ToolCallContent.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// ToolCallContent is a union discriminated by the "type" member. A nil ToolCallContent encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [ToolCallContentContent]
+//   - [ToolCallContentDiff]
+//   - [ToolCallContentTerminal]
+//   - [ToolCallContentSession]
+//   - [ToolCallContentCustom]
 //
 // Content produced by a tool call.
 //
@@ -211,67 +165,13 @@ func (v RequestPermissionSubjectCustom) Tag() string { return v.Type }
 // See protocol docs: [Content]
 //
 // [Content]: https://agentclientprotocol.com/protocol/v2/draft/tool-calls#content
-type ToolCallContent struct{ value ToolCallContentVariant }
-
-// ToolCallContentVariant is implemented by [ToolCallContentContent], [ToolCallContentDiff], [ToolCallContentTerminal], [ToolCallContentSession], [ToolCallContentCustom].
-type ToolCallContentVariant interface {
+type ToolCallContent interface {
 	toolCallContentVariant()
 	Tag() string
 }
 
-// ToolCallContentVariants is the set of ToolCallContent variant types. It lists the types
-// themselves: a pointer to a variant also has the ToolCallContentVariant
-// methods, but is not one.
-type ToolCallContentVariants interface {
-	ToolCallContentContent |
-		ToolCallContentDiff |
-		ToolCallContentTerminal |
-		ToolCallContentSession |
-		ToolCallContentCustom
-	ToolCallContentVariant
-}
-
-// NewToolCallContent wraps a variant.
-func NewToolCallContent[T ToolCallContentVariants](v T) ToolCallContent {
-	return ToolCallContent{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u ToolCallContent) Variant() ToolCallContentVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u ToolCallContent) As[T ToolCallContentVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u ToolCallContent) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u ToolCallContent) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u ToolCallContent) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("ToolCallContent: no variant set; use NewToolCallContent")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *ToolCallContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalToolCallContentVariant(dec, &u.value)
-}
-
-// unmarshalToolCallContentVariant decodes a ToolCallContentVariant by its "type" member; it backs Unmarshalers.
-func unmarshalToolCallContentVariant(dec *jsontext.Decoder, out *ToolCallContentVariant) error {
+// unmarshalToolCallContent decodes a ToolCallContent by its "type" member. [Unmarshalers] holds it.
+func unmarshalToolCallContent(dec *jsontext.Decoder, out *ToolCallContent) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -474,9 +374,16 @@ func (ToolCallContentCustom) toolCallContentVariant() {}
 // Tag returns the "type" member.
 func (v ToolCallContentCustom) Tag() string { return v.Type }
 
-// ContentBlock is a tagged union discriminated by the "type" member. Use [NewContentBlock]
-// or a type switch on [ContentBlock.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// ContentBlock is a union discriminated by the "type" member. A nil ContentBlock encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [ContentBlockText]
+//   - [ContentBlockImage]
+//   - [ContentBlockAudio]
+//   - [ContentBlockResourceLink]
+//   - [ContentBlockResource]
+//   - [ContentBlockSkill]
+//   - [ContentBlockCustom]
 //
 // Content blocks represent displayable information in the Agent Client Protocol.
 //
@@ -492,64 +399,13 @@ func (v ToolCallContentCustom) Tag() string { return v.Type }
 // See protocol docs: [Content]
 //
 // [Content]: https://agentclientprotocol.com/protocol/v2/draft/content
-type ContentBlock struct{ value ContentBlockVariant }
-
-// ContentBlockVariant is implemented by [ContentBlockText], [ContentBlockImage], [ContentBlockAudio], [ContentBlockResourceLink], [ContentBlockResource], [ContentBlockSkill], [ContentBlockCustom].
-type ContentBlockVariant interface {
+type ContentBlock interface {
 	contentBlockVariant()
 	Tag() string
 }
 
-// ContentBlockVariants is the set of ContentBlock variant types. It lists the types
-// themselves: a pointer to a variant also has the ContentBlockVariant
-// methods, but is not one.
-type ContentBlockVariants interface {
-	ContentBlockText |
-		ContentBlockImage |
-		ContentBlockAudio |
-		ContentBlockResourceLink |
-		ContentBlockResource |
-		ContentBlockSkill |
-		ContentBlockCustom
-	ContentBlockVariant
-}
-
-// NewContentBlock wraps a variant.
-func NewContentBlock[T ContentBlockVariants](v T) ContentBlock { return ContentBlock{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u ContentBlock) Variant() ContentBlockVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u ContentBlock) As[T ContentBlockVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u ContentBlock) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u ContentBlock) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u ContentBlock) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("ContentBlock: no variant set; use NewContentBlock")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *ContentBlock) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalContentBlockVariant(dec, &u.value)
-}
-
-// unmarshalContentBlockVariant decodes a ContentBlockVariant by its "type" member; it backs Unmarshalers.
-func unmarshalContentBlockVariant(dec *jsontext.Decoder, out *ContentBlockVariant) error {
+// unmarshalContentBlock decodes a ContentBlock by its "type" member. [Unmarshalers] holds it.
+func unmarshalContentBlock(dec *jsontext.Decoder, out *ContentBlock) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -916,71 +772,27 @@ func (v *EmbeddedResourceResource) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 	return nil
 }
 
-// DiffChange is a tagged union discriminated by the "operation" member. Use [NewDiffChange]
-// or a type switch on [DiffChange.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// DiffChange is a union discriminated by the "operation" member. A nil DiffChange encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [DiffChangeAdd]
+//   - [DiffChangeDelete]
+//   - [DiffChangeModify]
+//   - [DiffChangeMove]
+//   - [DiffChangeCopy]
+//   - [DiffChangeCustom]
 //
 // One file-level change described by a `Diff`.
 //
 // Structured change metadata lets Clients identify affected files and
 // operations without parsing the text patch.
-type DiffChange struct{ value DiffChangeVariant }
-
-// DiffChangeVariant is implemented by [DiffChangeAdd], [DiffChangeDelete], [DiffChangeModify], [DiffChangeMove], [DiffChangeCopy], [DiffChangeCustom].
-type DiffChangeVariant interface {
+type DiffChange interface {
 	diffChangeVariant()
 	Tag() string
 }
 
-// DiffChangeVariants is the set of DiffChange variant types. It lists the types
-// themselves: a pointer to a variant also has the DiffChangeVariant
-// methods, but is not one.
-type DiffChangeVariants interface {
-	DiffChangeAdd |
-		DiffChangeDelete |
-		DiffChangeModify |
-		DiffChangeMove |
-		DiffChangeCopy |
-		DiffChangeCustom
-	DiffChangeVariant
-}
-
-// NewDiffChange wraps a variant.
-func NewDiffChange[T DiffChangeVariants](v T) DiffChange { return DiffChange{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u DiffChange) Variant() DiffChangeVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u DiffChange) As[T DiffChangeVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "operation" discriminator, or "" for the zero value.
-func (u DiffChange) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u DiffChange) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u DiffChange) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("DiffChange: no variant set; use NewDiffChange")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *DiffChange) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalDiffChangeVariant(dec, &u.value)
-}
-
-// unmarshalDiffChangeVariant decodes a DiffChangeVariant by its "operation" member; it backs Unmarshalers.
-func unmarshalDiffChangeVariant(dec *jsontext.Decoder, out *DiffChangeVariant) error {
+// unmarshalDiffChange decodes a DiffChange by its "operation" member. [Unmarshalers] holds it.
+func unmarshalDiffChange(dec *jsontext.Decoder, out *DiffChange) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -1312,79 +1124,28 @@ func (v *CreateElicitationRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 	return nil
 }
 
-// ElicitationPropertySchema is a tagged union discriminated by the "type" member. Use [NewElicitationPropertySchema]
-// or a type switch on [ElicitationPropertySchema.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// ElicitationPropertySchema is a union discriminated by the "type" member. A nil ElicitationPropertySchema encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [ElicitationPropertySchemaString]
+//   - [ElicitationPropertySchemaNumber]
+//   - [ElicitationPropertySchemaInteger]
+//   - [ElicitationPropertySchemaBoolean]
+//   - [ElicitationPropertySchemaArray]
+//   - [ElicitationPropertySchemaCustom]
 //
 // Property schema for elicitation form fields.
 //
 // Each variant corresponds to a JSON Schema `"type"` value.
 // Single-select enums use `type: "string"` with `enum` or `oneOf` set.
 // Multi-select enums use `type: "array"`.
-type ElicitationPropertySchema struct {
-	value ElicitationPropertySchemaVariant
-}
-
-// ElicitationPropertySchemaVariant is implemented by [ElicitationPropertySchemaString], [ElicitationPropertySchemaNumber], [ElicitationPropertySchemaInteger], [ElicitationPropertySchemaBoolean], [ElicitationPropertySchemaArray], [ElicitationPropertySchemaCustom].
-type ElicitationPropertySchemaVariant interface {
+type ElicitationPropertySchema interface {
 	elicitationPropertySchemaVariant()
 	Tag() string
 }
 
-// ElicitationPropertySchemaVariants is the set of ElicitationPropertySchema variant types. It lists the types
-// themselves: a pointer to a variant also has the ElicitationPropertySchemaVariant
-// methods, but is not one.
-type ElicitationPropertySchemaVariants interface {
-	ElicitationPropertySchemaString |
-		ElicitationPropertySchemaNumber |
-		ElicitationPropertySchemaInteger |
-		ElicitationPropertySchemaBoolean |
-		ElicitationPropertySchemaArray |
-		ElicitationPropertySchemaCustom
-	ElicitationPropertySchemaVariant
-}
-
-// NewElicitationPropertySchema wraps a variant.
-func NewElicitationPropertySchema[T ElicitationPropertySchemaVariants](v T) ElicitationPropertySchema {
-	return ElicitationPropertySchema{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u ElicitationPropertySchema) Variant() ElicitationPropertySchemaVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u ElicitationPropertySchema) As[T ElicitationPropertySchemaVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u ElicitationPropertySchema) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u ElicitationPropertySchema) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u ElicitationPropertySchema) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("ElicitationPropertySchema: no variant set; use NewElicitationPropertySchema")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *ElicitationPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalElicitationPropertySchemaVariant(dec, &u.value)
-}
-
-// unmarshalElicitationPropertySchemaVariant decodes a ElicitationPropertySchemaVariant by its "type" member; it backs Unmarshalers.
-func unmarshalElicitationPropertySchemaVariant(dec *jsontext.Decoder, out *ElicitationPropertySchemaVariant) error {
+// unmarshalElicitationPropertySchema decodes a ElicitationPropertySchema by its "type" member. [Unmarshalers] holds it.
+func unmarshalElicitationPropertySchema(dec *jsontext.Decoder, out *ElicitationPropertySchema) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -1696,70 +1457,21 @@ func (ElicitationPropertySchemaCustom) elicitationPropertySchemaVariant() {}
 // Tag returns the "type" member.
 func (v ElicitationPropertySchemaCustom) Tag() string { return v.Type }
 
-// MultiSelectItems is a tagged union discriminated by the "type" member. Use [NewMultiSelectItems]
-// or a type switch on [MultiSelectItems.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// MultiSelectItems is a union discriminated by the "type" member. A nil MultiSelectItems encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [MultiSelectItemsString]
+//   - [MultiSelectItemsCustom]
+//   - [TitledMultiSelectItems]
 //
 // Items for a multi-select (array) property schema.
-type MultiSelectItems struct{ value MultiSelectItemsVariant }
-
-// MultiSelectItemsVariant is implemented by [MultiSelectItemsString], [MultiSelectItemsCustom], [TitledMultiSelectItems].
-type MultiSelectItemsVariant interface {
+type MultiSelectItems interface {
 	multiSelectItemsVariant()
 	Tag() string
 }
 
-// MultiSelectItemsVariants is the set of MultiSelectItems variant types. It lists the types
-// themselves: a pointer to a variant also has the MultiSelectItemsVariant
-// methods, but is not one.
-type MultiSelectItemsVariants interface {
-	MultiSelectItemsString |
-		MultiSelectItemsCustom |
-		TitledMultiSelectItems
-	MultiSelectItemsVariant
-}
-
-// NewMultiSelectItems wraps a variant.
-func NewMultiSelectItems[T MultiSelectItemsVariants](v T) MultiSelectItems {
-	return MultiSelectItems{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u MultiSelectItems) Variant() MultiSelectItemsVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u MultiSelectItems) As[T MultiSelectItemsVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u MultiSelectItems) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u MultiSelectItems) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u MultiSelectItems) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("MultiSelectItems: no variant set; use NewMultiSelectItems")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *MultiSelectItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalMultiSelectItemsVariant(dec, &u.value)
-}
-
-// unmarshalMultiSelectItemsVariant decodes a MultiSelectItemsVariant by its "type" member; it backs Unmarshalers.
-func unmarshalMultiSelectItemsVariant(dec *jsontext.Decoder, out *MultiSelectItemsVariant) error {
+// unmarshalMultiSelectItems decodes a MultiSelectItems by its "type" member. [Unmarshalers] holds it.
+func unmarshalMultiSelectItems(dec *jsontext.Decoder, out *MultiSelectItems) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -1956,67 +1668,23 @@ func (v *ElicitationURLMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// AuthMethod is a tagged union discriminated by the "type" member. Use [NewAuthMethod]
-// or a type switch on [AuthMethod.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// AuthMethod is a union discriminated by the "type" member. A nil AuthMethod encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [AuthMethodTerminal]
+//   - [AuthMethodAgent]
+//   - [AuthMethodCustom]
 //
 // Describes an available authentication method.
 //
 // The `type` field acts as the discriminator in the serialized JSON form.
-type AuthMethod struct{ value AuthMethodVariant }
-
-// AuthMethodVariant is implemented by [AuthMethodTerminal], [AuthMethodAgent], [AuthMethodCustom].
-type AuthMethodVariant interface {
+type AuthMethod interface {
 	authMethodVariant()
 	Tag() string
 }
 
-// AuthMethodVariants is the set of AuthMethod variant types. It lists the types
-// themselves: a pointer to a variant also has the AuthMethodVariant
-// methods, but is not one.
-type AuthMethodVariants interface {
-	AuthMethodTerminal |
-		AuthMethodAgent |
-		AuthMethodCustom
-	AuthMethodVariant
-}
-
-// NewAuthMethod wraps a variant.
-func NewAuthMethod[T AuthMethodVariants](v T) AuthMethod { return AuthMethod{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u AuthMethod) Variant() AuthMethodVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u AuthMethod) As[T AuthMethodVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u AuthMethod) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u AuthMethod) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u AuthMethod) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("AuthMethod: no variant set; use NewAuthMethod")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *AuthMethod) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalAuthMethodVariant(dec, &u.value)
-}
-
-// unmarshalAuthMethodVariant decodes a AuthMethodVariant by its "type" member; it backs Unmarshalers.
-func unmarshalAuthMethodVariant(dec *jsontext.Decoder, out *AuthMethodVariant) error {
+// unmarshalAuthMethod decodes a AuthMethod by its "type" member. [Unmarshalers] holds it.
+func unmarshalAuthMethod(dec *jsontext.Decoder, out *AuthMethod) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -2162,68 +1830,19 @@ func (v AuthMethodCustom) Tag() string { return v.Type }
 
 // SessionConfigOption is a session configuration option selector and its current state.
 //
-// SessionConfigOption is a tagged union discriminated by the "type" member. Use [NewSessionConfigOption]
-// or a type switch on [SessionConfigOption.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type SessionConfigOption struct{ value SessionConfigOptionVariant }
-
-// SessionConfigOptionVariant is implemented by [SessionConfigOptionSelect], [SessionConfigOptionBoolean], [SessionConfigOptionCustom].
-type SessionConfigOptionVariant interface {
+// SessionConfigOption is a union discriminated by the "type" member. A nil SessionConfigOption encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [SessionConfigOptionSelect]
+//   - [SessionConfigOptionBoolean]
+//   - [SessionConfigOptionCustom]
+type SessionConfigOption interface {
 	sessionConfigOptionVariant()
 	Tag() string
 }
 
-// SessionConfigOptionVariants is the set of SessionConfigOption variant types. It lists the types
-// themselves: a pointer to a variant also has the SessionConfigOptionVariant
-// methods, but is not one.
-type SessionConfigOptionVariants interface {
-	SessionConfigOptionSelect |
-		SessionConfigOptionBoolean |
-		SessionConfigOptionCustom
-	SessionConfigOptionVariant
-}
-
-// NewSessionConfigOption wraps a variant.
-func NewSessionConfigOption[T SessionConfigOptionVariants](v T) SessionConfigOption {
-	return SessionConfigOption{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u SessionConfigOption) Variant() SessionConfigOptionVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u SessionConfigOption) As[T SessionConfigOptionVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u SessionConfigOption) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u SessionConfigOption) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u SessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("SessionConfigOption: no variant set; use NewSessionConfigOption")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *SessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalSessionConfigOptionVariant(dec, &u.value)
-}
-
-// unmarshalSessionConfigOptionVariant decodes a SessionConfigOptionVariant by its "type" member; it backs Unmarshalers.
-func unmarshalSessionConfigOptionVariant(dec *jsontext.Decoder, out *SessionConfigOptionVariant) error {
+// unmarshalSessionConfigOption decodes a SessionConfigOption by its "type" member. [Unmarshalers] holds it.
+func unmarshalSessionConfigOption(dec *jsontext.Decoder, out *SessionConfigOption) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -2433,68 +2052,19 @@ func (v *SessionConfigSelectOptions) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 //
 // The `type` field acts as the discriminator in the serialized JSON form.
 //
-// AvailableCommand is a tagged union discriminated by the "type" member. Use [NewAvailableCommand]
-// or a type switch on [AvailableCommand.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type AvailableCommand struct{ value AvailableCommandVariant }
-
-// AvailableCommandVariant is implemented by [AvailableCommandCommand], [AvailableCommandSkill], [AvailableCommandCustom].
-type AvailableCommandVariant interface {
+// AvailableCommand is a union discriminated by the "type" member. A nil AvailableCommand encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [AvailableCommandCommand]
+//   - [AvailableCommandSkill]
+//   - [AvailableCommandCustom]
+type AvailableCommand interface {
 	availableCommandVariant()
 	Tag() string
 }
 
-// AvailableCommandVariants is the set of AvailableCommand variant types. It lists the types
-// themselves: a pointer to a variant also has the AvailableCommandVariant
-// methods, but is not one.
-type AvailableCommandVariants interface {
-	AvailableCommandCommand |
-		AvailableCommandSkill |
-		AvailableCommandCustom
-	AvailableCommandVariant
-}
-
-// NewAvailableCommand wraps a variant.
-func NewAvailableCommand[T AvailableCommandVariants](v T) AvailableCommand {
-	return AvailableCommand{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u AvailableCommand) Variant() AvailableCommandVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u AvailableCommand) As[T AvailableCommandVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u AvailableCommand) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u AvailableCommand) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u AvailableCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("AvailableCommand: no variant set; use NewAvailableCommand")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *AvailableCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalAvailableCommandVariant(dec, &u.value)
-}
-
-// unmarshalAvailableCommandVariant decodes a AvailableCommandVariant by its "type" member; it backs Unmarshalers.
-func unmarshalAvailableCommandVariant(dec *jsontext.Decoder, out *AvailableCommandVariant) error {
+// unmarshalAvailableCommand decodes a AvailableCommand by its "type" member. [Unmarshalers] holds it.
+func unmarshalAvailableCommand(dec *jsontext.Decoder, out *AvailableCommand) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -2649,67 +2219,18 @@ func (v AvailableCommandCustom) Tag() string { return v.Type }
 
 // AvailableCommandInput is the input specification for a command.
 //
-// AvailableCommandInput is a tagged union discriminated by the "type" member. Use [NewAvailableCommandInput]
-// or a type switch on [AvailableCommandInput.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type AvailableCommandInput struct{ value AvailableCommandInputVariant }
-
-// AvailableCommandInputVariant is implemented by [AvailableCommandInputText], [AvailableCommandInputCustom].
-type AvailableCommandInputVariant interface {
+// AvailableCommandInput is a union discriminated by the "type" member. A nil AvailableCommandInput encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [AvailableCommandInputText]
+//   - [AvailableCommandInputCustom]
+type AvailableCommandInput interface {
 	availableCommandInputVariant()
 	Tag() string
 }
 
-// AvailableCommandInputVariants is the set of AvailableCommandInput variant types. It lists the types
-// themselves: a pointer to a variant also has the AvailableCommandInputVariant
-// methods, but is not one.
-type AvailableCommandInputVariants interface {
-	AvailableCommandInputText |
-		AvailableCommandInputCustom
-	AvailableCommandInputVariant
-}
-
-// NewAvailableCommandInput wraps a variant.
-func NewAvailableCommandInput[T AvailableCommandInputVariants](v T) AvailableCommandInput {
-	return AvailableCommandInput{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u AvailableCommandInput) Variant() AvailableCommandInputVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u AvailableCommandInput) As[T AvailableCommandInputVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u AvailableCommandInput) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u AvailableCommandInput) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u AvailableCommandInput) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("AvailableCommandInput: no variant set; use NewAvailableCommandInput")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *AvailableCommandInput) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalAvailableCommandInputVariant(dec, &u.value)
-}
-
-// unmarshalAvailableCommandInputVariant decodes a AvailableCommandInputVariant by its "type" member; it backs Unmarshalers.
-func unmarshalAvailableCommandInputVariant(dec *jsontext.Decoder, out *AvailableCommandInputVariant) error {
+// unmarshalAvailableCommandInput decodes a AvailableCommandInput by its "type" member. [Unmarshalers] holds it.
+func unmarshalAvailableCommandInput(dec *jsontext.Decoder, out *AvailableCommandInput) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -2830,67 +2351,23 @@ func (v AvailableCommandInputCustom) Tag() string { return v.Type }
 //
 // See protocol docs: [Session States]
 //
-// StateUpdate is a tagged union discriminated by the "state" member. Use [NewStateUpdate]
-// or a type switch on [StateUpdate.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// StateUpdate is a union discriminated by the "state" member. A nil StateUpdate encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [StateUpdateRunning]
+//   - [StateUpdateIdle]
+//   - [StateUpdateRequiresAction]
+//   - [StateUpdateUnknown]
+//   - [StateUpdateCustom]
 //
 // [Session States]: https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#session-states
-type StateUpdate struct{ value StateUpdateVariant }
-
-// StateUpdateVariant is implemented by [StateUpdateRunning], [StateUpdateIdle], [StateUpdateRequiresAction], [StateUpdateUnknown], [StateUpdateCustom].
-type StateUpdateVariant interface {
+type StateUpdate interface {
 	stateUpdateVariant()
 	Tag() string
 }
 
-// StateUpdateVariants is the set of StateUpdate variant types. It lists the types
-// themselves: a pointer to a variant also has the StateUpdateVariant
-// methods, but is not one.
-type StateUpdateVariants interface {
-	StateUpdateRunning |
-		StateUpdateIdle |
-		StateUpdateRequiresAction |
-		StateUpdateUnknown |
-		StateUpdateCustom
-	StateUpdateVariant
-}
-
-// NewStateUpdate wraps a variant.
-func NewStateUpdate[T StateUpdateVariants](v T) StateUpdate { return StateUpdate{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u StateUpdate) Variant() StateUpdateVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u StateUpdate) As[T StateUpdateVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "state" discriminator, or "" for the zero value.
-func (u StateUpdate) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u StateUpdate) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u StateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("StateUpdate: no variant set; use NewStateUpdate")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *StateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalStateUpdateVariant(dec, &u.value)
-}
-
-// unmarshalStateUpdateVariant decodes a StateUpdateVariant by its "state" member; it backs Unmarshalers.
-func unmarshalStateUpdateVariant(dec *jsontext.Decoder, out *StateUpdateVariant) error {
+// unmarshalStateUpdate decodes a StateUpdate by its "state" member. [Unmarshalers] holds it.
+func unmarshalStateUpdate(dec *jsontext.Decoder, out *StateUpdate) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -2994,7 +2471,7 @@ func (v StateUpdateIdle) MarshalJSONTo(enc *jsontext.Encoder) error {
 
 // UnmarshalJSONFrom implements [json.UnmarshalerFrom].
 func (v *StateUpdateIdle) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return union.UnspliceTag(dec, "state", "idle", &v.Value)
+	return union.UnspliceTag(dec, "state", "idle", &v.Value, unmarshalers)
 }
 
 // StateUpdateRequiresAction is the StateUpdate variant with state "requires_action".
@@ -3099,9 +2576,13 @@ func (StateUpdateCustom) stateUpdateVariant() {}
 // Tag returns the "state" member.
 func (v StateUpdateCustom) Tag() string { return v.State }
 
-// BackgroundWork is a tagged union discriminated by the "type" member. Use [NewBackgroundWork]
-// or a type switch on [BackgroundWork.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// BackgroundWork is a union discriminated by the "type" member. A nil BackgroundWork encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [BackgroundWorkTerminal]
+//   - [BackgroundWorkToolCall]
+//   - [BackgroundWorkSubagent]
+//   - [BackgroundWorkCustom]
 //
 // One piece of work running independently of the session's foreground work.
 //
@@ -3114,61 +2595,13 @@ func (v StateUpdateCustom) Tag() string { return v.State }
 // See protocol docs: [Background Work]
 //
 // [Background Work]: https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work
-type BackgroundWork struct{ value BackgroundWorkVariant }
-
-// BackgroundWorkVariant is implemented by [BackgroundWorkTerminal], [BackgroundWorkToolCall], [BackgroundWorkSubagent], [BackgroundWorkCustom].
-type BackgroundWorkVariant interface {
+type BackgroundWork interface {
 	backgroundWorkVariant()
 	Tag() string
 }
 
-// BackgroundWorkVariants is the set of BackgroundWork variant types. It lists the types
-// themselves: a pointer to a variant also has the BackgroundWorkVariant
-// methods, but is not one.
-type BackgroundWorkVariants interface {
-	BackgroundWorkTerminal |
-		BackgroundWorkToolCall |
-		BackgroundWorkSubagent |
-		BackgroundWorkCustom
-	BackgroundWorkVariant
-}
-
-// NewBackgroundWork wraps a variant.
-func NewBackgroundWork[T BackgroundWorkVariants](v T) BackgroundWork { return BackgroundWork{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u BackgroundWork) Variant() BackgroundWorkVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u BackgroundWork) As[T BackgroundWorkVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u BackgroundWork) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u BackgroundWork) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u BackgroundWork) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("BackgroundWork: no variant set; use NewBackgroundWork")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *BackgroundWork) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalBackgroundWorkVariant(dec, &u.value)
-}
-
-// unmarshalBackgroundWorkVariant decodes a BackgroundWorkVariant by its "type" member; it backs Unmarshalers.
-func unmarshalBackgroundWorkVariant(dec *jsontext.Decoder, out *BackgroundWorkVariant) error {
+// unmarshalBackgroundWork decodes a BackgroundWork by its "type" member. [Unmarshalers] holds it.
+func unmarshalBackgroundWork(dec *jsontext.Decoder, out *BackgroundWork) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -3368,9 +2801,17 @@ func (v *ErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// IdleStateUpdate is a tagged union discriminated by the "stopReason" member. Use [NewIdleStateUpdate]
-// or a type switch on [IdleStateUpdate.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// IdleStateUpdate is a union discriminated by the "stopReason" member. A nil IdleStateUpdate encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [IdleStateUpdateEndTurn]
+//   - [IdleStateUpdateMaxTokens]
+//   - [IdleStateUpdateMaxTurnRequests]
+//   - [IdleStateUpdateRefusal]
+//   - [IdleStateUpdateCancelled]
+//   - [IdleStateUpdateError]
+//   - [IdleStateUpdateCustom]
+//   - [IdleStateUpdateUntagged]
 //
 // No foreground work is active. Background activity may continue.
 //
@@ -3379,70 +2820,13 @@ func (v *ErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Receivers treat an omitted or `null` `stopReason` as the Agent not reporting one.
 // Repeated or resume snapshots may carry the last stop reason for context.
 // They MUST NOT be counted as new completions or cancellations.
-type IdleStateUpdate struct{ value IdleStateUpdateVariant }
-
-// IdleStateUpdateVariant is implemented by [IdleStateUpdateEndTurn], [IdleStateUpdateMaxTokens], [IdleStateUpdateMaxTurnRequests], [IdleStateUpdateRefusal], [IdleStateUpdateCancelled], [IdleStateUpdateError], [IdleStateUpdateCustom], [IdleStateUpdateUntagged].
-type IdleStateUpdateVariant interface {
+type IdleStateUpdate interface {
 	idleStateUpdateVariant()
 	Tag() string
 }
 
-// IdleStateUpdateVariants is the set of IdleStateUpdate variant types. It lists the types
-// themselves: a pointer to a variant also has the IdleStateUpdateVariant
-// methods, but is not one.
-type IdleStateUpdateVariants interface {
-	IdleStateUpdateEndTurn |
-		IdleStateUpdateMaxTokens |
-		IdleStateUpdateMaxTurnRequests |
-		IdleStateUpdateRefusal |
-		IdleStateUpdateCancelled |
-		IdleStateUpdateError |
-		IdleStateUpdateCustom |
-		IdleStateUpdateUntagged
-	IdleStateUpdateVariant
-}
-
-// NewIdleStateUpdate wraps a variant.
-func NewIdleStateUpdate[T IdleStateUpdateVariants](v T) IdleStateUpdate {
-	return IdleStateUpdate{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u IdleStateUpdate) Variant() IdleStateUpdateVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u IdleStateUpdate) As[T IdleStateUpdateVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "stopReason" discriminator, or "" for the zero value.
-func (u IdleStateUpdate) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u IdleStateUpdate) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u IdleStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("IdleStateUpdate: no variant set; use NewIdleStateUpdate")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *IdleStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalIdleStateUpdateVariant(dec, &u.value)
-}
-
-// unmarshalIdleStateUpdateVariant decodes a IdleStateUpdateVariant by its "stopReason" member; it backs Unmarshalers.
-func unmarshalIdleStateUpdateVariant(dec *jsontext.Decoder, out *IdleStateUpdateVariant) error {
+// unmarshalIdleStateUpdate decodes a IdleStateUpdate by its "stopReason" member. [Unmarshalers] holds it.
+func unmarshalIdleStateUpdate(dec *jsontext.Decoder, out *IdleStateUpdate) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -3788,6 +3172,11 @@ type IdleStateUpdateCustom struct {
 	AdditionalProperties map[string]jsontext.Value `json:",embed"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *IdleStateUpdateCustom) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain IdleStateUpdateCustom
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
 func (IdleStateUpdateCustom) idleStateUpdateVariant() {}
 
 // Tag returns the "stopReason" member.
@@ -3816,14 +3205,47 @@ type IdleStateUpdateUntagged struct {
 	Meta Meta `json:"_meta,omitzero"`
 }
 
+// UnmarshalJSONFrom implements [json.UnmarshalerFrom] with the union fields of v.
+func (v *IdleStateUpdateUntagged) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain IdleStateUpdateUntagged
+	return json.UnmarshalDecode(dec, (*plain)(v), union.Unmarshalers(dec.Options(), unmarshalers))
+}
 func (IdleStateUpdateUntagged) idleStateUpdateVariant() {}
 
 // Tag returns "": IdleStateUpdateUntagged is the IdleStateUpdate variant without a "stopReason" member.
 func (IdleStateUpdateUntagged) Tag() string { return "" }
 
-// SessionUpdate is a tagged union discriminated by the "sessionUpdate" member. Use [NewSessionUpdate]
-// or a type switch on [SessionUpdate.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// SessionUpdate is a union discriminated by the "sessionUpdate" member. A nil SessionUpdate encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [SessionUpdateUserMessageChunk]
+//   - [SessionUpdateUserMessage]
+//   - [SessionUpdateAgentMessageChunk]
+//   - [SessionUpdateAgentMessage]
+//   - [SessionUpdateAgentThoughtChunk]
+//   - [SessionUpdateAgentThought]
+//   - [SessionUpdateStateUpdate]
+//   - [SessionUpdateToolCallContentChunk]
+//   - [SessionUpdateToolCallUpdate]
+//   - [SessionUpdateTerminalUpdate]
+//   - [SessionUpdateTerminalOutputChunk]
+//   - [SessionUpdatePlanUpdate]
+//   - [SessionUpdatePlanRemoved]
+//   - [SessionUpdateAvailableCommandsUpdate]
+//   - [SessionUpdateConfigOptionUpdate]
+//   - [SessionUpdateSessionInfoUpdate]
+//   - [SessionUpdateUsageUpdate]
+//   - [SessionUpdateNotice]
+//   - [SessionUpdateCompactionUpdate]
+//   - [SessionUpdateCompactionSummaryChunk]
+//   - [SessionUpdateReplayComplete]
+//   - [SessionUpdatePromptSuggestionsUpdate]
+//   - [SessionUpdateCursorUpdate]
+//   - [SessionUpdateSessionRewound]
+//   - [SessionUpdateSubagentUpdate]
+//   - [SessionUpdateSessionMessage]
+//   - [SessionUpdateSessionMessageChunk]
+//   - [SessionUpdateCustom]
 //
 // Different types of updates that can be sent while a session exists.
 //
@@ -3832,85 +3254,13 @@ func (IdleStateUpdateUntagged) Tag() string { return "" }
 // See protocol docs: [Agent Reports Output]
 //
 // [Agent Reports Output]: https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#3-agent-reports-output
-type SessionUpdate struct{ value SessionUpdateVariant }
-
-// SessionUpdateVariant is implemented by [SessionUpdateUserMessageChunk], [SessionUpdateUserMessage], [SessionUpdateAgentMessageChunk], [SessionUpdateAgentMessage], [SessionUpdateAgentThoughtChunk], [SessionUpdateAgentThought], [SessionUpdateStateUpdate], [SessionUpdateToolCallContentChunk], [SessionUpdateToolCallUpdate], [SessionUpdateTerminalUpdate], [SessionUpdateTerminalOutputChunk], [SessionUpdatePlanUpdate], [SessionUpdatePlanRemoved], [SessionUpdateAvailableCommandsUpdate], [SessionUpdateConfigOptionUpdate], [SessionUpdateSessionInfoUpdate], [SessionUpdateUsageUpdate], [SessionUpdateNotice], [SessionUpdateCompactionUpdate], [SessionUpdateCompactionSummaryChunk], [SessionUpdateReplayComplete], [SessionUpdatePromptSuggestionsUpdate], [SessionUpdateCursorUpdate], [SessionUpdateSessionRewound], [SessionUpdateSubagentUpdate], [SessionUpdateSessionMessage], [SessionUpdateSessionMessageChunk], [SessionUpdateCustom].
-type SessionUpdateVariant interface {
+type SessionUpdate interface {
 	sessionUpdateVariant()
 	Tag() string
 }
 
-// SessionUpdateVariants is the set of SessionUpdate variant types. It lists the types
-// themselves: a pointer to a variant also has the SessionUpdateVariant
-// methods, but is not one.
-type SessionUpdateVariants interface {
-	SessionUpdateUserMessageChunk |
-		SessionUpdateUserMessage |
-		SessionUpdateAgentMessageChunk |
-		SessionUpdateAgentMessage |
-		SessionUpdateAgentThoughtChunk |
-		SessionUpdateAgentThought |
-		SessionUpdateStateUpdate |
-		SessionUpdateToolCallContentChunk |
-		SessionUpdateToolCallUpdate |
-		SessionUpdateTerminalUpdate |
-		SessionUpdateTerminalOutputChunk |
-		SessionUpdatePlanUpdate |
-		SessionUpdatePlanRemoved |
-		SessionUpdateAvailableCommandsUpdate |
-		SessionUpdateConfigOptionUpdate |
-		SessionUpdateSessionInfoUpdate |
-		SessionUpdateUsageUpdate |
-		SessionUpdateNotice |
-		SessionUpdateCompactionUpdate |
-		SessionUpdateCompactionSummaryChunk |
-		SessionUpdateReplayComplete |
-		SessionUpdatePromptSuggestionsUpdate |
-		SessionUpdateCursorUpdate |
-		SessionUpdateSessionRewound |
-		SessionUpdateSubagentUpdate |
-		SessionUpdateSessionMessage |
-		SessionUpdateSessionMessageChunk |
-		SessionUpdateCustom
-	SessionUpdateVariant
-}
-
-// NewSessionUpdate wraps a variant.
-func NewSessionUpdate[T SessionUpdateVariants](v T) SessionUpdate { return SessionUpdate{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u SessionUpdate) Variant() SessionUpdateVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u SessionUpdate) As[T SessionUpdateVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "sessionUpdate" discriminator, or "" for the zero value.
-func (u SessionUpdate) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u SessionUpdate) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u SessionUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("SessionUpdate: no variant set; use NewSessionUpdate")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalSessionUpdateVariant(dec, &u.value)
-}
-
-// unmarshalSessionUpdateVariant decodes a SessionUpdateVariant by its "sessionUpdate" member; it backs Unmarshalers.
-func unmarshalSessionUpdateVariant(dec *jsontext.Decoder, out *SessionUpdateVariant) error {
+// unmarshalSessionUpdate decodes a SessionUpdate by its "sessionUpdate" member. [Unmarshalers] holds it.
+func unmarshalSessionUpdate(dec *jsontext.Decoder, out *SessionUpdate) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -4337,7 +3687,7 @@ func (v SessionUpdateStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
 
 // UnmarshalJSONFrom implements [json.UnmarshalerFrom].
 func (v *SessionUpdateStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return union.UnspliceTag(dec, "sessionUpdate", "state_update", &v.Value)
+	return union.UnspliceTag(dec, "sessionUpdate", "state_update", &v.Value, unmarshalers)
 }
 
 // SessionUpdateToolCallContentChunk is a streamed item of tool-call content.
@@ -5213,70 +4563,21 @@ func (SessionUpdateCustom) sessionUpdateVariant() {}
 // Tag returns the "sessionUpdate" member.
 func (v SessionUpdateCustom) Tag() string { return v.SessionUpdate }
 
-// PlanUpdateContent is a tagged union discriminated by the "type" member. Use [NewPlanUpdateContent]
-// or a type switch on [PlanUpdateContent.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// PlanUpdateContent is a union discriminated by the "type" member. A nil PlanUpdateContent encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [PlanUpdateContentItems]
+//   - [PlanUpdateContentMarkdown]
+//   - [PlanUpdateContentCustom]
 //
 // Updated content for a plan.
-type PlanUpdateContent struct{ value PlanUpdateContentVariant }
-
-// PlanUpdateContentVariant is implemented by [PlanUpdateContentItems], [PlanUpdateContentMarkdown], [PlanUpdateContentCustom].
-type PlanUpdateContentVariant interface {
+type PlanUpdateContent interface {
 	planUpdateContentVariant()
 	Tag() string
 }
 
-// PlanUpdateContentVariants is the set of PlanUpdateContent variant types. It lists the types
-// themselves: a pointer to a variant also has the PlanUpdateContentVariant
-// methods, but is not one.
-type PlanUpdateContentVariants interface {
-	PlanUpdateContentItems |
-		PlanUpdateContentMarkdown |
-		PlanUpdateContentCustom
-	PlanUpdateContentVariant
-}
-
-// NewPlanUpdateContent wraps a variant.
-func NewPlanUpdateContent[T PlanUpdateContentVariants](v T) PlanUpdateContent {
-	return PlanUpdateContent{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u PlanUpdateContent) Variant() PlanUpdateContentVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u PlanUpdateContent) As[T PlanUpdateContentVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u PlanUpdateContent) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u PlanUpdateContent) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u PlanUpdateContent) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("PlanUpdateContent: no variant set; use NewPlanUpdateContent")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalPlanUpdateContentVariant(dec, &u.value)
-}
-
-// unmarshalPlanUpdateContentVariant decodes a PlanUpdateContentVariant by its "type" member; it backs Unmarshalers.
-func unmarshalPlanUpdateContentVariant(dec *jsontext.Decoder, out *PlanUpdateContentVariant) error {
+// unmarshalPlanUpdateContent decodes a PlanUpdateContent by its "type" member. [Unmarshalers] holds it.
+func unmarshalPlanUpdateContent(dec *jsontext.Decoder, out *PlanUpdateContent) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -5403,9 +4704,16 @@ func (PlanUpdateContentCustom) planUpdateContentVariant() {}
 // Tag returns the "type" member.
 func (v PlanUpdateContentCustom) Tag() string { return v.Type }
 
-// CursorAnchor is a tagged union discriminated by the "type" member. Use [NewCursorAnchor]
-// or a type switch on [CursorAnchor.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// CursorAnchor is a union discriminated by the "type" member. A nil CursorAnchor encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [CursorAnchorUserMessage]
+//   - [CursorAnchorAgentMessage]
+//   - [CursorAnchorAgentThought]
+//   - [CursorAnchorSessionMessage]
+//   - [CursorAnchorToolCall]
+//   - [CursorAnchorCompaction]
+//   - [CursorAnchorCustom]
 //
 // Where a session cursor is, relative to an entity the Client holds.
 //
@@ -5418,64 +4726,13 @@ func (v PlanUpdateContentCustom) Tag() string { return v.Type }
 // Experimental: not part of the spec yet; it may change or be removed.
 //
 // [Session Cursors RFD]: https://agentclientprotocol.com/rfds/session-cursors
-type CursorAnchor struct{ value CursorAnchorVariant }
-
-// CursorAnchorVariant is implemented by [CursorAnchorUserMessage], [CursorAnchorAgentMessage], [CursorAnchorAgentThought], [CursorAnchorSessionMessage], [CursorAnchorToolCall], [CursorAnchorCompaction], [CursorAnchorCustom].
-type CursorAnchorVariant interface {
+type CursorAnchor interface {
 	cursorAnchorVariant()
 	Tag() string
 }
 
-// CursorAnchorVariants is the set of CursorAnchor variant types. It lists the types
-// themselves: a pointer to a variant also has the CursorAnchorVariant
-// methods, but is not one.
-type CursorAnchorVariants interface {
-	CursorAnchorUserMessage |
-		CursorAnchorAgentMessage |
-		CursorAnchorAgentThought |
-		CursorAnchorSessionMessage |
-		CursorAnchorToolCall |
-		CursorAnchorCompaction |
-		CursorAnchorCustom
-	CursorAnchorVariant
-}
-
-// NewCursorAnchor wraps a variant.
-func NewCursorAnchor[T CursorAnchorVariants](v T) CursorAnchor { return CursorAnchor{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u CursorAnchor) Variant() CursorAnchorVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u CursorAnchor) As[T CursorAnchorVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u CursorAnchor) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u CursorAnchor) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u CursorAnchor) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("CursorAnchor: no variant set; use NewCursorAnchor")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *CursorAnchor) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalCursorAnchorVariant(dec, &u.value)
-}
-
-// unmarshalCursorAnchorVariant decodes a CursorAnchorVariant by its "type" member; it backs Unmarshalers.
-func unmarshalCursorAnchorVariant(dec *jsontext.Decoder, out *CursorAnchorVariant) error {
+// unmarshalCursorAnchor decodes a CursorAnchor by its "type" member. [Unmarshalers] holds it.
+func unmarshalCursorAnchor(dec *jsontext.Decoder, out *CursorAnchor) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -5727,9 +4984,13 @@ func (CursorAnchorCustom) cursorAnchorVariant() {}
 // Tag returns the "type" member.
 func (v CursorAnchorCustom) Tag() string { return v.Type }
 
-// MCPServer is a tagged union discriminated by the "type" member. Use [NewMCPServer]
-// or a type switch on [MCPServer.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// MCPServer is a union discriminated by the "type" member. A nil MCPServer encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [MCPServerHTTP]
+//   - [MCPServerACP]
+//   - [MCPServerStdio]
+//   - [MCPServerCustom]
 //
 // Configuration for connecting to an MCP (Model Context Protocol) server.
 //
@@ -5739,61 +5000,13 @@ func (v CursorAnchorCustom) Tag() string { return v.Type }
 // See protocol docs: [MCP Servers]
 //
 // [MCP Servers]: https://agentclientprotocol.com/protocol/v2/draft/session-setup#mcp-servers
-type MCPServer struct{ value MCPServerVariant }
-
-// MCPServerVariant is implemented by [MCPServerHTTP], [MCPServerACP], [MCPServerStdio], [MCPServerCustom].
-type MCPServerVariant interface {
+type MCPServer interface {
 	mcpServerVariant()
 	Tag() string
 }
 
-// MCPServerVariants is the set of MCPServer variant types. It lists the types
-// themselves: a pointer to a variant also has the MCPServerVariant
-// methods, but is not one.
-type MCPServerVariants interface {
-	MCPServerHTTP |
-		MCPServerACP |
-		MCPServerStdio |
-		MCPServerCustom
-	MCPServerVariant
-}
-
-// NewMCPServer wraps a variant.
-func NewMCPServer[T MCPServerVariants](v T) MCPServer { return MCPServer{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u MCPServer) Variant() MCPServerVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u MCPServer) As[T MCPServerVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u MCPServer) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u MCPServer) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u MCPServer) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("MCPServer: no variant set; use NewMCPServer")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *MCPServer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalMCPServerVariant(dec, &u.value)
-}
-
-// unmarshalMCPServerVariant decodes a MCPServerVariant by its "type" member; it backs Unmarshalers.
-func unmarshalMCPServerVariant(dec *jsontext.Decoder, out *MCPServerVariant) error {
+// unmarshalMCPServer decodes a MCPServer by its "type" member. [Unmarshalers] holds it.
+func unmarshalMCPServer(dec *jsontext.Decoder, out *MCPServer) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -5974,72 +5187,21 @@ func (v MCPServerCustom) Tag() string { return v.Type }
 // `session/set_config_option`, an unknown `configId`, a `type` that does not match the
 // option, or a value that is not allowed is ignored instead of rejected.
 //
-// InitialSessionConfigOption is a tagged union discriminated by the "type" member. Use [NewInitialSessionConfigOption]
-// or a type switch on [InitialSessionConfigOption.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// InitialSessionConfigOption is a union discriminated by the "type" member. A nil InitialSessionConfigOption encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [InitialSessionConfigOptionID]
+//   - [InitialSessionConfigOptionBoolean]
+//   - [InitialSessionConfigOptionCustom]
 //
 // Experimental: not part of the spec yet; it may change or be removed.
-type InitialSessionConfigOption struct {
-	value InitialSessionConfigOptionVariant
-}
-
-// InitialSessionConfigOptionVariant is implemented by [InitialSessionConfigOptionID], [InitialSessionConfigOptionBoolean], [InitialSessionConfigOptionCustom].
-type InitialSessionConfigOptionVariant interface {
+type InitialSessionConfigOption interface {
 	initialSessionConfigOptionVariant()
 	Tag() string
 }
 
-// InitialSessionConfigOptionVariants is the set of InitialSessionConfigOption variant types. It lists the types
-// themselves: a pointer to a variant also has the InitialSessionConfigOptionVariant
-// methods, but is not one.
-type InitialSessionConfigOptionVariants interface {
-	InitialSessionConfigOptionID |
-		InitialSessionConfigOptionBoolean |
-		InitialSessionConfigOptionCustom
-	InitialSessionConfigOptionVariant
-}
-
-// NewInitialSessionConfigOption wraps a variant.
-func NewInitialSessionConfigOption[T InitialSessionConfigOptionVariants](v T) InitialSessionConfigOption {
-	return InitialSessionConfigOption{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u InitialSessionConfigOption) Variant() InitialSessionConfigOptionVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u InitialSessionConfigOption) As[T InitialSessionConfigOptionVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u InitialSessionConfigOption) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u InitialSessionConfigOption) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u InitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("InitialSessionConfigOption: no variant set; use NewInitialSessionConfigOption")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *InitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalInitialSessionConfigOptionVariant(dec, &u.value)
-}
-
-// unmarshalInitialSessionConfigOptionVariant decodes a InitialSessionConfigOptionVariant by its "type" member; it backs Unmarshalers.
-func unmarshalInitialSessionConfigOptionVariant(dec *jsontext.Decoder, out *InitialSessionConfigOptionVariant) error {
+// unmarshalInitialSessionConfigOption decodes a InitialSessionConfigOption by its "type" member. [Unmarshalers] holds it.
+func unmarshalInitialSessionConfigOption(dec *jsontext.Decoder, out *InitialSessionConfigOption) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -6157,66 +5319,22 @@ func (InitialSessionConfigOptionCustom) initialSessionConfigOptionVariant() {}
 // Tag returns the "type" member.
 func (v InitialSessionConfigOptionCustom) Tag() string { return v.Type }
 
-// ReplayFrom is a tagged union discriminated by the "type" member. Use [NewReplayFrom]
-// or a type switch on [ReplayFrom.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// ReplayFrom is a union discriminated by the "type" member. A nil ReplayFrom encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [ReplayFromStart]
+//   - [ReplayFromCustom]
 //
 // Inclusive cursor describing where replayed session history begins.
 //
 // Replay includes the position identified by the cursor.
-type ReplayFrom struct{ value ReplayFromVariant }
-
-// ReplayFromVariant is implemented by [ReplayFromStart], [ReplayFromCustom].
-type ReplayFromVariant interface {
+type ReplayFrom interface {
 	replayFromVariant()
 	Tag() string
 }
 
-// ReplayFromVariants is the set of ReplayFrom variant types. It lists the types
-// themselves: a pointer to a variant also has the ReplayFromVariant
-// methods, but is not one.
-type ReplayFromVariants interface {
-	ReplayFromStart |
-		ReplayFromCustom
-	ReplayFromVariant
-}
-
-// NewReplayFrom wraps a variant.
-func NewReplayFrom[T ReplayFromVariants](v T) ReplayFrom { return ReplayFrom{value: v} }
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u ReplayFrom) Variant() ReplayFromVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u ReplayFrom) As[T ReplayFromVariants]() (T, bool) { v, ok := u.value.(T); return v, ok }
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u ReplayFrom) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u ReplayFrom) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u ReplayFrom) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("ReplayFrom: no variant set; use NewReplayFrom")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *ReplayFrom) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalReplayFromVariant(dec, &u.value)
-}
-
-// unmarshalReplayFromVariant decodes a ReplayFromVariant by its "type" member; it backs Unmarshalers.
-func unmarshalReplayFromVariant(dec *jsontext.Decoder, out *ReplayFromVariant) error {
+// unmarshalReplayFrom decodes a ReplayFrom by its "type" member. [Unmarshalers] holds it.
+func unmarshalReplayFrom(dec *jsontext.Decoder, out *ReplayFrom) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -6293,9 +5411,12 @@ func (ReplayFromCustom) replayFromVariant() {}
 // Tag returns the "type" member.
 func (v ReplayFromCustom) Tag() string { return v.Type }
 
-// SetSessionConfigOptionRequest is a tagged union discriminated by the "type" member. Use [NewSetSessionConfigOptionRequest]
-// or a type switch on [SetSessionConfigOptionRequest.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
+// SetSessionConfigOptionRequest is a union discriminated by the "type" member. A nil SetSessionConfigOptionRequest encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [SetSessionConfigOptionRequestID]
+//   - [SetSessionConfigOptionRequestBoolean]
+//   - [SetSessionConfigOptionRequestCustom]
 //
 // Request parameters for setting a session configuration option.
 //
@@ -6309,67 +5430,13 @@ func (v ReplayFromCustom) Tag() string { return v.Type }
 // See protocol docs: [Session Config Options]
 //
 // [Session Config Options]: https://agentclientprotocol.com/protocol/v2/draft/session-config-options#setting-a-config-option
-type SetSessionConfigOptionRequest struct {
-	value SetSessionConfigOptionRequestVariant
-}
-
-// SetSessionConfigOptionRequestVariant is implemented by [SetSessionConfigOptionRequestID], [SetSessionConfigOptionRequestBoolean], [SetSessionConfigOptionRequestCustom].
-type SetSessionConfigOptionRequestVariant interface {
+type SetSessionConfigOptionRequest interface {
 	setSessionConfigOptionRequestVariant()
 	Tag() string
 }
 
-// SetSessionConfigOptionRequestVariants is the set of SetSessionConfigOptionRequest variant types. It lists the types
-// themselves: a pointer to a variant also has the SetSessionConfigOptionRequestVariant
-// methods, but is not one.
-type SetSessionConfigOptionRequestVariants interface {
-	SetSessionConfigOptionRequestID |
-		SetSessionConfigOptionRequestBoolean |
-		SetSessionConfigOptionRequestCustom
-	SetSessionConfigOptionRequestVariant
-}
-
-// NewSetSessionConfigOptionRequest wraps a variant.
-func NewSetSessionConfigOptionRequest[T SetSessionConfigOptionRequestVariants](v T) SetSessionConfigOptionRequest {
-	return SetSessionConfigOptionRequest{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u SetSessionConfigOptionRequest) Variant() SetSessionConfigOptionRequestVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u SetSessionConfigOptionRequest) As[T SetSessionConfigOptionRequestVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "type" discriminator, or "" for the zero value.
-func (u SetSessionConfigOptionRequest) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u SetSessionConfigOptionRequest) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u SetSessionConfigOptionRequest) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("SetSessionConfigOptionRequest: no variant set; use NewSetSessionConfigOptionRequest")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *SetSessionConfigOptionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalSetSessionConfigOptionRequestVariant(dec, &u.value)
-}
-
-// unmarshalSetSessionConfigOptionRequestVariant decodes a SetSessionConfigOptionRequestVariant by its "type" member; it backs Unmarshalers.
-func unmarshalSetSessionConfigOptionRequestVariant(dec *jsontext.Decoder, out *SetSessionConfigOptionRequestVariant) error {
+// unmarshalSetSessionConfigOptionRequest decodes a SetSessionConfigOptionRequest by its "type" member. [Unmarshalers] holds it.
+func unmarshalSetSessionConfigOptionRequest(dec *jsontext.Decoder, out *SetSessionConfigOptionRequest) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -6495,70 +5562,19 @@ func (v SetSessionConfigOptionRequestCustom) Tag() string { return v.Type }
 
 // RequestPermissionOutcome is the outcome of a permission request.
 //
-// RequestPermissionOutcome is a tagged union discriminated by the "outcome" member. Use [NewRequestPermissionOutcome]
-// or a type switch on [RequestPermissionOutcome.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type RequestPermissionOutcome struct {
-	value RequestPermissionOutcomeVariant
-}
-
-// RequestPermissionOutcomeVariant is implemented by [RequestPermissionOutcomeCancelled], [RequestPermissionOutcomeSelected], [RequestPermissionOutcomeCustom].
-type RequestPermissionOutcomeVariant interface {
+// RequestPermissionOutcome is a union discriminated by the "outcome" member. A nil RequestPermissionOutcome encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [RequestPermissionOutcomeCancelled]
+//   - [RequestPermissionOutcomeSelected]
+//   - [RequestPermissionOutcomeCustom]
+type RequestPermissionOutcome interface {
 	requestPermissionOutcomeVariant()
 	Tag() string
 }
 
-// RequestPermissionOutcomeVariants is the set of RequestPermissionOutcome variant types. It lists the types
-// themselves: a pointer to a variant also has the RequestPermissionOutcomeVariant
-// methods, but is not one.
-type RequestPermissionOutcomeVariants interface {
-	RequestPermissionOutcomeCancelled |
-		RequestPermissionOutcomeSelected |
-		RequestPermissionOutcomeCustom
-	RequestPermissionOutcomeVariant
-}
-
-// NewRequestPermissionOutcome wraps a variant.
-func NewRequestPermissionOutcome[T RequestPermissionOutcomeVariants](v T) RequestPermissionOutcome {
-	return RequestPermissionOutcome{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u RequestPermissionOutcome) Variant() RequestPermissionOutcomeVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u RequestPermissionOutcome) As[T RequestPermissionOutcomeVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "outcome" discriminator, or "" for the zero value.
-func (u RequestPermissionOutcome) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u RequestPermissionOutcome) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u RequestPermissionOutcome) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("RequestPermissionOutcome: no variant set; use NewRequestPermissionOutcome")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *RequestPermissionOutcome) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalRequestPermissionOutcomeVariant(dec, &u.value)
-}
-
-// unmarshalRequestPermissionOutcomeVariant decodes a RequestPermissionOutcomeVariant by its "outcome" member; it backs Unmarshalers.
-func unmarshalRequestPermissionOutcomeVariant(dec *jsontext.Decoder, out *RequestPermissionOutcomeVariant) error {
+// unmarshalRequestPermissionOutcome decodes a RequestPermissionOutcome by its "outcome" member. [Unmarshalers] holds it.
+func unmarshalRequestPermissionOutcome(dec *jsontext.Decoder, out *RequestPermissionOutcome) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -6670,71 +5686,20 @@ func (v RequestPermissionOutcomeCustom) Tag() string { return v.Outcome }
 
 // CreateElicitationResponse is a response from the Client to an elicitation request.
 //
-// CreateElicitationResponse is a tagged union discriminated by the "action" member. Use [NewCreateElicitationResponse]
-// or a type switch on [CreateElicitationResponse.Variant] to work with it. The zero value holds no
-// variant: an omitzero field omits it, and encoding it anywhere else fails.
-type CreateElicitationResponse struct {
-	value CreateElicitationResponseVariant
-}
-
-// CreateElicitationResponseVariant is implemented by [CreateElicitationResponseAccept], [CreateElicitationResponseDecline], [CreateElicitationResponseCancel], [CreateElicitationResponseCustom].
-type CreateElicitationResponseVariant interface {
+// CreateElicitationResponse is a union discriminated by the "action" member. A nil CreateElicitationResponse encodes as
+// null, and omitzero omits it. A type switch reads its variants:
+//
+//   - [CreateElicitationResponseAccept]
+//   - [CreateElicitationResponseDecline]
+//   - [CreateElicitationResponseCancel]
+//   - [CreateElicitationResponseCustom]
+type CreateElicitationResponse interface {
 	createElicitationResponseVariant()
 	Tag() string
 }
 
-// CreateElicitationResponseVariants is the set of CreateElicitationResponse variant types. It lists the types
-// themselves: a pointer to a variant also has the CreateElicitationResponseVariant
-// methods, but is not one.
-type CreateElicitationResponseVariants interface {
-	CreateElicitationResponseAccept |
-		CreateElicitationResponseDecline |
-		CreateElicitationResponseCancel |
-		CreateElicitationResponseCustom
-	CreateElicitationResponseVariant
-}
-
-// NewCreateElicitationResponse wraps a variant.
-func NewCreateElicitationResponse[T CreateElicitationResponseVariants](v T) CreateElicitationResponse {
-	return CreateElicitationResponse{value: v}
-}
-
-// Variant returns the wrapped variant, or nil for the zero value.
-func (u CreateElicitationResponse) Variant() CreateElicitationResponseVariant { return u.value }
-
-// As returns the variant if it is a T, like a type assertion on Variant
-// with T checked against the union's variants at compile time.
-func (u CreateElicitationResponse) As[T CreateElicitationResponseVariants]() (T, bool) {
-	v, ok := u.value.(T)
-	return v, ok
-}
-
-// Tag returns the "action" discriminator, or "" for the zero value.
-func (u CreateElicitationResponse) Tag() string {
-	if u.value == nil {
-		return ""
-	}
-	return u.value.Tag()
-}
-
-// IsZero reports whether no variant is set, so omitzero omits the field.
-func (u CreateElicitationResponse) IsZero() bool { return u.value == nil }
-
-// MarshalJSONTo implements [json.MarshalerTo].
-func (u CreateElicitationResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.value == nil {
-		return errors.New("CreateElicitationResponse: no variant set; use NewCreateElicitationResponse")
-	}
-	return json.MarshalEncode(enc, u.value)
-}
-
-// UnmarshalJSONFrom implements [json.UnmarshalerFrom].
-func (u *CreateElicitationResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return unmarshalCreateElicitationResponseVariant(dec, &u.value)
-}
-
-// unmarshalCreateElicitationResponseVariant decodes a CreateElicitationResponseVariant by its "action" member; it backs Unmarshalers.
-func unmarshalCreateElicitationResponseVariant(dec *jsontext.Decoder, out *CreateElicitationResponseVariant) error {
+// unmarshalCreateElicitationResponse decodes a CreateElicitationResponse by its "action" member. [Unmarshalers] holds it.
+func unmarshalCreateElicitationResponse(dec *jsontext.Decoder, out *CreateElicitationResponse) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return err
@@ -7199,36 +6164,36 @@ func (v *ProxyResponseErrorID) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// Unmarshalers returns the unmarshalers that decode the tagged-union variant
-// interfaces directly, for callers that declare fields of those interface
-// types instead of the wrapper structs:
+// Unmarshalers returns the unmarshalers that decode the union interfaces. The
+// generated types use them for their own fields. Pass them to decode a union
+// value, or a type of your own with a union field:
 //
-//	json.Unmarshal(data, &v, json.WithUnmarshalers(schema.Unmarshalers()))
+//	json.Unmarshal(data, &v, json.WithUnmarshalers(acp.Unmarshalers()))
 func Unmarshalers() *json.Unmarshalers { return unmarshalers }
 
 var unmarshalers = json.JoinUnmarshalers(
-	json.UnmarshalFromFunc(unmarshalRequestPermissionSubjectVariant),
-	json.UnmarshalFromFunc(unmarshalToolCallContentVariant),
-	json.UnmarshalFromFunc(unmarshalContentBlockVariant),
-	json.UnmarshalFromFunc(unmarshalDiffChangeVariant),
-	json.UnmarshalFromFunc(unmarshalElicitationPropertySchemaVariant),
-	json.UnmarshalFromFunc(unmarshalMultiSelectItemsVariant),
-	json.UnmarshalFromFunc(unmarshalAuthMethodVariant),
-	json.UnmarshalFromFunc(unmarshalSessionConfigOptionVariant),
-	json.UnmarshalFromFunc(unmarshalAvailableCommandVariant),
-	json.UnmarshalFromFunc(unmarshalAvailableCommandInputVariant),
-	json.UnmarshalFromFunc(unmarshalStateUpdateVariant),
-	json.UnmarshalFromFunc(unmarshalBackgroundWorkVariant),
-	json.UnmarshalFromFunc(unmarshalIdleStateUpdateVariant),
-	json.UnmarshalFromFunc(unmarshalSessionUpdateVariant),
-	json.UnmarshalFromFunc(unmarshalPlanUpdateContentVariant),
-	json.UnmarshalFromFunc(unmarshalCursorAnchorVariant),
-	json.UnmarshalFromFunc(unmarshalMCPServerVariant),
-	json.UnmarshalFromFunc(unmarshalInitialSessionConfigOptionVariant),
-	json.UnmarshalFromFunc(unmarshalReplayFromVariant),
-	json.UnmarshalFromFunc(unmarshalSetSessionConfigOptionRequestVariant),
-	json.UnmarshalFromFunc(unmarshalRequestPermissionOutcomeVariant),
-	json.UnmarshalFromFunc(unmarshalCreateElicitationResponseVariant),
+	json.UnmarshalFromFunc(unmarshalRequestPermissionSubject),
+	json.UnmarshalFromFunc(unmarshalToolCallContent),
+	json.UnmarshalFromFunc(unmarshalContentBlock),
+	json.UnmarshalFromFunc(unmarshalDiffChange),
+	json.UnmarshalFromFunc(unmarshalElicitationPropertySchema),
+	json.UnmarshalFromFunc(unmarshalMultiSelectItems),
+	json.UnmarshalFromFunc(unmarshalAuthMethod),
+	json.UnmarshalFromFunc(unmarshalSessionConfigOption),
+	json.UnmarshalFromFunc(unmarshalAvailableCommand),
+	json.UnmarshalFromFunc(unmarshalAvailableCommandInput),
+	json.UnmarshalFromFunc(unmarshalStateUpdate),
+	json.UnmarshalFromFunc(unmarshalBackgroundWork),
+	json.UnmarshalFromFunc(unmarshalIdleStateUpdate),
+	json.UnmarshalFromFunc(unmarshalSessionUpdate),
+	json.UnmarshalFromFunc(unmarshalPlanUpdateContent),
+	json.UnmarshalFromFunc(unmarshalCursorAnchor),
+	json.UnmarshalFromFunc(unmarshalMCPServer),
+	json.UnmarshalFromFunc(unmarshalInitialSessionConfigOption),
+	json.UnmarshalFromFunc(unmarshalReplayFrom),
+	json.UnmarshalFromFunc(unmarshalSetSessionConfigOptionRequest),
+	json.UnmarshalFromFunc(unmarshalRequestPermissionOutcome),
+	json.UnmarshalFromFunc(unmarshalCreateElicitationResponse),
 )
 
 // actionTagged is the wire form of a variant tagged by its "action" member.
@@ -7241,7 +6206,7 @@ type actionTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalActionTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w actionTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7261,7 +6226,7 @@ type operationTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalOperationTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w operationTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7281,7 +6246,7 @@ type outcomeTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalOutcomeTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w outcomeTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7301,7 +6266,7 @@ type sessionUpdateTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalSessionUpdateTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w sessionUpdateTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7321,7 +6286,7 @@ type stateTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalStateTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w stateTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7341,7 +6306,7 @@ type stopReasonTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalStopReasonTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w stopReasonTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {
@@ -7361,7 +6326,7 @@ type typeTagged[F any] struct {
 // unless the tag is want; name is the variant's Go type, for the error.
 func unmarshalTypeTagged[F any](dec *jsontext.Decoder, name, want string, out *F) error {
 	var w typeTagged[F]
-	if err := json.UnmarshalDecode(dec, &w); err != nil {
+	if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil {
 		return err
 	}
 	if w.Tag != want {

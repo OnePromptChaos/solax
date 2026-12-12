@@ -149,7 +149,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	defer s.Close(ctx)
 
 	evs := started(t, s)
-	cmds, _ := evs[0].Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	cmds, _ := evs[0].Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	if got := len(cmds.AvailableCommands); got != 9 {
 		t.Fatalf("commands = %+v, want 9 (2 builtin + 2 discovered + 5 terminal)", cmds.AvailableCommands)
 	}
@@ -176,7 +176,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawUnsup bool
 	for _, e := range evs {
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "command_unsupported" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
 	}
@@ -195,7 +195,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		if agenttest.TurnStarted(e) && e.TurnID != "c2" {
 			t.Fatalf("/compact started turn %q, want only its own turn c2", e.TurnID)
 		}
-		if c, ok := e.Update.As[acp.SessionUpdateCompactionUpdate](); ok && c.Status.Or("") == acp.CompactionStatusCompleted {
+		if c, ok := e.Update.(acp.SessionUpdateCompactionUpdate); ok && c.Status.Or("") == acp.CompactionStatusCompleted {
 			sawCompact = true
 		}
 	}
@@ -210,7 +210,7 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawNotify bool
 	for _, e := range evs {
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && n.Title == "Thinking: full text" && n.Severity == acp.NoticeSeverityInfo {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && n.Title == "Thinking: full text" && n.Severity == acp.NoticeSeverityInfo {
 			sawNotify = true
 		}
 	}
@@ -418,7 +418,7 @@ func TestCompactOutcomes(t *testing.T) {
 			if agenttest.TurnStarted(e) && e.TurnID != "c-"+tc.args {
 				t.Fatalf("/compact %s opened another turn: %+v", tc.args, evs)
 			}
-			switch u := e.Update.Variant().(type) {
+			switch u := e.Update.(type) {
 			case acp.SessionUpdateCompactionUpdate:
 				if u.Status.Or("") == acp.CompactionStatusInProgress {
 					continue
@@ -498,7 +498,7 @@ done
 	evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var userMsgs []string
 	for _, e := range evs {
-		if _, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok {
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
 			userMsgs = append(userMsgs, agenttest.ID(e.Update)+"="+agenttest.Text(e.Update))
 		}
 	}

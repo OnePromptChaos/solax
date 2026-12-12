@@ -19,8 +19,8 @@ func TestUpdatesAreValidACP(t *testing.T) {
 		Status:     optional.Of(acp.ToolCallStatusFailed),
 		RawInput:   []byte(`{"path":"/a.go"}`),
 		Content: optional.Of([]acp.ToolCallContent{
-			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeModify{Path: "/a.go"}), "--- a/a.go\n+++ b/a.go\n"),
-			protocol.FileDiff(acp.NewDiffChange(acp.DiffChangeMove{OldPath: "/b.go", Path: "/c.go"}), ""),
+			protocol.FileDiff(acp.DiffChangeModify{Path: "/a.go"}, "--- a/a.go\n+++ b/a.go\n"),
+			protocol.FileDiff(acp.DiffChangeMove{OldPath: "/b.go", Path: "/c.go"}, ""),
 		}),
 		Meta: protocol.ToolMeta{Class: protocol.ToolScript, ExitCode: &exit, Declined: true, Parent: "c0"}.Meta(),
 	}
@@ -39,7 +39,7 @@ func TestUpdatesAreValidACP(t *testing.T) {
 		"end turn":       protocol.EndTurn("done", &acp.Usage{InputTokens: 3, OutputTokens: 4, TotalTokens: 7}),
 		"cancelled":      protocol.Cancelled(nil),
 		"failed":         protocol.Failed("boom", nil),
-		"tool call":      acp.NewSessionUpdate(call),
+		"tool call":      call,
 		"tool chunk":     protocol.ToolOutputChunk("c1", "out"),
 		"commands":       command.Update([]command.Command{{Name: "build", ArgsHint: "<target>"}, {Name: "review", Source: command.SourceSkill}}),
 		"session start":  protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}}.Update(),
@@ -66,7 +66,7 @@ func TestTurnFacts(t *testing.T) {
 	for _, answer := range []string{"done", ""} {
 		end, _ := roundTrip(t, protocol.NewEvent("t", protocol.EndTurn(answer, nil)))
 		idle, _ := protocol.StateOf(end.Update).(acp.StateUpdateIdle)
-		v, ok := idle.Value.As[acp.IdleStateUpdateEndTurn]()
+		v, ok := idle.Value.(acp.IdleStateUpdateEndTurn)
 		if got, has := protocol.Answer(v); !ok || !has || got != answer {
 			t.Fatalf("answer of %+v = %q (%v), want %q", end.Update, got, has, answer)
 		}
@@ -81,11 +81,11 @@ func TestTurnFacts(t *testing.T) {
 
 func TestNoticeCode(t *testing.T) {
 	e, _ := roundTrip(t, protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityError, protocol.NoticeInputDropped, "not sent")))
-	n, ok := e.Update.As[acp.SessionUpdateNotice]()
+	n, ok := e.Update.(acp.SessionUpdateNotice)
 	if !ok || protocol.NoticeCode(n) != protocol.NoticeInputDropped || n.Title != "not sent" {
 		t.Fatalf("notice = %+v", e.Update)
 	}
-	if u, _ := protocol.Notice(acp.NoticeSeverityInfo, "", "plain").As[acp.SessionUpdateNotice](); u.Meta != nil {
+	if u, _ := protocol.Notice(acp.NoticeSeverityInfo, "", "plain").(acp.SessionUpdateNotice); u.Meta != nil {
 		t.Fatalf("notice without a code has _meta %v", u.Meta)
 	}
 }
@@ -98,7 +98,7 @@ func TestLifecycleOf(t *testing.T) {
 	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("lifecycle = %+v (%v), want %+v", got, ok, want)
 	}
-	foreign := acp.NewSessionUpdate(acp.SessionUpdateCustom{SessionUpdate: "_example/new"})
+	foreign := acp.SessionUpdateCustom{SessionUpdate: "_example/new"}
 	if _, ok := protocol.LifecycleOf(foreign); ok {
 		t.Fatal("a foreign custom update is a lifecycle update")
 	}
@@ -106,9 +106,9 @@ func TestLifecycleOf(t *testing.T) {
 
 func TestText(t *testing.T) {
 	content := []acp.ContentBlock{
-		acp.NewContentBlock(acp.ContentBlockText{Text: "a"}),
-		acp.NewContentBlock(acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}),
-		acp.NewContentBlock(acp.ContentBlockText{Text: "b"}),
+		acp.ContentBlockText{Text: "a"},
+		acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"},
+		acp.ContentBlockText{Text: "b"},
 	}
 	if got := protocol.Text(content); got != "ab" {
 		t.Fatalf("Text = %q, want ab", got)

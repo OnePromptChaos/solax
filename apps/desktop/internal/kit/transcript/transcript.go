@@ -91,7 +91,7 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 		before := len(t.blocks)
 		var origin *protocol.Event
 		ends := false
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateUserMessage:
 			if text := strings.TrimSpace(protocol.Text(u.Content.Or(nil))); text != "" {
 				t.blocks = append(t.blocks, Block{kind: blockUser, key: string(u.MessageID), text: text})
@@ -136,9 +136,9 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 				t.note(Block{key: noteKey(*e), text: u.Title, warn: true})
 			}
 		case acp.SessionUpdateStateUpdate:
-			if idle, ok := u.Value.As[acp.StateUpdateIdle](); ok {
+			if idle, ok := u.Value.(acp.StateUpdateIdle); ok {
 				t.endTurn(idle)
-				if end, ok := idle.Value.As[acp.IdleStateUpdateError](); ok && end.Error != nil {
+				if end, ok := idle.Value.(acp.IdleStateUpdateError); ok && end.Error != nil {
 					t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(end.Error.Message), warn: true})
 				}
 				ends = true
@@ -188,7 +188,7 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 
 // agentWork reports whether u is a part of the work of the agent in a turn.
 func agentWork(u acp.SessionUpdate) bool {
-	switch u.Variant().(type) {
+	switch u.(type) {
 	case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought, acp.SessionUpdateToolCallUpdate,
 		acp.SessionUpdateCompactionUpdate, acp.SessionUpdatePlanUpdate:
 		return true
@@ -217,7 +217,7 @@ type stepRef struct{ block, step int }
 // endTurn ends the steps that still run when a turn ends.
 func (t *builder) endTurn(idle acp.StateUpdateIdle) {
 	status := acp.ToolCallStatusCancelled
-	if _, ok := idle.Value.As[acp.IdleStateUpdateEndTurn](); ok {
+	if _, ok := idle.Value.(acp.IdleStateUpdateEndTurn); ok {
 		status = acp.ToolCallStatusCompleted
 	}
 	for i := range t.blocks {
@@ -431,7 +431,7 @@ const legacyUserPrefix = "[user] "
 func chatInputEvents(msgs []protocol.Message, evs []protocol.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
-		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok {
+		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
 			if text := protocol.Text(u.Content.Or(nil)); text != "" {
 				echoes[text] = append(echoes[text], e.Seq)
 			}
@@ -552,8 +552,14 @@ func toolOutput(call acp.SessionUpdateToolCallUpdate) string {
 func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 	var out []acp.DiffChange
 	for _, c := range call.Content.Or(nil) {
-		if d, ok := c.As[acp.ToolCallContentDiff](); ok {
-			out = append(out, d.Changes...)
+		d, ok := c.(acp.ToolCallContentDiff)
+		if !ok {
+			continue
+		}
+		for _, change := range d.Changes {
+			if change != nil {
+				out = append(out, change)
+			}
 		}
 	}
 	return out
@@ -561,7 +567,7 @@ func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 
 // changedPath returns the path of the file after the change c.
 func changedPath(c acp.DiffChange) acp.AbsolutePath {
-	switch v := c.Variant().(type) {
+	switch v := c.(type) {
 	case acp.DiffChangeAdd:
 		return v.Path
 	case acp.DiffChangeDelete:
@@ -576,7 +582,7 @@ func changedPath(c acp.DiffChange) acp.AbsolutePath {
 
 // changeLine describes the change c, for example "modify /src/main.go".
 func changeLine(c acp.DiffChange) string {
-	if m, ok := c.As[acp.DiffChangeMove](); ok {
+	if m, ok := c.(acp.DiffChangeMove); ok {
 		return c.Tag() + " " + string(m.OldPath) + " → " + string(m.Path)
 	}
 	return c.Tag() + " " + string(changedPath(c))

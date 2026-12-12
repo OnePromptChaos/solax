@@ -47,15 +47,15 @@ func ToolOutput(text string) optional.Value[[]acp.ToolCallContent] {
 }
 
 func ToolOutputChunk(id, text string) acp.SessionUpdate {
-	return acp.NewSessionUpdate(acp.SessionUpdateToolCallContentChunk{ToolCallID: acp.ToolCallID(id), Content: toolText(text)})
+	return acp.SessionUpdateToolCallContentChunk{ToolCallID: acp.ToolCallID(id), Content: toolText(text)}
 }
 
 // ToolText returns the text output in the content of a tool call.
 func ToolText(content []acp.ToolCallContent) string {
 	var b strings.Builder
 	for _, c := range content {
-		if c, ok := c.As[acp.ToolCallContentContent](); ok {
-			if t, ok := c.Content.As[acp.ContentBlockText](); ok {
+		if c, ok := c.(acp.ToolCallContentContent); ok {
+			if t, ok := c.Content.(acp.ContentBlockText); ok {
 				b.WriteString(t.Text)
 			}
 		}
@@ -70,7 +70,7 @@ func FileDiff(change acp.DiffChange, patch string) acp.ToolCallContent {
 	if patch != "" {
 		d.Patch = &acp.DiffPatch{Format: acp.DiffPatchFormatGitPatch, Text: patch}
 	}
-	return acp.NewToolCallContent(d)
+	return d
 }
 
 // MergeToolCall applies the update next to the tool call prev. ACP sends a
@@ -112,5 +112,5 @@ func replace[T any](dst *optional.Value[T], src optional.Value[T]) {
 }
 
 func toolText(text string) acp.ToolCallContent {
-	return acp.NewToolCallContent(acp.ToolCallContentContent{Content: textBlock(text)})
+	return acp.ToolCallContentContent{Content: acp.ContentBlockText{Text: text}}
 }

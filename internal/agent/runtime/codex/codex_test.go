@@ -24,7 +24,7 @@ import (
 func startCommands(t *testing.T, s agent.Session) []command.Command {
 	t.Helper()
 	e := <-s.Events()
-	u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	if !ok {
 		t.Fatalf("first event = %+v, want available_commands_update", e)
 	}
@@ -350,7 +350,7 @@ done
 	var sawUnsup bool
 	for {
 		e := <-s.Events()
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "command_unsupported" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
 		if agenttest.TurnEnded(e) {
@@ -533,7 +533,7 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			if u, ok := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate](); ok {
+			if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
 				updates = append(updates, supported(command.FromACP(u.AvailableCommands)))
 			}
 		case <-timeout:
@@ -684,7 +684,7 @@ done
 	var sawPromptMsg, sawTurnStart bool
 	for !(sawPromptMsg && sawTurnStart) {
 		e := <-s.Events()
-		if u, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok && u.MessageID == "in_1" {
+		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "in_1" {
 			sawPromptMsg = true
 		}
 		if agenttest.TurnStarted(e) {
@@ -704,7 +704,7 @@ done
 	var userMsgs []string
 	for {
 		e := <-s.Events()
-		if _, ok := e.Update.As[acp.SessionUpdateUserMessage](); ok {
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
 			userMsgs = append(userMsgs, agenttest.ID(e.Update)+"="+agenttest.Text(e.Update))
 		}
 		if agenttest.TurnEnded(e) {

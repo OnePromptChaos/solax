@@ -147,7 +147,7 @@ func (ses *session) setEvents(evs []protocol.Event) {
 }
 
 func (ses *session) applySession(e protocol.Event) {
-	switch u := e.Update.Variant().(type) {
+	switch u := e.Update.(type) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		if len(u.AvailableCommands) > 0 {
 			ses.cmds = command.FromACP(u.AvailableCommands)
@@ -332,7 +332,7 @@ func (ses *session) add(e protocol.Event) {
 func (ses *session) stream(u acp.SessionUpdate) {
 	var id string
 	var l Live
-	switch c := u.Variant().(type) {
+	switch c := u.(type) {
 	case acp.SessionUpdateAgentMessageChunk:
 		id, l = string(c.MessageID), Live{Text: protocol.Text([]acp.ContentBlock{c.Content})}
 	case acp.SessionUpdateAgentThoughtChunk:
@@ -349,7 +349,7 @@ func (ses *session) stream(u acp.SessionUpdate) {
 // liveDone returns the ID of the streamed message or thought that u
 // completes.
 func liveDone(u acp.SessionUpdate) (string, bool) {
-	switch c := u.Variant().(type) {
+	switch c := u.(type) {
 	case acp.SessionUpdateAgentMessage:
 		return string(c.MessageID), !c.Content.IsZero()
 	case acp.SessionUpdateAgentThought:
@@ -367,7 +367,7 @@ func busyAfter(u acp.SessionUpdate) (busy, ok bool) {
 	case acp.StateUpdateIdle:
 		return false, true
 	}
-	return false, protocol.LifecycleKind(u.Tag()) == protocol.LifecycleExited
+	return false, u != nil && protocol.LifecycleKind(u.Tag()) == protocol.LifecycleExited
 }
 
 func (s *State) addSession(id string) *session {

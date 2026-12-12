@@ -219,9 +219,9 @@ func TestDroppedInputFailsWaitingTask(t *testing.T) {
 }
 
 func TestTaskCompletionReplacesPreview(t *testing.T) {
-	noAnswer := acp.NewSessionUpdate(acp.SessionUpdateStateUpdate{
-		Value: acp.NewStateUpdate(acp.StateUpdateIdle{Value: acp.NewIdleStateUpdate(acp.IdleStateUpdateEndTurn{})}),
-	})
+	noAnswer := acp.SessionUpdateStateUpdate{
+		Value: acp.StateUpdateIdle{Value: acp.IdleStateUpdateEndTurn{}},
+	}
 	for _, tc := range []struct {
 		name string
 		end  acp.SessionUpdate

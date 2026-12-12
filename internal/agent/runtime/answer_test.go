@@ -101,7 +101,7 @@ func TestTurnAnswer(t *testing.T) {
 					if !ok {
 						continue
 					}
-					end, ok := idle.Value.As[acp.IdleStateUpdateEndTurn]()
+					end, ok := idle.Value.(acp.IdleStateUpdateEndTurn)
 					if !ok {
 						t.Fatalf("turn ended with %s, want end_turn", idle.Value.Tag())
 					}

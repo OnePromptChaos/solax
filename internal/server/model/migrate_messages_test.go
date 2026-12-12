@@ -38,10 +38,10 @@ func TestMigrateAddsMessageUpdates(t *testing.T) {
 	}
 	children := map[ID]protocol.Child{}
 	for _, m := range msgs {
-		if m.Update.IsZero() {
+		if m.Update == nil {
 			continue
 		}
-		u, ok := m.Update.As[acp.SessionUpdateSubagentUpdate]()
+		u, ok := m.Update.(acp.SessionUpdateSubagentUpdate)
 		c, isChild := protocol.ChildOf(u)
 		if !ok || !isChild {
 			t.Fatalf("message %s has update %s, want a child", m.ID, m.Update.Tag())

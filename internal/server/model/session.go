@@ -113,7 +113,7 @@ func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]comma
 	if err != nil {
 		return nil, err
 	}
-	u, _ := e.Update.As[acp.SessionUpdateAvailableCommandsUpdate]()
+	u, _ := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	return command.FromACP(u.AvailableCommands), nil
 }
 

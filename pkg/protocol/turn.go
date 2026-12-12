@@ -17,7 +17,7 @@ const (
 
 // Running starts a turn.
 func Running(cause TurnCause) acp.SessionUpdate {
-	return state(acp.StateUpdateRunning{Meta: meta(metaCause, cause)})
+	return acp.SessionUpdateStateUpdate{Value: acp.StateUpdateRunning{Meta: meta(metaCause, cause)}}
 }
 
 // EndTurn ends a turn that did its work. answer is the final answer of the
@@ -47,12 +47,12 @@ func Failed(message string, usage *acp.Usage) acp.SessionUpdate {
 
 // StateOf returns the state in u, and nil if u is not a state update. A turn
 // starts with acp.StateUpdateRunning and ends with acp.StateUpdateIdle.
-func StateOf(u acp.SessionUpdate) acp.StateUpdateVariant {
-	s, ok := u.As[acp.SessionUpdateStateUpdate]()
+func StateOf(u acp.SessionUpdate) acp.StateUpdate {
+	s, ok := u.(acp.SessionUpdateStateUpdate)
 	if !ok {
 		return nil
 	}
-	return s.Value.Variant()
+	return s.Value
 }
 
 func CauseOf(running acp.StateUpdateRunning) TurnCause {
@@ -66,10 +66,6 @@ func Answer(end acp.IdleStateUpdateEndTurn) (string, bool) {
 	return readMeta[string](end.Meta, metaAnswer)
 }
 
-func state[T acp.StateUpdateVariants](v T) acp.SessionUpdate {
-	return acp.NewSessionUpdate(acp.SessionUpdateStateUpdate{Value: acp.NewStateUpdate(v)})
-}
-
-func idle[T acp.IdleStateUpdateVariants](v T) acp.SessionUpdate {
-	return state(acp.StateUpdateIdle{Value: acp.NewIdleStateUpdate(v)})
+func idle(end acp.IdleStateUpdate) acp.SessionUpdate {
+	return acp.SessionUpdateStateUpdate{Value: acp.StateUpdateIdle{Value: end}}
 }

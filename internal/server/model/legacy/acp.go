@@ -38,7 +38,7 @@ func fromACP(u acp.SessionUpdate) []acp.SessionUpdate {
 	if protocol.ChannelOf(u) == protocol.ChannelLive {
 		return nil
 	}
-	switch v := u.Variant().(type) {
+	switch v := u.(type) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		info, _, _ := v.Meta.Get[sessionInfo](metaSession)
 		info.Commands = command.FromACP(v.AvailableCommands)
@@ -59,25 +59,25 @@ func fromACP(u acp.SessionUpdate) []acp.SessionUpdate {
 		if !ok || err != nil {
 			break
 		}
-		return []acp.SessionUpdate{acp.NewSessionUpdate(facts.apply(v, protocol.ToolText(v.Content.Or(nil))))}
+		return []acp.SessionUpdate{facts.apply(v, protocol.ToolText(v.Content.Or(nil)))}
 	case acp.SessionUpdateAgentMessage:
 		v.Meta = withoutItem(v.Meta)
-		return []acp.SessionUpdate{acp.NewSessionUpdate(v)}
+		return []acp.SessionUpdate{v}
 	case acp.SessionUpdateAgentThought:
 		v.Meta = withoutItem(v.Meta)
-		return []acp.SessionUpdate{acp.NewSessionUpdate(v)}
+		return []acp.SessionUpdate{v}
 	case acp.SessionUpdateUserMessage:
 		v.Meta = withoutItem(v.Meta)
-		return []acp.SessionUpdate{acp.NewSessionUpdate(v)}
+		return []acp.SessionUpdate{v}
 	case acp.SessionUpdateCompactionUpdate:
 		v.Meta = withoutItem(v.Meta)
-		return []acp.SessionUpdate{acp.NewSessionUpdate(v)}
+		return []acp.SessionUpdate{v}
 	case acp.SessionUpdatePlanUpdate:
 		if _, ok := v.Meta[metaStarted]; ok {
 			return nil
 		}
 		v.Meta = without(v.Meta, metaItem)
-		return []acp.SessionUpdate{acp.NewSessionUpdate(v)}
+		return []acp.SessionUpdate{v}
 	case acp.SessionUpdateNotice:
 		return []acp.SessionUpdate{protocol.Notice(v.Severity, protocol.NoticeCode(v), v.Title)}
 	}
@@ -93,7 +93,7 @@ func lifecycleKind(m acp.Meta) protocol.LifecycleKind {
 // facts that it kept about the end of a turn: the reason of an interrupt, the
 // code of an error and the cost.
 func fromState(u acp.SessionUpdate, s acp.SessionUpdateStateUpdate) []acp.SessionUpdate {
-	switch state := s.Value.Variant().(type) {
+	switch state := s.Value.(type) {
 	case acp.StateUpdateRequiresAction:
 		return nil
 	case acp.StateUpdateRunning:
@@ -101,7 +101,7 @@ func fromState(u acp.SessionUpdate, s acp.SessionUpdateStateUpdate) []acp.Sessio
 			return nil
 		}
 	case acp.StateUpdateIdle:
-		switch end := state.Value.Variant().(type) {
+		switch end := state.Value.(type) {
 		case acp.IdleStateUpdateEndTurn:
 			end.Usage = withoutCost(end.Usage)
 			return []acp.SessionUpdate{idle(end)}

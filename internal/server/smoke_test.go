@@ -241,10 +241,10 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].RequestedBy != "super" || tasks[0].State != "done" {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	child, _ := msgs[2].Update.As[acp.SessionUpdateSubagentUpdate]()
+	child, _ := msgs[2].Update.(acp.SessionUpdateSubagentUpdate)
 	c, ok := protocol.ChildOf(child)
-	state, _ := child.State.Or(acp.StateUpdate{}).Variant().(acp.StateUpdateIdle)
-	if _, done := state.Value.Variant().(acp.IdleStateUpdateEndTurn); !ok || !done || c.Kind != protocol.ChildTask ||
+	state, _ := child.State.Or(nil).(acp.StateUpdateIdle)
+	if _, done := state.Value.(acp.IdleStateUpdateEndTurn); !ok || !done || c.Kind != protocol.ChildTask ||
 		string(child.SessionID) != tasks[0].ID || child.Title.Or("") != "coder" {
 		t.Fatalf("system message = %+v, want the done task as a subagent_update", msgs[2])
 	}

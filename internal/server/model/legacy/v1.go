@@ -95,7 +95,7 @@ func (it item) updates(done bool) ([]acp.SessionUpdate, error) {
 	case it.Kind == "compaction":
 		u = it.compaction(done)
 	case it.Kind == "tool_call":
-		u = acp.NewSessionUpdate(it.toolCall(done))
+		u = it.toolCall(done)
 	default:
 		return nil, fmt.Errorf("legacy: unknown v1 item kind %q", it.Kind)
 	}

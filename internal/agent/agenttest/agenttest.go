@@ -144,7 +144,7 @@ func CheckTurns(t *testing.T, evs []protocol.Event) {
 // whether the part is still in progress after u. A message and a thought
 // share their IDs: a message can turn out to be a thought.
 func progress(u acp.SessionUpdate) (id string, started, ok bool) {
-	switch v := u.Variant().(type) {
+	switch v := u.(type) {
 	case acp.SessionUpdateAgentMessage:
 		return "message " + string(v.MessageID), v.Content.IsZero(), true
 	case acp.SessionUpdateAgentThought:
@@ -171,9 +171,9 @@ func Lines(evs []protocol.Event) []string {
 	out := make([]string, len(evs))
 	for i, e := range evs {
 		parts := []string{e.TurnID, e.Update.Tag(), ID(e.Update)}
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateStateUpdate:
-			switch s := u.Value.Variant().(type) {
+			switch s := u.Value.(type) {
 			case acp.StateUpdateRunning:
 				parts[1] = s.Tag()
 				parts = append(parts, string(protocol.CauseOf(s)))
@@ -203,7 +203,7 @@ func Lines(evs []protocol.Event) []string {
 // ID returns the ID of the message, tool call or compaction that u reports
 // on, and "" for other updates.
 func ID(u acp.SessionUpdate) string {
-	switch v := u.Variant().(type) {
+	switch v := u.(type) {
 	case acp.SessionUpdateUserMessage:
 		return string(v.MessageID)
 	case acp.SessionUpdateAgentMessage:
@@ -243,7 +243,7 @@ func Call(evs []protocol.Event, id string) (acp.SessionUpdateToolCallUpdate, boo
 	var call acp.SessionUpdateToolCallUpdate
 	found := false
 	for _, e := range evs {
-		if u, ok := e.Update.As[acp.SessionUpdateToolCallUpdate](); ok && string(u.ToolCallID) == id {
+		if u, ok := e.Update.(acp.SessionUpdateToolCallUpdate); ok && string(u.ToolCallID) == id {
 			call, found = protocol.MergeToolCall(call, u), true
 		}
 	}
@@ -252,7 +252,7 @@ func Call(evs []protocol.Event, id string) (acp.SessionUpdateToolCallUpdate, boo
 
 // Text returns the text of a message, a thought or a chunk of one.
 func Text(u acp.SessionUpdate) string {
-	switch v := u.Variant().(type) {
+	switch v := u.(type) {
 	case acp.SessionUpdateUserMessage:
 		return protocol.Text(v.Content.Or(nil))
 	case acp.SessionUpdateAgentMessage:
@@ -268,18 +268,18 @@ func Text(u acp.SessionUpdate) string {
 }
 
 // End returns how e ends a turn, and nil if e does not end one.
-func End(e protocol.Event) acp.IdleStateUpdateVariant {
+func End(e protocol.Event) acp.IdleStateUpdate {
 	idle, ok := protocol.StateOf(e.Update).(acp.StateUpdateIdle)
 	if !ok {
 		return nil
 	}
-	return idle.Value.Variant()
+	return idle.Value
 }
 
 // Noticed returns a predicate that matches the notices with the code.
 func Noticed(code string) func(protocol.Event) bool {
 	return func(e protocol.Event) bool {
-		n, ok := e.Update.As[acp.SessionUpdateNotice]()
+		n, ok := e.Update.(acp.SessionUpdateNotice)
 		return ok && protocol.NoticeCode(n) == code
 	}
 }

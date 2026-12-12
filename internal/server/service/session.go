@@ -73,9 +73,9 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		now := clock()
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
 		var consumed, stateChanged bool
-		switch u := ev.Update.Variant().(type) {
+		switch u := ev.Update.(type) {
 		case acp.SessionUpdateStateUpdate:
-			switch u.Value.Variant().(type) {
+			switch u.Value.(type) {
 			case acp.StateUpdateRunning:
 				ses.State, stateChanged = protocol.SessionBusy, true
 			case acp.StateUpdateIdle:

@@ -18,7 +18,7 @@ func TestGoldenToolAndText(t *testing.T) {
 	}
 	var tool, text bool
 	for _, e := range evs {
-		switch u := e.Update.Variant().(type) {
+		switch u := e.Update.(type) {
 		case acp.SessionUpdateToolCallUpdate:
 			tool = tool || (u.Kind.Or("") == acp.ToolKindExecute && protocol.ToolText(u.Content.Or(nil)) != "")
 		case acp.SessionUpdateAgentMessage:
@@ -42,7 +42,7 @@ func TestGoldenErrorRetry(t *testing.T) {
 		if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateRunning); ok && i != 0 {
 			t.Fatal("a retry opened a second turn")
 		}
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == "retry" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "retry" {
 			retries++
 		}
 	}
@@ -173,7 +173,7 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	type ev struct{ line, text string }
 	var got []ev
 	for i, line := range agenttest.Lines(evs) {
-		switch evs[i].Update.Variant().(type) {
+		switch evs[i].Update.(type) {
 		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought,
 			acp.SessionUpdateAgentMessageChunk, acp.SessionUpdateAgentThoughtChunk:
 			got = append(got, ev{line, agenttest.Text(evs[i].Update)})
@@ -226,7 +226,7 @@ func TestInlineThoughtTurnAnswer(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 	var texts []string
 	for _, e := range evs {
-		switch e.Update.Variant().(type) {
+		switch e.Update.(type) {
 		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought:
 			texts = append(texts, e.Update.Tag()+"="+agenttest.Text(e.Update))
 		}

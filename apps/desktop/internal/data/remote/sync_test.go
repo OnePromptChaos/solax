@@ -102,7 +102,7 @@ func TestStreamPushes(t *testing.T) {
 	tool := acp.SessionUpdateToolCallUpdate{ToolCallID: "t1", Kind: optional.Of(acp.ToolKindExecute), Status: optional.Of(acp.ToolCallStatusCompleted)}
 	for _, e := range []protocol.Event{
 		ev(1, turnStart),
-		ev(2, acp.NewSessionUpdate(tool)),
+		ev(2, tool),
 		ev(0, protocol.MessageChunk("a1", "Fix")),
 		ev(0, protocol.MessageChunk("a1", "ed")),
 		ev(2, replyStart),

@@ -60,7 +60,7 @@ func AppendMessage(ctx context.Context, db QueryExecutor, m Message) (Message, e
 		return m, mapErr(err)
 	}
 	var payload []byte
-	if !m.Update.IsZero() {
+	if m.Update != nil {
 		if payload, err = jsonv2.Marshal(m.Update); err != nil {
 			return m, err
 		}
@@ -105,7 +105,7 @@ func scanMessage(s scanner) (Message, error) {
 	}
 	m.Author.Kind, m.Kind, m.CreatedAt = AuthorKind(authorKind), MessageKind(kind), tm(created)
 	if payload != "" {
-		return m, jsonv2.Unmarshal([]byte(payload), &m.Update)
+		return m, jsonv2.Unmarshal([]byte(payload), &m.Update, jsonv2.WithUnmarshalers(acp.Unmarshalers()))
 	}
 	return m, nil
 }

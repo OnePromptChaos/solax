@@ -41,7 +41,7 @@ func (s *sink) messages() []string {
 	defer s.mu.Unlock()
 	var out []string
 	for _, e := range s.evs {
-		if u, ok := e.Update.As[acp.SessionUpdateAgentMessage](); ok && !u.Content.IsZero() {
+		if u, ok := e.Update.(acp.SessionUpdateAgentMessage); ok && !u.Content.IsZero() {
 			out = append(out, agenttest.Text(e.Update))
 		}
 	}
@@ -399,7 +399,7 @@ func TestFlushContinuesAfterFailure(t *testing.T) {
 	defer sk.mu.Unlock()
 	var notices []acp.SessionUpdateNotice
 	for _, e := range sk.evs {
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
 			notices = append(notices, n)
 			if e.SessionID != "ses_1" || e.At.IsZero() || e.Seq == 0 {
 				t.Fatalf("drop notice event = %+v", e)
@@ -430,7 +430,7 @@ func TestStaleTurnEventsKeepWaiting(t *testing.T) {
 	defer sk.mu.Unlock()
 	var dropped []string
 	for _, e := range sk.evs {
-		if n, ok := e.Update.As[acp.SessionUpdateNotice](); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == protocol.NoticeInputDropped {
 			dropped = append(dropped, n.Title)
 		}
 	}

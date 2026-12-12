@@ -222,7 +222,7 @@ type openTags struct {
 	values []string
 }
 
-// taggedUnion emits a wrapper struct holding a sealed interface value. Each
+// taggedUnion emits a sealed interface that each variant implements. Each
 // variant writes its own discriminator: literal members are structs whose tag
 // is implied by the Go type, nested members wrap their union payload, the
 // object catch-all keeps the tag as a field, and the default member has none.
@@ -239,30 +239,22 @@ func (g *generator) taggedUnion(name, sdkDoc, tag string, members []taggedMember
 // taggedPlan is a tagged union with every Go name chosen and reserved, which
 // printTagged turns into declarations without further decisions.
 type taggedPlan struct {
-	name, tag                 string
-	iface, constraint, marker string
-	unmarshalFn               string
-	members                   []taggedMember
-	variantNames              []string      // per member; "" for open members
-	schemaNamed               []bool        // per member: the variant is a type the schema names and reserves
-	absorbed                  []*absorption // per member: the schema type a literal variant took over
-	defaultIndex              int           // the member decoded when the tag is absent, or -1
-	unknown                   string        // the generated Unknown variant, or ""
-	fallback                  string        // the variant unrecognized tags decode as
-	variants                  []string      // every variant type, in declaration order
+	name, tag, marker string
+	unmarshalFn       string
+	members           []taggedMember
+	variantNames      []string      // per member; "" for open members
+	schemaNamed       []bool        // per member: the variant is a type the schema names and reserves
+	absorbed          []*absorption // per member: the schema type a literal variant took over
+	defaultIndex      int           // the member decoded when the tag is absent, or -1
+	unknown           string        // the generated Unknown variant, or ""
+	fallback          string        // the variant unrecognized tags decode as
+	variants          []string      // every variant type, in declaration order
 }
 
 // planTagged names a tagged union's declarations and reserves the names.
 func (g *generator) planTagged(name, tag string, members []taggedMember) (*taggedPlan, error) {
-	iface := name + "Variant"
-	constraint := name + "Variants"
-	for _, n := range []string{iface, constraint, "New" + name} {
-		if err := g.reserve(n); err != nil {
-			return nil, err
-		}
-	}
 	marker := lowerFirst(name) + "Variant"
-	unmarshalFn := "unmarshal" + iface
+	unmarshalFn := "unmarshal" + name
 	if err := g.reserve(unmarshalFn); err != nil {
 		return nil, err
 	}
@@ -347,7 +339,7 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 		}
 	}
 	return &taggedPlan{
-		name: name, tag: tag, iface: iface, constraint: constraint, marker: marker, unmarshalFn: unmarshalFn,
+		name: name, tag: tag, marker: marker, unmarshalFn: unmarshalFn,
 		members: members, variantNames: variantNames, schemaNamed: schemaNamed, absorbed: absorbed, defaultIndex: defaultIndex,
 		unknown: unknown, fallback: fallback, variants: variants,
 	}, nil
@@ -355,35 +347,17 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 
 // printTagged writes the declarations p planned.
 func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
-	name, tag, iface, constraint, marker, unmarshalFn := p.name, p.tag, p.iface, p.constraint, p.marker, p.unmarshalFn
+	name, tag, marker, unmarshalFn := p.name, p.tag, p.marker, p.unmarshalFn
 	members, variantNames, absorbed, defaultIndex := p.members, p.variantNames, p.absorbed, p.defaultIndex
 	unknown, fallback, variants := p.unknown, p.fallback, p.variants
 	var implementers []string
 	for _, v := range variants {
 		implementers = append(implementers, "["+v+"]")
 	}
-	g.write("%s", doc(name, sdkDoc, fmt.Sprintf("%s is a tagged union discriminated by the %q member. Use [New%s]\nor a type switch on [%s.Variant] to work with it. The zero value holds no\nvariant: an omitzero field omits it, and encoding it anywhere else fails.", name, tag, name, name)))
-	g.write("type %s struct{ value %s }\n", name, iface)
-	g.write("// %s is implemented by %s.\n", iface, strings.Join(implementers, ", "))
-	g.write("type %s interface { %s(); Tag() string }\n", iface, marker)
-	g.write("// %s is the set of %s variant types. It lists the types\n// themselves: a pointer to a variant also has the %s\n// methods, but is not one.\n", constraint, name, iface)
-	g.write("type %s interface {\n%s\n%s\n}\n", constraint, strings.Join(variants, " |\n"), iface)
-	g.write("// New%s wraps a variant.\n", name)
-	g.write("func New%s[T %s](v T) %s { return %s{value: v} }\n", name, constraint, name, name)
-	g.write("// Variant returns the wrapped variant, or nil for the zero value.\n")
-	g.write("func (u %s) Variant() %s { return u.value }\n", name, iface)
-	g.write("// As returns the variant if it is a T, like a type assertion on Variant\n// with T checked against the union's variants at compile time.\n")
-	g.write("func (u %s) As[T %s]() (T, bool) { v, ok := u.value.(T); return v, ok }\n", name, constraint)
-	g.write("// Tag returns the %q discriminator, or \"\" for the zero value.\n", tag)
-	g.write("func (u %s) Tag() string { if u.value == nil { return \"\" }; return u.value.Tag() }\n", name)
-	g.write("// IsZero reports whether no variant is set, so omitzero omits the field.\n")
-	g.write("func (u %s) IsZero() bool { return u.value == nil }\n", name)
-	g.write("%s", marshalDoc)
-	g.write("func (u %s) MarshalJSONTo(enc *jsontext.Encoder) error { if u.value == nil { return errors.New(\"%s: no variant set; use New%s\") }; return json.MarshalEncode(enc, u.value) }\n", name, name, name)
-	g.write("%s", unmarshalDoc)
-	g.write("func (u *%s) UnmarshalJSONFrom(dec *jsontext.Decoder) error { return %s(dec, &u.value) }\n", name, unmarshalFn)
-	g.write("// %s decodes a %s by its %q member; it backs Unmarshalers.\n", unmarshalFn, iface, tag)
-	g.write("func %s(dec *jsontext.Decoder, out *%s) error {\n", unmarshalFn, iface)
+	g.write("%s", doc(name, sdkDoc, fmt.Sprintf("%s is a union discriminated by the %q member. A nil %s encodes as\nnull, and omitzero omits it. A type switch reads its variants:\n\n  - %s", name, tag, name, strings.Join(implementers, "\n  - "))))
+	g.write("type %s interface { %s(); Tag() string }\n", name, marker)
+	g.write("// %s decodes a %s by its %q member. [Unmarshalers] holds it.\n", unmarshalFn, name, tag)
+	g.write("func %s(dec *jsontext.Decoder, out *%s) error {\n", unmarshalFn, name)
 	g.write("raw, err := dec.ReadValue(); if err != nil { return err }\n")
 	g.write("if raw.Kind() == 'n' { *out = nil; return nil }\n")
 	g.write("if raw.Kind() != '{' { return fmt.Errorf(\"%s: expected object, got %%s\", raw.Kind()) }\n", name)
@@ -471,7 +445,7 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 			g.write("%s", marshalDoc)
 			g.write("func (v %s) MarshalJSONTo(enc *jsontext.Encoder) error { return union.SpliceTag(enc, %q, %s, v.Value) }\n", vname, tag, m.value)
 			g.write("%s", unmarshalDoc)
-			g.write("func (v *%s) UnmarshalJSONFrom(dec *jsontext.Decoder) error { return union.UnspliceTag(dec, %q, %s, &v.Value) }\n", vname, tag, m.value)
+			g.write("func (v *%s) UnmarshalJSONFrom(dec *jsontext.Decoder) error { return union.UnspliceTag(dec, %q, %s, &v.Value, unmarshalers) }\n", vname, tag, m.value)
 		case memberLiteral:
 			variantDoc := fmt.Sprintf("%s is the %s variant with %s %s.", vname, name, tag, m.value)
 			if a := absorbed[i]; a != nil {
@@ -721,6 +695,11 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 	// One rule per alternative, grouped by the canonical Go type so aliases of
 	// the same type become one type-set term.
 	var terms []string
+	// A type set cannot list an interface with methods, so a raw union with
+	// a union interface among its alternatives takes any T, and As and New
+	// check T against the rules alone.
+	interfaces := false
+	asOpts := ""
 	rules := map[string][]string{}
 	expanded := make([]*tsdef.Type, len(t.Members))
 	labels := make([]string, len(t.Members))
@@ -742,6 +721,11 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 			return err
 		}
 		key := g.canonical(m, expr)
+		kind := g.unionKind(m)
+		interfaces = interfaces || kind == taggedUnion
+		if kind.needsDecoder() {
+			asOpts = ", json.WithUnmarshalers(unmarshalers)"
+		}
 		if _, ok := rules[key]; !ok {
 			terms = append(terms, key)
 		}
@@ -759,8 +743,13 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 	}
 	g.write("%s", doc(name, sdkDoc, fmt.Sprintf("%s preserves the complete JSON payload, including future variants.\nUse [%s.As] to read one alternative and [New%s] to build one.\n%s", name, name, name, zeroDoc)))
 	g.write("type %s struct { raw jsontext.Value }\n", name)
-	g.write("// %s is the set of Go types %s can hold.\n", constraint, name)
-	g.write("type %s interface { %s }\n", constraint, strings.Join(terms, " | "))
+	if interfaces {
+		g.write("// %s is any Go type: %s can hold a union interface, which a type\n// set cannot list. As and New%s accept only the types it can hold.\n", constraint, name, name)
+		g.write("type %s = any\n", constraint)
+	} else {
+		g.write("// %s is the set of Go types %s can hold.\n", constraint, name)
+		g.write("type %s interface { %s }\n", constraint, strings.Join(terms, " | "))
+	}
 	g.write("var %s = union.Table(\n", table)
 	for _, key := range terms {
 		g.write("union.Alt[%s](%s),\n", key, strings.Join(rules[key], ", "))
@@ -769,7 +758,7 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 	g.write("// New%s encodes value, one of the %s types, adding any literal members\n// it requires and rejecting values that are not that alternative.\n", name, constraint)
 	g.write("func New%s[T %s](value T) (%s, error) { raw, err := union.New(%q, %s, value); return %s{raw: raw}, err }\n", name, constraint, name, name, table, name)
 	g.write("// As decodes the payload as the alternative T, or reports why it is not one.\n")
-	g.write("func (v %s) As[T %s]() (T, error) { return union.As[T](%q, %s, v.raw) }\n", name, constraint, name, table)
+	g.write("func (v %s) As[T %s]() (T, error) { return union.As[T](%q, %s, v.raw%s) }\n", name, constraint, name, table, asOpts)
 	g.write("// RawJSON returns a copy of the payload as received or built.\n")
 	g.write("func (v %s) RawJSON() jsontext.Value {return v.raw.Clone()}\n", name)
 	g.write("// IsZero reports whether no payload is stored, so omitzero omits the field.\n")
@@ -847,7 +836,7 @@ func (g *generator) emitTaggedWires() {
 		g.write("type %s[F any] struct { Tag string `json:%q`; Fields F `json:\",embed\"` }\n", wire, tag)
 		g.write("// %s decodes a variant tagged by its %q member into out, failing\n// unless the tag is want; name is the variant's Go type, for the error.\n", decode, tag)
 		g.write("func %s[F any](dec *jsontext.Decoder, name, want string, out *F) error {\n", decode)
-		g.write("var w %s[F]; if err := json.UnmarshalDecode(dec, &w); err != nil { return err }\n", wire)
+		g.write("var w %s[F]; if err := json.UnmarshalDecode(dec, &w, union.Unmarshalers(dec.Options(), unmarshalers)); err != nil { return err }\n", wire)
 		g.write("if w.Tag != want { return fmt.Errorf(\"%%s: expected %s %%q, got %%q\", name, want, w.Tag) }\n", tag)
 		g.write("*out = w.Fields; return nil\n}\n")
 	}
