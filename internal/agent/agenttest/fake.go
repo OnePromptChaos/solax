@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -122,7 +123,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		}
 	}
 	s.d.mu.Lock()
-	s.d.sent = append(s.d.sent, string(in.Mode)+":"+in.Text)
+	s.d.sent = append(s.d.sent, string(in.Mode)+":"+in.Text())
 	s.d.mu.Unlock()
 	if s.d.Silent != nil && s.d.Silent(in) {
 		return agent.Accepted{}, nil
@@ -141,7 +142,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 		reset := func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 			s.turns++
 			s.ref = ir.SessionRef{Kind: s.d.KindV, NativeID: fmt.Sprintf("native-%s-%d", s.spec.SessionID, s.turns)}
-			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text), agent.SessionReset(s.ref, s.spec.Model, s.d.Commands), agent.CommandCompleted())
+			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()), agent.SessionReset(s.ref, s.spec.Model, s.d.Commands), agent.CommandCompleted())
 			return agent.Accepted{Handled: true}, nil
 		}
 		rt := slash.Router{
@@ -152,7 +153,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 				"clear": reset,
 				"compact": func(_ context.Context, call slash.Call) (agent.Accepted, error) {
 					s.compacting = true
-					s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+					s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
 					go s.compact()
 					return agent.Accepted{}, nil
 				},
@@ -161,12 +162,12 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 				s.busy = true
 				s.turns++
 				turn := fmt.Sprintf("turn-%d", s.turns)
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
-				go s.run(turn, ir.Input{Mode: ir.ModePrompt, Ref: call.Input.Ref, Text: call.CanonicalText(), Images: call.Input.Images})
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
+				go s.run(turn, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt(call.CanonicalText(), call.Input.Ref(), call.Input.Images()...)})
 				return agent.Accepted{}, nil
 			},
 		}
-		return rt.Dispatch(ctx, in.Ref, in, s.em, nil)
+		return rt.Dispatch(ctx, in.Ref(), in, s.em, nil)
 	}
 	if in.Mode != ir.ModePrompt {
 		return agent.Accepted{}, fmt.Errorf("fake: mode %q not native", in.Mode)
@@ -177,7 +178,7 @@ func (s *fakeSession) Send(ctx context.Context, in ir.Input) (agent.Accepted, er
 	s.busy = true
 	s.turns++
 	turn := fmt.Sprintf("turn-%d", s.turns)
-	s.em.Emit(agent.UserMessage(in.Ref, in.Text))
+	s.em.Emit(agent.UserMessage(in.Ref(), in.Text()))
 	go s.run(turn, in)
 	return agent.Accepted{}, nil
 }
@@ -193,7 +194,7 @@ func (s *fakeSession) run(turn string, in ir.Input) {
 	parts := []string{agent.InlineReminders(in)}
 	for _, st := range steered {
 		parts = append(parts, agent.InlineReminders(st))
-		s.em.Emit(agent.ItemCompleted(turn, ir.Item{ID: st.Ref, Kind: ir.ItemUserMessage, Text: st.Text}))
+		s.em.Emit(agent.ItemCompleted(turn, ir.Item{ID: st.Ref(), Kind: ir.ItemUserMessage, Text: st.Text()}))
 	}
 	prompt := strings.Join(parts, "\n\n")
 	text := "ok"
@@ -221,7 +222,9 @@ func (s *fakeSession) compact() {
 	s.em.Emit(agent.ItemCompleted("", ir.Item{ID: id, Kind: ir.ItemCompaction}), agent.CommandCompleted())
 }
 
-func (s *fakeSession) Resolve(context.Context, string, ir.Decision) error { return nil }
+func (s *fakeSession) Resolve(context.Context, string, acp.RequestPermissionResponse) error {
+	return nil
+}
 
 func (s *fakeSession) Close(context.Context) error {
 	if s.d.StuckOnClose {

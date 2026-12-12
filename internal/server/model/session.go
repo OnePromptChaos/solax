@@ -84,7 +84,7 @@ func AddSessionEvent(ctx context.Context, db Executor, sessionID ID, e ir.Event)
 		return false, err
 	}
 	res, err := exec(ctx, db, `INSERT INTO session_events(session_id, seq, type, payload) VALUES (?, ?, ?, ?)
-		ON CONFLICT(session_id, seq) DO NOTHING`, sessionID, e.Seq, e.Type, string(b))
+		ON CONFLICT(session_id, seq) DO NOTHING`, sessionID, e.Seq, e.Update.Tag(), string(b))
 	if err != nil {
 		return false, err
 	}
@@ -99,15 +99,15 @@ func ListSessionEvents(ctx context.Context, db Querier, sessionID ID, after int6
 }
 
 func LastSessionCommands(ctx context.Context, db Querier, sessionID ID) ([]ir.Command, error) {
-	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type IN (?, ?, ?)
-		ORDER BY seq DESC LIMIT 20`, sessionID, ir.SessionStarted, ir.SessionUpdated, ir.SessionReset)
+	rows, err := db.QueryContext(ctx, `SELECT payload FROM session_events WHERE session_id = ? AND type IN (?, ?, ?, ?)
+		ORDER BY seq DESC LIMIT 20`, sessionID, ir.SessionStarted, ir.SessionUpdated, ir.SessionReset, "available_commands_update")
 	evs, err := collect(rows, err, scanEvent)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range evs {
-		if e.Session != nil && len(e.Session.Commands) > 0 {
-			return e.Session.Commands, nil
+		if info := e.Session(); info != nil && len(info.Commands) > 0 {
+			return info.Commands, nil
 		}
 	}
 	return nil, nil

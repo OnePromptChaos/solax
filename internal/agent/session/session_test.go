@@ -33,9 +33,16 @@ func TestMachineTransitions(t *testing.T) {
 		if got := m.State(); got != s.in {
 			t.Fatalf("step %d: state = %q, want %q", i, got, s.in)
 		}
-		e := ir.Event{Type: s.typ, TurnID: "t1"}
-		if s.req != "" {
-			e.Request = &ir.Request{ID: s.req}
+		e := ir.Event{TurnID: "t1"}
+		switch s.typ {
+		case ir.TurnStarted:
+			e.Update = ir.Running(ir.CauseInput)
+		case ir.TurnCompleted:
+			e.Update = ir.Idle(ir.Turn{Status: ir.TurnOK})
+		case ir.RequestOpened, ir.RequestResolved:
+			e.Update = ir.RequestState(s.typ, ir.Request{ID: s.req})
+		default:
+			e.Update = ir.Lifecycle(s.typ, ir.SessionInfo{})
 		}
 		got, err := m.Apply(e)
 		if s.ok && err != nil {
@@ -53,9 +60,9 @@ func TestMachineTransitions(t *testing.T) {
 func TestQueueDedup(t *testing.T) {
 	q := NewQueue()
 	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
-		{Mode: ir.ModeFollowUp, Text: "b", Ref: "bat_2"},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "bat_1")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "bat_1")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("b", "bat_2")},
 	} {
 		if err := q.Push(in); err != nil {
 			t.Fatal(err)
@@ -65,7 +72,7 @@ func TestQueueDedup(t *testing.T) {
 		t.Fatal("Seen is wrong")
 	}
 	out := q.Next()
-	if len(out) != 2 || out[0].Text != "a" || out[1].Text != "b" {
+	if len(out) != 2 || out[0].Text() != "a" || out[1].Text() != "b" {
 		t.Fatalf("Next = %+v, want [a b]", out)
 	}
 	if out := q.Next(); out != nil {
@@ -79,7 +86,7 @@ func TestQueueConcurrent(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := range 100 {
-			_ = q.Push(ir.Input{Mode: ir.ModeFollowUp, Ref: string(rune('a' + i%26))})
+			_ = q.Push(ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("", string(rune('a'+i%26)))})
 			_ = q.Next()
 		}
 	}()
@@ -98,14 +105,14 @@ func TestQueueConcurrent(t *testing.T) {
 func TestQueueNextBoundaries(t *testing.T) {
 	q := NewQueue()
 	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "r1"},
-		{Mode: ir.ModeFollowUp, Text: "b", Ref: "r2"},
-		{Mode: ir.ModeCommand, Text: "/new", Ref: "r3"},
-		{Mode: ir.ModeCommand, Text: "/compact", Ref: "r4"},
-		{Mode: ir.ModeFollowUp, Text: "c", Ref: "r5"},
-		{Mode: ir.ModeFollowUp, Text: " /compact keep tests", Ref: "r6"},
-		{Mode: ir.ModeFollowUp, Text: "d", Ref: "r7"},
-		{Mode: ir.ModeFollowUp, Text: "/ not a command", Ref: "r8"},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "r1")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("b", "r2")},
+		{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/new", "r3")},
+		{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact", "r4")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("c", "r5")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt(" /compact keep tests", "r6")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("d", "r7")},
+		{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/ not a command", "r8")},
 	} {
 		_ = q.Push(in)
 	}
@@ -113,7 +120,7 @@ func TestQueueNextBoundaries(t *testing.T) {
 	for out := q.Next(); out != nil; out = q.Next() {
 		var refs []string
 		for _, in := range out {
-			refs = append(refs, in.Ref)
+			refs = append(refs, in.Ref())
 		}
 		got = append(got, refs)
 	}

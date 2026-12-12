@@ -3,6 +3,7 @@ package remote
 import (
 	"testing"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -50,7 +51,7 @@ func TestChatModelFollowsAgentSwitch(t *testing.T) {
 		}
 		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}}
 		sv.events["ses_1"] = []ir.Event{
-			{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"}},
+			{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"})}},
 		}
 	})
 	s, l, _ := connected(t, sv)

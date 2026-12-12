@@ -8,59 +8,53 @@ import (
 )
 
 func SessionStarted(ref ir.SessionRef, model string, caps ir.Caps, cmds ...ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}}
+	return ir.NewEvent("", ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}))
 }
 
 func SessionUpdated(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionUpdated, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+	return ir.NewEvent("", ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
 }
 
 func SessionReset(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionReset, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+	return ir.NewEvent("", ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}))
 }
 
 func CommandCompleted() ir.Event {
-	return ir.Event{Type: ir.CommandCompleted}
+	return ir.NewEvent("", ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{}))
 }
 
 func SessionExited(ref ir.SessionRef, code int, reason string) ir.Event {
-	return ir.Event{Type: ir.SessionExitedEvent, Session: &ir.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}}
+	return ir.NewEvent("", ir.Lifecycle(ir.SessionExitedEvent, ir.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}))
 }
 
 func TurnStarted(turnID string, cause ir.TurnCause) ir.Event {
-	return ir.Event{Type: ir.TurnStarted, TurnID: turnID, Turn: &ir.Turn{Cause: cause}}
+	return ir.NewEvent(turnID, ir.Running(cause))
 }
 
 func TurnCompleted(turnID string, status ir.TurnStatus, text string, usage *ir.Usage) ir.Event {
-	t := &ir.Turn{Status: status, Usage: usage}
+	t := ir.Turn{Status: status, Usage: usage}
 	if status == ir.TurnOK {
 		t.Answer = &text
 	} else if text != "" {
 		t.Error = &ir.Error{Message: text}
 	}
-	return ir.Event{Type: ir.TurnCompleted, TurnID: turnID, Turn: t}
+	return ir.NewEvent(turnID, ir.Idle(t))
 }
 
 func ItemStarted(turnID string, it ir.Item) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusInProgress
-	}
-	return ir.Event{Type: ir.ItemStarted, TurnID: turnID, Item: &it}
+	return ir.NewEvent(turnID, ir.StartItem(it))
 }
 
 func ItemCompleted(turnID string, it ir.Item) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusCompleted
-	}
-	return ir.Event{Type: ir.ItemCompleted, TurnID: turnID, Item: &it}
+	return ir.NewEvent(turnID, ir.FinishItem(it))
 }
 
 func UsageUpdated(turnID string, u ir.Usage) ir.Event {
-	return ir.Event{Type: ir.UsageUpdated, TurnID: turnID, Usage: &u}
+	return ir.NewEvent(turnID, ir.TokenUsage(u))
 }
 
 func Notice(turnID, level, code, msg string) ir.Event {
-	return ir.Event{Type: ir.NoticeEmitted, TurnID: turnID, Notice: &ir.Notice{Level: level, Code: code, Message: msg}}
+	return ir.NewEvent(turnID, ir.NoticeUpdate(ir.Notice{Level: level, Code: code, Message: msg}))
 }
 
 func UserMessage(id, text string) ir.Event {

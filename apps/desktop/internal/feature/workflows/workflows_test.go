@@ -18,6 +18,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -276,8 +277,7 @@ func TestActivity(t *testing.T) {
 	now := time.Now()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks[0].SessionID = "ses_1"
-	snap.Sessions["ses_1"] = remote.Session{Events: []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: now,
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")}}}}
+	snap.Sessions["ses_1"] = remote.Session{Events: []ir.Event{{Seq: 1, At: now, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}}
 	f := open(t, local.New("", nil), snap, route.Workflow("wfl_3"))
 	if got := f.p.activity("tsk_1"); !strings.Contains(got, "go test ./internal/auth/...") {
 		t.Fatalf("activity = %q", got)

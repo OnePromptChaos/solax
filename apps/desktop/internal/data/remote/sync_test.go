@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -81,7 +82,7 @@ func TestStreamPushes(t *testing.T) {
 
 	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
 	superEvent := func(typ ir.EventType) {
-		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ir.Event{Type: typ}}))
+		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ev(0, typ)}))
 	}
 	superEvent(ir.TurnStarted)
 	if !busy() {
@@ -101,11 +102,11 @@ func TestStreamPushes(t *testing.T) {
 	s.apply(push(t, "task", task))
 	tool := &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
 	for _, e := range []ir.Event{
-		{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
-		{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
+		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running(ir.CauseInput)}},
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool})}},
 		ir.MessageChunk("", "a1", "Fix"),
 		ir.MessageChunk("", "a1", "ed"),
-		{Seq: 2, Type: ir.ItemStarted},
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.StartItem(ir.Item{})}},
 	} {
 		s.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))
 	}

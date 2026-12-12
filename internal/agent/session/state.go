@@ -31,7 +31,7 @@ func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
 	if m.state == ir.SessionExited {
 		return m.state, errs.ErrConflict
 	}
-	switch e.Type {
+	switch e.Type() {
 	case ir.SessionStarted:
 		if m.state != ir.SessionStarting {
 			return m.state, errs.ErrConflict
@@ -49,16 +49,18 @@ func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
 		}
 		m.state, m.turn, m.open = ir.SessionIdle, "", map[string]struct{}{}
 	case ir.RequestOpened:
-		if m.state != ir.SessionBusy || e.Request == nil || e.Request.ID == "" {
+		req := e.Request()
+		if m.state != ir.SessionBusy || req == nil || req.ID == "" {
 			return m.state, errs.ErrConflict
 		}
-		m.open[e.Request.ID] = struct{}{}
+		m.open[req.ID] = struct{}{}
 		m.state = ir.SessionWaiting
 	case ir.RequestResolved:
-		if m.state != ir.SessionWaiting || e.Request == nil {
+		req := e.Request()
+		if m.state != ir.SessionWaiting || req == nil {
 			return m.state, errs.ErrConflict
 		}
-		delete(m.open, e.Request.ID)
+		delete(m.open, req.ID)
 		if len(m.open) == 0 {
 			m.state = ir.SessionBusy
 		}

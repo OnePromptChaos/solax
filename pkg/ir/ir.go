@@ -1,9 +1,7 @@
+// Package ir adapts ACP v2 messages to Solax scheduling and display operations.
 package ir
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
 
 type Kind string
 
@@ -32,6 +30,7 @@ const (
 	SessionExited   SessionState = "exited"
 )
 
+// EventType classifies an ACP update for local state transitions.
 type EventType string
 
 const (
@@ -52,22 +51,6 @@ const (
 )
 
 func (t EventType) Reliable() bool { return t != ItemDelta }
-
-type Event struct {
-	Seq       uint64          `json:"seq"`
-	SessionID string          `json:"session_id"`
-	TurnID    string          `json:"turn_id,omitempty"`
-	At        time.Time       `json:"at"`
-	Type      EventType       `json:"type"`
-	Session   *SessionInfo    `json:"session,omitempty"`
-	Item      *Item           `json:"item,omitempty"`
-	Chunk     *Chunk          `json:"delta,omitempty"`
-	Turn      *Turn           `json:"turn,omitempty"`
-	Request   *Request        `json:"request,omitempty"`
-	Usage     *Usage          `json:"usage,omitempty"`
-	Notice    *Notice         `json:"notice,omitempty"`
-	Raw       json.RawMessage `json:"raw,omitempty"`
-}
 
 type SessionInfo struct {
 	Ref      SessionRef `json:"ref"`
@@ -219,11 +202,6 @@ type Request struct {
 	Tool    *ToolCall   `json:"tool,omitempty"`
 	Prompt  string      `json:"prompt,omitempty"`
 	Options []string    `json:"options,omitempty"`
-}
-
-type Decision struct {
-	Choice string `json:"choice"`
-	Reason string `json:"reason,omitempty"`
 }
 
 type Usage struct {

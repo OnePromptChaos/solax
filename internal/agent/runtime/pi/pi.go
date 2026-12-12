@@ -17,6 +17,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -299,7 +300,7 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	s.send.Lock()
 	defer s.send.Unlock()
 	s.mu.Lock()
-	dup := in.Ref != "" && s.seen[in.Ref]
+	dup := in.Ref() != "" && s.seen[in.Ref()]
 	s.mu.Unlock()
 	if dup {
 		return agent.Accepted{Duplicate: true}, nil
@@ -310,32 +311,32 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	case ir.ModeInterrupt:
 		return agent.Accepted{}, s.command(ctx, map[string]any{"type": "abort"}, nil)
 	case ir.ModeCommand:
-		return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		return s.slash().Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 	case ir.ModePrompt:
-		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		if _, ok := ir.FindCommand(s.commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 		}
 		cmd = map[string]any{"type": "prompt", "message": agent.InlineReminders(in)}
 	case ir.ModeSteer:
-		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 		}
 		cmd = map[string]any{"type": "steer", "message": agent.InlineReminders(in)}
 	case ir.ModeFollowUp:
-		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		if _, ok := ir.UnsupportedCommand(s.commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 		}
 		cmd = map[string]any{"type": "follow_up", "message": agent.InlineReminders(in)}
 	default:
 		return agent.Accepted{}, fmt.Errorf("pi: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
-	return s.submit(ctx, cmd, in, s.nextInputID(in.Ref))
+	return s.submit(ctx, cmd, in, s.nextInputID(in.Ref()))
 }
 
 func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, id string) (agent.Accepted, error) {
-	if len(in.Images) > 0 {
-		imgs := make([]map[string]any, len(in.Images))
-		for i, img := range in.Images {
+	if images := in.Images(); len(images) > 0 {
+		imgs := make([]map[string]any, len(images))
+		for i, img := range images {
 			imgs[i] = map[string]any{"type": "image", "data": img.Data, "mimeType": img.MimeType}
 		}
 		cmd["images"] = imgs
@@ -344,13 +345,13 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, i
 	s.mu.Lock()
 	if prompt {
 		s.dec.NoteInput()
-		s.dec.NotePrompt(id, in.Text)
+		s.dec.NotePrompt(id, in.Text())
 	} else {
-		s.dec.NotePending(id, in.Text)
+		s.dec.NotePending(id, in.Text())
 	}
 	s.mu.Unlock()
 	if prompt {
-		s.em.Emit(agent.UserMessage(id, in.Text))
+		s.em.Emit(agent.UserMessage(id, in.Text()))
 	}
 
 	var res struct {
@@ -370,8 +371,8 @@ func (s *session) submit(ctx context.Context, cmd map[string]any, in ir.Input, i
 		s.dec.DropInput(id)
 		s.dec.Handled()
 	}
-	if err == nil && in.Ref != "" {
-		s.seen[in.Ref] = true
+	if err == nil && in.Ref() != "" {
+		s.seen[in.Ref()] = true
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -416,7 +417,7 @@ func (s *session) slash() slash.Router {
 		Commands: s.commands,
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
 				var res struct {
 					Cancelled bool `json:"cancelled"`
 				}
@@ -444,7 +445,7 @@ func (s *session) slash() slash.Router {
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
 				cmd := map[string]any{"type": "compact"}
 				if call.Args != "" {
 					cmd["customInstructions"] = call.Args
@@ -482,7 +483,7 @@ func (s *session) slash() slash.Router {
 	}
 }
 
-func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
+func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
 	return fmt.Errorf("pi: no open requests: %w", errs.ErrInvalid)
 }
 

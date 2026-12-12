@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -376,8 +377,8 @@ func TestSuperStatus(t *testing.T) {
 		if status != "" {
 			want = []string{status}
 		}
-		if in.Text != text || !slices.Equal(in.Reminders, want) {
-			t.Fatalf("Super Agent input = %q with reminders %q, want reminders %q", in.Text, in.Reminders, want)
+		if in.Text() != text || !slices.Equal(in.Reminders, want) {
+			t.Fatalf("Super Agent input = %q with reminders %q, want reminders %q", in.Text(), in.Reminders, want)
 		}
 	}
 
@@ -391,8 +392,8 @@ func TestSuperStatus(t *testing.T) {
 	if ds, _ := service.PendingDeliveries(ctx); len(ds) != 0 {
 		t.Fatalf("a status change woke the Super Agent: %+v", ds)
 	}
-	if in := say("/compact keep auth"); in.Text != "/compact keep auth" || len(in.Reminders) != 0 {
-		t.Fatalf("slash input = %q with reminders %q, want raw text and no status", in.Text, in.Reminders)
+	if in := say("/compact keep auth"); in.Text() != "/compact keep auth" || len(in.Reminders) != 0 {
+		t.Fatalf("slash input = %q with reminders %q, want raw text and no status", in.Text(), in.Reminders)
 	}
 	expect("/tmp is full", "[status] changes since your last input:\n"+
 		"- machine dgx0: offline\n"+
@@ -458,7 +459,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err := service.MachineDisconnected(ctx, dgx.ID); err != nil {
 		t.Fatal(err)
 	}
-	if d := deliver("/new"); d.Input.Text != "/new" || len(d.Input.Reminders) != 0 {
+	if d := deliver("/new"); d.Input.Text() != "/new" || len(d.Input.Reminders) != 0 {
 		t.Fatalf("reset command = %+v, want raw text and no status", d.Input)
 	}
 	if d := deliver("after reset"); len(d.Input.Reminders) != 0 {
@@ -467,8 +468,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err := service.MachineConnected(ctx, dgx.ID, hello); err != nil {
 		t.Fatal(err)
 	}
-	reset := ir.Event{Seq: 1, SessionID: string(sid), Type: ir.SessionReset,
-		Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude, NativeID: "fresh"}}}
+	reset := ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude, NativeID: "fresh"}})}}
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: reset}); err != nil {
 		t.Fatal(err)
 	}
@@ -526,20 +526,19 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 	}
 	say("hi")
 	sid := next().SessionID
-	updated := ir.Event{Seq: 1, SessionID: string(sid), Type: ir.SessionUpdated,
-		Session: &ir.SessionInfo{Commands: []ir.Command{{Name: "compact"}, {Name: "review", Source: ir.CommandSkill}}}}
+	updated := ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{SessionID: acp.SessionID(sid), Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{Commands: []ir.Command{{Name: "compact"}, {Name: "review", Source: ir.CommandSkill}}})}}
 	if err := service.SessionEvent(ctx, mac.ID, protocol.SessionEvent{Channel: protocol.ChannelReliable, Event: updated}); err != nil {
 		t.Fatal(err)
 	}
 	say("first", "/review the diff", "/tmp is full")
-	if d := next(); d.Input.Text != "first" {
-		t.Fatalf("first batch = %q, want only the text before the skill", d.Input.Text)
+	if d := next(); d.Input.Text() != "first" {
+		t.Fatalf("first batch = %q, want only the text before the skill", d.Input.Text())
 	}
-	if d := next(); d.Input.Text != "/review the diff" {
-		t.Fatalf("second batch = %q, want the skill alone", d.Input.Text)
+	if d := next(); d.Input.Text() != "/review the diff" {
+		t.Fatalf("second batch = %q, want the skill alone", d.Input.Text())
 	}
-	if d := next(); d.Input.Text != "/tmp is full" {
-		t.Fatalf("third batch = %q, want the plain slash text", d.Input.Text)
+	if d := next(); d.Input.Text() != "/tmp is full" {
+		t.Fatalf("third batch = %q, want the plain slash text", d.Input.Text())
 	}
 }
 
@@ -606,7 +605,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	claim := func(d service.Delivery, want bool) {
 		t.Helper()
 		if ok, err := service.Claim(ctx, d); err != nil || ok != want {
-			t.Fatalf("Claim(%s) = %v, %v; want %v", d.Input.Ref, ok, err, want)
+			t.Fatalf("Claim(%s) = %v, %v; want %v", d.Input.Ref(), ok, err, want)
 		}
 	}
 
@@ -615,7 +614,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	claim(first, true)
 	send("second")
 	retry := plan()
-	if retry.Input.Ref != first.Input.Ref || !slices.Equal(retry.InputIDs, first.InputIDs) || retry.Input.Text != first.Input.Text {
+	if retry.Input.Ref() != first.Input.Ref() || !slices.Equal(retry.InputIDs, first.InputIDs) || retry.Input.Text() != first.Input.Text() {
 		t.Fatalf("retry = %+v, want the first batch %+v again", retry, first)
 	}
 	claim(retry, true)
@@ -624,7 +623,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	}
 	claim(retry, false)
 	next := plan()
-	if next.Input.Ref == first.Input.Ref || !strings.Contains(next.Input.Text, "second") || strings.Contains(next.Input.Text, "first") {
+	if next.Input.Ref() == first.Input.Ref() || !strings.Contains(next.Input.Text(), "second") || strings.Contains(next.Input.Text(), "first") {
 		t.Fatalf("next = %+v, want only the second input", next)
 	}
 	claim(next, true)
@@ -731,7 +730,7 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("deliveries = %+v, %v; want 1", ds, err)
 	}
-	if len(ds[0].InputIDs) != 1 || ds[0].Input.Text != "first" {
+	if len(ds[0].InputIDs) != 1 || ds[0].Input.Text() != "first" {
 		t.Fatalf("first delivery = %+v, want only 'first'", ds[0])
 	}
 

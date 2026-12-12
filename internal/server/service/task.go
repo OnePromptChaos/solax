@@ -352,31 +352,33 @@ func applyTaskEvent(j *model.Task, ev ir.Event) bool {
 	if j.State == model.TaskCancelled {
 		return false
 	}
-	switch ev.Type {
+	switch ev.Type() {
 	case ir.TurnStarted:
 		j.State, j.Result, j.Error = model.TaskRunning, "", ""
 		return true
 	case ir.ItemCompleted:
-		if j.State == model.TaskRunning && ev.Item != nil && ev.Item.Kind == ir.ItemAgentMessage && strings.TrimSpace(ev.Item.Text) != "" {
-			j.Result = ev.Item.Text
+		item := ev.Item()
+		if j.State == model.TaskRunning && item != nil && item.Kind == ir.ItemAgentMessage && strings.TrimSpace(item.Text) != "" {
+			j.Result = item.Text
 			return true
 		}
 	case ir.TurnCompleted:
-		if ev.Turn == nil {
+		turn := ev.Turn()
+		if turn == nil {
 			return false
 		}
-		switch ev.Turn.Status {
+		switch turn.Status {
 		case ir.TurnOK:
 			j.State = model.TaskDone
-			if ev.Turn.Answer != nil {
-				j.Result = *ev.Turn.Answer
+			if turn.Answer != nil {
+				j.Result = *turn.Answer
 			}
 		case ir.TurnInterrupted:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "interrupted"
 		default:
 			j.State, j.Result, j.Error = model.TaskFailed, "", "turn failed"
-			if ev.Turn.Error != nil && ev.Turn.Error.Message != "" {
-				j.Error = ev.Turn.Error.Message
+			if turn.Error != nil && turn.Error.Message != "" {
+				j.Error = turn.Error.Message
 			}
 		}
 		return true
@@ -386,16 +388,17 @@ func applyTaskEvent(j *model.Task, ev ir.Event) bool {
 			return true
 		}
 	case ir.NoticeEmitted:
-		if ev.Notice == nil || ev.Notice.Code != ir.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
+		notice := ev.Notice()
+		if notice == nil || notice.Code != ir.NoticeInputDropped || j.State == model.TaskRunning || j.State == model.TaskFailed {
 			return false
 		}
-		j.State, j.Result, j.Error = model.TaskFailed, "", ev.Notice.Message
+		j.State, j.Result, j.Error = model.TaskFailed, "", notice.Message
 		return true
 	case ir.SessionExitedEvent:
 		if !j.State.Terminal() {
 			j.State, j.Result, j.Error = model.TaskFailed, "", "agent process exited"
-			if ev.Session != nil && ev.Session.Reason != "" {
-				j.Error += ": " + ev.Session.Reason
+			if info := ev.Session(); info != nil && info.Reason != "" {
+				j.Error += ": " + info.Reason
 			}
 			return true
 		}

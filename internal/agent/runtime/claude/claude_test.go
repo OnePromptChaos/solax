@@ -197,30 +197,30 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	}
 	var updated *ir.Event
 	for e := range s.Events() {
-		if e.Type == ir.SessionUpdated {
+		if e.Type() == ir.SessionUpdated {
 			cp := e
 			updated = &cp
 			break
 		}
 	}
-	if updated == nil || len(updated.Session.Commands) != 3 {
+	if updated == nil || len(updated.Session().Commands) != 3 {
 		t.Fatalf("updated = %+v, want 3 commands (excluding __internal)", updated)
 	}
-	if updated.Session.Commands[0].Name != "clear" || updated.Session.Commands[0].Scope != ir.CommandScopeSuper {
-		t.Fatalf("clear command = %+v, want super scope", updated.Session.Commands[0])
+	if updated.Session().Commands[0].Name != "clear" || updated.Session().Commands[0].Scope != ir.CommandScopeSuper {
+		t.Fatalf("clear command = %+v, want super scope", updated.Session().Commands[0])
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/new", Ref: "cmd_1", Reminders: []string{"should not be sent"}}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Reminders: []string{"should not be sent"}, PromptRequest: ir.Prompt("/new", "cmd_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawUserNew, sawReset, sawTurn bool
 	for e := range s.Events() {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.Text == "/new" {
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().Text == "/new" {
 			sawUserNew = true
 		}
-		if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID == "new-sid" {
+		if e.Type() == ir.SessionReset && e.Session() != nil && e.Session().Ref.NativeID == "new-sid" {
 			sawReset = true
 		}
-		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK {
+		if e.Type() == ir.TurnCompleted && e.Turn().Status == ir.TurnOK {
 			sawTurn = true
 		}
 	}
@@ -269,27 +269,27 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 			select {
 			case e, ok := <-s.Events():
 				if !ok {
-					t.Fatalf("events closed after %q: %+v", in.Text, evs)
+					t.Fatalf("events closed after %q: %+v", in.Text(), evs)
 				}
 				evs = append(evs, e)
-				if e.Type == ir.TurnCompleted {
+				if e.Type() == ir.TurnCompleted {
 					return
 				}
 			case <-ctx.Done():
-				t.Fatalf("no TurnCompleted after %q: %+v", in.Text, evs)
+				t.Fatalf("no TurnCompleted after %q: %+v", in.Text(), evs)
 			}
 		}
 	}
-	turn(ir.Input{Mode: ir.ModePrompt, Text: "/context", Ref: "in_1"})
-	turn(ir.Input{Mode: ir.ModePrompt, Text: "hello", Ref: "in_2"})
+	turn(ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("/context", "in_1")})
+	turn(ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hello", "in_2")})
 	var users []string
 	var causes []ir.TurnCause
 	for _, e := range evs {
 		switch {
-		case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemUserMessage:
-			users = append(users, e.Item.ID+":"+e.Item.Text)
-		case e.Type == ir.TurnStarted:
-			causes = append(causes, e.Turn.Cause)
+		case e.Type() == ir.ItemCompleted && e.Item().Kind == ir.ItemUserMessage:
+			users = append(users, e.Item().ID+":"+e.Item().Text)
+		case e.Type() == ir.TurnStarted:
+			causes = append(causes, e.Turn().Cause)
 		}
 	}
 	if want := []string{"in_1:/context", "in_2:hello"}; !slices.Equal(users, want) {
@@ -303,8 +303,8 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 func TestRootRefusal(t *testing.T) {
 	evs := run(t, scriptCLI(t, "echo '"+rootRefusal+" for security reasons' >&2\nexit 1\n"))
 	last := evs[len(evs)-1]
-	if last.Type != ir.SessionExitedEvent || !strings.Contains(last.Session.Reason, "IS_SANDBOX=1") {
-		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last.Session)
+	if last.Type() != ir.SessionExitedEvent || !strings.Contains(last.Session().Reason, "IS_SANDBOX=1") {
+		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last.Session())
 	}
 }
 
@@ -349,7 +349,7 @@ func TestUserMessageReminders(t *testing.T) {
 		}
 		return out
 	}
-	got := texts(ir.Input{Text: "hi", Reminders: []string{"[status] a", "[context]\n- b"}})
+	got := texts(ir.Input{Reminders: []string{"[status] a", "[context]\n- b"}, PromptRequest: ir.Prompt("hi", "")})
 	want := []string{
 		"<system-reminder>\n[status] a\n</system-reminder>",
 		"<system-reminder>\n[context]\n- b\n</system-reminder>",
@@ -392,29 +392,29 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too early", Ref: "s0"}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("too early", "s0")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer while idle = %v, want ErrConflict", err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "start", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("start", "p1")}); err != nil {
 		t.Fatal(err)
 	}
 	for e := range s.Events() {
-		if e.Type == ir.TurnStarted {
+		if e.Type() == ir.TurnStarted {
 			if run := s.(*session).dec.Run; run == "" || e.TurnID != agent.RunScoped(run, "turn-1") {
 				t.Fatalf("turn ID = %q, want turn-1 in run %q", e.TurnID, run)
 			}
 			break
 		}
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus", Ref: "s1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("focus", "s1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawSteer, sawDone bool
 	for e := range s.Events() {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "s1" {
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().ID == "s1" {
 			sawSteer = true
 		}
-		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK && e.Turn.Answer != nil && *e.Turn.Answer == "focused" {
+		if e.Type() == ir.TurnCompleted && e.Turn().Status == ir.TurnOK && e.Turn().Answer != nil && *e.Turn().Answer == "focused" {
 			sawDone = true
 			break
 		}

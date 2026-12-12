@@ -17,6 +17,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -186,7 +187,7 @@ func (s *session) Emitted() uint64         { return s.em.Emitted() }
 func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if in.Ref != "" && s.seen[in.Ref] {
+	if in.Ref() != "" && s.seen[in.Ref()] {
 		return agent.Accepted{Duplicate: true}, nil
 	}
 	switch in.Mode {
@@ -202,39 +203,39 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		})
 		return agent.Accepted{}, err
 	case ir.ModeCommand:
-		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 	case ir.ModeSteer:
 		if !s.dec.Busy() {
 			return agent.Accepted{}, fmt.Errorf("claude: steer with no open turn: %w", errs.ErrConflict)
 		}
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
-		id := s.nextIDLocked(in.Ref)
+		id := s.nextIDLocked(in.Ref())
 		uuid := newUUID()
 		if err := s.w.Write(steerMessage(in, uuid)); err != nil {
 			return agent.Accepted{}, err
 		}
-		s.dec.NoteSteer(id, in.Text, uuid)
-		s.markSeenLocked(in.Ref)
+		s.dec.NoteSteer(id, in.Text(), uuid)
+		s.markSeenLocked(in.Ref())
 		return agent.Accepted{}, nil
 	case ir.ModePrompt, ir.ModeFollowUp:
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 	default:
 		return agent.Accepted{}, fmt.Errorf("claude: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
-	id := s.nextIDLocked(in.Ref)
+	id := s.nextIDLocked(in.Ref())
 	if err := s.w.Write(userMessage(in)); err != nil {
 		return agent.Accepted{}, err
 	}
-	if _, _, slashOK := ir.ParseSlash(in.Text); slashOK {
-		s.dec.NoteCommand(id, in.Text)
+	if _, _, slashOK := ir.ParseSlash(in.Text()); slashOK {
+		s.dec.NoteCommand(id, in.Text())
 	} else {
-		s.dec.NoteInput(id, in.Text)
+		s.dec.NoteInput(id, in.Text())
 	}
-	s.markSeenLocked(in.Ref)
+	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
 }
 
@@ -257,11 +258,11 @@ func (s *session) slash() slash.Router {
 		Kind:     s.ref.Kind,
 		Commands: s.dec.Commands,
 		Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
-			msgIn := ir.Input{Text: strings.TrimSpace(call.Input.Text), Images: call.Input.Images}
+			msgIn := ir.Input{PromptRequest: ir.Prompt(strings.TrimSpace(call.Input.Text()), "", call.Input.Images()...)}
 			if err := s.w.Write(userMessage(msgIn)); err != nil {
 				return agent.Accepted{}, err
 			}
-			s.dec.NoteCommand(call.ID, call.Input.Text)
+			s.dec.NoteCommand(call.ID, call.Input.Text())
 			return agent.Accepted{}, nil
 		},
 	}
@@ -269,7 +270,7 @@ func (s *session) slash() slash.Router {
 
 func userMessage(in ir.Input) map[string]any {
 	content := []map[string]any{}
-	for _, img := range in.Images {
+	for _, img := range in.Images() {
 		content = append(content, map[string]any{
 			"type":   "image",
 			"source": map[string]any{"type": "base64", "media_type": img.MimeType, "data": img.Data},
@@ -278,8 +279,8 @@ func userMessage(in ir.Input) map[string]any {
 	for _, r := range in.Reminders {
 		content = append(content, map[string]any{"type": "text", "text": agent.Reminder(r)})
 	}
-	if in.Text != "" {
-		content = append(content, map[string]any{"type": "text", "text": in.Text})
+	if in.Text() != "" {
+		content = append(content, map[string]any{"type": "text", "text": in.Text()})
 	}
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }
@@ -291,7 +292,7 @@ func steerMessage(in ir.Input, uuid string) map[string]any {
 	return msg
 }
 
-func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
+func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
 	return fmt.Errorf("claude: no open requests: %w", errs.ErrInvalid)
 }
 
@@ -315,8 +316,8 @@ func (s *session) pump() {
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
 		for _, e := range evs {
-			if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID != "" {
-				s.ref = e.Session.Ref
+			if info := e.Session(); e.Type() == ir.SessionReset && info != nil && info.Ref.NativeID != "" {
+				s.ref = info.Ref
 			}
 		}
 		s.mu.Unlock()

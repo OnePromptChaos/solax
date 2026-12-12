@@ -62,7 +62,7 @@ func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.
 	for _, p := range pending {
 		if !p.System && isCommand(cmds, p.Mode, p.Text) {
 			if !wake {
-				return ir.Input{Mode: p.Mode, Text: p.Text}, []model.ID{p.ID}, true
+				return ir.Input{Mode: p.Mode, PromptRequest: ir.Prompt(p.Text, "")}, []model.ID{p.ID}, true
 			}
 			break
 		}
@@ -90,7 +90,7 @@ func batch(pending []model.Input, cmds []ir.Command) (in ir.Input, used []model.
 	if !wake {
 		return ir.Input{}, nil, false
 	}
-	in.Text = strings.Join(texts, "\n\n---\n\n")
+	in.PromptRequest = ir.Prompt(strings.Join(texts, "\n\n---\n\n"), "")
 	if len(notes) > 0 {
 		in.Reminders = []string{"[context]\n" + strings.Join(notes, "\n")}
 	}

@@ -39,11 +39,11 @@ func (q *Queue) Remember(ref string) {
 func (q *Queue) Push(in ir.Input) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if in.Ref != "" {
-		if _, ok := q.seen[in.Ref]; ok {
+	if in.Ref() != "" {
+		if _, ok := q.seen[in.Ref()]; ok {
 			return nil
 		}
-		q.seen[in.Ref] = struct{}{}
+		q.seen[in.Ref()] = struct{}{}
 	}
 	q.pending = append(q.pending, in)
 	return nil
@@ -70,6 +70,6 @@ func alone(in ir.Input) bool {
 	if in.Mode == ir.ModeCommand {
 		return true
 	}
-	_, _, ok := ir.ParseSlash(in.Text)
+	_, _, ok := ir.ParseSlash(in.Text())
 	return ok
 }

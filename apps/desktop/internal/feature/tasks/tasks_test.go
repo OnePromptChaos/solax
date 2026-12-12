@@ -17,6 +17,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -88,8 +89,8 @@ func TestTaskTranscript(t *testing.T) {
 		Tasks: []protocol.Task{task},
 		Sessions: map[string]remote.Session{"ses_1": {
 			Events: []ir.Event{
-				{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
-				{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
+				{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running(ir.CauseInput)}},
+				{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool})}},
 			},
 			Live: map[string]remote.Live{"a1": {Kind: "text", Text: "Fixed"}},
 		}},

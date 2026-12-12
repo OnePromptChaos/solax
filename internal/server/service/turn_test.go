@@ -114,50 +114,50 @@ func TestBatch(t *testing.T) {
 	}{
 		{"only notes wait", []model.Input{in("i1", ir.ModeNote, "a")}, ir.Input{}, nil, false},
 		{"one follow-up", []model.Input{in("i1", ir.ModeFollowUp, "do it")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "do it"}, []model.ID{"i1"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("do it", "")}, []model.ID{"i1"}, true},
 		{"steers stay a steer", []model.Input{in("i1", ir.ModeSteer, "a"), in("i2", ir.ModeSteer, "b")},
-			ir.Input{Mode: ir.ModeSteer, Text: "a\n\n---\n\nb"}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("a\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
 		{"a follow-up makes the batch a follow-up", []model.Input{in("i1", ir.ModeSteer, "a"), in("i2", ir.ModeFollowUp, "b")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "a\n\n---\n\nb"}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
 		{"notes go in one context reminder",
 			[]model.Input{in("i1", ir.ModeNote, "user steered tsk_1"), in("i2", ir.ModeFollowUp, "hi"), in("i3", ir.ModeNote, "line 1\nline 2")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "hi", Reminders: []string{"[context]\n- user steered tsk_1\n- line 1\n  line 2"}},
+			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"[context]\n- user steered tsk_1\n- line 1\n  line 2"}, PromptRequest: ir.Prompt("hi", "")},
 			[]model.ID{"i1", "i2", "i3"}, true},
 		{"system inputs wake as reminders after the context",
 			[]model.Input{sys("i1", ir.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", ir.ModeNote, "n"), sys("i3", ir.ModeFollowUp, "[workflow wfl_1] build: done")},
-			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"[context]\n- n", "[task tsk_1] agent coder: done", "[workflow wfl_1] build: done"}},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("", ""), Reminders: []string{"[context]\n- n", "[task tsk_1] agent coder: done", "[workflow wfl_1] build: done"}},
 			[]model.ID{"i1", "i2", "i3"}, true},
 		{"user text and system inputs share one input",
 			[]model.Input{sys("i1", ir.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", ir.ModeFollowUp, "status?")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "status?", Reminders: []string{"[task tsk_1] agent coder: done"}},
+			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"[task tsk_1] agent coder: done"}, PromptRequest: ir.Prompt("status?", "")},
 			[]model.ID{"i1", "i2"}, true},
 		{"a system input that looks like a command is not a command",
 			[]model.Input{sys("i1", ir.ModeFollowUp, "/clear"), in("i2", ir.ModeFollowUp, "go")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "go", Reminders: []string{"/clear"}},
+			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"/clear"}, PromptRequest: ir.Prompt("go", "")},
 			[]model.ID{"i1", "i2"}, true},
 		{"a command goes alone", []model.Input{in("i1", ir.ModeCommand, "/compact"), in("i2", ir.ModeFollowUp, "b")},
-			ir.Input{Mode: ir.ModeCommand, Text: "/compact"}, []model.ID{"i1"}, true},
+			ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact", "")}, []model.ID{"i1"}, true},
 		{"notes before a command wait for the next input",
 			[]model.Input{in("i1", ir.ModeNote, "n"), in("i2", ir.ModeCommand, "/clear"), in("i3", ir.ModeFollowUp, "x")},
-			ir.Input{Mode: ir.ModeCommand, Text: "/clear"}, []model.ID{"i2"}, true},
+			ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "")}, []model.ID{"i2"}, true},
 		{"a command ends the batch",
 			[]model.Input{in("i1", ir.ModeFollowUp, "a"), in("i2", ir.ModeNote, "n"), in("i3", ir.ModeCommand, "/clear"), in("i4", ir.ModeFollowUp, "b"), in("i5", ir.ModeNote, "m")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "a", Reminders: []string{"[context]\n- n"}}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"[context]\n- n"}, PromptRequest: ir.Prompt("a", "")}, []model.ID{"i1", "i2"}, true},
 		{"slash text goes alone and keeps its mode",
 			[]model.Input{in("i1", ir.ModeNote, "n"), in("i2", ir.ModeSteer, "/compact keep tests"), in("i3", ir.ModeFollowUp, "b")},
-			ir.Input{Mode: ir.ModeSteer, Text: "/compact keep tests"}, []model.ID{"i2"}, true},
+			ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("/compact keep tests", "")}, []model.ID{"i2"}, true},
 		{"slash text ends the batch",
 			[]model.Input{in("i1", ir.ModeFollowUp, "a"), in("i2", ir.ModeFollowUp, "/review"), in("i3", ir.ModeFollowUp, "b")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "a"}, []model.ID{"i1"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a", "")}, []model.ID{"i1"}, true},
 		{"slash text that is not a known command joins the batch",
 			[]model.Input{in("i1", ir.ModeFollowUp, "a"), in("i2", ir.ModeFollowUp, "/tmp is full, clean it")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "a\n\n---\n\n/tmp is full, clean it"}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("a\n\n---\n\n/tmp is full, clean it", "")}, []model.ID{"i1", "i2"}, true},
 		{"a path is not slash text",
 			[]model.Input{in("i1", ir.ModeFollowUp, "/etc/hosts is wrong"), in("i2", ir.ModeFollowUp, "b")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "/etc/hosts is wrong\n\n---\n\nb"}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/etc/hosts is wrong\n\n---\n\nb", "")}, []model.ID{"i1", "i2"}, true},
 		{"a note that looks like a command is still a note",
 			[]model.Input{in("i1", ir.ModeNote, "/clear"), in("i2", ir.ModeFollowUp, "go")},
-			ir.Input{Mode: ir.ModeFollowUp, Text: "go", Reminders: []string{"[context]\n- /clear"}}, []model.ID{"i1", "i2"}, true},
+			ir.Input{Mode: ir.ModeFollowUp, Reminders: []string{"[context]\n- /clear"}, PromptRequest: ir.Prompt("go", "")}, []model.ID{"i1", "i2"}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -181,7 +181,7 @@ func TestCommandCompletedEndsQueuedTask(t *testing.T) {
 		{model.TaskCancelled, false, model.TaskCancelled},
 	} {
 		j := model.Task{State: tc.state, Result: "old answer"}
-		changed := applyTaskEvent(&j, ir.Event{Type: ir.CommandCompleted})
+		changed := applyTaskEvent(&j, ir.NewEvent("", ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{})))
 		if changed != tc.changed || j.State != tc.want {
 			t.Errorf("%s: changed = %v, state = %s; want %v, %s", tc.state, changed, j.State, tc.changed, tc.want)
 		}
@@ -192,7 +192,7 @@ func TestCommandCompletedEndsQueuedTask(t *testing.T) {
 }
 
 func TestDroppedInputFailsWaitingTask(t *testing.T) {
-	drop := ir.Event{Type: ir.NoticeEmitted, Notice: &ir.Notice{Level: "error", Code: ir.NoticeInputDropped, Message: "input was not sent: boom"}}
+	drop := ir.NewEvent("", ir.NoticeUpdate(ir.Notice{Level: "error", Code: ir.NoticeInputDropped, Message: "input was not sent: boom"}))
 	for _, tc := range []struct {
 		state   model.TaskState
 		changed bool
@@ -209,11 +209,11 @@ func TestDroppedInputFailsWaitingTask(t *testing.T) {
 		if changed != tc.changed || j.State != tc.want {
 			t.Errorf("%s: changed = %v, state = %s; want %v, %s", tc.state, changed, j.State, tc.changed, tc.want)
 		}
-		if changed && j.Error != drop.Notice.Message {
-			t.Errorf("%s: error = %q, want %q", tc.state, j.Error, drop.Notice.Message)
+		if changed && j.Error != drop.Notice().Message {
+			t.Errorf("%s: error = %q, want %q", tc.state, j.Error, drop.Notice().Message)
 		}
 	}
-	other := ir.Event{Type: ir.NoticeEmitted, Notice: &ir.Notice{Level: "warn", Code: "no_reply"}}
+	other := ir.NewEvent("", ir.NoticeUpdate(ir.Notice{Level: "warn", Code: "no_reply"}))
 	if j := (model.Task{State: model.TaskQueued}); applyTaskEvent(&j, other) {
 		t.Fatalf("another notice changed the task: %+v", j)
 	}
@@ -234,7 +234,7 @@ func TestTaskCompletionReplacesPreview(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := model.Task{State: model.TaskRunning, Result: "preview"}
-			applyTaskEvent(&j, ir.Event{Type: ir.TurnCompleted, Turn: &tc.turn})
+			applyTaskEvent(&j, ir.NewEvent("", ir.Idle(tc.turn)))
 			if !j.State.Terminal() || j.Result != tc.want {
 				t.Fatalf("state = %s, result = %q, want terminal with %q", j.State, j.Result, tc.want)
 			}

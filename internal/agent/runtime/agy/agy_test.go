@@ -61,7 +61,7 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 	}
 	defer sess.Close(ctx)
 
-	if _, err := sess.Send(ctx, ir.Input{Mode: ir.ModePrompt, Ref: "r1", Text: "hello"}); err != nil {
+	if _, err := sess.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hello", "r1")}); err != nil {
 		t.Fatal(err)
 	}
 	var firstAnswer string
@@ -70,8 +70,8 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for turn")
 		case e := <-sess.Events():
-			if e.Type == ir.TurnCompleted && e.Turn != nil && e.Turn.Answer != nil {
-				firstAnswer = *e.Turn.Answer
+			if e.Type() == ir.TurnCompleted && e.Turn() != nil && e.Turn().Answer != nil {
+				firstAnswer = *e.Turn().Answer
 			}
 		}
 	}
@@ -82,12 +82,12 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 		t.Fatalf("ref = %+v", got)
 	}
 
-	acc, err := sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/model"})
+	acc, err := sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/model", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/model = %+v, %v", acc, err)
 	}
 
-	acc, err = sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear"})
+	acc, err = sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear = %+v, %v", acc, err)
 	}
@@ -129,7 +129,7 @@ while :; do sleep 1; done
 	s := raw.(*session)
 	send := func(mode ir.InputMode, text string) {
 		t.Helper()
-		if _, err := s.Send(ctx, ir.Input{Mode: mode, Text: text}); err != nil {
+		if _, err := s.Send(ctx, ir.Input{Mode: mode, PromptRequest: ir.Prompt(text, "")}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,10 +140,10 @@ while :; do sleep 1; done
 			case <-ctx.Done():
 				t.Fatalf("missing event %s", typ)
 			case ev, ok := <-s.Events():
-				if !ok || (ev.Type == ir.SessionExitedEvent && typ != ev.Type) {
-					t.Fatalf("session ended before %s: %v", typ, ev.Type)
+				if !ok || (ev.Type() == ir.SessionExitedEvent && typ != ev.Type()) {
+					t.Fatalf("session ended before %s: %v", typ, ev.Type())
 				}
-				if ev.Type == typ {
+				if ev.Type() == typ {
 					return ev
 				}
 			}
@@ -155,8 +155,8 @@ while :; do sleep 1; done
 	}
 	send(ir.ModeInterrupt, "")
 	ev := wait(ir.TurnCompleted)
-	if ev.Turn == nil || ev.Turn.Status != ir.TurnInterrupted {
-		t.Fatalf("turn = %+v", ev.Turn)
+	if ev.Turn() == nil || ev.Turn().Status != ir.TurnInterrupted {
+		t.Fatalf("turn = %+v", ev.Turn())
 	}
 	for {
 		s.mu.Lock()
@@ -187,7 +187,7 @@ while :; do sleep 1; done
 	case <-ctx.Done():
 		t.Fatal("event stream did not close")
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "no restart"}); err == nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("no restart", "")}); err == nil {
 		t.Fatal("closed session accepted input")
 	}
 }
@@ -205,7 +205,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range evs {
-		if ev.Item != nil && ev.Item.Kind == ir.ItemUserMessage && ev.Item.ID == "new" {
+		if ev.Item() != nil && ev.Item().Kind == ir.ItemUserMessage && ev.Item().ID == "new" {
 			return
 		}
 	}
@@ -214,7 +214,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 
 func TestImageInputIsRejected(t *testing.T) {
 	s := &session{}
-	if _, err := s.Send(context.Background(), ir.Input{Mode: ir.ModePrompt, Images: []ir.Image{{MimeType: "image/png", Data: "sample"}}}); err == nil {
+	if _, err := s.Send(context.Background(), ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("", "", []ir.Image{{MimeType: "image/png", Data: "sample"}}...)}); err == nil {
 		t.Fatal("image input was accepted")
 	}
 }

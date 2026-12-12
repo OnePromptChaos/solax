@@ -348,11 +348,11 @@ func superEvent(ctx context.Context, tx *sql.Tx, ses model.Session, ev ir.Event,
 		kind   model.MessageKind
 		text   string
 	)
-	switch {
-	case ev.Type == ir.SessionReset:
+	switch item := ev.Item(); {
+	case ev.Type() == ir.SessionReset:
 		author, kind, text = model.Author{Kind: model.AuthorSystem}, model.MessageSessionReset, "New session started."
-	case ev.Type == ir.ItemCompleted && ev.Item != nil && ev.Item.Kind == ir.ItemAgentMessage:
-		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(ev.Item.Text)
+	case ev.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemAgentMessage:
+		author, kind, text = model.Author{Kind: model.AuthorSuper, ID: ses.AgentID}, model.MessageChat, strings.TrimSpace(item.Text)
 	}
 	if text == "" {
 		return nil

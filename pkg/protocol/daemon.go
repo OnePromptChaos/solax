@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -76,14 +77,14 @@ type SessionEnsure struct {
 }
 
 type SessionDeliver struct {
-	SessionID string   `json:"session_id"`
-	Input     ir.Input `json:"input"`
+	SessionID string
+	Input     ir.Input
 }
 
 type SessionResolve struct {
-	SessionID string      `json:"session_id"`
-	RequestID string      `json:"request_id"`
-	Decision  ir.Decision `json:"decision"`
+	SessionID string                        `json:"session_id"`
+	RequestID string                        `json:"request_id"`
+	Decision  acp.RequestPermissionResponse `json:"decision"`
 }
 
 type SessionStop struct {

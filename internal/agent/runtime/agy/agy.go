@@ -19,6 +19,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -234,10 +235,10 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	if s.closing {
 		return agent.Accepted{}, fmt.Errorf("agy: session is closed: %w", errs.ErrUnavailable)
 	}
-	if len(in.Images) > 0 {
+	if len(in.Images()) > 0 {
 		return agent.Accepted{}, fmt.Errorf("agy: image input is not supported: %w", errs.ErrInvalid)
 	}
-	if in.Ref != "" && s.seen[in.Ref] {
+	if in.Ref() != "" && s.seen[in.Ref()] {
 		return agent.Accepted{Duplicate: true}, nil
 	}
 	switch in.Mode {
@@ -250,10 +251,10 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		s.p.Signal(syscall.SIGINT)
 		return agent.Accepted{}, nil
 	case ir.ModeCommand:
-		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 	case ir.ModePrompt:
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 	default:
 		return agent.Accepted{}, fmt.Errorf("agy: mode %q: %w", in.Mode, errs.ErrInvalid)
@@ -263,11 +264,11 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 			return agent.Accepted{}, err
 		}
 	}
-	id := s.nextIDLocked(in.Ref)
+	id := s.nextIDLocked(in.Ref())
 	if err := s.sendLocked(id, in); err != nil {
 		return agent.Accepted{}, err
 	}
-	s.markSeenLocked(in.Ref)
+	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
 }
 
@@ -278,7 +279,7 @@ func (s *session) sendLocked(id string, in ir.Input) error {
 	if s.interruptSent && !s.dec.Busy() {
 		s.inputAfterInterrupt = true
 	}
-	s.dec.NoteInput(id, in.Text)
+	s.dec.NoteInput(id, in.Text())
 	return nil
 }
 
@@ -309,7 +310,7 @@ func (s *session) slash() slash.Router {
 					return agent.Accepted{}, err
 				}
 			}
-			msgIn := ir.Input{Text: strings.TrimSpace(call.Input.Text), Reminders: call.Input.Reminders}
+			msgIn := ir.Input{Reminders: call.Input.Reminders, PromptRequest: ir.Prompt(strings.TrimSpace(call.Input.Text()), "")}
 			return agent.Accepted{}, s.sendLocked(call.ID, msgIn)
 		},
 	}
@@ -330,7 +331,7 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 		model = s.spec.Model
 	}
 	s.em.Emit(
-		agent.UserMessage(call.ID, call.Input.Text),
+		agent.UserMessage(call.ID, call.Input.Text()),
 		agent.SessionReset(s.ref, model, s.dec.Commands()),
 		agent.CommandCompleted(),
 	)
@@ -343,8 +344,8 @@ func userMessage(in ir.Input) map[string]any {
 	for _, r := range in.Reminders {
 		blocks = append(blocks, map[string]any{"type": "text", "text": agent.Reminder(r)})
 	}
-	if in.Text != "" || len(blocks) == 0 {
-		blocks = append(blocks, map[string]any{"type": "text", "text": in.Text})
+	if in.Text() != "" || len(blocks) == 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": in.Text()})
 	}
 	return map[string]any{
 		"event":   "user",
@@ -352,7 +353,7 @@ func userMessage(in ir.Input) map[string]any {
 	}
 }
 
-func (s *session) Resolve(context.Context, string, ir.Decision) error {
+func (s *session) Resolve(context.Context, string, acp.RequestPermissionResponse) error {
 	return fmt.Errorf("agy: no open requests: %w", errs.ErrInvalid)
 }
 
@@ -397,7 +398,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		evs, derr := s.dec.Decode(rec)
 		if s.inputAfterInterrupt {
 			for _, ev := range evs {
-				if ev.Type == ir.ItemCompleted && ev.Item != nil && ev.Item.Kind == ir.ItemUserMessage {
+				if item := ev.Item(); ev.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
 					s.interruptSent, s.inputAfterInterrupt = false, false
 					break
 				}

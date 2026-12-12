@@ -18,11 +18,16 @@ func shell(cmd string) *ir.ToolCall {
 	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
 }
 
+func eventAt(seq uint64, at time.Time, e ir.Event) ir.Event {
+	e.Seq, e.At = seq, at
+	return e
+}
+
 func done(seq uint64, it ir.Item, at time.Time) ir.Event {
 	if it.Status == "" {
 		it.Status = ir.StatusCompleted
 	}
-	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &it, At: at}
+	return eventAt(seq, at, ir.NewEvent("", ir.FinishItem(it)))
 }
 
 func kinds(bs []Block) []blockKind {
@@ -37,13 +42,13 @@ func TestEventBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	evs := []ir.Event{
 		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "fix it"}, t0),
-		{Seq: 2, Type: ir.ItemStarted, Item: &ir.Item{ID: "r1", Kind: ir.ItemReasoning}, At: t0},
+		eventAt(2, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "r1", Kind: ir.ItemReasoning}))),
 		done(3, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Let me look."}, t0.Add(2*time.Second)),
-		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("ls")}, At: t0},
+		eventAt(4, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("ls")}))),
 		done(5, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls")}, t0.Add(time.Second)),
 		done(6, ir.Item{ID: "r2", Kind: ir.ItemReasoning}, t0),
 		done(7, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Done."}, t0),
-		{Seq: 8, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test")}, At: t0},
+		eventAt(8, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test")}))),
 	}
 	bs := eventBlocks(evs, nil, true)
 	want := []blockKind{blockUser, blockSteps, blockReply, blockSteps}
@@ -74,10 +79,10 @@ func TestEventBlocks(t *testing.T) {
 func TestEndTurnStopsOpenSteps(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	open := func(seq uint64, id string) ir.Event {
-		return ir.Event{Seq: seq, Type: ir.ItemStarted, Item: &ir.Item{ID: id, Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("cat x")}, At: t0}
+		return eventAt(seq, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: id, Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("cat x")})))
 	}
 	end := func(seq uint64, st ir.TurnStatus) ir.Event {
-		return ir.Event{Seq: seq, Type: ir.TurnCompleted, TurnID: "turn-1", Turn: &ir.Turn{Status: st}, At: t0}
+		return eventAt(seq, t0, ir.NewEvent("turn-1", ir.Idle(ir.Turn{Status: st})))
 	}
 	for _, tc := range []struct {
 		turn ir.TurnStatus
@@ -101,9 +106,9 @@ func TestLateCompletionStopsEarlierGroup(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	slow := shell("python3 slow.py")
 	evs := []ir.Event{
-		{Seq: 1, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: slow}, At: t0},
+		eventAt(1, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: slow}))),
 		done(2, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "The test still runs."}, t0),
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("rg epoch")}, At: t0},
+		eventAt(3, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("rg epoch")}))),
 		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: slow}, t0.Add(30*time.Second)),
 	}
 	bs := eventBlocks(evs, nil, true)
@@ -231,9 +236,9 @@ func TestChatFollowUpDuringReply(t *testing.T) {
 	}
 	evs := []ir.Event{
 		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "list agents"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
+		eventAt(2, at(1), ir.NewEvent("", ir.Running(""))),
 		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("solax agents")}, at(2)),
-		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}, At: at(4)},
+		eventAt(4, at(4), ir.NewEvent("", ir.StartItem(ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}))),
 		done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Three agents."}, at(5)),
 		done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "say hi"}, at(5)),
 		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("solax task send tester")}, at(6)),
@@ -275,14 +280,14 @@ func TestChatSteerDuringTurn(t *testing.T) {
 	}
 	evs := []ir.Event{
 		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "run sleep"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("sleep 6")}, At: at(1)},
+		eventAt(2, at(1), ir.NewEvent("", ir.Running(""))),
+		eventAt(3, at(1), ir.NewEvent("", ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("sleep 6")}))),
 		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("sleep 6")}, at(3)),
 		done(5, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "echo second too"}, at(3)),
-		{Seq: 6, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("echo second")}, At: at(4)},
+		eventAt(6, at(4), ir.NewEvent("", ir.StartItem(ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("echo second")}))),
 		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("echo second")}, at(5)),
 		done(8, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "first, second"}, at(6)),
-		{Seq: 9, Type: ir.TurnCompleted, Turn: &ir.Turn{Status: ir.TurnOK}, At: at(6)},
+		eventAt(9, at(6), ir.NewEvent("", ir.Idle(ir.Turn{Status: ir.TurnOK}))),
 	}
 	for _, tc := range []struct {
 		name         string
@@ -346,8 +351,7 @@ func TestSecondsInChinese(t *testing.T) {
 
 func TestActivity(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	running := ir.Event{Seq: 2, Type: ir.ItemStarted, At: t0,
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}
+	running := eventAt(2, t0, ir.NewEvent("", ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")})))
 	user := done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "fix it"}, t0)
 	if got := Activity([]ir.Event{user, running}, nil); got != "Running go test ./internal/auth/..." {
 		t.Errorf("a running tool: activity %q", got)
@@ -412,7 +416,7 @@ func TestChatBlocksHidesStagedPendingMessageAndOrdersSteerByEcho(t *testing.T) {
 	}
 	evs := []ir.Event{
 		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "start"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
+		eventAt(2, at(1), ir.NewEvent("", ir.Running(""))),
 		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("step1")}, at(3)),
 		done(4, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "steer later"}, at(4)),
 		done(5, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("step2")}, at(5)),
@@ -452,16 +456,16 @@ func TestChatUserEchoDuringReasoning(t *testing.T) {
 	}
 	evs := []ir.Event{
 		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "hello"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(0)},
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "r1", Kind: ir.ItemReasoning}, At: at(1)},
+		eventAt(2, at(0), ir.NewEvent("", ir.Running(""))),
+		eventAt(3, at(1), ir.NewEvent("", ir.StartItem(ir.Item{ID: "r1", Kind: ir.ItemReasoning}))),
 		done(4, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "follow up"}, at(2)),
-		{Seq: 5, Type: ir.ItemStarted, Item: &ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}, At: at(3)},
+		eventAt(5, at(3), ir.NewEvent("", ir.StartItem(ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}))),
 		done(6, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "think 1"}, at(4)),
 		done(7, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Hi there!"}, at(4)),
-		{Seq: 8, Type: ir.ItemStarted, Item: &ir.Item{ID: "r2", Kind: ir.ItemReasoning}, At: at(6)},
+		eventAt(8, at(6), ir.NewEvent("", ir.StartItem(ir.Item{ID: "r2", Kind: ir.ItemReasoning}))),
 		done(9, ir.Item{ID: "r2", Kind: ir.ItemReasoning, Text: "think 2"}, at(8)),
 		done(10, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Got it."}, at(8)),
-		{Seq: 11, Type: ir.TurnCompleted, Turn: &ir.Turn{Status: ir.TurnOK}, At: at(8)},
+		eventAt(11, at(8), ir.NewEvent("", ir.Idle(ir.Turn{Status: ir.TurnOK}))),
 	}
 	for _, tc := range []struct {
 		name         string

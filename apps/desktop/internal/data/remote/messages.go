@@ -172,7 +172,7 @@ func (s *State) syncPlaceholderBusy(sessionID string, evs []ir.Event) {
 		return
 	}
 	for j := len(evs) - 1; j >= 0; j-- {
-		switch evs[j].Type {
+		switch evs[j].Type() {
 		case ir.TurnStarted:
 			d.chats[i].Busy = true
 			return

@@ -73,7 +73,7 @@ func tryCmd(g *globals) *cobra.Command {
 						return nil
 					}
 					printEvent(out, e, g.json, raw)
-					if e.Type != ir.TurnCompleted {
+					if e.Type() != ir.TurnCompleted {
 						continue
 					}
 					if len(inputs) == 0 {
@@ -97,12 +97,12 @@ func tryCmd(g *globals) *cobra.Command {
 }
 
 func send(ctx context.Context, s agent.Session, text string) error {
-	_, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: text})
+	_, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt(text, "")})
 	return err
 }
 
 func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
-	if e.Type == ir.ItemDelta && !deltas {
+	if e.Type() == ir.ItemDelta && !deltas {
 		return
 	}
 	if asJSON {
@@ -110,36 +110,37 @@ func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
 		fmt.Fprintln(w, string(b))
 		return
 	}
-	line := fmt.Sprintf("%4d %-16s", e.Seq, e.Type)
+	line := fmt.Sprintf("%4d %-16s", e.Seq, e.Type())
+	session, turn, item, notice, usage := e.Session(), e.Turn(), e.Item(), e.Notice(), e.Usage()
 	switch {
-	case e.Session != nil:
-		line += fmt.Sprintf(" %s %s model=%s", e.Session.Ref.Kind, e.Session.Ref.NativeID, e.Session.Model)
-		if e.Session.ExitCode != nil {
-			line += fmt.Sprintf(" exit=%d %s", *e.Session.ExitCode, e.Session.Reason)
+	case session != nil:
+		line += fmt.Sprintf(" %s %s model=%s", session.Ref.Kind, session.Ref.NativeID, session.Model)
+		if session.ExitCode != nil {
+			line += fmt.Sprintf(" exit=%d %s", *session.ExitCode, session.Reason)
 		}
-	case e.Turn != nil:
-		line += fmt.Sprintf(" %s%s", e.Turn.Cause, e.Turn.Status)
-		if e.Turn.Error != nil {
-			line += ": " + e.Turn.Error.Message
+	case turn != nil:
+		line += fmt.Sprintf(" %s%s", turn.Cause, turn.Status)
+		if turn.Error != nil {
+			line += ": " + turn.Error.Message
 		}
-	case e.Item != nil:
-		line += fmt.Sprintf(" %-13s %-11s", e.Item.Kind, e.Item.Status)
-		if t := e.Item.Tool; t != nil {
+	case item != nil:
+		line += fmt.Sprintf(" %-13s %-11s", item.Kind, item.Status)
+		if t := item.Tool; t != nil {
 			line += fmt.Sprintf(" %s[%s] %s", t.Name, t.Class, short(string(t.Input)))
 			if t.Output != "" {
 				line += " → " + short(t.Output)
 			}
 		} else {
-			line += " " + short(e.Item.Text)
+			line += " " + short(item.Text)
 		}
-	case e.Chunk != nil:
-		if delta, ok := e.Chunk.TextDelta(); ok {
+	case e.Type() == ir.ItemDelta:
+		if delta, ok := e.TextDelta(); ok {
 			line += fmt.Sprintf(" %s %q", delta.Kind, delta.Text)
 		}
-	case e.Usage != nil:
-		line += fmt.Sprintf(" in=%d out=%d cache=%d $%.4f", e.Usage.Input, e.Usage.Output, e.Usage.CacheRead, e.Usage.CostUSD)
-	case e.Notice != nil:
-		line += fmt.Sprintf(" [%s] %s: %s", e.Notice.Level, e.Notice.Code, e.Notice.Message)
+	case usage != nil:
+		line += fmt.Sprintf(" in=%d out=%d cache=%d $%.4f", usage.Input, usage.Output, usage.CacheRead, usage.CostUSD)
+	case notice != nil:
+		line += fmt.Sprintf(" [%s] %s: %s", notice.Level, notice.Code, notice.Message)
 	}
 	fmt.Fprintln(w, line)
 }

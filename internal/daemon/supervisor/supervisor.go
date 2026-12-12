@@ -14,6 +14,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/session"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -266,7 +267,7 @@ func (s *Supervisor) deliver(ctx context.Context, payload json.RawMessage) error
 	}
 	r.active = time.Now()
 	in := d.Input
-	if in.Ref != "" && r.queue.Seen(in.Ref) {
+	if in.Ref() != "" && r.queue.Seen(in.Ref()) {
 		return nil
 	}
 	if err := r.permit(in); err != nil {
@@ -337,7 +338,7 @@ func (r *running) permit(in ir.Input) error {
 	if r.super {
 		return nil
 	}
-	if c, ok := ir.SuperOnly(r.cmds, in.Text); ok {
+	if c, ok := ir.SuperOnly(r.cmds, in.Text()); ok {
 		return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
 	}
 	return nil
@@ -346,7 +347,7 @@ func (r *running) permit(in ir.Input) error {
 func (r *running) classify(in ir.Input) ir.Input {
 	switch in.Mode {
 	case ir.ModePrompt, ir.ModeFollowUp, ir.ModeSteer:
-		if _, ok := ir.FindCommand(r.cmds, in.Text); ok && r.caps.Native[ir.ModeCommand] {
+		if _, ok := ir.FindCommand(r.cmds, in.Text()); ok && r.caps.Native[ir.ModeCommand] {
 			in.Mode = ir.ModeCommand
 		}
 	}
@@ -365,7 +366,7 @@ func (r *running) send(ctx context.Context, in ir.Input) error {
 	if err != nil {
 		return err
 	}
-	r.queue.Remember(in.Ref)
+	r.queue.Remember(in.Ref())
 	switch {
 	case acc.Duplicate, acc.Handled:
 	case in.Mode == ir.ModePrompt:
@@ -377,10 +378,10 @@ func (r *running) send(ctx context.Context, in ir.Input) error {
 }
 
 func (r *running) observe(e ir.Event) {
-	switch e.Type {
+	switch e.Type() {
 	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
-		if e.Session != nil && e.Session.Commands != nil {
-			r.cmds = e.Session.Commands
+		if info := e.Session(); info != nil && info.Commands != nil {
+			r.cmds = info.Commands
 		}
 	case ir.TurnStarted, ir.TurnCompleted:
 		if e.Seq > r.since {
@@ -400,13 +401,13 @@ func (s *Supervisor) pump(r *running) {
 		r.active = time.Now()
 		r.observe(e)
 		if _, err := r.state.Apply(e); err != nil {
-			s.cfg.Log.Debug("event out of order", "session", r.id, "type", e.Type, "err", err)
+			s.cfg.Log.Debug("event out of order", "session", r.id, "type", e.Type(), "err", err)
 		}
 		var dropped []ir.Event
 		if r.idle() {
 			dropped = s.flush(r)
 		}
-		skip := e.Type == ir.CommandCompleted && !r.ready()
+		skip := e.Type() == ir.CommandCompleted && !r.ready()
 		s.arm(r)
 		r.mu.Unlock()
 		if !skip {
@@ -458,14 +459,14 @@ func (s *Supervisor) publish(r *running, e ir.Event) {
 	s.mu.Lock()
 	if s.sessions[id] != r {
 		s.mu.Unlock()
-		s.cfg.Log.Debug("event from a released session dropped", "session", id, "type", e.Type)
+		s.cfg.Log.Debug("event from a released session dropped", "session", id, "type", e.Type())
 		return
 	}
 	s.seqs[id]++
 	e.Seq = s.seqs[id]
 	s.mu.Unlock()
 	ch := protocol.ChannelReliable
-	if !e.Type.Reliable() {
+	if !e.Type().Reliable() {
 		ch = protocol.ChannelLive
 	}
 	if err := s.cfg.Send(s.base, envelope(protocol.TypeSessionEvent, protocol.SessionEvent{Channel: ch, Event: e})); err != nil {
@@ -535,21 +536,23 @@ func merge(batch []ir.Input) ir.Input {
 	if len(batch) == 1 && batch[0].Mode == ir.ModeCommand {
 		return batch[0]
 	}
-	in := ir.Input{Mode: ir.ModePrompt, Ref: batch[len(batch)-1].Ref}
+	in := ir.Input{Mode: ir.ModePrompt}
+	var images []ir.Image
 	var texts []string
 	for _, q := range batch {
-		if strings.TrimSpace(q.Text) != "" {
-			texts = append(texts, q.Text)
+		if strings.TrimSpace(q.Text()) != "" {
+			texts = append(texts, q.Text())
 		}
 		in.Reminders = append(in.Reminders, q.Reminders...)
-		in.Images = append(in.Images, q.Images...)
+		images = append(images, q.Images()...)
 	}
-	in.Text = strings.Join(texts, "\n\n---\n\n")
+	in.PromptRequest = ir.Prompt(strings.Join(texts, "\n\n---\n\n"), batch[len(batch)-1].Ref(), images...)
+	in.SessionID = batch[0].SessionID
 	return in
 }
 
 func dropNotice(sessionID string, in ir.Input, err error) ir.Event {
-	text := strings.Join(strings.Fields(in.Text), " ")
+	text := strings.Join(strings.Fields(in.Text()), " ")
 	if r := []rune(text); len(r) > dropPreview {
 		text = string(r[:dropPreview]) + "…"
 	}
@@ -562,7 +565,7 @@ func dropNotice(sessionID string, in ir.Input, err error) ir.Event {
 
 func notice(sessionID, level, code, msg string) ir.Event {
 	e := agent.Notice("", level, code, msg)
-	e.SessionID, e.At = sessionID, time.Now().UTC()
+	e.SessionID, e.At = acp.SessionID(sessionID), time.Now().UTC()
 	return e
 }
 

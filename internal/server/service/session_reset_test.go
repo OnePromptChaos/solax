@@ -7,6 +7,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -27,7 +28,7 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := agent.SessionReset(ir.SessionRef{Kind: ir.KindAgy}, "", nil)
-	ev.SessionID, ev.Seq = string(id), 1
+	ev.SessionID, ev.Seq = acp.SessionID(id), 1
 	if err := service.SessionEvent(ctx, machine.ID, protocol.SessionEvent{Event: ev}); err != nil {
 		t.Fatal(err)
 	}

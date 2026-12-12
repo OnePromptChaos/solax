@@ -1,0 +1,221 @@
+[
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "state_update",
+      "state": "running",
+      "_meta": {
+        "solax.dev/cause": "input"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "cost": {
+        "amount": 0.019203233299999997,
+        "currency": "USD"
+      },
+      "_meta": {
+        "solax.dev/tokens": {
+          "totalTokens": 16131,
+          "inputTokens": 15990,
+          "outputTokens": 13,
+          "cachedReadTokens": 128
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_a55b96a4dff84eef858e1bde",
+      "name": "bash",
+      "kind": "execute",
+      "status": "in_progress",
+      "rawInput": {
+        "command": "cat a.txt"
+      },
+      "_meta": {
+        "solax.dev/item": {
+          "native": "bash",
+          "class": "shell"
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "tool_call_content_chunk",
+      "toolCallId": "call_a55b96a4dff84eef858e1bde",
+      "content": {
+        "type": "content",
+        "content": {
+          "type": "text",
+          "text": "hello\n"
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_a55b96a4dff84eef858e1bde",
+      "name": "bash",
+      "kind": "execute",
+      "status": "completed",
+      "content": [
+        {
+          "type": "content",
+          "content": {
+            "type": "text",
+            "text": "hello\n"
+          }
+        }
+      ],
+      "rawInput": {
+        "command": "cat a.txt"
+      },
+      "_meta": {
+        "solax.dev/item": {
+          "native": "bash",
+          "class": "shell",
+          "exitCode": 0
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "agent_message",
+      "messageId": "turn-1:m2:0",
+      "_meta": {
+        "solax.dev/item": {
+          "native": "text"
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "turn-1:m2:0",
+      "content": {
+        "type": "text",
+        "text": "hello"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "agent_message",
+      "messageId": "turn-1:m2:0",
+      "content": [
+        {
+          "type": "text",
+          "text": "hello"
+        }
+      ],
+      "_meta": {
+        "solax.dev/item": {
+          "native": "text"
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "cost": {
+        "amount": 0.024102791719999996,
+        "currency": "USD"
+      },
+      "_meta": {
+        "solax.dev/tokens": {
+          "totalTokens": 32271,
+          "inputTokens": 16063,
+          "outputTokens": 16,
+          "cachedReadTokens": 16192
+        }
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "state_update",
+      "state": "idle",
+      "stopReason": "end_turn",
+      "usage": {
+        "totalTokens": 32271,
+        "inputTokens": 16063,
+        "outputTokens": 16,
+        "cachedReadTokens": 16192,
+        "_meta": {
+          "solax.dev/costUSD": 0.024102791719999996
+        }
+      },
+      "_meta": {
+        "solax.dev/answer": "hello"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  }
+]

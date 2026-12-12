@@ -12,10 +12,10 @@ import (
 func TestEmitterOrderAndNoBlock(t *testing.T) {
 	e := NewEmitter("ses_1")
 	for range 10000 {
-		e.Emit(ir.Event{Type: ir.ItemDelta})
+		e.Emit(ir.MessageChunk("turn", "msg", "x"))
 	}
 	e.Close()
-	e.Emit(ir.Event{Type: ir.TurnStarted})
+	e.Emit(ir.NewEvent("", ir.Running("")))
 	var n uint64
 	for ev := range e.Events() {
 		n++

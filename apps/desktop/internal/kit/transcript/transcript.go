@@ -69,34 +69,36 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 	var work *ir.Event
 	for i := range evs {
 		e := &evs[i]
-		if e.Type == ir.TurnStarted || (work == nil && e.Item != nil && e.Item.Kind != ir.ItemUserMessage) {
+		item := e.Item()
+		if e.Type() == ir.TurnStarted || (work == nil && item != nil && item.Kind != ir.ItemUserMessage) {
 			work = e
 		}
 		before := len(t.blocks)
 		var origin *ir.Event
-		switch e.Type {
+		switch e.Type() {
 		case ir.ItemStarted:
-			if e.Item == nil {
+			if item == nil {
 				continue
 			}
-			started[e.Item.ID] = e.At
-			itemWork[e.Item.ID] = work
-			if e.Item.Kind == ir.ItemToolCall && e.Item.Tool != nil {
-				t.addStep(step{id: e.Item.ID, kind: ir.ItemToolCall, tool: e.Item.Tool, status: ir.StatusInProgress})
-				origin = itemWork[e.Item.ID]
+			started[item.ID] = e.At
+			itemWork[item.ID] = work
+			if item.Kind == ir.ItemToolCall && item.Tool != nil {
+				t.addStep(step{id: item.ID, kind: ir.ItemToolCall, tool: item.Tool, status: ir.StatusInProgress})
+				origin = itemWork[item.ID]
 			}
 		case ir.ItemCompleted:
-			if e.Item != nil {
-				origin = itemWork[e.Item.ID]
-				t.item(e.Item, took(started[e.Item.ID], e.At))
+			if item != nil {
+				origin = itemWork[item.ID]
+				t.item(item, took(started[item.ID], e.At))
 			}
 		case ir.TurnCompleted:
-			t.endTurn(e.Turn)
-			if e.Turn != nil && e.Turn.Error != nil {
-				t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(e.Turn.Error.Message), warn: true})
+			turn := e.Turn()
+			t.endTurn(turn)
+			if turn != nil && turn.Error != nil {
+				t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(turn.Error.Message), warn: true})
 			}
 		case ir.NoticeEmitted:
-			if n := e.Notice; n != nil && n.Level != "info" {
+			if n := e.Notice(); n != nil && n.Level != "info" {
 				t.note(Block{key: noteKey(*e), text: n.Message, warn: true})
 			}
 		}
@@ -109,10 +111,10 @@ func eventBlocks(evs []ir.Event, live map[string]Live, busy bool) []Block {
 				work = nil
 			}
 		}
-		if e.Type == ir.TurnCompleted || e.Type == ir.SessionExitedEvent {
+		if e.Type() == ir.TurnCompleted || e.Type() == ir.SessionExitedEvent {
 			work = nil
 		}
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
+		if e.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
 			work = nil
 		}
 	}
@@ -224,7 +226,7 @@ func (t *builder) note(b Block) {
 }
 
 func noteKey(e ir.Event) string {
-	return "note-" + e.SessionID + "-" + strings.TrimSpace(e.At.Format(time.RFC3339Nano))
+	return "note-" + string(e.SessionID) + "-" + strings.TrimSpace(e.At.Format(time.RFC3339Nano))
 }
 
 func took(from, to time.Time) time.Duration {
@@ -385,8 +387,8 @@ const legacyUserPrefix = "[user] "
 func chatInputEvents(msgs []protocol.Message, evs []ir.Event) map[string]uint64 {
 	echoes := make(map[string][]uint64)
 	for _, e := range evs {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			if text := e.Item.Text; text != "" {
+		if item := e.Item(); e.Type() == ir.ItemCompleted && item != nil && item.Kind == ir.ItemUserMessage {
+			if text := item.Text; text != "" {
 				echoes[text] = append(echoes[text], e.Seq)
 			}
 		}

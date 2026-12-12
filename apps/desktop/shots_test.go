@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -48,7 +49,7 @@ func TestShots(t *testing.T) {
 					sup := &s.Agents[1]
 					sup.Runtime, sup.Effort, sup.SessionID = ir.KindClaude, "high", "ses_s"
 					s.Sessions["ses_s"] = remote.Session{Events: []ir.Event{
-						{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Model: "claude-opus-5-5"}},
+						{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Model: "claude-opus-5-5"})}},
 					}}
 				})
 			},
@@ -176,8 +177,7 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 }
 
 func followSample(cn *connector) {
-	seedSample(cn, liveSession([]ir.Event{{Seq: 1, Type: ir.ItemStarted, At: time.Now(),
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")}}}))
+	seedSample(cn, liveSession([]ir.Event{{Seq: 1, At: time.Now(), UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.StartItem(ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")})}}}))
 }
 
 func liveSession(evs []ir.Event) func(*remote.Snapshot) {

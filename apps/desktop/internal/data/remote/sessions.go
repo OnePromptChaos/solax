@@ -156,45 +156,47 @@ func (ses *session) setEvents(evs []ir.Event) {
 }
 
 func (ses *session) noteSession(e ir.Event) {
-	switch e.Type {
+	switch e.Type() {
 	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
-		if e.Session == nil {
+		info := e.Session()
+		if info == nil {
 			return
 		}
-		if ses.cmds == nil && len(e.Session.Commands) > 0 {
-			ses.cmds = e.Session.Commands
+		if ses.cmds == nil && len(info.Commands) > 0 {
+			ses.cmds = info.Commands
 		}
-		if ses.caps == nil && e.Session.Caps != nil {
-			cp := *e.Session.Caps
+		if ses.caps == nil && info.Caps != nil {
+			cp := *info.Caps
 			ses.caps = &cp
 		}
 		if ses.kind == "" {
-			ses.kind = e.Session.Ref.Kind
+			ses.kind = info.Ref.Kind
 		}
 		if ses.model == "" {
-			ses.model = e.Session.Model
+			ses.model = info.Model
 		}
 	}
 }
 
 func (ses *session) applySession(e ir.Event) {
-	switch e.Type {
+	switch e.Type() {
 	case ir.SessionStarted, ir.SessionUpdated, ir.SessionReset:
-		if e.Session == nil {
+		info := e.Session()
+		if info == nil {
 			return
 		}
-		if len(e.Session.Commands) > 0 {
-			ses.cmds = e.Session.Commands
+		if len(info.Commands) > 0 {
+			ses.cmds = info.Commands
 		}
-		if e.Session.Caps != nil {
-			cp := *e.Session.Caps
+		if info.Caps != nil {
+			cp := *info.Caps
 			ses.caps = &cp
 		}
-		if e.Session.Ref.Kind != "" {
-			ses.kind = e.Session.Ref.Kind
+		if info.Ref.Kind != "" {
+			ses.kind = info.Ref.Kind
 		}
-		if e.Session.Model != "" {
-			ses.model = e.Session.Model
+		if info.Model != "" {
+			ses.model = info.Model
 		}
 	}
 }
@@ -260,13 +262,13 @@ func (ses *session) prune(batches ...[]ir.Event) {
 	var turn ir.EventType
 	for _, evs := range batches {
 		for _, e := range evs {
-			switch e.Type {
+			switch e.Type() {
 			case ir.ItemCompleted:
-				if e.Item != nil {
-					delete(ses.live, e.Item.ID)
+				if item := e.Item(); item != nil {
+					delete(ses.live, item.ID)
 				}
 			case ir.TurnStarted, ir.TurnCompleted, ir.SessionExitedEvent:
-				turn = e.Type
+				turn = e.Type()
 			}
 		}
 	}
@@ -281,7 +283,7 @@ func (s *State) sessionEvent(n protocol.SessionEventNote) {
 	if n.Super {
 		s.bindPlaceholder(n.SessionID)
 		var busy, set bool
-		switch e.Type {
+		switch e.Type() {
 		case ir.TurnStarted:
 			busy, set = true, true
 		case ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
@@ -351,11 +353,8 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 }
 
 func (ses *session) add(e ir.Event) {
-	if e.Type == ir.ItemDelta {
-		if e.Chunk == nil {
-			return
-		}
-		delta, ok := e.Chunk.TextDelta()
+	if e.Type() == ir.ItemDelta {
+		delta, ok := e.TextDelta()
 		if !ok {
 			return
 		}
@@ -367,13 +366,15 @@ func (ses *session) add(e ir.Event) {
 		ses.live[delta.ItemID] = l
 		return
 	}
-	if e.Type == ir.ItemCompleted && e.Item != nil {
-		delete(ses.live, e.Item.ID)
+	if e.Type() == ir.ItemCompleted {
+		if item := e.Item(); item != nil {
+			delete(ses.live, item.ID)
+		}
 	}
 	if n := len(ses.events); n > 0 && ses.events[n-1].Seq >= e.Seq {
 		return
 	}
-	if e.Type == ir.TurnCompleted || e.Type == ir.SessionExitedEvent {
+	if e.Type() == ir.TurnCompleted || e.Type() == ir.SessionExitedEvent {
 		clear(ses.live)
 	}
 	ses.events = append(ses.events, e)

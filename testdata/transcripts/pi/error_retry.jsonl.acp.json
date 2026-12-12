@@ -1,0 +1,98 @@
+[
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "state_update",
+      "state": "running",
+      "_meta": {
+        "solax.dev/cause": "input"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "notice",
+      "severity": "warning",
+      "title": "retry 1/3: Connection error.",
+      "_meta": {
+        "solax.dev/code": "retry"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "notice",
+      "severity": "warning",
+      "title": "retry 2/3: Connection error.",
+      "_meta": {
+        "solax.dev/code": "retry"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "notice",
+      "severity": "warning",
+      "title": "retry 3/3: Connection error.",
+      "_meta": {
+        "solax.dev/code": "retry"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "notice",
+      "severity": "error",
+      "title": "Connection error.",
+      "_meta": {
+        "solax.dev/code": "retry_failed"
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  },
+  {
+    "sessionId": "",
+    "update": {
+      "sessionUpdate": "state_update",
+      "state": "idle",
+      "stopReason": "error",
+      "error": {
+        "code": -32603,
+        "message": "Connection error."
+      }
+    },
+    "_meta": {
+      "solax.dev/event": {
+        "turnId": "turn-1"
+      }
+    }
+  }
+]

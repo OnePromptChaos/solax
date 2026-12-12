@@ -5,14 +5,28 @@ import (
 	"slices"
 	"testing"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func ev(seq uint64, typ ir.EventType) ir.Event { return ir.Event{Seq: seq, Type: typ} }
+func ev(seq uint64, typ ir.EventType) ir.Event {
+	e := ir.Event{Seq: seq}
+	switch typ {
+	case ir.TurnStarted:
+		e.Update = ir.Running(ir.CauseInput)
+	case ir.TurnCompleted:
+		e.Update = ir.Idle(ir.Turn{Status: ir.TurnOK})
+	case ir.ItemStarted:
+		e.Update = ir.StartItem(ir.Item{ID: "a1", Kind: ir.ItemAgentMessage})
+	default:
+		e.Update = ir.Lifecycle(typ, ir.SessionInfo{})
+	}
+	return e
+}
 
 func done(seq uint64, item string) ir.Event {
-	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &ir.Item{ID: item, Kind: ir.ItemAgentMessage}}
+	return ir.Event{Seq: seq, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(ir.Item{ID: item, Kind: ir.ItemAgentMessage})}}
 }
 
 func note(id string, e ir.Event) protocol.SessionEventNote {
@@ -117,13 +131,13 @@ func TestSuperAndTaskCommands(t *testing.T) {
 
 	ses := s.addSession("ses_w")
 	ses.loaded = true
-	ses.add(ir.Event{Seq: 1, Type: ir.SessionUpdated, Session: &ir.SessionInfo{
+	ses.add(ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{
 		Commands: []ir.Command{
 			{Name: "new", Scope: ir.CommandScopeSuper},
 			{Name: "compact"},
 			{Name: "skill:demo", Source: ir.CommandSkill},
 		},
-	}})
+	})}})
 	if got := s.TaskCommands(task); len(got) != 2 || got[1].Name != "skill:demo" {
 		t.Fatalf("TaskCommands from live session = %+v, want compact and skill:demo", got)
 	}
@@ -144,17 +158,17 @@ func TestChatAndTaskModel(t *testing.T) {
 
 	sup := s.addSession("ses_s")
 	sup.loaded = true
-	sup.add(ir.Event{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Model: "claude-opus-5-5"}})
-	sup.add(ir.Event{Seq: 2, Type: ir.SessionUpdated, Session: &ir.SessionInfo{}})
+	sup.add(ir.Event{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Model: "claude-opus-5-5"})}})
+	sup.add(ir.Event{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{})}})
 	want.Model = "claude-opus-5-5"
 	if got := s.ChatModel(chat); got != want {
 		t.Fatalf("ChatModel after the session reports = %+v, want %+v", got, want)
 	}
 
 	sup.setEvents([]ir.Event{
-		{Seq: 1, Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"}},
-		{Seq: 2, Type: ir.SessionReset, Session: &ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-sonnet-5-5"}},
-		{Seq: 3, Type: ir.SessionUpdated, Session: &ir.SessionInfo{}},
+		{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-opus-5-5"})}},
+		{Seq: 2, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionReset, ir.SessionInfo{Ref: ir.SessionRef{Kind: ir.KindClaude}, Model: "claude-sonnet-5-5"})}},
+		{Seq: 3, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.SessionUpdated, ir.SessionInfo{})}},
 	})
 	if got := s.Session("ses_s").Model; got != "claude-sonnet-5-5" {
 		t.Fatalf("reloaded session model = %q, want the latest one", got)

@@ -53,7 +53,7 @@ func TestFullAccess(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi"}); err != nil {
+		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hi", "")}); err != nil {
 			cancel()
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func turnText(t *testing.T, params map[string]any) string {
 }
 
 func TestReminders(t *testing.T) {
-	in := ir.Input{Mode: ir.ModePrompt, Text: "hi", Reminders: []string{"[status] machine mac: offline"}}
+	in := ir.Input{Mode: ir.ModePrompt, Reminders: []string{"[status] machine mac: offline"}, PromptRequest: ir.Prompt("hi", "")}
 	for _, older := range []bool{false, true} {
 		var reject []string
 		if older {
@@ -226,8 +226,8 @@ func TestReminders(t *testing.T) {
 			}
 			continue
 		}
-		if got != in.Text {
-			t.Errorf("turn text = %q, want %q", got, in.Text)
+		if got != in.Text() {
+			t.Errorf("turn text = %q, want %q", got, in.Text())
 		}
 		b, _ := json.Marshal(calls[0].Params)
 		want := `{"items":[{"content":[{"text":"[status] machine mac: offline","type":"input_text"}],"role":"developer","type":"message"}],"threadId":"th_1"}`
@@ -299,27 +299,27 @@ done
 	defer s.Close(ctx)
 
 	started := <-s.Events()
-	if started.Type != ir.SessionStarted || len(started.Session.Commands) < 4 {
-		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session)
+	if started.Type() != ir.SessionStarted || len(started.Session().Commands) < 4 {
+		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session())
 	}
-	if started.Session.Commands[2].Name != "demo-skill" || started.Session.Commands[2].Description != "Demo short" {
-		t.Fatalf("skill command = %+v", started.Session.Commands[2])
+	if started.Session().Commands[2].Name != "demo-skill" || started.Session().Commands[2].Description != "Demo short" {
+		t.Fatalf("skill command = %+v", started.Session().Commands[2])
 	}
-	if resume, ok := ir.MatchCommand(started.Session.Commands, "resume"); !ok || resume.Unsupported != ir.UnsupportedTerminal {
+	if resume, ok := ir.MatchCommand(started.Session().Commands, "resume"); !ok || resume.Unsupported != ir.UnsupportedTerminal {
 		t.Fatalf("resume command = (%+v, %v), want terminal unsupported", resume, ok)
 	}
 
-	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear", Ref: "c1"})
+	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "c1")})
 	if err != nil || !acc.Handled || s.Ref().NativeID != "th_2" {
 		t.Fatalf("/clear alias = (%+v, %v), ref=%+v", acc, err, s.Ref())
 	}
 	var sawReset, sawDone bool
 	for !sawDone {
 		e := <-s.Events()
-		if e.Type == ir.SessionReset && e.Session.Ref.NativeID == "th_2" {
+		if e.Type() == ir.SessionReset && e.Session().Ref.NativeID == "th_2" {
 			sawReset = true
 		}
-		if e.Type == ir.CommandCompleted {
+		if e.Type() == ir.CommandCompleted {
 			sawDone = true
 		}
 	}
@@ -327,17 +327,17 @@ done
 		t.Fatal("missing SessionReset after /clear")
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/resume", Ref: "c_unsup"})
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/resume", "c_unsup")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/resume = (%+v, %v), want handled unsupported notice", acc, err)
 	}
 	var sawUnsup bool
 	for {
 		e := <-s.Events()
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "command_unsupported" {
+		if e.Type() == ir.NoticeEmitted && e.Notice().Code == "command_unsupported" {
 			sawUnsup = true
 		}
-		if e.Type == ir.CommandCompleted {
+		if e.Type() == ir.CommandCompleted {
 			break
 		}
 	}
@@ -345,10 +345,10 @@ done
 		t.Fatal("missing command_unsupported notice for /resume")
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact", Ref: "c2"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact", "c2")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/demo-skill check auth", Ref: "c3"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/demo-skill check auth", "c3")}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close(ctx)
@@ -419,10 +419,10 @@ done
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "steer", Ref: "in_2"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("steer", "in_2")}); err != nil {
 		t.Fatalf("steer before turn/started: %v", err)
 	}
 	var steer request
@@ -438,16 +438,16 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			done = e.Type == ir.TurnCompleted && e.TurnID == "turn_1"
+			done = e.Type() == ir.TurnCompleted && e.TurnID == "turn_1"
 		case <-timeout:
 			t.Fatal("no TurnCompleted for turn_1")
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "quick", Ref: "in_3"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("quick", "in_3")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too late", Ref: "in_4"}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("too late", "in_4")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer after the turn ended = %v, want ErrConflict", err)
 	}
 }
@@ -505,11 +505,11 @@ done
 		}
 		return out
 	}
-	if e := <-s.Events(); e.Type != ir.SessionStarted || !slices.Equal(supported(e.Session.Commands), []string{"new", "compact", "alpha"}) {
+	if e := <-s.Events(); e.Type() != ir.SessionStarted || !slices.Equal(supported(e.Session().Commands), []string{"new", "compact", "alpha"}) {
 		t.Fatalf("first event = %+v, want SessionStarted with supported [new compact alpha]", e)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "reload", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("reload", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var updates [][]string
@@ -517,8 +517,8 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			if e.Type == ir.SessionUpdated {
-				updates = append(updates, supported(e.Session.Commands))
+			if e.Type() == ir.SessionUpdated {
+				updates = append(updates, supported(e.Session().Commands))
 			}
 		case <-timeout:
 			done = true
@@ -662,21 +662,21 @@ done
 	defer s.Close(ctx)
 	<-s.Events()
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawPromptMsg, sawTurnStart bool
 	for !(sawPromptMsg && sawTurnStart) {
 		e := <-s.Events()
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "in_1" {
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage && e.Item().ID == "in_1" {
 			sawPromptMsg = true
 		}
-		if e.Type == ir.TurnStarted {
+		if e.Type() == ir.TurnStarted {
 			sawTurnStart = true
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus on BiuBot", Ref: "in_2"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("focus on BiuBot", "in_2")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -688,10 +688,10 @@ done
 	var userMsgs []ir.Item
 	for {
 		e := <-s.Events()
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			userMsgs = append(userMsgs, *e.Item)
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage {
+			userMsgs = append(userMsgs, *e.Item())
 		}
-		if e.Type == ir.TurnCompleted {
+		if e.Type() == ir.TurnCompleted {
 			break
 		}
 	}

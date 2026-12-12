@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/session"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -18,12 +19,12 @@ func TestRoute(t *testing.T) {
 	starting := func() *session.Machine { return session.NewMachine() }
 	idle := func() *session.Machine {
 		m := session.NewMachine()
-		m.Apply(ir.Event{Type: ir.SessionStarted})
+		m.Apply(ir.NewEvent("", ir.Lifecycle(ir.SessionStarted, ir.SessionInfo{})))
 		return m
 	}
 	busy := func() *session.Machine {
 		m := idle()
-		m.Apply(ir.Event{Type: ir.TurnStarted, TurnID: "t1"})
+		m.Apply(ir.NewEvent("t1", ir.Running("")))
 		return m
 	}
 	cases := []struct {
@@ -61,7 +62,7 @@ func TestRoute(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{state: c.state, await: c.await, caps: c.caps, queue: session.NewQueue()}
 			for range c.queued {
-				_ = r.queue.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "queued"})
+				_ = r.queue.Push(ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("queued", "")})
 			}
 			got, queue := r.route(c.in)
 			if got != c.want || queue != c.wantQueue {
@@ -82,19 +83,19 @@ func TestPermit(t *testing.T) {
 		in    ir.Input
 		ok    bool
 	}{
-		{"worker runs a shared command", false, ir.Input{Mode: ir.ModeCommand, Text: "/compact keep tests"}, true},
-		{"worker cannot run a super command", false, ir.Input{Mode: ir.ModeCommand, Text: "/clear"}, false},
-		{"worker cannot run a super command by alias", false, ir.Input{Mode: ir.ModeCommand, Text: "/NEW"}, false},
-		{"worker cannot send a super command as text", false, ir.Input{Mode: ir.ModeFollowUp, Text: "  /reset now"}, false},
-		{"worker sends text", false, ir.Input{Mode: ir.ModeFollowUp, Text: "clear the cache"}, true},
-		{"worker runs an unknown command", false, ir.Input{Mode: ir.ModeCommand, Text: "/deploy"}, true},
-		{"super runs a super command", true, ir.Input{Mode: ir.ModeCommand, Text: "/clear"}, true},
+		{"worker runs a shared command", false, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact keep tests", "")}, true},
+		{"worker cannot run a super command", false, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "")}, false},
+		{"worker cannot run a super command by alias", false, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/NEW", "")}, false},
+		{"worker cannot send a super command as text", false, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("  /reset now", "")}, false},
+		{"worker sends text", false, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("clear the cache", "")}, true},
+		{"worker runs an unknown command", false, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/deploy", "")}, true},
+		{"super runs a super command", true, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "")}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{super: c.super, cmds: cmds}
 			if err := r.permit(c.in); (err == nil) != c.ok {
-				t.Fatalf("permit(%q) = %v, want ok=%v", c.in.Text, err, c.ok)
+				t.Fatalf("permit(%q) = %v, want ok=%v", c.in.Text(), err, c.ok)
 			}
 		})
 	}
@@ -109,19 +110,19 @@ func TestClassify(t *testing.T) {
 		in   ir.Input
 		want ir.InputMode
 	}{
-		{"known command as follow-up", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "/compact keep tests"}, ir.ModeCommand},
-		{"alias as steer", withCommands, ir.Input{Mode: ir.ModeSteer, Text: "/CMP"}, ir.ModeCommand},
-		{"skill as prompt", withCommands, ir.Input{Mode: ir.ModePrompt, Text: "/skill:demo run it"}, ir.ModeCommand},
-		{"unknown name stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "/tmp is full"}, ir.ModeFollowUp},
-		{"plain text stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "compact this"}, ir.ModeFollowUp},
-		{"note stays a note", withCommands, ir.Input{Mode: ir.ModeNote, Text: "/compact"}, ir.ModeNote},
-		{"runtime without commands", ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true}}, ir.Input{Mode: ir.ModeFollowUp, Text: "/compact"}, ir.ModeFollowUp},
+		{"known command as follow-up", withCommands, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/compact keep tests", "")}, ir.ModeCommand},
+		{"alias as steer", withCommands, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("/CMP", "")}, ir.ModeCommand},
+		{"skill as prompt", withCommands, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("/skill:demo run it", "")}, ir.ModeCommand},
+		{"unknown name stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/tmp is full", "")}, ir.ModeFollowUp},
+		{"plain text stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("compact this", "")}, ir.ModeFollowUp},
+		{"note stays a note", withCommands, ir.Input{Mode: ir.ModeNote, PromptRequest: ir.Prompt("/compact", "")}, ir.ModeNote},
+		{"runtime without commands", ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true}}, ir.Input{Mode: ir.ModeFollowUp, PromptRequest: ir.Prompt("/compact", "")}, ir.ModeFollowUp},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{caps: c.caps, cmds: cmds}
-			if got := r.classify(c.in); got.Mode != c.want || got.Text != c.in.Text {
-				t.Fatalf("classify(%s %q) = %s %q, want %s", c.in.Mode, c.in.Text, got.Mode, got.Text, c.want)
+			if got := r.classify(c.in); got.Mode != c.want || got.Text() != c.in.Text() {
+				t.Fatalf("classify(%s %q) = %s %q, want %s", c.in.Mode, c.in.Text(), got.Mode, got.Text(), c.want)
 			}
 		})
 	}
@@ -129,23 +130,23 @@ func TestClassify(t *testing.T) {
 
 func TestObserveIgnoresStaleEvents(t *testing.T) {
 	r := &running{await: awaitTurn, since: 10}
-	for _, e := range []ir.Event{{Type: ir.TurnStarted, Seq: 9}, {Type: ir.TurnCompleted, Seq: 10}, {Type: ir.CommandCompleted, Seq: 11}} {
+	for _, e := range []ir.Event{{Seq: 9, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running("")}}, {Seq: 10, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Idle(ir.Turn{})}}, {Seq: 11, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{})}}} {
 		r.observe(e)
 		if r.await != awaitTurn {
-			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Type, e.Seq, r.await)
+			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Type(), e.Seq, r.await)
 		}
 	}
-	if r.observe(ir.Event{Type: ir.TurnStarted, Seq: 11}); r.await != awaitNothing {
+	if r.observe(ir.Event{Seq: 11, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Running("")}}); r.await != awaitNothing {
 		t.Fatalf("after a new turn: await = %d, want nothing", r.await)
 	}
 	r.await, r.since = awaitCommand, 20
-	for _, e := range []ir.Event{{Type: ir.CommandCompleted, Seq: 20}, {Type: ir.TurnCompleted, Seq: 19}} {
+	for _, e := range []ir.Event{{Seq: 20, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{})}}, {Seq: 19, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Idle(ir.Turn{})}}} {
 		r.observe(e)
 		if r.await != awaitCommand {
-			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Type, e.Seq, r.await)
+			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Type(), e.Seq, r.await)
 		}
 	}
-	if r.observe(ir.Event{Type: ir.CommandCompleted, Seq: 21}); r.await != awaitNothing {
+	if r.observe(ir.Event{Seq: 21, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.Lifecycle(ir.CommandCompleted, ir.SessionInfo{})}}); r.await != awaitNothing {
 		t.Fatalf("after the command completed: await = %d, want nothing", r.await)
 	}
 }

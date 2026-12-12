@@ -83,10 +83,10 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 		return Delivery{}, false, nil
 	}
 	d := Delivery{MachineID: m.ID, AgentID: ag.ID, SessionID: sid, InputIDs: used}
-	if c, ok := ir.FindCommand(cmds, in.Text); ok {
+	if c, ok := ir.FindCommand(cmds, in.Text()); ok {
 		d.reset = c.Resets
 	}
-	if ag.Role == model.RoleSuper && !isCommand(cmds, in.Mode, in.Text) {
+	if ag.Role == model.RoleSuper && !isCommand(cmds, in.Mode, in.Text()) {
 		var status string
 		if status, d.facts, err = superStatus(ctx, db, sid, m.OwnerID); err != nil {
 			return Delivery{}, false, err
@@ -95,7 +95,7 @@ func planDelivery(ctx context.Context, db model.Querier, sid model.ID) (Delivery
 			in.Reminders = append([]string{status}, in.Reminders...)
 		}
 	}
-	in.Ref = string(used[0])
+	in.SetRef(string(used[0]))
 	d.Input = in
 	if !ses.Live {
 		ens, err := ensureFor(ctx, db, ses, ag, m)
@@ -139,7 +139,7 @@ var errStale = errors.New("delivery: plan is stale")
 
 func Claim(ctx context.Context, d Delivery) (bool, error) {
 	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		ok, err := model.ClaimInputs(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		ok, err := model.ClaimInputs(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
 		if err == nil && !ok {
 			err = errStale
 		}
@@ -157,7 +157,7 @@ func Held(ctx context.Context, d Delivery) (bool, error) {
 	var held bool
 	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
 		var err error
-		held, err = model.ClaimHeld(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		held, err = model.ClaimHeld(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
 		return err
 	})
 	return held, err
@@ -200,7 +200,7 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	var post afterCommit
 	err = model.Atomic(ctx, func(tx *sql.Tx) error {
 		post = nil
-		n, err := model.MarkClaimSent(ctx, tx, model.ID(d.Input.Ref), d.InputIDs)
+		n, err := model.MarkClaimSent(ctx, tx, model.ID(d.Input.Ref()), d.InputIDs)
 		if err != nil {
 			return err
 		}

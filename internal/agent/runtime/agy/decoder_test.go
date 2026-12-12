@@ -33,17 +33,17 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 	var gotTool *ir.ToolCall
 	var gotUsage *ir.Usage
 	for _, e := range all {
-		switch e.Type {
+		switch e.Type() {
 		case ir.ItemCompleted:
-			if e.Item != nil && e.Item.Kind == ir.ItemToolCall {
-				gotTool = e.Item.Tool
+			if e.Item() != nil && e.Item().Kind == ir.ItemToolCall {
+				gotTool = e.Item().Tool
 			}
 		case ir.TurnCompleted:
-			if e.Turn == nil || e.Turn.Answer == nil {
-				t.Fatalf("turn = %+v", e.Turn)
+			if e.Turn() == nil || e.Turn().Answer == nil {
+				t.Fatalf("turn = %+v", e.Turn())
 			}
-			gotAnswer = *e.Turn.Answer
-			gotUsage = e.Turn.Usage
+			gotAnswer = *e.Turn().Answer
+			gotUsage = e.Turn().Usage
 		}
 	}
 	if gotAnswer != "apple" {
@@ -69,8 +69,8 @@ func TestDecodeStreamingAndCumulativeUsage(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range evs {
-			if e.Type == ir.TurnCompleted && e.Turn != nil {
-				u2 = e.Turn.Usage
+			if e.Type() == ir.TurnCompleted && e.Turn() != nil {
+				u2 = e.Turn().Usage
 			}
 		}
 	}
@@ -88,8 +88,8 @@ func TestDecodeErrorResult(t *testing.T) {
 	}
 	var done *ir.Turn
 	for _, e := range evs {
-		if e.Type == ir.TurnCompleted {
-			done = e.Turn
+		if e.Type() == ir.TurnCompleted {
+			done = e.Turn()
 		}
 	}
 	if done == nil || done.Status != ir.TurnFailed || done.Error == nil || done.Error.Message != "authentication required" {

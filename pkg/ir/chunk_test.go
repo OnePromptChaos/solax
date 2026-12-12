@@ -25,25 +25,18 @@ func TestSessionEventChunk(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var old struct {
-				Event struct {
-					Delta ir.Delta `json:"delta"`
-				} `json:"event"`
-			}
-			if err := json.Unmarshal(frame, &old); err != nil {
-				t.Fatal(err)
-			}
-			if want := (ir.Delta{Kind: tc.kind, ItemID: "m1", Text: "hi"}); old.Event.Delta != want {
-				t.Fatalf("v1 delta = %+v, want %+v", old.Event.Delta, want)
-			}
 			var received protocol.SessionEvent
 			if err := json.Unmarshal(frame, &received); err != nil {
 				t.Fatal(err)
 			}
-			if received.Event.Chunk == nil || received.Event.TurnID != "turn1" {
+			if received.Event.Update.Variant() == nil || received.Event.TurnID != "turn1" {
 				t.Fatalf("received event = %+v", received.Event)
 			}
-			got, err := jsonv2.Marshal(received.Event.Chunk.Update)
+			delta, ok := received.Event.TextDelta()
+			if !ok || delta.Kind != tc.kind || delta.ItemID != "m1" || delta.Text != "hi" {
+				t.Fatalf("wrong delta: %+v", delta)
+			}
+			got, err := jsonv2.Marshal(received.Event.Update)
 			if err != nil {
 				t.Fatal(err)
 			}

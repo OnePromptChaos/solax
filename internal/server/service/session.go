@@ -64,7 +64,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		}
 		owner = m.OwnerID
 		note = protocol.SessionEventNote{SessionID: string(ses.ID), Agent: ag.Name, TaskID: string(ses.TaskID), Super: ag.Role == model.RoleSuper, Event: ev}
-		if !ev.Type.Reliable() {
+		if !ev.Type().Reliable() {
 			return nil
 		}
 		if fresh, err = model.AddSessionEvent(ctx, tx, ses.ID, ev); err != nil || !fresh {
@@ -73,16 +73,16 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		now := clock()
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
 		var consumed bool
-		switch ev.Type {
+		switch ev.Type() {
 		case ir.SessionStarted:
 			ses.State, ses.Live = ir.SessionIdle, true
-			if ev.Session != nil {
-				ref := ev.Session.Ref
+			if info := ev.Session(); info != nil {
+				ref := info.Ref
 				ses.Ref = &ref
 			}
 		case ir.SessionUpdated, ir.SessionReset:
-			if ev.Session != nil && (ev.Type == ir.SessionReset || ev.Session.Ref.NativeID != "") {
-				ref := ev.Session.Ref
+			if info := ev.Session(); info != nil && (ev.Type() == ir.SessionReset || info.Ref.NativeID != "") {
+				ref := info.Ref
 				ses.Ref = &ref
 			}
 		case ir.TurnStarted:
@@ -98,8 +98,8 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				return err
 			}
 		case ir.ItemCompleted:
-			if ev.Item != nil && ev.Item.Kind == ir.ItemUserMessage {
-				if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(ev.Item.ID)); err != nil {
+			if item := ev.Item(); item != nil && item.Kind == ir.ItemUserMessage {
+				if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(item.ID)); err != nil {
 					return err
 				}
 			}
@@ -118,7 +118,7 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 				return err
 			}
 		} else {
-			switch ev.Type {
+			switch ev.Type() {
 			case ir.SessionStarted, ir.TurnStarted, ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
 				if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
 					return err

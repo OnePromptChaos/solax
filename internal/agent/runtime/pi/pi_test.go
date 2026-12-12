@@ -140,20 +140,20 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
 	started := evs[len(evs)-1]
-	if got := len(started.Session.Commands); got != 9 {
-		t.Fatalf("started commands = %+v, want 9 (2 builtin + 2 discovered + 5 terminal)", started.Session.Commands)
+	if got := len(started.Session().Commands); got != 9 {
+		t.Fatalf("started commands = %+v, want 9 (2 builtin + 2 discovered + 5 terminal)", started.Session().Commands)
 	}
 
-	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear", Ref: "c1"})
+	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/clear", "c1")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear alias = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.CommandCompleted })
 	var sawReset bool
 	for _, e := range evs {
-		if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID == "sid-2" && e.Session.Ref.Path == "/tmp/sid-2.jsonl" {
+		if e.Type() == ir.SessionReset && e.Session() != nil && e.Session().Ref.NativeID == "sid-2" && e.Session().Ref.Path == "/tmp/sid-2.jsonl" {
 			sawReset = true
 		}
 	}
@@ -161,14 +161,14 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /clear: sawReset=%v ref=%+v evs=%+v", sawReset, s.Ref(), evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/tree", Ref: "c_unsup"})
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/tree", "c_unsup")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/tree = (%+v, %v), want handled unsupported notice", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.CommandCompleted })
 	var sawUnsup bool
 	for _, e := range evs {
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "command_unsupported" {
+		if e.Type() == ir.NoticeEmitted && e.Notice().Code == "command_unsupported" {
 			sawUnsup = true
 		}
 	}
@@ -176,17 +176,17 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /tree: missing command_unsupported in %+v", evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact keep auth", Ref: "c2"})
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact keep auth", "c2")})
 	if err != nil || acc.Handled {
 		t.Fatalf("/compact = (%+v, %v), want async non-handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.CommandCompleted })
 	var sawCompact, sawTurn bool
 	for _, e := range evs {
-		if e.Type == ir.TurnStarted {
+		if e.Type() == ir.TurnStarted {
 			sawTurn = true
 		}
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemCompaction {
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemCompaction {
 			sawCompact = true
 		}
 	}
@@ -194,14 +194,14 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /compact: sawCompact=%v sawTurn=%v evs=%+v", sawCompact, sawTurn, evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/think-full", Ref: "c3", Reminders: []string{"ignored"}})
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Reminders: []string{"ignored"}, PromptRequest: ir.Prompt("/think-full", "c3")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/think-full = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.CommandCompleted })
 	var sawNotify bool
 	for _, e := range evs {
-		if e.Type == ir.NoticeEmitted && e.Notice != nil && e.Notice.Message == "Thinking: full text" && e.Notice.Level == "info" {
+		if e.Type() == ir.NoticeEmitted && e.Notice() != nil && e.Notice().Message == "Thinking: full text" && e.Notice().Level == "info" {
 			sawNotify = true
 		}
 	}
@@ -209,13 +209,13 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /think-full: no notify event in %+v", evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/skill:demo run it", Ref: "c4", Reminders: []string{"ignored"}})
+	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Reminders: []string{"ignored"}, PromptRequest: ir.Prompt("/skill:demo run it", "c4")})
 	if err != nil || acc.Handled {
 		t.Fatalf("/skill:demo = (%+v, %v), want started turn", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
-	if evs[len(evs)-1].Turn.Status != ir.TurnOK {
-		t.Fatalf("skill turn = %+v", evs[len(evs)-1].Turn)
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted })
+	if evs[len(evs)-1].Turn().Status != ir.TurnOK {
+		t.Fatalf("skill turn = %+v", evs[len(evs)-1].Turn())
 	}
 
 	b, err := os.ReadFile(reqFile)
@@ -280,12 +280,12 @@ func TestPromptCompletesItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hi", "p1")}); err != nil {
 		t.Fatal(err)
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted })
 	turn := runScoped(s, "turn-1")
 	want := []step{
 		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
@@ -301,7 +301,7 @@ func TestPromptCompletesItems(t *testing.T) {
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
 	}
-	if a := evs[len(evs)-1].Turn.Answer; a == nil || *a != "done" {
+	if a := evs[len(evs)-1].Turn().Answer; a == nil || *a != "done" {
 		t.Fatalf("turn answer = %v, want %q", a, "done")
 	}
 }
@@ -316,14 +316,14 @@ func TestRunsOfOneSessionHaveDistinctIDs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
-		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi", Ref: fmt.Sprintf("p%d", run)}); err != nil {
+		collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
+		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hi", fmt.Sprintf("p%d", run))}); err != nil {
 			t.Fatal(err)
 		}
-		for _, e := range collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted }) {
+		for _, e := range collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted }) {
 			ids := []string{e.TurnID}
-			if e.Item != nil {
-				ids = append(ids, e.Item.ID)
+			if e.Item() != nil {
+				ids = append(ids, e.Item().ID)
 			}
 			for _, id := range ids {
 				if prev, ok := seen[id]; ok && prev != run {
@@ -347,12 +347,12 @@ func TestPromptRefusedAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "compact then refuse", Ref: "p1"}); err == nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("compact then refuse", "p1")}); err == nil {
 		t.Fatal("Send succeeded, want the prompt error")
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted })
 	turn := runScoped(s, "turn-1")
 	want := []step{
 		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
@@ -365,12 +365,12 @@ func TestPromptRefusedAfterCompaction(t *testing.T) {
 		t.Fatalf("events = %+v, want %+v", got, want)
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hello", Ref: "p2"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("hello", "p2")}); err != nil {
 		t.Fatal(err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
-	i := slices.IndexFunc(evs, func(e ir.Event) bool { return e.Type == ir.TurnStarted })
-	if i < 0 || evs[i].TurnID != runScoped(s, "turn-2") || evs[i].Turn.Cause != ir.CauseInput || evs[len(evs)-1].Turn.Status != ir.TurnOK {
+	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted })
+	i := slices.IndexFunc(evs, func(e ir.Event) bool { return e.Type() == ir.TurnStarted })
+	if i < 0 || evs[i].TurnID != runScoped(s, "turn-2") || evs[i].Turn().Cause != ir.CauseInput || evs[len(evs)-1].Turn().Status != ir.TurnOK {
 		t.Fatalf("next prompt events = %+v, want turn-2 started by the input and completed", evs)
 	}
 }
@@ -384,7 +384,7 @@ func TestCompactOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
 
 	n := 0
 	for _, tc := range []struct {
@@ -397,27 +397,27 @@ func TestCompactOutcomes(t *testing.T) {
 		{"refuse", "", "Unknown command: compact"},
 		{"keep auth", ir.StatusCompleted, ""},
 	} {
-		acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact " + tc.args, Ref: "c-" + tc.args})
+		acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, PromptRequest: ir.Prompt("/compact "+tc.args, "c-"+tc.args)})
 		if err != nil || acc.Handled {
 			t.Fatalf("/compact %s = (%+v, %v), want async non-handled", tc.args, acc, err)
 		}
 		if tc.wantStatus != "" {
 			n++
 		}
-		evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+		evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.CommandCompleted })
 		var status ir.ItemStatus
 		var notices []string
 		for _, e := range evs {
 			switch {
-			case e.Type == ir.TurnStarted:
+			case e.Type() == ir.TurnStarted:
 				t.Fatalf("/compact %s opened a turn: %+v", tc.args, evs)
-			case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemCompaction:
-				status = e.Item.Status
-				if want := runScoped(s, fmt.Sprintf("compact-%d", n)); e.Item.ID != want || e.TurnID != "" {
-					t.Fatalf("/compact %s: item %q in turn %q, want %q outside a turn", tc.args, e.Item.ID, e.TurnID, want)
+			case e.Type() == ir.ItemCompleted && e.Item().Kind == ir.ItemCompaction:
+				status = e.Item().Status
+				if want := runScoped(s, fmt.Sprintf("compact-%d", n)); e.Item().ID != want || e.TurnID != "" {
+					t.Fatalf("/compact %s: item %q in turn %q, want %q outside a turn", tc.args, e.Item().ID, e.TurnID, want)
 				}
-			case e.Type == ir.NoticeEmitted:
-				notices = append(notices, e.Notice.Message)
+			case e.Type() == ir.NoticeEmitted:
+				notices = append(notices, e.Notice().Message)
 			}
 		}
 		if status != tc.wantStatus {
@@ -469,14 +469,14 @@ done
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.SessionStarted })
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, PromptRequest: ir.Prompt("first", "p1")}); err != nil {
 		t.Fatal(err)
 	}
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnStarted })
+	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnStarted })
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "steer text", Ref: "s1"}); err != nil {
+	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, PromptRequest: ir.Prompt("steer text", "s1")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -484,11 +484,11 @@ done
 		t.Fatalf("unexpected immediate event after steer: %+v", e)
 	case <-time.After(50 * time.Millisecond):
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type() == ir.TurnCompleted })
 	var userMsgs []ir.Item
 	for _, e := range evs {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			userMsgs = append(userMsgs, *e.Item)
+		if e.Type() == ir.ItemCompleted && e.Item() != nil && e.Item().Kind == ir.ItemUserMessage {
+			userMsgs = append(userMsgs, *e.Item())
 		}
 	}
 	if len(userMsgs) != 1 || userMsgs[0].ID != "s1" || userMsgs[0].Text != "steer text" {

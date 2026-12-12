@@ -15,8 +15,8 @@ func InlineReminders(in ir.Input) string {
 	for _, r := range in.Reminders {
 		parts = append(parts, Reminder(r))
 	}
-	if in.Text != "" {
-		parts = append(parts, in.Text)
+	if in.Text() != "" {
+		parts = append(parts, in.Text())
 	}
 	return strings.Join(parts, "\n\n")
 }

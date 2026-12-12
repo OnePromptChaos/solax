@@ -721,7 +721,7 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 		}
 		evs, _ := r.client.SessionEvents(ctx, superSes, 0)
 		for _, e := range evs {
-			if e.Type == ir.TurnStarted {
+			if e.Type() == ir.TurnStarted {
 				return true
 			}
 		}

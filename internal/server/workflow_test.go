@@ -293,7 +293,7 @@ func TestWorkflowResumeAfterFailedTask(t *testing.T) {
 	r := newRig(t, reply, func(f *agenttest.FakeRuntime) {
 		f.RefuseTurn = true
 		f.Reject = func(in ir.Input) error {
-			if outage.Load() && strings.HasPrefix(in.Text, "fix ") {
+			if outage.Load() && strings.HasPrefix(in.Text(), "fix ") {
 				return errors.New("API Error: the model can't help with this")
 			}
 			return nil

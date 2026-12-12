@@ -13,19 +13,19 @@ func TestGoldenToolAndText(t *testing.T) {
 	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	last := evs[len(evs)-1]
-	if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnOK {
+	if last.Type() != ir.TurnCompleted || last.Turn().Status != ir.TurnOK {
 		t.Fatalf("last event = %+v, want a completed turn", last)
 	}
 	var tool, text bool
 	for _, e := range evs {
-		if e.Type != ir.ItemCompleted {
+		if e.Type() != ir.ItemCompleted {
 			continue
 		}
-		switch e.Item.Kind {
+		switch e.Item().Kind {
 		case ir.ItemToolCall:
-			tool = e.Item.Tool.Class == ir.ToolShell && e.Item.Tool.Output != ""
+			tool = e.Item().Tool.Class == ir.ToolShell && e.Item().Tool.Output != ""
 		case ir.ItemAgentMessage:
-			text = text || e.Item.Text == "hello"
+			text = text || e.Item().Text == "hello"
 		}
 	}
 	if !tool || !text {
@@ -37,15 +37,15 @@ func TestGoldenErrorRetry(t *testing.T) {
 	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "error_retry.jsonl"))
 	agenttest.CheckTurns(t, evs)
 	last := evs[len(evs)-1]
-	if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnFailed || last.Turn.Error.Message != "Connection error." {
-		t.Fatalf("last event = %+v, want a failed turn", last.Turn)
+	if last.Type() != ir.TurnCompleted || last.Turn().Status != ir.TurnFailed || last.Turn().Error.Message != "Connection error." {
+		t.Fatalf("last event = %+v, want a failed turn", last.Turn())
 	}
 	var retries int
 	for i, e := range evs {
-		if e.Type == ir.TurnStarted && i != 0 {
+		if e.Type() == ir.TurnStarted && i != 0 {
 			t.Fatal("a retry opened a second turn")
 		}
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "retry" {
+		if e.Type() == ir.NoticeEmitted && e.Notice().Code == "retry" {
 			retries++
 		}
 	}
@@ -70,8 +70,8 @@ func TestToolEndAnyStructuredContent(t *testing.T) {
 			t.Fatalf("Decode(%s): %v", rec, err)
 		}
 		for _, e := range evs {
-			if e.Type == ir.ItemCompleted {
-				done[e.Item.ID] = *e.Item
+			if e.Type() == ir.ItemCompleted {
+				done[e.Item().ID] = *e.Item()
 			}
 		}
 	}
@@ -95,14 +95,14 @@ type step struct {
 func steps(evs []ir.Event) []step {
 	out := make([]step, 0, len(evs))
 	for _, e := range evs {
-		s := step{typ: e.Type, turn: e.TurnID}
+		s := step{typ: e.Type(), turn: e.TurnID}
 		switch {
-		case e.Item != nil:
-			s.item, s.state = e.Item.ID, string(e.Item.Status)
-		case e.Type == ir.TurnStarted:
-			s.state = string(e.Turn.Cause)
-		case e.Type == ir.TurnCompleted:
-			s.state = string(e.Turn.Status)
+		case e.Item() != nil:
+			s.item, s.state = e.Item().ID, string(e.Item().Status)
+		case e.Type() == ir.TurnStarted:
+			s.state = string(e.Turn().Cause)
+		case e.Type() == ir.TurnCompleted:
+			s.state = string(e.Turn().Status)
 		}
 		out = append(out, s)
 	}
@@ -179,8 +179,8 @@ func TestRefusedPrompt(t *testing.T) {
 	if got := steps(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %+v, want %+v", got, want)
 	}
-	if e := evs[3]; e.Turn.Error == nil || e.Turn.Error.Message != "pi: prompt: boom" {
-		t.Fatalf("refused turn = %+v, want the RPC error", e.Turn)
+	if e := evs[3]; e.Turn().Error == nil || e.Turn().Error.Message != "pi: prompt: boom" {
+		t.Fatalf("refused turn = %+v, want the RPC error", e.Turn())
 	}
 }
 
@@ -219,14 +219,14 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	var got []ev
 	for _, e := range evs {
 		switch {
-		case e.Item != nil:
-			got = append(got, ev{e.Type, e.Item.ID, string(e.Item.Kind), e.Item.Text})
-		case e.Chunk != nil:
-			d, ok := e.Chunk.TextDelta()
+		case e.Item() != nil:
+			got = append(got, ev{e.Type(), e.Item().ID, string(e.Item().Kind), e.Item().Text})
+		case e.Type() == ir.ItemDelta:
+			d, ok := e.TextDelta()
 			if !ok {
 				t.Fatal("expected text delta")
 			}
-			got = append(got, ev{e.Type, d.ItemID, d.Kind, d.Text})
+			got = append(got, ev{e.Type(), d.ItemID, d.Kind, d.Text})
 		}
 	}
 	const (
@@ -257,8 +257,8 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("events:\n%+v\nwant:\n%+v", got, want)
 	}
-	if last := evs[len(evs)-1]; last.Type != ir.TurnCompleted || last.Turn.Answer == nil || *last.Turn.Answer != third {
-		t.Fatalf("last event = %+v, want turn answer %q", last.Turn, third)
+	if last := evs[len(evs)-1]; last.Type() != ir.TurnCompleted || last.Turn().Answer == nil || *last.Turn().Answer != third {
+		t.Fatalf("last event = %+v, want turn answer %q", last.Turn(), third)
 	}
 }
 
@@ -276,14 +276,14 @@ func TestInlineThoughtTurnAnswer(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 	var items []string
 	for _, e := range evs {
-		if e.Type == ir.ItemCompleted {
-			items = append(items, string(e.Item.Kind)+"="+e.Item.Text)
+		if e.Type() == ir.ItemCompleted {
+			items = append(items, string(e.Item().Kind)+"="+e.Item().Text)
 		}
 	}
 	if want := []string{"reasoning=Plan it.", "agent_message=The answer."}; !slices.Equal(items, want) {
 		t.Fatalf("completed items = %q, want %q", items, want)
 	}
-	if last := evs[len(evs)-1]; last.Turn.Answer == nil || *last.Turn.Answer != "The answer." {
-		t.Fatalf("turn answer = %v, want %q", last.Turn.Answer, "The answer.")
+	if last := evs[len(evs)-1]; last.Turn().Answer == nil || *last.Turn().Answer != "The answer." {
+		t.Fatalf("turn answer = %v, want %q", last.Turn().Answer, "The answer.")
 	}
 }

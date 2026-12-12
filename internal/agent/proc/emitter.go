@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -44,7 +45,7 @@ func (e *Emitter) Emit(evs ...ir.Event) {
 	}
 	for _, ev := range evs {
 		e.seq++
-		ev.Seq, ev.SessionID = e.seq, e.sessionID
+		ev.Seq, ev.SessionID = e.seq, acp.SessionID(e.sessionID)
 		if ev.At.IsZero() {
 			ev.At = e.now().UTC()
 		}

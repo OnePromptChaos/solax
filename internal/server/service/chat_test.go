@@ -318,7 +318,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := claim(t)
-		if d.Input.Text != "next" || !strings.Contains(strings.Join(d.Input.Reminders, "\n"), "task t1 finished") {
+		if d.Input.Text() != "next" || !strings.Contains(strings.Join(d.Input.Reminders, "\n"), "task t1 finished") {
 			t.Fatalf("input = %+v, want the next message with the note as context", d.Input)
 		}
 	})

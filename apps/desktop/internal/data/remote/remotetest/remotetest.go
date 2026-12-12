@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -105,7 +106,7 @@ func Completed(seq uint64, it ir.Item, at time.Time) ir.Event {
 	if it.Status == "" {
 		it.Status = ir.StatusCompleted
 	}
-	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &it, At: at}
+	return ir.Event{Seq: seq, At: at, UpdateSessionNotification: acp.UpdateSessionNotification{Update: ir.FinishItem(it)}}
 }
 
 const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };

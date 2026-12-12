@@ -96,8 +96,8 @@ func TestTurnAnswer(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, e := range events {
-					if e.Type == ir.TurnCompleted {
-						completed = append(completed, e.Turn)
+					if e.Type() == ir.TurnCompleted {
+						completed = append(completed, e.Turn())
 					}
 				}
 			}

@@ -37,9 +37,9 @@ type Router struct {
 }
 
 func (r Router) Parse(id string, in ir.Input) (Call, error) {
-	name, args, ok := ir.ParseSlash(in.Text)
+	name, args, ok := ir.ParseSlash(in.Text())
 	if !ok {
-		return Call{}, fmt.Errorf("%s: invalid command %q: %w", r.Kind, in.Text, errs.ErrInvalid)
+		return Call{}, fmt.Errorf("%s: invalid command %q: %w", r.Kind, in.Text(), errs.ErrInvalid)
 	}
 	var cmds []ir.Command
 	if r.Commands != nil {
@@ -70,10 +70,10 @@ func (r Router) Dispatch(ctx context.Context, id string, in ir.Input, em *proc.E
 	}
 	if call.Matched && !call.Command.Supported() {
 		if markSeen != nil {
-			markSeen(in.Ref)
+			markSeen(in.Ref())
 		}
 		if em != nil {
-			em.Emit(agent.UserMessage(call.ID, in.Text), UnsupportedNotice(call.Command), agent.CommandCompleted())
+			em.Emit(agent.UserMessage(call.ID, in.Text()), UnsupportedNotice(call.Command), agent.CommandCompleted())
 		}
 		return agent.Accepted{Handled: true}, nil
 	}
@@ -89,7 +89,7 @@ func (r Router) Dispatch(ctx context.Context, id string, in ir.Input, em *proc.E
 	}
 	acc, err := h(ctx, call)
 	if err == nil && markSeen != nil {
-		markSeen(in.Ref)
+		markSeen(in.Ref())
 	}
 	return acc, err
 }

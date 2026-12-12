@@ -22,6 +22,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/ir"
 )
 
@@ -337,7 +338,7 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	s.send.Lock()
 	defer s.send.Unlock()
 	s.mu.Lock()
-	dup := in.Ref != "" && s.seen[in.Ref]
+	dup := in.Ref() != "" && s.seen[in.Ref()]
 	s.mu.Unlock()
 	if dup {
 		return agent.Accepted{Duplicate: true}, nil
@@ -351,19 +352,19 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		}
 		return agent.Accepted{}, s.peer.Call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
 	case ir.ModeCommand:
-		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 	case ir.ModePrompt:
-		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
-			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		if _, ok := ir.FindCommand(s.commands(), in.Text()); ok {
+			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 		}
-		id := s.nextInputID(in.Ref)
+		id := s.nextInputID(in.Ref())
 		var text string
 		if text, err = s.remind(ctx, th, in); err == nil {
-			items := input(text, in.Images)
+			items := input(text, in.Images())
 			noted := len(items) > 0
 			if noted {
 				s.mu.Lock()
-				s.dec.NotePrompt(id, in.Text)
+				s.dec.NotePrompt(id, in.Text())
 				s.mu.Unlock()
 			}
 			err = s.startTurn(ctx, th, items)
@@ -376,25 +377,25 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		if err != nil {
 			return agent.Accepted{}, err
 		}
-		s.markSeen(in.Ref)
-		s.em.Emit(agent.UserMessage(id, in.Text))
+		s.markSeen(in.Ref())
+		s.em.Emit(agent.UserMessage(id, in.Text()))
 		return agent.Accepted{}, nil
 	case ir.ModeSteer:
 		if turn == "" {
 			return agent.Accepted{}, fmt.Errorf("codex: steer with no open turn: %w", errs.ErrConflict)
 		}
-		id := s.nextInputID(in.Ref)
+		id := s.nextInputID(in.Ref())
 		s.mu.Lock()
-		s.dec.NoteSteer(id, in.Text)
+		s.dec.NoteSteer(id, in.Text())
 		s.mu.Unlock()
-		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images), "expectedTurnId": turn}, nil)
+		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images()), "expectedTurnId": turn}, nil)
 		if err != nil {
 			s.mu.Lock()
 			s.dec.DropInput(id)
 			s.mu.Unlock()
 			return agent.Accepted{}, err
 		}
-		s.markSeen(in.Ref)
+		s.markSeen(in.Ref())
 		return agent.Accepted{}, nil
 	default:
 		return agent.Accepted{}, fmt.Errorf("codex: mode %q: %w", in.Mode, errs.ErrInvalid)
@@ -440,14 +441,14 @@ func (s *session) slash(th string) slash.Router {
 				if model == "" {
 					model = s.spec.Model
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text), agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()), agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
 				if err := s.peer.Call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
 					return agent.Accepted{}, err
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
 				return agent.Accepted{}, nil
 			},
 		},
@@ -460,16 +461,16 @@ func (s *session) slash(th string) slash.Router {
 				}
 				text := call.Args
 				if text == "" {
-					text = call.Input.Text
+					text = call.Input.Text()
 				}
-				items = append([]map[string]any{{"type": "skill", "name": skillName, "path": path}}, input(text, call.Input.Images)...)
+				items = append([]map[string]any{{"type": "skill", "name": skillName, "path": path}}, input(text, call.Input.Images())...)
 			} else {
-				items = input(call.Input.Text, call.Input.Images)
+				items = input(call.Input.Text(), call.Input.Images())
 			}
 			noted := len(items) > 0
 			if noted {
 				s.mu.Lock()
-				s.dec.NotePrompt(call.ID, call.Input.Text)
+				s.dec.NotePrompt(call.ID, call.Input.Text())
 				s.mu.Unlock()
 			}
 			if err := s.startTurn(ctx, th, items); err != nil {
@@ -480,7 +481,7 @@ func (s *session) slash(th string) slash.Router {
 				}
 				return agent.Accepted{}, err
 			}
-			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text()))
 			return agent.Accepted{}, nil
 		},
 	}
@@ -509,7 +510,7 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 
 func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, error) {
 	if len(in.Reminders) == 0 {
-		return in.Text, nil
+		return in.Text(), nil
 	}
 	items := make([]map[string]any, len(in.Reminders))
 	for i, r := range in.Reminders {
@@ -522,7 +523,7 @@ func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, e
 	if _, ok := errors.AsType[*framing.RPCError](err); ok {
 		return agent.InlineReminders(in), nil
 	}
-	return in.Text, err
+	return in.Text(), err
 }
 
 func input(text string, images []ir.Image) []map[string]any {
@@ -536,7 +537,7 @@ func input(text string, images []ir.Image) []map[string]any {
 	return out
 }
 
-func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
+func (s *session) Resolve(ctx context.Context, requestID string, d acp.RequestPermissionResponse) error {
 	return fmt.Errorf("codex: no open requests: %w", errs.ErrInvalid)
 }
 
@@ -692,7 +693,7 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.mu.Lock()
 	evs, err := s.dec.Notification(method, params)
 	for _, e := range evs {
-		switch e.Type {
+		switch e.Type() {
 		case ir.TurnStarted:
 			s.turn = e.TurnID
 		case ir.TurnCompleted:
