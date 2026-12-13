@@ -1,8 +1,6 @@
 package protocol_test
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -25,31 +23,5 @@ func TestChildUpdate(t *testing.T) {
 	}
 	if _, ok := protocol.ChildOf(acp.SessionUpdateSubagentUpdate{SessionID: "ses_9"}); ok {
 		t.Fatal("ChildOf reports a child for a plain subagent_update")
-	}
-}
-
-func TestMessageCarriesUpdate(t *testing.T) {
-	done := acp.StateUpdateIdle{Value: acp.IdleStateUpdateEndTurn{}}
-	m := protocol.Message{ID: "msg_1", Kind: "system", Text: "[task tsk_1] agent coder: done",
-		Update: protocol.ChildUpdate("tsk_1", "coder", protocol.Child{Kind: protocol.ChildTask, Code: "T-1"}, done)}
-	data, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), `"update":{"sessionUpdate":"subagent_update"`) {
-		t.Fatalf("encoded message %s has no subagent_update", data)
-	}
-	var got protocol.Message
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	u, ok := got.Update.(acp.SessionUpdateSubagentUpdate)
-	if c, _ := protocol.ChildOf(u); !ok || c.Code != "T-1" || got.Text != m.Text {
-		t.Fatalf("decoded %s as %+v", data, got)
-	}
-
-	data, err = json.Marshal(protocol.Message{ID: "msg_2", Text: "hi"})
-	if err != nil || strings.Contains(string(data), "update") {
-		t.Fatalf("message without an update encodes as %s (%v)", data, err)
 	}
 }

@@ -20,15 +20,19 @@ func selectOption(id acp.SessionConfigID, name string, category acp.SessionConfi
 	return acp.SessionConfigOptionSelect{ConfigID: id, Name: name, Category: &category, CurrentValue: value, Options: options}
 }
 
-func (s SessionStart) ConfigOptions() []acp.SessionConfigOption {
+func ConfigOptions(model, effort string) []acp.SessionConfigOption {
 	var opts []acp.SessionConfigOption
-	if s.Model != "" {
-		opts = append(opts, selectOption("model", "Model", acp.SessionConfigOptionCategoryModel, s.Model))
+	if model != "" {
+		opts = append(opts, selectOption("model", "Model", acp.SessionConfigOptionCategoryModel, model))
 	}
-	if s.Effort != "" {
-		opts = append(opts, selectOption("effort", "Effort", acp.SessionConfigOptionCategoryThoughtLevel, s.Effort))
+	if effort != "" {
+		opts = append(opts, selectOption("effort", "Effort", acp.SessionConfigOptionCategoryThoughtLevel, effort))
 	}
 	return opts
+}
+
+func (s SessionStart) ConfigOptions() []acp.SessionConfigOption {
+	return ConfigOptions(s.Model, s.Effort)
 }
 
 // ModelOf returns the current value of the first select option in the model

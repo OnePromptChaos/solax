@@ -1,20 +1,14 @@
 package remote
 
 import (
-	"cmp"
 	"context"
+	"errors"
 	"slices"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
-
-const chatPage = 500
-
-type chatLog struct {
-	guard
-	msgs []protocol.Message
-}
 
 func (s *State) Chats() []protocol.Chat { return s.data.chats }
 
@@ -27,32 +21,67 @@ func (s *State) Chat(id string) (protocol.Chat, bool) {
 }
 
 func (s *State) DefaultChat() (protocol.Chat, bool) {
+	if id := s.data.firstChat; id != "" {
+		if ch, ok := s.Chat(id); ok {
+			return ch, true
+		}
+	}
 	if len(s.data.chats) == 0 {
 		return protocol.Chat{}, false
 	}
-	return s.data.chats[0], true
+	ch := s.data.chats[0]
+	for _, other := range s.data.chats[1:] {
+		if !other.CreatedAt.IsZero() && (ch.CreatedAt.IsZero() || other.CreatedAt.Before(ch.CreatedAt) || other.CreatedAt.Equal(ch.CreatedAt) && other.ID < ch.ID) {
+			ch = other
+		}
+	}
+	return ch, true
 }
 
 func (s *State) CreatingChat() bool { return s.data.creating }
 
 func (s *State) CreateChat(created func(protocol.Chat)) {
-	d := &s.data
-	if d.creating {
+	if s.data.creating {
 		return
 	}
-	d.creating = true
+	s.data.creating = true
+	connID := s.conn.ID
 	s.notify()
-	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		ch, err := c.CreateSuperChat(ctx, "")
+	s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
+		out, err := newSession(ctx, wire, protocol.ACPSetup{Kind: "chat"})
+		if err != nil {
+			return nil, err
+		}
+		result, _, err := out.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
+		if err != nil || result.Chat == nil || result.Chat.ID == "" {
+			return nil, errors.New("missing chat in ACP session result")
+		}
 		return func() {
-			s.UpsertChat(ch)
+			s.register(out)
+			s.UpsertChat(*result.Chat)
 			if created != nil {
-				created(ch)
+				created(*result.Chat)
 			}
-		}, err
-	}, func(error) {
-		d.creating = false
-		s.notify()
+		}, nil
+	}, func(err error) {
+		if s.conn.ID == connID {
+			s.data.creating = false
+		}
+	})
+}
+
+func (s *State) RenameChat(id, title string, done func(error)) {
+	root := s.publicID("chat", id)
+	s.withRoot(root, done, func() {
+		s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
+			out, err := wire.SetTitle(ctx, acp.SessionID(root), title)
+			return func() {
+				if ch, ok := s.Chat(id); ok {
+					ch.Title = out.Title
+					s.UpsertChat(ch)
+				}
+			}, err
+		}, done)
 	})
 }
 
@@ -62,6 +91,9 @@ func (s *State) UpsertChat(c protocol.Chat) {
 		return
 	}
 	if i := slices.IndexFunc(d.chats, func(x protocol.Chat) bool { return x.ID == c.ID }); i >= 0 {
+		if d.chats[i].UpdatedAt.After(c.UpdatedAt) {
+			return
+		}
 		d.chats[i] = c
 	} else {
 		d.chats = append(d.chats, c)
@@ -70,110 +102,14 @@ func (s *State) UpsertChat(c protocol.Chat) {
 	s.notify()
 }
 
-// normalizeChats sorts the chats by the last update. When the server
-// sends no chats, it adds one placeholder chat with no ID on the Super
-// Agent session.
 func (s *State) normalizeChats() {
 	d := &s.data
-	var placeholder protocol.Chat
-	if i := slices.IndexFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" }); i >= 0 {
-		placeholder = d.chats[i]
-	}
 	d.chats = slices.DeleteFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" })
 	if len(d.chats) > 0 {
 		slices.SortStableFunc(d.chats, func(a, b protocol.Chat) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 		return
 	}
-	a, ok := s.SuperAgent()
-	if !ok {
-		d.chats = nil
-		return
-	}
-	if a.SessionID != "" && a.SessionID != placeholder.SessionID {
-		placeholder = protocol.Chat{SessionID: a.SessionID}
-	}
-	d.chats = []protocol.Chat{placeholder}
-}
-
-func (s *State) MessagesInChat(chatID string) []protocol.Message {
-	d := &s.data
-	log := d.logs[chatID]
-	if log == nil {
-		if !s.canLoad() {
-			return nil
-		}
-		log = &chatLog{}
-		d.logs[chatID] = log
-	}
-	if s.canLoad() && log.due() {
-		log.start()
-		s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-			msgs, err := c.LatestSuperChatMessages(ctx, chatID, chatPage)
-			return func() {
-				log.msgs = withNewer(msgs, log.msgs)
-				log.finish()
-			}, err
-		}, log.settle)
-	}
-	return log.msgs
-}
-
-// withNewer returns a fetched page plus the pushed messages that are
-// newer than the page.
-func withNewer(fetched, local []protocol.Message) []protocol.Message {
-	var last int64
-	if n := len(fetched); n > 0 {
-		last = fetched[n-1].Seq
-	}
-	for _, m := range local {
-		if m.Seq > last {
-			fetched = append(fetched, m)
-		}
-	}
-	return fetched
-}
-
-func (s *State) AddMessage(m protocol.Message) {
-	d := &s.data
-	log := d.logs[m.ChatID]
-	if log == nil {
-		log = &chatLog{}
-		d.logs[m.ChatID] = log
-	}
-	if slices.ContainsFunc(log.msgs, func(x protocol.Message) bool { return x.ID == m.ID }) {
-		return
-	}
-	log.msgs = append(log.msgs, m)
-	slices.SortStableFunc(log.msgs, bySeq)
-	s.notify()
-}
-
-func (s *State) RemoveMessage(id string) {
-	removed := false
-	for _, log := range s.data.logs {
-		n := len(log.msgs)
-		log.msgs = slices.DeleteFunc(log.msgs, func(m protocol.Message) bool { return m.ID == id })
-		removed = removed || len(log.msgs) != n
-	}
-	if removed {
-		s.notify()
-	}
-}
-
-func bySeq(a, b protocol.Message) int { return cmp.Compare(a.Seq, b.Seq) }
-
-// syncPlaceholderBusy sets the busy state of the placeholder chat from
-// the events of its session.
-func (s *State) syncPlaceholderBusy(sessionID string, evs []protocol.Event) {
-	d := &s.data
-	i := slices.IndexFunc(d.chats, func(c protocol.Chat) bool { return c.ID == "" && c.SessionID == sessionID })
-	if i < 0 {
-		return
-	}
-	for _, e := range slices.Backward(evs) {
-		if busy, ok := busyAfter(e.Update); ok {
-			d.chats[i].Busy = busy
-			return
-		}
+	if a, ok := s.SuperAgent(); ok {
+		d.chats = []protocol.Chat{{SessionID: a.SessionID}}
 	}
 }

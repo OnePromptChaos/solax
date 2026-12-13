@@ -1,48 +1,19 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
-
-func SendToSuper(ctx context.Context, a model.Actor, text string) (model.Message, error) {
-	return SendToSuperChat(ctx, a, "", text, "")
-}
-
-func SuperChats(ctx context.Context, a model.Actor) ([]protocol.Chat, error) {
-	if err := requireManager(a); err != nil {
-		return nil, err
-	}
-	rows, err := model.Read.ListChatStates(ctx, a.OwnerID, 200)
-	if err != nil {
-		return nil, model.DBError(err)
-	}
-	if len(rows) == 0 {
-		c, err := DefaultSuperChat(ctx, a)
-		if errors.Is(err, errs.ErrNotFound) {
-			return []protocol.Chat{}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		return []protocol.Chat{c}, nil
-	}
-	out := make([]protocol.Chat, len(rows))
-	for i, row := range rows {
-		out[i] = model.WireChat(row.Chat)
-		out[i].Busy, out[i].Queued = row.Busy != 0, row.Queued
-	}
-	return out, nil
-}
 
 func DefaultSuperChat(ctx context.Context, a model.Actor) (protocol.Chat, error) {
 	if err := requireManager(a); err != nil {
@@ -50,7 +21,7 @@ func DefaultSuperChat(ctx context.Context, a model.Actor) (protocol.Chat, error)
 	}
 	var out protocol.Chat
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		ag, err := tx.SuperAgent(ctx)
+		ag, err := tx.OwnerSuperAgent(ctx, a.OwnerID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("no Super Agent is set up: %w", errs.ErrNotFound)
 		}
@@ -73,7 +44,7 @@ func CreateChat(ctx context.Context, a model.Actor, title string) (model.Chat, e
 	}
 	var c model.Chat
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		ag, err := tx.SuperAgent(ctx)
+		ag, err := tx.OwnerSuperAgent(ctx, a.OwnerID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -164,12 +135,12 @@ func queueChatPush(ctx context.Context, db *model.Queries, c model.Chat, post *a
 	return nil
 }
 
-func SendToSuperChat(ctx context.Context, a model.Actor, chatID, text string, mode protocol.InputMode) (model.Message, error) {
+func sendToSuperChat(ctx context.Context, tx *model.Queries, a model.Actor, chatID, text string, images []acp.ContentBlockImage, mode protocol.InputMode, targetID string, post *afterCommit) (model.Message, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Message{}, err
 	}
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(images) == 0 {
 		return model.Message{}, fmt.Errorf("%w: empty message", errs.ErrInvalid)
 	}
 	switch mode {
@@ -177,93 +148,92 @@ func SendToSuperChat(ctx context.Context, a model.Actor, chatID, text string, mo
 	default:
 		return model.Message{}, fmt.Errorf("%w: mode %q: want follow_up or steer", errs.ErrInvalid, mode)
 	}
-	var (
-		m    model.Message
-		chat model.Chat
-		post afterCommit
-	)
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		post = nil
-		ag, err := tx.SuperAgent(ctx)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("no Super Agent is set up: %w", errs.ErrNotFound)
-		}
-		if err != nil {
-			return err
-		}
-		if chatID == "" {
-			chat, err = ensureDefaultChat(ctx, tx, a.OwnerID, ag.ID)
-		} else if chat, err = tx.GetChat(ctx, chatID); err == nil {
-			err = owned(a, chat.OwnerID)
-		}
-		if err != nil {
-			return err
-		}
-		ses, err := ensureChatSession(ctx, tx, &chat, ag.ID)
-		if err != nil {
-			return err
-		}
-		if err := permitCommand(ctx, tx, ag, ses.ID, text); err != nil {
-			return err
-		}
-		busy, err := chatBusy(ctx, tx, ses)
-		if err != nil {
-			return err
-		}
-		inMode := protocol.ModePrompt
-		if busy {
-			inMode = protocol.ModeFollowUp
-			if mode == protocol.ModeSteer {
-				inMode = protocol.ModeSteer
-			}
-		}
-		now := clock()
-		if chat.Title == "" && !strings.HasPrefix(text, "/") {
-			chat.Title = chatTitle(text)
-		}
-		chat.UpdatedAt = now
-		if err := tx.UpdateChat(ctx, chat.Title, chat.UpdatedAt, chat.ID); err != nil {
-			return err
-		}
-		m, err = tx.AppendMessage(ctx, model.Message{
-			ID: model.NewIDAt(model.PrefixMessage, now), OwnerID: a.OwnerID, ChatID: chat.ID, AuthorKind: a.Kind, AuthorID: a.ID, Kind: model.MessageChat, Text: text, CreatedAt: now,
-		})
-		if err != nil {
-			return err
-		}
-		if err := tx.AddInput(ctx, model.AddInputParams{
-			ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: inMode, Author: a.Kind, Text: text, MessageID: m.ID, CreatedAt: now,
-		}); err != nil {
-			return err
-		}
-		return queueSessionInputsFor(ctx, tx, a.OwnerID, ses, ag, &post)
-	})
+	ag, err := tx.OwnerSuperAgent(ctx, a.OwnerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Message{}, fmt.Errorf("no Super Agent is set up: %w", errs.ErrNotFound)
+	}
 	if err != nil {
 		return model.Message{}, err
 	}
-	post.run()
-	Publish(ctx, a.OwnerID, PushMessage, model.WireMessage(m))
-	Wake()
-	return m, nil
-}
-
-func SuperReply(ctx context.Context, a model.Actor, text string) (model.Message, error) {
-	if a.Kind != model.AuthorSuper {
-		return model.Message{}, errs.ErrForbidden
+	chat, err := tx.GetOwnedChat(ctx, a.OwnerID, chatID)
+	if err != nil {
+		return model.Message{}, err
 	}
-	var m model.Message
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		chatID, err := resolveChatID(ctx, tx, a.OwnerID, a.SessionID)
-		if err != nil {
-			return err
+	ses, err := ensureChatSession(ctx, tx, &chat, ag.ID)
+	if err != nil {
+		return model.Message{}, err
+	}
+	busy, err := chatBusy(ctx, tx, ses)
+	if err != nil {
+		return model.Message{}, err
+	}
+	inMode := protocol.ModePrompt
+	if busy {
+		inMode = protocol.ModeFollowUp
+		if mode == protocol.ModeSteer {
+			inMode = protocol.ModeSteer
 		}
-		m, err = appendSuper(ctx, tx, model.Message{OwnerID: a.OwnerID, ChatID: chatID, AuthorKind: model.AuthorSuper, AuthorID: a.ID, Kind: model.MessageChat, Text: text})
-		return err
-	})
-	if err == nil {
-		Publish(ctx, a.OwnerID, PushMessage, model.WireMessage(m))
 	}
-	return m, err
+	now := clock()
+	label := promptLabel(text, images)
+	m := model.Message{
+		ID: model.NewIDAt(model.PrefixMessage, now), OwnerID: a.OwnerID, ChatID: chat.ID, AuthorKind: a.Kind, AuthorID: a.ID, Kind: model.MessageChat, Text: label, CreatedAt: now,
+	}
+	input := text
+	blocks := promptContent(text, images)
+	if len(blocks) > 0 {
+		m.Payload.Update = protocol.UserMessageBlocks(m.ID, blocks)
+	}
+	if targetID != "" {
+		target, err := tx.GetPublicSession(ctx, a.OwnerID, targetID)
+		if err != nil {
+			return model.Message{}, err
+		}
+		if target.ReadOnly || target.Kind != "task" || target.ParentID != protocol.PublicSessionID("chat", chat.ID) {
+			return model.Message{}, fmt.Errorf("%w: only this chat's own tasks can receive a follow-up through Super", errs.ErrForbidden)
+		}
+		var u acp.SessionUpdateUserMessage
+		if len(blocks) > 0 {
+			u = protocol.UserMessageBlocks(m.ID, blocks).(acp.SessionUpdateUserMessage)
+		} else {
+			u = protocol.UserMessage(m.ID, text).(acp.SessionUpdateUserMessage)
+		}
+		var meta acp.Meta
+		if err := meta.Set(protocol.ACPTargetKey, protocol.ACPTarget{SessionID: target.ID}); err != nil {
+			return model.Message{}, err
+		}
+		u.Meta = optional.Of(meta)
+		m.Payload.Update = u
+		if text != "" {
+			input = fmt.Sprintf("[task %s]\n%s", target.ObjectID, text)
+		} else {
+			input = fmt.Sprintf("[task %s]", target.ObjectID)
+		}
+	}
+	if err := permitCommand(ctx, tx, ag, ses.ID, input); err != nil {
+		return model.Message{}, err
+	}
+	if chat.Title == "" && !strings.HasPrefix(label, "/") {
+		chat.Title = chatTitle(label)
+	}
+	chat.UpdatedAt = now
+	if err := tx.UpdateChat(ctx, chat.Title, chat.UpdatedAt, chat.ID); err != nil {
+		return model.Message{}, err
+	}
+	m, err = tx.AppendMessage(ctx, m)
+	if err != nil {
+		return model.Message{}, err
+	}
+	if err := tx.AddInput(ctx, model.AddInputParams{
+		ID: model.NewIDAt(model.PrefixInput, now), SessionID: ses.ID, Mode: inMode, Author: a.Kind, Text: input, BlocksJSON: imageBlocks(images), MessageID: m.ID, CreatedAt: now,
+	}); err != nil {
+		return model.Message{}, err
+	}
+	if err := queueSessionInputsFor(ctx, tx, a.OwnerID, ses, ag, post); err != nil {
+		return model.Message{}, err
+	}
+	post.add(Wake)
+	return m, nil
 }
 
 func chatBusy(ctx context.Context, tx *model.Queries, ses model.Session) (bool, error) {
@@ -298,7 +268,7 @@ func ensureChatSession(ctx context.Context, tx *model.Queries, chat *model.Chat,
 	if chat.SessionID != "" {
 		ses, err := tx.GetSession(ctx, chat.SessionID)
 		if err == nil {
-			if ses.AgentID == agentID {
+			if ses.AgentID == agentID && ses.TaskID == "" {
 				return ses, nil
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -320,21 +290,47 @@ func newChatSession(ctx context.Context, tx *model.Queries, agentID string) (mod
 }
 
 func sessionChat(ctx context.Context, tx *model.Queries, ownerID, sessionID string) (model.Chat, error) {
-	if sessionID != "" {
-		c, err := tx.GetChatBySession(ctx, sessionID)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return c, err
-		}
+	c, err := tx.GetChatBySession(ctx, sessionID)
+	if err == nil && c.OwnerID != ownerID {
+		return model.Chat{}, errs.ErrNotFound
 	}
-	return tx.DefaultChat(ctx, ownerID)
+	return c, err
 }
 
-func resolveChatID(ctx context.Context, tx *model.Queries, ownerID, sessionID string) (string, error) {
-	c, err := sessionChat(ctx, tx, ownerID, sessionID)
-	if errors.Is(err, sql.ErrNoRows) {
+func SuperParent(ctx context.Context, tx *model.Queries, a model.Actor) (string, error) {
+	if a.Kind != model.AuthorSuper {
+		return "", errs.ErrForbidden
+	}
+	id, err := parentChatID(ctx, tx, a)
+	if err != nil {
+		return "", err
+	}
+	return protocol.PublicSessionID("chat", id), nil
+}
+
+func parentChatID(ctx context.Context, tx *model.Queries, a model.Actor) (string, error) {
+	if a.Kind != model.AuthorSuper {
 		return "", nil
 	}
-	return c.ID, err
+	if a.SessionID == "" {
+		return "", errs.ErrForbidden
+	}
+	chat, err := sessionChat(ctx, tx, a.OwnerID, a.SessionID)
+	if err != nil {
+		return "", err
+	}
+	super, err := tx.OwnerSuperAgent(ctx, a.OwnerID)
+	if err != nil {
+		return "", err
+	}
+	ses, err := tx.GetSession(ctx, a.SessionID)
+	if err != nil {
+		return "", err
+	}
+	if ses.AgentID != a.ID || super.ID != a.ID {
+		return "", errs.ErrForbidden
+	}
+	return chat.ID, nil
 }
 
 func appendSuper(ctx context.Context, tx *model.Queries, m model.Message) (model.Message, error) {
@@ -349,6 +345,7 @@ func superEvent(ctx context.Context, tx *model.Queries, ses model.Session, ev pr
 		authorID string
 		kind     model.MessageKind
 		text     string
+		payload  model.MessagePayload
 	)
 	switch u := ev.Update.(type) {
 	case acp.SessionUpdateCustom:
@@ -357,6 +354,7 @@ func superEvent(ctx context.Context, tx *model.Queries, ses model.Session, ev pr
 		}
 	case acp.SessionUpdateAgentMessage:
 		author, authorID, kind, text = model.AuthorSuper, ses.AgentID, model.MessageChat, strings.TrimSpace(protocol.Text(u.Content.Or(nil)))
+		payload.Update = u
 	}
 	if text == "" {
 		return nil
@@ -373,7 +371,7 @@ func superEvent(ctx context.Context, tx *model.Queries, ses model.Session, ev pr
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	msg, err := appendSuper(ctx, tx, model.Message{OwnerID: m.OwnerID, ChatID: chat.ID, AuthorKind: author, AuthorID: authorID, Kind: kind, Text: text})
+	_, err = appendSuper(ctx, tx, model.Message{OwnerID: m.OwnerID, ChatID: chat.ID, AuthorKind: author, AuthorID: authorID, Kind: kind, Text: text, Payload: payload})
 	if err != nil {
 		return err
 	}
@@ -386,7 +384,6 @@ func superEvent(ctx context.Context, tx *model.Queries, ses model.Session, ev pr
 			return err
 		}
 	}
-	post.add(func() { Publish(context.WithoutCancel(ctx), m.OwnerID, PushMessage, model.WireMessage(msg)) })
 	return nil
 }
 
@@ -413,51 +410,51 @@ func taskFinished(ctx context.Context, tx *model.Queries, j model.Task, ag model
 	if mode == protocol.ModeNote {
 		text = clip(text, noteClip)
 	}
-	return toSuper(ctx, tx, model.Message{OwnerID: j.OwnerID, ChatID: j.ChatID, Text: head, Payload: model.MessagePayload{Update: taskChild(j, ag.Name)}}, text, mode, post)
+	return taskReport(ctx, tx, j, cmp.Or(j.Error, j.Result, head), text, mode, post)
 }
 
-// taskChild reports the state of task j to the chat of the super agent.
-func taskChild(j model.Task, agent string) acp.SessionUpdate {
-	c := protocol.Child{Kind: protocol.ChildTask}
+func taskReport(ctx context.Context, tx *model.Queries, j model.Task, content, reminder string, mode protocol.InputMode, post *afterCommit) error {
+	child := protocol.Child{Kind: protocol.ChildTask, State: string(j.State)}
 	if j.Number > 0 {
-		c.Code = j.Code()
+		child.Code = j.Code()
 	}
-	return protocol.ChildUpdate(j.ID, agent, c, protocol.ChildState(j.State, j.Error))
+	return report(ctx, tx, model.Message{OwnerID: j.OwnerID, ChatID: j.ChatID, Text: content}, j.ID, child, reminder, mode, post)
 }
 
-// toSuper tells the super agent text, or the text of note when text is
-// empty, and shows note in the chat as a system message.
-func toSuper(ctx context.Context, tx *model.Queries, note model.Message, text string, mode protocol.InputMode, post *afterCommit) error {
-	if text == "" {
-		text = note.Text
+func report(ctx context.Context, tx *model.Queries, note model.Message, childID string, child protocol.Child, reminder string, mode protocol.InputMode, post *afterCommit) error {
+	if note.ChatID == "" {
+		return nil
 	}
-	chatID, err := superInput(ctx, tx, note.OwnerID, note.ChatID, mode, text)
+	if _, err := superInput(ctx, tx, note.OwnerID, note.ChatID, mode, reminder); err != nil {
+		return err
+	}
+	note.AuthorKind, note.Kind = model.AuthorSystem, model.MessageSystem
+	note.CreatedAt = clock()
+	note.ID = model.NewIDAt(model.PrefixMessage, note.CreatedAt)
+	var meta acp.Meta
+	if err := meta.Set(protocol.ACPChildKey, child); err != nil {
+		return err
+	}
+	note.Payload.Update = acp.SessionUpdateSessionMessage{
+		MessageID:          acp.MessageID(note.ID),
+		SenderSessionID:    optional.Of(acp.SessionID(protocol.PublicSessionID(string(child.Kind), childID))),
+		RecipientSessionID: optional.Of(acp.SessionID(protocol.PublicSessionID("chat", note.ChatID))),
+		SenderMessageID:    optional.Of(acp.MessageID("report/" + note.ID)),
+		Content:            optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: note.Text}}),
+		Meta:               optional.Of(meta),
+	}
+	if _, err := tx.AppendMessage(ctx, note); err != nil {
+		return err
+	}
+	chat, err := tx.GetOwnedChat(ctx, note.OwnerID, note.ChatID)
 	if err != nil {
 		return err
 	}
-	if chatID == "" {
-		if chatID, err = resolveChatID(ctx, tx, note.OwnerID, ""); err != nil {
-			return err
-		}
-	}
-	note.ChatID, note.AuthorKind, note.Kind = chatID, model.AuthorSystem, model.MessageSystem
-	msg, err := appendSuper(ctx, tx, note)
-	if err != nil {
-		return err
-	}
-	post.add(func() { Publish(context.WithoutCancel(ctx), msg.OwnerID, PushMessage, model.WireMessage(msg)) })
-	if chatID != "" {
-		chat, err := tx.GetChat(ctx, chatID)
-		if err != nil {
-			return err
-		}
-		return queueChatPush(ctx, tx, chat, post)
-	}
-	return nil
+	return queueChatPush(ctx, tx, chat, post)
 }
 
 func superInput(ctx context.Context, tx *model.Queries, owner, chatID string, mode protocol.InputMode, text string) (string, error) {
-	ag, err := tx.SuperAgent(ctx)
+	ag, err := tx.OwnerSuperAgent(ctx, owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return chatID, nil
 	}
@@ -466,9 +463,8 @@ func superInput(ctx context.Context, tx *model.Queries, owner, chatID string, mo
 	}
 	var chat model.Chat
 	if chatID != "" {
-		chat, err = tx.GetChat(ctx, chatID)
-	}
-	if chatID == "" || errors.Is(err, sql.ErrNoRows) {
+		chat, err = tx.GetOwnedChat(ctx, owner, chatID)
+	} else {
 		chat, err = ensureDefaultChat(ctx, tx, owner, ag.ID)
 	}
 	if err != nil {
@@ -490,29 +486,4 @@ func (p *afterCommit) run() {
 	for _, fn := range *p {
 		fn()
 	}
-}
-
-func SuperMessages(ctx context.Context, a model.Actor, chatID string, since int64, limit int) ([]model.Message, error) {
-	if err := requireManager(a); err != nil {
-		return nil, err
-	}
-	if chatID != "" {
-		return model.Read.ListChatMessages(ctx, a.OwnerID, chatID, since, model.Limit(limit))
-	}
-	return model.Read.ListMessages(ctx, a.OwnerID, since, model.Limit(limit))
-}
-
-func LatestSuperMessages(ctx context.Context, a model.Actor, chatID string, limit int) ([]model.Message, error) {
-	if err := requireManager(a); err != nil {
-		return nil, err
-	}
-	var msgs []model.Message
-	var err error
-	if chatID != "" {
-		msgs, err = model.Read.LatestChatMessages(ctx, a.OwnerID, chatID, model.Limit(limit))
-	} else {
-		msgs, err = model.Read.LatestMessages(ctx, a.OwnerID, model.Limit(limit))
-	}
-	slices.Reverse(msgs)
-	return msgs, err
 }

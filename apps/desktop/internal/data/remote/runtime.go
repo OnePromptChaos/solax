@@ -19,19 +19,20 @@ func (s *State) ChatModel(ch protocol.Chat) RuntimeModel {
 	if !ok {
 		return RuntimeModel{}
 	}
-	return s.modelFor(ag, ch.SessionID)
+	s.ChatSession(ch)
+	return s.modelFor(ag, s.key("chat", ch.ID, ch.SessionID))
 }
 
 func (s *State) TaskModel(j protocol.Task) RuntimeModel {
 	ag, _ := s.taskAgent(j)
-	return s.modelFor(ag, j.SessionID)
+	return s.modelFor(ag, s.key("task", j.ID, j.SessionID))
 }
 
 // modelFor prefers the model that the session reports. A session of a
 // different runtime belongs to a former agent, so its model does not apply.
 func (s *State) modelFor(ag protocol.Agent, sessionID string) RuntimeModel {
 	m := RuntimeModel{Runtime: ag.Runtime, Model: ag.Model, Effort: Effort(ag)}
-	if ses := s.touch(sessionID); ses != nil && (m.Runtime == "" || ses.kind == "" || ses.kind == m.Runtime) {
+	if ses := s.data.sessions[sessionID]; ses != nil && (m.Runtime == "" || ses.kind == "" || ses.kind == m.Runtime) {
 		m.Runtime = cmp.Or(m.Runtime, ses.kind)
 		m.Model = cmp.Or(ses.model, m.Model)
 	}

@@ -2,11 +2,12 @@ package server_test
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,8 @@ type rig struct {
 	fake   *agenttest.FakeRuntime
 	home   string
 
+	wire   *client.ACP
+	live   desktopLog
 	mu     sync.Mutex
 	pushes []protocol.Push
 }
@@ -97,11 +100,8 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		Send: cn.Send, Log: log,
 	})
 	go cn.Run(ctx, sup)
-	go r.client.Stream(ctx, func(p protocol.Push) {
-		r.mu.Lock()
-		r.pushes = append(r.pushes, p)
-		r.mu.Unlock()
-	})
+	r.wire = desktopClient(t, r, client.ACPHandlers{})
+
 	waitFor(t, "daemon online", func() bool { return cn.Connected() })
 	t.Cleanup(cancel)
 	return r
@@ -115,6 +115,52 @@ func (r *rig) addAgent(t *testing.T, name string, super bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (r *rig) watch(t *testing.T) {
+	desktopClient(t, r, client.ACPHandlers{Watch: true, Update: r.live.add, Push: func(p protocol.Push) {
+		r.mu.Lock()
+		r.pushes = append(r.pushes, p)
+		r.mu.Unlock()
+	}})
+}
+
+func (r *rig) replay(ctx context.Context, id acp.SessionID) ([]protocol.Event, error) {
+	var log desktopLog
+	c, err := r.client.DialACP(ctx, client.ACPHandlers{Update: log.add})
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	_, err = c.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
+	return log.snapshot(), err
+}
+
+func (r *rig) send(ctx context.Context, chatID, text string, mode protocol.InputMode) (acp.PromptResponse, error) {
+	if chatID == "" {
+		ch, err := r.wire.DefaultChat(ctx)
+		if err != nil {
+			return acp.PromptResponse{}, err
+		}
+		chatID = ch.ID
+	}
+	req := desktopPrompt(acp.SessionID(protocol.PublicSessionID("chat", chatID)), text, acp.IdempotencyKey(rand.Text()))
+	_ = req.Meta.Set(protocol.ACPTargetKey, protocol.ACPTarget{Mode: mode})
+	return r.wire.Prompt(ctx, req)
+}
+
+func (r *rig) newChat(ctx context.Context, title string) (protocol.Chat, error) {
+	req := acp.NewSessionRequest{Cwd: "/"}
+	_ = req.Meta.Set(protocol.ACPSetupKey, protocol.ACPSetup{Kind: "chat", Title: title})
+	out, err := r.wire.New(ctx, req)
+	if err != nil {
+		return protocol.Chat{}, err
+	}
+	res, _, err := out.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
+	if err != nil || res.Chat == nil {
+		return protocol.Chat{}, errors.New("missing new chat")
+	}
+	return *res.Chat, nil
 }
 
 func (r *rig) pushCount(event string) int {
@@ -142,6 +188,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestTaskRoundTrip(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "echo: " + text })
+	r.watch(t)
 	r.addAgent(t, "coder", false)
 	ctx := context.Background()
 
@@ -176,11 +223,11 @@ func TestTaskRoundTrip(t *testing.T) {
 		t.Fatalf("follow-up started %d sessions, want the same one", n)
 	}
 
-	evs, err := r.client.SessionEvents(ctx, j.SessionID, 0)
-	if err != nil || len(evs) < 8 {
+	evs, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("task", j.ID)))
+	if err != nil || len(evs) < 6 {
 		t.Fatalf("stored events = %d, %v", len(evs), err)
 	}
-	waitFor(t, "stream pushes", func() bool { return r.pushCount("session.event") >= 8 && r.pushCount("task") >= 2 })
+	waitFor(t, "stream pushes", func() bool { return len(r.live.snapshot()) >= 8 && r.pushCount("task") >= 2 })
 }
 
 func userText(text string) string {
@@ -213,36 +260,41 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 	r.addAgent(t, "coder", false)
 	ctx := context.Background()
 
-	if _, err := r.client.SendToSuper(ctx, "write the README"); err != nil {
+	if _, err := r.send(ctx, "", "write the README", ""); err != nil {
 		t.Fatal(err)
 	}
-	var msgs []protocol.Message
+	chat, err := r.wire.DefaultChat(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := acp.SessionID(protocol.PublicSessionID("chat", chat.ID))
+	var report acp.SessionUpdateSessionMessage
 	waitFor(t, "summary from the Super Agent", func() bool {
-		msgs, _ = r.client.SuperMessages(ctx, 0)
-		for _, m := range msgs {
-			if m.Author.Kind == "super" && strings.Contains(m.Text, "worker did: write the README") {
-				return true
+		events, err := r.replay(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			if e.SessionID != id {
+				continue
+			}
+			switch u := e.Update.(type) {
+			case acp.SessionUpdateSessionMessage:
+				report = u
+			case acp.SessionUpdateAgentMessage:
+				if strings.Contains(protocol.Text(u.Content.Or(nil)), "worker did: write the README") {
+					return true
+				}
 			}
 		}
 		return false
 	})
-	kinds := []string{}
-	for _, m := range msgs {
-		kinds = append(kinds, m.Author.Kind)
-	}
-	if strings.Join(kinds, ",") != "human,super,system,super" {
-		t.Fatalf("conversation = %v", kinds)
-	}
 	tasks, _ := r.client.Tasks(ctx, 10)
 	if len(tasks) != 1 || tasks[0].RequestedBy != "super" || tasks[0].State != "done" {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	child, _ := msgs[2].Update.(acp.SessionUpdateSubagentUpdate)
-	c, ok := protocol.ChildOf(child)
-	state, _ := child.State.Or(nil).(acp.StateUpdateIdle)
-	if _, done := state.Value.(acp.IdleStateUpdateEndTurn); !ok || !done || c.Kind != protocol.ChildTask ||
-		string(child.SessionID) != tasks[0].ID || child.Title.Or("") != "coder" {
-		t.Fatalf("system message = %+v, want the done task as a subagent_update", msgs[2])
+	if report.SenderSessionID.Or("") != acp.SessionID(protocol.PublicSessionID("task", tasks[0].ID)) || report.RecipientSessionID.Or("") != id || report.SenderMessageID.Or("") == "" || protocol.Text(report.Content.Or(nil)) != "worker did: write the README" {
+		t.Fatalf("missing child result in linked report: %+v", report)
 	}
 	for _, s := range r.fake.Starts() {
 		if s.Env["SOLAX_TASK"] == "" && s.Dir != filepath.Join(r.home, "super") {
@@ -259,17 +311,27 @@ func TestInterruptSuper(t *testing.T) {
 	r.addAgent(t, "router", true)
 	ctx := context.Background()
 
-	if err := r.client.InterruptSuper(ctx); err != nil || r.fake.Interrupts() != 0 {
+	chat, err := r.wire.DefaultChat(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := acp.SessionID(protocol.PublicSessionID("chat", chat.ID))
+	if err := r.wire.Cancel(id); err != nil || r.fake.Interrupts() != 0 {
 		t.Fatalf("interrupt with no session: err %v, interrupts %d", err, r.fake.Interrupts())
 	}
-	if _, err := r.client.SendToSuper(ctx, "hello"); err != nil {
+	if _, err := r.send(ctx, "", "hello", ""); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "a reply", func() bool {
-		msgs, _ := r.client.SuperMessages(ctx, 0)
-		return len(msgs) == 2
+		events, _ := r.replay(ctx, id)
+		for _, e := range events {
+			if u, ok := e.Update.(acp.SessionUpdateAgentMessage); ok && protocol.Text(u.Content.Or(nil)) == "ok" {
+				return true
+			}
+		}
+		return false
 	})
-	if err := r.client.InterruptSuper(ctx); err != nil {
+	if err := r.wire.Cancel(id); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "session/cancel", func() bool { return r.fake.Interrupts() == 1 })
@@ -289,7 +351,11 @@ func TestInterruptTask(t *testing.T) {
 		j, _ = r.client.Task(ctx, j.ID)
 		return j.State == "running"
 	})
-	if _, err := r.client.InterruptTask(ctx, j.ID); err != nil {
+	id := acp.SessionID(protocol.PublicSessionID("task", j.ID))
+	if _, err := r.wire.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.wire.Cancel(id); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "session/cancel", func() bool { return r.fake.Interrupts() == 1 })
@@ -297,7 +363,7 @@ func TestInterruptTask(t *testing.T) {
 		j, _ = r.client.Task(ctx, j.ID)
 		return j.State != "running"
 	})
-	if _, err := r.client.InterruptTask(ctx, j.ID); err != nil || r.fake.Interrupts() != 1 {
+	if err := r.wire.Cancel(id); err != nil || r.fake.Interrupts() != 1 {
 		t.Fatalf("interrupt of a task that does not run: err %v, interrupts %d", err, r.fake.Interrupts())
 	}
 }
@@ -430,13 +496,13 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 	}
 }
 
-func TestFastPathNotesReachSuperAgent(t *testing.T) {
+func TestChildFollowUpsReachParentChat(t *testing.T) {
 	var mu sync.Mutex
 	var superGot []string
-	superTurns := func() []string {
+	superText := func() string {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]string(nil), superGot...)
+		return strings.Join(superGot, "\n")
 	}
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
 		if spec.Env["SOLAX_TASK"] != "" {
@@ -445,29 +511,39 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 		mu.Lock()
 		superGot = append(superGot, text)
 		mu.Unlock()
+		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
 		if text == "fix auth" {
-			me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
-			if _, err := me.Dispatch(context.Background(), protocol.DispatchRequest{Agent: "coder", Prompt: "fix auth"}); err != nil {
+			if _, err := me.Dispatch(t.Context(), protocol.DispatchRequest{Agent: "coder", Prompt: "fix auth"}); err != nil {
 				return "dispatch failed: " + err.Error()
 			}
 			return "sent to coder"
 		}
+		if strings.Contains(userText(text), "add a benchmark") {
+			tasks, err := me.Tasks(t.Context(), 1)
+			if err != nil || len(tasks) != 1 || !strings.Contains(text, tasks[0].ID) {
+				return "missing task"
+			}
+			if _, err := me.FollowUp(t.Context(), tasks[0].ID, "benchmark by Super"); err != nil {
+				return "follow-up failed: " + err.Error()
+			}
+			return "sent the follow-up to coder"
+		}
 		return "noted"
 	}, func(f *agenttest.FakeRuntime) {
 		f.Steer = true
-		f.TurnDelay = 400 * time.Millisecond
+		f.TurnDelay = 300 * time.Millisecond
 	})
 	r.addAgent(t, "router", true)
 	r.addAgent(t, "coder", false)
-	ctx := context.Background()
+	ctx := t.Context()
 
-	if _, err := r.client.SendToSuper(ctx, "fix auth"); err != nil {
+	if _, err := r.send(ctx, "", "fix auth", ""); err != nil {
 		t.Fatal(err)
 	}
 	var task protocol.Task
-	waitFor(t, "the task runs", func() bool {
+	waitFor(t, "the delegated task runs", func() bool {
 		ts, _ := r.client.Tasks(ctx, 10)
-		if len(ts) == 1 && ts[0].State == "running" {
+		if len(ts) == 1 && ts[0].State == protocol.TaskRunning {
 			task = ts[0]
 			return true
 		}
@@ -478,52 +554,52 @@ func TestFastPathNotesReachSuperAgent(t *testing.T) {
 	}
 
 	steered, err := r.client.Steer(ctx, task.ID, "use a 30s leeway")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || steered.TurnBy != "super" {
+		t.Fatalf("steer = %+v, %v", steered, err)
 	}
-	if steered.TurnBy != "super" {
-		t.Fatalf("after steer turn_by = %s, want super", steered.TurnBy)
-	}
-	waitFor(t, "the Super Agent gets the result", func() bool { return len(superTurns()) == 2 })
-	got := superTurns()[1]
-	for _, want := range []string{"[context]", "the user steered task " + task.ID, "agent coder: done", "worker did: fix auth\n\nuse a 30s leeway"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("second Super Agent turn has no %q:\n%s", want, got)
-		}
+	waitFor(t, "Super receives the user's instruction and the task result", func() bool {
+		got := superText()
+		return strings.Contains(got, "[task "+task.ID+"]\nuse a 30s leeway") && strings.Contains(got, "worker did: fix auth")
+	})
+	if got, err := r.client.Task(ctx, task.ID); err != nil || got.Result != "worker did: fix auth" {
+		t.Fatalf("worker input changed without the parent: %+v, %v", got, err)
 	}
 
 	followed, err := r.client.FollowUp(ctx, task.ID, "add a benchmark")
+	if err != nil || followed.TurnBy != "super" {
+		t.Fatalf("follow-up = %+v, %v", followed, err)
+	}
+	waitFor(t, "Super receives the result of its own follow-up", func() bool {
+		return strings.Contains(superText(), "worker did: benchmark by Super")
+	})
+	if got, err := r.client.Task(ctx, task.ID); err != nil || got.TurnBy != "super" || got.Result != "worker did: benchmark by Super" {
+		t.Fatalf("worker follow-up = %+v, %v", got, err)
+	}
+
+	direct, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "direct"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if followed.TurnBy != "human" {
-		t.Fatalf("after follow-up turn_by = %s, want human", followed.TurnBy)
-	}
-	waitFor(t, "the follow-up is done", func() bool {
-		j, _ := r.client.Task(ctx, task.ID)
-		return j.State == "done" && strings.Contains(j.Result, "add a benchmark")
+	waitFor(t, "the direct task runs", func() bool {
+		got, _ := r.client.Task(ctx, direct.ID)
+		return got.State == protocol.TaskRunning
 	})
-	time.Sleep(300 * time.Millisecond)
-	if n := len(superTurns()); n != 2 {
-		t.Fatalf("Super Agent turns = %d after the direct follow-up, want 2:\n%v", n, superTurns())
-	}
-
-	if _, err := r.client.SendToSuper(ctx, "status?"); err != nil {
+	if _, err := r.client.Steer(ctx, direct.ID, "steer this task"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the third Super Agent turn", func() bool { return len(superTurns()) == 3 })
-	got = superTurns()[2]
-	for _, want := range []string{"[context]", "the user followed up task " + task.ID, "agent coder: done", "add a benchmark", "status?"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("third Super Agent turn has no %q:\n%s", want, got)
-		}
-	}
-	if strings.Index(got, "[context]") > strings.Index(got, "status?") {
-		t.Fatalf("context comes after the user message:\n%s", got)
-	}
+	waitFor(t, "the worker receives a direct steer", func() bool {
+		got, _ := r.client.Task(ctx, direct.ID)
+		return got.State == protocol.TaskDone && got.TurnBy == "human" && got.Result == "worker did: direct\n\nsteer this task"
+	})
 }
 
 func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
+	first := make(chan struct{})
+	second := make(chan struct{})
+	releaseFirst := sync.OnceFunc(func() { close(first) })
+	releaseSecond := sync.OnceFunc(func() { close(second) })
+	defer releaseFirst()
+	defer releaseSecond()
 	var (
 		mu       sync.Mutex
 		order    []string
@@ -539,7 +615,12 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 			}
 			order = append(order, text)
 			mu.Unlock()
-			time.Sleep(80 * time.Millisecond)
+			switch text {
+			case "coder-1":
+				<-first
+			case "coder-a", "coder-b":
+				<-second
+			}
 			mu.Lock()
 			inFlight--
 			mu.Unlock()
@@ -584,6 +665,7 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 		got, _ := r.client.Task(ctx, rev.ID)
 		return got.State == protocol.TaskDone
 	})
+	releaseFirst()
 	for _, id := range coderIDs {
 		waitFor(t, "coder task "+id, func() bool {
 			got, _ := r.client.Task(ctx, id)
@@ -620,6 +702,12 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 		}
 		par = append(par, j.ID)
 	}
+	waitFor(t, "two simultaneous coder turns", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return inFlight == 2
+	})
+	releaseSecond()
 	for _, id := range par {
 		waitFor(t, "parallel coder task "+id, func() bool {
 			got, _ := r.client.Task(ctx, id)
@@ -705,7 +793,7 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 		t.Fatalf("task result = %q, want promote me and not cancel me", gotTask.Result)
 	}
 
-	if _, err := r.client.SendToSuper(ctx, "super start"); err != nil {
+	if _, err := r.send(ctx, "", "super start", ""); err != nil {
 		t.Fatal(err)
 	}
 	var superSes string
@@ -719,11 +807,15 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 		if superSes == "" {
 			return false
 		}
-		evs, _ := r.client.SessionEvents(ctx, superSes, 0)
-		return slices.ContainsFunc(evs, agenttest.TurnStarted)
+		ch, err := r.wire.DefaultChat(ctx)
+		if err != nil {
+			return false
+		}
+		s, err := r.wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
+		return err == nil && s.State.Tag() == "running" && r.fake.Starts() != nil
 	})
 
-	dropped, err := r.client.SendToSuper(ctx, "drop super msg")
+	dropped, err := r.send(ctx, "", "drop super msg", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -731,23 +823,26 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sins) != 1 || sins[0].State != protocol.InputQueued || sins[0].MessageID != dropped.ID {
-		t.Fatalf("super queued inputs = %+v, want 1 queued input linked to %s", sins, dropped.ID)
+	if len(sins) != 1 || sins[0].State != protocol.InputQueued || sins[0].MessageID != string(dropped.MessageID) {
+		t.Fatalf("super queued inputs = %+v, want 1 queued input linked to %s", sins, string(dropped.MessageID))
 	}
 	if err := r.client.CancelSessionInput(ctx, superSes, sins[0].ID); err != nil {
 		t.Fatalf("cancel super queued input: %v", err)
 	}
-	msgs, err := r.client.SuperMessages(ctx, 0)
+	ch, err := r.wire.DefaultChat(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range msgs {
-		if m.ID == dropped.ID {
-			t.Fatalf("cancelled super message %s still present in messages", dropped.ID)
+	events, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if m, ok := e.Update.(acp.SessionUpdateUserMessage); ok && m.MessageID == dropped.MessageID && !m.Content.IsNull() {
+			t.Fatalf("withdrawn content retained: %+v", m)
 		}
 	}
-
-	if _, err := r.client.SteerSuper(ctx, "steer super"); err != nil {
+	if _, err := r.send(ctx, "", "steer super", protocol.ModeSteer); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "super finishes with steer and clears staging", func() bool {
@@ -776,42 +871,40 @@ func TestSuperChatsQueueEvictAndResume(t *testing.T) {
 	}
 	newChat := func(title string) protocol.Chat {
 		t.Helper()
-		ch, err := r.client.CreateSuperChat(ctx, title)
+		ch, err := r.newChat(ctx, title)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return ch
 	}
 	a, b := newChat("A"), newChat("B")
-	lookup := func(id string) protocol.Chat {
+	lookup := func(id string) protocol.ACPObject {
 		t.Helper()
-		cs, err := r.client.SuperChats(ctx)
+		s, err := r.wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("chat", id)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range cs {
-			if c.ID == id {
-				return c
-			}
+		obj, ok, err := s.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+		if !ok || err != nil {
+			t.Fatalf("bad chat metadata: %+v", s)
 		}
-		t.Fatalf("missing chat %s", id)
-		return protocol.Chat{}
+		return obj
 	}
 	send := func(ch protocol.Chat, text string) {
 		t.Helper()
-		if _, err := r.client.SendToSuperChat(ctx, ch.ID, text, ""); err != nil {
+		if _, err := r.send(ctx, ch.ID, text, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	waitReply := func(ch protocol.Chat, text string) {
 		t.Helper()
 		waitFor(t, "reply and idle chat", func() bool {
-			msgs, err := r.client.SuperChatMessages(ctx, ch.ID, 0)
+			msgs, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, m := range msgs {
-				if m.Author.Kind == "super" && m.Text == "reply: "+text {
+				if u, ok := m.Update.(acp.SessionUpdateAgentMessage); ok && protocol.Text(u.Content.Or(nil)) == "reply: "+text {
 					state := lookup(ch.ID)
 					return !state.Busy && !state.Queued
 				}
@@ -838,22 +931,28 @@ func TestSuperChatsQueueEvictAndResume(t *testing.T) {
 func TestRenameSuperChatRoundTrip(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
 	ctx := context.Background()
-	a, err := r.client.CreateSuperChat(ctx, "A")
+	a, err := r.newChat(ctx, "A")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := r.client.RenameSuperChat(ctx, a.ID, "   新标题   ")
-	if err != nil || got.Title != "新标题" || got.ID != a.ID || got.SessionID != a.SessionID || !got.UpdatedAt.Equal(a.UpdatedAt) {
+	id := acp.SessionID(protocol.PublicSessionID("chat", a.ID))
+	res, err := r.wire.SetTitle(ctx, id, "   新标题   ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := res.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
+	got := result.Chat
+	if err != nil || got == nil || got.Title != "新标题" || got.ID != a.ID || got.SessionID != a.SessionID || !got.UpdatedAt.Equal(a.UpdatedAt) {
 		t.Fatalf("rename = %+v, %v", got, err)
 	}
-	if _, err := r.client.RenameSuperChat(ctx, a.ID, " "); err == nil {
+	if _, err := r.wire.SetTitle(ctx, id, " "); err == nil {
 		t.Fatal("blank rename succeeded")
 	}
-	if _, err := r.client.RenameSuperChat(ctx, a.ID, strings.Repeat("字", 61)); err == nil {
+	if _, err := r.wire.SetTitle(ctx, id, strings.Repeat("字", 61)); err == nil {
 		t.Fatal("long rename succeeded")
 	}
-	chats, err := r.client.SuperChats(ctx)
-	if err != nil || len(chats) != 1 || chats[0].Title != "新标题" {
+	chats, err := r.wire.List(ctx, acp.ListSessionsRequest{})
+	if err != nil || len(chats.Sessions) != 1 || chats.Sessions[0].Title == nil || *chats.Sessions[0].Title != "新标题" {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
 }
@@ -862,7 +961,7 @@ func TestDefaultChatOutsideRecentChats(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
 	r.addAgent(t, "router", true)
 	ctx := t.Context()
-	first, err := r.client.DefaultSuperChat(ctx)
+	first, err := r.wire.DefaultChat(ctx)
 	if err != nil || first.ID == "" {
 		t.Fatalf("default chat = %+v, %v", first, err)
 	}
@@ -884,22 +983,27 @@ func TestDefaultChatOutsideRecentChats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recent, err := r.client.SuperChats(ctx)
-	if err != nil || len(recent) != 200 {
+	page, err := r.wire.List(ctx, acp.ListSessionsRequest{})
+	recent := page.Sessions
+	if err != nil || len(recent) != 100 || page.NextCursor == nil {
 		t.Fatalf("recent chats = %d, %v", len(recent), err)
 	}
 	for _, ch := range recent {
-		if ch.ID == first.ID {
+		if string(ch.SessionID) == protocol.PublicSessionID("chat", first.ID) {
 			t.Fatal("default chat still on the first page")
 		}
 	}
-	got, err := r.client.DefaultSuperChat(ctx)
+	got, err := r.wire.DefaultChat(ctx)
 	if err != nil || got.ID != first.ID {
 		t.Fatalf("default chat = %+v, %v, want %s", got, err, first.ID)
 	}
-	msg, err := r.client.SendToSuper(ctx, "hello")
-	if err != nil || msg.ChatID != got.ID {
-		t.Fatalf("message chat = %q, %v, want %q", msg.ChatID, err, got.ID)
+	msg, err := r.send(ctx, "", "hello", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := model.Read.GetMessage(ctx, string(msg.MessageID))
+	if err != nil || stored.ChatID != got.ID {
+		t.Fatalf("message chat = %q, %v, want %q", stored.ChatID, err, got.ID)
 	}
 }
 
@@ -920,7 +1024,7 @@ func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 		j, err := r.client.Task(ctx, task.ID)
 		return err == nil && j.State == protocol.TaskDone
 	})
-	before, err := r.client.SessionEvents(ctx, task.SessionID, 0)
+	before, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("task", task.ID)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -934,7 +1038,7 @@ func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 	if err != nil || !ses.Live || ses.State != protocol.SessionIdle {
 		t.Fatalf("session = %+v, %v", ses, err)
 	}
-	if after, err := r.client.SessionEvents(ctx, task.SessionID, 0); err != nil || len(after) != len(before) {
+	if after, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("task", task.ID))); err != nil || len(after) != len(before) {
 		t.Fatalf("status changed history from %d to %d: %v", len(before), len(after), err)
 	}
 	if _, err := r.client.FollowUp(ctx, task.ID, "second"); err != nil {

@@ -298,12 +298,12 @@ func TestScopesAndRecall(t *testing.T) {
 	worker := model.Actor{Kind: model.AuthorAgent, ID: backend.ID, OwnerID: e.owner.ID}
 	_, err = service.Machines(ctx, worker)
 	is(t, err, errs.ErrForbidden)
-	_, err = service.Dispatch(ctx, worker, "backend", "", "x")
+	_, err = dispatchTask(ctx, worker, "backend", "", "x")
 	is(t, err, errs.ErrForbidden)
 	_, err = service.Tasks(ctx, worker, 0)
 	is(t, err, errs.ErrForbidden)
 
-	msg, err := service.SendToSuper(ctx, e.human, "hello")
+	msg, err := promptChat(ctx, e.human, "", "hello", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestSuperStatus(t *testing.T) {
 	connect(dgx)
 	say := func(text string) protocol.Input {
 		t.Helper()
-		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+		if _, err := promptChat(ctx, e.human, "", text, ""); err != nil {
 			t.Fatal(err)
 		}
 		ds, err := service.PendingDeliveries(ctx)
@@ -452,7 +452,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	}
 	deliver := func(text string) service.Delivery {
 		t.Helper()
-		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+		if _, err := promptChat(ctx, e.human, "", text, ""); err != nil {
 			t.Fatal(err)
 		}
 		ds, err := service.PendingDeliveries(ctx)
@@ -486,7 +486,7 @@ func TestSessionResetStartsFreshConversation(t *testing.T) {
 	if err := service.SessionEvent(ctx, mac.ID, reset); err != nil {
 		t.Fatal(err)
 	}
-	msgs, err := service.SuperMessages(ctx, e.human, "", 0, 100)
+	msgs, err := model.Read.ListMessages(ctx, e.owner.ID, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestSessionCommandsDecideCommandText(t *testing.T) {
 		t.Helper()
 		for _, text := range texts {
 			e.clock.add(time.Millisecond)
-			if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+			if _, err := promptChat(ctx, e.human, "", text, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -572,22 +572,22 @@ func TestSuperOnlyCommandsRejectedAtSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := service.Dispatch(ctx, e.human, "coder", "", "/clear the history")
+	_, err := dispatchTask(ctx, e.human, "coder", "", "/clear the history")
 	is(t, err, errs.ErrForbidden)
-	_, err = service.Dispatch(ctx, e.human, "coder", "", "/vim")
+	_, err = dispatchTask(ctx, e.human, "coder", "", "/vim")
 	is(t, err, errs.ErrInvalid)
-	_, err = service.SendToSuper(ctx, e.human, "/VIM")
+	_, err = promptChat(ctx, e.human, "", "/VIM", "")
 	is(t, err, errs.ErrInvalid)
-	j, err := service.Dispatch(ctx, e.human, "coder", "", "fix the login bug")
+	j, err := dispatchTask(ctx, e.human, "coder", "", "fix the login bug")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.FollowUp(ctx, e.human, j.ID, "/RESET", protocol.ModeFollowUp)
+	_, err = promptTask(ctx, e.human, j.ID, "/RESET", protocol.ModeFollowUp)
 	is(t, err, errs.ErrForbidden)
-	_, err = service.FollowUp(ctx, e.human, j.ID, "/vim", protocol.ModeFollowUp)
+	_, err = promptTask(ctx, e.human, j.ID, "/vim", protocol.ModeFollowUp)
 	is(t, err, errs.ErrInvalid)
 	for _, text := range []string{"/compact keep the tests", "/etc/hosts has a clear typo", "please /clear the cache"} {
-		if _, err := service.FollowUp(ctx, e.human, j.ID, text, protocol.ModeFollowUp); err != nil {
+		if _, err := promptTask(ctx, e.human, j.ID, text, protocol.ModeFollowUp); err != nil {
 			t.Fatalf("follow-up %q: %v", text, err)
 		}
 	}
@@ -605,7 +605,7 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	send := func(text string) {
 		t.Helper()
 		e.clock.add(time.Second)
-		if _, err := service.SendToSuper(ctx, e.human, text); err != nil {
+		if _, err := promptChat(ctx, e.human, "", text, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -684,7 +684,7 @@ func TestAgentMaxConcurrent(t *testing.T) {
 	if err != nil || ag.MaxConcurrent != 3 {
 		t.Fatalf("updated MaxConcurrent = %d, %v; want 3", ag.MaxConcurrent, err)
 	}
-	if _, err := service.Dispatch(ctx, e.human, "coder", "", "build it"); err != nil {
+	if _, err := dispatchTask(ctx, e.human, "coder", "", "build it"); err != nil {
 		t.Fatal(err)
 	}
 	ds, err := service.PendingDeliveries(ctx)
@@ -705,7 +705,7 @@ func TestAgentEffort(t *testing.T) {
 	if err != nil || ag.Effort != "high" || ag.Model != "claude-sonnet-4-6" {
 		t.Fatalf("agent = %+v, %v; want effort=high", ag, err)
 	}
-	if _, err := service.Dispatch(ctx, e.human, "coder", "", "work"); err != nil {
+	if _, err := dispatchTask(ctx, e.human, "coder", "", "work"); err != nil {
 		t.Fatal(err)
 	}
 	ds, err := service.PendingDeliveries(ctx)
@@ -733,10 +733,10 @@ func TestSuperStagesFollowUpBeforeTurnStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := service.SendToSuper(ctx, e.human, "first"); err != nil {
+	if _, err := promptChat(ctx, e.human, "", "first", ""); err != nil {
 		t.Fatal(err)
 	}
-	second, err := service.SendToSuper(ctx, e.human, "second")
+	second, err := promptChat(ctx, e.human, "", "second", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -57,13 +58,14 @@ func inputNote(j model.Task, agent string, mode protocol.InputMode, text string)
 
 func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []string, ok bool) {
 	var notes, events, texts []string
+	var images []acp.ContentBlockImage
 	wake := false
 	hasPrompt := false
 	in.Mode = protocol.ModeSteer
 	for _, p := range pending {
 		if !p.System && isCommand(cmds, p.Mode, p.Text) {
 			if !wake {
-				return protocol.Input{Mode: p.Mode, PromptRequest: protocol.Prompt(p.Text, "")}, []string{p.ID}, true
+				return protocol.Input{Mode: p.Mode, PromptRequest: protocol.Prompt(p.Text, "", protocol.Images(p.BlocksJSON)...)}, []string{p.ID}, true
 			}
 			break
 		}
@@ -85,13 +87,16 @@ func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, us
 		if p.System {
 			events = append(events, p.Text)
 		} else {
-			texts = append(texts, p.Text)
+			if p.Text != "" || len(p.BlocksJSON) == 0 {
+				texts = append(texts, p.Text)
+			}
+			images = append(images, protocol.Images(p.BlocksJSON)...)
 		}
 	}
 	if !wake {
 		return protocol.Input{}, nil, false
 	}
-	in.PromptRequest = protocol.Prompt(strings.Join(texts, "\n\n---\n\n"), "")
+	in.PromptRequest = protocol.Prompt(strings.Join(texts, "\n\n---\n\n"), "", images...)
 	if len(notes) > 0 {
 		in.Reminders = []string{"[context]\n" + strings.Join(notes, "\n")}
 	}

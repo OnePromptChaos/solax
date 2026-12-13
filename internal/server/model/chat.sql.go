@@ -99,58 +99,6 @@ func (q *Queries) GetChatBySession(ctx context.Context, sessionID string) (Chat,
 	return i, err
 }
 
-const listChatStates = `-- name: ListChatStates :many
-SELECT c.id, c.owner_id, c.session_id, c.title, c.created_at, c.updated_at,
-       CAST(CASE WHEN s.live AND (s.state = 'busy' OR EXISTS (
-         SELECT 1 FROM inputs i WHERE i.session_id = s.id
-           AND i.consumed = 0 AND i.sent = 1 AND i.mode != 'note'
-       )) THEN 1 ELSE 0 END AS INTEGER) AS busy,
-       EXISTS (
-         SELECT 1 FROM inputs i WHERE i.session_id = s.id
-           AND i.consumed = 0 AND i.sent = 0 AND i.mode != 'note'
-       ) AS queued
-FROM chats c LEFT JOIN sessions s ON c.session_id != '' AND c.session_id = s.id
-WHERE c.owner_id = ? ORDER BY c.updated_at DESC, c.id DESC LIMIT ?
-`
-
-type ListChatStatesRow struct {
-	Chat   Chat
-	Busy   int64
-	Queued bool
-}
-
-func (q *Queries) ListChatStates(ctx context.Context, ownerID string, limit int64) ([]ListChatStatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listChatStates, ownerID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListChatStatesRow
-	for rows.Next() {
-		var i ListChatStatesRow
-		if err := rows.Scan(
-			&i.Chat.ID,
-			&i.Chat.OwnerID,
-			&i.Chat.SessionID,
-			&i.Chat.Title,
-			&i.Chat.CreatedAt,
-			&i.Chat.UpdatedAt,
-			&i.Busy,
-			&i.Queued,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const renameChat = `-- name: RenameChat :one
 UPDATE chats SET title = ? WHERE owner_id = ? AND id = ? RETURNING id, owner_id, session_id, title, created_at, updated_at
 `

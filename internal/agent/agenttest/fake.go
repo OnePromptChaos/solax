@@ -35,6 +35,7 @@ type FakeRuntime struct {
 	mu         sync.Mutex
 	starts     []agent.SessionSpec
 	sent       []string
+	inputs     []protocol.Input
 	interrupts int
 }
 
@@ -64,6 +65,12 @@ func (d *FakeRuntime) Sent() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.sent...)
+}
+
+func (d *FakeRuntime) Inputs() []protocol.Input {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]protocol.Input(nil), d.inputs...)
 }
 
 func (d *FakeRuntime) Interrupts() int {
@@ -125,6 +132,7 @@ func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accept
 	}
 	s.d.mu.Lock()
 	s.d.sent = append(s.d.sent, string(in.Mode)+":"+in.Text())
+	s.d.inputs = append(s.d.inputs, in)
 	s.d.mu.Unlock()
 	if s.d.Silent != nil && s.d.Silent(in) {
 		return agent.Accepted{}, nil

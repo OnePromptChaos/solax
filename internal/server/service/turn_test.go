@@ -2,6 +2,7 @@ package service
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/austiecodes/solax/internal/server/model"
@@ -240,5 +241,23 @@ func TestTaskCompletionReplacesPreview(t *testing.T) {
 				t.Fatalf("state = %s, result = %q, want terminal with %q", j.State, j.Result, tc.want)
 			}
 		})
+	}
+}
+
+func TestBatchImages(t *testing.T) {
+	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
+	pending := []model.Input{
+		{ID: "i1", Mode: protocol.ModePrompt, Text: "describe this", BlocksJSON: model.PromptBlocks{img}},
+	}
+	got, used, ok := batch(pending, nil)
+	if !ok || !slices.Equal(used, []string{"i1"}) || got.Text() != "describe this" || !reflect.DeepEqual(got.Images(), []acp.ContentBlockImage{img}) {
+		t.Fatalf("batch with text+image = %+v, used=%v, ok=%v", got, used, ok)
+	}
+	imageOnly := []model.Input{
+		{ID: "i2", Mode: protocol.ModeFollowUp, Text: "", BlocksJSON: model.PromptBlocks{img}},
+	}
+	got, used, ok = batch(imageOnly, nil)
+	if !ok || !slices.Equal(used, []string{"i2"}) || got.Text() != "" || !reflect.DeepEqual(got.Images(), []acp.ContentBlockImage{img}) {
+		t.Fatalf("batch image-only = %+v, used=%v, ok=%v", got, used, ok)
 	}
 }

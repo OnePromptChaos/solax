@@ -31,7 +31,8 @@ solax task show <task>              # state, prompt, and result of one task
 solax task cancel <task>
 solax workflow list                 # saved workflows and recent runs
 solax workflow run - <<'EOF' ... EOF # start a workflow script; returns workflow ID at once
-solax workflow answer <wfl_id> "<choice>" ["<text>"]
+solax workflow answer <wfl_id> --step <key> "<choice>" [--text "<note>"]
+solax workflow answer <wfl_id> --step <key> --text "<answer>"
 ```
 
 ## Bundled skills (read before acting)

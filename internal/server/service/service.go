@@ -51,16 +51,14 @@ func owned(a model.Actor, owner string) error {
 func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
 
 const (
-	PushAgents         = "agents.changed"
-	PushProjects       = "projects.changed"
-	PushMachines       = "machines.changed"
-	PushTask           = "task"
-	PushSession        = "session.event"
-	PushSessionInputs  = "session.inputs"
-	PushMessage        = "super.message"
-	PushMessageDeleted = "super.message.deleted"
-	PushChat           = "super.chat"
-	PushWorkflow       = "workflow"
+	PushAgents        = "agents.changed"
+	PushProjects      = "projects.changed"
+	PushMachines      = "machines.changed"
+	PushTask          = "task"
+	RuntimeUpdate     = "runtime.update"
+	PushSessionInputs = "session.inputs"
+	PushChat          = "super.chat"
+	PushWorkflow      = "workflow"
 )
 
 func firstLine(s string) string {

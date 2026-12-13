@@ -39,6 +39,10 @@ func UserMessage(id, text string) acp.SessionUpdate {
 	return acp.SessionUpdateUserMessage{MessageID: acp.MessageID(id), Content: textContent(text)}
 }
 
+func UserMessageBlocks(id string, blocks []acp.ContentBlock) acp.SessionUpdate {
+	return acp.SessionUpdateUserMessage{MessageID: acp.MessageID(id), Content: optional.Of(blocks)}
+}
+
 func Plan(id, markdown string) acp.SessionUpdate {
 	return acp.SessionUpdatePlanUpdate{
 		Plan: acp.PlanUpdateContentMarkdown{PlanID: acp.PlanID(id), Content: markdown},
@@ -85,6 +89,17 @@ func Text(content []acp.ContentBlock) string {
 		}
 	}
 	return b.String()
+}
+
+// Images returns the image blocks in content.
+func Images(content []acp.ContentBlock) []acp.ContentBlockImage {
+	var out []acp.ContentBlockImage
+	for _, block := range content {
+		if img, ok := block.(acp.ContentBlockImage); ok {
+			out = append(out, img)
+		}
+	}
+	return out
 }
 
 func textContent(text string) optional.Value[[]acp.ContentBlock] {

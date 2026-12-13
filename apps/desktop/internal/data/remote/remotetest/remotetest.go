@@ -13,6 +13,15 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+func earlierToday(now time.Time, back time.Duration) time.Time {
+	t := now.Add(-back)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if t.Before(start) {
+		return start
+	}
+	return t
+}
+
 func Snapshot(now time.Time) remote.Snapshot {
 	list := workflows(now)
 	saved := list.Saved[0]
@@ -53,7 +62,7 @@ func Snapshot(now time.Time) remote.Snapshot {
 		Tasks: []protocol.Task{
 			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
 			{ID: "tsk_2", Agent: "reviewer", Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
-			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: now.Add(-time.Hour), SessionID: "ses_3",
+			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: earlierToday(now, time.Hour), SessionID: "ses_3",
 				Prompt: "Read the repo and write a short README."},
 		},
 		Workflows: list,
@@ -65,22 +74,24 @@ func Snapshot(now time.Time) remote.Snapshot {
 			"wfl_5":          startedRun(now),
 			"fix-until-pass": {Saved: &saved, Runs: list.Runs[:1]},
 		},
-		Messages: []protocol.Message{
-			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
-			{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?", CreatedAt: now},
-			{ID: "m3", Seq: 3, Author: protocol.Author{Kind: "human"}, Text: "can you add another pi as coder?", CreatedAt: now},
-			{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
-		},
-		Sessions: map[string]remote.Session{"ses_3": {Events: []protocol.Event{
-			Event(1, now, protocol.UserMessage("u1", "Read the repo and write a short README.")),
-			Event(2, now.Add(3*time.Second), protocol.AgentThought("r1", "Look at the layout of the repo first, then at the commands.")),
-			Event(3, now, Bash("t1", "ls -la", acp.ToolCallStatusCompleted)),
-			Event(4, now, Bash("t2", "go list ./...", acp.ToolCallStatusCompleted)),
-			Event(5, now, protocol.AgentMessage("a1", "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine")),
-			Event(6, now, protocol.UserMessage("u2", "Add a section on the desktop app too.")),
-			Event(7, now, Bash("t3", "cat apps/desktop/README.md", acp.ToolCallStatusCompleted)),
-			Event(8, now, protocol.AgentMessage("a2", "Done. The new section links to `apps/desktop/README.md`.")),
-		}}},
+		Chats: []protocol.Chat{{ID: "cht_main", SessionID: "ses_s"}},
+		Sessions: map[string]remote.Session{
+			"ses_s": {Events: []protocol.Event{
+				Event(1, now, protocol.UserMessage("m1", "hello")),
+				Event(2, now, protocol.AgentMessage("m2", "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?")),
+				Event(3, now, protocol.UserMessage("m3", "can you add another pi as coder?")),
+				Event(4, now, protocol.AgentMessage("m4", "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.")),
+			}},
+			"ses_3": {Events: []protocol.Event{
+				Event(1, now, protocol.UserMessage("u1", "Read the repo and write a short README.")),
+				Event(2, now.Add(3*time.Second), protocol.AgentThought("r1", "Look at the layout of the repo first, then at the commands.")),
+				Event(3, now, Bash("t1", "ls -la", acp.ToolCallStatusCompleted)),
+				Event(4, now, Bash("t2", "go list ./...", acp.ToolCallStatusCompleted)),
+				Event(5, now, protocol.AgentMessage("a1", "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine")),
+				Event(6, now, protocol.UserMessage("u2", "Add a section on the desktop app too.")),
+				Event(7, now, Bash("t3", "cat apps/desktop/README.md", acp.ToolCallStatusCompleted)),
+				Event(8, now, protocol.AgentMessage("a2", "Done. The new section links to `apps/desktop/README.md`.")),
+			}}},
 	}
 }
 
@@ -122,28 +133,24 @@ func Event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
 	return e
 }
 
-// TaskNote returns the system message of the super chat that reports the
-// state of a task, as the server writes it.
-func TaskNote(id, task, agent string, state protocol.TaskState) protocol.Message {
-	return protocol.Message{
-		ID: id, Author: protocol.Author{Kind: "system"}, Kind: "system",
-		Text:   fmt.Sprintf("[task %s] agent %s: %s", task, agent, state),
-		Update: protocol.ChildUpdate(task, agent, protocol.Child{Kind: protocol.ChildTask}, protocol.ChildState(state, "")),
+func AddReport(s *remote.Session, kind, id, name, state, question string) {
+	child := acp.SessionID(protocol.PublicSessionID(kind, id))
+	root := acp.SessionID("chat/cht_main")
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: kind, ID: id, ParentID: string(root), RootID: string(root)})
+	sub := acp.SessionUpdateSubagentUpdate{
+		SessionID: child, Title: optional.Of(name), Meta: optional.Of(meta),
+		State: optional.Of(protocol.ChildState(protocol.TaskState(state), "")),
 	}
-}
-
-// WorkflowNote returns the system message of the super chat that reports the
-// state of a workflow. question is the question of a waiting workflow.
-func WorkflowNote(id, workflow, title string, state protocol.WorkflowState, question string) protocol.Message {
-	what := string(state)
-	if question != "" {
-		what = "asks: " + question
+	var report acp.Meta
+	_ = report.Set(protocol.ACPChildKey, protocol.Child{Kind: protocol.ChildKind(kind), State: state, Question: question})
+	m := acp.SessionUpdateSessionMessage{
+		MessageID:          acp.MessageID(fmt.Sprintf("report-%d", len(s.Events))),
+		RecipientSessionID: optional.Of(root), SenderSessionID: optional.Of(child),
+		Content: optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: name + " " + state}}),
+		Meta:    optional.Of(report),
 	}
-	return protocol.Message{
-		ID: id, Author: protocol.Author{Kind: "system"}, Kind: "system",
-		Text:   fmt.Sprintf("[workflow %s] %s: %s", workflow, title, what),
-		Update: protocol.ChildUpdate(workflow, title, protocol.Child{Kind: protocol.ChildWorkflow, Question: question}, protocol.ChildState(state, "")),
-	}
+	s.Events = append(s.Events, Event(0, time.Now(), sub), Event(uint64(len(s.Events)+1), time.Now(), m))
 }
 
 const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };
@@ -188,7 +195,7 @@ func waitingRun(at time.Time) protocol.WorkflowItem {
 			State: "done", CreatedAt: t(4, 15), UpdatedAt: t(6, 24)},
 		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Phase: "Review", Label: "review round 2", Loop: "fix", Round: 2, MaxRounds: 3,
 			State: "done", CreatedAt: t(6, 24), UpdatedAt: t(7, 46)},
-		{Key: "ask:ee:0", Seq: 5, Kind: "ask", Target: `{"prompt":"The review still fails after 5 rounds. Keep the branch?","options":["keep","drop"]}`,
+		{Key: "ask:ee:0", Seq: 5, Kind: "ask", Question: &protocol.WorkflowQuestion{Prompt: "The review still fails after 5 rounds. Keep the branch?", Options: []string{"keep", "drop"}},
 			Phase: "Review", State: "pending", CreatedAt: t(7, 46), UpdatedAt: t(7, 46)},
 	}
 	return protocol.WorkflowItem{Run: &w}

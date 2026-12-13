@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 // InterruptSuperChat stops a chat. It interrupts the live session. When
@@ -23,7 +23,7 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 	)
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post, ses = nil, model.Session{}
-		if _, err := tx.SuperAgent(ctx); err != nil {
+		if _, err := tx.OwnerSuperAgent(ctx, a.OwnerID); err != nil {
 			return err
 		}
 		var (
@@ -35,13 +35,13 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
-		} else if chat, err = tx.GetChat(ctx, chatID); err == nil {
-			err = owned(a, chat.OwnerID)
+		} else {
+			chat, err = tx.GetOwnedChat(ctx, a.OwnerID, chatID)
 		}
 		if err != nil || chat.SessionID == "" {
 			return err
 		}
-		ses, err = tx.GetSession(ctx, chat.SessionID)
+		ses, ag, _, err = ownedSession(ctx, tx, a, chat.SessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			ses = model.Session{}
 			return nil
@@ -49,8 +49,8 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 		if err != nil {
 			return err
 		}
-		if ag, err = tx.GetAgent(ctx, ses.AgentID); err != nil {
-			return err
+		if ses.TaskID != "" {
+			return errs.ErrForbidden
 		}
 		busy, _, err := chatActivity(ctx, tx, ses)
 		if err != nil {
@@ -73,9 +73,6 @@ func InterruptSuperChat(ctx context.Context, a model.Actor, chatID string) error
 			if err := tx.DeleteMessage(ctx, chat.OwnerID, id); err != nil {
 				return err
 			}
-			post.add(func() {
-				Publish(context.WithoutCancel(ctx), chat.OwnerID, PushMessageDeleted, protocol.MessageDeleted{ID: id})
-			})
 		}
 		return queueSessionInputsFor(ctx, tx, chat.OwnerID, ses, ag, &post)
 	})

@@ -64,8 +64,8 @@ func TestMigrateDatetime(t *testing.T) {
 	if err != nil || first.ID != "b" || first.CreatedAt != stamp || first.SessionID != "s" {
 		t.Fatalf("default chat = %+v, %v", first, err)
 	}
-	list, err := Read.ListChatStates(ctx, "o", 2)
-	if err != nil || len(list) != 2 || list[0].Chat.ID != "c" || list[0].Chat.UpdatedAt != stamp {
+	list, err := Read.ListPublicRoots(ctx, ListPublicRootsParams{OwnerID: "o", PageSize: 2})
+	if err != nil || len(list) != 2 || list[0].ObjectID != "c" || list[0].UpdatedAt != stamp {
 		t.Fatalf("recent chats = %+v, %v", list, err)
 	}
 }

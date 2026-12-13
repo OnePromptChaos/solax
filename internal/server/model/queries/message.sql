@@ -14,11 +14,5 @@ SELECT * FROM messages WHERE owner_id = ? AND seq > ? ORDER BY seq LIMIT ?;
 -- name: ListChatMessages :many
 SELECT * FROM messages WHERE owner_id = ? AND chat_id = ? AND seq > ? ORDER BY seq LIMIT ?;
 
--- name: LatestMessages :many
-SELECT * FROM messages WHERE owner_id = ? ORDER BY seq DESC LIMIT ?;
-
--- name: LatestChatMessages :many
-SELECT * FROM messages WHERE owner_id = ? AND chat_id = ? ORDER BY seq DESC LIMIT ?;
-
 -- name: DeleteMessage :exec
 DELETE FROM messages WHERE owner_id = ? AND id = ?;

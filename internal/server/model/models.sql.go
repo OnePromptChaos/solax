@@ -5,10 +5,39 @@
 package model
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+type AcpDraft struct {
+	OwnerID        string
+	SessionID      string
+	Kind           string
+	Object         string
+	AgentID        string
+	ProjectID      string
+	WorkflowName   string
+	Source         string
+	ResumeFrom     string
+	ArgsJSON       string
+	CreatedAt      time.Time
+	ActorKind      AuthorKind
+	ActorSessionID string
+}
+
+type AcpPrompt struct {
+	OwnerID        string
+	SessionID      string
+	IdempotencyKey string
+	Digest         string
+	MessageID      string
+	Text           string
+	TargetID       string
+	CreatedAt      time.Time
+	ContentJSON    PromptBlocks
+}
 
 type Agent struct {
 	ID            string
@@ -46,17 +75,18 @@ type ClientToken struct {
 }
 
 type Input struct {
-	ID        string
-	SessionID string
-	Text      string
-	Sent      bool
-	CreatedAt time.Time
-	Mode      protocol.InputMode
-	Batch     string
-	System    bool
-	Author    AuthorKind
-	Consumed  bool
-	MessageID string
+	ID         string
+	SessionID  string
+	Text       string
+	Sent       bool
+	CreatedAt  time.Time
+	Mode       protocol.InputMode
+	Batch      string
+	System     bool
+	Author     AuthorKind
+	Consumed   bool
+	MessageID  string
+	BlocksJSON PromptBlocks
 }
 
 type Machine struct {
@@ -101,6 +131,29 @@ type Project struct {
 	Path        string
 	Deleted     bool
 	CreatedAt   time.Time
+}
+
+type PublicSession struct {
+	ID        string
+	OwnerID   string
+	Kind      string
+	ObjectID  string
+	ParentID  string
+	RootID    string
+	RuntimeID string
+	ReadOnly  bool
+	Title     string
+	State     string
+	Error     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	ProjectID string
+	Cwd       string
+	Number    int64
+	Awaited   bool
+	IsDefault bool
+	Busy      bool
+	Queued    bool
 }
 
 type SavedWorkflow struct {
@@ -162,22 +215,30 @@ type Workflow struct {
 	UpdatedAt   time.Time
 	MetaJSON    string
 	ChatID      string
+	Generation  int64
 }
 
 type WorkflowStep struct {
-	WorkflowID  string
-	Key         string
-	Seq         int
-	Kind        string
-	Fingerprint string
-	TargetID    string
-	Phase       string
-	Label       string
-	State       StepState
-	OutputJSON  string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Loop        string
-	Round       int
-	MaxRounds   int
+	WorkflowID   string
+	Key          string
+	Seq          int
+	Kind         string
+	Fingerprint  string
+	TargetID     string
+	Phase        string
+	Label        string
+	State        StepState
+	OutputJSON   string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Loop         string
+	Round        int
+	MaxRounds    int
+	Question     Question
+	WakeAt       sql.NullTime
+	SchemaJSON   string
+	Attempts     int64
+	InputID      string
+	TurnID       string
+	ReleaseOrder int64
 }

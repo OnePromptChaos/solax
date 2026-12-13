@@ -14,19 +14,20 @@ import (
 )
 
 const addInput = `-- name: AddInput :exec
-INSERT INTO inputs (id, session_id, text, created_at, mode, system, author, message_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO inputs (id, session_id, text, blocks_json, created_at, mode, system, author, message_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddInputParams struct {
-	ID        string
-	SessionID string
-	Text      string
-	CreatedAt time.Time
-	Mode      protocol.InputMode
-	System    bool
-	Author    AuthorKind
-	MessageID string
+	ID         string
+	SessionID  string
+	Text       string
+	BlocksJSON PromptBlocks
+	CreatedAt  time.Time
+	Mode       protocol.InputMode
+	System     bool
+	Author     AuthorKind
+	MessageID  string
 }
 
 func (q *Queries) AddInput(ctx context.Context, arg AddInputParams) error {
@@ -34,6 +35,7 @@ func (q *Queries) AddInput(ctx context.Context, arg AddInputParams) error {
 		arg.ID,
 		arg.SessionID,
 		arg.Text,
+		arg.BlocksJSON,
 		arg.CreatedAt,
 		arg.Mode,
 		arg.System,
@@ -175,7 +177,7 @@ func (q *Queries) DeletePendingUserInputs(ctx context.Context, sessionID string)
 }
 
 const getInput = `-- name: GetInput :one
-SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id FROM inputs WHERE id = ?
+SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs WHERE id = ?
 `
 
 func (q *Queries) GetInput(ctx context.Context, id string) (Input, error) {
@@ -193,6 +195,7 @@ func (q *Queries) GetInput(ctx context.Context, id string) (Input, error) {
 		&i.Author,
 		&i.Consumed,
 		&i.MessageID,
+		&i.BlocksJSON,
 	)
 	return i, err
 }
@@ -209,7 +212,7 @@ func (q *Queries) HasActiveInput(ctx context.Context, sessionID string) (bool, e
 }
 
 const listPendingInputs = `-- name: ListPendingInputs :many
-SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id FROM inputs WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid
+SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid
 `
 
 func (q *Queries) ListPendingInputs(ctx context.Context, sessionID string) ([]Input, error) {
@@ -233,6 +236,7 @@ func (q *Queries) ListPendingInputs(ctx context.Context, sessionID string) ([]In
 			&i.Author,
 			&i.Consumed,
 			&i.MessageID,
+			&i.BlocksJSON,
 		); err != nil {
 			return nil, err
 		}
@@ -276,7 +280,7 @@ func (q *Queries) ListPendingSessions(ctx context.Context) ([]string, error) {
 }
 
 const listStagedInputs = `-- name: ListStagedInputs :many
-SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id FROM inputs
+SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs
 WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt')
 ORDER BY created_at, rowid
 `
@@ -302,6 +306,7 @@ func (q *Queries) ListStagedInputs(ctx context.Context, sessionID string) ([]Inp
 			&i.Author,
 			&i.Consumed,
 			&i.MessageID,
+			&i.BlocksJSON,
 		); err != nil {
 			return nil, err
 		}

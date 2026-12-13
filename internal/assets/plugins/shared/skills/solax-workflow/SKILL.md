@@ -5,7 +5,7 @@ description: Write and run Solax workflow scripts — TypeScript that starts tas
 
 # Solax workflows
 
-A workflow is a short TypeScript script that the **server** runs. The script starts tasks on agents, waits for their results, and decides what comes next. It runs for minutes or hours while you stay free to talk with the user. The server saves each step, so a workflow survives a restart and never runs a finished task again.
+A workflow is a short TypeScript script. The server runs it in a separate process with an embedded engine. The script starts tasks on agents, waits for their results, and decides what comes next. It can run for minutes or hours while you talk with the user. The server stores each step and resumes active runs after a server restart.
 
 ## When to use a workflow
 
@@ -37,12 +37,12 @@ A workflow is a short TypeScript script that the **server** runs. The script sta
 
    A syntax error comes back at once with its line. Fix it and run again.
 3. **Tell the user the workflow ID (`wfl_...`) and what it does in one or two sentences. End your turn.** Do not wait, poll, or sleep. You get a message `[workflow wfl_... ] <name>: done` (or `failed`) with the result when it ends.
-4. **Answer questions.** A script can call `wf.ask`. You then get `[workflow wfl_...] <name> asks: ...`. Answer yourself, or ask the user, then run `solax workflow answer <wfl_id> "<choice>" ["<text>"]`.
+4. **Answer questions.** A script can call `wf.ask`. You then get `[workflow wfl_...] <name> asks: ...`. Use the key in the reminder or in `solax workflow list <wfl_id>`. For a free-text question, use `solax workflow answer <wfl_id> --step <key> --text "<answer>"`. For a choice, run `solax workflow answer <wfl_id> --step <key> "<choice>" [--text "<note>"]`.
 5. **Save a useful script** for next time: put it in a file and run `solax workflow save <file>`. It needs `meta.name` and `meta.description`.
 
 Other commands: `solax workflow list <wfl_id>` shows the steps, log, and result of a run. `solax workflow cancel <wfl_id>` stops a run and its tasks.
 
-**Resume a failed run.** `solax workflow run --resume <wfl_id>` starts a new run with the same script and the same args. It reuses the successful steps and does the failed tasks again, for example after an agent or its model was down. To fix the script first, give the fixed script: `solax workflow run --resume <wfl_id> - <<'EOF' ... EOF`. `--args` replaces the args. Always resume from the run that did the work, not from a run that failed before its first step.
+**Resume a failed run.** `solax workflow run --resume <wfl_id>` starts a new run with the same script and the same args. It reuses matching successful task and reply results. Questions and timers start again. A new reply can only target a task from the current run. Give the task a new `stepKey` if it needs a fresh turn in the new run. To fix the script first, give the fixed script: `solax workflow run --resume <wfl_id> - <<'EOF' ... EOF`. `--args` replaces the args. Always resume from the run that did the work, not from a run that failed before its first step.
 
 ## Script rules
 

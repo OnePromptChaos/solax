@@ -1,19 +1,17 @@
 package cli
 
 import (
-	"bufio"
-	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/austiecodes/solax/internal/auth"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -83,7 +81,6 @@ func taskCmd(g *globals) *cobra.Command {
 }
 
 func taskEventsCmd(g *globals) *cobra.Command {
-	var deltas bool
 	return &cobra.Command{
 		Use:   "events <task>",
 		Short: T("Print the stored agent events of a task"),
@@ -97,12 +94,42 @@ func taskEventsCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			evs, err := c.SessionEvents(cmd.Context(), j.SessionID, 0)
+			id := acp.SessionID(protocol.PublicSessionID("task", j.ID))
+			out := cmd.OutOrStdout()
+			var complete atomic.Bool
+			wire, err := c.DialACP(cmd.Context(), client.ACPHandlers{
+				Name: "solax-cli",
+				Update: func(e protocol.Event) {
+					if e.SessionID != id || complete.Load() {
+						return
+					}
+					if _, ok := e.Update.(acp.SessionUpdateReplayComplete); ok {
+						complete.Store(true)
+					} else if e.Seq != 0 {
+						printEvent(out, e, g.json, false)
+					}
+				},
+			})
 			if err != nil {
 				return err
 			}
-			for _, e := range evs {
-				printEvent(cmd.OutOrStdout(), e, g.json, deltas)
+			defer wire.Close()
+			status, err := wire.Status(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			obj, ok, err := status.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+			if err != nil || !ok || obj.Kind != "task" || obj.ID != j.ID || obj.RootID == "" {
+				return errors.New(T("the server did not identify the task session"))
+			}
+			_, err = wire.Resume(cmd.Context(), acp.ResumeSessionRequest{
+				SessionID: acp.SessionID(obj.RootID), Cwd: "/", ReplayFrom: acp.ReplayFromStart{},
+			})
+			if err != nil {
+				return err
+			}
+			if !complete.Load() {
+				return errors.New(T("the server did not finish the task history"))
 			}
 			return nil
 		},
@@ -133,186 +160,18 @@ func age(t time.Time) string {
 	return d.Round(time.Hour).String()
 }
 
-func watchCmd(g *globals) *cobra.Command {
-	var deltas bool
-	cmd := &cobra.Command{
-		Use:   "watch",
-		Short: T("Follow all agent events, tasks and Super Agent messages live"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := g.client()
-			if err != nil {
-				return err
-			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			out := cmd.OutOrStdout()
-			return follow(ctx, c, func(p protocol.Push) { printPush(out, p, g.json, deltas) })
-		},
-	}
-	cmd.Flags().BoolVar(&deltas, "deltas", false, T("also print streamed deltas"))
-	return cmd
-}
-
-func follow(ctx context.Context, c *client.Client, fn func(protocol.Push)) error {
-	for {
-		err := c.Stream(ctx, fn)
-		if ctx.Err() != nil {
-			return nil
-		}
-		fmt.Fprintf(os.Stderr, T("stream: %v; reconnecting\n"), err)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(2 * time.Second):
-		}
-	}
-}
-
-func printPush(w io.Writer, p protocol.Push, asJSON, deltas bool) {
-	if asJSON {
-		b, _ := json.Marshal(p)
-		fmt.Fprintln(w, string(b))
-		return
-	}
-	switch p.Event {
-	case "session.event":
-		var n protocol.SessionEventNote
-		if json.Unmarshal(p.Payload, &n) != nil {
-			return
-		}
-		who := n.Agent
-		if n.TaskID != "" {
-			who += "/" + n.TaskID
-		}
-		var b strings.Builder
-		printEvent(&b, n.Event, false, deltas)
-		if b.Len() > 0 {
-			fmt.Fprintf(w, "%-28s %s", short(who), b.String())
-		}
-	case "task":
-		var j protocol.Task
-		if json.Unmarshal(p.Payload, &j) == nil {
-			fmt.Fprintf(w, "== task %s (%s): %s %s\n", taskLabel(j), j.Agent, j.State, j.Error)
-		}
-	case "super.message":
-		var m protocol.Message
-		if json.Unmarshal(p.Payload, &m) == nil {
-			printMessage(w, m)
-		}
-	default:
-		fmt.Fprintf(w, "== %s\n", p.Event)
-	}
-}
-
-func printMessage(w io.Writer, m protocol.Message) {
-	who := map[string]string{"human": T("you"), "super": T("super"), "system": T("system")}[m.Author.Kind]
-	if who == "" {
-		who = m.Author.Kind
-	}
-	fmt.Fprintf(w, "[%s] %s\n", who, m.Text)
-}
-
-func chatCmd(g *globals) *cobra.Command {
-	var (
-		chatID  string
-		newChat bool
-	)
-	cmd := &cobra.Command{
-		Use:   "chat [message]",
-		Short: T("Talk to the Super Agent (each input line is one message)"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := g.client()
-			if err != nil {
-				return err
-			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			switch {
-			case newChat:
-				ch, err := c.CreateSuperChat(ctx, "")
-				if err != nil {
-					return err
-				}
-				chatID = ch.ID
-			case chatID == "":
-				ch, err := c.DefaultSuperChat(ctx)
-				if err != nil {
-					return err
-				}
-				chatID = ch.ID
-			}
-			out := cmd.OutOrStdout()
-			go func() {
-				_ = follow(ctx, c, func(p protocol.Push) {
-					switch p.Event {
-					case "super.message":
-						var m protocol.Message
-						if json.Unmarshal(p.Payload, &m) == nil && m.Author.Kind != "human" && m.ChatID == chatID {
-							printMessage(out, m)
-						}
-					case "task":
-						var j protocol.Task
-						if json.Unmarshal(p.Payload, &j) == nil && j.ChatID == chatID {
-							fmt.Fprintf(out, T("  · task %s (%s): %s\n"), taskLabel(j), j.Agent, T(string(j.State)))
-						}
-					}
-				})
-			}()
-			send := func(text string) error {
-				if strings.TrimSpace(text) == "" {
-					return nil
-				}
-				_, err := c.SendToSuperChat(ctx, chatID, text, "")
-				return err
-			}
-			if len(args) > 0 {
-				if err := send(strings.Join(args, " ")); err != nil {
-					return err
-				}
-			}
-			lines := make(chan string)
-			go func() {
-				sc := bufio.NewScanner(cmd.InOrStdin())
-				for sc.Scan() {
-					lines <- sc.Text()
-				}
-				if err := sc.Err(); err != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), err)
-				}
-				close(lines)
-			}()
-			for {
-				select {
-				case <-ctx.Done():
-					return nil
-				case l, ok := <-lines:
-					if !ok {
-						<-ctx.Done()
-						return nil
-					}
-					if err := send(l); err != nil {
-						fmt.Fprintln(cmd.ErrOrStderr(), T("send:"), err)
-					}
-				}
-			}
-		},
-	}
-	cmd.Flags().StringVar(&chatID, "chat", "", T("chat ID to talk in (default: main chat)"))
-	cmd.Flags().BoolVar(&newChat, "new", false, T("start a new chat conversation"))
-	return cmd
-}
-
 func taskReplyCmd(g *globals) *cobra.Command {
 	var steer bool
 	cmd := &cobra.Command{
 		Use:   "reply <task> <text>",
-		Short: T("Send more input to the agent of a task (the task runs again)"),
-		Long: T(`Send more input to the agent of a task.
+		Short: T("Send more input for a task"),
+		Long: T(`Send more input for a task.
 
-By default the input starts a new turn after the current one, and its
-result comes back to you. With --steer, the input goes into the turn that
-runs now, before the next model call; the turn keeps its owner. A task that
-does not run gets a steer as a normal reply.`),
+For a task you started, the input starts a new turn after the current one.
+Use --steer to add the input to the current turn if the agent is busy.
+
+For a task the Super Agent started, the Super Agent receives your message
+and decides how to continue. Only a workflow can reply to its own tasks.`),
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
@@ -328,6 +187,10 @@ does not run gets a steer as a normal reply.`),
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
+				if kind, _ := auth.KindOf(c.Token); kind == auth.KindClient && j.RequestedBy == "super" {
+					fmt.Fprintf(w, T("sent your message about task %s to the Super Agent.\n"), taskLabel(j))
+					return
+				}
 				if steer && j.State == "running" {
 					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.Agent)
 					return

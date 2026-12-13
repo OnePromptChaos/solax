@@ -1,7 +1,6 @@
 package workflows
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -39,7 +37,6 @@ type Page struct {
 
 	view   *ui.Signal[string]
 	args   *ui.Signal[string]
-	answer *ui.Signal[string]
 	tab    *ui.Signal[string]
 	busy   *ui.Signal[bool]
 	unfold *ui.Set[string]
@@ -61,7 +58,6 @@ func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText
 		},
 		view:   ui.NewSignal(v),
 		args:   ui.NewSignal(""),
-		answer: ui.NewSignal(""),
 		tab:    ui.NewSignal(""),
 		busy:   ui.NewSignal(false),
 		unfold: ui.NewSet[string](),
@@ -71,7 +67,6 @@ func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText
 
 func (p *Page) Reset() {
 	p.args.Set("")
-	p.answer.Set("")
 	p.tab.Set("")
 	p.busy.Set(false)
 	p.unfold.Clear()
@@ -129,11 +124,9 @@ func (p *Page) View(r *ui.Route) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 
-	// Clear per-item form fields when opening a new workflow ref.
-	if p.answer.Peek() != "" || p.args.Peek() != "" {
+	if p.args.Peek() != "" {
 		c := ui.Current()
 		c.Post(func() {
-			p.answer.Set("")
 			p.args.Set("")
 		})
 	}
@@ -386,24 +379,15 @@ func (p *Page) resume(w protocol.Workflow) {
 
 func (p *Page) start(req protocol.StartWorkflowRequest) {
 	p.busy.Set(true)
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		w, err := c.StartWorkflow(ctx, req)
-		return func() {
-			p.rem.UpsertWorkflow(w)
-			p.open(route.Workflow(w.ID))
-		}, err
+	p.rem.StartWorkflow(req, func(w protocol.Workflow) {
+		p.open(route.Workflow(w.ID))
 	}, func(error) { p.busy.Set(false) })
 }
 
-func (p *Page) cancel(id string) {
+func (p *Page) cancel(w protocol.Workflow) {
 	p.confirm.Ask(widget.Question{
 		Title: locales.WorkflowCancelQuestion(), Detail: locales.WorkflowCancelDetail(),
 		Action: locales.WorkflowCancel(), Keep: locales.WorkflowKeep(), Destroy: true,
-		Run: func() {
-			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-				nw, err := c.CancelWorkflow(ctx, id)
-				return func() { p.rem.UpsertWorkflow(nw) }, err
-			}, nil)
-		},
+		Run: func() { p.rem.CancelWorkflow(w) },
 	})
 }

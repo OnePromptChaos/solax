@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -119,7 +118,7 @@ func TestReadsWithoutClient(t *testing.T) {
 	s.Seed(Snapshot{
 		Tasks:    []protocol.Task{{ID: "t1", State: "failed", SessionID: "ses_1"}},
 		Items:    map[string]protocol.WorkflowItem{"wfl_1": {Run: &run}},
-		Sessions: map[string]Session{"ses_1": {Events: []protocol.Event{{Seq: 1, UpdateSessionNotification: acp.UpdateSessionNotification{Update: protocol.Running("")}}}, Live: map[string]Live{"a1": {Text: "Hi"}}}},
+		Sessions: map[string]Session{"ses_1": {Events: []protocol.Event{ev(1, protocol.Running("")), ev(0, protocol.MessageChunk("a1", "Hi"))}}},
 	})
 	if got := r.take(); !slices.Equal(got, []string{"ended t1 false", "synced true"}) {
 		t.Fatalf("Seed hooks = %q", got)
@@ -137,7 +136,7 @@ func TestReadsWithoutClient(t *testing.T) {
 		if _, ok := s.Workflow("wfl_9"); ok || !s.WorkflowNotFound("wfl_9") {
 			t.Fatal("unknown workflow without a client")
 		}
-		if ses := s.Session("ses_1"); len(ses.Events) != 1 || ses.Live["a1"].Text != "Hi" {
+		if ses := s.Session("ses_1"); len(ses.Events) != 2 || ses.Live[1] != "Hi" {
 			t.Fatalf("seeded session = %+v", ses)
 		}
 		if ses := s.Session("ses_9"); ses.Events != nil {

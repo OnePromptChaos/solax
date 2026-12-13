@@ -263,21 +263,7 @@ func DeliveryFailed(ctx context.Context, sessionID, reason string) error {
 		if err != nil {
 			return err
 		}
-		pending, err := tx.ListPendingInputs(ctx, sessionID)
-		if err != nil {
-			return err
-		}
-		ids := make([]string, len(pending))
-		for i, in := range pending {
-			ids[i] = in.ID
-		}
-		if err := tx.MarkInputsSent(ctx, ids); err != nil {
-			return err
-		}
-		if err := tx.MarkInputsConsumed(ctx, ids); err != nil {
-			return err
-		}
-		if _, err := tx.ConsumeSentInputs(ctx, sessionID); err != nil {
+		if err := tx.RetireSessionInputs(ctx, sessionID); err != nil {
 			return err
 		}
 		if err := queueSessionInputs(ctx, tx, ses, &post); err != nil {
@@ -292,11 +278,19 @@ func DeliveryFailed(ctx context.Context, sessionID, reason string) error {
 		if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 			return err
 		}
+		if j.WorkflowID != "" {
+			if err := finishTaskStep(ctx, tx, task, ag, &post); err != nil {
+				return err
+			}
+		}
 		return taskFinished(ctx, tx, j, ag, &post)
 	})
+	if err != nil {
+		return err
+	}
 	post.run()
 	if task != nil {
-		Publish(ctx, task.OwnerID, PushTask, wireTask(ctx, *task))
+		Publish(ctx, task.OwnerID, PushTask, WireTask(ctx, *task))
 		Wake()
 	}
 	return err

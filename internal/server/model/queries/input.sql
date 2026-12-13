@@ -1,6 +1,6 @@
 -- name: AddInput :exec
-INSERT INTO inputs (id, session_id, text, created_at, mode, system, author, message_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO inputs (id, session_id, text, blocks_json, created_at, mode, system, author, message_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetInput :one
 SELECT * FROM inputs WHERE id = ?;

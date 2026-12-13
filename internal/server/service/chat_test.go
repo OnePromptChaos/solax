@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -31,18 +32,18 @@ func TestMultiChatIsolation(t *testing.T) {
 		t.Fatalf("chats not isolated: c1=%+v c2=%+v", c1, c2)
 	}
 
-	if _, err := service.SendToSuperChat(ctx, e.human, c1.ID, "hello first chat", ""); err != nil {
+	if _, err := promptChat(ctx, e.human, c1.ID, "hello first chat", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SendToSuperChat(ctx, e.human, c2.ID, "hello second chat", ""); err != nil {
+	if _, err := promptChat(ctx, e.human, c2.ID, "hello second chat", ""); err != nil {
 		t.Fatal(err)
 	}
 
-	m1, err := service.SuperMessages(ctx, e.human, c1.ID, 0, 100)
+	m1, err := model.Read.ListChatMessages(ctx, e.owner.ID, c1.ID, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m2, err := service.SuperMessages(ctx, e.human, c2.ID, 0, 100)
+	m2, err := model.Read.ListChatMessages(ctx, e.owner.ID, c2.ID, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,30 +54,25 @@ func TestMultiChatIsolation(t *testing.T) {
 		t.Fatalf("chat 2 messages = %+v, want [hello second chat]", m2)
 	}
 
-	chats, err := service.SuperChats(ctx, e.human)
+	if ch, err := model.Read.GetOwnedChat(ctx, e.owner.ID, c1.ID); err != nil || ch.Title != "hello first chat" {
+		t.Fatalf("stored chat = %+v, %v", ch, err)
+	}
+	ses, err := model.Read.GetSession(ctx, c2.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var gotTitle string
-	for _, c := range chats {
-		if c.ID == c1.ID {
-			gotTitle = c.Title
-		}
-	}
-	if gotTitle != "hello first chat" {
-		t.Fatalf("c1 auto title = %q, want %q", gotTitle, "hello first chat")
-	}
-
-	superInC2 := model.Actor{Kind: model.AuthorSuper, ID: "agt_router", OwnerID: e.owner.ID, SessionID: c2.SessionID}
-	if _, err := service.SuperReply(ctx, superInC2, "reply in chat 2"); err != nil {
-		t.Fatal(err)
-	}
-	m2, err = service.SuperMessages(ctx, e.human, c2.ID, 0, 100)
+	ag, err := model.Read.GetAgent(ctx, ses.AgentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m2) != 2 || m2[1].Text != "reply in chat 2" {
-		t.Fatalf("chat 2 messages after reply = %+v", m2)
+	reply := protocol.NewEvent("turn", protocol.AgentMessage("agent-reply", "reply in chat 2"))
+	reply.SessionID, reply.Seq = acp.SessionID(c2.SessionID), 1
+	if err := service.SessionEvent(ctx, ag.MachineID, reply); err != nil {
+		t.Fatal(err)
+	}
+	m2, err = model.Read.ListChatMessages(ctx, e.owner.ID, c2.ID, 0, 100)
+	if err != nil || len(m2) != 2 || m2[1].Text != "reply in chat 2" {
+		t.Fatalf("chat 2 messages after reply = %+v, %v", m2, err)
 	}
 }
 
@@ -94,7 +90,7 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	super := model.Actor{Kind: model.AuthorSuper, ID: ids["router"], OwnerID: e.owner.ID, SessionID: chat.SessionID}
-	j, err := service.Dispatch(ctx, super, "coder", "", "fix the login bug")
+	j, err := dispatchTask(ctx, super, "coder", "", "fix the login bug")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +102,7 @@ func TestChatResultsFollowNewSuperAgent(t *testing.T) {
 	if _, err := service.UpdateAgent(ctx, e.human, "planner", service.AgentPatch{Super: &yes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CancelTask(ctx, e.human, j.ID); err != nil {
+	if err := service.CloseACPRuntime(ctx, e.human, protocol.PublicSessionID("task", j.ID)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,17 +132,17 @@ func TestChatTitleFitsRenameLimit(t *testing.T) {
 	ctx := context.Background()
 	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
 	long := strings.Repeat("é", 100)
-	if _, err := service.SendToSuper(ctx, e.human, long); err != nil {
+	if _, err := promptChat(ctx, e.human, "", long, ""); err != nil {
 		t.Fatal(err)
 	}
-	chats, err := service.SuperChats(ctx, e.human)
-	if err != nil || len(chats) != 1 {
-		t.Fatalf("chats = %+v, %v", chats, err)
+	chat, err := service.DefaultSuperChat(ctx, e.human)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := len([]rune(chats[0].Title)); n != 60 {
+	if n := len([]rune(chat.Title)); n != 60 {
 		t.Fatalf("title has %d runes, want 60", n)
 	}
-	if _, err := service.RenameChat(ctx, e.human, chats[0].ID, chats[0].Title); err != nil {
+	if _, err := service.RenameChat(ctx, e.human, chat.ID, chat.Title); err != nil {
 		t.Fatalf("rename to the auto title: %v", err)
 	}
 }
@@ -190,7 +186,7 @@ func agentIDs(t *testing.T, e *env) map[string]string {
 	return out
 }
 
-func TestLatestChatMessages(t *testing.T) {
+func TestChatEventsAfterSequence(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.machine(t, "mac", 'a', agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
@@ -203,18 +199,18 @@ func TestLatestChatMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"one", "two", "three"} {
-		if _, err := service.SendToSuperChat(ctx, e.human, c1.ID, text, ""); err != nil {
+		if _, err := promptChat(ctx, e.human, c1.ID, text, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.SendToSuperChat(ctx, e.human, c2.ID, "other "+text, ""); err != nil {
+		if _, err := promptChat(ctx, e.human, c2.ID, "other "+text, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := service.LatestSuperMessages(ctx, e.human, c1.ID, 2)
+	got, err := model.Read.ListPublicEvents(ctx, e.owner.ID, protocol.PublicSessionID("chat", c1.ID), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Text != "two" || got[1].Text != "three" {
+	if len(got) != 2 || protocol.Text(got[0].Payload.Event.Update.(acp.SessionUpdateUserMessage).Content.Or(nil)) != "two" || protocol.Text(got[1].Payload.Event.Update.(acp.SessionUpdateUserMessage).Content.Or(nil)) != "three" {
 		t.Fatalf("latest = %+v, want [two three]", got)
 	}
 }
@@ -235,7 +231,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 		if err := service.InterruptSuperChat(ctx, e.human, chat.ID); err != nil {
 			t.Fatal(err)
 		}
-		msgs, err := service.SuperMessages(ctx, e.human, chat.ID, 0, 100)
+		msgs, err := model.Read.ListChatMessages(ctx, e.owner.ID, chat.ID, 0, 100)
 		if err != nil || len(msgs) != 0 {
 			t.Fatalf("messages = %+v, %v; want the stopped message removed", msgs, err)
 		}
@@ -260,7 +256,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 	t.Run("claimed while the session starts", func(t *testing.T) {
 		e, chat := setup(t)
 		stub(t, &service.Online, func(string) bool { return true })
-		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
+		if _, err := promptChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
 			t.Fatal(err)
 		}
 		d := claim(t)
@@ -285,7 +281,7 @@ func TestStopUnqueuesChat(t *testing.T) {
 		if err := model.Write.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
+		if _, err := promptChat(ctx, e.human, chat.ID, "hello", ""); err != nil {
 			t.Fatal(err)
 		}
 		if pending := stop(t, e, chat); len(pending) != 0 {
@@ -308,11 +304,10 @@ func TestStopUnqueuesChat(t *testing.T) {
 		if len(pending) != 1 || pending[0].Mode != protocol.ModeNote || pending[0].Batch != "" {
 			t.Fatalf("pending = %+v, want one unclaimed note", pending)
 		}
-		chats, err := service.SuperChats(ctx, e.human)
-		if err != nil || len(chats) != 1 || chats[0].Queued {
-			t.Fatalf("chats = %+v, %v; want one chat that is not queued", chats, err)
+		if current, err := service.DefaultSuperChat(ctx, e.human); err != nil || current.Queued {
+			t.Fatalf("queued chat: %+v, %v", current, err)
 		}
-		if _, err := service.SendToSuperChat(ctx, e.human, chat.ID, "next", ""); err != nil {
+		if _, err := promptChat(ctx, e.human, chat.ID, "next", ""); err != nil {
 			t.Fatal(err)
 		}
 		d := claim(t)
@@ -377,13 +372,13 @@ func TestChatListMatchesSingleChatActivity(t *testing.T) {
 	}
 	check := func(busy, queued bool) {
 		t.Helper()
-		list, err := service.SuperChats(ctx, e.human)
-		if err != nil || len(list) != 1 {
-			t.Fatalf("chat list = %+v, %v", list, err)
+		row, err := model.Read.GetPublicSession(ctx, e.owner.ID, protocol.PublicSessionID("chat", c.ID))
+		if err != nil {
+			t.Fatal(err)
 		}
 		one, err := service.DefaultSuperChat(ctx, e.human)
-		if err != nil || one != list[0] || one.Busy != busy || one.Queued != queued {
-			t.Fatalf("single = %+v, %v, list = %+v, want busy %v queued %v", one, err, list[0], busy, queued)
+		if err != nil || row.Busy != busy || row.Queued != queued || one.Busy != busy || one.Queued != queued {
+			t.Fatalf("single = %+v, %v, list = %+v, want busy %v queued %v", one, err, row, busy, queued)
 		}
 	}
 	check(false, false)

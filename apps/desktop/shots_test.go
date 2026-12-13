@@ -30,16 +30,15 @@ func TestShots(t *testing.T) {
 			"chat": func(cn *connector) { cn.sh.Replace(route.Chat) },
 			"chat-empty": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) { s.Messages = nil })
+				seedSample(cn, func(s *remote.Snapshot) { delete(s.Sessions, "ses_s") })
 			},
 			"chat-working": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
-					s.Messages = append(s.Messages, protocol.Message{ID: "m5", Seq: 5, Author: protocol.Author{Kind: "human"}, Text: "give coder the README task"})
-					s.Chats = []protocol.Chat{{ID: "cht_main", Busy: true}}
-					for i := range s.Messages {
-						s.Messages[i].ChatID = "cht_main"
-					}
+					ses := s.Sessions["ses_s"]
+					ses.Events = append(ses.Events, remotetest.Event(5, time.Now(), protocol.UserMessage("m5", "give coder the README task")))
+					s.Sessions["ses_s"] = ses
+					s.Chats[0].Busy = true
 				})
 			},
 			"chat-model": func(cn *connector) {
@@ -47,25 +46,23 @@ func TestShots(t *testing.T) {
 				seedSample(cn, func(s *remote.Snapshot) {
 					sup := &s.Agents[1]
 					sup.Runtime, sup.Effort, sup.SessionID = protocol.KindClaude, "high", "ses_s"
-					s.Sessions["ses_s"] = remote.Session{Events: []protocol.Event{
-						remotetest.Event(1, time.Now(), protocol.ModelOption("claude-opus-5-5")),
-						remotetest.Event(2, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()),
-					}}
+					ses := s.Sessions["ses_s"]
+					ses.Events = append(ses.Events,
+						remotetest.Event(5, time.Now(), protocol.ModelOption("claude-opus-5-5")),
+						remotetest.Event(6, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
+					s.Sessions["ses_s"] = ses
 				})
 			},
 			"chat-events": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) {
-					for _, m := range []protocol.Message{
-						remotetest.TaskNote("e1", "tsk_3", "coder", protocol.TaskDone),
-						remotetest.TaskNote("e2", "tsk_2", "reviewer", protocol.TaskFailed),
-						remotetest.WorkflowNote("e3", "wfl_1", "fix-until-pass", protocol.WorkflowWaiting, "The demo loop ran 3 rounds. Ship it?"),
-						remotetest.WorkflowNote("e4", "wfl_2", "update-and-review", protocol.WorkflowDone, ""),
-						remotetest.TaskNote("e5", "tsk_1", "coder", protocol.TaskCancelled),
-					} {
-						m.Seq = int64(len(s.Messages) + 1)
-						s.Messages = append(s.Messages, m)
-					}
+					ses := s.Sessions["ses_s"]
+					remotetest.AddReport(&ses, "task", "tsk_3", "coder", "done", "")
+					remotetest.AddReport(&ses, "task", "tsk_2", "reviewer", "failed", "")
+					remotetest.AddReport(&ses, "workflow", "wfl_1", "fix-until-pass", "waiting", "The demo loop ran 3 rounds. Ship it?")
+					remotetest.AddReport(&ses, "workflow", "wfl_2", "update-and-review", "done", "")
+					remotetest.AddReport(&ses, "task", "tsk_1", "coder", "cancelled", "")
+					s.Sessions["ses_s"] = ses
 				})
 			},
 			"task": func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },
@@ -94,7 +91,10 @@ func TestShots(t *testing.T) {
 			},
 			"chat-unset": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) { s.Agents, s.Messages = nil, nil })
+				seedSample(cn, func(s *remote.Snapshot) {
+					s.Agents, s.Chats = nil, nil
+					delete(s.Sessions, "ses_s")
+				})
 			},
 			"palette":       func(cn *connector) { cn.sh.Run("palette.open") },
 			"confirm":       func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) },

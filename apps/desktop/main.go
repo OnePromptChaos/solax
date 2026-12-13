@@ -52,6 +52,7 @@ func main() {
 func build(profiles *profile.Store, store *local.Store, readLocal func() (profile.Local, error)) *connector {
 	cn := newConnector(profiles, store, readLocal)
 	sh, rem, inb := cn.sh, cn.rem, cn.inb
+	rem.Version = mygo.App.Version()
 	rem.OnTaskEnded = sh.TaskEnded
 	rem.OnRunStopped = sh.RunStopped
 	rem.OnChanged = sh.DataChanged

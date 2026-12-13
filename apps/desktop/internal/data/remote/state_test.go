@@ -2,23 +2,22 @@ package remote
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
+	"github.com/austiecodes/solax/pkg/client/clienttest"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -84,19 +83,23 @@ func (r *record) take() []string {
 
 type server struct {
 	*httptest.Server
-	mu      sync.Mutex
-	snap    Snapshot
-	noChats bool
-	tasks   map[string]protocol.Task
-	items   map[string]protocol.WorkflowItem
-	events  map[string][]protocol.Event
-	inputs  map[string][]protocol.PendingInput
-	hits    map[string]int
-	afters  []string
-	fails   map[string]int
-	gates   map[string]chan struct{}
-	ws      chan net.Conn
-	done    chan struct{}
+	mu         sync.Mutex
+	snap       Snapshot
+	tasks      map[string]protocol.Task
+	items      map[string]protocol.WorkflowItem
+	events     map[string][]protocol.Event
+	inputs     map[string][]protocol.PendingInput
+	hits       map[string]int
+	resumes    []acp.ResumeSessionRequest
+	prompts    []acp.PromptRequest
+	dropPrompt bool
+	closed     []acp.SessionID
+	stopped    []acp.SessionID
+	setup      []protocol.ACPSetup
+	fails      map[string]int
+	gates      map[string]chan struct{}
+	ws         chan *clienttest.Connection
+	done       chan struct{}
 }
 
 func newServer(t *testing.T, init func(sv *server)) *server {
@@ -104,24 +107,12 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 	sv := &server{
 		tasks: map[string]protocol.Task{}, items: map[string]protocol.WorkflowItem{},
 		events: map[string][]protocol.Event{}, inputs: map[string][]protocol.PendingInput{}, hits: map[string]int{}, fails: map[string]int{},
-		gates: map[string]chan struct{}{}, ws: make(chan net.Conn, 8), done: make(chan struct{}),
+		gates: map[string]chan struct{}{}, ws: make(chan *clienttest.Connection, 8), done: make(chan struct{}),
 	}
 	if init != nil {
 		init(sv)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/super/chats", sv.one(func(*http.Request) (any, bool) { return sv.snap.Chats, !sv.noChats }))
-	mux.HandleFunc("GET /v1/super/messages", sv.one(func(r *http.Request) (any, bool) {
-		chat := r.URL.Query().Get("chat_id")
-		out := []protocol.Message{}
-		for _, m := range sv.snap.Messages {
-			if chat == "" || m.ChatID == chat {
-				out = append(out, m)
-			}
-		}
-		return out, true
-	}))
-	mux.HandleFunc("POST /v1/super/chats", sv.list(func() any { return protocol.Chat{ID: "c_new", SessionID: "ses_new"} }))
 	mux.HandleFunc("GET /v1/tasks", sv.list(func() any { return sv.snap.Tasks }))
 	mux.HandleFunc("GET /v1/agents", sv.list(func() any { return sv.snap.Agents }))
 	mux.HandleFunc("GET /v1/projects", sv.list(func() any { return sv.snap.Projects }))
@@ -135,17 +126,6 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 		it, ok := sv.items[r.PathValue("ref")]
 		return it, ok
 	}))
-	mux.HandleFunc("GET /v1/sessions/{id}/events", sv.one(func(r *http.Request) (any, bool) {
-		after, _ := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
-		sv.afters = append(sv.afters, r.URL.Query().Get("after"))
-		out := []protocol.Event{}
-		for _, e := range sv.events[r.PathValue("id")] {
-			if e.Seq > after {
-				out = append(out, e)
-			}
-		}
-		return out, true
-	}))
 	mux.HandleFunc("GET /v1/sessions/{id}/inputs", sv.one(func(r *http.Request) (any, bool) {
 		out := sv.inputs[r.PathValue("id")]
 		if out == nil {
@@ -153,7 +133,10 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 		}
 		return out, true
 	}))
-	mux.HandleFunc("GET /v1/stream", sv.stream)
+	mux.Handle("GET /v1/acp", clienttest.Agent{
+		Connected: func(c *clienttest.Connection) { sv.with(func() { sv.hits["/v1/acp"]++ }); sv.ws <- c },
+		Call:      sv.call, Notify: sv.note,
+	})
 	sv.Server = httptest.NewServer(mux)
 	t.Cleanup(func() {
 		close(sv.done)
@@ -226,27 +209,7 @@ func (sv *server) hold(path string) (release func()) {
 	}
 }
 
-func (sv *server) stream(w http.ResponseWriter, r *http.Request) {
-	sv.with(func() { sv.hits[r.URL.Path]++ })
-	sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-	conn, rw, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		return
-	}
-	_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + base64.StdEncoding.EncodeToString(sum[:]) + "\r\n\r\n")
-	if rw.Flush() != nil {
-		conn.Close()
-		return
-	}
-	select {
-	case sv.ws <- conn:
-	default:
-		conn.Close()
-	}
-}
-
-func (sv *server) conn(t *testing.T) net.Conn {
+func (sv *server) conn(t *testing.T) *clienttest.Connection {
 	t.Helper()
 	select {
 	case c := <-sv.ws:
@@ -257,24 +220,9 @@ func (sv *server) conn(t *testing.T) net.Conn {
 	}
 }
 
-func send(t *testing.T, conn net.Conn, p protocol.Push) {
+func send(t *testing.T, conn *clienttest.Connection, p protocol.Push) {
 	t.Helper()
-	b, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	frame := []byte{0x81}
-	switch n := len(b); {
-	case n < 126:
-		frame = append(frame, byte(n))
-	case n < 1<<16:
-		frame = append(frame, 126)
-		frame = binary.BigEndian.AppendUint16(frame, uint16(n))
-	default:
-		frame = append(frame, 127)
-		frame = binary.BigEndian.AppendUint64(frame, uint64(n))
-	}
-	if _, err := conn.Write(append(frame, b...)); err != nil {
+	if err := conn.Notify(protocol.ACPPushMethod, p); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -295,8 +243,7 @@ func connected(t *testing.T, sv *server) (*State, *loop, *record) {
 	t.Cleanup(s.Disconnect)
 	r := &record{}
 	r.hook(s)
-	s.attach(sv.URL, "")
-	s.Reload()
+	s.Connect(sv.URL, "")
 	l.until("first snapshot", func() bool { return s.Loaded() && !s.data.syncing })
 	r.take()
 	return s, l, r
@@ -401,8 +348,8 @@ func TestConnect(t *testing.T) {
 	if got := r.take(); !slices.Equal(got, []string{"ended t2 false", "synced true"}) {
 		t.Fatalf("hooks = %q", got)
 	}
-	if ch, _ := s.DefaultChat(); ch.ID != "" || ch.SessionID != "ses_s" {
-		t.Fatalf("placeholder chat = %+v, want the Super Agent session", ch)
+	if ch, _ := s.DefaultChat(); ch.ID != "c_default" || ch.SessionID != "ses_s" {
+		t.Fatalf("default chat = %+v, want the Super Agent session", ch)
 	}
 
 	conn := sv.conn(t)
@@ -447,7 +394,137 @@ func TestFirstSnapshotFails(t *testing.T) {
 		t.Fatalf("after a failed first snapshot: %+v loaded %v", c, s.Loaded())
 	}
 	l.until("retry", s.Loaded)
-	if c := s.Conn(); c.State != Connected || sv.count("/v1/stream") != 2 {
-		t.Fatalf("after the retry: %+v streams %d", c, sv.count("/v1/stream"))
+	if c := s.Conn(); c.State != Connected || sv.count("/v1/acp") != 2 {
+		t.Fatalf("after the retry: %+v streams %d", c, sv.count("/v1/acp"))
 	}
+}
+
+func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method string, raw jsontext.Value) (any, error) {
+	var gate chan struct{}
+	sv.with(func() { sv.hits[method]++; gate = sv.gates[method] })
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	switch method {
+	case acp.AgentMethodsInitialize:
+		return acp.InitializeResponse{ProtocolVersion: 2}, nil
+	case acp.AgentMethodsSessionList:
+		var req acp.ListSessionsRequest
+		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		var page acp.ListSessionsResponse
+		sv.with(func() {
+			page.Sessions = slices.Clone(sv.snap.roots)
+			if len(page.Sessions) == 0 {
+				for i, ch := range sv.snap.Chats {
+					id := protocol.PublicSessionID("chat", ch.ID)
+					at := ch.UpdatedAt.Format(time.RFC3339Nano)
+					info := acp.SessionInfo{SessionID: acp.SessionID(id), Cwd: "/", Title: &ch.Title, UpdatedAt: &at}
+					_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
+						Kind: "chat", ID: ch.ID, RootID: id, RuntimeID: ch.SessionID, Busy: ch.Busy, Queued: ch.Queued, Default: i == 0,
+					})
+					page.Sessions = append(page.Sessions, info)
+				}
+			}
+			if len(page.Sessions) > 1 {
+				if req.Cursor == nil {
+					cursor := acp.SessionListCursor("second")
+					page.Sessions = page.Sessions[:1]
+					page.NextCursor = &cursor
+				} else {
+					page.Sessions = page.Sessions[1:]
+				}
+			}
+		})
+		return page, nil
+	case acp.AgentMethodsSessionNew:
+		var req acp.NewSessionRequest
+		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		setup, _, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
+		if err != nil {
+			return nil, err
+		}
+		sv.with(func() { sv.setup = append(sv.setup, setup) })
+		out := acp.NewSessionResponse{SessionID: "chat/c_new"}
+		if setup.Kind == "workflow" {
+			out.SessionID = "workflow/w_new"
+		} else {
+			ch := protocol.Chat{ID: "c_new", SessionID: "ses_new"}
+			if setup.Default {
+				ch = protocol.Chat{ID: "c_default", SessionID: "ses_s"}
+				out.SessionID = "chat/c_default"
+			}
+			_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "chat", ID: ch.ID, RootID: string(out.SessionID), RuntimeID: ch.SessionID, Default: setup.Default})
+			_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &ch})
+		}
+		return out, nil
+	case acp.AgentMethodsSessionResume:
+		var req acp.ResumeSessionRequest
+		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		if req.ReplayFrom == nil || req.ReplayFrom.Tag() != "start" {
+			return nil, errors.New("expected full replay")
+		}
+		var events []protocol.Event
+		sv.with(func() {
+			sv.resumes = append(sv.resumes, req)
+			events = slices.Clone(sv.events[string(req.SessionID)])
+		})
+		events = append(events, ev(0, acp.SessionUpdateReplayComplete{}))
+		for _, e := range events {
+			if e.SessionID == "" {
+				e.SessionID = req.SessionID
+			}
+			if err := conn.Notify(acp.ClientMethodsSessionUpdate, e); err != nil {
+				return nil, err
+			}
+		}
+		return acp.ResumeSessionResponse{}, nil
+	case acp.AgentMethodsSessionPrompt:
+		var req acp.PromptRequest
+		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		var drop bool
+		sv.with(func() {
+			sv.prompts = append(sv.prompts, req)
+			drop, sv.dropPrompt = sv.dropPrompt, false
+		})
+		if drop {
+			conn.Close()
+			return nil, ErrStreamClosed
+		}
+		out := acp.PromptResponse{MessageID: "m_new"}
+		if req.SessionID == "workflow/w_new" {
+			_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Workflow: &protocol.Workflow{ID: "w_new", State: protocol.WorkflowRunning}})
+		}
+		return out, nil
+	case acp.AgentMethodsSessionClose:
+		var req acp.CloseSessionRequest
+		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		sv.with(func() { sv.closed = append(sv.closed, req.SessionID) })
+		return acp.CloseSessionResponse{}, nil
+	}
+	return nil, fmt.Errorf("unexpected method %s", method)
+}
+
+func (sv *server) note(method string, raw jsontext.Value) error {
+	if method == acp.AgentMethodsSessionCancel {
+		var note acp.CancelSessionNotification
+		if err := jsonv2.Unmarshal(raw, &note); err != nil {
+			return err
+		}
+		sv.with(func() { sv.stopped = append(sv.stopped, note.SessionID) })
+	}
+	return nil
 }

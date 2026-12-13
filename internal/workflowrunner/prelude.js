@@ -2,6 +2,14 @@ export function makeWf(host) {
   let phase = undefined;
   let round = undefined;
   const counts = new Map();
+  const keys = new Set();
+
+  const claimKey = (key) => {
+    if (key === undefined) return;
+    if (typeof key !== "string" || !key.trim()) throw new Error("stepKey must be a nonempty string");
+    if (keys.has(key)) throw new Error("duplicate stepKey: " + key);
+    keys.add(key);
+  };
 
   const occurrence = (kind, ident) => {
     const key = kind + "\u0000" + ident;
@@ -34,12 +42,14 @@ export function makeWf(host) {
 
     task: (agent, prompt, opts) => {
       const o = scoped(opts);
+      claimKey(o.stepKey);
       return step("task", [String(agent), String(prompt), o.schema ?? null, o.stepKey ?? null],
         (ident, n) => host.task(String(agent), String(prompt), o, ident, n));
     },
 
     reply: (taskId, text, opts) => {
       const o = scoped(opts);
+      claimKey(o.stepKey);
       return step("reply", [String(taskId), String(text), o.schema ?? null, o.stepKey ?? null],
         (ident, n) => host.reply(String(taskId), String(text), o, ident, n));
     },
@@ -55,7 +65,7 @@ export function makeWf(host) {
 
     phase: (title) => {
       phase = String(title);
-      host.log("phase: " + phase);
+      host.log("phase: " + phase, { phase });
     },
 
     round: (loop, n, maxRounds) => {
@@ -67,7 +77,7 @@ export function makeWf(host) {
       if (!(r >= 1)) throw new Error("wf.round: round must be a number from 1");
       round = { loop: String(loop), round: r };
       if (maxRounds !== undefined) round.maxRounds = Math.trunc(Number(maxRounds));
-      host.log("round: " + round.loop + " " + r + (round.maxRounds ? "/" + round.maxRounds : ""));
+      host.log("round: " + round.loop + " " + r + (round.maxRounds ? "/" + round.maxRounds : ""), round);
     },
 
     parallel: (thunks) =>

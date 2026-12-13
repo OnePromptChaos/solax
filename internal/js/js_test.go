@@ -172,6 +172,34 @@ func TestHostErrorRejects(t *testing.T) {
 	}
 }
 
+func TestOrderedRejectionStartsMissingCall(t *testing.T) {
+	vm := mustVM(t, `export async function run(h) {
+  const seen = [];
+  const last = h.step().then(v => seen.push(v));
+  try { await h.step(); } catch (e) { seen.push(e.message); }
+  await Promise.resolve();
+  seen.push(await h.step());
+  await last;
+  return seen;
+}`, DefaultLimits)
+	host := Host{"step": AsyncFunc(func(ctx context.Context, c Call) (any, error) {
+		switch c.Seq {
+		case 1:
+			return OrderedResult{Order: 3, Value: "A"}, nil
+		case 2:
+			return OrderedResult{Order: 1}, errors.New("B")
+		default:
+			return OrderedResult{Order: 2, Value: "C"}, nil
+		}
+	})}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	got, err := vm.Call(ctx, "run", host)
+	if err != nil || string(got) != `["B","C","A"]` {
+		t.Fatalf("result = %s, %v", got, err)
+	}
+}
+
 func TestBusyLimit(t *testing.T) {
 	lim := DefaultLimits
 	lim.Busy = 50 * time.Millisecond
@@ -236,6 +264,20 @@ func TestCancelStopsWait(t *testing.T) {
 	_, err := vm.Call(ctx, "run", host)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want DeadlineExceeded", err)
+	}
+}
+
+func TestHostCancellationKeepsCause(t *testing.T) {
+	vm := mustVM(t, "export async function run(h: any) { return await h.wait(); }", DefaultLimits)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	cause := errors.New("workflow stopped")
+	host := Host{"wait": AsyncFunc(func(ctx context.Context, _ Call) (any, error) {
+		cancel(cause)
+		return nil, ctx.Err()
+	})}
+	if _, err := vm.Call(ctx, "run", host); !errors.Is(err, cause) {
+		t.Fatalf("got %v, want the cancellation cause", err)
 	}
 }
 

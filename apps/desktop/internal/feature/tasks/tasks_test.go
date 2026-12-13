@@ -88,8 +88,8 @@ func TestTaskTranscript(t *testing.T) {
 			Events: []protocol.Event{
 				remotetest.Event(1, task.CreatedAt, protocol.Running(protocol.CauseInput)),
 				remotetest.Event(2, task.CreatedAt, remotetest.Bash("t1", "go test ./...", acp.ToolCallStatusCompleted)),
+				remotetest.Event(0, task.CreatedAt, protocol.MessageChunk("a1", "Fixed")),
 			},
-			Live: map[string]remote.Live{"a1": {Text: "Fixed"}},
 		}},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
@@ -195,7 +195,7 @@ func TestFollowUp(t *testing.T) {
 	f.tt.Type("why")
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
-	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "" || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
+	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "why" || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
 		t.Fatalf("send: draft %q errors %v", a.Value, f.errs)
 	}
 }
@@ -233,5 +233,23 @@ func TestStagingTrayShowsSuperForwardedAndSteer(t *testing.T) {
 		if !f.tt.HasText(want) {
 			t.Fatalf("tasks staging tray missing %q: %q", want, f.tt.Texts())
 		}
+	}
+}
+
+func TestTaskAccessByParent(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	j := &snap.Tasks[0]
+	j.RequestedBy, j.ChatID, j.TurnBy = "super", "c1", "human"
+	f := open(t, &snap, route.Task(j.ID), 1240, 820)
+	if !f.tt.HasText(locales.TaskViaSuper()) || f.tt.HasText(locales.TaskCancel()) {
+		t.Fatalf("delegated task controls = %q", f.tt.Texts())
+	}
+	j.WorkflowID = "wfl_1"
+	f = open(t, &snap, route.Task(j.ID), 1240, 820)
+	if _, ok := f.tt.AccessNamed(locales.TaskViaSuper()); ok || f.tt.HasText(locales.TaskCancel()) {
+		t.Fatalf("workflow child accepts input: %q", f.tt.Texts())
+	}
+	if _, ok := f.tt.AccessNamed(locales.Send()); ok {
+		t.Fatal("workflow child has a send button")
 	}
 }

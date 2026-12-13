@@ -1,12 +1,12 @@
 package transcript
 
 import (
+	"cmp"
+
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// chatEvent is a task or a workflow of the super agent that a system message
-// of the chat reports.
 type chatEvent struct {
 	kind     protocol.ChildKind
 	id       string
@@ -14,32 +14,44 @@ type chatEvent struct {
 	name     string
 	state    string
 	question string
+	detail   string
 }
 
-// childEvent returns the chat event in u, the update of a system message,
-// and false if u does not report a child of the super agent.
-func childEvent(u acp.SessionUpdate) (chatEvent, bool) {
-	sub, ok := u.(acp.SessionUpdateSubagentUpdate)
+func childEvent(m acp.SessionUpdateSessionMessage, children map[acp.SessionID]acp.SessionUpdateSubagentUpdate) (chatEvent, bool) {
+	sub, ok := children[m.SenderSessionID.Or("")]
 	if !ok {
+		sub = children[m.RecipientSessionID.Or("")]
+	}
+	obj, ok, err := sub.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
+	if err != nil || !ok || obj.ID == "" || (obj.Kind != "task" && obj.Kind != "workflow") {
 		return chatEvent{}, false
 	}
-	c, ok := protocol.ChildOf(sub)
-	if !ok {
-		return chatEvent{}, false
+	report, _, _ := m.Meta.Or(nil).Get[protocol.Child](protocol.ACPChildKey)
+	ev := chatEvent{
+		kind: protocol.ChildKind(obj.Kind), id: obj.ID, code: cmp.Or(report.Code, obj.Code),
+		name: cmp.Or(sub.Title.Or(""), obj.Code, obj.ID), question: report.Question, state: report.State,
 	}
-	ev := chatEvent{kind: c.Kind, id: string(sub.SessionID), code: c.Code, name: sub.Title.Or(""), question: c.Question, state: "running"}
-	switch s := sub.State.Or(nil).(type) {
+	if ev.state == "" {
+		ev.state = childState(sub.State.Or(nil))
+	}
+	return ev, true
+}
+
+func childState(state acp.StateUpdate) string {
+	switch s := state.(type) {
+	case acp.StateUpdateRunning:
+		return "running"
 	case acp.StateUpdateRequiresAction:
-		ev.state = "waiting"
+		return "waiting"
 	case acp.StateUpdateIdle:
 		switch s.Value.(type) {
 		case acp.IdleStateUpdateEndTurn:
-			ev.state = "done"
+			return "done"
 		case acp.IdleStateUpdateCancelled:
-			ev.state = "cancelled"
+			return "cancelled"
 		default:
-			ev.state = "failed"
+			return "failed"
 		}
 	}
-	return ev, true
+	return ""
 }

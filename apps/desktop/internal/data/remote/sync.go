@@ -3,16 +3,17 @@ package remote
 import (
 	"context"
 	"encoding/json"
-	"maps"
+	"errors"
 	"slices"
+	"time"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Snapshot struct {
 	Chats     []protocol.Chat
-	Messages  []protocol.Message
 	Tasks     []protocol.Task
 	Agents    []protocol.Agent
 	Projects  []protocol.Project
@@ -21,24 +22,13 @@ type Snapshot struct {
 
 	Items    map[string]protocol.WorkflowItem
 	Sessions map[string]Session
+	roots    []acp.SessionInfo
 }
 
 func (s *State) Seed(snap Snapshot) {
 	s.reset(Conn{State: Connected})
 	s.fill(snap)
 	d := &s.data
-	for _, m := range snap.Messages {
-		log := d.logs[m.ChatID]
-		if log == nil {
-			log = &chatLog{}
-			log.finish()
-			d.logs[m.ChatID] = log
-		}
-		log.msgs = append(log.msgs, m)
-	}
-	for _, log := range d.logs {
-		slices.SortStableFunc(log.msgs, bySeq)
-	}
 	for ref, it := range snap.Items {
 		e := &entry[protocol.WorkflowItem]{}
 		e.set(it)
@@ -46,12 +36,10 @@ func (s *State) Seed(snap Snapshot) {
 	}
 	for id, ses := range snap.Sessions {
 		d.tick++
-		x := &session{live: map[string]Live{}, used: d.tick}
+		x := &session{used: d.tick, runtime: id}
 		x.setEvents(ses.Events)
-		maps.Copy(x.live, ses.Live)
 		x.inputs = slices.Clone(ses.Inputs)
-		x.finish()
-		x.upTo = lastSeq(x.events)
+		x.loaded = true
 		d.sessions[id] = x
 	}
 	s.report(true, nil, nil)
@@ -59,35 +47,61 @@ func (s *State) Seed(snap Snapshot) {
 }
 
 func (s *State) Reload() {
-	if s.client == nil {
+	if s.link == nil {
 		s.fail(ErrNoClient)
 		return
 	}
 	d := &s.data
 	d.gen++
-	gen, id, c, parent := d.gen, s.conn.ID, s.client, s.ctx
-	d.syncing, d.held = true, nil
+	gen, id, c, wire, parent := d.gen, s.conn.ID, s.client, s.link.wire, s.ctx
+	d.syncing = true
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
-		snap, err := read(ctx, c)
+		snap, err := read(ctx, c, wire)
 		s.on(id, func() { s.synced(gen, snap, err) })
 	}()
 }
 
-func read(ctx context.Context, c *client.Client) (Snapshot, error) {
+func read(ctx context.Context, c *client.Client, wire *client.ACP) (Snapshot, error) {
 	var (
 		s   Snapshot
 		err error
 	)
-	if s.Chats, err = c.SuperChats(ctx); err != nil && !notFound(err) {
-		return s, err
+	var req acp.ListSessionsRequest
+	seen := map[acp.SessionListCursor]bool{}
+	for {
+		page, err := wire.List(ctx, req)
+		if err != nil {
+			return s, err
+		}
+		s.roots = append(s.roots, page.Sessions...)
+		if page.NextCursor == nil {
+			break
+		}
+		if seen[*page.NextCursor] {
+			return s, errors.New("repeated ACP session list cursor")
+		}
+		req.Cursor, seen[*page.NextCursor] = page.NextCursor, true
 	}
 	if s.Tasks, err = c.Tasks(ctx, 100); err != nil {
 		return s, err
 	}
 	if s.Agents, err = c.Agents(ctx); err != nil {
 		return s, err
+	}
+	hasChat := slices.ContainsFunc(s.roots, func(info acp.SessionInfo) bool {
+		obj, ok, _ := info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+		return ok && obj.Kind == "chat"
+	})
+	if !hasChat && slices.ContainsFunc(s.Agents, func(a protocol.Agent) bool { return a.Role == "super" }) {
+		ch, err := wire.DefaultChat(ctx)
+		if err != nil {
+			return s, err
+		}
+		if ch.ID != "" {
+			s.Chats = append(s.Chats, ch)
+		}
 	}
 	if s.Projects, err = c.Projects(ctx); err != nil {
 		return s, err
@@ -106,7 +120,7 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 	}
 	if err != nil {
 		s.fail(err)
-		if !d.loaded {
+		if !d.loaded || s.link != nil && !s.link.ready {
 			s.conn.State, s.conn.Err = Disconnected, err
 			if s.drop != nil {
 				s.drop()
@@ -121,8 +135,26 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 	}
 	held := d.held
 	d.syncing, d.held = false, nil
-	for _, p := range held {
-		s.apply(p)
+	for _, fn := range held {
+		fn()
+	}
+	if err == nil && s.link != nil {
+		s.link.ready = true
+		for id, ses := range d.sessions {
+			if a := s.link.roots[d.objects[id].RootID]; a != nil && a.failed {
+				ses.requested = false
+			}
+		}
+		for id, a := range s.link.roots {
+			if a.failed {
+				delete(s.link.roots, id)
+			}
+		}
+		for _, w := range d.workflows.Runs {
+			if w.State == protocol.WorkflowWaiting {
+				s.openWorkflow(w)
+			}
+		}
 	}
 	s.notify()
 }
@@ -130,6 +162,28 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 func (s *State) fill(snap Snapshot) {
 	d := &s.data
 	d.chats, d.agents, d.projects, d.machines = snap.Chats, snap.Agents, snap.Projects, snap.Machines
+	d.firstChat = ""
+	for _, info := range snap.roots {
+		obj, ok, err := info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+		if err != nil || !ok || obj.ID == "" {
+			continue
+		}
+		id := string(info.SessionID)
+		d.bind(id, obj)
+		d.cwds[id] = info.Cwd
+		if obj.Kind == "chat" {
+			if _, ok := s.Chat(obj.ID); !ok {
+				ch := protocol.Chat{ID: obj.ID, SessionID: obj.RuntimeID, Busy: obj.Busy, Queued: obj.Queued}
+				if info.Title != nil {
+					ch.Title = *info.Title
+				}
+				if info.UpdatedAt != nil {
+					ch.UpdatedAt, _ = time.Parse(time.RFC3339Nano, *info.UpdatedAt)
+				}
+				d.chats = append(d.chats, ch)
+			}
+		}
+	}
 	s.normalizeChats()
 	d.tasks, d.workflows, d.loaded = snap.Tasks, snap.Workflows, true
 	for _, j := range d.tasks {
@@ -145,10 +199,7 @@ func (d *data) markDirty() {
 		e.dirty = true
 	}
 	for _, ses := range d.sessions {
-		ses.dirty = true
-	}
-	for _, log := range d.logs {
-		log.dirty = true
+		ses.queue.dirty = true
 	}
 }
 
@@ -201,11 +252,15 @@ func (s *State) changed() {
 }
 
 func (s *State) push(p protocol.Push) {
+	s.afterSync(func() { s.apply(p) })
+}
+
+func (s *State) afterSync(fn func()) {
 	if d := &s.data; d.syncing {
-		d.held = append(d.held, p)
+		d.held = append(d.held, fn)
 		return
 	}
-	s.apply(p)
+	fn()
 }
 
 func (s *State) apply(p protocol.Push) {
@@ -214,16 +269,6 @@ func (s *State) apply(p protocol.Push) {
 		var ch protocol.Chat
 		if json.Unmarshal(p.Payload, &ch) == nil {
 			s.UpsertChat(ch)
-		}
-	case "super.message":
-		var m protocol.Message
-		if json.Unmarshal(p.Payload, &m) == nil {
-			s.AddMessage(m)
-		}
-	case "super.message.deleted":
-		var d protocol.MessageDeleted
-		if json.Unmarshal(p.Payload, &d) == nil {
-			s.RemoveMessage(d.ID)
 		}
 	case "task":
 		var j protocol.Task
@@ -234,11 +279,6 @@ func (s *State) apply(p protocol.Push) {
 		var w protocol.Workflow
 		if json.Unmarshal(p.Payload, &w) == nil {
 			s.UpsertWorkflow(w)
-		}
-	case "session.event":
-		var n protocol.SessionEventNote
-		if json.Unmarshal(p.Payload, &n) == nil {
-			s.sessionEvent(n)
 		}
 	case "session.inputs":
 		var n protocol.SessionInputsNote

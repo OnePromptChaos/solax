@@ -7,8 +7,156 @@ package model
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
+
+const beginExecution = `-- name: BeginExecution :one
+UPDATE workflows SET generation = generation + 1
+WHERE id = ? AND generation = ? AND state IN ('running', 'waiting')
+RETURNING id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation
+`
+
+func (q *Queries) BeginExecution(ctx context.Context, iD string, generation int64) (Workflow, error) {
+	row := q.db.QueryRowContext(ctx, beginExecution, iD, generation)
+	var i Workflow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.RequestedBy,
+		&i.Name,
+		&i.Title,
+		&i.Source,
+		&i.ArgsJSON,
+		&i.ResumeFrom,
+		&i.State,
+		&i.Result,
+		&i.Error,
+		&i.Logs,
+		&i.LogSeq,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MetaJSON,
+		&i.ChatID,
+		&i.Generation,
+	)
+	return i, err
+}
+
+const bindStepTurn = `-- name: BindStepTurn :exec
+UPDATE workflow_steps SET turn_id = ?
+WHERE target_id = ? AND state = 'pending' AND input_id <> '' AND turn_id = ''
+  AND EXISTS (SELECT 1 FROM inputs WHERE id = workflow_steps.input_id AND batch <> '')
+`
+
+func (q *Queries) BindStepTurn(ctx context.Context, turnID string, targetID string) error {
+	_, err := q.db.ExecContext(ctx, bindStepTurn, turnID, targetID)
+	return err
+}
+
+const claimStep = `-- name: ClaimStep :execrows
+INSERT INTO workflow_steps (workflow_id, step_key, seq, kind, fingerprint, target_id, phase,
+                            label, state, output_json, created_at, updated_at, loop, round, max_rounds,
+                            question, wake_at, schema_json, attempts, input_id, turn_id, release_order)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (workflow_id, step_key) DO NOTHING
+`
+
+type ClaimStepParams struct {
+	WorkflowID   string
+	Key          string
+	Seq          int
+	Kind         string
+	Fingerprint  string
+	TargetID     string
+	Phase        string
+	Label        string
+	State        StepState
+	OutputJSON   string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Loop         string
+	Round        int
+	MaxRounds    int
+	Question     Question
+	WakeAt       sql.NullTime
+	SchemaJSON   string
+	Attempts     int64
+	InputID      string
+	TurnID       string
+	ReleaseOrder int64
+}
+
+func (q *Queries) ClaimStep(ctx context.Context, arg ClaimStepParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimStep,
+		arg.WorkflowID,
+		arg.Key,
+		arg.Seq,
+		arg.Kind,
+		arg.Fingerprint,
+		arg.TargetID,
+		arg.Phase,
+		arg.Label,
+		arg.State,
+		arg.OutputJSON,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.Loop,
+		arg.Round,
+		arg.MaxRounds,
+		arg.Question,
+		arg.WakeAt,
+		arg.SchemaJSON,
+		arg.Attempts,
+		arg.InputID,
+		arg.TurnID,
+		arg.ReleaseOrder,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const completeStep = `-- name: CompleteStep :execrows
+UPDATE workflow_steps SET state = 'done', output_json = ?, updated_at = ?
+WHERE workflow_id = ? AND step_key = ? AND state = 'pending'
+  AND kind = ? AND fingerprint = ?
+`
+
+type CompleteStepParams struct {
+	OutputJSON  string
+	UpdatedAt   time.Time
+	WorkflowID  string
+	Key         string
+	Kind        string
+	Fingerprint string
+}
+
+func (q *Queries) CompleteStep(ctx context.Context, arg CompleteStepParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, completeStep,
+		arg.OutputJSON,
+		arg.UpdatedAt,
+		arg.WorkflowID,
+		arg.Key,
+		arg.Kind,
+		arg.Fingerprint,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const failPendingSteps = `-- name: FailPendingSteps :exec
+UPDATE workflow_steps SET state = 'failed', output_json = '"workflow ended before this step completed"', updated_at = ?
+WHERE workflow_id = ? AND state = 'pending'
+`
+
+func (q *Queries) FailPendingSteps(ctx context.Context, updatedAt time.Time, workflowID string) error {
+	_, err := q.db.ExecContext(ctx, failPendingSteps, updatedAt, workflowID)
+	return err
+}
 
 const getSavedWorkflow = `-- name: GetSavedWorkflow :one
 SELECT owner_id, name, description, meta_json, source, created_at, updated_at FROM saved_workflows WHERE owner_id = ? AND name = ?
@@ -30,7 +178,7 @@ func (q *Queries) GetSavedWorkflow(ctx context.Context, ownerID string, name str
 }
 
 const getStep = `-- name: GetStep :one
-SELECT workflow_id, step_key, seq, kind, fingerprint, target_id, phase, label, state, output_json, created_at, updated_at, loop, round, max_rounds FROM workflow_steps WHERE workflow_id = ? AND step_key = ?
+SELECT workflow_id, step_key, seq, kind, fingerprint, target_id, phase, label, state, output_json, created_at, updated_at, loop, round, max_rounds, question, wake_at, schema_json, attempts, input_id, turn_id, release_order FROM workflow_steps WHERE workflow_id = ? AND step_key = ?
 `
 
 func (q *Queries) GetStep(ctx context.Context, workflowID string, key string) (WorkflowStep, error) {
@@ -52,12 +200,19 @@ func (q *Queries) GetStep(ctx context.Context, workflowID string, key string) (W
 		&i.Loop,
 		&i.Round,
 		&i.MaxRounds,
+		&i.Question,
+		&i.WakeAt,
+		&i.SchemaJSON,
+		&i.Attempts,
+		&i.InputID,
+		&i.TurnID,
+		&i.ReleaseOrder,
 	)
 	return i, err
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id FROM workflows WHERE id = ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE id = ?
 `
 
 func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) {
@@ -81,12 +236,48 @@ func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) 
 		&i.UpdatedAt,
 		&i.MetaJSON,
 		&i.ChatID,
+		&i.Generation,
 	)
 	return i, err
 }
 
+const hasOpenQuestion = `-- name: HasOpenQuestion :one
+SELECT EXISTS (SELECT 1 FROM workflow_steps
+               WHERE workflow_id = ? AND kind = 'ask' AND state = 'pending')
+`
+
+func (q *Queries) HasOpenQuestion(ctx context.Context, workflowID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasOpenQuestion, workflowID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasOtherStepAtSequence = `-- name: HasOtherStepAtSequence :one
+SELECT EXISTS (SELECT 1 FROM workflow_steps
+               WHERE workflow_id = ? AND seq = ? AND step_key <> ?)
+`
+
+func (q *Queries) HasOtherStepAtSequence(ctx context.Context, workflowID string, seq int, key string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasOtherStepAtSequence, workflowID, seq, key)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasUnknownReleaseOrder = `-- name: HasUnknownReleaseOrder :one
+SELECT EXISTS (SELECT 1 FROM workflow_steps WHERE workflow_id = ? AND release_order < 0)
+`
+
+func (q *Queries) HasUnknownReleaseOrder(ctx context.Context, workflowID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnknownReleaseOrder, workflowID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listActiveWorkflows = `-- name: ListActiveWorkflows :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id FROM workflows WHERE state IN ('running', 'waiting') ORDER BY created_at, id
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE state IN ('running', 'waiting') ORDER BY created_at, id
 `
 
 func (q *Queries) ListActiveWorkflows(ctx context.Context) ([]Workflow, error) {
@@ -116,6 +307,7 @@ func (q *Queries) ListActiveWorkflows(ctx context.Context) ([]Workflow, error) {
 			&i.UpdatedAt,
 			&i.MetaJSON,
 			&i.ChatID,
+			&i.Generation,
 		); err != nil {
 			return nil, err
 		}
@@ -166,7 +358,7 @@ func (q *Queries) ListSavedWorkflows(ctx context.Context, ownerID string) ([]Sav
 }
 
 const listSteps = `-- name: ListSteps :many
-SELECT workflow_id, step_key, seq, kind, fingerprint, target_id, phase, label, state, output_json, created_at, updated_at, loop, round, max_rounds FROM workflow_steps WHERE workflow_id = ? ORDER BY seq, step_key
+SELECT workflow_id, step_key, seq, kind, fingerprint, target_id, phase, label, state, output_json, created_at, updated_at, loop, round, max_rounds, question, wake_at, schema_json, attempts, input_id, turn_id, release_order FROM workflow_steps WHERE workflow_id = ? ORDER BY seq, step_key
 `
 
 func (q *Queries) ListSteps(ctx context.Context, workflowID string) ([]WorkflowStep, error) {
@@ -194,6 +386,13 @@ func (q *Queries) ListSteps(ctx context.Context, workflowID string) ([]WorkflowS
 			&i.Loop,
 			&i.Round,
 			&i.MaxRounds,
+			&i.Question,
+			&i.WakeAt,
+			&i.SchemaJSON,
+			&i.Attempts,
+			&i.InputID,
+			&i.TurnID,
+			&i.ReleaseOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -209,7 +408,7 @@ func (q *Queries) ListSteps(ctx context.Context, workflowID string) ([]WorkflowS
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListWorkflows(ctx context.Context, ownerID string, limit int64) ([]Workflow, error) {
@@ -239,6 +438,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string, limit int64
 			&i.UpdatedAt,
 			&i.MetaJSON,
 			&i.ChatID,
+			&i.Generation,
 		); err != nil {
 			return nil, err
 		}
@@ -253,8 +453,53 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string, limit int64
 	return items, nil
 }
 
+const pendingTaskStep = `-- name: PendingTaskStep :one
+SELECT workflow_id, step_key, seq, kind, fingerprint, target_id, phase, label, state, output_json, created_at, updated_at, loop, round, max_rounds, question, wake_at, schema_json, attempts, input_id, turn_id, release_order FROM workflow_steps WHERE target_id = ? AND state = 'pending' AND input_id <> ''
+`
+
+func (q *Queries) PendingTaskStep(ctx context.Context, targetID string) (WorkflowStep, error) {
+	row := q.db.QueryRowContext(ctx, pendingTaskStep, targetID)
+	var i WorkflowStep
+	err := row.Scan(
+		&i.WorkflowID,
+		&i.Key,
+		&i.Seq,
+		&i.Kind,
+		&i.Fingerprint,
+		&i.TargetID,
+		&i.Phase,
+		&i.Label,
+		&i.State,
+		&i.OutputJSON,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Loop,
+		&i.Round,
+		&i.MaxRounds,
+		&i.Question,
+		&i.WakeAt,
+		&i.SchemaJSON,
+		&i.Attempts,
+		&i.InputID,
+		&i.TurnID,
+		&i.ReleaseOrder,
+	)
+	return i, err
+}
+
+const pendingTurnID = `-- name: PendingTurnID :one
+SELECT turn_id FROM workflow_steps WHERE target_id = ? AND state = 'pending' AND input_id <> ''
+`
+
+func (q *Queries) PendingTurnID(ctx context.Context, targetID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, pendingTurnID, targetID)
+	var turn_id string
+	err := row.Scan(&turn_id)
+	return turn_id, err
+}
+
 const recentWorkflowRuns = `-- name: RecentWorkflowRuns :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id FROM workflows WHERE owner_id = ? AND name = ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE owner_id = ? AND name = ?
 ORDER BY created_at DESC, id DESC LIMIT 20
 `
 
@@ -285,6 +530,7 @@ func (q *Queries) RecentWorkflowRuns(ctx context.Context, ownerID string, name s
 			&i.UpdatedAt,
 			&i.MetaJSON,
 			&i.ChatID,
+			&i.Generation,
 		); err != nil {
 			return nil, err
 		}
@@ -297,6 +543,52 @@ func (q *Queries) RecentWorkflowRuns(ctx context.Context, ownerID string, name s
 		return nil, err
 	}
 	return items, nil
+}
+
+const releaseStep = `-- name: ReleaseStep :one
+UPDATE workflow_steps SET release_order = CASE WHEN release_order = 0 THEN (
+  SELECT COALESCE(MAX(released.release_order), 0) + 1 FROM workflow_steps AS released
+  WHERE released.workflow_id = ?1 AND released.release_order > 0
+) ELSE release_order END
+WHERE workflow_steps.workflow_id = ?1 AND workflow_steps.step_key = ?2
+  AND workflow_steps.state IN ('done', 'failed') AND workflow_steps.release_order >= 0
+RETURNING release_order
+`
+
+func (q *Queries) ReleaseStep(ctx context.Context, workflowID string, key string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, releaseStep, workflowID, key)
+	var release_order int64
+	err := row.Scan(&release_order)
+	return release_order, err
+}
+
+const retryStep = `-- name: RetryStep :execrows
+UPDATE workflow_steps SET input_id = ?1, turn_id = '',
+    attempts = attempts + 1, updated_at = ?2
+WHERE workflow_id = ?3 AND step_key = ?4
+  AND input_id = ?5 AND state = 'pending' AND attempts < 2
+`
+
+type RetryStepParams struct {
+	NextInput  string
+	UpdatedAt  time.Time
+	WorkflowID string
+	Key        string
+	InputID    string
+}
+
+func (q *Queries) RetryStep(ctx context.Context, arg RetryStepParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryStep,
+		arg.NextInput,
+		arg.UpdatedAt,
+		arg.WorkflowID,
+		arg.Key,
+		arg.InputID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const saveSavedWorkflow = `-- name: SaveSavedWorkflow :exec
@@ -330,58 +622,10 @@ func (q *Queries) SaveSavedWorkflow(ctx context.Context, arg SaveSavedWorkflowPa
 	return err
 }
 
-const saveStep = `-- name: SaveStep :exec
-INSERT INTO workflow_steps (workflow_id, step_key, seq, kind, fingerprint, target_id, phase,
-                            label, state, output_json, created_at, updated_at, loop, round, max_rounds)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (workflow_id, step_key) DO UPDATE SET
-  target_id = excluded.target_id, state = excluded.state, output_json = excluded.output_json,
-  updated_at = excluded.updated_at
-`
-
-type SaveStepParams struct {
-	WorkflowID  string
-	Key         string
-	Seq         int
-	Kind        string
-	Fingerprint string
-	TargetID    string
-	Phase       string
-	Label       string
-	State       StepState
-	OutputJSON  string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Loop        string
-	Round       int
-	MaxRounds   int
-}
-
-func (q *Queries) SaveStep(ctx context.Context, arg SaveStepParams) error {
-	_, err := q.db.ExecContext(ctx, saveStep,
-		arg.WorkflowID,
-		arg.Key,
-		arg.Seq,
-		arg.Kind,
-		arg.Fingerprint,
-		arg.TargetID,
-		arg.Phase,
-		arg.Label,
-		arg.State,
-		arg.OutputJSON,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-		arg.Loop,
-		arg.Round,
-		arg.MaxRounds,
-	)
-	return err
-}
-
 const saveWorkflow = `-- name: SaveWorkflow :exec
 INSERT INTO workflows (id, owner_id, requested_by, name, title, source, args_json, resume_from,
-                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, result = excluded.result, error = excluded.error,
   logs = excluded.logs, log_seq = excluded.log_seq, updated_at = excluded.updated_at
@@ -405,6 +649,7 @@ type SaveWorkflowParams struct {
 	UpdatedAt   time.Time
 	MetaJSON    string
 	ChatID      string
+	Generation  int64
 }
 
 func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) error {
@@ -426,6 +671,25 @@ func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) erro
 		arg.UpdatedAt,
 		arg.MetaJSON,
 		arg.ChatID,
+		arg.Generation,
 	)
 	return err
+}
+
+const stepCounts = `-- name: StepCounts :one
+SELECT count(*) AS steps,
+       count(*) FILTER (WHERE kind IN ('task', 'reply') AND state = 'pending') AS tasks
+FROM workflow_steps WHERE workflow_id = ?
+`
+
+type StepCountsRow struct {
+	Steps int64
+	Tasks int64
+}
+
+func (q *Queries) StepCounts(ctx context.Context, workflowID string) (StepCountsRow, error) {
+	row := q.db.QueryRowContext(ctx, stepCounts, workflowID)
+	var i StepCountsRow
+	err := row.Scan(&i.Steps, &i.Tasks)
+	return i, err
 }

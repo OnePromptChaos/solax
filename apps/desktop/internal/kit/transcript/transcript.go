@@ -2,14 +2,15 @@ package transcript
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -24,28 +25,7 @@ const (
 	blockWorking
 )
 
-// Live is the text of a message or a thought that the agent still streams.
-type Live struct {
-	Thought bool
-	Text    string
-}
-
-func LiveItems[L ~struct {
-	Thought bool
-	Text    string
-}](m map[string]L) map[string]Live {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make(map[string]Live, len(m))
-	for id, l := range m {
-		out[id] = Live(l)
-	}
-	return out
-}
-
 type Block struct {
-	start *protocol.Event
 	kind  blockKind
 	key   string
 	text  string
@@ -62,8 +42,6 @@ const (
 	stepTool
 )
 
-// step is a thought or a tool call. call holds the merged updates of a tool
-// call; status is the status of either kind.
 type step struct {
 	id     string
 	kind   stepKind
@@ -78,105 +56,114 @@ func (s step) running() bool {
 	return s.status == acp.ToolCallStatusPending || s.status == acp.ToolCallStatusInProgress
 }
 
-func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block {
-	var t builder
-	started := map[string]time.Time{}
-	itemWork := map[string]*protocol.Event{}
-	var work *protocol.Event
-	for i := range evs {
-		e := &evs[i]
-		if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateRunning); ok || (work == nil && agentWork(e.Update)) {
-			work = e
+func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending ...protocol.PendingInput) []Block {
+	staged := make(map[acp.MessageID]bool, len(pending))
+	for _, in := range pending {
+		if in.MessageID != "" {
+			staged[acp.MessageID(in.MessageID)] = true
 		}
-		before := len(t.blocks)
-		var origin *protocol.Event
-		ends := false
+	}
+	children := map[acp.SessionID]acp.SessionUpdateSubagentUpdate{}
+	for _, e := range evs {
+		if sub, ok := e.Update.(acp.SessionUpdateSubagentUpdate); ok {
+			children[sub.SessionID] = sub
+		}
+	}
+	var t builder
+	thoughts := map[acp.MessageID]time.Time{}
+	tools := map[acp.ToolCallID]time.Time{}
+	turn := ""
+	ended := false
+	reported := false
+	for i, e := range evs {
+		if e.TurnID != "" && e.TurnID != turn {
+			if turn != "" {
+				t.endTurn(acp.StateUpdateIdle{})
+			}
+			turn, ended, reported = e.TurnID, false, false
+		}
+		chunk, streaming := live[i]
 		switch u := e.Update.(type) {
 		case acp.SessionUpdateUserMessage:
-			if text := strings.TrimSpace(protocol.Text(u.Content.Or(nil))); text != "" {
-				t.blocks = append(t.blocks, Block{kind: blockUser, key: string(u.MessageID), text: text})
+			reported = false
+			body := userBody(u.Content.Or(nil), chunk)
+			if !staged[u.MessageID] && body != "" {
+				t.blocks = append(t.blocks, Block{kind: blockUser, key: "user/" + string(u.MessageID), text: body})
 			}
-			ends = true
 		case acp.SessionUpdateAgentMessage:
-			id := string(u.MessageID)
-			content, done := u.Content.Get()
-			if !done {
-				started[id], itemWork[id] = e.At, work
+			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
+			if body != "" {
+				t.blocks = append(t.blocks, Block{kind: blockReply, key: "agent/" + string(u.MessageID), text: body, live: streaming})
+			}
+		case acp.SessionUpdateSessionMessage:
+			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
+			if body == "" {
 				continue
 			}
-			origin = itemWork[id]
-			if text := strings.TrimSpace(protocol.Text(content)); text != "" {
-				t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: text})
+			if ev, ok := childEvent(u, children); ok {
+				if _, ok := u.Meta.Or(nil)[protocol.ACPChildKey]; !ok {
+					ev.detail = body
+				}
+				t.blocks = append(t.blocks, Block{kind: blockEvent, key: "child/" + string(u.MessageID), ev: ev})
+			} else {
+				t.note(Block{key: "session/" + string(u.MessageID), text: body})
 			}
 		case acp.SessionUpdateAgentThought:
-			id := string(u.MessageID)
-			content, done := u.Content.Get()
-			if !done {
-				started[id], itemWork[id] = e.At, work
+			if u.Content.IsZero() && !streaming {
+				thoughts[u.MessageID] = e.At
 				continue
 			}
-			origin = itemWork[id]
-			text, d := strings.TrimSpace(protocol.Text(content)), took(started[id], e.At)
-			if text != "" || d > 0 {
-				t.addStep(step{id: id, kind: stepThought, text: text, status: acp.ToolCallStatusCompleted, took: d})
+			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
+			d := took(thoughts[u.MessageID], e.At)
+			if body == "" && (d == 0 || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
+				continue
 			}
+			status := acp.ToolCallStatusCompleted
+			if streaming {
+				status = acp.ToolCallStatusInProgress
+			}
+			t.addStep(step{id: "thought/" + string(u.MessageID), kind: stepThought, text: body, status: status, took: d})
 		case acp.SessionUpdateToolCallUpdate:
-			id := string(u.ToolCallID)
-			if _, ok := started[id]; !ok {
-				started[id], itemWork[id] = e.At, work
+			if _, ok := tools[u.ToolCallID]; !ok {
+				tools[u.ToolCallID] = e.At
 			}
-			origin = itemWork[id]
-			t.toolCall(u, took(started[id], e.At))
+			t.toolCall(u, took(tools[u.ToolCallID], e.At))
 		case acp.SessionUpdateCompactionUpdate:
 			if status, _ := u.Status.Get(); status == acp.CompactionStatusCompleted {
-				t.note(Block{key: string(u.CompactionID), text: locales.Compacted()})
+				t.note(Block{key: "compaction/" + string(u.CompactionID), text: locales.Compacted()})
 			}
 		case acp.SessionUpdateNotice:
 			if u.Severity != acp.NoticeSeverityInfo {
-				t.note(Block{key: noteKey(*e), text: u.Title, warn: true})
+				t.note(Block{key: "notice/" + strconv.Itoa(i), text: u.Title, warn: true})
 			}
 		case acp.SessionUpdateStateUpdate:
-			if idle, ok := u.Value.(acp.StateUpdateIdle); ok {
-				t.endTurn(idle)
-				if end, ok := idle.Value.(acp.IdleStateUpdateError); ok && end.Error != nil {
-					t.note(Block{key: "turn-" + e.TurnID, text: locales.TurnFailed(end.Error.Message), warn: true})
+			switch st := u.Value.(type) {
+			case acp.StateUpdateRunning:
+				ended, reported = false, false
+			case acp.StateUpdateRequiresAction:
+				ended = true
+			case acp.StateUpdateIdle:
+				t.endTurn(st)
+				if end, ok := st.Value.(acp.IdleStateUpdateError); ok && end.Error != nil && !reported {
+					t.note(Block{key: "turn/" + strconv.Itoa(i), text: locales.TurnFailed(end.Error.Message), warn: true})
+					reported = true
 				}
-				ends = true
+				ended = true
 			}
 		case acp.SessionUpdateCustom:
-			ends = protocol.LifecycleKind(u.SessionUpdate) == protocol.LifecycleExited
-		}
-		if len(t.blocks) > before {
-			b := &t.blocks[before]
-			if b.kind != blockUser {
-				b.start = earlierEvent(origin, work)
+			switch protocol.LifecycleKind(u.SessionUpdate) {
+			case protocol.LifecycleExited:
+				t.endTurn(acp.StateUpdateIdle{})
+				ended = true
+			case protocol.LifecycleReset:
+				t.note(Block{key: "reset/" + strconv.Itoa(i), text: locales.SessionReset()})
 			}
-			if b.kind == blockReply {
-				work = nil
-			}
-		}
-		if ends {
-			work = nil
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(live)) {
-		l := live[id]
-		start := earlierEvent(itemWork[id], work)
-		switch {
-		case l.Thought:
-			before := len(t.blocks)
-			t.addStep(step{id: id, kind: stepThought, text: l.Text, status: acp.ToolCallStatusInProgress})
-			if len(t.blocks) > before {
-				t.blocks[before].start = start
-			}
-		case strings.TrimSpace(l.Text) != "":
-			t.blocks = append(t.blocks, Block{kind: blockReply, key: id, text: l.Text, live: true, start: start})
-		}
-	}
-	if busy {
-		if last := len(t.blocks) - 1; last >= 0 && t.blocks[last].kind == blockSteps {
-			t.blocks[last].live = true
-		}
+	if !busy || ended {
+		t.endTurn(acp.StateUpdateIdle{})
+	} else if last := len(t.blocks) - 1; last >= 0 && t.blocks[last].kind == blockSteps {
+		t.blocks[last].live = true
 	}
 	for i := range t.blocks {
 		if b := &t.blocks[i]; b.kind == blockSteps && slices.ContainsFunc(b.steps, step.running) {
@@ -186,17 +173,7 @@ func eventBlocks(evs []protocol.Event, live map[string]Live, busy bool) []Block 
 	return t.blocks
 }
 
-// agentWork reports whether u is a part of the work of the agent in a turn.
-func agentWork(u acp.SessionUpdate) bool {
-	switch u.(type) {
-	case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought, acp.SessionUpdateToolCallUpdate,
-		acp.SessionUpdateCompactionUpdate, acp.SessionUpdatePlanUpdate:
-		return true
-	}
-	return false
-}
-
-func Activity(evs []protocol.Event, live map[string]Live) string {
+func Activity(evs []protocol.Event, live map[int]string) string {
 	if len(evs) == 0 {
 		return ""
 	}
@@ -210,27 +187,26 @@ func Activity(evs []protocol.Event, live map[string]Live) string {
 type builder struct {
 	blocks []Block
 	stepAt map[string]stepRef
+	open   map[stepRef]bool
 }
 
 type stepRef struct{ block, step int }
 
-// endTurn ends the steps that still run when a turn ends.
 func (t *builder) endTurn(idle acp.StateUpdateIdle) {
 	status := acp.ToolCallStatusCancelled
 	if _, ok := idle.Value.(acp.IdleStateUpdateEndTurn); ok {
 		status = acp.ToolCallStatusCompleted
 	}
-	for i := range t.blocks {
-		for j := range t.blocks[i].steps {
-			if s := &t.blocks[i].steps[j]; s.running() {
-				s.status = status
-			}
+	for at := range t.open {
+		s := &t.blocks[at.block].steps[at.step]
+		s.status = status
+		if s.kind == stepTool {
+			s.call.Status = optional.Of(status)
 		}
 	}
+	clear(t.open)
 }
 
-// toolCall merges u into the step of its tool call. took is the time since
-// the tool call started.
 func (t *builder) toolCall(u acp.SessionUpdateToolCallUpdate, took time.Duration) {
 	id := string(u.ToolCallID)
 	var call acp.SessionUpdateToolCallUpdate
@@ -246,30 +222,36 @@ func (t *builder) toolCall(u acp.SessionUpdateToolCallUpdate, took time.Duration
 }
 
 func (t *builder) addStep(s step) {
-	if at, ok := t.stepAt[s.id]; ok {
+	at, ok := t.stepAt[s.id]
+	if ok {
 		t.blocks[at.block].steps[at.step] = s
-		return
+	} else {
+		last := len(t.blocks) - 1
+		if last < 0 || t.blocks[last].kind != blockSteps {
+			t.blocks = append(t.blocks, Block{kind: blockSteps, key: "steps-" + s.id})
+			last++
+		}
+		if t.stepAt == nil {
+			t.stepAt = map[string]stepRef{}
+		}
+		b := &t.blocks[last]
+		at = stepRef{last, len(b.steps)}
+		t.stepAt[s.id] = at
+		b.steps = append(b.steps, s)
 	}
-	last := len(t.blocks) - 1
-	if last < 0 || t.blocks[last].kind != blockSteps {
-		t.blocks = append(t.blocks, Block{kind: blockSteps, key: "steps-" + s.id})
-		last++
+	if s.running() {
+		if t.open == nil {
+			t.open = map[stepRef]bool{}
+		}
+		t.open[at] = true
+	} else {
+		delete(t.open, at)
 	}
-	if t.stepAt == nil {
-		t.stepAt = map[string]stepRef{}
-	}
-	b := &t.blocks[last]
-	t.stepAt[s.id] = stepRef{last, len(b.steps)}
-	b.steps = append(b.steps, s)
 }
 
 func (t *builder) note(b Block) {
 	b.kind = blockNote
 	t.blocks = append(t.blocks, b)
-}
-
-func noteKey(e protocol.Event) string {
-	return "note-" + string(e.SessionID) + "-" + strings.TrimSpace(e.At.Format(time.RFC3339Nano))
 }
 
 func took(from, to time.Time) time.Duration {
@@ -279,194 +261,59 @@ func took(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-type lead struct {
-	start *protocol.Event
-	text  string
-	steps []step
+func ChatBlocks(evs []protocol.Event, live map[int]string, busy bool, pending ...protocol.PendingInput) []Block {
+	return eventBlocks(evs, live, busy, pending...)
 }
 
-func ChatBlocks(msgs []protocol.Message, evs []protocol.Event, live map[string]Live, busy bool, stagedInputs ...protocol.PendingInput) []Block {
-	var (
-		leads   []lead
-		pending lead
-		tail    []Block
-	)
-	for _, b := range eventBlocks(evs, live, busy) {
-		switch {
-		case b.kind == blockSteps:
-			if len(pending.steps) == 0 {
-				pending.start = b.start
-			}
-			pending.steps = append(pending.steps, b.steps...)
-		case b.kind == blockUser:
-			if len(pending.steps) > 0 {
-				leads = append(leads, pending)
-				pending = lead{}
-			}
-		case b.kind == blockReply && !b.live:
-			leads = append(leads, lead{earlierEvent(pending.start, b.start), b.text, pending.steps})
-			pending = lead{}
-		case b.kind == blockReply:
-			tail = append(tail, b)
-		}
+func userBody(content []acp.ContentBlock, chunk string) string {
+	body := strings.TrimSpace(protocol.Text(content) + chunk)
+	n := len(protocol.Images(content))
+	if n == 0 {
+		return body
 	}
-
-	staged := make(map[string]bool, len(stagedInputs))
-	for _, in := range stagedInputs {
-		if in.MessageID != "" {
-			staged[in.MessageID] = true
-		}
+	tag := "[image]"
+	if n > 1 {
+		tag = "[" + strconv.Itoa(n) + " images]"
 	}
-	var out []Block
-	inputs := chatInputEvents(msgs, evs)
-	received := make(map[string]time.Time)
-	insertWork := func(start *protocol.Event, blocks ...Block) {
-		at := len(out)
-		for start != nil && at > 0 && out[at-1].kind == blockUser {
-			id := out[at-1].key
-			if echo, ok := inputs[id]; ok {
-				if echo <= start.Seq {
-					break
-				}
-			} else if !start.At.IsZero() && !received[id].IsZero() && !received[id].After(start.At) {
-				break
-			} else if received[id].IsZero() || start.At.IsZero() {
-				break
-			}
-			at--
-		}
-		out = slices.Insert(out, at, blocks...)
+	if body == "" {
+		return tag
 	}
-	var carried lead
-	carry := func(l lead) {
-		if len(carried.steps) == 0 {
-			carried.start = l.start
-		}
-		carried.steps = append(carried.steps, l.steps...)
-	}
-	take := func(live bool) []Block {
-		steps := carried.steps
-		carried = lead{}
-		if len(steps) == 0 {
-			return nil
-		}
-		live = live || slices.ContainsFunc(steps, step.running)
-		return []Block{{kind: blockSteps, key: "steps-" + steps[0].id, steps: steps, live: live}}
-	}
-	walk := func(ls []lead) {
-		for _, l := range ls {
-			carry(l)
-			if l.text == "" {
-				start := carried.start
-				insertWork(start, take(false)...)
-			}
-		}
-	}
-	next := 0
-	for _, m := range msgs {
-		switch m.Author.Kind {
-		case "human":
-			if staged[m.ID] {
-				continue
-			}
-			received[m.ID] = m.CreatedAt
-			out = append(out, Block{kind: blockUser, key: m.ID, text: m.Text})
-		case "system":
-			if m.Kind == "session_reset" {
-				out = append(out, Block{kind: blockNote, key: m.ID, text: locales.SessionReset()})
-			} else if ev, ok := childEvent(m.Update); ok {
-				out = append(out, Block{kind: blockEvent, key: m.ID, ev: ev})
-			} else {
-				out = append(out, Block{kind: blockNote, key: m.ID, text: m.Text})
-			}
-		default:
-			text := strings.TrimSpace(m.Text)
-			reply := Block{kind: blockReply, key: m.ID, text: m.Text}
-			k := slices.IndexFunc(leads[next:], func(l lead) bool { return l.text == text })
-			if k < 0 {
-				insertWork(nil, reply)
-				continue
-			}
-			l := leads[next+k]
-			walk(leads[next : next+k])
-			carry(l)
-			next += k + 1
-			start := earlierEvent(carried.start, l.start)
-			insertWork(start, append(take(false), reply)...)
-		}
-	}
-	walk(leads[next:])
-	carry(pending)
-	start := carried.start
-	insertWork(start, take(busy)...)
-	for _, b := range tail {
-		insertWork(earlierEvent(start, b.start), b)
-	}
-	return out
+	return body + "\n" + tag
 }
 
-func earlierEvent(a, b *protocol.Event) *protocol.Event {
-	switch {
-	case a == nil:
-		return b
-	case b == nil:
-		return a
-	case a.Seq != 0 && b.Seq != 0:
-		if a.Seq <= b.Seq {
-			return a
-		}
-		return b
-	case !a.At.IsZero() && !b.At.IsZero():
-		if !b.At.Before(a.At) {
-			return a
-		}
-		return b
-	default:
-		return a
-	}
-}
-
-const legacyUserPrefix = "[user] "
-
-func chatInputEvents(msgs []protocol.Message, evs []protocol.Event) map[string]uint64 {
-	echoes := make(map[string][]uint64)
+func TaskBlocks(j protocol.Task, evs []protocol.Event, live map[int]string, pending ...protocol.PendingInput) []Block {
+	working := j.State.Active()
+	var prompt, reply, failure bool
 	for _, e := range evs {
-		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
-			if text := protocol.Text(u.Content.Or(nil)); text != "" {
-				echoes[text] = append(echoes[text], e.Seq)
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateUserMessage:
+			prompt = true
+		case acp.SessionUpdateAgentMessage:
+			reply = true
+		case acp.SessionUpdateStateUpdate:
+			switch st := u.Value.(type) {
+			case acp.StateUpdateRunning:
+				working, failure = j.State.Active(), false
+			case acp.StateUpdateIdle:
+				working = false
+				failed, ok := st.Value.(acp.IdleStateUpdateError)
+				failure = ok && failed.Error != nil
+			case acp.StateUpdateRequiresAction:
+				working = false
 			}
 		}
 	}
-	inputs := make(map[string]uint64)
-	for _, m := range msgs {
-		if m.Author.Kind != "human" {
-			continue
-		}
-		key := m.Text
-		if old := echoes[legacyUserPrefix+m.Text]; len(old) > 0 && (len(echoes[key]) == 0 || old[0] < echoes[key][0]) {
-			key = legacyUserPrefix + m.Text
-		}
-		if seqs := echoes[key]; len(seqs) > 0 {
-			inputs[m.ID] = seqs[0]
-			echoes[key] = seqs[1:]
-		}
+	blocks := eventBlocks(evs, live, working, pending...)
+	if !prompt && j.Prompt != "" {
+		blocks = slices.Insert(blocks, 0, Block{kind: blockUser, key: "prompt-" + j.ID, text: j.Prompt})
 	}
-	return inputs
-}
-
-func TaskBlocks(j protocol.Task, evs []protocol.Event, live map[string]Live) []Block {
-	blocks := eventBlocks(evs, live, j.State.Active())
-	prompt := strings.TrimSpace(j.Prompt)
-	if prompt != "" && !slices.ContainsFunc(blocks, func(b Block) bool { return b.kind == blockUser && b.text == prompt }) {
-		blocks = slices.Insert(blocks, 0, Block{kind: blockUser, key: "prompt-" + j.ID, text: prompt})
-	}
-	if len(evs) == 0 && j.Result != "" {
+	if !reply && j.Result != "" {
 		blocks = append(blocks, Block{kind: blockReply, key: "result-" + j.ID, text: j.Result})
 	}
-	if j.Error != "" {
+	if !failure && j.Error != "" {
 		blocks = append(blocks, Block{kind: blockNote, key: "error-" + j.ID, text: j.Error, warn: true})
 	}
-	return blocks
+	return WithWorking(blocks, working)
 }
 
 func WithWorking(blocks []Block, busy bool) []Block {

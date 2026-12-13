@@ -15,6 +15,27 @@ type Runtimes []protocol.RuntimeProbe
 type SessionRef struct{ *protocol.SessionRef }
 type EventPayload struct{ protocol.Event }
 type MessagePayload struct{ Update acp.SessionUpdate }
+type PromptBlocks []acp.ContentBlock
+type Question struct{ *protocol.WorkflowQuestion }
+
+func (q Question) Value() (driver.Value, error) {
+	if q.WorkflowQuestion == nil {
+		return "", nil
+	}
+	return jsonValue(q.WorkflowQuestion)
+}
+
+func (q *Question) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	q.WorkflowQuestion = nil
+	if len(b) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, &q.WorkflowQuestion)
+}
 
 func jsonValue(v any) (driver.Value, error) {
 	b, err := json.Marshal(v)
@@ -115,4 +136,24 @@ func (p *EventPayload) Scan(src any) error {
 		return err
 	}
 	return json.Unmarshal(b, &p.Event)
+}
+
+func (p PromptBlocks) Value() (driver.Value, error) {
+	if len(p) == 0 {
+		return "", nil
+	}
+	b, err := jsonv2.Marshal(p)
+	return string(b), err
+}
+
+func (p *PromptBlocks) Scan(src any) error {
+	b, err := jsonBytes(src)
+	if err != nil {
+		return err
+	}
+	*p = nil
+	if len(b) == 0 {
+		return nil
+	}
+	return jsonv2.Unmarshal(b, p, jsonv2.WithUnmarshalers(acp.Unmarshalers()))
 }

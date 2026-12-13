@@ -71,34 +71,37 @@ var zhHans = map[string]string{
 	"List recent tasks":                                                              "列出最近的任务",
 	"CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE":                                    "编号\tID\tAgent\t项目\t状态\t时长\t标题",
 	"Show the state and result of a task":                                            "显示任务的状态和结果",
-	"Send more input to the agent of a task (the task runs again)":                   "给任务的 Agent 补充输入（任务会再次运行）",
+	"Send more input for a task":                                                     "补充任务输入",
+	"sent your message about task %s to the Super Agent.\n":                          "已将你对任务 %s 的补充信息发送给超级 Agent。\n",
 	"sent to task %s (%s). The new result comes back when the agent is done.\n":      "已发送到任务 %s（%s）。Agent 完成后会返回新的结果。\n",
 	"Run TypeScript workflows that start and combine tasks on the server":            "运行 TypeScript 工作流：在服务器上启动并组合多个任务",
 	"Start a workflow script; it runs on the server and the result comes back later": "启动工作流脚本；它在服务器上运行，结果稍后返回",
-	"Start a workflow: a TypeScript file that exports\n\"async function run(wf, args)\". \"-\" reads the script from stdin. The\ncommand prints the workflow ID and returns at once; the server runs the\nscript and reports when it ends.\n\n--name runs a saved workflow instead of a file. --resume starts a new run\nthat reuses the successful steps of an earlier run and does the failed\nsteps again. Without a file or --name, it runs the script of the earlier\nrun again; without --args, it uses the args of the earlier run.": "启动工作流：一个导出\n\"async function run(wf, args)\" 的 TypeScript 文件。\"-\" 表示从标准输入读取脚本。\n命令会打印工作流 ID 并立即返回；服务器运行脚本，并在结束时报告。\n\n--name 运行已保存的工作流，而不是文件。--resume 启动一次新的运行，\n复用之前一次运行中成功的步骤，并重新执行失败的步骤。不给出文件或 --name 时，\n再次运行之前那次运行的脚本；不给出 --args 时，使用之前那次运行的 args。",
+	"Start a workflow: a TypeScript file that exports\n\"async function run(wf, args)\". \"-\" reads the script from stdin. The\ncommand prints the workflow ID and returns at once; the server runs the\nscript and reports when it ends.\n\n--name runs a saved workflow instead of a file. --resume starts a new run\nthat reuses matching successful task and reply results. It asks questions\nagain. Without a file or --name, it runs the script of the earlier\nrun again; without --args, it uses the args of the earlier run.": "启动工作流：一个导出\n\"async function run(wf, args)\" 的 TypeScript 文件。\"-\" 表示从标准输入读取脚本。\n命令会打印工作流 ID 并立即返回；服务器运行脚本，并在结束时报告。\n\n--name 运行已保存的工作流，而不是文件。--resume 启动一次新的运行，\n复用匹配的任务和回复的成功结果，并重新提问。不给出文件或 --name 时，\n再次运行之前那次运行的脚本；不给出 --args 时，使用之前那次运行的 args。",
 	"give a file or --name, not both":                                                     "请给出文件或 --name，不能同时给出",
 	"give a script file (\"-\": stdin), --name or --resume":                               "请给出脚本文件（\"-\"：标准输入）、--name 或 --resume",
 	"--args is not valid JSON":                                                            "--args 不是有效的 JSON",
 	"workflow %s started (%s). Do not wait for it: the result comes back when it ends.\n": "工作流 %s 已启动（%s）。不要等待：结束时会返回结果。\n",
 	"run the saved workflow with this name":                                               "运行这个名称的已保存工作流",
 	"the args of run(wf, args), as JSON":                                                  "run(wf, args) 的 args，JSON 格式",
-	"a workflow ID whose successful steps this run reuses":                                "一个工作流 ID，本次运行会复用它成功的步骤",
+	"reuse successful task and reply results from this workflow ID":                       "指定工作流 ID，复用其中成功的任务和回复结果",
 	"Keep a workflow script under its meta.name, to run again with --name":                "以 meta.name 保存工作流脚本，之后可以用 --name 再次运行",
 	"saved workflow %s.\n":                                                                "已保存工作流 %s。\n",
 	"List saved workflows and recent runs, or show one of them":                           "列出已保存的工作流和最近的运行，或显示其中一个",
 	"With no argument, list the saved workflows and the recent runs. With a\nworkflow ID (wfl_...), show that run: its state, steps, log and result.\nWith a name, show that saved workflow: its description, source and runs.": "不带参数时，列出已保存的工作流和最近的运行。给出工作流 ID（wfl_...）时，\n显示这次运行：状态、步骤、日志和结果。\n给出名称时，显示这个已保存的工作流：描述、源代码和运行记录。",
-	"Stop a workflow and its active tasks":       "停止工作流及其正在进行的任务",
-	"workflow %s is %s.\n":                       "工作流 %s 现在是%s。\n",
-	"Answer the question of a workflow (wf.ask)": "回答工作流的问题（wf.ask）",
-	"answered workflow %s; it goes on.\n":        "已回答工作流 %s，它会继续运行。\n",
-	"Saved workflows:":                           "已保存的工作流：",
-	"  (none)":                                   "  （无）",
-	"NAME\tDESCRIPTION":                          "名称\t描述",
-	"Recent runs:":                               "最近的运行：",
-	"ID\tSTATE\tAGE\tTITLE":                      "ID\t状态\t时间\t标题",
-	"workflow %s (%s): %s\n":                     "工作流 %s（%s）：%s\n",
-	"resumes: %s\n":                              "复用：%s\n",
-	"STEP\tKIND\tSTATE\tPHASE\tROUND\tTARGET":    "步骤\t类型\t状态\t阶段\t轮次\t目标",
+	"Stop a workflow and its active tasks":             "停止工作流及其正在进行的任务",
+	"workflow %s is %s.\n":                             "工作流 %s 现在是%s。\n",
+	"Answer a workflow question by step key":           "按步骤标识回答工作流的问题",
+	"question key from workflow list":                  "workflow list 显示的问题步骤标识",
+	"free-text answer or note for the selected choice": "自由文本回答或所选选项的备注",
+	"answered step %s of workflow %s\n":                "已回答步骤 %s 的问题，所属工作流为 %s。\n",
+	"Saved workflows:":                                 "已保存的工作流：",
+	"  (none)":                                         "  （无）",
+	"NAME\tDESCRIPTION":                                "名称\t描述",
+	"Recent runs:":                                     "最近的运行：",
+	"ID\tSTATE\tAGE\tTITLE":                            "ID\t状态\t时间\t标题",
+	"workflow %s (%s): %s\n":                           "工作流 %s（%s）：%s\n",
+	"resumes: %s\n":                                    "复用：%s\n",
+	"STEP\tKIND\tSTATE\tPHASE\tROUND\tTARGET":          "步骤\t类型\t状态\t阶段\t轮次\t目标",
 	"log:":                              "日志：",
 	"error: %s\n":                       "错误：%s\n",
 	"result:":                           "结果：",
@@ -108,32 +111,37 @@ var zhHans = map[string]string{
 	"source:":                           "源代码：",
 	"steered task %s (%s).\n":           "已引导任务 %s（%s）当前的这一轮。\n",
 	"add the input to the running turn": "把输入加入正在运行的这一轮",
-	`Send more input to the agent of a task.
+	`Send more input for a task.
 
-By default the input starts a new turn after the current one, and its
-result comes back to you. With --steer, the input goes into the turn that
-runs now, before the next model call; the turn keeps its owner. A task that
-does not run gets a steer as a normal reply.`: `向任务的 Agent 发送更多输入。
+For a task you started, the input starts a new turn after the current one.
+Use --steer to add the input to the current turn if the agent is busy.
 
-默认情况下，输入会在当前这一轮之后开始新的一轮，结果会返回给你。
-使用 --steer 时，输入会进入正在运行的这一轮，在下一次模型调用之前生效；
-这一轮的归属不变。对没有在运行的任务，--steer 会按普通回复处理。`,
+For a task the Super Agent started, the Super Agent receives your message
+and decides how to continue. Only a workflow can reply to its own tasks.`: `补充任务输入。
+
+如果任务由你发起，输入会在当前这一轮结束后开始新的一轮。
+如果 Agent 正在工作，使用 --steer 可以把输入加入当前这一轮。
+
+如果任务由超级 Agent 发起，超级 Agent 会收到你的消息并决定如何继续。
+如果任务由工作流发起，只有该工作流能回复任务。`,
 	"Stop a task":   "停止一个任务",
 	"task %s: %s\n": "任务 %s：%s\n",
 	"Print the stored agent events of a task":               "打印任务已保存的 Agent 事件",
+	"the server did not identify the task session":          "服务器未提供任务会话信息",
+	"the server did not finish the task history":            "服务器未完整返回任务历史记录",
 	"task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n": "任务：    %s\nAgent：   %s\n状态：    %s\n创建时间：%s\n",
 	"error:   %s\n": "错误：    %s\n",
 	"prompt:\n%s\n": "提示词：\n%s\n",
 	"result:\n%s\n": "结果：\n%s\n",
-	"Follow all agent events, tasks and Super Agent messages live": "实时查看所有 Agent 事件、任务和超级 Agent 消息",
-	"also print streamed deltas":                                   "同时打印流式增量",
-	"stream: %v; reconnecting\n":                                   "事件流：%v；正在重连\n",
-	"you":                                                          "你",
-	"system":                                                       "系统",
+	"Follow all agent events, tasks and Super Agent messages live":  "实时查看所有 Agent 事件、任务和超级 Agent 消息",
+	"also print streamed deltas":                                    "同时打印流式增量",
+	"stream: %v; reconnecting\n":                                    "事件流：%v；正在重连\n",
+	"system":                                                        "系统",
 	"Talk to the Super Agent (each input line is one message)":      "与超级 Agent 对话（每行输入是一条消息）",
 	"chat ID to talk in (default: main chat)":                       "指定对话 ID（默认：主对话）",
 	"start a new chat conversation":                                 "新建一个对话",
-	"  · task %s (%s): %s\n":                                        "  · 任务 %s（%s）：%s\n",
+	"could not create a chat: %v":                                   "无法新建对话：%v",
+	"the server did not identify the chat":                          "服务器未提供对话信息",
 	"send:":                                                         "发送：",
 	"Machines that run a daemon":                                    "运行守护进程的机器",
 	"Approve a pending machine by the code that its daemon printed": "用守护进程打印的配对码审批一台待审批的机器",

@@ -92,17 +92,28 @@ func MergeToolCall(prev, next acp.SessionUpdateToolCallUpdate) acp.SessionUpdate
 	if len(next.RawOutput) > 0 {
 		prev.RawOutput = next.RawOutput
 	}
-	if m, ok := next.Meta.Get(); ok {
-		merged := maps.Clone(prev.Meta.Or(nil))
-		if merged == nil {
-			merged = acp.Meta{}
-		}
-		maps.Copy(merged, m)
-		prev.Meta = optional.Of(merged)
-	} else if next.Meta.IsNull() {
-		prev.Meta = next.Meta
-	}
+	prev.Meta = MergeMeta(prev.Meta, next.Meta)
 	return prev
+}
+
+func MergeMeta(prev, next optional.Value[acp.Meta]) optional.Value[acp.Meta] {
+	if next.IsZero() {
+		return prev
+	}
+	patch, ok := next.Get()
+	if !ok {
+		return next
+	}
+	out := make(acp.Meta, len(prev.Or(nil))+len(patch))
+	maps.Copy(out, prev.Or(nil))
+	for k, v := range patch {
+		if v.Kind() == 'n' {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+	}
+	return optional.Of(out)
 }
 
 func replace[T any](dst *optional.Value[T], src optional.Value[T]) {

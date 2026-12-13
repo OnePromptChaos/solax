@@ -44,16 +44,6 @@ func RequireKind(kinds ...auth.Kind) gin.HandlerFunc {
 	}
 }
 
-func RequireSuper() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if cl := Claims(c); cl.Kind != auth.KindAgent || !cl.Super {
-			Abort(c, errs.ErrForbidden)
-			return
-		}
-		c.Next()
-	}
-}
-
 func RequireClientOrSuper() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		cl := Claims(c)

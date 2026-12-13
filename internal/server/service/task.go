@@ -12,41 +12,20 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func Dispatch(ctx context.Context, a model.Actor, agentRef, projectRef, prompt string) (model.Task, error) {
-	if err := requireManager(a); err != nil {
-		return model.Task{}, err
-	}
-	var (
-		j        model.Task
-		launched bool
-	)
-	err := model.Atomic(ctx, func(tx *model.Queries) (err error) {
-		j, launched, err = dispatch(ctx, tx, a, agentRef, projectRef, prompt, "")
-		return err
-	})
-	if err != nil {
-		return model.Task{}, err
-	}
-	dispatched(ctx, j, launched)
-	return j, nil
-}
-
-func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, projectRef, prompt, workflow string) (j model.Task, launched bool, err error) {
+func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, projectRef, prompt string, images []acp.ContentBlockImage, taskID, inputID string) (j model.Task, launched bool, err error) {
 	prompt = strings.TrimSpace(prompt)
-	if prompt == "" {
+	if prompt == "" && len(images) == 0 {
 		return model.Task{}, false, fmt.Errorf("%w: empty prompt", errs.ErrInvalid)
 	}
-	ag, err := resolveAgentRef(ctx, tx, a, agentRef)
+	ag, err := taskAgent(ctx, tx, a, agentRef)
 	if err != nil {
 		return model.Task{}, false, err
-	}
-	if ag.Role == model.RoleSuper {
-		return model.Task{}, false, fmt.Errorf("%w: %q is the Super Agent; send it a message instead", errs.ErrInvalid, ag.Name)
 	}
 	if err := permitCommand(ctx, tx, ag, "", prompt); err != nil {
 		return model.Task{}, false, err
 	}
-	title := clip(firstLine(prompt), 80)
+	label := promptLabel(prompt, images)
+	title := clip(firstLine(label), 80)
 	var p model.Project
 	if strings.TrimSpace(projectRef) == "" {
 		if p, err = launchProject(ctx, tx, a, ag, title); err != nil {
@@ -60,17 +39,18 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, p
 	if err != nil {
 		return model.Task{}, false, err
 	}
-	var chatID string
-	if a.Kind == model.AuthorSuper && a.SessionID != "" {
-		if chatID, err = resolveChatID(ctx, tx, a.OwnerID, a.SessionID); err != nil {
-			return model.Task{}, false, err
-		}
+	chatID, err := parentChatID(ctx, tx, a)
+	if err != nil {
+		return model.Task{}, false, err
 	}
 	now := clock()
 	j = model.Task{
-		ID: model.NewIDAt(model.PrefixTask, now), Number: int(num), OwnerID: a.OwnerID, AgentID: ag.ID, ProjectID: p.ID, SessionID: model.NewIDAt(model.PrefixSession, now),
-		RequestedBy: a.Kind, TurnBy: a.Kind, WorkflowID: workflow, ChatID: chatID, Title: title, Prompt: prompt, State: model.TaskQueued,
+		ID: taskID, Number: int(num), OwnerID: a.OwnerID, AgentID: ag.ID, ProjectID: p.ID, SessionID: model.NewIDAt(model.PrefixSession, now),
+		RequestedBy: a.Kind, TurnBy: a.Kind, ChatID: chatID, Title: title, Prompt: label, State: model.TaskQueued,
 		CreatedAt: now, UpdatedAt: now,
+	}
+	if a.Kind == model.AuthorWorkflow {
+		j.WorkflowID = a.ID
 	}
 	if err := tx.SaveSession(ctx, model.SaveSessionParams{ID: j.SessionID, AgentID: ag.ID, TaskID: j.ID, State: model.SessionStopped, UpdatedAt: now}); err != nil {
 		return model.Task{}, false, err
@@ -78,7 +58,18 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, p
 	if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 		return model.Task{}, false, err
 	}
-	return j, launched, tx.AddInput(ctx, model.AddInputParams{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: protocol.ModePrompt, Author: a.Kind, Text: prompt, CreatedAt: now})
+	return j, launched, tx.AddInput(ctx, model.AddInputParams{ID: inputID, SessionID: j.SessionID, Mode: protocol.ModePrompt, Author: a.Kind, Text: prompt, BlocksJSON: imageBlocks(images), CreatedAt: now})
+}
+
+func taskAgent(ctx context.Context, tx *model.Queries, a model.Actor, ref string) (model.Agent, error) {
+	ag, err := resolveAgentRef(ctx, tx, a, ref)
+	if err != nil {
+		return model.Agent{}, err
+	}
+	if ag.Role == model.RoleSuper {
+		return model.Agent{}, fmt.Errorf("%w: %q is the Super Agent; send it a message instead", errs.ErrInvalid, ag.Name)
+	}
+	return ag, nil
 }
 
 func projectFor(ctx context.Context, tx *model.Queries, a model.Actor, ag model.Agent, projectRef string) (model.Project, error) {
@@ -103,31 +94,9 @@ func dispatched(ctx context.Context, j model.Task, launched bool) {
 	Wake()
 }
 
-func FollowUp(ctx context.Context, a model.Actor, taskID, text string, mode protocol.InputMode) (model.Task, error) {
-	if err := requireManager(a); err != nil {
-		return model.Task{}, err
-	}
-	var (
-		j    model.Task
-		post afterCommit
-	)
-	err := model.Atomic(ctx, func(tx *model.Queries) (err error) {
-		post = nil
-		j, err = followUp(ctx, tx, a, taskID, text, mode, &post)
-		return err
-	})
-	if err != nil {
-		return model.Task{}, err
-	}
-	post.run()
-	publishTask(ctx, j)
-	Wake()
-	return j, nil
-}
-
-func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, text string, mode protocol.InputMode, post *afterCommit) (model.Task, error) {
+func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, text string, images []acp.ContentBlockImage, mode protocol.InputMode, inputID string, post *afterCommit) (model.Task, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(images) == 0 {
 		return model.Task{}, fmt.Errorf("%w: empty text", errs.ErrInvalid)
 	}
 	switch mode {
@@ -138,6 +107,31 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 	j, err := ownedTask(ctx, tx, a, taskID)
 	if err != nil {
 		return model.Task{}, err
+	}
+	if a.Kind == model.AuthorWorkflow {
+		if j.ID != taskID || j.WorkflowID != a.ID || a.ID == "" {
+			return model.Task{}, fmt.Errorf("%w: task %s does not belong to workflow %s", errs.ErrForbidden, taskID, a.ID)
+		}
+		if !j.State.Terminal() {
+			return model.Task{}, fmt.Errorf("%w: task %s has a pending turn", errs.ErrConflict, j.ID)
+		}
+	} else if j.WorkflowID != "" || j.RequestedBy == model.AuthorWorkflow {
+		return model.Task{}, fmt.Errorf("%w: only the workflow can send input to task %s", errs.ErrConflict, j.ID)
+	} else if j.RequestedBy == model.AuthorSuper {
+		if j.ChatID == "" {
+			return model.Task{}, fmt.Errorf("%w: task %s has no recorded parent chat", errs.ErrForbidden, j.ID)
+		}
+		if a.Kind == model.AuthorHuman {
+			_, err := sendToSuperChat(ctx, tx, a, j.ChatID, text, images, mode, protocol.PublicSessionID("task", j.ID), post)
+			return j, err
+		}
+		chat, err := tx.GetOwnedChat(ctx, a.OwnerID, j.ChatID)
+		if err != nil {
+			return model.Task{}, err
+		}
+		if a.SessionID == "" || chat.SessionID != a.SessionID {
+			return model.Task{}, fmt.Errorf("%w: only the parent chat can send input to task %s", errs.ErrForbidden, j.ID)
+		}
 	}
 	if j.State == model.TaskCancelled {
 		return model.Task{}, fmt.Errorf("%w: task %s is cancelled", errs.ErrConflict, j.ID)
@@ -152,7 +146,7 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 	mode = inputMode(j.State, mode)
 	turnBy, note := turnAfterInput(j, a.Kind, mode)
 	if note {
-		if _, err := superInput(ctx, tx, j.OwnerID, j.ChatID, protocol.ModeNote, inputNote(j, ag.Name, mode, text)); err != nil {
+		if _, err := superInput(ctx, tx, j.OwnerID, j.ChatID, protocol.ModeNote, inputNote(j, ag.Name, mode, promptLabel(text, images))); err != nil {
 			return model.Task{}, err
 		}
 	}
@@ -164,14 +158,23 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 	if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 		return model.Task{}, err
 	}
-	if err := tx.AddInput(ctx, model.AddInputParams{ID: model.NewIDAt(model.PrefixInput, now), SessionID: j.SessionID, Mode: mode, Author: a.Kind, Text: text, CreatedAt: now}); err != nil {
+	if err := tx.AddInput(ctx, model.AddInputParams{ID: inputID, SessionID: j.SessionID, Mode: mode, Author: a.Kind, Text: text, BlocksJSON: imageBlocks(images), CreatedAt: now}); err != nil {
 		return model.Task{}, err
 	}
 	ses, err := tx.GetSession(ctx, j.SessionID)
 	if err != nil {
 		return model.Task{}, err
 	}
-	return j, queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post)
+	if err := queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post); err != nil {
+		return model.Task{}, err
+	}
+	if a.Kind != model.AuthorWorkflow {
+		post.add(func() {
+			publishTask(context.WithoutCancel(ctx), j)
+			Wake()
+		})
+	}
+	return j, nil
 }
 
 func permitCommand(ctx context.Context, db *model.Queries, ag model.Agent, sessionID, text string) error {
@@ -212,49 +215,11 @@ func commandsFor(ctx context.Context, db *model.Queries, ag model.Agent, session
 	return nil, nil
 }
 
-func CancelTask(ctx context.Context, a model.Actor, taskID string) (model.Task, error) {
-	if err := requireManager(a); err != nil {
-		return model.Task{}, err
-	}
-	var (
-		j    model.Task
-		post afterCommit
-	)
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		post = nil
-		var err error
-		if j, err = ownedTask(ctx, tx, a, taskID); err != nil {
-			return err
-		}
-		j, err = cancelTask(ctx, tx, a, j, &post)
-		return err
-	})
-	if err != nil {
-		return model.Task{}, err
-	}
-	post.run()
-	return j, nil
-}
-
 func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.Task, post *afterCommit) (model.Task, error) {
 	if j.State.Terminal() && j.State != model.TaskDone {
 		return j, nil
 	}
-	pending, err := tx.ListPendingInputs(ctx, j.SessionID)
-	if err != nil {
-		return j, err
-	}
-	ids := make([]string, len(pending))
-	for i, in := range pending {
-		ids[i] = in.ID
-	}
-	if err := tx.MarkInputsSent(ctx, ids); err != nil {
-		return j, err
-	}
-	if err := tx.MarkInputsConsumed(ctx, ids); err != nil {
-		return j, err
-	}
-	if _, err := tx.ConsumeSentInputs(ctx, j.SessionID); err != nil {
+	if err := tx.RetireSessionInputs(ctx, j.SessionID); err != nil {
 		return j, err
 	}
 	j.State, j.UpdatedAt = model.TaskCancelled, clock()
@@ -269,6 +234,11 @@ func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.T
 	if err != nil {
 		return j, err
 	}
+	if j.WorkflowID != "" {
+		if err := finishTaskStep(ctx, tx, &j, ag, post); err != nil {
+			return j, err
+		}
+	}
 	if err := queueSessionInputsFor(ctx, tx, j.OwnerID, ses, ag, post); err != nil {
 		return j, err
 	}
@@ -278,14 +248,14 @@ func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.T
 		if ses.Live && Online(ag.MachineID) {
 			_ = CloseSession(ctx, ag.MachineID, cancelled.SessionID)
 		}
-		Publish(ctx, cancelled.OwnerID, PushTask, wireTask(ctx, cancelled))
+		Publish(ctx, cancelled.OwnerID, PushTask, WireTask(ctx, cancelled))
 		if cancelled.WorkflowID != "" {
 			WakeWorkflow(cancelled.WorkflowID)
 		}
 	})
 	if mode := cancelMode(j, a.Kind); mode != "" {
 		head := fmt.Sprintf("[task %s] agent %s: cancelled by the user", taskTag(j), ag.Name)
-		return j, toSuper(ctx, tx, model.Message{OwnerID: j.OwnerID, ChatID: j.ChatID, Text: head, Payload: model.MessagePayload{Update: taskChild(j, ag.Name)}}, "", mode, post)
+		return j, taskReport(ctx, tx, j, "Cancelled by the user", head, mode, post)
 	}
 	return j, nil
 }
@@ -330,10 +300,10 @@ func taskTag(j model.Task) string {
 }
 
 func publishTask(ctx context.Context, j model.Task) {
-	Publish(ctx, j.OwnerID, PushTask, wireTask(ctx, j))
+	Publish(ctx, j.OwnerID, PushTask, WireTask(ctx, j))
 }
 
-func wireTask(ctx context.Context, j model.Task) protocol.Task {
+func WireTask(ctx context.Context, j model.Task) protocol.Task {
 	ag, _ := model.Read.GetAgent(ctx, j.AgentID)
 	var project string
 	if j.ProjectID != "" {

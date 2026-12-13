@@ -12,15 +12,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func StartWorkflow(c *gin.Context) {
-	var r protocol.StartWorkflowRequest
-	if !bind(c, &r) {
-		return
-	}
-	w, err := service.StartWorkflow(c.Request.Context(), middleware.Actor(c), r)
-	reply(c, http.StatusAccepted, model.WireWorkflow(w, nil, false), err)
-}
-
 func SaveWorkflow(c *gin.Context) {
 	var r protocol.SaveWorkflowRequest
 	if !bind(c, &r) {
@@ -61,18 +52,4 @@ func GetWorkflow(c *gin.Context) {
 		Saved: &saved,
 		Runs:  mapAll(runs, func(w model.Workflow) protocol.Workflow { return model.WireWorkflow(w, nil, false) }),
 	}, err)
-}
-
-func CancelWorkflow(c *gin.Context) {
-	w, err := service.CancelWorkflow(c.Request.Context(), middleware.Actor(c), c.Param("workflow"))
-	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
-}
-
-func AnswerWorkflow(c *gin.Context) {
-	var r protocol.AnswerRequest
-	if !bind(c, &r) {
-		return
-	}
-	w, err := service.AnswerWorkflow(c.Request.Context(), middleware.Actor(c), c.Param("workflow"), r.Choice, r.Text)
-	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
 }

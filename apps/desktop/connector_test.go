@@ -38,7 +38,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	cn2 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn2, nil)
 	tt = ui.NewTester(cn2.sh.View, 1360, 860)
-	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.Chat || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
+	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.ChatPath("cht_main") || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
 		t.Fatalf("restored %q beside %q: %q", loc, cn2.sh.Location(), tt.Texts())
 	}
 	cn2.sh.Open(route.Workflow("wfl_1"))
@@ -53,7 +53,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	cn3 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn3, nil)
 	tt = ui.NewTester(cn3.sh.View, 1360, 860)
-	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.Chat || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
+	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.ChatPath("cht_main") || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
 		t.Fatalf("after the server moved: location %q: %q", cn3.sh.Location(), tt.Texts())
 	}
 }

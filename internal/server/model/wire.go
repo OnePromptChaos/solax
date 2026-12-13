@@ -50,13 +50,6 @@ func WireChat(c Chat) protocol.Chat {
 	}
 }
 
-func WireMessage(m Message) protocol.Message {
-	return protocol.Message{
-		ID: m.ID, ChatID: m.ChatID, Seq: m.Seq, Author: protocol.Author{Kind: string(m.AuthorKind), ID: m.AuthorID},
-		Kind: string(m.Kind), Text: m.Text, Update: m.Payload.Update, CreatedAt: m.CreatedAt,
-	}
-}
-
 func WirePendingInput(in Input) protocol.PendingInput {
 	state := protocol.InputQueued
 	if in.Sent {
@@ -70,7 +63,7 @@ func WirePendingInput(in Input) protocol.PendingInput {
 
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
-		ID: w.ID, Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: w.ResumeFrom,
+		ID: w.ID, ChatID: w.ChatID, Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: w.ResumeFrom,
 		State: w.State, Error: w.Error, Logs: w.Logs, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Result != "" {
@@ -82,7 +75,8 @@ func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow
 		for _, s := range steps {
 			ws := protocol.WorkflowStep{
 				Key: s.Key, Seq: s.Seq, Kind: s.Kind, Target: s.TargetID, Phase: s.Phase, Label: s.Label,
-				Loop: s.Loop, Round: s.Round, MaxRounds: s.MaxRounds, State: s.State,
+				Question: s.Question.WorkflowQuestion,
+				Loop:     s.Loop, Round: s.Round, MaxRounds: s.MaxRounds, State: s.State,
 				CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 			}
 			if s.OutputJSON != "" {

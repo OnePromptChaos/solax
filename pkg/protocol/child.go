@@ -13,16 +13,11 @@ const (
 	ChildWorkflow ChildKind = "workflow"
 )
 
-const metaChild = metaPrefix + "child"
+const ACPChildKey = metaPrefix + "child"
 
-// Child holds the facts about a child of the super agent that ACP has no
-// member for. A child is a task or a workflow that the super agent started.
-// Its state is reported as an ACP subagent_update: the session ID is the ID
-// of the task or the workflow, and the title is the agent of the task or the
-// title of the workflow. Child is in the _meta of the update under
-// "solax.dev/child".
 type Child struct {
-	Kind ChildKind `json:"kind"`
+	State string    `json:"state,omitzero"`
+	Kind  ChildKind `json:"kind"`
 	// Code is the display code of a task, for example "T-12".
 	Code string `json:"code,omitzero"`
 	// Question is the question of a workflow that waits for an answer.
@@ -35,14 +30,14 @@ func ChildUpdate(id, title string, c Child, state acp.StateUpdate) acp.SessionUp
 		SessionID: acp.SessionID(id),
 		Title:     optional.Of(title),
 		State:     optional.Of(state),
-		Meta:      optional.Of(meta(metaChild, c)),
+		Meta:      optional.Of(meta(ACPChildKey, c)),
 	}
 }
 
 // ChildOf returns the child that u reports, and false if u is not about a
 // child of the super agent.
 func ChildOf(u acp.SessionUpdateSubagentUpdate) (Child, bool) {
-	return readMeta[Child](u.Meta.Or(nil), metaChild)
+	return readMeta[Child](u.Meta.Or(nil), ACPChildKey)
 }
 
 // ChildState returns s, the state of a task or a workflow, as an ACP state.

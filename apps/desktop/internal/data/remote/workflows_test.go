@@ -32,6 +32,7 @@ func TestWorkflowLoad(t *testing.T) {
 	release()
 	l.until("first load", func() bool { _, ok := s.Workflow("wfl_1"); return ok })
 	l.until("second load", func() bool { return !s.data.items["wfl_1"].loading })
+	l.until("workflow replay", func() bool { return s.data.sessions["workflow/wfl_1"].loaded })
 	if n := sv.count(path); n != 2 {
 		t.Fatalf("loads = %d, want 2", n)
 	}

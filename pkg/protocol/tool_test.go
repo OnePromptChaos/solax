@@ -57,6 +57,10 @@ func TestMergeToolCall(t *testing.T) {
 	if len(start.Meta.Or(nil)) != 1 {
 		t.Fatalf("merge changed the _meta of its input: %v", start.Meta.Or(nil))
 	}
+	removed := protocol.MergeToolCall(got, acp.SessionUpdateToolCallUpdate{ToolCallID: "c1", Meta: optional.Of(acp.Meta{"example.org/key": []byte("null")})})
+	if _, ok := removed.Meta.Or(nil)["example.org/key"]; ok || len(removed.Meta.Or(nil)) != 1 || len(got.Meta.Or(nil)) != 2 {
+		t.Fatalf("null patch did not remove only one key: %+v", removed.Meta)
+	}
 	cleared := protocol.MergeToolCall(got, acp.SessionUpdateToolCallUpdate{ToolCallID: "c1", Meta: optional.Null[acp.Meta]()})
 	if !cleared.Meta.IsNull() {
 		t.Fatalf("null _meta did not clear it: %+v", cleared.Meta)

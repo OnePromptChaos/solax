@@ -13,10 +13,10 @@ import (
 
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/server/desktop"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/router"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/internal/server/stream"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -38,7 +38,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 	}
 	defer model.Close()
 	auth.SetSecret([]byte("secret"))
-	srv := httptest.NewServer(router.New(http.NotFoundHandler(), stream.New()))
+	srv := httptest.NewServer(router.New(http.NotFoundHandler(), desktop.New()))
 	defer srv.Close()
 
 	owner, err := service.InitOwner(ctx)

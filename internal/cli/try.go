@@ -129,6 +129,8 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 		switch s := u.Value.(type) {
 		case acp.StateUpdateRunning:
 			line += " running " + string(protocol.CauseOf(s))
+		case acp.StateUpdateRequiresAction:
+			line += " requires_action"
 		case acp.StateUpdateIdle:
 			line += " " + s.Value.Tag()
 			switch end := s.Value.(type) {
@@ -144,11 +146,31 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 			}
 		}
 	case acp.SessionUpdateUserMessage:
-		line += " " + short(protocol.Text(u.Content.Or(nil)))
+		text := protocol.Text(u.Content.Or(nil))
+		if n := len(protocol.Images(u.Content.Or(nil))); n > 0 {
+			tag := "[image]"
+			if n > 1 {
+				tag = fmt.Sprintf("[%d images]", n)
+			}
+			if text == "" {
+				text = tag
+			} else {
+				text += " " + tag
+			}
+		}
+		line += " " + short(text)
 	case acp.SessionUpdateAgentMessage:
 		line += " " + short(protocol.Text(u.Content.Or(nil)))
 	case acp.SessionUpdateAgentThought:
 		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateSessionMessage:
+		line += fmt.Sprintf(" %s → %s %s", u.SenderSessionID.Or(""), u.RecipientSessionID.Or(""), short(protocol.Text(u.Content.Or(nil))))
+	case acp.SessionUpdateSubagentUpdate:
+		line += " " + childSummary(u)
+	case acp.SessionUpdateSessionMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateUserMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
 	case acp.SessionUpdateAgentMessageChunk:
 		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
 	case acp.SessionUpdateAgentThoughtChunk:
@@ -171,6 +193,32 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 		line += fmt.Sprintf(" [%s] %s: %s", u.Severity, protocol.NoticeCode(u), u.Title)
 	}
 	fmt.Fprintln(w, line)
+}
+
+func childSummary(u acp.SessionUpdateSubagentUpdate) string {
+	obj, _, _ := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
+	parts := []string{first(obj.Code, string(u.SessionID))}
+	if state, ok := u.State.Get(); ok {
+		name := state.Tag()
+		switch s := state.(type) {
+		case acp.StateUpdateRequiresAction:
+			name = "waiting"
+		case acp.StateUpdateIdle:
+			switch s.Value.(type) {
+			case acp.IdleStateUpdateEndTurn:
+				name = "done"
+			case acp.IdleStateUpdateCancelled:
+				name = "cancelled"
+			case acp.IdleStateUpdateError:
+				name = "failed"
+			}
+		}
+		parts = append(parts, T(name))
+	}
+	if title := u.Title.Or(""); title != "" {
+		parts = append(parts, short(title))
+	}
+	return strings.Join(parts, " ")
 }
 
 func tokens(u *acp.Usage) string {

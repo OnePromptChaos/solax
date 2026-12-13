@@ -10,10 +10,17 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+type RuntimeEvent struct {
+	SessionID string
+	TaskID    string
+	Super     bool
+	Event     protocol.Event
+}
+
 func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
 	var (
 		owner string
-		note  protocol.SessionEventNote
+		note  RuntimeEvent
 		task  *model.Task
 		fresh = true
 		wake  bool
@@ -34,15 +41,30 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 			return err
 		}
 		owner = m.OwnerID
-		note = protocol.SessionEventNote{SessionID: ses.ID, Agent: ag.Name, TaskID: ses.TaskID, Super: ag.Role == model.RoleSuper, Event: ev}
+		note = RuntimeEvent{SessionID: ses.ID, TaskID: ses.TaskID, Super: ag.Role == model.RoleSuper, Event: ev}
 		if protocol.ChannelOf(ev.Update) != protocol.ChannelReliable {
 			return nil
 		}
 		if fresh, err = tx.AddSessionEvent(ctx, ev); err != nil || !fresh {
 			return err
 		}
-		now := clock()
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
+		var j model.Task
+		if ses.TaskID != "" {
+			if j, err = tx.GetTask(ctx, ses.TaskID); err != nil {
+				return err
+			}
+			if j.WorkflowID != "" {
+				ok, err := matchStepTurn(ctx, tx, j.ID, ev)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return tx.SaveSession(ctx, model.SaveSessionParams(ses))
+				}
+			}
+		}
+		now := clock()
 		var consumed int64
 		var stateChanged bool
 		switch u := ev.Update.(type) {
@@ -100,10 +122,6 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 		if ses.TaskID == "" {
 			return superEvent(ctx, tx, ses, ev, &post)
 		}
-		j, err := tx.GetTask(ctx, ses.TaskID)
-		if err != nil {
-			return err
-		}
 		if changed := applyTaskEvent(&j, ev); !changed {
 			return nil
 		}
@@ -113,6 +131,11 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 		}
 		task = &j
 		if j.State.Terminal() {
+			if j.WorkflowID != "" {
+				if err := finishTaskStep(ctx, tx, task, ag, &post); err != nil || !task.State.Terminal() {
+					return err
+				}
+			}
 			return taskFinished(ctx, tx, j, ag, &post)
 		}
 		return nil
@@ -121,11 +144,11 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 		return err
 	}
 	if fresh {
-		Publish(ctx, owner, PushSession, note)
+		Publish(ctx, owner, RuntimeUpdate, note)
 	}
 	post.run()
 	if task != nil {
-		Publish(ctx, owner, PushTask, wireTask(ctx, *task))
+		Publish(ctx, owner, PushTask, WireTask(ctx, *task))
 		if task.State.Terminal() {
 			wake = true
 		}
@@ -149,22 +172,6 @@ func sessionOn(ctx context.Context, db *model.Queries, machineID, sessionID stri
 		return model.Session{}, fmt.Errorf("session %s: %w", sessionID, errs.ErrForbidden)
 	}
 	return ses, nil
-}
-
-func SessionEvents(ctx context.Context, a model.Actor, sessionID string, after int64, limit int) ([]model.EventPayload, error) {
-	if err := requireManager(a); err != nil {
-		return nil, err
-	}
-	var out []model.EventPayload
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
-		if _, _, _, err := ownedSession(ctx, tx, a, sessionID); err != nil {
-			return err
-		}
-		var err error
-		out, err = tx.ListSessionEvents(ctx, sessionID, after, model.Limit(limit))
-		return err
-	})
-	return out, err
 }
 
 func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {
@@ -204,6 +211,9 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID s
 		if in.SessionID != sessionID {
 			return errs.ErrNotFound
 		}
+		if in.Author == model.AuthorWorkflow {
+			return fmt.Errorf("%w: workflow input belongs to an active step", errs.ErrConflict)
+		}
 		if in.Sent || in.Batch != "" {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
@@ -215,14 +225,16 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID s
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
 		if in.MessageID != "" {
+			msg, err := tx.GetMessage(ctx, in.MessageID)
+			if err != nil {
+				return err
+			}
+			if err := owned(a, msg.OwnerID); err != nil {
+				return err
+			}
 			if err := tx.DeleteMessage(ctx, m.OwnerID, in.MessageID); err != nil {
 				return err
 			}
-			msgID := in.MessageID
-			owner := m.OwnerID
-			post.add(func() {
-				Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
-			})
 		}
 		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
 	})
@@ -255,6 +267,9 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID st
 		}
 		if in.SessionID != sessionID {
 			return errs.ErrNotFound
+		}
+		if in.Author == model.AuthorWorkflow {
+			return fmt.Errorf("%w: workflow input belongs to an active step", errs.ErrConflict)
 		}
 		if in.Sent || in.Batch != "" {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)

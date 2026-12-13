@@ -47,13 +47,6 @@ func (p *Page) View(r *ui.Route) {
 	inPanel := widget.InPanel()
 	rev := widget.Track(p.rem)
 
-	// Each route page is mounted once per task ID, so reset the draft for a newly opened task.
-	draft := p.draft
-	if draft.Peek() != "" {
-		c := ui.Current()
-		c.Post(func() { draft.Set("") })
-	}
-
 	r.Title(func() string {
 		_ = rev.Get()
 		if j, ok := p.rem.Task(id); ok {
@@ -104,7 +97,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
 		},
 		Actions: func() {
-			ui.Show(func() bool { return task().State.Active() }, func() {
+			ui.Show(func() bool { return task().State.Active() && p.rem.TaskAccess(task()).CanClose }, func() {
 				widget.Button(locales.TaskCancel(), widget.PlainButton, false, func() {
 					p.askCancel(peekTask())
 				})
@@ -114,13 +107,20 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 
 	p.viewer.View(func() []transcript.Block {
 		j := task()
-		ses := p.rem.Session(j.SessionID)
-		return transcript.WithWorking(
-			transcript.TaskBlocks(j, ses.Events, transcript.LiveItems(ses.Live)),
-			j.State.Active(),
-		)
+		ses := p.rem.TaskSession(j)
+		return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
 	}, nil)
 
+	draft := ui.NewSignal("")
+	sending := ui.NewSignal(false)
+	p.draft = draft
+	ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
+		p.composer(task, peekTask, draft, sending)
+	})
+}
+
+func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[string], sending *ui.Signal[bool]) {
+	viaSuper := func() bool { return p.rem.TaskAccess(task()).ViaSuper }
 	canSteer := func() bool {
 		j := task()
 		return j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
@@ -128,7 +128,10 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 
 	widget.PendingTray(widget.PendingSpec{
 		Inputs: func() []protocol.PendingInput {
-			return p.rem.Session(task().SessionID).Inputs
+			if viaSuper() {
+				return nil
+			}
+			return p.rem.TaskSession(task()).Inputs
 		},
 		CanSteer: canSteer,
 		ShowFrom: true,
@@ -143,22 +146,39 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			switch {
 			case j.State == protocol.TaskCancelled:
 				return locales.TaskWasCancelled()
+			case viaSuper():
+				return locales.TaskViaSuper()
 			case j.State == protocol.TaskRunning:
 				return locales.TaskQueue(j.Agent)
 			}
 			return locales.TaskFollowUp(j.Agent)
 		},
-		Draft:    p.draft,
-		Commands: func() []command.Command { return p.rem.TaskCommands(task()) },
+		Draft: draft,
+		Busy:  sending.Get,
+		Commands: func() []command.Command {
+			if viaSuper() {
+				return nil
+			}
+			return p.rem.TaskCommands(task())
+		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
-		CanStop:  func() bool { return task().State == protocol.TaskRunning },
+		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
 		Info: func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				p.place(task)
+				ui.Show(viaSuper, func() { widget.Chip(locales.TaskViaSuper(), widget.MarkQuiet) }, func() { p.place(task) })
 			})
 		},
-		Send: func(body string) { p.followUp(id, body) },
-		Stop: func() { p.interrupt(id) },
+		Send: func(body string) {
+			before := draft.Peek()
+			sending.Set(true)
+			p.rem.SendTask(peekTask(), body, func(err error) {
+				sending.Set(false)
+				if err == nil && draft.Peek() == before {
+					draft.Set("")
+				}
+			})
+		},
+		Stop: func() { p.interrupt(peekTask()) },
 	}.View()
 }
 
@@ -167,32 +187,16 @@ func (p *Page) askCancel(j protocol.Task) {
 	p.confirm.Ask(widget.Question{
 		Title: locales.TaskCancelQuestion(), Detail: locales.TaskCancelDetail(j.Agent, j.Title),
 		Action: locales.TaskCancel(), Keep: locales.TaskKeep(), Destroy: true,
-		Run: func() {
-			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-				nj, err := c.CancelTask(ctx, id)
-				return func() { p.rem.UpsertTask(nj) }, err
-			}, nil)
-		},
+		Run: func() { p.rem.CloseSession("task", id) },
 	})
 }
 
-func (p *Page) followUp(id, body string) {
-	p.draft.Set("")
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		nj, err := c.FollowUp(ctx, id, body)
-		return func() { p.rem.UpsertTask(nj) }, err
-	}, nil)
-}
-
-func (p *Page) interrupt(id string) {
+func (p *Page) interrupt(j protocol.Task) {
 	if p.stopping {
 		return
 	}
 	p.stopping = true
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		nj, err := c.InterruptTask(ctx, id)
-		return func() { p.rem.UpsertTask(nj) }, err
-	}, func(error) { p.stopping = false })
+	p.rem.InterruptTask(j, func(error) { p.stopping = false })
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {

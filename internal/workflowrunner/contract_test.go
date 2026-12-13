@@ -1,4 +1,4 @@
-package workflow
+package workflowrunner
 
 import (
 	"context"
@@ -11,10 +11,11 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/js"
+	"github.com/austiecodes/solax/internal/workflowrpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const dtsPath = "../../assets/plugins/shared/skills/solax-workflow/references/workflow.d.ts"
+const dtsPath = "../assets/plugins/shared/skills/solax-workflow/references/workflow.d.ts"
 
 func readDTS(t *testing.T) string {
 	t.Helper()
@@ -97,9 +98,9 @@ export function keys() { return Object.keys(makeWf({})).sort(); }`, js.Limits{})
 func TestDTSMatchesGoTypes(t *testing.T) {
 	dts := readDTS(t)
 	for name, v := range map[string]any{
-		"TaskOutcome":    outcome{},
+		"TaskOutcome":    workflowrpc.TaskOutcome{},
 		"TaskOpts":       taskOpts{},
-		"AgentInfo":      agentInfo{},
+		"AgentInfo":      workflowrpc.AgentInfo{},
 		"RecalledObject": protocol.Object{},
 		"WorkflowMeta":   protocol.WorkflowMeta{},
 	} {

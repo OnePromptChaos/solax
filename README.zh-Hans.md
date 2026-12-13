@@ -8,7 +8,9 @@ Solax 是一个用于超级 Agent 工作流的应用。
 
 Solax 借鉴了 [Multica](https://multica.ai)、[Alma](https://alma.now)、[Kero](https://kero.sh) 等优秀应用的设计。
 
-> **状态**：早期开发中。
+感谢 EGOIST 和 [MyGo](https://github.com/egoist/mygo) 的贡献者。借助 MyGo，我们可以完全用 Go 编写 Solax 的原生 macOS 界面。
+
+> **状态**：早期开发中。**后续版本会有不兼容的变更。**
 
 ## 工作原理
 
@@ -110,16 +112,24 @@ solax task reply <task-id> /compact   # 压缩任务的上下文
 
 ## 工作流
 
-工作流是一个在服务器上、在沙箱中运行的 TypeScript 脚本。它用 `wf.task` 启动任务，用 `wf.parallel` 让多个任务同时运行，用 `wf.ask` 向你提问。
+工作流是一个 TypeScript 脚本。服务器用同一个 `solax` 可执行文件为每个活跃的工作流启动独立进程。进程使用内置的纯 Go 引擎执行脚本，通过 [ACP 标准输入输出](api/workflow.md) 与服务器通信。无需安装 Node.js、npm 或额外的运行器。
+
+脚本用 `wf.task` 启动任务，用 `wf.parallel` 让多个任务同时运行，用 `wf.ask` 向你提问。
+
+运行器意外退出时，服务器最多自动重启运行器 3 次。恢复沿用原来的运行 ID 和截止时间，并按原来的顺序返回并行步骤的结果。脚本报错会直接结束运行。
+
+从数据库 v25 升级到 v26 前，请先结束活跃的工作流。旧版本没有记录返回顺序。若仍在运行的工作流已有两个或更多完成或失败的步骤，恢复时会将该工作流标记为失败并保留历史。
 
 ```sh
 solax workflow run review.ts --args '{"pkg":"internal/auth"}'
 solax workflow list
-solax workflow answer <wfl-id> "<choice>"
+solax workflow list <wfl-id>
+solax workflow answer <wfl-id> --step <key> "<choice>" [--text "<note>"]
+solax workflow answer <wfl-id> --step <key> --text "<answer>"
 solax workflow cancel <wfl-id>
 ```
 
-`solax workflow save review.ts` 以脚本的 `meta.name` 保存它；`solax workflow run --name <name>` 会再次运行它。`--resume <wfl-id>` 会启动一次新的运行，复用之前某次运行的步骤，例如在你修好脚本之后。超级 Agent 会自己用 `solax-workflow` 技能编写并运行工作流。
+`solax workflow save review.ts` 以脚本的 `meta.name` 保存它。`solax workflow run --name <name>` 会再次运行它。`--resume <wfl-id>` 会启动一次新的运行，只复用匹配且成功的任务和回复结果。问题会重新提出，计时器会重新开始。只有本次运行创建的任务可以接收新回复。超级 Agent 会自己用 `solax-workflow` 技能编写并运行工作流。
 
 `meta.phases` 是脚本的计划，`wf.phase(title)` 开始其中的每个阶段。每次运行都会保存自己的计划：`solax workflow list <wfl-id>` 会打印它，桌面应用会把每个阶段显示为已完成、运行中、计划中、已跳过或未到达。
 
@@ -207,6 +217,6 @@ go test ./internal/server/model/... ./internal/server/service
 ## 致谢
 
 - [Multica](https://multica.ai)：服务器、本地守护进程和 CLI；Agent 使用和人相同的 CLI。
+- 桌面应用使用 EGOIST 的 [MyGo 模块](https://github.com/egoist/mygo/blob/main/go.mod) 中的 `ui` 包构建界面，用 `i18n` 包管理翻译。
 - [Kero](https://kero.sh)（EGOIST）：桌面布局、命令面板和主题。
-- [MyGo](https://github.com/egoist/mygo)（EGOIST）：桌面应用使用的原生 UI 工具包。
 - [Alma](https://alma.now)，以及其他优秀的应用。

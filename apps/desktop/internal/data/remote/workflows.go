@@ -33,6 +33,9 @@ func (s *State) Workflow(ref string) (protocol.WorkflowItem, bool) {
 			return c.Workflow(ctx, ref)
 		}, e.set)
 	}
+	if e.value.Run != nil {
+		s.openWorkflow(*e.value.Run)
+	}
 	return e.value, e.found()
 }
 
@@ -65,6 +68,9 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 		}
 	}
 	d.markItem(w.ID)
+	if w.State == protocol.WorkflowWaiting {
+		s.openWorkflow(w)
+	}
 	if w.Name != "" {
 		d.markItem(w.Name)
 	}
@@ -105,4 +111,27 @@ func (d *data) markItem(ref string) {
 	if e := d.items[ref]; e != nil {
 		e.dirty = true
 	}
+}
+
+func (s *State) workflowRoot(w protocol.Workflow) string {
+	id := s.publicID("workflow", w.ID)
+	if obj := s.data.objects[id]; obj.RootID != "" {
+		return obj.RootID
+	}
+	if w.ChatID != "" {
+		return s.publicID("chat", w.ChatID)
+	}
+	return id
+}
+
+func (s *State) openWorkflow(w protocol.Workflow) {
+	s.selectSession("workflow", w.ID, s.workflowRoot(w), "")
+}
+
+func (s *State) CanCancelWorkflow(w protocol.Workflow) bool {
+	id := s.publicID("workflow", w.ID)
+	if s.data.objects[id].ReadOnly {
+		return false
+	}
+	return s.workflowRoot(w) == id || s.link != nil && s.link.cancel[id]
 }

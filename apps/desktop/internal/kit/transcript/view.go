@@ -200,6 +200,13 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
+					if j.Agent != "" {
+						out.name = j.Agent
+					}
+					if ev.detail != "" {
+						out.detail = ev.detail
+						return out
+					}
 					if j.Number > 0 {
 						out.detail = j.Label(j.Title)
 						return out
@@ -208,6 +215,8 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 				}
 			}
 			switch {
+			case ev.detail != "":
+				out.detail = ev.detail
 			case code == "":
 				out.detail = title
 			case title == "":
@@ -223,6 +232,8 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 				w, known = v.Run(ev.id)
 			}
 			switch {
+			case ev.detail != "":
+				out.detail = ev.detail
 			case ev.question != "":
 				out.svg, out.detail, out.question = icon.Question, ev.question, true
 				if !known || w.State == protocol.WorkflowWaiting {

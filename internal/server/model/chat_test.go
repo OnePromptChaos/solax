@@ -35,13 +35,13 @@ func TestChatOrderAndScope(t *testing.T) {
 		t.Fatalf("default = %+v, %v, want %+v", got, err, a)
 	}
 	for limit, want := range map[int][]string{0: {c.ID, b.ID, a.ID}, 2: {c.ID, b.ID}} {
-		rows, err := Read.ListChatStates(ctx, a.OwnerID, Limit(limit))
+		rows, err := Read.ListPublicRoots(ctx, ListPublicRootsParams{OwnerID: a.OwnerID, PageSize: Limit(limit)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
 		for _, c := range rows {
-			got = append(got, c.Chat.ID)
+			got = append(got, c.ObjectID)
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("limit %d: got %v, want %v", limit, got, want)
@@ -53,7 +53,7 @@ func TestChatOrderAndScope(t *testing.T) {
 	if _, err := Read.GetChatBySession(ctx, ""); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("empty session: got %v, want not found", err)
 	}
-	if chats, err := Read.ListChatStates(ctx, "own_missing", Limit(0)); err != nil || chats != nil {
+	if chats, err := Read.ListPublicRoots(ctx, ListPublicRootsParams{OwnerID: "own_missing", PageSize: Limit(0)}); err != nil || chats != nil {
 		t.Fatalf("unknown owner: got %+v, %v, want nil, nil", chats, err)
 	}
 }

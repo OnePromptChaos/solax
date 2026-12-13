@@ -2,13 +2,10 @@ package protocol
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
 type Machine struct {
@@ -164,11 +161,6 @@ func ParseTaskNumber(ref string) (int, bool) {
 	return n, true
 }
 
-type FollowUpRequest struct {
-	Text string `json:"text"`
-	Mode string `json:"mode,omitempty"`
-}
-
 type DispatchRequest struct {
 	Agent   string `json:"agent"`
 	Project string `json:"project,omitempty"`
@@ -225,18 +217,6 @@ type SessionInputsNote struct {
 	Inputs    []PendingInput `json:"inputs"`
 }
 
-type MessageDeleted struct {
-	ID string `json:"id"`
-}
-
-type SessionEventNote struct {
-	SessionID string `json:"session_id"`
-	Agent     string `json:"agent"`
-	TaskID    string `json:"task_id,omitempty"`
-	Super     bool   `json:"super,omitempty"`
-	Event     Event  `json:"event"`
-}
-
 type Push struct {
 	Event   string          `json:"event"`
 	Payload json.RawMessage `json:"payload,omitempty"`
@@ -250,56 +230,6 @@ type Chat struct {
 	Queued    bool      `json:"queued,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type CreateChatRequest struct {
-	Title string `json:"title,omitempty"`
-}
-
-type RenameChatRequest struct {
-	Title string `json:"title"`
-}
-
-// Message is a message in a super chat. Text is for people and agents.
-// Update holds the facts of a system message for programs, for example the
-// ChildUpdate of a task that the super agent started.
-type Message struct {
-	ID        string            `json:"id"`
-	ChatID    string            `json:"chat_id,omitempty"`
-	Seq       int64             `json:"seq"`
-	Author    Author            `json:"author"`
-	Kind      string            `json:"kind"`
-	Text      string            `json:"text"`
-	Update    acp.SessionUpdate `json:"update,omitzero"`
-	CreatedAt time.Time         `json:"created_at"`
-}
-
-// messageFields encodes a Message with encoding/json/v2, which the ACP types
-// need.
-type messageFields Message
-
-func (m Message) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(messageFields(m)) }
-
-func (m *Message) UnmarshalJSON(data []byte) error {
-	return jsonv2.Unmarshal(data, (*messageFields)(m), jsonv2.WithUnmarshalers(acp.Unmarshalers()))
-}
-
-type Author struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id,omitempty"`
-}
-
-type TextRequest struct {
-	Text   string `json:"text"`
-	Mode   string `json:"mode,omitempty"`
-	ChatID string `json:"chat_id,omitempty"`
-}
-
-type SuperMessagesQuery struct {
-	Since  int64  `form:"since"`
-	Limit  int    `form:"limit"`
-	ChatID string `form:"chat_id"`
-	Latest bool   `form:"latest"`
 }
 
 type Object struct {
@@ -342,6 +272,7 @@ func (s WorkflowState) Terminal() bool {
 
 type Workflow struct {
 	ID          string          `json:"id"`
+	ChatID      string          `json:"chat_id,omitempty"`
 	Name        string          `json:"name,omitempty"`
 	Title       string          `json:"title"`
 	RequestedBy string          `json:"requested_by"`
@@ -366,19 +297,25 @@ const (
 )
 
 type WorkflowStep struct {
-	Key       string          `json:"key"`
-	Seq       int             `json:"seq"`
-	Kind      string          `json:"kind"`
-	Target    string          `json:"target,omitempty"`
-	Phase     string          `json:"phase,omitempty"`
-	Label     string          `json:"label,omitempty"`
-	Loop      string          `json:"loop,omitempty"`
-	Round     int             `json:"round,omitempty"`
-	MaxRounds int             `json:"max_rounds,omitempty"`
-	State     StepState       `json:"state"`
-	Output    json.RawMessage `json:"output,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	Key       string            `json:"key"`
+	Seq       int               `json:"seq"`
+	Kind      string            `json:"kind"`
+	Target    string            `json:"target,omitempty"`
+	Question  *WorkflowQuestion `json:"question,omitempty"`
+	Phase     string            `json:"phase,omitempty"`
+	Label     string            `json:"label,omitempty"`
+	Loop      string            `json:"loop,omitempty"`
+	Round     int               `json:"round,omitempty"`
+	MaxRounds int               `json:"max_rounds,omitempty"`
+	State     StepState         `json:"state"`
+	Output    json.RawMessage   `json:"output,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
+
+type WorkflowQuestion struct {
+	Prompt  string   `json:"prompt"`
+	Options []string `json:"options,omitempty"`
 }
 
 type SavedWorkflow struct {
@@ -412,6 +349,7 @@ type SaveWorkflowRequest struct {
 }
 
 type AnswerRequest struct {
-	Choice string `json:"choice"`
-	Text   string `json:"text,omitempty"`
+	StepKey string `json:"step_key"`
+	Choice  string `json:"choice,omitempty"`
+	Text    string `json:"text,omitempty"`
 }

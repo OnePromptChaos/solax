@@ -172,7 +172,7 @@ func TestStatus(t *testing.T) {
 func TestRun(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.want(t,
-		locales.WorkflowQuestion(), "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
+		locales.WorkflowQuestion(), "The review still fails after 5 rounds. Keep the branch?", "keep", "drop", locales.Dismiss(),
 		locales.WorkflowProgress(), locales.WorkflowGraph(), locales.WorkflowRail(), "Code", "Review", "Ship", locales.WorkflowWaitsForAnswer(), "fix", locales.WorkflowRoundsOf(2, 3), "R2", "R2 · fix round 2",
 		locales.WorkflowLog(), "round 3: 1 issues", locales.WorkflowScript(), locales.WorkflowCancel(),
 	)
@@ -199,14 +199,18 @@ func TestCancel(t *testing.T) {
 	}
 }
 
-func TestOpenQuestionAndResult(t *testing.T) {
-	q, ok := openQuestion(sampleRun(time.Now(), "wfl_1"))
-	if !ok || q.Prompt == "" || len(q.Options) != 2 {
-		t.Fatalf("openQuestion = %+v %v", q, ok)
-	}
-	if _, ok := openQuestion(sampleRun(time.Now(), "wfl_2")); ok {
-		t.Fatal("a done run has an open question")
-	}
+func TestParallelQuestions(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	w := snap.Items["wfl_1"].Run
+	w.Steps = append(w.Steps, protocol.WorkflowStep{
+		Key: "second", Kind: "ask", State: protocol.StepPending,
+		Question: &protocol.WorkflowQuestion{Prompt: "Which version?", Options: []string{"stable", "preview"}},
+	})
+	f := open(t, local.New("", nil), snap, route.Workflow(w.ID))
+	f.want(t, "keep", "drop", "Which version?", "stable", "preview")
+}
+
+func TestResultText(t *testing.T) {
 	for raw, want := range map[string]string{
 		`"plain text"`: "plain text",
 		`{"a":1}`:      "{\n  \"a\": 1\n}",

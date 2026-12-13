@@ -14,11 +14,11 @@ import (
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/delivery"
+	"github.com/austiecodes/solax/internal/server/desktop"
 	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/router"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/internal/server/stream"
 	"github.com/austiecodes/solax/internal/server/workflow"
 )
 
@@ -53,6 +53,7 @@ func initClient(ctx context.Context, cfg Config, clientName string, recoverOwner
 
 type App struct {
 	Handler http.Handler
+	desktop *desktop.Server
 	hub     *hub.Hub
 	loop    *delivery.Loop
 	runner  *workflow.Runner
@@ -62,12 +63,12 @@ type App struct {
 func New(secret []byte, log *slog.Logger) *App {
 	auth.SetSecret(secret)
 	h := hub.New(log)
-	st := stream.New()
+	d := desktop.New()
 	loop := delivery.New(h, log)
 
 	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
 	service.Online, service.Disconnect = h.Online, h.Disconnect
-	service.Publish = st.Publish
+	service.Publish = d.Publish
 	service.IssueToken = auth.IssueToken
 	service.Wake = loop.Kick
 
@@ -76,7 +77,8 @@ func New(secret []byte, log *slog.Logger) *App {
 	service.RunWorkflow, service.StopWorkflow, service.WakeWorkflow = runner.Start, runner.Stop, runner.Wake
 
 	return &App{
-		Handler: router.New(h, st),
+		Handler: router.New(h, d),
+		desktop: d,
 		hub:     h,
 		loop:    loop,
 		runner:  runner,
@@ -85,6 +87,7 @@ func New(secret []byte, log *slog.Logger) *App {
 }
 
 func (a *App) Close() {
+	a.desktop.Close()
 	a.hub.Close()
 	a.runner.Close()
 }

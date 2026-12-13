@@ -14,11 +14,11 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 	ctx := context.Background()
 	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
 
-	j1, err := service.Dispatch(ctx, e.human, "coder", "", "first task")
+	j1, err := dispatchTask(ctx, e.human, "coder", "", "first task")
 	if err != nil {
 		t.Fatal(err)
 	}
-	j2, err := service.Dispatch(ctx, e.human, "coder", "", "second task")
+	j2, err := dispatchTask(ctx, e.human, "coder", "", "second task")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,14 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 		}
 	}
 
-	cancelled, err := service.CancelTask(ctx, e.human, "T-2")
+	target, err := service.Task(ctx, e.human, "T-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CloseACPRuntime(ctx, e.human, protocol.PublicSessionID("task", target.ID)); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, err := service.Task(ctx, e.human, "T-2")
 	if err != nil {
 		t.Fatalf("CancelTask(T-2): %v", err)
 	}

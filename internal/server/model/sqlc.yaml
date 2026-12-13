@@ -15,6 +15,7 @@ sql:
         rename:
           step_key: Key
           object_id: Object
+          business_id: ObjectID
         overrides:
           - column: agents.runtime
             go_type: github.com/austiecodes/solax/pkg/protocol.Kind
@@ -48,6 +49,8 @@ sql:
             go_type: {type: bool}
           - column: inputs.system
             go_type: {type: bool}
+          - column: inputs.blocks_json
+            go_type: {type: PromptBlocks}
           - column: messages.author_kind
             go_type: {type: AuthorKind}
           - column: messages.kind
@@ -78,9 +81,27 @@ sql:
             go_type: {type: AuthorKind}
           - column: workflow_steps.state
             go_type: {type: StepState}
+          - column: workflow_steps.question
+            go_type: {type: Question}
           - column: workflow_steps.seq
             go_type: {type: int}
           - column: workflow_steps.round
             go_type: {type: int}
           - column: workflow_steps.max_rounds
             go_type: {type: int}
+          - column: public_sessions.read_only
+            go_type: {type: bool}
+          - column: public_sessions.awaited
+            go_type: {type: bool}
+          - column: public_sessions.is_default
+            go_type: {type: bool}
+          - column: public_sessions.busy
+            go_type: {type: bool}
+          - column: public_sessions.queued
+            go_type: {type: bool}
+          - column: acp_drafts.actor_kind
+            go_type: {type: AuthorKind}
+          - column: public_events.payload
+            go_type: {type: EventPayload}
+          - column: acp_prompts.content_json
+            go_type: {type: PromptBlocks}
