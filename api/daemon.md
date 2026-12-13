@@ -9,7 +9,9 @@ The daemon opens `GET /v1/daemon` with its machine bearer token. The
 server authenticates the HTTP upgrade. The server then acts as the ACP
 client and the daemon acts as the ACP agent. Each WebSocket text message
 contains one JSON-RPC 2.0 object. Use a string or an integer request ID.
-Responses can arrive out of order. Notifications have no ID.
+Responses can arrive out of order. Notifications have no ID. The transport
+uses the shared `acprpc.Peer` codec with an 8 MiB frame limit, up to 256
+concurrent requests in each direction, and `$/cancel_request` cancellation.
 
 ## Connection
 

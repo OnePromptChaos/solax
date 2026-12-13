@@ -29,10 +29,14 @@ func TestConcurrentCalls(t *testing.T) {
 			return
 		}
 		defer ws.Close()
-		c := &conn{ws: ws, done: make(chan struct{}), pending: make(map[string]chan acprpc.Message)}
+		c := newConn("mch_test", ws)
+		c.deadline.Store(int64(readTimeout))
+		c.ready = true
 		defer close(c.done)
 		ready <- c
-		_ = h.readLoop(r.Context(), c)
+		_ = c.peer.Serve(r.Context(), rejectClientRequest, func(m acprpc.Message) error {
+			return h.onNotify(r.Context(), c, m)
+		})
 	}))
 	defer server.Close()
 	ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -98,6 +102,14 @@ func TestConcurrentCalls(t *testing.T) {
 	if err := <-results; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled call: %v", err)
 	}
+	cancelNote := read()
+	if cancelNote.Method != acp.ProtocolMethodsCancelRequest || cancelNote.ID != nil {
+		t.Fatalf("expected $/cancel_request notification, got %+v", cancelNote)
+	}
+	cancelled, err := acp.Decode[acp.CancelRequestNotification](cancelNote.Params)
+	if err != nil || string(cancelled.RequestID.RawJSON()) != string(stale.ID) {
+		t.Fatalf("cancel params = %+v, %v, want %s", cancelled, err, stale.ID)
+	}
 	go call(ctx, "d")
 	last := read()
 	reply(stale)
@@ -110,10 +122,5 @@ func TestConcurrentCalls(t *testing.T) {
 	ws.Close()
 	if err := <-results; !errors.Is(err, errs.ErrUnavailable) {
 		t.Fatalf("disconnect: %v", err)
-	}
-	c.pmu.Lock()
-	defer c.pmu.Unlock()
-	if len(c.pending) != 0 {
-		t.Fatalf("%d requests left", len(c.pending))
 	}
 }

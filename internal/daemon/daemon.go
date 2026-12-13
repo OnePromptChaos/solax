@@ -14,6 +14,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/assets"
+	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/daemon/conn"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
@@ -22,7 +23,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var Version = "dev"
+var Version = buildinfo.Effective()
 
 const probeTimeout = 5 * time.Second
 

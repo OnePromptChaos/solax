@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
+	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -91,7 +92,6 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 		}
 		return err
 	}
-	ws.SetReadLimit(16 << 20)
 	_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(readTimeout)) })
 	ctx, cancel := context.WithCancel(ctx)
@@ -102,23 +102,79 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 		ws.Close()
 	}()
 
-	var wmu sync.Mutex
-	write := func(data []byte) error {
-		wmu.Lock()
-		defer wmu.Unlock()
-		_ = ws.SetWriteDeadline(time.Now().Add(writeTimeout))
-		return ws.WriteMessage(websocket.TextMessage, data)
+	peer := acprpc.NewWebSocketWithDeadline(ws, func() time.Duration { return readTimeout })
+	notify := func(n acp.UpdateSessionNotification) error {
+		return peer.Notify(acp.ClientMethodsSessionUpdate, n)
 	}
-	if err := c.initialize(ctx, ws, write); err != nil {
-		return err
-	}
-	c.connected.Store(true)
+
+	var initMu sync.Mutex
+	var initialized bool
+	ready := make(chan struct{})
 	defer c.connected.Store(false)
-	c.log.Info("connected to server", "server", c.server)
+
+	handle := func(reqCtx context.Context, msg acprpc.Message) (any, *acprpc.Error) {
+		if msg.Method == acp.AgentMethodsInitialize {
+			initMu.Lock()
+			defer initMu.Unlock()
+			if initialized {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Already initialized"}
+			}
+			result, rpcErr := c.initializeResult(reqCtx, msg)
+			if rpcErr != nil {
+				return nil, rpcErr
+			}
+			initialized = true
+			return acprpc.AfterReply{Result: result, After: func() {
+				c.connected.Store(true)
+				c.log.Info("connected to server", "server", c.server)
+				close(ready)
+			}}, nil
+		}
+		initMu.Lock()
+		ok := initialized
+		initMu.Unlock()
+		if !ok {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
+		}
+		return sup.Handle(reqCtx, msg, notify)
+	}
+
+	onNotify := func(msg acprpc.Message) error {
+		initMu.Lock()
+		ok := initialized
+		initMu.Unlock()
+		if !ok {
+			return nil
+		}
+		if msg.Method != acp.AgentMethodsSessionCancel {
+			return nil
+		}
+		if _, failure := sup.Handle(ctx, msg, notify); failure != nil {
+			c.log.Warn("daemon notification failed", "method", msg.Method, "err", failure)
+		}
+		return nil
+	}
+
 	errc := make(chan error, 3)
-	go func() { errc <- c.writeLoop(ctx, write) }()
-	go func() { errc <- heartbeatLoop(ctx, ws) }()
-	go func() { errc <- c.readLoop(ctx, ws, write, sup) }()
+	go func() { errc <- peer.Serve(ctx, handle, onNotify) }()
+	go func() {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			errc <- ctx.Err()
+			return
+		}
+		errc <- c.writeLoop(ctx, peer)
+	}()
+	go func() {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			errc <- ctx.Err()
+			return
+		}
+		errc <- heartbeatLoop(ctx, ws)
+	}()
 	err = <-errc
 	cancel()
 	<-errc
@@ -126,34 +182,18 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 	return err
 }
 
-func (c *Conn) initialize(ctx context.Context, ws *websocket.Conn, write func([]byte) error) error {
-	_, data, err := ws.ReadMessage()
-	if err != nil {
-		return err
-	}
-	msg, rpcErr := acprpc.Decode(data)
+func (c *Conn) initializeResult(ctx context.Context, msg acprpc.Message) (acp.InitializeResponse, *acprpc.Error) {
 	var req acp.InitializeRequest
-	if rpcErr == nil {
-		switch {
-		case msg.Method != acp.AgentMethodsInitialize || msg.ID == nil:
-			rpcErr = &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
-		case json.Unmarshal(msg.Params, &req) != nil || req.ProtocolVersion == 0 || req.Info.Name == "":
-			rpcErr = &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "Invalid initialize parameters"}
-		case req.ProtocolVersion != acp.CurrentProtocolVersion:
-			detail, _ := acp.NewErrorData(acp.UnsupportedProtocolVersionErrorData{Requested: req.ProtocolVersion, Supported: []acp.ProtocolVersion{acp.CurrentProtocolVersion}})
-			rpcErr = &acprpc.Error{Code: acp.ErrorCodeValue32022, Message: "Unsupported protocol version", Data: detail}
-		}
+	if json.Unmarshal(msg.Params, &req) != nil || req.ProtocolVersion == 0 || req.Info.Name == "" {
+		return acp.InitializeResponse{}, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "Invalid initialize parameters"}
 	}
-	if rpcErr != nil {
-		if msg.ID != nil || msg.Method == "" {
-			b, _ := acprpc.Reply(msg.ID, nil, rpcErr)
-			_ = write(b)
-		}
-		return rpcErr
+	if req.ProtocolVersion != acp.CurrentProtocolVersion {
+		detail, _ := acp.NewErrorData(acp.UnsupportedProtocolVersionErrorData{Requested: req.ProtocolVersion, Supported: []acp.ProtocolVersion{acp.CurrentProtocolVersion}})
+		return acp.InitializeResponse{}, &acprpc.Error{Code: acp.ErrorCodeValue32022, Message: "Unsupported protocol version", Data: detail}
 	}
 	hello := c.hello(ctx)
 	if hello.DaemonVersion == "" {
-		hello.DaemonVersion = "dev"
+		hello.DaemonVersion = buildinfo.Effective()
 	}
 	result := acp.InitializeResponse{
 		ProtocolVersion: acp.CurrentProtocolVersion,
@@ -166,64 +206,12 @@ func (c *Conn) initialize(ctx context.Context, ws *websocket.Conn, write func([]
 		}},
 	}
 	if err := result.Meta.Set(acprpc.MachineKey, hello); err != nil {
-		return err
+		return acp.InitializeResponse{}, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
 	}
-	b, err := acprpc.Reply(msg.ID, result, nil)
-	if err != nil {
-		return err
-	}
-	_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-	return write(b)
+	return result, nil
 }
 
-func (c *Conn) readLoop(ctx context.Context, ws *websocket.Conn, write func([]byte) error, sup *supervisor.Supervisor) error {
-	notify := func(n acp.UpdateSessionNotification) error {
-		data, err := acprpc.Notify(acp.ClientMethodsSessionUpdate, n)
-		if err != nil {
-			return err
-		}
-		return write(data)
-	}
-	for {
-		_, data, err := ws.ReadMessage()
-		if err != nil {
-			return err
-		}
-		_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-		msg, rpcErr := acprpc.Decode(data)
-		if rpcErr != nil {
-			if msg.Method != "" && msg.ID == nil {
-				continue
-			}
-			b, _ := acprpc.Reply(msg.ID, nil, rpcErr)
-			if err := write(b); err != nil {
-				return err
-			}
-			continue
-		}
-		if msg.Method == "" {
-			continue
-		}
-		go func() {
-			result, failure := sup.Handle(ctx, msg, notify)
-			if msg.ID == nil {
-				if failure != nil {
-					c.log.Warn("daemon notification failed", "method", msg.Method, "err", failure)
-				}
-				return
-			}
-			b, err := acprpc.Reply(msg.ID, result, failure)
-			if err != nil {
-				b, _ = acprpc.Reply(msg.ID, nil, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "Cannot encode response"})
-			}
-			if err := write(b); err != nil {
-				_ = ws.Close()
-			}
-		}()
-	}
-}
-
-func (c *Conn) writeLoop(ctx context.Context, write func([]byte) error) error {
+func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -242,7 +230,7 @@ func (c *Conn) writeLoop(ctx context.Context, write func([]byte) error) error {
 				continue
 			}
 		}
-		if err := write(next); err != nil {
+		if err := peer.SendRaw(next); err != nil {
 			return err
 		}
 		c.mu.Lock()

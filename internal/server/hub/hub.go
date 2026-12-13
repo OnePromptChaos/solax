@@ -18,6 +18,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/auth"
+	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -28,7 +29,7 @@ const (
 	initializeTimeout = 30 * time.Second
 	writeTimeout      = 15 * time.Second
 	readTimeout       = 60 * time.Second
-	maxRecord         = 16 << 20
+	maxEarly          = 20000
 )
 
 var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -47,15 +48,26 @@ type Hub struct {
 type conn struct {
 	machineID string
 	ws        *websocket.Conn
+	peer      *acprpc.Peer
+	deadline  atomic.Int64
 	done      chan struct{}
+	closeMu   sync.Mutex
 
-	machine protocol.MachineInfo
-	early   []acprpc.Message
-	wmu     sync.Mutex
+	machine     protocol.MachineInfo
+	initialized atomic.Bool
 
-	next    atomic.Int64
-	pmu     sync.Mutex
-	pending map[string]chan acprpc.Message
+	notifyMu sync.Mutex
+	ready    bool
+	early    []acprpc.Message
+}
+
+func newConn(machineID string, ws *websocket.Conn) *conn {
+	c := &conn{machineID: machineID, ws: ws, done: make(chan struct{})}
+	c.deadline.Store(int64(initializeTimeout))
+	c.peer = acprpc.NewWebSocketWithDeadline(ws, func() time.Duration {
+		return time.Duration(c.deadline.Load())
+	})
+	return c
 }
 
 func New(log *slog.Logger) *Hub {
@@ -81,27 +93,55 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	ws.SetReadLimit(maxRecord)
-	c := &conn{machineID: claims.Subject, ws: ws, done: make(chan struct{}), pending: map[string]chan acprpc.Message{}}
+	c := newConn(claims.Subject, ws)
 	if !h.track(c) {
 		c.close(websocket.CloseGoingAway, "server shutdown")
 		return
 	}
 	defer h.untrack(c)
 	defer close(c.done)
-	ctx := r.Context()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() {
+		served <- c.peer.Serve(ctx, rejectClientRequest, func(m acprpc.Message) error {
+			return h.onNotify(ctx, c, m)
+		})
+	}()
 	if err := h.handshake(ctx, c); err != nil {
 		h.log.Warn("daemon handshake failed", "machine", c.machineID, "err", err)
+		cancel()
 		c.close(websocket.ClosePolicyViolation, "handshake failed")
+		<-served
 		return
 	}
 	h.log.Info("daemon connected", "machine", c.machineID)
-	err = h.readLoop(ctx, c)
+	err = <-served
 	h.log.Info("daemon disconnected", "machine", c.machineID, "err", err)
 	if h.drop(c) {
 		_ = service.MachineDisconnected(context.WithoutCancel(ctx), c.machineID)
 	}
 	ws.Close()
+}
+
+func rejectClientRequest(context.Context, acprpc.Message) (any, *acprpc.Error) {
+	return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown client method"}
+}
+
+func (h *Hub) onNotify(ctx context.Context, c *conn, msg acprpc.Message) error {
+	c.notifyMu.Lock()
+	if !c.ready {
+		if !c.initialized.Load() || len(c.early) >= maxEarly {
+			c.notifyMu.Unlock()
+			return errors.New("unexpected message during initialization")
+		}
+		c.early = append(c.early, msg)
+		c.notifyMu.Unlock()
+		return nil
+	}
+	c.notifyMu.Unlock()
+	h.report(ctx, c, msg)
+	return nil
 }
 
 func (h *Hub) Close() {
@@ -134,32 +174,34 @@ func (h *Hub) untrack(c *conn) {
 }
 
 func (h *Hub) handshake(ctx context.Context, c *conn) error {
-	_ = c.ws.SetReadDeadline(time.Now().Add(initializeTimeout))
+	initCtx, cancel := context.WithTimeout(ctx, initializeTimeout)
+	defer cancel()
 	req := acp.InitializeRequest{
 		ProtocolVersion: acp.CurrentProtocolVersion,
-		Info:            acp.Implementation{Name: "solax-server", Version: "dev"},
+		Info:            acp.Implementation{Name: "solax-server", Version: buildinfo.Effective()},
 		Capabilities:    &acp.ClientCapabilities{Session: &acp.ClientSessionCapabilities{Commands: &acp.CommandsCapabilities{}}},
 	}
 	var init acp.InitializeResponse
-	if err := c.bootstrap(acp.AgentMethodsInitialize, req, &init); err != nil {
+	if err := c.peer.Call(initCtx, acp.AgentMethodsInitialize, req, &init); err != nil {
 		return err
 	}
 	if init.ProtocolVersion != acp.CurrentProtocolVersion || init.Capabilities == nil || init.Capabilities.Session == nil || init.Capabilities.Session.Status == nil {
 		return errors.New("daemon does not support ACP v2 session status")
 	}
+	c.initialized.Store(true)
 	hello, ok, err := init.Meta.Get[protocol.MachineInfo](acprpc.MachineKey)
 	if err != nil || !ok || hello.MachineID != "" && hello.MachineID != c.machineID {
 		return errors.New("invalid daemon identity")
 	}
 	hello.DaemonVersion = init.Info.Version
 	var list acp.ListSessionsResponse
-	if err := c.bootstrap(acp.AgentMethodsSessionList, acp.ListSessionsRequest{}, &list); err != nil {
+	if err := c.peer.Call(initCtx, acp.AgentMethodsSessionList, acp.ListSessionsRequest{}, &list); err != nil {
 		return err
 	}
 	hello.Sessions = make(map[string]protocol.SessionState, len(list.Sessions))
 	for _, session := range list.Sessions {
 		var res acp.SessionStatusResponse
-		if err := c.bootstrap(acp.AgentMethodsSessionStatus, acp.SessionStatusRequest{SessionID: session.SessionID}, &res); err != nil {
+		if err := c.peer.Call(initCtx, acp.AgentMethodsSessionStatus, acp.SessionStatusRequest{SessionID: session.SessionID}, &res); err != nil {
 			if e, ok := errors.AsType[*acprpc.Error](err); ok && e.Code == acp.ErrorCodeResourceNotFound {
 				continue
 			}
@@ -168,8 +210,8 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 		if res.Status != acp.SessionStatusOpen {
 			continue
 		}
-		req := acp.ResumeSessionRequest{SessionID: session.SessionID, Cwd: session.Cwd}
-		if err := c.bootstrap(acp.AgentMethodsSessionResume, req, &acp.ResumeSessionResponse{}); err != nil {
+		resumeReq := acp.ResumeSessionRequest{SessionID: session.SessionID, Cwd: session.Cwd}
+		if err := c.peer.Call(initCtx, acp.AgentMethodsSessionResume, resumeReq, &acp.ResumeSessionResponse{}); err != nil {
 			if e, ok := errors.AsType[*acprpc.Error](err); ok && e.Code == acp.ErrorCodeResourceNotFound {
 				continue
 			}
@@ -196,6 +238,8 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 		h.drop(c)
 		return err
 	}
+	c.deadline.Store(int64(readTimeout))
+	_ = c.ws.SetReadDeadline(time.Now().Add(readTimeout))
 	ping := c.ws.PingHandler()
 	c.ws.SetPingHandler(func(data string) error {
 		if err := ping(data); err != nil {
@@ -204,30 +248,15 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 		_ = c.ws.SetReadDeadline(time.Now().Add(readTimeout))
 		return service.Heartbeat(ctx, c.machineID)
 	})
+	c.notifyMu.Lock()
+	early := c.early
+	c.early = nil
+	for _, msg := range early {
+		h.report(ctx, c, msg)
+	}
+	c.ready = true
+	c.notifyMu.Unlock()
 	return nil
-}
-
-func (c *conn) bootstrap(method string, params, result any) error {
-	req, err := acprpc.Request(c.next.Add(1), method, params)
-	if err != nil {
-		return err
-	}
-	if err := c.write(req); err != nil {
-		return err
-	}
-	for {
-		m, err := c.read()
-		if err != nil {
-			return err
-		}
-		if m.Method == "" {
-			return m.ReadResult(req.ID, result)
-		}
-		if method == acp.AgentMethodsInitialize || m.ID != nil || len(c.early) >= 20000 {
-			return errors.New("unexpected message during initialization")
-		}
-		c.early = append(c.early, m)
-	}
 }
 
 func (h *Hub) drop(c *conn) bool {
@@ -238,48 +267,6 @@ func (h *Hub) drop(c *conn) bool {
 	}
 	delete(h.conns, c.machineID)
 	return true
-}
-
-func (c *conn) read() (acprpc.Message, error) {
-	_, data, err := c.ws.ReadMessage()
-	if err != nil {
-		return acprpc.Message{}, err
-	}
-	msg, failure := acprpc.Decode(data)
-	if failure != nil {
-		return acprpc.Message{}, failure
-	}
-	return msg, nil
-}
-
-func (h *Hub) readLoop(ctx context.Context, c *conn) error {
-	for _, msg := range c.early {
-		h.report(ctx, c, msg)
-	}
-	c.early = nil
-	for {
-		_ = c.ws.SetReadDeadline(time.Now().Add(readTimeout))
-		msg, err := c.read()
-		if err != nil {
-			return err
-		}
-		switch {
-		case msg.Method == "":
-			c.pmu.Lock()
-			ch := c.pending[string(msg.ID)]
-			delete(c.pending, string(msg.ID))
-			c.pmu.Unlock()
-			if ch != nil {
-				ch <- msg
-			}
-		case msg.ID != nil:
-			if err := c.write(acprpc.Message{ID: msg.ID, Err: &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown client method"}}); err != nil {
-				return err
-			}
-		default:
-			h.report(ctx, c, msg)
-		}
-	}
 }
 
 func (h *Hub) report(ctx context.Context, c *conn, msg acprpc.Message) {
@@ -322,34 +309,17 @@ func (h *Hub) connection(id string) (*conn, error) {
 }
 
 func (c *conn) call(ctx context.Context, method string, params, result any) error {
-	if err := ctx.Err(); err != nil {
+	err := c.peer.Call(ctx, method, params, result)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	req, err := acprpc.Request(c.next.Add(1), method, params)
-	if err != nil {
+	if _, ok := errors.AsType[*acprpc.Error](err); ok {
 		return err
 	}
-	id := string(req.ID)
-	ch := make(chan acprpc.Message, 1)
-	c.pmu.Lock()
-	c.pending[id] = ch
-	c.pmu.Unlock()
-	defer func() {
-		c.pmu.Lock()
-		delete(c.pending, id)
-		c.pmu.Unlock()
-	}()
-	if err := c.write(req); err != nil {
-		return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
-	}
-	select {
-	case reply := <-ch:
-		return reply.ReadResult(req.ID, result)
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-c.done:
-		return fmt.Errorf("machine %s disconnected: %w", c.machineID, errs.ErrUnavailable)
-	}
+	return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
 }
 
 func (h *Hub) Start(ctx context.Context, machineID string, start protocol.SessionStart) error {
@@ -397,11 +367,10 @@ func (h *Hub) Cancel(ctx context.Context, machineID, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	params, err := json.Marshal(acp.CancelSessionNotification{SessionID: acp.SessionID(sessionID)})
-	if err != nil {
-		return err
+	if err := c.peer.Notify(acp.AgentMethodsSessionCancel, acp.CancelSessionNotification{SessionID: acp.SessionID(sessionID)}); err != nil {
+		return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
 	}
-	return c.write(acprpc.Message{Method: acp.AgentMethodsSessionCancel, Params: params})
+	return nil
 }
 
 func (h *Hub) CloseSession(ctx context.Context, machineID, sessionID string) error {
@@ -430,20 +399,9 @@ func (h *Hub) Disconnect(machineID string) {
 	}
 }
 
-func (c *conn) write(msg acprpc.Message) error {
-	data, err := msg.Marshal()
-	if err != nil {
-		return err
-	}
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	_ = c.ws.SetWriteDeadline(time.Now().Add(writeTimeout))
-	return c.ws.WriteMessage(websocket.TextMessage, data)
-}
-
 func (c *conn) close(code int, reason string) {
-	c.wmu.Lock()
+	c.closeMu.Lock()
 	_ = c.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
-	c.wmu.Unlock()
+	c.closeMu.Unlock()
 	_ = c.ws.Close()
 }
