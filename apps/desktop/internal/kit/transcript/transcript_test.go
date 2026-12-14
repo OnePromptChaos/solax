@@ -465,3 +465,107 @@ func TestUserImageBlocks(t *testing.T) {
 		t.Fatalf("blocks = %+v", bs)
 	}
 }
+
+func TestLateThoughtStaysAtStartPosition(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+
+	// Reproduces history.patch on a turn where AgentMessage patches MessageStart
+	// in place while AgentThought appends after MessageStart.
+	evs := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "list agents")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(time.Second), protocol.AgentMessage("a1", "Done.")),
+		event(4, t0.Add(4*time.Second), protocol.AgentThought("r1", "Let me check.")),
+	}
+	bs := ChatBlocks(evs, nil, true)
+	if got, want := kinds(bs), []blockKind{blockUser, blockSteps, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("late thought kinds = %v, want %v (%+v)", got, want, bs)
+	}
+	if bs[1].key != "steps-thought/r1" || bs[1].live || len(bs[1].steps) != 1 || bs[1].steps[0].took != 4*time.Second || stepsTitle(bs[1]) != "Thought for 4s" {
+		t.Fatalf("thought block = %+v", bs[1])
+	}
+	if got := Activity(evs, nil); got != "" {
+		t.Fatalf("activity after reply = %q, want empty", got)
+	}
+
+	// Thought stays grouped before a subsequent tool call and before the reply.
+	grouped := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r1")),
+		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+		event(3, t0.Add(2*time.Second), protocol.AgentMessage("a1", "Done.")),
+		event(4, t0.Add(3*time.Second), protocol.AgentThought("r1", "Check files.")),
+	}
+	bs = eventBlocks(grouped, nil, false)
+	if got, want := kinds(bs), []blockKind{blockSteps, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("grouped kinds = %v, want %v", got, want)
+	}
+	if len(bs[0].steps) != 2 || bs[0].steps[0].id != "thought/r1" || bs[0].steps[0].took != 3*time.Second || bs[0].steps[1].id != "t1" {
+		t.Fatalf("grouped steps = %+v", bs[0].steps)
+	}
+
+	// A follow-up message sent during thinking does not push the thought after it.
+	followUp := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "first")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(time.Second), protocol.UserMessage("u2", "second")),
+		event(4, t0.Add(2*time.Second), protocol.AgentThought("r1", "Thinking.")),
+		event(5, t0.Add(3*time.Second), protocol.AgentMessage("a1", "Answer.")),
+	}
+	bs = ChatBlocks(followUp, nil, false)
+	if got, want := kinds(bs), []blockKind{blockUser, blockSteps, blockUser, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("follow-up kinds = %v, want %v", got, want)
+	}
+
+	// An orphaned ThoughtStart (for example, pi inline text with no </think>) is pruned.
+	orphan := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("m3")),
+		event(2, t0.Add(time.Second), protocol.AgentMessage("m3", "No tag here.")),
+	}
+	bs = eventBlocks(orphan, nil, false)
+	if got, want := kinds(bs), []blockKind{blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("orphan kinds = %v, want %v", got, want)
+	}
+
+	// An orphaned ThoughtStart before a tool call does not pollute the group key.
+	orphanBeforeTool := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r0")),
+		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+	}
+	bs = eventBlocks(orphanBeforeTool, nil, false)
+	if len(bs) != 1 || bs[0].key != "steps-t1" || len(bs[0].steps) != 1 {
+		t.Fatalf("orphan before tool = %+v", bs)
+	}
+
+	// A null content patch clears an earlier thought and prunes its group.
+	cleared := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r1")),
+		event(2, t0.Add(time.Second), protocol.AgentThought("r1", "draft")),
+		event(3, t0.Add(2*time.Second), acp.SessionUpdateAgentThought{MessageID: "r1", Content: optional.Null[[]acp.ContentBlock]()}),
+		event(4, t0.Add(3*time.Second), protocol.AgentMessage("a1", "Done.")),
+	}
+	bs = eventBlocks(cleared, nil, false)
+	if got, want := kinds(bs), []blockKind{blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("cleared thought kinds = %v, want %v", got, want)
+	}
+}
+
+func TestTaskBlocksHidesOutgoingMirroredReport(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	out := event(3, t0, acp.SessionUpdateSessionMessage{
+		MessageID:          "report/msg_1",
+		SenderSessionID:    optional.Of(acp.SessionID("task/tsk_3")),
+		RecipientSessionID: optional.Of(acp.SessionID("chat/cht_1")),
+		RecipientMessageID: optional.Of(acp.MessageID("msg_1")),
+		Content:            optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: "Hi, Austie!"}}),
+	})
+	out.SessionID = "task/tsk_3"
+	evs := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "Say hi")),
+		event(2, t0, protocol.AgentMessage("a1", "Hi, Austie!")),
+		out,
+	}
+	bs := TaskBlocks(protocol.Task{ID: "tsk_3", State: protocol.TaskDone}, evs, nil)
+	if got, want := kinds(bs), []blockKind{blockUser, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("task blocks = %v, want %v (%+v)", got, want, bs)
+	}
+}

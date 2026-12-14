@@ -43,13 +43,14 @@ const (
 )
 
 type step struct {
-	id     string
-	kind   stepKind
-	text   string
-	call   acp.SessionUpdateToolCallUpdate
-	meta   protocol.ToolMeta
-	status acp.ToolCallStatus
-	took   time.Duration
+	id          string
+	kind        stepKind
+	text        string
+	call        acp.SessionUpdateToolCallUpdate
+	meta        protocol.ToolMeta
+	status      acp.ToolCallStatus
+	took        time.Duration
+	placeholder bool
 }
 
 func (s step) running() bool {
@@ -105,24 +106,38 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 					ev.detail = body
 				}
 				t.blocks = append(t.blocks, Block{kind: blockEvent, key: "child/" + string(u.MessageID), ev: ev})
-			} else {
+			} else if u.RecipientMessageID.IsZero() && (e.SessionID == "" || u.SenderSessionID.Or("") != e.SessionID) {
 				t.note(Block{key: "session/" + string(u.MessageID), text: body})
 			}
 		case acp.SessionUpdateAgentThought:
-			if u.Content.IsZero() && !streaming {
-				thoughts[u.MessageID] = e.At
-				continue
+			id := "thought/" + string(u.MessageID)
+			if u.Content.IsZero() {
+				if _, ok := thoughts[u.MessageID]; !ok {
+					thoughts[u.MessageID] = e.At
+				}
+				if !streaming {
+					if _, ok := t.stepAt[id]; !ok {
+						t.addStep(step{id: id, kind: stepThought, status: acp.ToolCallStatusCompleted, placeholder: true})
+					}
+					continue
+				}
 			}
 			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
 			d := took(thoughts[u.MessageID], e.At)
 			if body == "" && (d == 0 || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
+				if at, ok := t.stepAt[id]; ok {
+					t.blocks[at.block].steps[at.step] = step{id: id, kind: stepThought, status: acp.ToolCallStatusCompleted, placeholder: true}
+					delete(t.open, at)
+				} else if u.Content.IsZero() {
+					t.addStep(step{id: id, kind: stepThought, status: acp.ToolCallStatusCompleted, placeholder: true})
+				}
 				continue
 			}
 			status := acp.ToolCallStatusCompleted
 			if streaming {
 				status = acp.ToolCallStatusInProgress
 			}
-			t.addStep(step{id: "thought/" + string(u.MessageID), kind: stepThought, text: body, status: status, took: d})
+			t.addStep(step{id: id, kind: stepThought, text: body, status: status, took: d})
 		case acp.SessionUpdateToolCallUpdate:
 			if _, ok := tools[u.ToolCallID]; !ok {
 				tools[u.ToolCallID] = e.At
@@ -162,8 +177,12 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 	}
 	if !busy || ended {
 		t.endTurn(acp.StateUpdateIdle{})
-	} else if last := len(t.blocks) - 1; last >= 0 && t.blocks[last].kind == blockSteps {
-		t.blocks[last].live = true
+	}
+	t.prune()
+	if busy && !ended {
+		if last := len(t.blocks) - 1; last >= 0 && t.blocks[last].kind == blockSteps {
+			t.blocks[last].live = true
+		}
 	}
 	for i := range t.blocks {
 		if b := &t.blocks[i]; b.kind == blockSteps && slices.ContainsFunc(b.steps, step.running) {
@@ -247,6 +266,29 @@ func (t *builder) addStep(s step) {
 	} else {
 		delete(t.open, at)
 	}
+}
+
+func (t *builder) prune() {
+	out := t.blocks[:0]
+	for _, b := range t.blocks {
+		if b.kind != blockSteps {
+			out = append(out, b)
+			continue
+		}
+		steps := b.steps[:0]
+		for _, s := range b.steps {
+			if !s.placeholder {
+				steps = append(steps, s)
+			}
+		}
+		if len(steps) == 0 {
+			continue
+		}
+		b.steps = steps
+		b.key = "steps-" + steps[0].id
+		out = append(out, b)
+	}
+	t.blocks = out
 }
 
 func (t *builder) note(b Block) {

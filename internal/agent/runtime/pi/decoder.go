@@ -29,6 +29,7 @@ type Decoder struct {
 	tokens     agent.Tokens
 	partial    map[string]string
 	args       map[string]json.RawMessage
+	ended      map[int]endedBlock
 	compact    int
 	compacting bool
 	inputs     []pendingInput
@@ -42,8 +43,17 @@ type leadText struct {
 	sent    int
 }
 
+type endedBlock struct {
+	kind string
+	text string
+}
+
 func NewDecoder() *Decoder {
-	return &Decoder{partial: map[string]string{}, args: map[string]json.RawMessage{}}
+	return &Decoder{
+		partial: map[string]string{},
+		args:    map[string]json.RawMessage{},
+		ended:   map[int]endedBlock{},
+	}
 }
 
 func (d *Decoder) NoteInput() { d.pending++ }
@@ -75,9 +85,10 @@ type record struct {
 	Type    string   `json:"type"`
 	Message *message `json:"message"`
 	Event   *struct {
-		Type         string `json:"type"`
-		ContentIndex int    `json:"contentIndex"`
-		Delta        string `json:"delta"`
+		Type         string  `json:"type"`
+		ContentIndex int     `json:"contentIndex"`
+		Delta        string  `json:"delta"`
+		Content      *string `json:"content"`
 	} `json:"assistantMessageEvent"`
 	ToolCallID    string          `json:"toolCallId"`
 	ToolName      string          `json:"toolName"`
@@ -143,6 +154,7 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 		if r.Message != nil && r.Message.Role == "assistant" {
 			d.msgs++
 			d.lead = leadText{}
+			clear(d.ended)
 		}
 	case "message_update":
 		return d.update(r), nil
@@ -240,6 +252,21 @@ func (d *Decoder) update(r record) []protocol.Event {
 		out = append(out, d.event(protocol.MessageChunk(id, r.Event.Delta)))
 	case "thinking_delta":
 		out = append(out, d.event(protocol.ThoughtChunk(id, r.Event.Delta)))
+	case "text_end":
+		if r.Event.Content == nil {
+			break
+		}
+		d.ended[r.Event.ContentIndex] = endedBlock{kind: "text", text: *r.Event.Content}
+		if r.Event.ContentIndex == 0 {
+			return append(out, d.leadDone(id, *r.Event.Content)...)
+		}
+		out = append(out, d.event(protocol.AgentMessage(id, *r.Event.Content)))
+	case "thinking_end":
+		if r.Event.Content == nil {
+			break
+		}
+		d.ended[r.Event.ContentIndex] = endedBlock{kind: "thinking", text: *r.Event.Content}
+		out = append(out, d.event(protocol.AgentThought(id, *r.Event.Content)))
 	}
 	return out
 }
@@ -277,7 +304,7 @@ func (d *Decoder) leadDone(id, text string) []protocol.Event {
 	}
 	var out []protocol.Event
 	if !d.lead.split {
-		d.inline = true
+		d.lead.split, d.inline = true, true
 		out = append(out, d.event(protocol.AgentThought(id, thought)))
 	}
 	if answer != "" || d.lead.sent > 0 {
@@ -319,15 +346,22 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 	for i, b := range blocks {
 		switch b.Type {
 		case "text":
+			if d.ended[i] == (endedBlock{kind: "text", text: b.Text}) {
+				continue
+			}
 			if i == 0 {
 				out = append(out, d.leadDone(d.blockID(i), b.Text)...)
 			} else {
 				out = append(out, d.event(protocol.AgentMessage(d.blockID(i), b.Text)))
 			}
 		case "thinking":
+			if d.ended[i] == (endedBlock{kind: "thinking", text: b.Thinking}) {
+				continue
+			}
 			out = append(out, d.event(protocol.AgentThought(d.blockID(i), b.Thinking)))
 		}
 	}
+	clear(d.ended)
 	d.lastErr = ""
 	if m.StopReason == "error" {
 		d.lastErr = m.ErrorMessage
@@ -440,5 +474,6 @@ func (d *Decoder) finish(end acp.SessionUpdate) protocol.Event {
 	d.inputs = nil
 	clear(d.partial)
 	clear(d.args)
+	clear(d.ended)
 	return done
 }

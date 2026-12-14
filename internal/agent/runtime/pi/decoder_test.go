@@ -243,3 +243,65 @@ func TestInlineThoughtTurnAnswer(t *testing.T) {
 		t.Fatalf("last event = %+v, want end_turn with answer %q", evs[len(evs)-1], "The answer.")
 	}
 }
+
+func TestThinkingAndTextEndCompleteBlocksBeforeMessageEnd(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"Let me check."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":"Let me check."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":1}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"All good."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":1,"content":"All good."}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Let me check."},{"type":"text","text":"All good."}],"stopReason":"stop"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Let me check."},{"type":"text","text":"All good."}],"stopReason":"stop"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	want := []string{
+		"turn-1 running input",
+		"turn-1 agent_thought turn-1:m1:0 start",
+		"turn-1 agent_thought_chunk turn-1:m1:0",
+		"turn-1 agent_thought turn-1:m1:0",
+		"turn-1 agent_message turn-1:m1:1 start",
+		"turn-1 agent_message_chunk turn-1:m1:1",
+		"turn-1 agent_message turn-1:m1:1",
+		"turn-1 end_turn",
+	}
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+func TestInlineThoughtWithTextEndDoesNotDuplicate(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	full := "Plan it.</think>\n\nThe answer."
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":`+strconv.Quote("Plan it.</think>\n\n")+`}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"The answer."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":`+strconv.Quote(full)+`}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(full)+`}],"stopReason":"stop"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(full)+`}],"stopReason":"stop"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	want := []string{
+		"turn-1 running input",
+		"turn-1 agent_message turn-1:m1:0 start",
+		"turn-1 agent_thought turn-1:m1:0",
+		"turn-1 agent_message turn-1:m1:0:answer start",
+		"turn-1 agent_message_chunk turn-1:m1:0:answer",
+		"turn-1 agent_message turn-1:m1:0:answer",
+		"turn-1 end_turn",
+	}
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
