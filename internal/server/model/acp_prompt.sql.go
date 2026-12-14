@@ -11,7 +11,7 @@ import (
 )
 
 const consumeACPDraft = `-- name: ConsumeACPDraft :one
-DELETE FROM acp_drafts WHERE owner_id = ? AND session_id = ? RETURNING owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id
+DELETE FROM acp_drafts WHERE owner_id = ? AND session_id = ? RETURNING owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort
 `
 
 func (q *Queries) ConsumeACPDraft(ctx context.Context, ownerID string, sessionID string) (AcpDraft, error) {
@@ -31,14 +31,17 @@ func (q *Queries) ConsumeACPDraft(ctx context.Context, ownerID string, sessionID
 		&i.CreatedAt,
 		&i.ActorKind,
 		&i.ActorSessionID,
+		&i.Model,
+		&i.Effort,
 	)
 	return i, err
 }
 
 const createACPDraft = `-- name: CreateACPDraft :exec
 INSERT INTO acp_drafts (owner_id, session_id, kind, object_id, agent_id, project_id,
-                        workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id,
+                        model, effort)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateACPDraftParams struct {
@@ -55,6 +58,8 @@ type CreateACPDraftParams struct {
 	CreatedAt      time.Time
 	ActorKind      AuthorKind
 	ActorSessionID string
+	Model          string
+	Effort         string
 }
 
 func (q *Queries) CreateACPDraft(ctx context.Context, arg CreateACPDraftParams) error {
@@ -72,6 +77,8 @@ func (q *Queries) CreateACPDraft(ctx context.Context, arg CreateACPDraftParams) 
 		arg.CreatedAt,
 		arg.ActorKind,
 		arg.ActorSessionID,
+		arg.Model,
+		arg.Effort,
 	)
 	return err
 }
@@ -86,7 +93,7 @@ func (q *Queries) DeleteACPDraft(ctx context.Context, ownerID string, sessionID 
 }
 
 const getACPDraft = `-- name: GetACPDraft :one
-SELECT owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id FROM acp_drafts WHERE owner_id = ? AND session_id = ?
+SELECT owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort FROM acp_drafts WHERE owner_id = ? AND session_id = ?
 `
 
 func (q *Queries) GetACPDraft(ctx context.Context, ownerID string, sessionID string) (AcpDraft, error) {
@@ -106,6 +113,8 @@ func (q *Queries) GetACPDraft(ctx context.Context, ownerID string, sessionID str
 		&i.CreatedAt,
 		&i.ActorKind,
 		&i.ActorSessionID,
+		&i.Model,
+		&i.Effort,
 	)
 	return i, err
 }
@@ -215,6 +224,20 @@ func (q *Queries) SaveACPPrompt(ctx context.Context, arg SaveACPPromptParams) er
 		arg.ContentJSON,
 		arg.TargetID,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const updateACPDraftConfig = `-- name: UpdateACPDraftConfig :exec
+UPDATE acp_drafts SET model = ?, effort = ? WHERE owner_id = ? AND session_id = ?
+`
+
+func (q *Queries) UpdateACPDraftConfig(ctx context.Context, model string, effort string, ownerID string, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, updateACPDraftConfig,
+		model,
+		effort,
+		ownerID,
+		sessionID,
 	)
 	return err
 }

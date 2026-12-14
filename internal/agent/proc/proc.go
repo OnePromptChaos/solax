@@ -137,6 +137,16 @@ func Output(ctx context.Context, binary string, args ...string) ([]byte, error) 
 	return cmd.CombinedOutput()
 }
 
+func Stdout(ctx context.Context, binary string, args ...string) ([]byte, error) {
+	bin, err := Find(binary)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = childEnv(os.Environ(), bin)
+	return cmd.Output()
+}
+
 type tailBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

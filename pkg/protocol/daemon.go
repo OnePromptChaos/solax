@@ -14,6 +14,15 @@ type MachineInfo struct {
 	Sessions      map[string]SessionState `json:"-"`
 }
 
+type ModelInfo struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Provider    string   `json:"provider,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
+	Default     bool     `json:"default,omitempty"`
+}
+
 type RuntimeProbe struct {
 	Kind     Kind              `json:"kind"`
 	Version  string            `json:"version"`
@@ -21,6 +30,7 @@ type RuntimeProbe struct {
 	Problem  string            `json:"problem,omitempty"`
 	Caps     Caps              `json:"caps"`
 	Commands []command.Command `json:"commands,omitempty"`
+	Models   []ModelInfo       `json:"models,omitempty"`
 }
 
 type SessionRole string

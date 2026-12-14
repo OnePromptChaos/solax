@@ -1,10 +1,14 @@
 -- name: CreateACPDraft :exec
 INSERT INTO acp_drafts (owner_id, session_id, kind, object_id, agent_id, project_id,
-                        workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id,
+                        model, effort)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetACPDraft :one
 SELECT * FROM acp_drafts WHERE owner_id = ? AND session_id = ?;
+
+-- name: UpdateACPDraftConfig :exec
+UPDATE acp_drafts SET model = ?, effort = ? WHERE owner_id = ? AND session_id = ?;
 
 -- name: DeleteACPDraft :exec
 DELETE FROM acp_drafts WHERE owner_id = ? AND session_id = ?;

@@ -2,6 +2,7 @@ package agenttest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type FakeRuntime struct {
 	Reply      func(spec agent.SessionSpec, text string) string
 	Reject     func(in protocol.Input) error
 	Silent     func(in protocol.Input) bool
+	SetConfig  func(sessionID, configID, value string) (agent.SessionConfig, error)
 	Commands   []command.Command
 	TurnDelay  time.Duration
 	StartDelay time.Duration
@@ -110,6 +112,20 @@ func (s *fakeSession) Ref() protocol.SessionRef {
 func (s *fakeSession) Caps() protocol.Caps           { return s.d.Caps() }
 func (s *fakeSession) Events() <-chan protocol.Event { return s.em.Events() }
 func (s *fakeSession) Emitted() uint64               { return s.em.Emitted() }
+
+func (s *fakeSession) SetConfig(_ context.Context, configID, value string) (agent.SessionConfig, error) {
+	if s.d.SetConfig == nil {
+		return agent.SessionConfig{}, errors.ErrUnsupported
+	}
+	cfg, err := s.d.SetConfig(s.spec.SessionID, configID, value)
+	if err != nil {
+		return agent.SessionConfig{}, err
+	}
+	if cfg.Model != "" || cfg.Effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(cfg.Model, cfg.Effort)))
+	}
+	return cfg, nil
+}
 
 func (s *fakeSession) Send(ctx context.Context, in protocol.Input) (agent.Accepted, error) {
 	s.mu.Lock()

@@ -63,6 +63,24 @@ func Fingerprint(name string) string {
 	return fmt.Sprintf("%s:%d:%d", p, st.Size(), st.ModTime().UnixNano())
 }
 
+func FileFingerprint(paths ...string) string {
+	var b strings.Builder
+	for i, raw := range paths {
+		if i > 0 {
+			b.WriteByte('|')
+		}
+		p := expandHome(raw)
+		st, err := os.Stat(p)
+		if err != nil {
+			b.WriteString(raw)
+			b.WriteString(":missing")
+			continue
+		}
+		fmt.Fprintf(&b, "%s:%d:%d", p, st.Size(), st.ModTime().UnixNano())
+	}
+	return b.String()
+}
+
 func executable(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0

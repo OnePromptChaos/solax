@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/acprpc"
+	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -175,20 +176,36 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 	case acp.AgentMethodsSessionSetConfigOption:
 		req, err := acp.Decode[acp.SetSessionConfigOptionRequest](msg.Params)
 		opt, ok := req.(acp.SetSessionConfigOptionRequestID)
-		if err != nil || !ok {
+		if err != nil || !ok || opt.SessionID == "" || opt.ConfigID == "" {
 			return nil, invalid
 		}
-		r := s.get(string(opt.SessionID))
+		if opt.ConfigID != protocol.ConfigModel && opt.ConfigID != protocol.ConfigEffort {
+			return nil, invalid
+		}
+		id := string(opt.SessionID)
+		r := s.get(id)
 		if r == nil {
-			return nil, sessionError(string(opt.SessionID), ErrUnknownSession)
+			return nil, sessionError(id, ErrUnknownSession)
 		}
-		opts, _ := r.setup()
-		for _, o := range opts {
-			if v, ok := o.(acp.SessionConfigOptionSelect); ok && v.ConfigID == opt.ConfigID && v.CurrentValue == opt.Value {
-				return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
+		cfg, ok := r.sess.(agent.Configurable)
+		if !ok {
+			opts, _ := r.setup()
+			for _, o := range opts {
+				if v, ok := o.(acp.SessionConfigOptionSelect); ok && v.ConfigID == opt.ConfigID && v.CurrentValue == opt.Value {
+					return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
+				}
 			}
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Runtime does not support live config changes"}
 		}
-		return nil, invalid
+		updated, err := cfg.SetConfig(ctx, string(opt.ConfigID), string(opt.Value))
+		if err != nil {
+			return nil, sessionError(id, err)
+		}
+		r.mu.Lock()
+		r.options = applySessionConfigOptions(r.options, updated)
+		opts := slices.Clone(r.options)
+		r.mu.Unlock()
+		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	default:
 		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
 	}
@@ -204,8 +221,27 @@ func sessionError(id string, err error) *acprpc.Error {
 		e.Data, _ = acp.NewErrorData(acp.SessionNotFoundErrorData{SessionID: acp.SessionID(id)})
 	case errors.Is(err, errs.ErrInvalid):
 		e.Code = acp.ErrorCodeInvalidParams
+	case errors.Is(err, errors.ErrUnsupported):
+		e.Code = acp.ErrorCodeMethodNotFound
 	case errors.Is(err, context.Canceled):
 		e.Code = acp.ErrorCodeRequestCancelled
 	}
 	return e
+}
+
+func applySessionConfigOptions(cur []acp.SessionConfigOption, cfg agent.SessionConfig) []acp.SessionConfigOption {
+	merged := protocol.MergeConfigOptions(cur, protocol.ConfigOptions(cfg.Model, cfg.Effort))
+	out := make([]acp.SessionConfigOption, 0, len(merged))
+	for _, o := range merged {
+		if sel, ok := o.(acp.SessionConfigOptionSelect); ok {
+			if sel.ConfigID == protocol.ConfigModel && cfg.Model == "" {
+				continue
+			}
+			if sel.ConfigID == protocol.ConfigEffort && cfg.Effort == "" {
+				continue
+			}
+		}
+		out = append(out, o)
+	}
+	return out
 }

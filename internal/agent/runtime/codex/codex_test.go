@@ -715,3 +715,95 @@ done
 		t.Fatalf("steer user messages = %q, want %q", userMsgs, want)
 	}
 }
+
+func TestSetConfigUpdatesNextTurnAndResetsThread(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4"}}}\n' "$id"
+      ;;
+    *'"method":"thread/resume"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4"}}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1", Dir: dir, Model: "gpt-5.4", Effort: "medium",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg, ok := s.(agent.Configurable)
+	if !ok {
+		t.Fatal("codex session does not implement agent.Configurable")
+	}
+	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4-mini")
+	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "medium" {
+		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, "effort", "xhigh")
+	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "xhigh" {
+		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
+	}
+
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := <-s.Events()
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+
+	// Clearing explicit model resumes the thread without "model".
+	got, err = cfg.SetConfig(ctx, "model", "")
+	if err != nil || got.Model != "gpt-5.4" || got.Effort != "xhigh" {
+		t.Fatalf("reset model = %+v, %v", got, err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turnLine, resumeLine string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if strings.Contains(line, `"method":"turn/start"`) {
+			turnLine = line
+		}
+		if strings.Contains(line, `"method":"thread/resume"`) {
+			resumeLine = line
+		}
+	}
+	if !strings.Contains(turnLine, `"model":"gpt-5.4-mini"`) || !strings.Contains(turnLine, `"effort":"xhigh"`) {
+		t.Fatalf("turn/start = %s, want model=gpt-5.4-mini and effort=xhigh", turnLine)
+	}
+	if resumeLine == "" || strings.Contains(resumeLine, `"model":`) {
+		t.Fatalf("thread/resume = %s, want thread/resume without model", resumeLine)
+	}
+}

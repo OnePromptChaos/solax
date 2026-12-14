@@ -12,6 +12,31 @@ const (
 
 var BuiltinKinds = []Kind{KindPi, KindCodex, KindClaude, KindAgy}
 
+// SupportsSessionConfig reports whether a runtime supports changing model and
+// effort within an existing session.
+func (k Kind) SupportsSessionConfig() bool {
+	switch k {
+	case KindPi, KindCodex, KindAgy, KindClaude:
+		return true
+	default:
+		return false
+	}
+}
+
+// EffortLevels returns the supported effort or thinking levels for k, in order.
+func (k Kind) EffortLevels() []string {
+	switch k {
+	case KindPi:
+		return []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+	case KindCodex:
+		return []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+	case KindAgy:
+		return []string{"none", "low", "medium", "high", "xhigh", "max"}
+	default:
+		return []string{"low", "medium", "high", "xhigh", "max"}
+	}
+}
+
 // SessionRef locates the native session of a runtime, so that a daemon can
 // resume it.
 type SessionRef struct {

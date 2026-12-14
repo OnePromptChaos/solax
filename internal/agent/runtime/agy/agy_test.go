@@ -224,3 +224,83 @@ func TestImageInputIsRejected(t *testing.T) {
 		t.Fatal("image input was accepted")
 	}
 }
+
+func TestBuildArgsIncludesEffortAndSetConfigRespawns(t *testing.T) {
+	args, err := buildArgs(agent.SessionSpec{Model: "gemini-3-pro", Effort: "high"}, "", "conv-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--conversation conv-1", "--model gemini-3-pro", "--effort high"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args = %q, want %q", joined, want)
+		}
+	}
+
+	bin, argsLog := fakeAgy(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_agy", Dir: t.TempDir(), Model: "m1", Effort: "low",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+
+	waitTurnEnd := func(failOnExit bool) {
+		t.Helper()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for turn end")
+			case ev, ok := <-sess.Events():
+				if !ok {
+					t.Fatalf("events closed before turn end")
+				}
+				if failOnExit {
+					if l, ok := protocol.LifecycleOf(ev.Update); ok && l.Kind == protocol.LifecycleExited {
+						t.Fatal("SetConfig unexpectedly emitted LifecycleExited")
+					}
+				}
+				if agenttest.TurnEnded(ev) {
+					return
+				}
+			}
+		}
+	}
+
+	// Run one turn to capture native conversation ID "conv-fake".
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnEnd(false)
+
+	// Change model and effort while idle; next turn respawns with --conversation conv-fake and new flags.
+	cfg := sess.(agent.Configurable)
+	if got, err := cfg.SetConfig(ctx, "model", "m2"); err != nil || got.Model != "m2" || got.Effort != "low" {
+		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
+	}
+	if got, err := cfg.SetConfig(ctx, "effort", "high"); err != nil || got.Model != "m2" || got.Effort != "high" {
+		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
+	}
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("second", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnEnd(true)
+
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("spawn count = %d (%q), want 2", len(lines), string(raw))
+	}
+	if !strings.Contains(lines[0], "--model m1") || !strings.Contains(lines[0], "--effort low") {
+		t.Fatalf("first spawn args = %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "--conversation conv-fake") || !strings.Contains(lines[1], "--model m2") || !strings.Contains(lines[1], "--effort high") {
+		t.Fatalf("second spawn args = %q", lines[1])
+	}
+}

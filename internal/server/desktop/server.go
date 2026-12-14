@@ -47,7 +47,7 @@ func (s *Server) Publish(_ context.Context, owner, event string, value any) {
 		return
 	}
 	ch := change{Push: protocol.Push{Event: event}, value: value}
-	if value != nil && event != service.RuntimeUpdate {
+	if value != nil && event != service.RuntimeUpdate && event != service.SessionConfigUpdate {
 		b, err := json.Marshal(value)
 		if err != nil {
 			return

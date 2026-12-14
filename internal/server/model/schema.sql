@@ -12,7 +12,7 @@ CREATE TABLE acp_drafts (
   resume_from   TEXT NOT NULL DEFAULT '',
   args_json     TEXT NOT NULL DEFAULT '',
   created_at    DATETIME NOT NULL, actor_kind TEXT NOT NULL DEFAULT 'human'
-  CHECK (actor_kind IN ('human', 'super')), actor_session_id TEXT NOT NULL DEFAULT '',
+  CHECK (actor_kind IN ('human', 'super')), actor_session_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (owner_id, session_id),
   CHECK (session_id = kind || '/' || object_id)
 ) WITHOUT ROWID;
@@ -189,7 +189,7 @@ CREATE TABLE sessions (
   live       INTEGER NOT NULL DEFAULT 0,
   last_seq   INTEGER NOT NULL DEFAULT 0,
   updated_at DATETIME NOT NULL
-);
+, model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '', model_seq INTEGER NOT NULL DEFAULT 0, effort_seq INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE tasks (
   id           TEXT PRIMARY KEY,

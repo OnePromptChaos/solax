@@ -23,6 +23,18 @@ type Session interface {
 	Close(ctx context.Context) error
 }
 
+// SessionConfig describes the effective model and effort of a live runtime session.
+type SessionConfig struct {
+	Model  string
+	Effort string
+}
+
+// Configurable is an optional interface implemented by sessions that can apply
+// per-session model or effort changes after startup.
+type Configurable interface {
+	SetConfig(ctx context.Context, configID, value string) (SessionConfig, error)
+}
+
 type SessionSpec struct {
 	SessionID    string
 	Resume       *protocol.SessionRef
@@ -48,6 +60,7 @@ type Probe struct {
 	Problem  string
 	Caps     protocol.Caps
 	Commands []command.Command
+	Models   []protocol.ModelInfo
 }
 
 // Accepted tells how a session took an input. Handled means that the runtime

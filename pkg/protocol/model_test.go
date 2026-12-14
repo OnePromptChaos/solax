@@ -1,0 +1,87 @@
+package protocol
+
+import (
+	"slices"
+	"testing"
+
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+)
+
+func TestSessionConfigStateOptionsRoundTrip(t *testing.T) {
+	state := SessionConfigState{
+		Model:          "claude-opus-4-6",
+		Effort:         "high",
+		DefaultModel:   "zai/glm-5.4",
+		DefaultEffort:  "medium",
+		ModelOverride:  true,
+		EffortOverride: true,
+	}
+	opts := state.Options()
+	if len(opts) != 2 {
+		t.Fatalf("len(opts) = %d, want 2", len(opts))
+	}
+	u := acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}
+	if m, ok := ModelOf(u); !ok || m != "claude-opus-4-6" {
+		t.Fatalf("ModelOf = %q (%v), want claude-opus-4-6", m, ok)
+	}
+	if e, ok := EffortOf(u); !ok || e != "high" {
+		t.Fatalf("EffortOf = %q (%v), want high", e, ok)
+	}
+	mv, mMeta, hasMeta, ok := ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel)
+	if !ok || !hasMeta || mv != "claude-opus-4-6" || !mMeta.Override || mMeta.Default != "zai/glm-5.4" {
+		t.Fatalf("model config = %q %+v hasMeta=%v ok=%v", mv, mMeta, hasMeta, ok)
+	}
+	ev, eMeta, hasMeta, ok := ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel)
+	if !ok || !hasMeta || ev != "high" || !eMeta.Override || eMeta.Default != "medium" {
+		t.Fatalf("effort config = %q %+v hasMeta=%v ok=%v", ev, eMeta, hasMeta, ok)
+	}
+}
+
+func TestMergeConfigOptionsPreservesUnchangedFields(t *testing.T) {
+	base := ConfigOptions("m1", "high")
+	overlay := ConfigOptions("m2", "")
+	merged := MergeConfigOptions(base, overlay)
+	u := acp.SessionUpdateConfigOptionUpdate{ConfigOptions: merged}
+	if m, ok := ModelOf(u); !ok || m != "m2" {
+		t.Fatalf("ModelOf = %q (%v), want m2", m, ok)
+	}
+	if e, ok := EffortOf(u); !ok || e != "high" {
+		t.Fatalf("EffortOf = %q (%v), want high", e, ok)
+	}
+}
+
+func TestFindModelAndModelEfforts(t *testing.T) {
+	models := []ModelInfo{
+		{ID: "zai/glm-5.4", Provider: "magpie", Name: "GLM-5.4"},
+		{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: []string{"low", "high", "ultra"}},
+		{ID: "openai-codex/gpt-6-astra", Provider: "openai-codex", Name: "GPT-6 Astra"},
+	}
+	if m, ok := FindModel(models, "magpie/zai/glm-5.4"); !ok || m.ID != "zai/glm-5.4" {
+		t.Fatalf("FindModel provider/id = %+v (%v)", m, ok)
+	}
+	if m, ok := FindModel(models, "gpt-6-astra"); !ok || m.ID != "openai-codex/gpt-6-astra" {
+		t.Fatalf("FindModel suffix = %+v (%v)", m, ok)
+	}
+	if got := ModelEfforts(KindCodex, models, "gpt-6.3-astra"); !slices.Equal(got, []string{"low", "high", "ultra"}) {
+		t.Fatalf("ModelEfforts custom = %v", got)
+	}
+	if got := ModelEfforts(KindPi, models, "zai/glm-5.4"); !slices.Equal(got, KindPi.EffortLevels()) {
+		t.Fatalf("ModelEfforts fallback = %v", got)
+	}
+	opts := SessionConfigState{
+		Runtime: KindCodex,
+		Model:   "gpt-6.3-astra",
+		Effort:  "ultra",
+		Models:  models,
+	}.Options()
+	modelOpt := opts[0].(acp.SessionConfigOptionSelect)
+	modelChoices, err := modelOpt.Options.As[[]acp.SessionConfigSelectOption]()
+	if err != nil || len(modelChoices) != 4 {
+		t.Fatalf("model select options = %+v (err=%v), want default + 3 models", modelChoices, err)
+	}
+	effortOpt := opts[1].(acp.SessionConfigOptionSelect)
+	effortChoices, err := effortOpt.Options.As[[]acp.SessionConfigSelectOption]()
+	if err != nil || len(effortChoices) != 4 {
+		t.Fatalf("effort select options = %+v (err=%v), want default + 3 efforts", effortChoices, err)
+	}
+}

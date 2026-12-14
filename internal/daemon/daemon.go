@@ -25,7 +25,7 @@ import (
 
 var Version = buildinfo.Effective()
 
-const probeTimeout = 5 * time.Second
+const probeTimeout = 10 * time.Second
 
 const runtimeWatch = 30 * time.Second
 
@@ -172,19 +172,29 @@ func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {
 	h := protocol.MachineInfo{MachineID: d.creds.MachineID, MachineName: cfg.Machine.Name, DaemonVersion: Version}
 	h.Home, _ = os.UserHomeDir()
 	h.DataDir, _ = filepath.Abs(d.paths.Dir)
-	for _, drv := range d.runtimes {
-		pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-		p, err := drv.Probe(pctx)
-		cancel()
-		dp := protocol.RuntimeProbe{Kind: drv.Kind(), Version: p.Version, OK: p.OK && err == nil, Problem: p.Problem, Caps: p.Caps, Commands: p.Commands}
-		if err != nil {
-			dp.OK, dp.Problem = false, err.Error()
-		}
-		if !dp.OK {
-			d.log.Info("agent CLI not available", "runtime", drv.Kind(), "problem", dp.Problem)
-		}
-		h.Runtimes = append(h.Runtimes, dp)
+	h.Runtimes = make([]protocol.RuntimeProbe, len(d.runtimes))
+	var wg sync.WaitGroup
+	for i, drv := range d.runtimes {
+		wg.Add(1)
+		go func(i int, drv agent.Runtime) {
+			defer wg.Done()
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			p, err := drv.Probe(pctx)
+			cancel()
+			dp := protocol.RuntimeProbe{
+				Kind: drv.Kind(), Version: p.Version, OK: p.OK && err == nil,
+				Problem: p.Problem, Caps: p.Caps, Commands: p.Commands, Models: p.Models,
+			}
+			if err != nil {
+				dp.OK, dp.Problem = false, err.Error()
+			}
+			if !dp.OK {
+				d.log.Info("agent CLI not available", "runtime", drv.Kind(), "problem", dp.Problem)
+			}
+			h.Runtimes[i] = dp
+		}(i, drv)
 	}
+	wg.Wait()
 	return h
 }
 

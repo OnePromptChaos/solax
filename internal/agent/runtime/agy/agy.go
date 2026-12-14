@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -89,7 +90,7 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -129,6 +130,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, err
 	}
 	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, dec.Commands())...)
+	if e := spec.EffortValue(); e != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(spec.Model, e)))
+	}
 	s.mu.Unlock()
 	return s, nil
 }
@@ -147,6 +151,7 @@ type session struct {
 	gen                 int
 	interruptSent       bool
 	inputAfterInterrupt bool
+	needsRespawn        bool
 	closing             bool
 	ref                 protocol.SessionRef
 	dec                 *Decoder
@@ -221,6 +226,9 @@ func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, erro
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if e := spec.EffortValue(); e != "" {
+		args = append(args, "--effort", e)
+	}
 	if roleDir != "" {
 		args = append(args, "--add-dir", roleDir)
 	}
@@ -256,6 +264,9 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		}
 	default:
 		return agent.Accepted{}, fmt.Errorf("agy: mode %q: %w", in.Mode, errs.ErrInvalid)
+	}
+	if s.needsRespawn && !s.dec.Busy() && s.p != nil {
+		s.recycleLocked(ctx)
 	}
 	if s.p == nil {
 		if err := s.spawnLocked(s.ref.NativeID); err != nil {
@@ -302,7 +313,10 @@ func (s *session) slash() slash.Router {
 		Handlers: map[string]slash.Handler{
 			"clear": s.resetLocked,
 		},
-		Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
+		Fallback: func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+			if s.needsRespawn && !s.dec.Busy() && s.p != nil {
+				s.recycleLocked(ctx)
+			}
 			if s.p == nil {
 				if err := s.spawnLocked(s.ref.NativeID); err != nil {
 					return agent.Accepted{}, err
@@ -345,6 +359,54 @@ func userMessage(in protocol.Input) map[string]any {
 	return map[string]any{
 		"event":   "user",
 		"message": map[string]any{"content": blocks},
+	}
+}
+
+// SetConfig updates the model or effort for this session and recycles the
+// child process cleanly (immediately if idle, or right after the running turn
+// completes) so the next turn resumes with the new flags.
+func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
+	value = strings.TrimSpace(value)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return agent.SessionConfig{}, errs.ErrUnavailable
+	}
+	switch configID {
+	case string(protocol.ConfigModel):
+		s.spec.Model = value
+	case string(protocol.ConfigEffort):
+		s.spec.Effort = value
+		if s.spec.Options != nil {
+			opts := maps.Clone(s.spec.Options)
+			delete(opts, "effort")
+			s.spec.Options = opts
+		}
+	default:
+		return agent.SessionConfig{}, fmt.Errorf("agy: %w: unsupported config option %q", errs.ErrInvalid, configID)
+	}
+	if s.p != nil {
+		if s.dec.Busy() {
+			s.needsRespawn = true
+		} else {
+			s.recycleLocked(ctx)
+		}
+	}
+	cfg := agent.SessionConfig{Model: s.spec.Model, Effort: s.spec.EffortValue()}
+	if cfg.Model != "" || cfg.Effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(cfg.Model, cfg.Effort)))
+	}
+	return cfg, nil
+}
+
+func (s *session) recycleLocked(ctx context.Context) {
+	old := s.p
+	s.p, s.w = nil, nil
+	s.needsRespawn = false
+	s.gen++
+	s.dec.ResetProcess()
+	if old != nil {
+		go func() { _ = old.Stop(context.WithoutCancel(ctx), 2*time.Second) }()
 	}
 }
 
@@ -403,6 +465,12 @@ func (s *session) pump(gen int, p *proc.Proc) {
 			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 		} else {
 			s.em.Emit(evs...)
+		}
+		if s.needsRespawn && !s.dec.Busy() {
+			s.recycleLocked(context.Background())
+			s.mu.Unlock()
+			_ = p.Stdout.Close()
+			return
 		}
 		s.mu.Unlock()
 		if derr != nil {

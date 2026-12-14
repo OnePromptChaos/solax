@@ -34,10 +34,10 @@ func (c *connection) status(ctx context.Context, id string) (any, *acprpc.Error)
 func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error) {
 	var res acp.SessionOptionsResponse
 	if id == "" {
-		if ag, ok, err := service.ACPSessionAgent(ctx, c.actor, ""); err != nil {
+		if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, ""); err != nil {
 			return nil, rpcError("", err)
 		} else if ok {
-			res.ConfigOptions = protocol.ConfigOptions(ag.Model, ag.Effort)
+			res.ConfigOptions = opts
 		}
 		return res, nil
 	}
@@ -60,46 +60,12 @@ func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error
 	if commands != nil {
 		res.AvailableCommands = commands.AvailableCommands
 	}
-	if options != nil {
+	if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
+		res.ConfigOptions = opts
+	} else if options != nil {
 		res.ConfigOptions = options.ConfigOptions
 	}
-	if ag, ok, err := service.ACPSessionAgent(ctx, c.actor, id); err == nil && ok {
-		res.ConfigOptions = mergeConfigOptions(res.ConfigOptions, protocol.ConfigOptions(ag.Model, ag.Effort))
-	}
 	return res, nil
-}
-
-func mergeConfigOptions(live, configured []acp.SessionConfigOption) []acp.SessionConfigOption {
-	if len(configured) == 0 {
-		return live
-	}
-	if len(live) == 0 {
-		return configured
-	}
-	byID := make(map[acp.SessionConfigID]acp.SessionConfigOption, len(configured))
-	for _, o := range configured {
-		if s, ok := o.(acp.SessionConfigOptionSelect); ok {
-			byID[s.ConfigID] = o
-		}
-	}
-	out := make([]acp.SessionConfigOption, 0, len(live)+len(configured))
-	seen := make(map[acp.SessionConfigID]bool, len(live))
-	for _, o := range live {
-		if s, ok := o.(acp.SessionConfigOptionSelect); ok {
-			seen[s.ConfigID] = true
-			if updated, exists := byID[s.ConfigID]; exists {
-				out = append(out, updated)
-				continue
-			}
-		}
-		out = append(out, o)
-	}
-	for _, o := range configured {
-		if s, ok := o.(acp.SessionConfigOptionSelect); ok && !seen[s.ConfigID] {
-			out = append(out, o)
-		}
-	}
-	return out
 }
 
 func (c *connection) setConfigOption(ctx context.Context, id, configID, value string) (any, *acprpc.Error) {
@@ -123,15 +89,7 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 	if opts == nil {
 		opts = []acp.SessionConfigOption{}
 	}
-	res := acp.SetSessionConfigOptionResponse{ConfigOptions: opts}
-	if t := c.root(n.RootID); t != nil {
-		return acprpc.AfterReply{Result: res, After: func() {
-			if err := c.update(id, acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}); err != nil {
-				c.stop()
-			}
-		}}, nil
-	}
-	return res, nil
+	return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 }
 
 func (c *connection) rename(ctx context.Context, id, title string) (any, *acprpc.Error) {

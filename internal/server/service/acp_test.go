@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -374,4 +375,92 @@ func promptChat(ctx context.Context, actor model.Actor, id, text string, mode pr
 		return model.Message{}, err
 	}
 	return model.Read.GetMessage(ctx, msg)
+}
+
+func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	m := e.machine(t, "mac", 'a',
+		agentDef{Name: "solax", Runtime: protocol.KindPi, Role: string(model.RoleSuper)},
+		agentDef{Name: "coder", Runtime: protocol.KindCodex},
+	)
+	chat, err := service.DefaultSuperChat(ctx, e.human)
+	is(t, err, nil)
+	pubID := protocol.PublicSessionID("chat", chat.ID)
+
+	// Runtime reports model="zai/glm-5.4" and effort="max" at seq=2.
+	ev := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
+	ev.SessionID, ev.Seq = acp.SessionID(chat.SessionID), 2
+	is(t, service.SessionEvent(ctx, m.ID, ev), nil)
+
+	// Override model while stopped, then reset model to empty (""):
+	// stale runtime model at seq=2 is invalidated, while runtime effort="max" stays intact.
+	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "opus")
+	is(t, err, nil)
+	opts, err := service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
+	is(t, err, nil)
+	if mv, mMeta, _, ok := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); !ok || mv != "" || mMeta.Override {
+		t.Fatalf("after model reset: model=%q meta=%+v ok=%v", mv, mMeta, ok)
+	}
+	if ef, eMeta, _, ok := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel); !ok || ef != "max" || eMeta.Override {
+		t.Fatalf("after model reset: effort=%q meta=%+v ok=%v (want preserved runtime effort max)", ef, eMeta, ok)
+	}
+
+	// A fresher runtime event at seq=3 supersedes model_seq=2.
+	ev2 := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
+	ev2.SessionID, ev2.Seq = acp.SessionID(chat.SessionID), 3
+	is(t, service.SessionEvent(ctx, m.ID, ev2), nil)
+	opts, ok, err := service.ACPSessionConfig(ctx, e.human, pubID)
+	is(t, err, nil)
+	if !ok {
+		t.Fatal("ACPSessionConfig ok = false")
+	}
+	if mv, _, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); mv != "zai/glm-5.4" {
+		t.Fatalf("after fresh runtime event: model=%q, want zai/glm-5.4", mv)
+	}
+
+	// Live session forwards resolved effective value to SetSessionConfig hook:
+	// ErrInvalid aborts DB write; ErrUnsupported still persists override for next start.
+	ses, err := model.Read.GetSession(ctx, chat.SessionID)
+	is(t, err, nil)
+	ses.Live = true
+	is(t, model.Write.SaveSession(ctx, model.SaveSessionParams(ses)), nil)
+	stub(t, &service.Online, func(id string) bool { return id == m.ID })
+
+	var gotKey, gotVal string
+	stub(t, &service.SetSessionConfig, func(_ context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+		gotKey, gotVal = configID, value
+		return nil, errs.ErrInvalid
+	})
+	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "bad/model")
+	is(t, err, errs.ErrInvalid)
+	if gotKey != "model" || gotVal != "bad/model" {
+		t.Fatalf("daemon hook got (%q, %q)", gotKey, gotVal)
+	}
+	ses, err = model.Read.GetSession(ctx, chat.SessionID)
+	is(t, err, nil)
+	if ses.Model != "" {
+		t.Fatalf("invalid daemon change still wrote ses.Model = %q", ses.Model)
+	}
+
+	stub(t, &service.SetSessionConfig, func(_ context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+		gotKey, gotVal = configID, value
+		return nil, errors.ErrUnsupported
+	})
+	opts, err = service.SetACPSessionConfig(ctx, e.human, pubID, "effort", "high")
+	is(t, err, nil)
+	if gotKey != "effort" || gotVal != "high" {
+		t.Fatalf("daemon hook got (%q, %q)", gotKey, gotVal)
+	}
+	if ef, eMeta, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel); ef != "high" || !eMeta.Override {
+		t.Fatalf("unsupported live fallback: effort=%q meta=%+v", ef, eMeta)
+	}
+
+	// Cancelled task rejects config changes.
+	j, err := dispatchTask(ctx, e.human, "coder", "", "work")
+	is(t, err, nil)
+	j.State = model.TaskCancelled
+	is(t, model.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
+	_, err = service.SetACPSessionConfig(ctx, e.human, protocol.PublicSessionID("task", j.ID), "model", "gpt-5.4")
+	is(t, err, errs.ErrConflict)
 }

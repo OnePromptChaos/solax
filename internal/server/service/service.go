@@ -7,17 +7,21 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
 var (
-	Now           = time.Now
-	SendInterrupt = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
-	CloseSession  = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
-	Online        = func(machineID string) bool { return false }
-	Disconnect    = func(machineID string) {}
-	Publish       = func(ctx context.Context, ownerID, event string, payload any) {}
-	IssueToken    = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
-	Wake          = func() {}
+	Now              = time.Now
+	SendInterrupt    = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
+	CloseSession     = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
+	SetSessionConfig = func(ctx context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+		return nil, errs.ErrUnavailable
+	}
+	Online     = func(machineID string) bool { return false }
+	Disconnect = func(machineID string) {}
+	Publish    = func(ctx context.Context, ownerID, event string, payload any) {}
+	IssueToken = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
+	Wake       = func() {}
 )
 
 func requireManager(a model.Actor) error {
@@ -51,15 +55,24 @@ func owned(a model.Actor, owner string) error {
 func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
 
 const (
-	PushAgents        = "agents.changed"
-	PushProjects      = "projects.changed"
-	PushMachines      = "machines.changed"
-	PushTask          = "task"
-	RuntimeUpdate     = "runtime.update"
-	PushSessionInputs = "session.inputs"
-	PushChat          = "super.chat"
-	PushWorkflow      = "workflow"
+	PushAgents          = "agents.changed"
+	PushProjects        = "projects.changed"
+	PushMachines        = "machines.changed"
+	PushTask            = "task"
+	RuntimeUpdate       = "runtime.update"
+	SessionConfigUpdate = "session.config"
+	PushSessionInputs   = "session.inputs"
+	PushChat            = "super.chat"
+	PushWorkflow        = "workflow"
 )
+
+// SessionConfigNote carries an updated session config option list to open
+// desktop connections watching the session.
+type SessionConfigNote struct {
+	SessionID     string
+	RootID        string
+	ConfigOptions []acp.SessionConfigOption
+}
 
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")

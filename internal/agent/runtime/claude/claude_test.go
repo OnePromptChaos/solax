@@ -439,3 +439,119 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 		t.Fatalf("stdin did not include priority:next and uuid:\n%s", b)
 	}
 }
+
+func TestSetConfigLiveModelAndEffort(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"effort=xhigh\n"+
+		"model=claude-opus-5-5\n"+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"get_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      next=$(printf '%s' \"$line\" | sed -n 's/.*\"effortLevel\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"      if [ -n \"$next\" ]; then effort=\"$next\"; else effort=medium; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"set_model\"'*)\n"+
+		"      case \"$line\" in\n"+
+		"        *'\"model\":\"bad-model\"'*)\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"invalid model\"}}\\n' \"$rid\"\n"+
+		"          ;;\n"+
+		"        *'\"model\":\"sonnet\"'*)\n"+
+		"          model=claude-sonnet-5-5\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"          ;;\n"+
+		"        *)\n"+
+		"          model=claude-opus-5-5\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"          ;;\n"+
+		"      esac\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_cc", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg, ok := s.(agent.Configurable)
+	if !ok {
+		t.Fatal("claude session does not implement agent.Configurable")
+	}
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "banana"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
+	}
+	got, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low")
+	if err != nil || got.Effort != "low" {
+		t.Fatalf("set effort low = (%+v, %v)", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "max")
+	if err != nil || got.Effort != "max" {
+		t.Fatalf("set effort max = (%+v, %v)", got, err)
+	}
+	// Reset effort restores initial xhigh observed via get_settings before first change.
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	if err != nil || got.Effort != "xhigh" {
+		t.Fatalf("reset effort = (%+v, %v), want xhigh", got, err)
+	}
+
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "bad-model"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("bad model err = %v, want ErrInvalid", err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "sonnet")
+	if err != nil || got.Model != "claude-sonnet-5-5" || got.Effort != "xhigh" {
+		t.Fatalf("set model sonnet = (%+v, %v)", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	if err != nil || got.Model != "claude-opus-5-5" {
+		t.Fatalf("reset model = (%+v, %v), want claude-opus-5-5", got, err)
+	}
+
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"subtype":"apply_flag_settings"`) || !strings.Contains(string(b), `"effortLevel":"max"`) || !strings.Contains(string(b), `"model":"default"`) {
+		t.Fatalf("unexpected control requests:\n%s", b)
+	}
+}
+
+func TestSetConfigUnsupportedAndExited(t *testing.T) {
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"unknown control request: apply_flag_settings\"}}\\n' \"$rid\"\n"+
+		"      exit 0\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_old", Dir: t.TempDir(), Effort: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "high"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("unsupported apply_flag_settings err = %v, want ErrUnsupported", err)
+	}
+	for range s.Events() {
+	}
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low"); !errors.Is(err, errs.ErrUnavailable) {
+		t.Fatalf("after exit err = %v, want ErrUnavailable", err)
+	}
+}

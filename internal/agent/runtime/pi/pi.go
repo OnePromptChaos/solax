@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,7 +67,9 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() protocol.Kind { return protocol.KindPi }
 
-func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
+func (d *Runtime) Fingerprint() string {
+	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.pi/agent/models.json", "~/.pi/agent/settings.json")
+}
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
@@ -74,7 +77,7 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -144,26 +147,40 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, fmt.Errorf("pi: get_state: %w (stderr: %s)", err, proc.LastLine(p.StderrTail()))
 	}
 	ref := protocol.SessionRef{Kind: protocol.KindPi, NativeID: st.SessionID, Path: st.SessionFile}
-	s.mu.Lock()
-	s.ref = ref
-	s.mu.Unlock()
-	model := spec.Model
+	model, provider := spec.Model, ""
 	if st.Model != nil {
-		model = st.Model.ID
+		if st.Model.ID != "" {
+			model = st.Model.ID
+		}
+		provider = st.Model.Provider
 	}
+	effort := cmp.Or(st.ThinkingLevel, spec.EffortValue(), spec.Option("thinking", ""))
 	cmds := s.getCommands(hctx)
 	s.mu.Lock()
+	s.ref = ref
 	s.cmds = slices.Clone(cmds)
+	s.model, s.provider, s.effort = model, provider, effort
+	if spec.Model == "" {
+		s.defaultModel, s.defaultProvider = model, provider
+	}
+	if spec.EffortValue() == "" && spec.Option("thinking", "") == "" {
+		s.defaultEffort = effort
+	}
 	s.mu.Unlock()
 	s.em.Emit(agent.SessionStarted(ref, model, cmds)...)
+	if effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+	}
 	return s, nil
 }
 
 type stateData struct {
-	SessionID   string `json:"sessionId"`
-	SessionFile string `json:"sessionFile"`
-	Model       *struct {
-		ID string `json:"id"`
+	SessionID     string `json:"sessionId"`
+	SessionFile   string `json:"sessionFile"`
+	ThinkingLevel string `json:"thinkingLevel"`
+	Model         *struct {
+		ID       string `json:"id"`
+		Provider string `json:"provider"`
 	} `json:"model"`
 }
 
@@ -229,13 +246,19 @@ type session struct {
 
 	send sync.Mutex
 
-	mu      sync.Mutex
-	dec     *Decoder
-	cmds    []command.Command
-	waiting map[string]chan response
-	seen    map[string]bool
-	n       int
-	exited  bool
+	mu              sync.Mutex
+	dec             *Decoder
+	cmds            []command.Command
+	model           string
+	provider        string
+	effort          string
+	defaultModel    string
+	defaultProvider string
+	defaultEffort   string
+	waiting         map[string]chan response
+	seen            map[string]bool
+	n               int
+	exited          bool
 }
 
 func (s *session) Ref() protocol.SessionRef {
@@ -437,15 +460,29 @@ func (s *session) slash() slash.Router {
 				}
 				ref := protocol.SessionRef{Kind: protocol.KindPi, NativeID: st.SessionID, Path: st.SessionFile}
 				cmds := s.getCommands(ctx)
+				model, provider := "", ""
+				if st.Model != nil {
+					model, provider = st.Model.ID, st.Model.Provider
+				}
 				s.mu.Lock()
 				s.ref = ref
 				s.cmds = slices.Clone(cmds)
-				s.mu.Unlock()
-				model := ""
-				if st.Model != nil {
-					model = st.Model.ID
+				if model != "" {
+					s.model = model
 				}
-				s.em.Emit(append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))...)
+				if provider != "" {
+					s.provider = provider
+				}
+				if st.ThinkingLevel != "" {
+					s.effort = st.ThinkingLevel
+				}
+				effort := s.effort
+				s.mu.Unlock()
+				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
+				if effort != "" {
+					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+				}
+				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
@@ -499,6 +536,152 @@ func (s *session) Close(ctx context.Context) error {
 		cancel()
 	}
 	return s.p.Stop(ctx, 5*time.Second)
+}
+
+var validThinkingLevels = map[string]bool{
+	"off": true, "minimal": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true,
+}
+
+type availableModelsData struct {
+	Models []struct {
+		Provider string `json:"provider"`
+		ID       string `json:"id"`
+	} `json:"models"`
+}
+
+type setModelData struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+}
+
+// SetConfig applies a live model or effort update through pi's RPC commands.
+func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
+	s.send.Lock()
+	defer s.send.Unlock()
+
+	value = strings.TrimSpace(value)
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return agent.SessionConfig{}, errs.ErrUnavailable
+	}
+	curModel, curProvider, curEffort := s.model, s.provider, s.effort
+	defModel, defProvider, defEffort := s.defaultModel, s.defaultProvider, s.defaultEffort
+	s.mu.Unlock()
+
+	switch configID {
+	case string(protocol.ConfigModel):
+		var provider, modelID string
+		if value == "" {
+			if defModel == "" || defProvider == "" {
+				return agent.SessionConfig{}, errors.ErrUnsupported
+			}
+			provider, modelID = defProvider, defModel
+		} else {
+			var err error
+			provider, modelID, err = s.resolveModel(ctx, value, curProvider)
+			if err != nil {
+				return agent.SessionConfig{}, err
+			}
+		}
+		var res setModelData
+		if err := s.command(ctx, map[string]any{"type": "set_model", "provider": provider, "modelId": modelID}, &res); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errs.ErrUnavailable) {
+				return agent.SessionConfig{}, err
+			}
+			return agent.SessionConfig{}, fmt.Errorf("%w: %v", errs.ErrInvalid, err)
+		}
+		curModel = cmp.Or(res.ID, modelID)
+		curProvider = cmp.Or(res.Provider, provider)
+		s.mu.Lock()
+		s.model, s.provider = curModel, curProvider
+		curEffort = s.effort
+		s.mu.Unlock()
+	case string(protocol.ConfigEffort):
+		level := value
+		if level == "" {
+			if defEffort == "" {
+				return agent.SessionConfig{}, errors.ErrUnsupported
+			}
+			level = defEffort
+		} else if !validThinkingLevels[level] {
+			return agent.SessionConfig{}, fmt.Errorf("pi: %w: unsupported thinking level %q", errs.ErrInvalid, level)
+		}
+		if err := s.command(ctx, map[string]any{"type": "set_thinking_level", "level": level}, nil); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errs.ErrUnavailable) {
+				return agent.SessionConfig{}, err
+			}
+			return agent.SessionConfig{}, fmt.Errorf("%w: %v", errs.ErrInvalid, err)
+		}
+		curEffort = level
+		if st, err := s.getState(ctx); err == nil && st.ThinkingLevel != "" {
+			curEffort = st.ThinkingLevel
+		}
+		s.mu.Lock()
+		s.effort = curEffort
+		curModel = s.model
+		s.mu.Unlock()
+	default:
+		return agent.SessionConfig{}, fmt.Errorf("pi: %w: unsupported config option %q", errs.ErrInvalid, configID)
+	}
+	if curModel != "" || curEffort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(curModel, curEffort)))
+	}
+	return agent.SessionConfig{Model: curModel, Effort: curEffort}, nil
+}
+
+func (s *session) resolveModel(ctx context.Context, value, curProvider string) (provider, modelID string, err error) {
+	var list availableModelsData
+	if err := s.command(ctx, map[string]any{"type": "get_available_models"}, &list); err == nil && len(list.Models) > 0 {
+		// 1. Exact provider/id match.
+		for _, m := range list.Models {
+			if m.Provider+"/"+m.ID == value {
+				return m.Provider, m.ID, nil
+			}
+		}
+		// 2. Exact id match, preferring the current provider.
+		var firstIdx = -1
+		for i, m := range list.Models {
+			if m.ID == value {
+				if m.Provider == curProvider {
+					return m.Provider, m.ID, nil
+				}
+				if firstIdx < 0 {
+					firstIdx = i
+				}
+			}
+		}
+		if firstIdx >= 0 {
+			m := list.Models[firstIdx]
+			return m.Provider, m.ID, nil
+		}
+		// 3. Case-insensitive provider/id or id match.
+		for _, m := range list.Models {
+			if strings.EqualFold(m.Provider+"/"+m.ID, value) {
+				return m.Provider, m.ID, nil
+			}
+		}
+		firstIdx = -1
+		for i, m := range list.Models {
+			if strings.EqualFold(m.ID, value) {
+				if m.Provider == curProvider {
+					return m.Provider, m.ID, nil
+				}
+				if firstIdx < 0 {
+					firstIdx = i
+				}
+			}
+		}
+		if firstIdx >= 0 {
+			m := list.Models[firstIdx]
+			return m.Provider, m.ID, nil
+		}
+		return "", "", fmt.Errorf("pi: %w: model %q not found", errs.ErrInvalid, value)
+	}
+	if p, id, ok := strings.Cut(value, "/"); ok && p != "" && id != "" {
+		return p, id, nil
+	}
+	return curProvider, value, nil
 }
 
 var dialogs = map[string]bool{"select": true, "confirm": true, "input": true, "editor": true}

@@ -67,6 +67,7 @@ func New(secret []byte, log *slog.Logger) *App {
 	loop := delivery.New(h, log)
 
 	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
+	service.SetSessionConfig = h.SetConfigOption
 	service.Online, service.Disconnect = h.Online, h.Disconnect
 	service.Publish = d.Publish
 	service.IssueToken = auth.IssueToken

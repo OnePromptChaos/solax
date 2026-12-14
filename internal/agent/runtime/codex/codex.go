@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -73,7 +74,9 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() protocol.Kind { return protocol.KindCodex }
 
-func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
+func (d *Runtime) Fingerprint() string {
+	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.codex/config.toml")
+}
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
@@ -81,7 +84,7 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -122,16 +125,22 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s.mu.Lock()
 	s.thread = thread.ID
 	s.ref = protocol.SessionRef{Kind: protocol.KindCodex, NativeID: thread.ID, Path: thread.Path}
+	s.model = spec.Model
+	s.reportedModel = thread.Model
+	s.effort = spec.EffortValue()
+	s.explicitModel = spec.Model != ""
+	s.explicitEffort = spec.EffortValue() != ""
 	ref := s.ref
+	effort := s.effort
 	s.mu.Unlock()
-	model := thread.Model
-	if model == "" {
-		model = spec.Model
-	}
+	model := cmp.Or(thread.Model, spec.Model)
 	if _, err := s.loadCommands(hctx); err != nil {
 		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
 	}
 	s.em.Emit(agent.SessionStarted(ref, model, s.commands())...)
+	if effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+	}
 	go s.refresh()
 	return s, nil
 }
@@ -306,16 +315,21 @@ type session struct {
 	kick chan struct{}
 	done chan struct{}
 
-	mu     sync.Mutex
-	ref    protocol.SessionRef
-	thread string
-	turn   string
-	ended  string
-	dec    *Decoder
-	seen   map[string]bool
-	skills map[string]string
-	cmds   []command.Command
-	n      int
+	mu             sync.Mutex
+	ref            protocol.SessionRef
+	thread         string
+	turn           string
+	ended          string
+	model          string
+	reportedModel  string
+	effort         string
+	explicitModel  bool
+	explicitEffort bool
+	dec            *Decoder
+	seen           map[string]bool
+	skills         map[string]string
+	cmds           []command.Command
+	n              int
 }
 
 func (s *session) Ref() protocol.SessionRef {
@@ -426,7 +440,10 @@ func (s *session) slash(th string) slash.Router {
 		Commands: s.commands,
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				nt, err := s.startThread(ctx, s.spec)
+				s.mu.Lock()
+				spec := s.spec
+				s.mu.Unlock()
+				nt, err := s.startThread(ctx, spec)
 				if err != nil {
 					return agent.Accepted{}, err
 				}
@@ -434,14 +451,19 @@ func (s *session) slash(th string) slash.Router {
 				s.mu.Lock()
 				s.thread = nt.ID
 				s.ref = ref
+				s.reportedModel = nt.Model
+				s.explicitModel = spec.Model != ""
+				s.explicitEffort = spec.EffortValue() != ""
+				effort := s.effort
 				cmds := slices.Clone(s.cmds)
 				s.mu.Unlock()
-				model := nt.Model
-				if model == "" {
-					model = s.spec.Model
-				}
+				model := cmp.Or(nt.Model, spec.Model)
 				s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
-				s.em.Emit(append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))...)
+				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
+				if effort != "" {
+					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+				}
+				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
@@ -493,9 +515,15 @@ type turnResult struct {
 
 func (s *session) startTurn(ctx context.Context, th string, items []map[string]any) error {
 	var res turnResult
+	s.mu.Lock()
+	model, effort := s.model, s.effort
+	s.mu.Unlock()
 	params := map[string]any{"threadId": th, "input": items}
-	if e := s.spec.EffortValue(); e != "" {
-		params["effort"] = e
+	if model != "" {
+		params["model"] = model
+	}
+	if effort != "" {
+		params["effort"] = effort
 	}
 	if err := s.peer.call(ctx, "turn/start", params, &res); err != nil {
 		return err
@@ -506,6 +534,85 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 	}
 	s.mu.Unlock()
 	return nil
+}
+
+// SetConfig updates the session's model or effort for subsequent turns.
+// Resetting an explicit thread-level setting back to empty resumes the thread
+// when idle so thread defaults clear cleanly.
+func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
+	s.send.Lock()
+	defer s.send.Unlock()
+
+	value = strings.TrimSpace(value)
+	if configID != string(protocol.ConfigModel) && configID != string(protocol.ConfigEffort) {
+		return agent.SessionConfig{}, fmt.Errorf("codex: %w: unsupported config option %q", errs.ErrInvalid, configID)
+	}
+
+	s.mu.Lock()
+	th, turn := s.thread, s.turn
+	nextModel, nextEffort := s.model, s.effort
+	needResume := false
+	if configID == string(protocol.ConfigModel) {
+		nextModel = value
+		needResume = value == "" && s.explicitModel
+	} else {
+		nextEffort = value
+		needResume = value == "" && s.explicitEffort
+	}
+	s.mu.Unlock()
+
+	var resumed *thread
+	if needResume {
+		if turn != "" || th == "" {
+			return agent.SessionConfig{}, errors.ErrUnsupported
+		}
+		var res threadResult
+		params := fullAccess()
+		params["threadId"] = th
+		if nextModel != "" {
+			params["model"] = nextModel
+		}
+		if nextEffort != "" {
+			params["config"] = map[string]any{"model_reasoning_effort": nextEffort}
+		}
+		if err := s.peer.call(ctx, "thread/resume", params, &res); err != nil {
+			return agent.SessionConfig{}, err
+		}
+		resumed = &res.Thread
+	}
+
+	s.mu.Lock()
+	if configID == string(protocol.ConfigModel) {
+		s.model = value
+		s.spec.Model = value
+		if value != "" {
+			s.explicitModel = true
+		} else if resumed != nil {
+			s.explicitModel = false
+			s.reportedModel = resumed.Model
+		}
+	} else {
+		s.effort = value
+		s.spec.Effort = value
+		if s.spec.Options != nil {
+			opts := maps.Clone(s.spec.Options)
+			delete(opts, "effort")
+			s.spec.Options = opts
+		}
+		if value != "" {
+			s.explicitEffort = true
+		} else if resumed != nil {
+			s.explicitEffort = false
+		}
+	}
+	effModel := cmp.Or(s.model, s.reportedModel)
+	effEffort := s.effort
+	s.mu.Unlock()
+
+	if effModel != "" || effEffort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(effModel, effEffort)))
+	}
+	return agent.SessionConfig{Model: effModel, Effort: effEffort}, nil
 }
 
 func (s *session) remind(ctx context.Context, th string, in protocol.Input) (string, error) {

@@ -362,7 +362,7 @@ func (r *running) observe(e protocol.Event) {
 		r.available = u.AvailableCommands
 		r.cmds = command.FromACP(u.AvailableCommands)
 	case acp.SessionUpdateConfigOptionUpdate:
-		r.options = u.ConfigOptions
+		r.options = protocol.MergeConfigOptions(r.options, u.ConfigOptions)
 	case acp.SessionUpdateStateUpdate:
 		_, idle := u.Value.(acp.StateUpdateIdle)
 		if e.Seq > r.since && (idle || r.await == awaitTurn) {

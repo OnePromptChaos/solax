@@ -383,6 +383,35 @@ func (h *Hub) CloseSession(ctx context.Context, machineID, sessionID string) err
 	return c.call(ctx, acp.AgentMethodsSessionClose, acp.CloseSessionRequest{SessionID: acp.SessionID(sessionID)}, &acp.CloseSessionResponse{})
 }
 
+func (h *Hub) SetConfigOption(ctx context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+	c, err := h.connection(machineID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	req := acp.SetSessionConfigOptionRequestID{
+		SessionID: acp.SessionID(sessionID),
+		ConfigID:  acp.SessionConfigID(configID),
+		Value:     acp.SessionConfigValueID(value),
+	}
+	var res acp.SetSessionConfigOptionResponse
+	if err := c.call(ctx, acp.AgentMethodsSessionSetConfigOption, req, &res); err != nil {
+		if e, ok := errors.AsType[*acprpc.Error](err); ok {
+			switch e.Code {
+			case acp.ErrorCodeMethodNotFound:
+				return nil, errors.ErrUnsupported
+			case acp.ErrorCodeResourceNotFound:
+				return nil, fmt.Errorf("%s: %w", sessionID, errs.ErrUnavailable)
+			case acp.ErrorCodeInvalidParams:
+				return nil, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
+			}
+		}
+		return nil, err
+	}
+	return res.ConfigOptions, nil
+}
+
 func (h *Hub) Online(machineID string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

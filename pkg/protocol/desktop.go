@@ -19,6 +19,7 @@ const (
 	ACPTargetKey      = "solax.dev/target"
 	ACPResultKey      = "solax.dev/result"
 	ACPQuestionKey    = "solax.dev/step"
+	ACPConfigKey      = "solax.dev/config"
 )
 
 func PublicSessionID(kind, id string) string { return kind + "/" + id }
@@ -80,6 +81,13 @@ type ACPAnswerResult struct {
 	WorkflowID string `json:"workflowId"`
 	StepKey    string `json:"stepKey"`
 	Error      string `json:"error,omitzero"`
+}
+
+// ACPConfig describes whether a session config option overrides the agent
+// default, and records that default value.
+type ACPConfig struct {
+	Override bool   `json:"override,omitzero"`
+	Default  string `json:"default,omitzero"`
 }
 
 func (q WorkflowQuestion) Form(id acp.SessionID) acp.CreateElicitationRequestFormSession {

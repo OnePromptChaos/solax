@@ -101,7 +101,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 	case acp.AgentMethodsSessionSetConfigOption:
 		req, err := acp.Decode[acp.SetSessionConfigOptionRequest](m.Params)
 		opt, ok := req.(acp.SetSessionConfigOptionRequestID)
-		if err != nil || !ok || opt.SessionID == "" || opt.ConfigID == "" || opt.Value == "" {
+		if err != nil || !ok || opt.SessionID == "" || opt.ConfigID == "" {
 			return nil, invalid("Invalid session/set_config_option parameters")
 		}
 		return c.setConfigOption(ctx, string(opt.SessionID), string(opt.ConfigID), string(opt.Value))

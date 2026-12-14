@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -176,7 +177,11 @@ func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, ag mod
 	}
 	ens := protocol.SessionStart{
 		SessionID: ses.ID, Agent: ag.Name, Role: role, Task: ses.TaskID,
-		Runtime: ag.Runtime, Workspace: ws, Model: ag.Model, Effort: ag.Effort, Options: ag.Options, Resume: ses.Ref.SessionRef,
+		Runtime: ag.Runtime, Workspace: ws,
+		Model:         cmp.Or(ses.Model, ag.Model),
+		Effort:        cmp.Or(ses.Effort, agentDefaultEffort(ag)),
+		Options:       ag.Options,
+		Resume:        ses.Ref.SessionRef,
 		Instructions:  ag.Instructions,
 		MaxConcurrent: ag.MaxConcurrent,
 		LastSeq:       uint64(ses.LastSeq),

@@ -12,7 +12,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, projectRef, prompt string, images []acp.ContentBlockImage, taskID, inputID string) (j model.Task, launched bool, err error) {
+func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, projectRef, prompt string, images []acp.ContentBlockImage, taskID, inputID, modelOverride, effortOverride string) (j model.Task, launched bool, err error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" && len(images) == 0 {
 		return model.Task{}, false, fmt.Errorf("%w: empty prompt", errs.ErrInvalid)
@@ -52,7 +52,10 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, agentRef, p
 	if a.Kind == model.AuthorWorkflow {
 		j.WorkflowID = a.ID
 	}
-	if err := tx.SaveSession(ctx, model.SaveSessionParams{ID: j.SessionID, AgentID: ag.ID, TaskID: j.ID, State: model.SessionStopped, UpdatedAt: now}); err != nil {
+	if err := tx.SaveSession(ctx, model.SaveSessionParams{
+		ID: j.SessionID, AgentID: ag.ID, TaskID: j.ID, State: model.SessionStopped,
+		UpdatedAt: now, Model: modelOverride, Effort: effortOverride,
+	}); err != nil {
 		return model.Task{}, false, err
 	}
 	if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {

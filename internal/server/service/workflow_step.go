@@ -286,7 +286,7 @@ func StartTaskStep(ctx context.Context, generation int64, st model.WorkflowStep,
 		}
 		a := WorkflowActor(w)
 		if st.Kind == "task" {
-			j, launched, err := dispatch(ctx, tx, a, in.Agent, in.Project, in.Text, nil, st.TargetID, st.InputID)
+			j, launched, err := dispatch(ctx, tx, a, in.Agent, in.Project, in.Text, nil, st.TargetID, st.InputID, "", "")
 			if err != nil {
 				return err
 			}

@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/auth"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -738,14 +741,20 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 
 	// Open a chat and set model + effort via session/set_config_option.
 	chat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Config"})
+	otherChat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Default"})
+	var peerLog desktopLog
+	peer := desktopClient(t, r, client.ACPHandlers{Update: peerLog.add})
+	if _, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: chat, Cwd: "/"}); err != nil {
+		t.Fatal(err)
+	}
 	setModel, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: chat, ConfigID: "model", Value: "claude-sonnet-4-6",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: setModel.ConfigOptions}); !ok || model != "claude-sonnet-4-6" {
-		t.Fatalf("set model = %q (%v), opts = %+v", model, ok, setModel.ConfigOptions)
+	if model, meta, hasMeta, ok := protocol.ConfigOptionOf(setModel.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || !hasMeta || model != "claude-sonnet-4-6" || !meta.Override {
+		t.Fatalf("set model = %q meta=%+v hasMeta=%v ok=%v, opts = %+v", model, meta, hasMeta, ok, setModel.ConfigOptions)
 	}
 	setEffort, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: chat, ConfigID: "effort", Value: "high",
@@ -756,18 +765,44 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	if len(setEffort.ConfigOptions) != 2 {
 		t.Fatalf("expected 2 config options after setting model+effort, got %+v", setEffort.ConfigOptions)
 	}
-	waitFor(t, "config_option_update delivered to open chat", func() bool {
-		for _, e := range log.snapshot() {
-			if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok && e.SessionID == chat {
-				if m, ok := protocol.ModelOf(u); ok && m == "claude-sonnet-4-6" && len(u.ConfigOptions) == 2 {
-					return true
+	if eff, meta, hasMeta, ok := protocol.ConfigOptionOf(setEffort.ConfigOptions, acp.SessionConfigOptionCategoryThoughtLevel); !ok || !hasMeta || eff != "high" || !meta.Override {
+		t.Fatalf("set effort = %q meta=%+v hasMeta=%v ok=%v", eff, meta, hasMeta, ok)
+	}
+	waitFor(t, "config_option_update delivered to open chat and peer", func() bool {
+		has := func(l *desktopLog) bool {
+			for _, e := range l.snapshot() {
+				if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok && e.SessionID == chat {
+					m, mOK := protocol.ModelOf(u)
+					ef, eOK := protocol.EffortOf(u)
+					if mOK && m == "claude-sonnet-4-6" && eOK && ef == "high" {
+						return true
+					}
 				}
 			}
+			return false
 		}
-		return false
+		return has(&log) && has(&peerLog)
 	})
 
-	// session/options reflects updated configuration.
+	// Changing a chat's config does not mutate the agent default or another chat.
+	agents, err := r.client.Agents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ag := range agents {
+		if ag.Name == "super" && (ag.Model != "" || ag.Effort != "") {
+			t.Fatalf("super agent default was mutated: model=%q effort=%q", ag.Model, ag.Effort)
+		}
+	}
+	otherOpts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &otherChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, meta, _, _ := protocol.ConfigOptionOf(otherOpts.ConfigOptions, acp.SessionConfigOptionCategoryModel); m != "" || meta.Override {
+		t.Fatalf("other chat inherited first chat override: model=%q meta=%+v", m, meta)
+	}
+
+	// session/options and session/resume reflect updated per-session configuration.
 	opts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &chat})
 	if err != nil {
 		t.Fatal(err)
@@ -775,11 +810,34 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts.ConfigOptions}); !ok || model != "claude-sonnet-4-6" || len(opts.ConfigOptions) != 2 {
 		t.Fatalf("chat options = %+v", opts)
 	}
+	resumed, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: chat, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: resumed.ConfigOptions}); !ok || model != "claude-sonnet-4-6" {
+		t.Fatalf("resumed chat options = %+v", resumed.ConfigOptions)
+	}
 
-	// Task draft supports session/options and session/set_config_option.
+	// Clearing with empty value resets the session override back to agent default.
+	cleared, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chat, ConfigID: "model", Value: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, meta, _, ok := protocol.ConfigOptionOf(cleared.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || m != "" || meta.Override {
+		t.Fatalf("cleared model = %q meta=%+v ok=%v", m, meta, ok)
+	}
+
+	// Task draft supports session/options and session/set_config_option without mutating agent default.
 	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Agent: "coder"})
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: task, ConfigID: "model", Value: "gpt-5.4",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: task, ConfigID: "effort", Value: "xhigh",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -789,6 +847,18 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	}
 	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: taskOpts.ConfigOptions}); !ok || model != "gpt-5.4" {
 		t.Fatalf("task options = %+v", taskOpts)
+	}
+	if eff, ok := protocol.EffortOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: taskOpts.ConfigOptions}); !ok || eff != "xhigh" {
+		t.Fatalf("task effort = %q (%v), opts = %+v", eff, ok, taskOpts)
+	}
+	agents, err = r.client.Agents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ag := range agents {
+		if ag.Name == "coder" && (ag.Model != "" || ag.Effort != "") {
+			t.Fatalf("coder agent default was mutated by task draft: model=%q effort=%q", ag.Model, ag.Effort)
+		}
 	}
 	_ = wire.CloseSession(ctx, task)
 
@@ -805,4 +875,178 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 		t.Fatal("accepted config option on workflow")
 	}
 	_ = wire.CloseSession(ctx, wf)
+}
+
+func TestDesktopPerSessionConfigDeliveredToRuntime(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		specs = map[string]agent.SessionSpec{}
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, _ string) string {
+		mu.Lock()
+		specs[spec.SessionID] = spec
+		mu.Unlock()
+		return "done"
+	})
+	ctx := t.Context()
+	r.addAgent(t, "super", true)
+	r.addAgent(t, "coder", false)
+	if _, err := r.client.UpdateAgent(ctx, "super", protocol.UpdateAgentRequest{
+		Model: new("default-super-model"), Effort: new("medium"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.client.UpdateAgent(ctx, "coder", protocol.UpdateAgentRequest{
+		Model: new("default-coder-model"), Effort: new("low"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	chatA := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Custom"})
+	chatB := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Default"})
+
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chatA, ConfigID: "model", Value: "override-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chatA, ConfigID: "effort", Value: "high",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Task draft with overrides carries them into its runtime session spec.
+	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: task, ConfigID: "model", Value: "task-override-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: task, ConfigID: "effort", Value: "xhigh",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []acp.SessionID{chatA, chatB, task} {
+		if _, err := wire.Prompt(ctx, acp.PromptRequest{
+			SessionID: id,
+			Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "hello"}},
+		}); err != nil {
+			t.Fatalf("prompt %s: %v", id, err)
+		}
+	}
+
+	waitFor(t, "all three sessions started with expected specs", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(specs) == 3
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	var sawA, sawB, sawTask bool
+	for _, spec := range specs {
+		switch {
+		case spec.Model == "override-model" && spec.Effort == "high":
+			sawA = true
+		case spec.Model == "default-super-model" && spec.Effort == "medium":
+			sawB = true
+		case spec.Model == "task-override-model" && spec.Effort == "xhigh":
+			sawTask = true
+		}
+	}
+	if !sawA || !sawB || !sawTask {
+		t.Fatalf("specs = %+v (sawA=%v sawB=%v sawTask=%v)", specs, sawA, sawB, sawTask)
+	}
+}
+
+func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		curModel = "default-model"
+		curEff   = "medium"
+		calls    []string
+	)
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" }, func(f *agenttest.FakeRuntime) {
+		f.SetConfig = func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls = append(calls, configID+"="+value)
+			if value == "invalid-model" {
+				return agent.SessionConfig{}, fmt.Errorf("%w: model not found", errs.ErrInvalid)
+			}
+			if configID == "model" {
+				curModel = value
+			} else {
+				curEff = value
+			}
+			return agent.SessionConfig{Model: curModel, Effort: curEff}, nil
+		}
+	})
+	ctx := t.Context()
+	r.addAgent(t, "super", true)
+	if _, err := r.client.UpdateAgent(ctx, "super", protocol.UpdateAgentRequest{
+		Model: new("default-model"), Effort: new("medium"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	chat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Live"})
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: chat,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "boot"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "chat session live and idle", func() bool {
+		st, err := wire.Status(ctx, chat)
+		if err != nil {
+			return false
+		}
+		_, idle := st.State.(acp.StateUpdateIdle)
+		return idle && len(r.fake.Starts()) == 1
+	})
+
+	// Valid live update reaches daemon and updates session without touching agent default.
+	res, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chat, ConfigID: "model", Value: "live-model",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, meta, _, ok := protocol.ConfigOptionOf(res.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || m != "live-model" || !meta.Override {
+		t.Fatalf("live model = %q meta=%+v ok=%v", m, meta, ok)
+	}
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chat, ConfigID: "effort", Value: "high",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Resetting model to "" forwards resolved agent default ("default-model") to daemon.
+	resetRes, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chat, ConfigID: "model", Value: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, meta, _, ok := protocol.ConfigOptionOf(resetRes.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || m != "default-model" || meta.Override {
+		t.Fatalf("reset live model = %q meta=%+v ok=%v", m, meta, ok)
+	}
+	// Invalid model from daemon fails cleanly and preserves current session config.
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: chat, ConfigID: "model", Value: "invalid-model",
+	}); err == nil {
+		t.Fatal("accepted invalid-model rejected by daemon")
+	}
+
+	mu.Lock()
+	gotCalls := slices.Clone(calls)
+	mu.Unlock()
+	want := []string{"model=live-model", "effort=high", "model=default-model", "model=invalid-model"}
+	if !slices.Equal(gotCalls, want) {
+		t.Fatalf("daemon SetConfig calls = %v, want %v", gotCalls, want)
+	}
 }

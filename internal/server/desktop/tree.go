@@ -105,7 +105,9 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	if commands != nil {
 		resume.AvailableCommands = commands.AvailableCommands
 	}
-	if options != nil {
+	if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
+		resume.ConfigOptions = opts
+	} else if options != nil {
 		resume.ConfigOptions = options.ConfigOptions
 	}
 	var result any = resume
@@ -116,7 +118,7 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 				_ = meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &out})
 			}
 		}
-		result = acp.NewSessionResponse{SessionID: acp.SessionID(id), Meta: meta}
+		result = acp.NewSessionResponse{SessionID: acp.SessionID(id), ConfigOptions: resume.ConfigOptions, Meta: meta}
 	}
 	return acprpc.AfterReply{Result: result, After: func() {
 		defer t.mu.Unlock()
@@ -195,8 +197,15 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 				}
 				last[n.ID] = state.Tag()
 				e.Update = acp.SessionUpdateStateUpdate{Value: withBackground(state, n.Background)}
+			case acp.SessionUpdateConfigOptionUpdate:
+				if replay {
+					continue
+				}
+				if opts, ok, err := service.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
+					e.Update = acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}
+				}
 			case acp.SessionUpdateUsageUpdate, acp.SessionUpdateAvailableCommandsUpdate,
-				acp.SessionUpdateConfigOptionUpdate, acp.SessionUpdateNotice, acp.SessionUpdateSessionInfoUpdate,
+				acp.SessionUpdateNotice, acp.SessionUpdateSessionInfoUpdate,
 				acp.SessionUpdatePromptSuggestionsUpdate, acp.SessionUpdateCursorUpdate:
 				if replay {
 					continue
@@ -236,7 +245,11 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 					return err
 				}
 			}
-			if options != nil {
+			if opts, ok, err := service.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
+				if err := c.update(n.ID, acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}); err != nil {
+					return err
+				}
+			} else if options != nil {
 				if err := c.update(n.ID, options); err != nil {
 					return err
 				}
@@ -355,13 +368,26 @@ func (c *connection) publish(ch change) error {
 	watch := c.watch
 	open := len(c.roots) > 0 || watch != nil
 	c.mu.RUnlock()
-	if push && c.parent == "" && ch.Event != service.RuntimeUpdate {
+	if push && c.parent == "" && ch.Event != service.RuntimeUpdate && ch.Event != service.SessionConfigUpdate {
 		if err := c.peer.Notify(protocol.ACPPushMethod, ch.Push); err != nil {
 			return err
 		}
 	}
 	if !open {
 		return nil
+	}
+	if note, ok := ch.value.(service.SessionConfigNote); ok {
+		t := c.root(note.RootID)
+		if t == nil {
+			return nil
+		}
+		t.mu.Lock()
+		_, known := t.nodes[note.SessionID]
+		t.mu.Unlock()
+		if !known {
+			return nil
+		}
+		return c.update(note.SessionID, acp.SessionUpdateConfigOptionUpdate{ConfigOptions: note.ConfigOptions})
 	}
 	var id string
 	switch v := ch.value.(type) {

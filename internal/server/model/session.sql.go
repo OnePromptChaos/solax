@@ -45,7 +45,7 @@ func (q *Queries) ClearFacts(ctx context.Context, sessionID string) error {
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, agent_id, task_id, state, ref, live, last_seq, updated_at FROM sessions WHERE id = ?
+SELECT id, agent_id, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -60,6 +60,10 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.Live,
 		&i.LastSeq,
 		&i.UpdatedAt,
+		&i.Model,
+		&i.Effort,
+		&i.ModelSeq,
+		&i.EffortSeq,
 	)
 	return i, err
 }
@@ -91,6 +95,22 @@ func (q *Queries) LastSessionEvent(ctx context.Context, sessionID string, type_ 
 	var payload EventPayload
 	err := row.Scan(&payload)
 	return payload, err
+}
+
+const lastSessionEventWithSeq = `-- name: LastSessionEventWithSeq :one
+SELECT seq, payload FROM session_events WHERE session_id = ? AND type = ? ORDER BY seq DESC LIMIT 1
+`
+
+type LastSessionEventWithSeqRow struct {
+	Seq     int64
+	Payload EventPayload
+}
+
+func (q *Queries) LastSessionEventWithSeq(ctx context.Context, sessionID string, type_ string) (LastSessionEventWithSeqRow, error) {
+	row := q.db.QueryRowContext(ctx, lastSessionEventWithSeq, sessionID, type_)
+	var i LastSessionEventWithSeqRow
+	err := row.Scan(&i.Seq, &i.Payload)
+	return i, err
 }
 
 const listFacts = `-- name: ListFacts :many
@@ -154,7 +174,7 @@ func (q *Queries) ListSessionEvents(ctx context.Context, sessionID string, seq i
 }
 
 const listSessionsOnMachine = `-- name: ListSessionsOnMachine :many
-SELECT s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at FROM sessions s JOIN agents a ON a.id = s.agent_id
+SELECT s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at, s.model, s.effort, s.model_seq, s.effort_seq FROM sessions s JOIN agents a ON a.id = s.agent_id
 WHERE a.machine_id = ? ORDER BY s.id
 `
 
@@ -176,6 +196,10 @@ func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) (
 			&i.Live,
 			&i.LastSeq,
 			&i.UpdatedAt,
+			&i.Model,
+			&i.Effort,
+			&i.ModelSeq,
+			&i.EffortSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -191,11 +215,13 @@ func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) (
 }
 
 const saveSession = `-- name: SaveSession :exec
-INSERT INTO sessions (id, agent_id, task_id, state, ref, live, last_seq, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, agent_id, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, ref = excluded.ref, live = excluded.live,
-  last_seq = excluded.last_seq, updated_at = excluded.updated_at
+  last_seq = excluded.last_seq, updated_at = excluded.updated_at,
+  model = excluded.model, effort = excluded.effort,
+  model_seq = excluded.model_seq, effort_seq = excluded.effort_seq
 `
 
 type SaveSessionParams struct {
@@ -207,6 +233,10 @@ type SaveSessionParams struct {
 	Live      bool
 	LastSeq   int64
 	UpdatedAt time.Time
+	Model     string
+	Effort    string
+	ModelSeq  int64
+	EffortSeq int64
 }
 
 func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error {
@@ -219,6 +249,10 @@ func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error 
 		arg.Live,
 		arg.LastSeq,
 		arg.UpdatedAt,
+		arg.Model,
+		arg.Effort,
+		arg.ModelSeq,
+		arg.EffortSeq,
 	)
 	return err
 }

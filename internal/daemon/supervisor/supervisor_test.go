@@ -2,7 +2,10 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
@@ -689,5 +693,63 @@ func TestEvictStillClosingIsBusy(t *testing.T) {
 	})
 	if !errors.Is(err, ErrAgentBusy) {
 		t.Fatalf("w2 err = %+v, want agent_busy", err)
+	}
+}
+
+func TestHandleSetConfigOption(t *testing.T) {
+	var calls []string
+	fake := &agenttest.FakeRuntime{
+		KindV: protocol.KindPi,
+		SetConfig: func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			calls = append(calls, sessionID+":"+configID+"="+value)
+			if value == "bad" {
+				return agent.SessionConfig{}, fmt.Errorf("%w: bad value", errs.ErrInvalid)
+			}
+			if configID == "model" {
+				return agent.SessionConfig{Model: value, Effort: "medium"}, nil
+			}
+			return agent.SessionConfig{Model: "m1", Effort: value}, nil
+		},
+	}
+	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
+	ctx := context.Background()
+	if err := s.ensure(ctx, protocol.SessionStart{
+		SessionID: "ses_cfg", Agent: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindPi,
+		Model: "m1", Effort: "medium", MaxConcurrent: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, func() bool { return s.States()["ses_cfg"] == protocol.SessionIdle })
+
+	// Verify startup preserved effort alongside model (r.observe merged instead of overwriting).
+	r := s.get("ses_cfg")
+	opts, _ := r.setup()
+	if e, ok := protocol.EffortOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}); !ok || e != "medium" {
+		t.Fatalf("startup options lost effort: %+v", opts)
+	}
+
+	callSet := func(configID, value string) (any, *acprpc.Error) {
+		raw, err := json.Marshal(acp.SetSessionConfigOptionRequestID{
+			SessionID: "ses_cfg", ConfigID: acp.SessionConfigID(configID), Value: acp.SessionConfigValueID(value),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Handle(ctx, acprpc.Message{ID: jsontext.Value("1"), Method: acp.AgentMethodsSessionSetConfigOption, Params: raw}, nil)
+	}
+
+	res, rpcErr := callSet("model", "m2")
+	if rpcErr != nil {
+		t.Fatalf("set model rpcErr = %+v", rpcErr)
+	}
+	setRes := res.(acp.SetSessionConfigOptionResponse)
+	if m, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: setRes.ConfigOptions}); !ok || m != "m2" {
+		t.Fatalf("set model response = %+v", setRes)
+	}
+	if _, rpcErr := callSet("model", "bad"); rpcErr == nil || rpcErr.Code != acp.ErrorCodeInvalidParams {
+		t.Fatalf("invalid model rpcErr = %+v, want InvalidParams", rpcErr)
+	}
+	if want := []string{"ses_cfg:model=m2", "ses_cfg:model=bad"}; !slices.Equal(calls, want) {
+		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 }

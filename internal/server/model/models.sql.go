@@ -25,6 +25,8 @@ type AcpDraft struct {
 	CreatedAt      time.Time
 	ActorKind      AuthorKind
 	ActorSessionID string
+	Model          string
+	Effort         string
 }
 
 type AcpPrompt struct {
@@ -175,6 +177,10 @@ type Session struct {
 	Live      bool
 	LastSeq   int64
 	UpdatedAt time.Time
+	Model     string
+	Effort    string
+	ModelSeq  int64
+	EffortSeq int64
 }
 
 type Task struct {
