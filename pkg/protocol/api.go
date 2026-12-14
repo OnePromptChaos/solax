@@ -258,6 +258,7 @@ type WorkflowPhase struct {
 type WorkflowState string
 
 const (
+	WorkflowPending   WorkflowState = "pending"
 	WorkflowRunning   WorkflowState = "running"
 	WorkflowWaiting   WorkflowState = "waiting"
 	WorkflowDone      WorkflowState = "done"
@@ -282,6 +283,7 @@ type Workflow struct {
 	Error       string          `json:"error,omitempty"`
 	Logs        string          `json:"logs,omitempty"`
 	Source      string          `json:"source,omitempty"`
+	Args        json.RawMessage `json:"args,omitempty"`
 	Meta        WorkflowMeta    `json:"meta,omitzero"`
 	Steps       []WorkflowStep  `json:"steps,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
@@ -338,10 +340,15 @@ type WorkflowItem struct {
 }
 
 type StartWorkflowRequest struct {
-	Source string          `json:"source,omitempty"`
-	Name   string          `json:"name,omitempty"`
-	Args   json.RawMessage `json:"args,omitempty"`
-	Resume string          `json:"resume,omitempty"`
+	Source  string          `json:"source,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Args    json.RawMessage `json:"args,omitempty"`
+	Resume  string          `json:"resume,omitempty"`
+	Preview bool            `json:"preview,omitempty"`
+}
+
+type ApproveWorkflowRequest struct {
+	Args json.RawMessage `json:"args,omitempty"`
 }
 
 type SaveWorkflowRequest struct {

@@ -1,11 +1,15 @@
 package controller
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/middleware"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
@@ -52,4 +56,14 @@ func GetWorkflow(c *gin.Context) {
 		Saved: &saved,
 		Runs:  mapAll(runs, func(w model.Workflow) protocol.Workflow { return model.WireWorkflow(w, nil, false) }),
 	}, err)
+}
+
+func ApproveWorkflow(c *gin.Context) {
+	var r protocol.ApproveWorkflowRequest
+	if err := c.ShouldBindJSON(&r); err != nil && !errors.Is(err, io.EOF) {
+		middleware.Abort(c, fmt.Errorf("%w: %v", errs.ErrInvalid, err))
+		return
+	}
+	w, err := service.ApproveWorkflow(c.Request.Context(), middleware.Actor(c), c.Param("workflow"), r)
+	reply(c, http.StatusOK, model.WireWorkflow(w, nil, false), err)
 }

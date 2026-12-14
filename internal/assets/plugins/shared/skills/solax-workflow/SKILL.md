@@ -36,7 +36,7 @@ A workflow is a short TypeScript script. The server runs it in a separate proces
    ```
 
    A syntax error comes back at once with its line. Fix it and run again.
-3. **Tell the user the workflow ID (`wfl_...`) and what it does in one or two sentences. End your turn.** Do not wait, poll, or sleep. You get a message `[workflow wfl_... ] <name>: done` (or `failed`) with the result when it ends.
+3. **Tell the user the workflow ID (`wfl_...`) and what it does in one or two sentences. End your turn.** Workflows you create start in `pending` state so the user can review the visual blueprint in the Solax desktop app and click Approve to launch them. Do not wait, poll, or sleep. You get a message `[workflow wfl_...] <name>: done` (or `failed` / `rejected by the user`) when it ends.
 4. **Answer questions.** A script can call `wf.ask`. You then get `[workflow wfl_...] <name> asks: ...`. Use the key in the reminder or in `solax workflow list <wfl_id>`. For a free-text question, use `solax workflow answer <wfl_id> --step <key> --text "<answer>"`. For a choice, run `solax workflow answer <wfl_id> --step <key> "<choice>" [--text "<note>"]`.
 5. **Save a useful script** for next time: put it in a file and run `solax workflow save <file>`. It needs `meta.name` and `meta.description`.
 

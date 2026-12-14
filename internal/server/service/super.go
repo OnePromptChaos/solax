@@ -425,8 +425,10 @@ func report(ctx context.Context, tx *model.Queries, note model.Message, childID 
 	if note.ChatID == "" {
 		return nil
 	}
-	if _, err := superInput(ctx, tx, note.OwnerID, note.ChatID, mode, reminder); err != nil {
-		return err
+	if reminder != "" {
+		if _, err := superInput(ctx, tx, note.OwnerID, note.ChatID, mode, reminder); err != nil {
+			return err
+		}
 	}
 	note.AuthorKind, note.Kind = model.AuthorSystem, model.MessageSystem
 	note.CreatedAt = clock()

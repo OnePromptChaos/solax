@@ -56,7 +56,7 @@ func ChildState[S TaskState | WorkflowState](s S, failure string) acp.StateUpdat
 		end = failed
 	case "cancelled":
 		end = acp.IdleStateUpdateCancelled{}
-	case "waiting":
+	case "waiting", "pending":
 		return acp.StateUpdateRequiresAction{}
 	default:
 		return acp.StateUpdateRunning{}

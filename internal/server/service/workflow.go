@@ -82,9 +82,13 @@ func prepareWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflo
 		args = string(r.Args)
 	}
 	now := clock()
+	state := model.WorkflowRunning
+	if a.Kind == model.AuthorSuper || r.Preview {
+		state = model.WorkflowPending
+	}
 	w := model.Workflow{
 		ID: id, OwnerID: a.OwnerID, RequestedBy: a.Kind, Name: r.Name, Title: r.Name,
-		Source: r.Source, ArgsJSON: args, MetaJSON: string(metaJSON), ResumeFrom: r.Resume, State: model.WorkflowRunning,
+		Source: r.Source, ArgsJSON: args, MetaJSON: string(metaJSON), ResumeFrom: r.Resume, State: state,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if w.Title == "" {
@@ -102,11 +106,59 @@ func startWorkflow(ctx context.Context, tx *model.Queries, a model.Actor, w *mod
 	if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(*w)); err != nil {
 		return err
 	}
+	if w.State == model.WorkflowPending {
+		if err := workflowReport(ctx, tx, *w, "Waiting for approval", "", "", "", post); err != nil {
+			return err
+		}
+		post.add(func() {
+			publishWorkflow(context.WithoutCancel(ctx), *w)
+		})
+		return nil
+	}
 	post.add(func() {
 		publishWorkflow(context.WithoutCancel(ctx), *w)
 		RunWorkflow(w.ID)
 	})
 	return nil
+}
+
+func ApproveWorkflow(ctx context.Context, a model.Actor, id string, r protocol.ApproveWorkflowRequest) (model.Workflow, error) {
+	if err := requireHuman(a); err != nil {
+		return model.Workflow{}, err
+	}
+	if len(r.Args) > 0 && !json.Valid(r.Args) {
+		return model.Workflow{}, fmt.Errorf("%w: args are not JSON", errs.ErrInvalid)
+	}
+	var w model.Workflow
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		var err error
+		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil {
+			return err
+		}
+		if w.State != model.WorkflowPending {
+			return fmt.Errorf("%w: workflow is not waiting for approval", errs.ErrConflict)
+		}
+		args := w.ArgsJSON
+		if len(r.Args) > 0 {
+			args = string(r.Args)
+		}
+		now := clock()
+		n, err := tx.ApproveWorkflow(ctx, args, now, w.ID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: workflow is not waiting for approval", errs.ErrConflict)
+		}
+		w.State, w.ArgsJSON, w.UpdatedAt = model.WorkflowRunning, args, now
+		return nil
+	})
+	if err != nil {
+		return model.Workflow{}, err
+	}
+	publishWorkflow(context.WithoutCancel(ctx), w)
+	RunWorkflow(w.ID)
+	return w, nil
 }
 
 func SaveWorkflowScript(ctx context.Context, a model.Actor, source string) (model.SavedWorkflow, error) {
@@ -188,9 +240,10 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		var err error
-		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil || !w.State.Active() {
+		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil || w.State.Terminal() {
 			return err
 		}
+		wasPending := w.State == model.WorkflowPending
 		tasks, err := tx.ListWorkflowTasks(ctx, w.ID)
 		if err != nil {
 			return err
@@ -210,7 +263,11 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 			return err
 		}
 		if a.Kind != model.AuthorSuper && w.RequestedBy == model.AuthorSuper {
-			return workflowReport(ctx, tx, w, "Cancelled by the user", "", workflowHead(w, "cancelled by the user"), protocol.ModeNote, &post)
+			msg, what := "Cancelled by the user", "cancelled by the user"
+			if wasPending {
+				msg, what = "Rejected by the user", "rejected by the user"
+			}
+			return workflowReport(ctx, tx, w, msg, "", workflowHead(w, what), protocol.ModeNote, &post)
 		}
 		return nil
 	})

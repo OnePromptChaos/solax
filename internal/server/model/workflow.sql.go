@@ -11,6 +11,19 @@ import (
 	"time"
 )
 
+const approveWorkflow = `-- name: ApproveWorkflow :execrows
+UPDATE workflows SET state = 'running', args_json = ?, updated_at = ?
+WHERE id = ? AND state = 'pending'
+`
+
+func (q *Queries) ApproveWorkflow(ctx context.Context, argsJSON string, updatedAt time.Time, iD string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, approveWorkflow, argsJSON, updatedAt, iD)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const beginExecution = `-- name: BeginExecution :one
 UPDATE workflows SET generation = generation + 1
 WHERE id = ? AND generation = ? AND state IN ('running', 'waiting')

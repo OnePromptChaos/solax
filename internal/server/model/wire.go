@@ -20,6 +20,7 @@ const (
 	TaskFailed    = protocol.TaskFailed
 	TaskCancelled = protocol.TaskCancelled
 
+	WorkflowPending   = protocol.WorkflowPending
 	WorkflowRunning   = protocol.WorkflowRunning
 	WorkflowWaiting   = protocol.WorkflowWaiting
 	WorkflowDone      = protocol.WorkflowDone
@@ -71,6 +72,9 @@ func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow
 	}
 	if full {
 		out.Source = w.Source
+		if w.ArgsJSON != "" && w.ArgsJSON != "null" {
+			out.Args = json.RawMessage(w.ArgsJSON)
+		}
 		_ = json.Unmarshal([]byte(w.MetaJSON), &out.Meta)
 		for _, s := range steps {
 			ws := protocol.WorkflowStep{

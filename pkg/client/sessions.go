@@ -182,7 +182,7 @@ func (c *Client) CancelTask(ctx context.Context, ref string) (protocol.Task, err
 
 func (c *Client) StartWorkflow(ctx context.Context, r protocol.StartWorkflowRequest) (protocol.Workflow, error) {
 	setup := protocol.ACPSetup{Kind: "workflow", WorkflowName: r.Name, Source: r.Source, Resume: r.Resume}
-	out, err := c.submit(ctx, "", setup, "Run workflow", protocol.ACPTarget{Args: r.Args})
+	out, err := c.submit(ctx, "", setup, "Run workflow", protocol.ACPTarget{Args: r.Args, Preview: r.Preview})
 	if err != nil {
 		return protocol.Workflow{}, err
 	}

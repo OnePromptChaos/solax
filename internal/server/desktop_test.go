@@ -512,6 +512,12 @@ func TestDesktopCloseWithWaitingChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if run.State != protocol.WorkflowPending {
+		t.Fatalf("super workflow state = %q, want pending", run.State)
+	}
+	if _, err := r.client.ApproveWorkflow(ctx, run.ID, protocol.ApproveWorkflowRequest{}); err != nil {
+		t.Fatal(err)
+	}
 	child := acp.SessionID(protocol.PublicSessionID("workflow", run.ID))
 	f := receiveDesktop(t, forms)
 	if f.req.SessionID != child {

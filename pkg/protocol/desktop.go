@@ -62,6 +62,7 @@ type ACPTarget struct {
 	SessionID string          `json:"sessionId,omitzero"`
 	Mode      InputMode       `json:"mode,omitzero"`
 	Args      json.RawMessage `json:"args,omitzero"`
+	Preview   bool            `json:"preview,omitzero"`
 }
 
 type ACPResult struct {

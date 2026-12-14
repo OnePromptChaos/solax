@@ -11,6 +11,10 @@ UPDATE workflows SET generation = generation + 1
 WHERE id = ? AND generation = ? AND state IN ('running', 'waiting')
 RETURNING *;
 
+-- name: ApproveWorkflow :execrows
+UPDATE workflows SET state = 'running', args_json = ?, updated_at = ?
+WHERE id = ? AND state = 'pending';
+
 -- name: GetWorkflow :one
 SELECT * FROM workflows WHERE id = ?;
 

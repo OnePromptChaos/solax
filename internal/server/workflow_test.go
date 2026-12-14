@@ -645,3 +645,55 @@ export async function run(wf) {
 		t.Fatalf("expected an empty object, got %s", done.Result)
 	}
 }
+
+func TestWorkflowPreviewApproveAndReject(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "did: " + userText(text) })
+	r.addAgent(t, "coder", false)
+
+	// Preview flag holds the run in pending state without executing until approved.
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
+		Preview: true,
+		Args:    json.RawMessage(`{"goal":"initial"}`),
+		Source:  `export async function run(wf, args) { return (await wf.task("coder", args.goal)).result; }`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.State != protocol.WorkflowPending {
+		t.Fatalf("state = %q, want pending", w.State)
+	}
+	item, err := r.client.Workflow(ctx, w.ID)
+	if err != nil || item.Run == nil || string(item.Run.Args) != `{"goal":"initial"}` || len(item.Run.Steps) != 0 {
+		t.Fatalf("pending item = %+v, err = %v", item, err)
+	}
+
+	// Approving with overridden args starts execution with the new args.
+	started, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{
+		Args: json.RawMessage(`{"goal":"edited"}`),
+	})
+	if err != nil || started.State != protocol.WorkflowRunning {
+		t.Fatalf("approve = %+v, err = %v", started, err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	if got := string(done.Result); got != `"did: edited"` {
+		t.Fatalf("result = %s, want %q", got, `"did: edited"`)
+	}
+	// Approving an already-started run fails with conflict.
+	if _, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{}); err == nil {
+		t.Fatal("expected conflict on second approve")
+	}
+
+	// Rejecting a pending run transitions it to cancelled.
+	w2, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
+		Preview: true,
+		Source:  `export async function run(wf) { return (await wf.task("coder", "never")).result; }`,
+	})
+	if err != nil || w2.State != protocol.WorkflowPending {
+		t.Fatalf("second preview = %+v, err = %v", w2, err)
+	}
+	cancelled, err := r.client.CancelWorkflow(ctx, w2.ID)
+	if err != nil || cancelled.State != protocol.WorkflowCancelled {
+		t.Fatalf("reject pending = %+v, err = %v", cancelled, err)
+	}
+}

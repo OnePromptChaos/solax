@@ -53,6 +53,7 @@ func New(daemon http.Handler, acp *desktop.Server) *gin.Engine {
 	workflows.GET("", controller.ListWorkflows)
 	workflows.POST("/saved", controller.SaveWorkflow)
 	workflows.GET("/:workflow", controller.GetWorkflow)
+	workflows.POST("/:workflow/start", middleware.RequireKind(auth.KindClient), controller.ApproveWorkflow)
 
 	v1.GET("/objects/:type/:id", controller.Recall)
 

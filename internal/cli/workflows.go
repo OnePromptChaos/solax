@@ -15,12 +15,13 @@ import (
 
 func workflowCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "workflow", Short: T("Run TypeScript workflows that start and combine tasks on the server")}
-	cmd.AddCommand(workflowRunCmd(g), workflowSaveCmd(g), workflowListCmd(g), workflowCancelCmd(g), workflowAnswerCmd(g))
+	cmd.AddCommand(workflowRunCmd(g), workflowApproveCmd(g), workflowSaveCmd(g), workflowListCmd(g), workflowCancelCmd(g), workflowAnswerCmd(g))
 	return cmd
 }
 
 func workflowRunCmd(g *globals) *cobra.Command {
 	var name, args, resume string
+	var preview bool
 	cmd := &cobra.Command{
 		Use:   "run [file]",
 		Short: T("Start a workflow script; it runs on the server and the result comes back later"),
@@ -42,7 +43,7 @@ run again; without --args, it uses the args of the earlier run.`),
   solax workflow run --resume wfl_01J... review.ts`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
-			r := protocol.StartWorkflowRequest{Name: name, Resume: resume}
+			r := protocol.StartWorkflowRequest{Name: name, Resume: resume, Preview: preview}
 			switch {
 			case name != "" && len(a) > 0:
 				return errors.New(T("give a file or --name, not both"))
@@ -70,6 +71,10 @@ run again; without --args, it uses the args of the earlier run.`),
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
+				if w.State == protocol.WorkflowPending {
+					fmt.Fprintf(w2, T("workflow %s is waiting for approval (%s). The user can review its blueprint in the desktop app; do not wait for it.\n"), w.ID, w.Title)
+					return
+				}
 				fmt.Fprintf(w2, T("workflow %s started (%s). Do not wait for it: the result comes back when it ends.\n"), w.ID, w.Title)
 			})
 		},
@@ -78,6 +83,38 @@ run again; without --args, it uses the args of the earlier run.`),
 	f.StringVar(&name, "name", "", T("run the saved workflow with this name"))
 	f.StringVar(&args, "args", "", T("the args of run(wf, args), as JSON"))
 	f.StringVar(&resume, "resume", "", T("reuse successful task and reply results from this workflow ID"))
+	f.BoolVar(&preview, "preview", false, T("create in pending state for visual review before running"))
+	return cmd
+}
+
+func workflowApproveCmd(g *globals) *cobra.Command {
+	var args string
+	cmd := &cobra.Command{
+		Use:   "approve <workflow>",
+		Short: T("Approve and launch a pending workflow"),
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			var r protocol.ApproveWorkflowRequest
+			if args != "" {
+				if !json.Valid([]byte(args)) {
+					return errors.New(T("--args is not valid JSON"))
+				}
+				r.Args = json.RawMessage(args)
+			}
+			c, err := g.client()
+			if err != nil {
+				return err
+			}
+			w, err := c.ApproveWorkflow(cmd.Context(), a[0], r)
+			if err != nil {
+				return err
+			}
+			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
+				fmt.Fprintf(w2, T("workflow %s started (%s).\n"), w.ID, w.Title)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&args, "args", "", T("optional JSON args to override the pending run arguments"))
 	return cmd
 }
 

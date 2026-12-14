@@ -21,3 +21,8 @@ func (c *Client) Workflow(ctx context.Context, ref string) (protocol.WorkflowIte
 	var out protocol.WorkflowItem
 	return out, c.do(ctx, http.MethodGet, "/v1/workflows/"+esc(ref), nil, nil, &out)
 }
+
+func (c *Client) ApproveWorkflow(ctx context.Context, id string, r protocol.ApproveWorkflowRequest) (protocol.Workflow, error) {
+	var out protocol.Workflow
+	return out, c.do(ctx, http.MethodPost, "/v1/workflows/"+esc(id)+"/start", nil, r, &out)
+}

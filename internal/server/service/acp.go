@@ -118,6 +118,7 @@ type ACPPrompt struct {
 	TargetID       string
 	Mode           protocol.InputMode
 	Args           json.RawMessage `json:"args,omitzero"`
+	Preview        bool            `json:"preview,omitzero"`
 }
 
 func promptLabel(text string, images []acp.ContentBlockImage) string {
@@ -226,7 +227,7 @@ func prepareACPWorkflow(ctx context.Context, a model.Actor, p ACPPrompt) (model.
 	if p.TargetID != "" || p.Mode != "" || len(p.Images) > 0 {
 		return model.Workflow{}, fmt.Errorf("%w: a workflow only accepts run arguments", errs.ErrInvalid)
 	}
-	r := protocol.StartWorkflowRequest{Name: d.WorkflowName, Source: d.Source, Resume: d.ResumeFrom, Args: p.Args}
+	r := protocol.StartWorkflowRequest{Name: d.WorkflowName, Source: d.Source, Resume: d.ResumeFrom, Args: p.Args, Preview: p.Preview}
 	if len(r.Args) == 0 {
 		r.Args = json.RawMessage(d.ArgsJSON)
 	}
@@ -245,7 +246,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 			}
 			return model.NewID(model.PrefixMessage), startWorkflow(ctx, tx, a, &w, post)
 		}
-		if p.TargetID != "" || p.Mode != "" || len(p.Args) != 0 {
+		if p.TargetID != "" || p.Mode != "" || len(p.Args) != 0 || p.Preview {
 			return "", fmt.Errorf("%w: a new task only accepts a prompt", errs.ErrInvalid)
 		}
 		id := model.NewID(model.PrefixInput)
@@ -278,7 +279,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 	if root.Kind == "workflow" {
 		return "", fmt.Errorf("%w: the workflow run already started", errs.ErrConflict)
 	}
-	if len(p.Args) != 0 {
+	if len(p.Args) != 0 || p.Preview {
 		return "", fmt.Errorf("%w: only a new workflow accepts run arguments", errs.ErrInvalid)
 	}
 	if root.Kind == "chat" {

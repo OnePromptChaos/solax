@@ -127,7 +127,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if !extension(req.Meta, protocol.ACPTargetKey, &target) {
 			return nil, invalid("Invalid prompt target")
 		}
-		in.TargetID, in.Mode, in.Args = target.SessionID, target.Mode, target.Args
+		in.TargetID, in.Mode, in.Args, in.Preview = target.SessionID, target.Mode, target.Args, target.Preview
 		var text strings.Builder
 		for _, block := range req.Prompt {
 			switch b := block.(type) {

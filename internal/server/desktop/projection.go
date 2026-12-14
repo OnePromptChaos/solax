@@ -122,7 +122,7 @@ func foreground(row model.PublicSession, background []acp.BackgroundWork) acp.St
 	switch row.State {
 	case "running", "queued":
 		return acp.StateUpdateRunning{Background: background}
-	case "waiting":
+	case "waiting", "pending":
 		return acp.StateUpdateRequiresAction{Background: background}
 	case "failed":
 		failure := acp.IdleStateUpdateError{Background: background}
@@ -147,7 +147,7 @@ func backgroundChildren(rows []model.PublicTreeRow) map[string][]acp.BackgroundW
 			continue
 		}
 		switch s.State {
-		case "running", "queued", "waiting":
+		case "running", "queued", "waiting", "pending":
 			child := acp.BackgroundWorkSubagent{SessionID: acp.SessionID(s.ID)}
 			children[s.ParentID] = append(children[s.ParentID], child)
 		}
