@@ -16,17 +16,17 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Page struct {
-	rem     *remote.State
-	open    func(loc string)
-	viewer  transcript.Viewer
-	confirm widget.Confirm
-	states  map[string]*chatState
+	rem    *remote.State
+	open   func(loc string)
+	viewer transcript.Viewer
+	states map[string]*chatState
 }
 
 type chatState struct {
@@ -58,7 +58,6 @@ func (p *Page) Reset() {
 		st.draft.Set("")
 	}
 	clear(p.states)
-	p.confirm.Reset()
 	p.viewer.Reset()
 }
 
@@ -154,21 +153,6 @@ func (p *Page) View(r *ui.Route) {
 						renameOpen.Set(true)
 					}
 				})
-				widget.IconButton(icon.Close, locales.ChatClose(), func() {
-					if ch, ok := p.resolveChat(id); ok && ch.ID != "" {
-						p.confirm.Ask(widget.Question{
-							Title: locales.ChatCloseQuestion(), Detail: locales.ChatCloseDetail(),
-							Action: locales.ChatClose(), Destroy: true,
-							Run: func() { p.rem.CloseSession("chat", ch.ID) },
-						})
-					}
-				})
-			})
-			ui.Show(ready, func() {
-				ui.Dynamic(func() {
-					_ = rev.Get()
-					widget.Button(locales.ChatNew(), widget.PlainButton, p.rem.CreatingChat(), p.newChat)
-				})
 			})
 		},
 	})
@@ -225,29 +209,48 @@ func (p *Page) View(r *ui.Route) {
 		Stop:     func() { p.interrupt(id) },
 		Info: func() {
 			ui.Show(ready, func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					ui.Icon(icon.Sparkles).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted))
-					ui.Text(func() string {
-						_ = rev.Get()
-						sa, _ := p.rem.SuperAgent()
-						return locales.ChatAgentOn(sa.Name, sa.Machine)
-					}).Selectable().Style(
-						s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				machine := ui.NewMemo(func() string {
+					_ = rev.Get()
+					sa, _ := p.rem.SuperAgent()
+					return sa.Machine
+				})
+				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					widget.MetaItem(
+						func() *ui.SVG { return icon.Sparkles },
+						locales.NavChat,
+						s.NoShrink(true),
 					)
+					ui.Show(func() bool { return machine.Get() != "" }, func() {
+						widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
+					})
 				})
 			})
 		},
 		Trailing: func() {
 			ui.Show(ready, func() {
-				widget.ModelChip(func() widget.RuntimeModel {
-					ch, _ := selected()
-					return widget.RuntimeModel(p.rem.ChatModel(ch))
+				widget.SessionConfigChip(widget.SessionConfigSpec{
+					Model: func() widget.RuntimeModel {
+						ch, _ := selected()
+						return widget.RuntimeModel(p.rem.ChatModel(ch))
+					},
+					Models: func() []protocol.ModelInfo {
+						ch, _ := selected()
+						return p.rem.ChatModels(ch)
+					},
+					Editable: func() bool {
+						ch, ok := selected()
+						return ok && p.rem.CanConfigureChat(ch)
+					},
+					Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+						if ch, ok := p.resolveChat(id); ok {
+							p.rem.SetChatConfig(ch, configID, value, done)
+						}
+					},
 				})
 			})
 		},
 	}.View()
 	p.renameDialog(id, renameOpen, renameTitle, renameSaving)
-	p.confirm.View()
 }
 
 func (p *Page) renameDialog(id string, open *ui.Signal[bool], title *ui.Signal[string], saving *ui.Signal[bool]) {
@@ -343,14 +346,6 @@ func (p *Page) suggestionCard(i int, sg suggestion, draft *ui.Signal[string]) {
 		)
 	}).OnClick(func() {
 		draft.Set(txt)
-	})
-}
-
-func (p *Page) newChat() {
-	p.rem.CreateChat(func(ch protocol.Chat) {
-		if p.open != nil {
-			p.open(route.ChatPath(ch.ID))
-		}
 	})
 }
 

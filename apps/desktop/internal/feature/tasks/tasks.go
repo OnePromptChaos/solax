@@ -9,10 +9,10 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -96,13 +96,6 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			j := task()
 			return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
 		},
-		Actions: func() {
-			ui.Show(func() bool { return task().State.Active() && p.rem.TaskAccess(task()).CanClose }, func() {
-				widget.Button(locales.TaskCancel(), widget.PlainButton, false, func() {
-					p.askCancel(peekTask())
-				})
-			})
-		},
 	})
 
 	p.viewer.View(func() []transcript.Block {
@@ -116,6 +109,8 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 	p.draft = draft
 	ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
 		p.composer(task, peekTask, draft, sending)
+	}, func() {
+		p.footer(task)
 	})
 }
 
@@ -146,8 +141,6 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 			switch {
 			case j.State == protocol.TaskCancelled:
 				return locales.TaskWasCancelled()
-			case viaSuper():
-				return locales.TaskViaSuper()
 			case j.State == protocol.TaskRunning:
 				return locales.TaskQueue(j.Agent)
 			}
@@ -164,8 +157,20 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
 		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
 		Info: func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Show(viaSuper, func() { widget.Chip(locales.TaskViaSuper(), widget.MarkQuiet) }, func() { p.place(task) })
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				p.place(task)
+			})
+		},
+		Trailing: func() {
+			widget.SessionConfigChip(widget.SessionConfigSpec{
+				Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
+				Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
+				Editable: func() bool {
+					return p.rem.CanConfigureTask(task())
+				},
+				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+					p.rem.SetTaskConfig(peekTask(), configID, value, done)
+				},
 			})
 		},
 		Send: func(body string) {
@@ -180,15 +185,6 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		},
 		Stop: func() { p.interrupt(peekTask()) },
 	}.View()
-}
-
-func (p *Page) askCancel(j protocol.Task) {
-	id := j.ID
-	p.confirm.Ask(widget.Question{
-		Title: locales.TaskCancelQuestion(), Detail: locales.TaskCancelDetail(j.Agent, j.Title),
-		Action: locales.TaskCancel(), Keep: locales.TaskKeep(), Destroy: true,
-		Run: func() { p.rem.CloseSession("task", id) },
-	})
 }
 
 func (p *Page) interrupt(j protocol.Task) {
@@ -211,18 +207,22 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 	}, nil)
 }
 
-func (p *Page) place(task func() protocol.Task) {
-	part := func(svg func() *ui.SVG, label func() string, attrs ...s.Attr) ui.Element {
-		return ui.Row().Style(append([]s.Attr{s.Gap(6), s.Align(s.Center), s.MinWidth(0)}, attrs...)...).Children(func() {
-			ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-			ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+func (p *Page) footer(task func() protocol.Task) {
+	ui.Row().Style(s.Justify(s.Center), s.Padding(8, widget.Gutter, 14, widget.Gutter), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				p.place(task)
+			})
+			ui.Spacer()
+			widget.ModelChip(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
 		})
-	}
-	model := ui.NewMemo(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
-	part(func() *ui.SVG { return icon.Runtime(model.Get().Runtime) }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140)).
-		Tooltip(func() string { return model.Get().Tip() })
+	})
+}
+
+func (p *Page) place(task func() protocol.Task) {
+	widget.MetaItem(func() *ui.SVG { return icon.Agent }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140))
 	ui.Show(func() bool { return task().Project != "" }, func() {
-		part(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
+		widget.MetaItem(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
 	})
 	machine := ui.NewMemo(func() string {
 		j := task()
@@ -232,7 +232,7 @@ func (p *Page) place(task func() protocol.Task) {
 		return ""
 	})
 	ui.Show(func() bool { return machine.Get() != "" }, func() {
-		part(func() *ui.SVG { return icon.Machine }, machine.Get)
+		widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
 	})
 }
 

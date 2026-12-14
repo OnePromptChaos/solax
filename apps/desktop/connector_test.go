@@ -193,11 +193,11 @@ func TestSwitchResetsPages(t *testing.T) {
 	if got := textField(args).Value; got != "add tests" {
 		t.Fatalf("workflow arguments = %q before the switch", got)
 	}
-	open(route.Task("tsk_1"))
-	click(locales.TaskCancel())
+	open(route.Workflow("wfl_1"))
+	click(locales.WorkflowCancel())
 	cn.sh.Run("palette.open")
 	tt.Frame()
-	if !tt.HasText(locales.TaskCancelQuestion()) || !tt.HasText(locales.PaletteActions()) {
+	if !tt.HasText(locales.WorkflowCancelQuestion()) || !tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("no dialogs before the switch: %q", tt.Texts())
 	}
 
@@ -206,7 +206,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	cn.switchProfile(work.Name, work.Server)
 	tt.Frame()
-	if tt.HasText(locales.TaskCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
+	if tt.HasText(locales.WorkflowCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
 	open(route.Chat)

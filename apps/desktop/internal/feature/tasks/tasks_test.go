@@ -209,13 +209,8 @@ func TestStopAndCancel(t *testing.T) {
 	if f.p.stopping || len(f.errs) != 2 {
 		t.Fatalf("stopping %v after failed stops: errors %v", f.p.stopping, f.errs)
 	}
-	f.click(t, locales.TaskCancel())
-	if !f.tt.HasText(locales.TaskCancelQuestion()) || !f.tt.HasText(locales.TaskCancelDetail("coder", "Add a README to the repo")) {
-		t.Fatalf("no question: %q", f.tt.Texts())
-	}
-	f.click(t, locales.TaskCancel())
-	if f.tt.HasText(locales.TaskCancelQuestion()) || len(f.errs) != 3 {
-		t.Fatalf("the cancel did not run: errors %v: %q", f.errs, f.tt.Texts())
+	if f.tt.HasText(locales.TaskCancel()) {
+		t.Fatalf("duplicate cancel button still shown in task header: %q", f.tt.Texts())
 	}
 }
 
@@ -241,15 +236,64 @@ func TestTaskAccessByParent(t *testing.T) {
 	j := &snap.Tasks[0]
 	j.RequestedBy, j.ChatID, j.TurnBy = "super", "c1", "human"
 	f := open(t, &snap, route.Task(j.ID), 1240, 820)
-	if !f.tt.HasText(locales.TaskViaSuper()) || f.tt.HasText(locales.TaskCancel()) {
+	if f.tt.HasText(locales.TaskViaSuper()) || f.tt.HasText(locales.TaskCancel()) {
 		t.Fatalf("delegated task controls = %q", f.tt.Texts())
+	}
+	if _, ok := f.tt.AccessNamed(locales.TaskQueue(j.Agent)); !ok {
+		t.Fatalf("delegated task missing original follow-up field: %q", f.tt.Texts())
 	}
 	j.WorkflowID = "wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
-	if _, ok := f.tt.AccessNamed(locales.TaskViaSuper()); ok || f.tt.HasText(locales.TaskCancel()) {
-		t.Fatalf("workflow child accepts input: %q", f.tt.Texts())
+	if f.tt.HasText(locales.TaskCancel()) {
+		t.Fatalf("workflow child has cancel: %q", f.tt.Texts())
 	}
 	if _, ok := f.tt.AccessNamed(locales.Send()); ok {
 		t.Fatal("workflow child has a send button")
+	}
+}
+
+func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	snap.Agents = append(snap.Agents, protocol.Agent{
+		ID: "a_codex", Name: "tester", Runtime: protocol.KindCodex, Model: "gpt-5.4", Effort: "high",
+		Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", Online: true,
+	})
+	j := protocol.Task{
+		ID: "tsk_super", Number: 3, AgentID: "a_codex", Agent: "tester",
+		Project: "codes", ProjectID: "prj_1", RequestedBy: "super", ChatID: "cht_main",
+		State: protocol.TaskDone, Title: "Say hi to the user", Prompt: "Say hi",
+		CreatedAt: now, UpdatedAt: now,
+	}
+	snap.Tasks = append([]protocol.Task{j}, snap.Tasks...)
+
+	// Delegated task uses the original composer style (no "Send via Super") and shows worker info + model/effort.
+	f := open(t, &snap, route.Task(j.ID), 1240, 820)
+	f.tt.Advance(time.Second)
+	if f.tt.HasText(locales.TaskViaSuper()) {
+		t.Fatalf("delegated task still shows Send via Super: %q", f.tt.Texts())
+	}
+	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("delegated task missing %q: %q", want, f.tt.Texts())
+		}
+	}
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+
+	// Read-only workflow child task (no composer) still shows worker info + model/effort in the footer.
+	snap.Tasks[0].WorkflowID = "wfl_1"
+	f = open(t, &snap, route.Task(j.ID), 1240, 820)
+	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("workflow child task missing %q: %q", want, f.tt.Texts())
+		}
 	}
 }

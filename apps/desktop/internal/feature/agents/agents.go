@@ -441,13 +441,20 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 		widget.Section("session", widget.SectionSpec{Title: locales.SectionSession(), Note: locales.SessionNote()}, func() {
 			widget.Row("model", locales.FieldModel(), "", func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-					widget.TextField(p.draft.model, locales.ModelDefault())
+					ui.Dynamic(func() {
+						a := agent()
+						models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+						widget.ModelField(p.draft.model, models, locales.ModelDefault())
+					})
 				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.DynamicOn(func() protocol.Kind { return agent().Runtime }, func(k protocol.Kind) {
+				ui.Dynamic(func() {
+					a := agent()
+					models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+					curModel := strings.TrimSpace(p.draft.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(p.effort.value, effortChoices(k, p.effort.base.Peek()), effortLabel, func(next string) {
+						widget.Choose(p.effort.value, effortChoices(a.Runtime, models, curModel, p.effort.base.Peek()), effortLabel, func(next string) {
 							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
 								p.saveEffort(agent())
 							}
@@ -652,7 +659,8 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 		if !slices.Contains(runtimes, protocol.Kind(fk.runtime)) && len(runtimes) > 0 {
 			f.runtime.Set(string(runtimes[0]))
 		}
-		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), ""), f.effort.Peek()) {
+		models := p.rem.RuntimeModels("", machine, protocol.Kind(f.runtime.Peek()))
+		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), models, f.model.Peek(), ""), f.effort.Peek()) {
 			f.effort.Set("")
 		}
 	})
@@ -718,12 +726,22 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt) })
 		}}, func() {
 			widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.model, locales.ModelDefault()) })
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+					ui.Dynamic(func() {
+						_ = rev.Get()
+						models := p.rem.RuntimeModels("", f.machine.Get(), protocol.Kind(f.runtime.Get()))
+						widget.ModelField(f.model, models, locales.ModelDefault())
+					})
+				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.DynamicOn(func() string { return f.runtime.Get() }, func(k string) {
+				ui.Dynamic(func() {
+					_ = rev.Get()
+					k := protocol.Kind(f.runtime.Get())
+					models := p.rem.RuntimeModels("", f.machine.Get(), k)
+					curModel := strings.TrimSpace(f.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(f.effort, effortChoices(protocol.Kind(k), ""), effortLabel)
+						widget.Choose(f.effort, effortChoices(k, models, curModel, ""), effortLabel)
 					})
 				})
 			})
@@ -802,16 +820,8 @@ const (
 	maxLimit     = 8
 )
 
-func effortChoices(runtime protocol.Kind, cur string) []string {
-	var out []string
-	switch runtime {
-	case protocol.KindPi:
-		out = []string{"", "off", "minimal", "low", "medium", "high", "xhigh"}
-	case protocol.KindCodex:
-		out = []string{"", "minimal", "low", "medium", "high", "xhigh"}
-	default:
-		out = []string{"", "low", "medium", "high", "xhigh", "max"}
-	}
+func effortChoices(runtime protocol.Kind, models []protocol.ModelInfo, model, cur string) []string {
+	out := append([]string{""}, protocol.ModelEfforts(runtime, models, model)...)
 	if cur != "" && !slices.Contains(out, cur) {
 		out = append(out, cur)
 	}

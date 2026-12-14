@@ -49,6 +49,9 @@ func (s *State) register(out acp.NewSessionResponse) {
 	}
 	ses := s.addSession(id)
 	ses.requested, ses.loaded = true, true
+	if len(out.ConfigOptions) > 0 {
+		ses.applyConfigOptions(out.ConfigOptions)
+	}
 }
 
 func (s *State) draft(id string, next submission) *submission {
@@ -191,6 +194,66 @@ func (s *State) InterruptTask(j protocol.Task, done func(error)) {
 
 func (s *State) CancelWorkflow(w protocol.Workflow) {
 	s.interrupt(s.publicID("workflow", w.ID), s.workflowRoot(w), nil)
+}
+
+func (s *State) SetChatConfig(ch protocol.Chat, configID acp.SessionConfigID, value string, done func(error)) {
+	if ch.ID == "" && s.client != nil {
+		s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
+			chat, err := wire.DefaultChat(ctx)
+			if err == nil && chat.ID == "" {
+				err = errors.New("missing default chat")
+			}
+			return func() {
+				s.UpsertChat(chat)
+				s.SetChatConfig(chat, configID, value, done)
+			}, err
+		}, func(err error) {
+			if err != nil && done != nil {
+				done(err)
+			}
+		})
+		return
+	}
+	if !s.CanConfigureChat(ch) {
+		err := errors.New("this chat does not support per-session configuration")
+		if done != nil {
+			done(err)
+		}
+		return
+	}
+	s.setSessionConfig(s.publicID("chat", ch.ID), configID, value, done)
+}
+
+func (s *State) SetTaskConfig(j protocol.Task, configID acp.SessionConfigID, value string, done func(error)) {
+	if !s.CanConfigureTask(j) {
+		err := errors.New("this task does not support per-session configuration")
+		if done != nil {
+			done(err)
+		}
+		return
+	}
+	s.setSessionConfig(s.publicID("task", j.ID), configID, value, done)
+}
+
+func (s *State) setSessionConfig(id string, configID acp.SessionConfigID, value string, done func(error)) {
+	req := acp.SetSessionConfigOptionRequestID{
+		SessionID: acp.SessionID(id),
+		ConfigID:  configID,
+		Value:     acp.SessionConfigValueID(value),
+	}
+	s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
+		out, err := wire.SetConfigOption(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return func() {
+			ses := s.data.sessions[id]
+			if ses == nil {
+				ses = s.addSession(id)
+			}
+			ses.applyConfigOptions(out.ConfigOptions)
+		}, nil
+	}, done)
 }
 
 func (s *State) CloseSession(kind, objectID string) {

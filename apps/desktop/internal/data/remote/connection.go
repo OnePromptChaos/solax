@@ -120,8 +120,10 @@ func (s *State) resume(root string, reload bool, done func(error)) {
 		Cwd:        cmp.Or(s.data.cwds[root], "/"),
 		ReplayFrom: acp.ReplayFromStart{},
 	}
+	var resumed acp.ResumeSessionResponse
 	s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
-		_, err := wire.Resume(ctx, req)
+		var err error
+		resumed, err = wire.Resume(ctx, req)
 		return nil, err
 	}, func(err error) {
 		if s.link != l {
@@ -132,6 +134,10 @@ func (s *State) resume(root string, reload bool, done func(error)) {
 				err = s.commitReplay(root, a)
 				if err != nil {
 					s.fail(err)
+				} else if len(resumed.ConfigOptions) > 0 {
+					if ses := s.data.sessions[root]; ses != nil {
+						ses.applyConfigOptions(resumed.ConfigOptions)
+					}
 				}
 			}
 			a.finish(err)

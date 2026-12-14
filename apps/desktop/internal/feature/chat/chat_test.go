@@ -456,3 +456,22 @@ waitSend:
 		t.Fatal("no rename")
 	}
 }
+
+func TestChatComposerUnifiedFooter(t *testing.T) {
+	_, _, _, tt := open(t, sample())
+	if !tt.HasText(locales.NavChat()) || !tt.HasText("mbp") {
+		t.Fatalf("composer footer missing Solax or machine name: %q", tt.Texts())
+	}
+	if tt.HasText(locales.ChatAgentOn("solax", "mbp")) {
+		t.Fatalf("composer footer still uses old 'agent on machine' string: %q", tt.Texts())
+	}
+	if tt.HasText(locales.ChatNew()) {
+		t.Fatalf("duplicate New chat button still shown in chat header: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessNamed(locales.ChatClose()); ok {
+		t.Fatalf("duplicate Close session button still shown in chat header: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessNamed(locales.ChatRename()); !ok {
+		t.Fatalf("Rename button missing from chat header: %q", tt.Texts())
+	}
+}

@@ -86,6 +86,23 @@ func TestShots(t *testing.T) {
 			"project":         func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) },
 			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings) },
 			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat) },
+			"agent-filter":    func(cn *connector) { cn.sh.Replace(route.Chat) },
+			"session-config": func(cn *connector) {
+				cn.sh.Replace(route.Chat)
+				seedSample(cn, func(s *remote.Snapshot) {
+					models := []protocol.ModelInfo{
+						{ID: "zai/glm-5.4", Name: "GLM-5.4", Provider: "magpie"},
+						{ID: "google/gemini-4-neon", Name: "Gemini 4 Neon", Provider: "magpie"},
+						{ID: "openai-codex/gpt-6-astra", Name: "GPT-6 Astra", Provider: "openai-codex"},
+					}
+					for i := range s.Machines[0].Runtimes {
+						if s.Machines[0].Runtimes[i].Kind == protocol.KindPi {
+							s.Machines[0].Runtimes[i].Models = models
+						}
+					}
+					s.Agents[1].Model = "zai/glm-5.4"
+				})
+			},
 			"tasks-empty": func(cn *connector) {
 				cn.sh.Replace(route.Chat)
 				seedSample(cn, func(s *remote.Snapshot) { s.Tasks = nil })
@@ -98,7 +115,7 @@ func TestShots(t *testing.T) {
 				})
 			},
 			"palette":       func(cn *connector) { cn.sh.Run("palette.open") },
-			"confirm":       func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) },
+			"confirm":       func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
 			"workflows":     func(cn *connector) { cn.sh.Replace(route.Workflows) },
 			"workflow-run":  func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
 			"workflow-done": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
@@ -142,8 +159,16 @@ func TestShots(t *testing.T) {
 			"task":        click(locales.ToolsUsed(2)),
 			"agent-new":   click(locales.NewAgent()),
 			"project-new": click(locales.NewProject()),
-			"confirm":     click(locales.TaskCancel()),
+			"confirm":     click(locales.WorkflowCancel()),
 			"workspace":   click("solax"),
+			"agent-filter": func(_ *connector, tt *ui.Tester) error {
+				if err := tt.Click(locales.SideFilterAgents()); err != nil {
+					return err
+				}
+				tt.Frame()
+				return tt.Click("coder")
+			},
+			"session-config": click("zai/glm-5.4"),
 
 			"workflow-live-rail":   railThen(route.Workflow("wfl_3")),
 			"workflow-run-rail":    railThen(route.Workflow("wfl_1")),

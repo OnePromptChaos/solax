@@ -65,7 +65,7 @@ func TestChatModelFollowsAgentSwitch(t *testing.T) {
 	})
 	s.apply(protocol.Push{Event: "agents.changed"})
 	l.until("switch", func() bool { a, _ := s.SuperAgent(); return a.ID == "a2" })
-	if got, want := s.ChatModel(chat), (RuntimeModel{Runtime: protocol.KindCodex, Model: "gpt-5.5"}); got != want {
+	if got, want := s.ChatModel(chat), (RuntimeModel{Runtime: protocol.KindCodex, Model: "gpt-5.5", DefaultModel: "gpt-5.5"}); got != want {
 		t.Fatalf("ChatModel after the switch = %+v, want %+v: the Claude session belongs to the former agent", got, want)
 	}
 

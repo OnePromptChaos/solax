@@ -10,16 +10,25 @@ import (
 )
 
 type history struct {
-	events   []protocol.Event
-	messages map[messageKey]int
-	live     map[messageKey]string
-	children map[acp.SessionID]int
-	cmds     []command.Command
-	model    string
-	kind     protocol.Kind
-	loaded   bool
-	upTo     uint64
-	liveFrom uint64
+	events         []protocol.Event
+	messages       map[messageKey]int
+	live           map[messageKey]string
+	children       map[acp.SessionID]int
+	cmds           []command.Command
+	model          string
+	effort         string
+	hasModel       bool
+	hasEffort      bool
+	modelMeta      bool
+	effortMeta     bool
+	modelOverride  bool
+	effortOverride bool
+	modelDefault   string
+	effortDefault  string
+	kind           protocol.Kind
+	loaded         bool
+	upTo           uint64
+	liveFrom       uint64
 }
 
 type messageKey struct {
@@ -208,13 +217,26 @@ func (h *history) applySession(e protocol.Event) {
 	case acp.SessionUpdateAvailableCommandsUpdate:
 		h.cmds = command.FromACP(u.AvailableCommands)
 	case acp.SessionUpdateConfigOptionUpdate:
-		if model, ok := protocol.ModelOf(u); ok {
-			h.model = model
-		}
+		h.applyConfigOptions(u.ConfigOptions)
 	case acp.SessionUpdateCustom:
 		l, _ := protocol.LifecycleOf(e.Update)
 		if l.Ref != nil && l.Ref.Kind != "" {
 			h.kind = l.Ref.Kind
+		}
+	}
+}
+
+func (h *history) applyConfigOptions(opts []acp.SessionConfigOption) {
+	if v, meta, hasMeta, ok := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); ok {
+		h.model, h.hasModel, h.modelMeta = v, true, hasMeta
+		if hasMeta {
+			h.modelOverride, h.modelDefault = meta.Override, meta.Default
+		}
+	}
+	if v, meta, hasMeta, ok := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel); ok {
+		h.effort, h.hasEffort, h.effortMeta = v, true, hasMeta
+		if hasMeta {
+			h.effortOverride, h.effortDefault = meta.Override, meta.Default
 		}
 	}
 }

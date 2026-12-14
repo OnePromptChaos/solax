@@ -74,6 +74,19 @@ func (it Item) In(project string) bool {
 	return slices.ContainsFunc(it.Tasks, func(j protocol.Task) bool { return j.ProjectID == project })
 }
 
+func (it Item) ByAgent(agentID, agentName string) bool {
+	if agentID == "" && agentName == "" {
+		return true
+	}
+	match := func(j protocol.Task) bool {
+		return (agentID != "" && j.AgentID == agentID) || (agentName != "" && j.Agent == agentName)
+	}
+	if it.Run == nil {
+		return match(*it.Task)
+	}
+	return slices.ContainsFunc(it.Tasks, match)
+}
+
 type Lists struct {
 	Needs   []Item
 	Working []Item
@@ -119,6 +132,22 @@ func (l Lists) In(project string) Lists {
 		var out []Item
 		for _, it := range items {
 			if it.In(project) {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	return Lists{Needs: keep(l.Needs), Working: keep(l.Working), Ended: keep(l.Ended)}
+}
+
+func (l Lists) ByAgent(agentID, agentName string) Lists {
+	if agentID == "" && agentName == "" {
+		return l
+	}
+	keep := func(items []Item) []Item {
+		var out []Item
+		for _, it := range items {
+			if it.ByAgent(agentID, agentName) {
 				out = append(out, it)
 			}
 		}

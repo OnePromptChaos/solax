@@ -839,8 +839,8 @@
   "sectionRouting": "Routing",
   "sectionRecent": "Recent",
   "whereItRuns": "Where it runs",
-  "sectionSession": "Session",
-  "sessionNote": "A change applies to the sessions that start after it.",
+  "sectionSession": "Session defaults",
+  "sessionNote": "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without changing these defaults.",
   "noDescription": "No description",
   "machineAsksToJoin": "{name} asks to join",
   "machinesAskToJoin": "{n, plural, one {# machine asks to join} other {# machines ask to join}}",
@@ -899,5 +899,21 @@
     }
   },
   "sectionProject": "Project",
-  "removeTitle": "Remove {name}"
+  "removeTitle": "Remove {name}",
+  "sessionConfigTitle": "This session",
+  "sessionConfigReset": "Reset",
+  "sessionConfigApply": "Apply",
+  "sessionConfigDefault": "Default",
+  "sessionConfigDefaultOf": "Default ({value})",
+  "sessionConfigOverride": "Custom",
+  "sessionConfigNote": "Only affects this session. Agent defaults stay unchanged.",
+  "sessionConfigTip": "Click to change model or effort for this session",
+  "modelFilterPlaceholder": "Filter or enter model…",
+  "modelUseCustom": "Use “{value}”",
+  "modelNoMatch": "No matching models",
+  "sideEmptyFor": "No tasks for {agent} yet",
+  "sideEmptyInFor": "No tasks for {agent} in {project} yet",
+  "sideFilterWorkspaces": "Filter by workspace",
+  "sideFilterAgents": "Filter by agent",
+  "clearFilter": "Clear filter"
 }

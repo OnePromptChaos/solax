@@ -18,6 +18,7 @@ type Session struct {
 	Live   map[int]string
 	Inputs []protocol.PendingInput
 	Model  string
+	Effort string
 }
 
 func (ses Session) MessageCount() int {
@@ -48,7 +49,7 @@ func (s *State) Session(id string) Session {
 	if ses == nil {
 		return Session{}
 	}
-	return Session{Events: ses.events, Live: ses.streams(), Inputs: ses.inputs, Model: ses.model}
+	return Session{Events: ses.events, Live: ses.streams(), Inputs: ses.inputs, Model: ses.model, Effort: ses.effort}
 }
 
 type objectKey struct {

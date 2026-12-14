@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -385,5 +386,82 @@ func TestRuntimeModelTip(t *testing.T) {
 	}
 	if m.name() != "codex" {
 		t.Fatalf("name with no model = %q, want the runtime", m.name())
+	}
+}
+
+func TestSessionConfigChipAndModelField(t *testing.T) {
+	models := []protocol.ModelInfo{
+		{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: []string{"low", "high", "ultra"}},
+		{ID: "gpt-6-sol", Name: "GPT-6 Sol", Efforts: []string{"low", "high"}},
+	}
+	cur := ui.NewSignal(RuntimeModel{
+		Runtime: protocol.KindCodex, Model: "gpt-6.3-astra", Effort: "low",
+		DefaultModel: "gpt-6.3-astra", DefaultEffort: "low",
+	})
+	var applied [][2]string
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.End), s.Justify(s.End), s.Padding(20)).Children(func() {
+			SessionConfigChip(SessionConfigSpec{
+				Model:    cur.Get,
+				Models:   func() []protocol.ModelInfo { return models },
+				Editable: func() bool { return true },
+				Apply: func(id acp.SessionConfigID, val string, done func(error)) {
+					applied = append(applied, [2]string{string(id), val})
+					m := cur.Peek()
+					if id == protocol.ConfigModel {
+						m.Model, m.ModelOverride = val, val != ""
+					} else {
+						m.Effort, m.EffortOverride = val, val != ""
+					}
+					cur.Set(m)
+					done(nil)
+				},
+			})
+		})
+	}, 600, 500)
+	if err := tt.Click("gpt-6.3-astra"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("GPT-6 Sol") || !tt.HasText("ultra") {
+		t.Fatalf("popover missing probed models or model-specific efforts: %q", tt.Texts())
+	}
+	if err := tt.Click("GPT-6 Sol"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("high"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(applied) != 2 || applied[0] != [2]string{"model", "gpt-6-sol"} || applied[1] != [2]string{"effort", "high"} {
+		t.Fatalf("applied = %+v", applied)
+	}
+	if err := tt.Click(locales.SessionConfigReset()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cur.Peek().ModelOverride || cur.Peek().EffortOverride {
+		t.Fatalf("reset did not clear overrides: %+v", cur.Peek())
+	}
+
+	picked := ui.NewSignal("")
+	mt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(400), s.Height(400), s.Padding(12)).Children(func() {
+			ui.Row().Style(s.Width(280)).Children(func() {
+				ModelField(picked, models, locales.ModelDefault())
+			})
+		})
+	}, 400, 400)
+	if err := mt.Click(locales.ModelDefault()); err != nil {
+		t.Fatal(err)
+	}
+	mt.Frame()
+	if err := mt.Click("GPT-6 Sol"); err != nil {
+		t.Fatal(err)
+	}
+	mt.Frame()
+	if picked.Peek() != "gpt-6-sol" {
+		t.Fatalf("ModelField picked = %q, want gpt-6-sol", picked.Peek())
 	}
 }

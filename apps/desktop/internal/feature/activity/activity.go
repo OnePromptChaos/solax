@@ -29,7 +29,14 @@ const (
 
 type prefs struct {
 	Workspace string `json:"workspace,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Tab       string `json:"tab,omitempty"`
 }
+
+const (
+	tabWorkspaces = "workspaces"
+	tabAgents     = "agents"
+)
 
 type Sidebar struct {
 	rem   *remote.State
@@ -39,17 +46,23 @@ type Sidebar struct {
 
 	now func() time.Time
 
-	space  *ui.Signal[string]
-	more   *ui.Set[string]
-	spaces *ui.Signal[bool]
+	space      *ui.Signal[string]
+	agent      *ui.Signal[string]
+	tab        *ui.Signal[string]
+	more       *ui.Set[string]
+	spaces     *ui.Signal[bool]
+	agentsOpen *ui.Signal[bool]
 }
 
 func New(rem *remote.State, inb *inbox.State, store *local.Store, open func(loc string)) *Sidebar {
 	sb := &Sidebar{
 		rem: rem, inb: inb, store: store, open: open, now: time.Now,
-		space:  ui.NewSignal(""),
-		more:   ui.NewSet[string](),
-		spaces: ui.NewSignal(false),
+		space:      ui.NewSignal(""),
+		agent:      ui.NewSignal(""),
+		tab:        ui.NewSignal(tabWorkspaces),
+		more:       ui.NewSet[string](),
+		spaces:     ui.NewSignal(false),
+		agentsOpen: ui.NewSignal(false),
 	}
 	sb.Reset()
 	return sb
@@ -59,13 +72,41 @@ func (sb *Sidebar) Reset() {
 	var p prefs
 	sb.store.ReadProfile(prefsSection, &p)
 	sb.space.Set(p.Workspace)
+	sb.agent.Set(p.Agent)
+	if p.Tab == tabAgents {
+		sb.tab.Set(tabAgents)
+	} else {
+		sb.tab.Set(tabWorkspaces)
+	}
 	sb.more.Clear()
 	sb.spaces.Set(false)
+	sb.agentsOpen.Set(false)
+}
+
+func (sb *Sidebar) savePrefs() {
+	sb.store.WriteProfile(prefsSection, prefs{
+		Workspace: sb.space.Peek(),
+		Agent:     sb.agent.Peek(),
+		Tab:       sb.tab.Peek(),
+	})
 }
 
 func (sb *Sidebar) setSpace(id string) {
 	sb.space.Set(id)
-	sb.store.WriteProfile(prefsSection, prefs{Workspace: id})
+	sb.savePrefs()
+}
+
+func (sb *Sidebar) setAgent(name string) {
+	sb.agent.Set(name)
+	sb.savePrefs()
+}
+
+func (sb *Sidebar) setTab(tab string) {
+	if tab != tabAgents {
+		tab = tabWorkspaces
+	}
+	sb.tab.Set(tab)
+	sb.savePrefs()
 }
 
 func (sb *Sidebar) project(id string) (protocol.Project, bool) {
@@ -88,7 +129,8 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 		if p, ok := sb.project(sb.space.Get()); ok {
 			sp = p.ID
 		}
-		return len(all.In(sp).Working) > 0
+		agID, agName := sb.resolveAgent(sb.agent.Get())
+		return len(all.In(sp).ByAgent(agID, agName).Working) > 0
 	})
 
 	tick := widget.Ticking(hasWorking.Get)
@@ -110,8 +152,10 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 		if hasProj {
 			sp = proj.ID
 		}
-		sb.workspaces(all, sp)
-		l := all.In(sp)
+		agID, agName := sb.resolveAgent(sb.agent.Get())
+		hasAg := agName != ""
+		sb.filters(all, proj, hasProj, agID, agName)
+		l := all.In(sp).ByAgent(agID, agName)
 		sb.list("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
 		sb.list("working", locales.SideWorking(), l.Working, workingShown, shown, func(it work.Item, shown func(string) bool) {
 			sb.workingRow(it, shown, tick)
@@ -120,8 +164,17 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 		sb.list("today", locales.SideToday(), today, endedShown, shown, sb.endedRow)
 		sb.list("yesterday", locales.SideYesterday(), yesterday, endedShown, shown, sb.endedRow)
 		sb.list("earlier", locales.SideEarlier(), earlier, endedShown, shown, sb.endedRow)
-		if hasProj && len(l.Working)+len(l.Ended) == 0 {
-			ui.Text(locales.SideEmptyIn(proj.Name)).Style(
+		if (hasProj || hasAg) && len(l.Working)+len(l.Ended) == 0 {
+			msg := ""
+			switch {
+			case hasProj && hasAg:
+				msg = locales.SideEmptyInFor(agName, proj.Name)
+			case hasProj:
+				msg = locales.SideEmptyIn(proj.Name)
+			default:
+				msg = locales.SideEmptyFor(agName)
+			}
+			ui.Text(msg).Style(
 				s.FontSize(12.5), s.TextColor(theme.TextFaint), s.Padding(10, 10, 0, 10),
 			)
 		}

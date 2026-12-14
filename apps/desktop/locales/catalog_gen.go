@@ -4960,25 +4960,25 @@ func (msgs Messages) WhereItRuns() string {
 	return Catalog.Format(msgs.locale, "whereItRuns", nil)
 }
 
-// SectionSession says "Session"
+// SectionSession says "Session defaults"
 // in the language the app shows.
 func SectionSession() string {
 	return i18n.Say(func(l string) string { return In(l).SectionSession() })
 }
 
-// SectionSession says "Session"
+// SectionSession says "Session defaults"
 // in the language of msgs.
 func (msgs Messages) SectionSession() string {
 	return Catalog.Format(msgs.locale, "sectionSession", nil)
 }
 
-// SessionNote says "A change applies to the sessions that start after it."
+// SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
 // in the language the app shows.
 func SessionNote() string {
 	return i18n.Say(func(l string) string { return In(l).SessionNote() })
 }
 
-// SessionNote says "A change applies to the sessions that start after it."
+// SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
 // in the language of msgs.
 func (msgs Messages) SessionNote() string {
 	return Catalog.Format(msgs.locale, "sessionNote", nil)
@@ -5318,4 +5318,196 @@ func RemoveTitle(name string) string {
 // in the language of msgs.
 func (msgs Messages) RemoveTitle(name string) string {
 	return Catalog.Format(msgs.locale, "removeTitle", map[string]any{"name": name})
+}
+
+// SessionConfigTitle says "This session"
+// in the language the app shows.
+func SessionConfigTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigTitle() })
+}
+
+// SessionConfigTitle says "This session"
+// in the language of msgs.
+func (msgs Messages) SessionConfigTitle() string {
+	return Catalog.Format(msgs.locale, "sessionConfigTitle", nil)
+}
+
+// SessionConfigReset says "Reset"
+// in the language the app shows.
+func SessionConfigReset() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigReset() })
+}
+
+// SessionConfigReset says "Reset"
+// in the language of msgs.
+func (msgs Messages) SessionConfigReset() string {
+	return Catalog.Format(msgs.locale, "sessionConfigReset", nil)
+}
+
+// SessionConfigApply says "Apply"
+// in the language the app shows.
+func SessionConfigApply() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigApply() })
+}
+
+// SessionConfigApply says "Apply"
+// in the language of msgs.
+func (msgs Messages) SessionConfigApply() string {
+	return Catalog.Format(msgs.locale, "sessionConfigApply", nil)
+}
+
+// SessionConfigDefault says "Default"
+// in the language the app shows.
+func SessionConfigDefault() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigDefault() })
+}
+
+// SessionConfigDefault says "Default"
+// in the language of msgs.
+func (msgs Messages) SessionConfigDefault() string {
+	return Catalog.Format(msgs.locale, "sessionConfigDefault", nil)
+}
+
+// SessionConfigDefaultOf says "Default ({value})"
+// in the language the app shows.
+func SessionConfigDefaultOf(value string) string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigDefaultOf(value) })
+}
+
+// SessionConfigDefaultOf says "Default ({value})"
+// in the language of msgs.
+func (msgs Messages) SessionConfigDefaultOf(value string) string {
+	return Catalog.Format(msgs.locale, "sessionConfigDefaultOf", map[string]any{"value": value})
+}
+
+// SessionConfigOverride says "Custom"
+// in the language the app shows.
+func SessionConfigOverride() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigOverride() })
+}
+
+// SessionConfigOverride says "Custom"
+// in the language of msgs.
+func (msgs Messages) SessionConfigOverride() string {
+	return Catalog.Format(msgs.locale, "sessionConfigOverride", nil)
+}
+
+// SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
+// in the language the app shows.
+func SessionConfigNote() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigNote() })
+}
+
+// SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
+// in the language of msgs.
+func (msgs Messages) SessionConfigNote() string {
+	return Catalog.Format(msgs.locale, "sessionConfigNote", nil)
+}
+
+// SessionConfigTip says "Click to change model or effort for this session"
+// in the language the app shows.
+func SessionConfigTip() string {
+	return i18n.Say(func(l string) string { return In(l).SessionConfigTip() })
+}
+
+// SessionConfigTip says "Click to change model or effort for this session"
+// in the language of msgs.
+func (msgs Messages) SessionConfigTip() string {
+	return Catalog.Format(msgs.locale, "sessionConfigTip", nil)
+}
+
+// ModelFilterPlaceholder says "Filter or enter model…"
+// in the language the app shows.
+func ModelFilterPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ModelFilterPlaceholder() })
+}
+
+// ModelFilterPlaceholder says "Filter or enter model…"
+// in the language of msgs.
+func (msgs Messages) ModelFilterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "modelFilterPlaceholder", nil)
+}
+
+// ModelUseCustom says "Use “{value}”"
+// in the language the app shows.
+func ModelUseCustom(value string) string {
+	return i18n.Say(func(l string) string { return In(l).ModelUseCustom(value) })
+}
+
+// ModelUseCustom says "Use “{value}”"
+// in the language of msgs.
+func (msgs Messages) ModelUseCustom(value string) string {
+	return Catalog.Format(msgs.locale, "modelUseCustom", map[string]any{"value": value})
+}
+
+// ModelNoMatch says "No matching models"
+// in the language the app shows.
+func ModelNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).ModelNoMatch() })
+}
+
+// ModelNoMatch says "No matching models"
+// in the language of msgs.
+func (msgs Messages) ModelNoMatch() string {
+	return Catalog.Format(msgs.locale, "modelNoMatch", nil)
+}
+
+// SideEmptyFor says "No tasks for {agent} yet"
+// in the language the app shows.
+func SideEmptyFor(agent string) string {
+	return i18n.Say(func(l string) string { return In(l).SideEmptyFor(agent) })
+}
+
+// SideEmptyFor says "No tasks for {agent} yet"
+// in the language of msgs.
+func (msgs Messages) SideEmptyFor(agent string) string {
+	return Catalog.Format(msgs.locale, "sideEmptyFor", map[string]any{"agent": agent})
+}
+
+// SideEmptyInFor says "No tasks for {agent} in {project} yet"
+// in the language the app shows.
+func SideEmptyInFor(agent string, project string) string {
+	return i18n.Say(func(l string) string { return In(l).SideEmptyInFor(agent, project) })
+}
+
+// SideEmptyInFor says "No tasks for {agent} in {project} yet"
+// in the language of msgs.
+func (msgs Messages) SideEmptyInFor(agent string, project string) string {
+	return Catalog.Format(msgs.locale, "sideEmptyInFor", map[string]any{"agent": agent, "project": project})
+}
+
+// SideFilterWorkspaces says "Filter by workspace"
+// in the language the app shows.
+func SideFilterWorkspaces() string {
+	return i18n.Say(func(l string) string { return In(l).SideFilterWorkspaces() })
+}
+
+// SideFilterWorkspaces says "Filter by workspace"
+// in the language of msgs.
+func (msgs Messages) SideFilterWorkspaces() string {
+	return Catalog.Format(msgs.locale, "sideFilterWorkspaces", nil)
+}
+
+// SideFilterAgents says "Filter by agent"
+// in the language the app shows.
+func SideFilterAgents() string {
+	return i18n.Say(func(l string) string { return In(l).SideFilterAgents() })
+}
+
+// SideFilterAgents says "Filter by agent"
+// in the language of msgs.
+func (msgs Messages) SideFilterAgents() string {
+	return Catalog.Format(msgs.locale, "sideFilterAgents", nil)
+}
+
+// ClearFilter says "Clear filter"
+// in the language the app shows.
+func ClearFilter() string {
+	return i18n.Say(func(l string) string { return In(l).ClearFilter() })
+}
+
+// ClearFilter says "Clear filter"
+// in the language of msgs.
+func (msgs Messages) ClearFilter() string {
+	return Catalog.Format(msgs.locale, "clearFilter", nil)
 }

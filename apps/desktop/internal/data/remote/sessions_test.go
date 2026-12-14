@@ -172,7 +172,7 @@ func TestChatAndTaskModel(t *testing.T) {
 	}
 	chat := protocol.Chat{ID: "c1", SessionID: "ses_s"}
 
-	want := RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high"}
+	want := RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high", DefaultModel: "opus", DefaultEffort: "high"}
 	if got := s.ChatModel(chat); got != want {
 		t.Fatalf("ChatModel before the session reports = %+v, want %+v", got, want)
 	}
@@ -197,12 +197,38 @@ func TestChatAndTaskModel(t *testing.T) {
 	}
 
 	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
-	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: protocol.KindPi, Effort: "low"}); got != want {
+	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: protocol.KindPi, Effort: "low", DefaultEffort: "low"}); got != want {
 		t.Fatalf("TaskModel = %+v, want %+v", got, want)
 	}
 	gone := protocol.Task{ID: "tsk_2", Agent: "removed", SessionID: "ses_s"}
 	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
 		t.Fatalf("TaskModel of a removed agent = %+v, want %+v", got, want)
+	}
+
+	s.data.machines = []protocol.Machine{{
+		ID: "mac_1", Name: "mbp",
+		Runtimes: []protocol.RuntimeProbe{
+			{Kind: protocol.KindPi, OK: true, Models: []protocol.ModelInfo{{ID: "zai/glm-5.4", Provider: "magpie"}}},
+			{Kind: protocol.KindClaude, OK: true, Models: []protocol.ModelInfo{{ID: "opus", Name: "Opus 5.5"}}},
+		},
+	}}
+	s.data.agents[0].MachineID = "mac_1"
+	s.data.agents[1].MachineID = "mac_1"
+	if got := s.ChatModels(chat); len(got) != 1 || got[0].ID != "opus" {
+		t.Fatalf("ChatModels = %+v", got)
+	}
+	if got := s.TaskModels(task); len(got) != 1 || got[0].ID != "zai/glm-5.4" {
+		t.Fatalf("TaskModels = %+v", got)
+	}
+	if !s.CanConfigureChat(chat) {
+		t.Fatalf("claude super agent should be live-configurable")
+	}
+	if !s.CanConfigureTask(task) {
+		t.Fatalf("pi worker task should be live-configurable")
+	}
+	s.data.agents[0].Runtime = protocol.Kind("custom")
+	if s.CanConfigureChat(chat) {
+		t.Fatalf("unknown runtime should not be live-configurable")
 	}
 }
 
