@@ -577,3 +577,72 @@ func TestPanelWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelResizeDrag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	noPost := func(func()) {}
+	store := local.New(path, noPost)
+	store.SetProfile("home", "http://home")
+	sh := newShell(store)
+	const winW = 1800
+	tt := ui.NewTester(sh.View, winW, 700)
+	sh.Open(route.Task("tsk_1"))
+	settle(tt)
+
+	// Seam sits at x = winW - defaultPanel; verify resize cursor in both header and body.
+	seamX := float32(winW - defaultPanel)
+	for _, y := range []float32{20, 300} {
+		tt.MoveTo(ui.Point{X: seamX, Y: y})
+		tt.Frame()
+		if got := tt.Cursor(); got != s.CursorResizeColumn {
+			t.Fatalf("cursor at (%v,%v) = %v, want resize-col", seamX, y, got)
+		}
+	}
+
+	// Drag left past the old 960px ceiling.
+	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX - 600, Y: 300})
+	tt.Frame()
+	wantWide := float32(defaultPanel + 600)
+	if got := sh.panelWidthSig.Peek(); got != wantWide {
+		t.Fatalf("width after widening drag = %v, want %v", got, wantWide)
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := local.New(path, noPost)
+	reloaded.SetProfile("home", "http://home")
+	if got := newShell(reloaded).look.PanelWidth; got != wantWide {
+		t.Fatalf("reloaded PanelWidth = %v, want %v", got, wantWide)
+	}
+
+	// Drag right down below minPanel; clamps to minPanel.
+	seamX = winW - wantWide
+	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: winW - 50, Y: 300})
+	tt.Frame()
+	if got := sh.panelWidthSig.Peek(); got != minPanel {
+		t.Fatalf("width after shrinking drag = %v, want %v", got, minPanel)
+	}
+
+	// Dragging from wide mode starts from the current wide width without jumping.
+	sh.panel.widen()
+	tt.Frame()
+	wideW := panelWidth(winW-defaultSidebar, winW)
+	seamX = winW - wideW
+	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX + 100, Y: 300})
+	tt.Frame()
+	if sh.panel.wide.Peek() {
+		t.Fatal("dragging did not leave wide mode")
+	}
+	if got, want := sh.panelWidthSig.Peek(), wideW-100; got != want {
+		t.Fatalf("width after dragging from wide mode = %v, want %v", got, want)
+	}
+
+	// Double-click resets to defaultPanel.
+	seamX = winW - sh.panelWidthSig.Peek()
+	tt.ClickCount(ui.Point{X: seamX, Y: 300}, 2)
+	tt.Frame()
+	if got := sh.panelWidthSig.Peek(); got != defaultPanel {
+		t.Fatalf("width after double-click reset = %v, want %v", got, defaultPanel)
+	}
+	checkClean(t, tt)
+}
