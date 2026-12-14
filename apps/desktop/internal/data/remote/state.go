@@ -41,6 +41,7 @@ type State struct {
 	Version      string
 	OnTaskEnded  func(j protocol.Task, notify bool)
 	OnRunStopped func(w protocol.Workflow, notify bool)
+	OnRunPending func(w protocol.Workflow)
 	OnChanged    func()
 	OnSynced     func(first bool)
 	OnError      func(error)

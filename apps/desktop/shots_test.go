@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -113,7 +114,29 @@ func TestShots(t *testing.T) {
 			"workflow-failed-rail": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
 			"workflow-failed":      func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_4")) },
 			"workflow-start":       func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_5")) },
-			"workflow-saved":       func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
+			"workflow-saved":         func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
+			"workflow-saved-wide":    func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
+			"workflow-saved-inspect": func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
+			"workflow-saved-rail":    func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
+			"workflow-pending": func(cn *connector) {
+				cn.sh.Replace(route.Chat)
+				seedSample(cn, func(s *remote.Snapshot) {
+					saved := s.Items["fix-until-pass"].Saved
+					now := time.Now()
+					w := protocol.Workflow{
+						ID: "wfl_6", Name: saved.Name, Title: saved.Name, RequestedBy: "super",
+						State: protocol.WorkflowPending, Source: saved.Source, Meta: saved.Meta,
+						Args: json.RawMessage(`{"goal":"Add OAuth login","branch":"feat/oauth","maxRounds":3}`),
+						CreatedAt: now, UpdatedAt: now,
+					}
+					s.Workflows.Runs = append([]protocol.Workflow{w}, s.Workflows.Runs...)
+					s.Items[w.ID] = protocol.WorkflowItem{Run: &w}
+					ses := s.Sessions["ses_s"]
+					remotetest.AddReport(&ses, "workflow", w.ID, w.Title, "pending", "")
+					s.Sessions["ses_s"] = ses
+				})
+				cn.sh.Open(route.Workflow("wfl_6"))
+			},
 		}
 		drive := map[string]func(*connector, *ui.Tester) error{
 			"task":        click(locales.ToolsUsed(2)),
@@ -125,6 +148,17 @@ func TestShots(t *testing.T) {
 			"workflow-live-rail":   railThen(route.Workflow("wfl_3")),
 			"workflow-run-rail":    railThen(route.Workflow("wfl_1")),
 			"workflow-failed-rail": railThen(route.Workflow("wfl_4")),
+			"workflow-saved-wide":  click(locales.WidenPanel()),
+			"workflow-saved-inspect": func(_ *connector, tt *ui.Tester) error {
+				if err := tt.Click(locales.WidenPanel()); err != nil {
+					return err
+				}
+				tt.Advance(time.Second)
+				tt.Frame()
+				return tt.Click("Review diff")
+			},
+			"workflow-saved-rail": click(locales.WorkflowRail()),
+			"workflow-pending":    click(locales.WidenPanel()),
 		}
 		for page, setup := range shots {
 			cn := sampleConnector(t)

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -67,6 +68,10 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 			s.stopped(w, true)
 		}
 	}
+	if e := d.items[w.ID]; e != nil && e.value.Run != nil {
+		e.value.Run.State = w.State
+		e.value.Run.UpdatedAt = w.UpdatedAt
+	}
 	d.markItem(w.ID)
 	if w.State == protocol.WorkflowWaiting {
 		s.openWorkflow(w)
@@ -76,6 +81,25 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 	}
 	s.changed()
 	s.notify()
+	if !found && w.State == protocol.WorkflowPending && s.OnRunPending != nil {
+		s.OnRunPending(w)
+	}
+}
+
+func (s *State) ApproveWorkflow(id string, args json.RawMessage, done func(protocol.Workflow, error)) {
+	s.Do(func(ctx context.Context, c *client.Client) (func(), error) {
+		w, err := c.ApproveWorkflow(ctx, id, protocol.ApproveWorkflowRequest{Args: args})
+		return func() {
+			s.UpsertWorkflow(w)
+			if done != nil {
+				done(w, nil)
+			}
+		}, err
+	}, func(err error) {
+		if err != nil && done != nil {
+			done(protocol.Workflow{}, err)
+		}
+	})
 }
 
 func stopTransition(was, now protocol.WorkflowState) bool {

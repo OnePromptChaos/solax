@@ -234,6 +234,10 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			switch {
 			case ev.detail != "":
 				out.detail = ev.detail
+			case ev.state == "pending":
+				if !known || w.State == protocol.WorkflowPending {
+					out.action = locales.WorkflowReview()
+				}
 			case ev.question != "":
 				out.svg, out.detail, out.question = icon.Question, ev.question, true
 				if !known || w.State == protocol.WorkflowWaiting {

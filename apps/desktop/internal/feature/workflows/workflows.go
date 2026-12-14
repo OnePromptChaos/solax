@@ -35,12 +35,17 @@ type Page struct {
 	open    func(loc string)
 	code    markdown.Options
 
-	view   *ui.Signal[string]
-	args   *ui.Signal[string]
-	tab    *ui.Signal[string]
-	busy   *ui.Signal[bool]
-	unfold *ui.Set[string]
-	rounds *ui.Signal[map[string]int]
+	view       *ui.Signal[string]
+	args       *ui.Signal[string]
+	argsMode   *ui.Signal[string]
+	tab        *ui.Signal[string]
+	busy       *ui.Signal[bool]
+	unfold     *ui.Set[string]
+	rounds     *ui.Signal[map[string]int]
+	focusStep  *ui.Signal[string]
+	showScript *ui.Signal[bool]
+	formKey    string
+	formSigs   map[string]*ui.Signal[string]
 }
 
 func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText func(error) string, report func(string), open func(loc string)) *Page {
@@ -56,21 +61,33 @@ func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText
 			Theme:     &markdown.Theme{FontSize: 13},
 			CodeBlock: func(b *markdown.CodeBlockView) { b.Body() },
 		},
-		view:   ui.NewSignal(v),
-		args:   ui.NewSignal(""),
-		tab:    ui.NewSignal(""),
-		busy:   ui.NewSignal(false),
-		unfold: ui.NewSet[string](),
-		rounds: ui.NewSignalFunc(map[string]int{}, nil),
+		view:       ui.NewSignal(v),
+		args:       ui.NewSignal(""),
+		argsMode:   ui.NewSignal(argsModeForm),
+		tab:        ui.NewSignal(""),
+		busy:       ui.NewSignal(false),
+		unfold:     ui.NewSet[string](),
+		rounds:     ui.NewSignalFunc(map[string]int{}, nil),
+		focusStep:  ui.NewSignal(""),
+		showScript: ui.NewSignal(false),
+		formSigs:   map[string]*ui.Signal[string]{},
 	}
 }
 
 func (p *Page) Reset() {
 	p.args.Set("")
+	p.argsMode.Set(argsModeForm)
 	p.tab.Set("")
 	p.busy.Set(false)
 	p.unfold.Clear()
 	p.rounds.Set(map[string]int{})
+	p.focusStep.Set("")
+	p.showScript.Set(false)
+	p.formKey = ""
+	for _, sig := range p.formSigs {
+		sig.Set("")
+	}
+	clear(p.formSigs)
 }
 
 func (p *Page) Entered(loc string) {
@@ -98,7 +115,7 @@ func (p *Page) Status() {
 			if w.State.Active() {
 				out.live++
 			}
-			out.asks = out.asks || w.State == protocol.WorkflowWaiting
+			out.asks = out.asks || w.State == protocol.WorkflowWaiting || w.State == protocol.WorkflowPending
 		}
 		return out
 	})
@@ -124,10 +141,15 @@ func (p *Page) View(r *ui.Route) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 
-	if p.args.Peek() != "" {
+	if p.args.Peek() != "" || p.focusStep.Peek() != "" || p.showScript.Peek() || p.formKey != "" {
 		c := ui.Current()
 		c.Post(func() {
 			p.args.Set("")
+			p.argsMode.Set(argsModeForm)
+			p.focusStep.Set("")
+			p.showScript.Set(false)
+			p.formKey = ""
+			clear(p.formSigs)
 		})
 	}
 
@@ -147,6 +169,9 @@ func (p *Page) View(r *ui.Route) {
 		_ = rev.Get()
 		switch it, _ := p.rem.Workflow(ref); {
 		case it.Run != nil && it.Run.ID == ref:
+			if it.Run.State == protocol.WorkflowPending {
+				return "pending"
+			}
 			return "run"
 		case it.Saved != nil && it.Saved.Name == ref:
 			return "saved"
@@ -158,6 +183,8 @@ func (p *Page) View(r *ui.Route) {
 	ui.DynamicOn(kind.Get, func(k string) {
 		widget.WithPanelIf(inPanel, func() {
 			switch k {
+			case "pending":
+				p.pendingDetail(ref, rev, rt)
 			case "run":
 				p.runDetail(ref, rev, rt)
 			case "saved":
@@ -252,6 +279,9 @@ func runList(open func(loc string), runs func() []protocol.Workflow) {
 		}, func() {
 			widget.StatusIconDynamic(func() string { return string(state.Get()) }, func() bool { return false }, 15)
 			ui.Text(title).Style(s.FontSize(13.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Show(func() bool { return state.Get() == protocol.WorkflowPending }, func() {
+				widget.Chip(locales.WorkflowReview(), widget.MarkWarn)
+			})
 			ui.Show(func() bool { return state.Get() == protocol.WorkflowWaiting }, func() {
 				widget.Chip(locales.WorkflowAsks(), widget.MarkWarn)
 			})
@@ -294,71 +324,76 @@ func savedList(open func(loc string), saved func() []protocol.SavedWorkflow) {
 	})
 }
 
+func (p *Page) pendingDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
+	spec := func() previewSpec {
+		_ = rev.Get()
+		it, _ := p.rem.Workflow(ref)
+		if it.Run == nil {
+			return previewSpec{Key: ref}
+		}
+		w := *it.Run
+		meta := w.Meta
+		if meta.Name == "" {
+			meta.Name = w.Title
+		}
+		return previewSpec{
+			Key:            w.ID,
+			Meta:           meta,
+			Source:         w.Source,
+			InitialArgs:    w.Args,
+			PendingBanner:  locales.WorkflowPendingBanner(),
+			PrimaryLabel:   locales.WorkflowApproveRun(),
+			SecondaryLabel: locales.WorkflowReject(),
+			OnLaunch: func(args json.RawMessage) {
+				p.approve(w.ID, args)
+			},
+			OnSecondary: func() {
+				p.rem.CancelWorkflow(w)
+			},
+		}
+	}
+	p.blueprintPage(spec, rev, rt)
+}
+
+func (p *Page) approve(id string, args json.RawMessage) {
+	p.busy.Set(true)
+	p.rem.ApproveWorkflow(id, args, func(_ protocol.Workflow, _ error) {
+		p.busy.Set(false)
+	})
+}
+
 func (p *Page) savedDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
-	item := func() (protocol.SavedWorkflow, []protocol.Workflow) {
+	spec := func() previewSpec {
 		_ = rev.Get()
 		it, _ := p.rem.Workflow(ref)
 		if it.Saved == nil {
-			return protocol.SavedWorkflow{}, nil
+			return previewSpec{Key: ref}
 		}
-		return *it.Saved, it.Runs
-	}
-	push := func(loc string) {
-		if rt != nil {
-			rt.Push(loc)
-		} else if p.open != nil {
-			p.open(loc)
+		sw := *it.Saved
+		meta := sw.Meta
+		if meta.Name == "" {
+			meta.Name = sw.Name
 		}
-	}
-	widget.ShowPage(widget.PageSpec{
-		Icon: icon.Workflow,
-		TitleFunc: func() string {
-			sw, _ := item()
-			return sw.Name
-		},
-		SubFunc: func() string {
-			sw, _ := item()
-			return sw.Description
-		},
-	}, func() {
-		widget.Section("start", widget.SectionSpec{
-			Title: locales.WorkflowRunTitle(), Desc: locales.WorkflowRunHelp(),
-			Footer: func() {
-				widget.Button(locales.WorkflowRun(), widget.PrimaryButton, p.busy, func() {
-					if it, ok := p.rem.Workflow(ref); ok && it.Saved != nil {
-						p.startSaved(it.Saved.Name)
-					}
-				})
+		if meta.Description == "" {
+			meta.Description = sw.Description
+		}
+		return previewSpec{
+			Key:          sw.Name,
+			Meta:         meta,
+			Source:       sw.Source,
+			PrimaryLabel: locales.WorkflowRun(),
+			Runs:         it.Runs,
+			OnLaunch: func(args json.RawMessage) {
+				p.startSavedWithArgs(sw.Name, args)
 			},
-		}, func() {
-			ui.Dynamic(func() {
-				sw, _ := item()
-				if sw.Meta.WhenToUse != "" {
-					widget.Row("when", locales.WorkflowWhen(), sw.Meta.WhenToUse, nil)
-				}
-				for i, ph := range sw.Meta.Phases {
-					widget.Row("phase-"+ph.Title, locales.WorkflowPhase(i+1, ph.Title), ph.Detail, nil)
-				}
-			})
-			widget.StackRow("args", locales.WorkflowArgs(), locales.WorkflowArgsHelp(), func() {
-				widget.TextArea(p.args, `{"goal": "…"}`, 72)
-			})
-		})
-		runs := func() []protocol.Workflow { _, list := item(); return list }
-		widget.Section("runs", widget.SectionSpec{
-			Title:     locales.WorkflowRuns(),
-			CountFunc: func() string { return text.Count(len(runs())) },
-		}, func() { runList(push, runs) })
+		}
+	}
+	p.blueprintPage(spec, rev, rt)
+}
 
-		ui.Dynamic(func() {
-			sw, _ := item()
-			if sw.Source != "" {
-				widget.Section("script", widget.SectionSpec{Title: locales.WorkflowScript()}, func() {
-					p.codeView("ts", sw.Source)
-				})
-			}
-		})
-	})
+func (p *Page) startSavedWithArgs(name string, args json.RawMessage) {
+	req := protocol.StartWorkflowRequest{Name: name, Args: args}
+	p.start(req)
 }
 
 func (p *Page) startSaved(name string) {

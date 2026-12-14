@@ -288,6 +288,10 @@ func (sb *Sidebar) item(it work.Item, shown func(string) bool, lead, tail func()
 
 func (sb *Sidebar) needsRow(it work.Item, shown func(string) bool) {
 	sb.item(it, shown, func() { widget.StatusIcon(it.State(), true, 12) }, func() {
+		if it.Pending() {
+			widget.Chip(locales.TagReview(), widget.MarkWarn)
+			return
+		}
 		if it.Asks() {
 			widget.Chip(locales.TagAsks(), widget.MarkWarn)
 			return

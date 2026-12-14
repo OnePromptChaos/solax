@@ -85,6 +85,11 @@ func openSample(t *testing.T, loc string) *fixture {
 	return open(t, local.New("", nil), remotetest.Snapshot(time.Now()), loc)
 }
 
+func (f *fixture) scrollY(dy float32) {
+	f.tt.Scroll(ui.Point{X: 620, Y: 200}, 0, dy)
+	f.tt.Frame()
+}
+
 func (f *fixture) click(t *testing.T, label string) {
 	t.Helper()
 	if err := f.tt.Click(label); err != nil {
@@ -227,7 +232,43 @@ const argsField = `{"goal": "…"}`
 func TestSavedWorkflow(t *testing.T) {
 	loc := route.Workflow("fix-until-pass")
 	f := openSample(t, loc)
-	f.want(t, locales.WorkflowRunTitle(), "A change that must pass a review", locales.WorkflowPhase(2, "Review"), "Up to 5 rounds", locales.WorkflowArgs(), locales.WorkflowRun())
+	f.want(t,
+		locales.WorkflowBlueprint(),
+		locales.WorkflowRunTitle(),
+		"A change that must pass a review",
+		"Code", "Review", "Ship", "Up to 5 rounds",
+		"Implement changes", "Review diff", "Apply fixes", "Re-review",
+		locales.WorkflowCrew(), "coder", "reviewer",
+		locales.WorkflowArgsForm(), locales.WorkflowArgsJson(),
+		locales.WorkflowRun(),
+	)
+
+	// Clicking a blueprint node opens the Step Flight-Card Inspector with schema fields and prompt.
+	f.click(t, "Review diff")
+	f.want(t, locales.WorkflowPromptLabel(), locales.WorkflowSchemaLabel(), "VERDICT", "pass", "issues", locales.WorkflowOpenAgent())
+	f.click(t, locales.WorkflowClearFocus())
+	if f.tt.HasText(locales.WorkflowSchemaLabel()) {
+		t.Fatalf("inspector stayed open after clear: %q", f.tt.Texts())
+	}
+
+	// Switch to Rail view in Blueprint.
+	f.click(t, locales.WorkflowRail())
+	f.want(t, "Implement changes", "Apply fixes")
+	f.click(t, locales.WorkflowGraph())
+
+	// Scroll down to Launch Console & Script disclosure.
+	f.scrollY(700)
+
+	// Toggle raw Script disclosure.
+	if f.tt.HasText("export async function run") {
+		t.Fatalf("script should start collapsed")
+	}
+	f.click(t, locales.WorkflowScript())
+	f.want(t, "export async function run")
+	f.click(t, locales.WorkflowScript())
+
+	// Switch args to JSON and test invalid JSON error reporting.
+	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type("{not json")
 	f.click(t, locales.WorkflowRun())
@@ -235,10 +276,59 @@ func TestSavedWorkflow(t *testing.T) {
 		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 
+	// Valid form launch attempts to call remote client.
 	f = openSample(t, loc)
+	f.scrollY(700)
 	f.click(t, locales.WorkflowRun())
 	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy.Peek() || f.rt.Location() != loc {
-		t.Fatalf("no arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
+		t.Fatalf("default launch: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
+	}
+}
+
+func TestPendingWorkflowPreview(t *testing.T) {
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	saved := snap.Items["fix-until-pass"].Saved
+	pending := protocol.Workflow{
+		ID:          "wfl_pending",
+		Name:        saved.Name,
+		Title:       saved.Name,
+		RequestedBy: "super",
+		State:       protocol.WorkflowPending,
+		Source:      saved.Source,
+		Args:        json.RawMessage(`{"goal":"add oauth","branch":"feat/oauth","maxRounds":3}`),
+		Meta:        saved.Meta,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	snap.Workflows.Runs = append([]protocol.Workflow{pending}, snap.Workflows.Runs...)
+	snap.Items[pending.ID] = protocol.WorkflowItem{Run: &pending}
+
+	f := open(t, local.New("", nil), snap, route.Workflow(pending.ID))
+	f.want(t,
+		locales.WorkflowPendingBanner(),
+		locales.WorkflowBlueprint(),
+		"Implement changes", "Review diff",
+		locales.WorkflowApproveRun(), locales.WorkflowReject(),
+	)
+
+	// Pre-filled Super Agent arguments show in the smart form.
+	f.scrollY(700)
+	if a, ok := f.tt.AccessByRole(ui.RoleTextField, "goal"); !ok || a.Value != "add oauth" {
+		t.Fatalf("prefilled goal = (%q, %v), want add oauth", a.Value, ok)
+	}
+	if a, ok := f.tt.AccessByRole(ui.RoleTextField, "branch"); !ok || a.Value != "feat/oauth" {
+		t.Fatalf("prefilled branch = (%q, %v), want feat/oauth", a.Value, ok)
+	}
+
+	// Transitioning state from pending -> running switches seamlessly to live run view.
+	running := pending
+	running.State = protocol.WorkflowRunning
+	running.UpdatedAt = now.Add(time.Second)
+	f.rem.UpsertWorkflow(running)
+	f.tt.Frame()
+	if f.tt.HasText(locales.WorkflowApproveRun()) || !f.tt.HasText(locales.WorkflowProgress()) {
+		t.Fatalf("did not switch from pending preview to live progress: %q", f.tt.Texts())
 	}
 }
 
@@ -329,6 +419,8 @@ func TestRounds(t *testing.T) {
 
 func TestReset(t *testing.T) {
 	f := openSample(t, route.Workflow("fix-until-pass"))
+	f.scrollY(700)
+	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type(`{"goal": "x"}`)
 	f.tt.Frame()
@@ -337,6 +429,7 @@ func TestReset(t *testing.T) {
 	}
 	f.p.Reset()
 	f.tt.Frame()
+	f.click(t, locales.WorkflowArgsJson())
 	if got := f.value(t, argsField); got != "" {
 		t.Fatalf("arguments = %q after Reset", got)
 	}

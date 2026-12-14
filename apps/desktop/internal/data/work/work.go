@@ -51,6 +51,8 @@ func (it Item) At() time.Time {
 
 func (it Item) Failed() bool { return it.State() == "failed" }
 
+func (it Item) Pending() bool { return it.Run != nil && it.Run.State == protocol.WorkflowPending }
+
 func (it Item) Asks() bool { return it.Run != nil && it.Run.State == protocol.WorkflowWaiting }
 
 func (it Item) Active() bool {
@@ -60,7 +62,7 @@ func (it Item) Active() bool {
 	return it.Task.State.Active()
 }
 
-func (it Item) NeedsYou() bool { return it.Asks() || it.Unread && it.Failed() }
+func (it Item) NeedsYou() bool { return it.Pending() || it.Asks() || it.Unread && it.Failed() }
 
 func (it Item) In(project string) bool {
 	if project == "" {

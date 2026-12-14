@@ -24,6 +24,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const keychainService = "dev.austiecodes.solax"
@@ -55,6 +56,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	rem.Version = mygo.App.Version()
 	rem.OnTaskEnded = sh.TaskEnded
 	rem.OnRunStopped = sh.RunStopped
+	rem.OnRunPending = func(w protocol.Workflow) { sh.Open(route.Workflow(w.ID)) }
 	rem.OnChanged = sh.DataChanged
 	rem.OnSynced = sh.TasksSynced
 	rem.OnError = func(err error) {

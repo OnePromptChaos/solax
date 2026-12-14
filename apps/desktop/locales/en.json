@@ -437,6 +437,125 @@
       }
     }
   },
+  "workflowBlueprint": "Blueprint",
+  "workflowBlueprintHint": "Select a step to trace its path",
+  "workflowCrew": "Agents",
+  "workflowCrewReady": "{n, plural, one {# agent ready} other {All # agents ready}}",
+  "@workflowCrewReady": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowCrewOffline": "{n, plural, one {# agent offline} other {# agents offline}}",
+  "@workflowCrewOffline": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowCrewMissing": "{n, plural, one {# agent missing} other {# agents missing}}",
+  "@workflowCrewMissing": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowLoopCount": "{n, plural, one {# loop} other {# loops}}",
+  "@workflowLoopCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowGateCount": "{n, plural, one {# human gate} other {# human gates}}",
+  "@workflowGateCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowFanOutCount": "{n, plural, one {# fan-out} other {# fan-outs}}",
+  "@workflowFanOutCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowSchemaCount": "{n, plural, one {# schema} other {# schemas}}",
+  "@workflowSchemaCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowLoopUpTo": "up to {n} rounds",
+  "@workflowLoopUpTo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowHumanGate": "Human gate",
+  "workflowOptionCount": "{n, plural, one {# option} other {# options}}",
+  "@workflowOptionCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowFanOut": "Fan-out",
+  "workflowPipeline": "Pipeline",
+  "workflowDynamicAgent": "Dynamic",
+  "workflowAgentMissing": "Not registered",
+  "workflowOpenAgent": "Open agent",
+  "workflowPromptLabel": "Prompt",
+  "workflowSchemaLabel": "Structured output",
+  "workflowOptionsLabel": "Options",
+  "workflowConditionLabel": "Condition",
+  "workflowProjectLabel": "Project",
+  "workflowReplyTo": "Continues {step}",
+  "workflowLineRef": "Line {n}",
+  "@workflowLineRef": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "workflowArgsForm": "Form",
+  "workflowArgsJson": "JSON",
+  "workflowArgsOptional": "optional",
+  "workflowArgsListHint": "Comma-separated values",
+  "workflowStartBeacon": "Start",
+  "workflowOutputBeacon": "Result",
+  "workflowShowScript": "Show script",
+  "workflowHideScript": "Hide script",
+  "workflowClearFocus": "Clear selection",
+  "workflowKindTask": "Task",
+  "workflowKindReply": "Reply",
+  "workflowKindAsk": "Ask",
+  "workflowKindSleep": "Wait",
+  "workflowKindAgents": "Agents",
+  "workflowKindRecall": "Recall",
+  "workflowKindPhase": "Phase",
+  "workflowReadyToRun": "Ready to launch",
+  "workflowOfflineWarning": "Offline agents will queue tasks until online",
+  "workflowApproveRun": "Approve & run",
+  "workflowReject": "Reject",
+  "workflowReview": "Review",
+  "workflowPendingBanner": "Solax prepared this workflow. Review the blueprint and arguments before launching.",
+  "tagReview": "Review",
+  "notifyRunPending": "A workflow needs review",
   "@navWorkflows": {
     "description": "The page of workflow runs and saved workflow scripts."
   },

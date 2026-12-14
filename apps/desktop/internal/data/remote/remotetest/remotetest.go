@@ -153,12 +153,43 @@ func AddReport(s *remote.Session, kind, id, name, state, question string) {
 	s.Events = append(s.Events, Event(0, time.Now(), sub), Event(uint64(len(s.Events)+1), time.Now(), m))
 }
 
-const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };
+const source = `export const meta = {
+  name: "fix-until-pass",
+  description: "Coder fixes, reviewer checks, until the review passes",
+  whenToUse: "A change that must pass a review",
+  phases: [
+    { title: "Code" },
+    { title: "Review", detail: "Up to 5 rounds" },
+    { title: "Ship", detail: "Open a pull request" },
+  ],
+};
 
-export async function run(wf, args) {
-  let code = await wf.task("coder", args.goal);
-  let review = await wf.task("reviewer", "Review: " + args.goal, { schema: VERDICT });
-  return review.data;
+const VERDICT = {
+  type: "object",
+  properties: { pass: { type: "boolean" }, issues: { type: "array", items: { type: "string" } } },
+  required: ["pass", "issues"],
+};
+
+export async function run(wf: Workflow, args: { goal: string; branch: string; maxRounds?: number }) {
+  const max = args.maxRounds ?? 5;
+  wf.phase("Code");
+  let code = await wf.task("coder", ` + "`Implement: ${args.goal} on branch ${args.branch}`" + `, { label: "Implement changes" });
+
+  wf.phase("Review");
+  wf.round("fix", 1, max);
+  let review = await wf.task("reviewer", ` + "`Review ${args.branch} for: ${args.goal}`" + `, { label: "Review diff", schema: VERDICT });
+  for (let round = 2; !review.data.pass && round <= max; round++) {
+    wf.round("fix", round, max);
+    code = await wf.reply(code.id, "Fix review issues:\n" + review.data.issues.join("\n"), { label: "Apply fixes" });
+    review = await wf.reply(review.id, "Re-review the pushed fixes.", { label: "Re-review", schema: VERDICT });
+  }
+  wf.round(null);
+
+  if (!review.data.pass) {
+    const a = await wf.ask("The review still fails after 5 rounds. Keep the branch?", ["keep", "drop"]);
+    return { pass: false, choice: a.choice };
+  }
+  return { pass: true, summary: code.result };
 }`
 
 func workflows(at time.Time) protocol.WorkflowList {
