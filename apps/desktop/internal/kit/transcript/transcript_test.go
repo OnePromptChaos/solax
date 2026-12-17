@@ -3,6 +3,7 @@ package transcript
 import (
 	"encoding/json/jsontext"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,6 +205,50 @@ func TestFolds(t *testing.T) {
 	tt.Frame()
 	if !f.open.Peek() {
 		t.Fatal("the user's choice did not hold")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestExpandedThoughtShowsBody(t *testing.T) {
+	var v Viewer
+	body := strings.Repeat("Inspecting the repository layout and verifying each package.\n", 20)
+	blocks := ui.NewSignalFunc([]Block{
+		{
+			kind: blockSteps,
+			key:  "steps-thought/r1",
+			steps: []step{{
+				id:     "thought/r1",
+				kind:   stepThought,
+				text:   strings.TrimSpace(body),
+				status: acp.ToolCallStatusCompleted,
+				took:   111 * time.Second,
+			}},
+		},
+	}, nil)
+	tt := ui.NewTester(func() {
+		v.View(blocks.Get, nil)
+	}, 900, 600)
+	if err := tt.Click("Thought for 1m 51s"); err != nil {
+		t.Fatalf("click thought trigger: %v", err)
+	}
+	tt.Frame()
+	var bodyH float32
+	for _, info := range tt.AccessAll() {
+		if strings.HasPrefix(info.Name, "Inspecting the repository layout") {
+			bodyH = info.Bounds.H
+			break
+		}
+	}
+	if bodyH < 100 {
+		t.Fatalf("expanded thought body height = %.1f, want visible multi-line body", bodyH)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
