@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -408,4 +409,140 @@ func TestChatListMatchesSingleChatActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false, false)
+}
+
+func TestQueuedAndSteeredPromptsKeepConversationOrder(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	m := e.machine(t, "mac", 'a',
+		agentDef{Name: "router", Runtime: protocol.KindPi, Role: "super"},
+		agentDef{Name: "coder", Runtime: protocol.KindPi},
+	)
+
+	emit := func(sesID string, seq *uint64, u acp.SessionUpdate) {
+		t.Helper()
+		*seq++
+		ev := protocol.NewEvent("turn", u)
+		ev.SessionID, ev.Seq, ev.At = acp.SessionID(sesID), *seq, e.clock.now()
+		if err := service.SessionEvent(ctx, m.ID, ev); err != nil {
+			t.Fatalf("SessionEvent(%d, %T): %v", *seq, u, err)
+		}
+	}
+	transcriptTexts := func(publicID string) []string {
+		t.Helper()
+		rows, err := model.Read.ListPublicEvents(ctx, e.owner.ID, publicID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, row := range rows {
+			switch u := row.Payload.Event.Update.(type) {
+			case acp.SessionUpdateUserMessage:
+				if txt := protocol.Text(u.Content.Or(nil)); txt != "" {
+					out = append(out, "user:"+txt)
+				}
+			case acp.SessionUpdateAgentMessage:
+				if txt := protocol.Text(u.Content.Or(nil)); txt != "" {
+					out = append(out, "agent:"+txt)
+				}
+			}
+		}
+		return out
+	}
+
+	t.Run("chat steer jumps ahead of follow-up and batched follow-ups stay in order", func(t *testing.T) {
+		c, err := service.CreateChat(ctx, e.human, "order")
+		if err != nil {
+			t.Fatal(err)
+		}
+		chatID := protocol.PublicSessionID("chat", c.ID)
+		var seq uint64
+
+		// Submit Q1 while idle and start Turn 1.
+		if _, err := promptChat(ctx, e.human, c.ID, "Q1", ""); err != nil {
+			t.Fatal(err)
+		}
+		ins, err := model.Read.ListPendingInputs(ctx, c.SessionID)
+		if err != nil || len(ins) != 1 {
+			t.Fatalf("pending = %+v, %v", ins, err)
+		}
+		emit(c.SessionID, &seq, protocol.UserMessage(ins[0].ID, "Q1"))
+		emit(c.SessionID, &seq, protocol.Running(protocol.CauseInput))
+
+		// Submit Q2 (follow-up), Q3 (steer), and Q4 (follow-up) while Turn 1 is busy.
+		if _, err := promptChat(ctx, e.human, c.ID, "Q2", protocol.ModeFollowUp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := promptChat(ctx, e.human, c.ID, "Q3 steer", protocol.ModeSteer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := promptChat(ctx, e.human, c.ID, "Q4", protocol.ModeFollowUp); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := model.Read.ListPendingInputs(ctx, c.SessionID)
+		if err != nil || len(pending) != 4 {
+			t.Fatalf("pending = %+v, %v", pending, err)
+		}
+		in2, in3, in4 := pending[1], pending[2], pending[3]
+
+		// Turn 1 emits A1, then Pi consumes the steering message Q3 and replies A3.
+		emit(c.SessionID, &seq, protocol.AgentMessage("a1", "A1"))
+		emit(c.SessionID, &seq, protocol.UserMessage(in3.ID, "Q3 steer"))
+		emit(c.SessionID, &seq, protocol.AgentMessage("a3", "A3"))
+		emit(c.SessionID, &seq, protocol.EndTurn("A3", nil))
+
+		// Next turn batches Q2 and Q4 together under batch ref in2.ID.
+		if n, err := model.Write.ClaimInputs(ctx, in2.ID, []string{in2.ID, in4.ID}); err != nil || n != 2 {
+			t.Fatalf("claim batch = %d, %v", n, err)
+		}
+		emit(c.SessionID, &seq, protocol.Running(protocol.CauseInput))
+		emit(c.SessionID, &seq, protocol.UserMessage(in2.ID, "Q2\n\n---\n\nQ4"))
+		emit(c.SessionID, &seq, protocol.AgentMessage("a24", "A24"))
+		emit(c.SessionID, &seq, protocol.EndTurn("A24", nil))
+
+		want := []string{"user:Q1", "agent:A1", "user:Q3 steer", "agent:A3", "user:Q2", "user:Q4", "agent:A24"}
+		if got := transcriptTexts(chatID); !slices.Equal(got, want) {
+			t.Fatalf("chat transcript order = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("task follow-up moves after prior turn reply", func(t *testing.T) {
+		j, err := dispatchTask(ctx, e.human, "coder", "", "T1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		taskID := protocol.PublicSessionID("task", j.ID)
+		var seq uint64
+
+		ins, err := model.Read.ListPendingInputs(ctx, j.SessionID)
+		if err != nil || len(ins) != 1 {
+			t.Fatalf("pending = %+v, %v", ins, err)
+		}
+		emit(j.SessionID, &seq, protocol.UserMessage(ins[0].ID, "T1"))
+		emit(j.SessionID, &seq, protocol.Running(protocol.CauseInput))
+
+		// Queue T2 while Turn 1 is still running.
+		if _, err := promptTask(ctx, e.human, j.ID, "T2", protocol.ModeFollowUp); err != nil {
+			t.Fatal(err)
+		}
+		pending, err := model.Read.ListPendingInputs(ctx, j.SessionID)
+		if err != nil || len(pending) != 2 {
+			t.Fatalf("pending = %+v, %v", pending, err)
+		}
+		in2 := pending[1]
+
+		emit(j.SessionID, &seq, protocol.AgentMessage("ta1", "TA1"))
+		emit(j.SessionID, &seq, protocol.EndTurn("TA1", nil))
+
+		// Turn 2 consumes T2 and produces TA2.
+		emit(j.SessionID, &seq, protocol.UserMessage(in2.ID, "T2"))
+		emit(j.SessionID, &seq, protocol.Running(protocol.CauseInput))
+		emit(j.SessionID, &seq, protocol.AgentMessage("ta2", "TA2"))
+		emit(j.SessionID, &seq, protocol.EndTurn("TA2", nil))
+
+		want := []string{"user:T1", "agent:TA1", "user:T2", "agent:TA2"}
+		if got := transcriptTexts(taskID); !slices.Equal(got, want) {
+			t.Fatalf("task transcript order = %q, want %q", got, want)
+		}
+	})
 }

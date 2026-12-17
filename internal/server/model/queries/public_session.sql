@@ -24,3 +24,30 @@ ORDER BY seq;
 
 -- name: SnapshotPublicWatermarks :many
 SELECT session_id, high FROM public_sequences WHERE owner_id = ?;
+
+-- name: GetPublicEventBySourceKey :one
+SELECT seq, source_key, CAST(payload AS TEXT) AS payload FROM public_events
+WHERE owner_id = ? AND session_id = ? AND source_key = ?;
+
+-- name: HasPublicTurnActivityAfter :one
+SELECT EXISTS (
+  SELECT 1 FROM public_events
+  WHERE owner_id = ? AND session_id = ? AND seq > ?
+    AND (
+      json_extract(payload, '$.update.sessionUpdate') IN (
+        'agent_message', 'agent_thought', 'tool_call_update',
+        'session_message', 'compaction_update', 'notice'
+      )
+      OR (
+        json_extract(payload, '$.update.sessionUpdate') = 'state_update'
+        AND coalesce(json_extract(payload, '$.update.state'), '') != 'running'
+      )
+    )
+);
+
+-- name: DeletePublicEventBySourceKey :exec
+DELETE FROM public_events WHERE owner_id = ? AND session_id = ? AND source_key = ?;
+
+-- name: AppendPublicEvent :exec
+INSERT INTO public_event_writes (owner_id, session_id, source_key, payload)
+VALUES (?, ?, ?, ?);

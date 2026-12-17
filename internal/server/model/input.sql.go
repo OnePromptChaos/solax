@@ -211,6 +211,49 @@ func (q *Queries) HasActiveInput(ctx context.Context, sessionID string) (bool, e
 	return exists, err
 }
 
+const listBatchInputs = `-- name: ListBatchInputs :many
+SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs
+WHERE session_id = ?1 AND consumed = 0 AND system = 0
+  AND (batch = ?2 OR id = ?2) AND ?2 != ''
+ORDER BY created_at, rowid
+`
+
+func (q *Queries) ListBatchInputs(ctx context.Context, sessionID string, ref string) ([]Input, error) {
+	rows, err := q.db.QueryContext(ctx, listBatchInputs, sessionID, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Input
+	for rows.Next() {
+		var i Input
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Text,
+			&i.Sent,
+			&i.CreatedAt,
+			&i.Mode,
+			&i.Batch,
+			&i.System,
+			&i.Author,
+			&i.Consumed,
+			&i.MessageID,
+			&i.BlocksJSON,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingInputs = `-- name: ListPendingInputs :many
 SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid
 `

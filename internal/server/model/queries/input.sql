@@ -8,6 +8,12 @@ SELECT * FROM inputs WHERE id = ?;
 -- name: ListPendingInputs :many
 SELECT * FROM inputs WHERE session_id = ? AND sent = 0 ORDER BY created_at, rowid;
 
+-- name: ListBatchInputs :many
+SELECT * FROM inputs
+WHERE session_id = sqlc.arg(session_id) AND consumed = 0 AND system = 0
+  AND (batch = sqlc.arg(ref) OR id = sqlc.arg(ref)) AND sqlc.arg(ref) != ''
+ORDER BY created_at, rowid;
+
 -- name: ListStagedInputs :many
 SELECT * FROM inputs
 WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt')

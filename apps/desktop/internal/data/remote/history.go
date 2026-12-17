@@ -168,13 +168,24 @@ func (h *history) patch(e protocol.Event) {
 		e.Update = m
 	case acp.SessionUpdateAgentThought:
 		e.Update = acp.SessionUpdateAgentThought(next)
-		if prev.Content.IsZero() && !next.Content.IsZero() {
+		if prev.Content.IsZero() && !next.Content.IsZero() && !next.Content.IsNull() {
 			h.messages[key] = len(h.events)
 			h.events = append(h.events, e)
 			return
 		}
 	case acp.SessionUpdateUserMessage:
+		incoming := e.Update.(acp.SessionUpdateUserMessage)
+		repositioned := !incoming.Content.IsZero() && !incoming.Content.IsNull() &&
+			!prev.Content.IsZero() && !prev.Content.IsNull()
 		e.Update = acp.SessionUpdateUserMessage(next)
+		if repositioned {
+			cleared := h.events[i].Update.(acp.SessionUpdateUserMessage)
+			cleared.Content = optional.Null[[]acp.ContentBlock]()
+			h.events[i].Update = cleared
+			h.messages[key] = len(h.events)
+			h.events = append(h.events, e)
+			return
+		}
 	default:
 		e.Update = next
 	}

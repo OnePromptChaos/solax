@@ -247,6 +247,76 @@ func TestMessagePatches(t *testing.T) {
 	}
 }
 
+func TestRetractedMessageAndThoughtClearLiveStreams(t *testing.T) {
+	h := &history{}
+	// Case 1: provisional agent_message retracted by ClearAgentMessage on </think> split.
+	h.add(ev(1, protocol.MessageStart("m1")))
+	h.add(ev(0, protocol.MessageChunk("m1", "leaked thought")))
+	if len(h.streams()) != 1 {
+		t.Fatalf("streams before clear = %+v, want 1", h.streams())
+	}
+	h.add(ev(2, protocol.ClearAgentMessage("m1")))
+	h.add(ev(3, protocol.AgentThought("m1", "leaked thought")))
+	if len(h.streams()) != 0 {
+		t.Fatalf("streams after ClearAgentMessage = %+v, want empty", h.streams())
+	}
+	if !h.events[0].Update.(acp.SessionUpdateAgentMessage).Content.IsNull() {
+		t.Fatalf("cleared agent message retained content: %+v", h.events[0])
+	}
+
+	// Case 2: speculative agent_thought retracted by ClearAgentThought stays in place with null content.
+	h.add(ev(4, protocol.ThoughtStart("m2")))
+	h.add(ev(0, protocol.ThoughtChunk("m2", "plain answer")))
+	h.add(ev(5, protocol.ClearAgentThought("m2")))
+	h.add(ev(6, protocol.AgentMessage("m2", "plain answer")))
+	if len(h.streams()) != 0 {
+		t.Fatalf("streams after ClearAgentThought = %+v, want empty", h.streams())
+	}
+	thoughtCount := 0
+	for _, e := range h.events {
+		if th, ok := e.Update.(acp.SessionUpdateAgentThought); ok && th.MessageID == "m2" {
+			thoughtCount++
+			if !th.Content.IsNull() {
+				t.Fatalf("cleared thought retained content: %+v", th)
+			}
+		}
+	}
+	if thoughtCount != 1 {
+		t.Fatalf("cleared thought duplicated into %d events, want 1", thoughtCount)
+	}
+}
+
+func TestRepositionedUserMessageMovesAfterPreviousReply(t *testing.T) {
+	h := &history{}
+	h.add(ev(1, protocol.UserMessage("m1", "Q1")))
+	h.add(ev(2, protocol.UserMessage("m2", "Q2")))
+	h.add(ev(3, protocol.AgentMessage("a1", "A1")))
+	// Server re-emits m2 at consumption time after A1.
+	h.add(ev(4, protocol.UserMessage("m2", "Q2")))
+	h.add(ev(5, protocol.AgentMessage("a2", "A2")))
+
+	var got []string
+	for _, e := range h.events {
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateUserMessage:
+			if txt := protocol.Text(u.Content.Or(nil)); txt != "" {
+				got = append(got, "user:"+txt)
+			}
+		case acp.SessionUpdateAgentMessage:
+			if txt := protocol.Text(u.Content.Or(nil)); txt != "" {
+				got = append(got, "agent:"+txt)
+			}
+		}
+	}
+	want := []string{"user:Q1", "agent:A1", "user:Q2", "agent:A2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("live history order = %q, want %q", got, want)
+	}
+	if ses := (Session{Events: h.events}); ses.MessageCount() != 4 {
+		t.Fatalf("MessageCount = %d, want 4", ses.MessageCount())
+	}
+}
+
 func TestSessionCap(t *testing.T) {
 	s := New(newLoop(t).post)
 	s.Seed(Snapshot{

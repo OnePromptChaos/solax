@@ -10,6 +10,48 @@ import (
 	"time"
 )
 
+const appendPublicEvent = `-- name: AppendPublicEvent :exec
+INSERT INTO public_event_writes (owner_id, session_id, source_key, payload)
+VALUES (?, ?, ?, ?)
+`
+
+func (q *Queries) AppendPublicEvent(ctx context.Context, ownerID string, sessionID string, sourceKey string, payload string) error {
+	_, err := q.db.ExecContext(ctx, appendPublicEvent,
+		ownerID,
+		sessionID,
+		sourceKey,
+		payload,
+	)
+	return err
+}
+
+const deletePublicEventBySourceKey = `-- name: DeletePublicEventBySourceKey :exec
+DELETE FROM public_events WHERE owner_id = ? AND session_id = ? AND source_key = ?
+`
+
+func (q *Queries) DeletePublicEventBySourceKey(ctx context.Context, ownerID string, sessionID string, sourceKey string) error {
+	_, err := q.db.ExecContext(ctx, deletePublicEventBySourceKey, ownerID, sessionID, sourceKey)
+	return err
+}
+
+const getPublicEventBySourceKey = `-- name: GetPublicEventBySourceKey :one
+SELECT seq, source_key, CAST(payload AS TEXT) AS payload FROM public_events
+WHERE owner_id = ? AND session_id = ? AND source_key = ?
+`
+
+type GetPublicEventBySourceKeyRow struct {
+	Seq       int64
+	SourceKey string
+	Payload   string
+}
+
+func (q *Queries) GetPublicEventBySourceKey(ctx context.Context, ownerID string, sessionID string, sourceKey string) (GetPublicEventBySourceKeyRow, error) {
+	row := q.db.QueryRowContext(ctx, getPublicEventBySourceKey, ownerID, sessionID, sourceKey)
+	var i GetPublicEventBySourceKeyRow
+	err := row.Scan(&i.Seq, &i.SourceKey, &i.Payload)
+	return i, err
+}
+
 const getPublicSession = `-- name: GetPublicSession :one
 SELECT id, owner_id, kind, business_id, parent_id, root_id, runtime_id, read_only, title, state, error, created_at, updated_at, project_id, cwd, number, awaited, is_default, busy, queued FROM public_sessions WHERE owner_id = ? AND id = ?
 `
@@ -40,6 +82,30 @@ func (q *Queries) GetPublicSession(ctx context.Context, ownerID string, iD strin
 		&i.Queued,
 	)
 	return i, err
+}
+
+const hasPublicTurnActivityAfter = `-- name: HasPublicTurnActivityAfter :one
+SELECT EXISTS (
+  SELECT 1 FROM public_events
+  WHERE owner_id = ? AND session_id = ? AND seq > ?
+    AND (
+      json_extract(payload, '$.update.sessionUpdate') IN (
+        'agent_message', 'agent_thought', 'tool_call_update',
+        'session_message', 'compaction_update', 'notice'
+      )
+      OR (
+        json_extract(payload, '$.update.sessionUpdate') = 'state_update'
+        AND coalesce(json_extract(payload, '$.update.state'), '') != 'running'
+      )
+    )
+)
+`
+
+func (q *Queries) HasPublicTurnActivityAfter(ctx context.Context, ownerID string, sessionID string, seq int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPublicTurnActivityAfter, ownerID, sessionID, seq)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listPublicEvents = `-- name: ListPublicEvents :many
