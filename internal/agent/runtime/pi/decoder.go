@@ -30,17 +30,28 @@ type Decoder struct {
 	partial    map[string]string
 	args       map[string]json.RawMessage
 	ended      map[int]endedBlock
+	blocks     map[int]*textBlock
 	compact    int
 	compacting bool
 	inputs     []pendingInput
-	lead       leadText
-	inline     bool
+	closeOnly  bool
 }
 
-type leadText struct {
+type streamMode uint8
+
+const (
+	streamPending streamMode = iota
+	streamMessage
+	streamThought
+)
+
+type textBlock struct {
 	thought agent.InlineThought
+	mode    streamMode
+	opened  bool
 	split   bool
-	sent    int
+	tSent   int
+	aSent   int
 }
 
 type endedBlock struct {
@@ -53,8 +64,13 @@ func NewDecoder() *Decoder {
 		partial: map[string]string{},
 		args:    map[string]json.RawMessage{},
 		ended:   map[int]endedBlock{},
+		blocks:  map[int]*textBlock{},
 	}
 }
+
+// ResetInline clears the per-model close-only </think> heuristic (for example
+// after a model switch or /new session reset).
+func (d *Decoder) ResetInline() { d.closeOnly = false }
 
 func (d *Decoder) NoteInput() { d.pending++ }
 
@@ -153,7 +169,7 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	case "message_start":
 		if r.Message != nil && r.Message.Role == "assistant" {
 			d.msgs++
-			d.lead = leadText{}
+			clear(d.blocks)
 			clear(d.ended)
 		}
 	case "message_update":
@@ -238,18 +254,15 @@ func (d *Decoder) update(r record) []protocol.Event {
 	id := d.blockID(r.Event.ContentIndex)
 	switch r.Event.Type {
 	case "text_start":
-		start := protocol.MessageStart(id)
-		if r.Event.ContentIndex == 0 && d.inline {
-			start = protocol.ThoughtStart(id)
+		b := d.textBlock(r.Event.ContentIndex)
+		if r.Event.ContentIndex == 0 && d.closeOnly {
+			b.mode = streamThought
+			out = append(out, d.event(protocol.ThoughtStart(id)))
 		}
-		out = append(out, d.event(start))
 	case "thinking_start":
 		out = append(out, d.event(protocol.ThoughtStart(id)))
 	case "text_delta":
-		if r.Event.ContentIndex == 0 {
-			return append(out, d.leadDelta(id, r.Event.Delta)...)
-		}
-		out = append(out, d.event(protocol.MessageChunk(id, r.Event.Delta)))
+		return append(out, d.textDelta(r.Event.ContentIndex, id, r.Event.Delta)...)
 	case "thinking_delta":
 		out = append(out, d.event(protocol.ThoughtChunk(id, r.Event.Delta)))
 	case "text_end":
@@ -257,10 +270,7 @@ func (d *Decoder) update(r record) []protocol.Event {
 			break
 		}
 		d.ended[r.Event.ContentIndex] = endedBlock{kind: "text", text: *r.Event.Content}
-		if r.Event.ContentIndex == 0 {
-			return append(out, d.leadDone(id, *r.Event.Content)...)
-		}
-		out = append(out, d.event(protocol.AgentMessage(id, *r.Event.Content)))
+		return append(out, d.textDone(r.Event.ContentIndex, id, *r.Event.Content)...)
 	case "thinking_end":
 		if r.Event.Content == nil {
 			break
@@ -271,43 +281,104 @@ func (d *Decoder) update(r record) []protocol.Event {
 	return out
 }
 
-func (d *Decoder) leadDelta(id, delta string) []protocol.Event {
-	l := &d.lead
-	l.thought.Write(delta)
-	thought, answer, ok := l.thought.Parts()
-	if !ok {
-		if d.inline {
-			return []protocol.Event{d.event(protocol.ThoughtChunk(id, delta))}
+func (d *Decoder) textBlock(idx int) *textBlock {
+	b := d.blocks[idx]
+	if b == nil {
+		b = &textBlock{}
+		d.blocks[idx] = b
+	}
+	return b
+}
+
+func (d *Decoder) textDelta(idx int, id, delta string) []protocol.Event {
+	b := d.textBlock(idx)
+	b.thought.Write(delta)
+	open := b.thought.OpenState()
+	if open == agent.ThoughtOpenYes {
+		b.opened = true
+	}
+	thought, answer, closed := b.thought.Parts()
+	if !closed || (idx != 0 && !b.opened) {
+		var out []protocol.Event
+		switch b.mode {
+		case streamPending:
+			switch open {
+			case agent.ThoughtOpenPending:
+				return nil
+			case agent.ThoughtOpenYes:
+				b.mode = streamThought
+				out = append(out, d.event(protocol.ThoughtStart(id)))
+			default:
+				b.mode = streamMessage
+				out = append(out, d.event(protocol.MessageStart(id)))
+				if full := b.thought.Text(); full != "" {
+					out = append(out, d.event(protocol.MessageChunk(id, full)))
+				}
+				return out
+			}
+		case streamMessage:
+			return []protocol.Event{d.event(protocol.MessageChunk(id, delta))}
 		}
-		return []protocol.Event{d.event(protocol.MessageChunk(id, delta))}
+		if safe := b.thought.StreamThought(); len(safe) > b.tSent {
+			out = append(out, d.event(protocol.ThoughtChunk(id, safe[b.tSent:])))
+			b.tSent = len(safe)
+		}
+		return out
 	}
 	var out []protocol.Event
-	if !l.split {
-		l.split, d.inline = true, true
+	if !b.split {
+		b.split = true
+		if !b.opened && idx == 0 {
+			d.closeOnly = true
+		}
+		if b.mode == streamMessage {
+			out = append(out, d.event(protocol.ClearAgentMessage(id)))
+		}
 		out = append(out, d.event(protocol.AgentThought(id, thought)))
 	}
-	if len(answer) > l.sent {
+	if len(answer) > b.aSent {
 		aid := answerID(id)
-		if l.sent == 0 {
+		if b.aSent == 0 {
 			out = append(out, d.event(protocol.MessageStart(aid)))
 		}
-		out = append(out, d.event(protocol.MessageChunk(aid, answer[l.sent:])))
-		l.sent = len(answer)
+		out = append(out, d.event(protocol.MessageChunk(aid, answer[b.aSent:])))
+		b.aSent = len(answer)
 	}
 	return out
 }
 
-func (d *Decoder) leadDone(id, text string) []protocol.Event {
-	thought, answer, ok := agent.SplitThought(text)
-	if !ok {
-		return []protocol.Event{d.event(protocol.AgentMessage(id, text))}
+func (d *Decoder) textDone(idx int, id, text string) []protocol.Event {
+	b := d.blocks[idx]
+	var (
+		thought, answer string
+		ok              bool
+	)
+	if idx == 0 {
+		thought, answer, ok = agent.SplitThought(text)
+	} else {
+		thought, answer, ok = agent.SplitExplicitThought(text)
 	}
 	var out []protocol.Event
-	if !d.lead.split {
-		d.lead.split, d.inline = true, true
+	if !ok {
+		if b != nil && b.mode == streamThought {
+			out = append(out, d.event(protocol.ClearAgentThought(id)))
+		}
+		return append(out, d.event(protocol.AgentMessage(id, text)))
+	}
+	alreadySplit := b != nil && b.split
+	if !alreadySplit {
+		if b != nil {
+			b.split = true
+			if b.mode == streamMessage {
+				out = append(out, d.event(protocol.ClearAgentMessage(id)))
+			}
+		}
+		if idx == 0 && !strings.HasPrefix(strings.TrimLeft(text, " \t\r\n"), "<think>") {
+			d.closeOnly = true
+		}
 		out = append(out, d.event(protocol.AgentThought(id, thought)))
 	}
-	if answer != "" || d.lead.sent > 0 {
+	if answer != "" || (b != nil && b.aSent > 0) {
 		out = append(out, d.event(protocol.AgentMessage(answerID(id), answer)))
 	}
 	return out
@@ -349,11 +420,7 @@ func (d *Decoder) messageEnd(r record) []protocol.Event {
 			if d.ended[i] == (endedBlock{kind: "text", text: b.Text}) {
 				continue
 			}
-			if i == 0 {
-				out = append(out, d.leadDone(d.blockID(i), b.Text)...)
-			} else {
-				out = append(out, d.event(protocol.AgentMessage(d.blockID(i), b.Text)))
-			}
+			out = append(out, d.textDone(i, d.blockID(i), b.Text)...)
 		case "thinking":
 			if d.ended[i] == (endedBlock{kind: "thinking", text: b.Thinking}) {
 				continue
@@ -435,6 +502,8 @@ func stepAnswer(m *message) string {
 				if _, answer, ok := agent.SplitThought(t); ok {
 					t = answer
 				}
+			} else if _, answer, ok := agent.SplitExplicitThought(t); ok {
+				t = answer
 			}
 			if t != "" {
 				text = append(text, t)
@@ -475,5 +544,6 @@ func (d *Decoder) finish(end acp.SessionUpdate) protocol.Event {
 	clear(d.partial)
 	clear(d.args)
 	clear(d.ended)
+	clear(d.blocks)
 	return done
 }

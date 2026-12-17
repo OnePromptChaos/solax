@@ -35,6 +35,18 @@ func AgentThought(id, text string) acp.SessionUpdate {
 	return acp.SessionUpdateAgentThought{MessageID: acp.MessageID(id), Content: textContent(text)}
 }
 
+// ClearAgentMessage retracts a provisional agent message by setting its
+// content to null.
+func ClearAgentMessage(id string) acp.SessionUpdate {
+	return acp.SessionUpdateAgentMessage{MessageID: acp.MessageID(id), Content: optional.Null[[]acp.ContentBlock]()}
+}
+
+// ClearAgentThought retracts a provisional agent thought by setting its
+// content to null.
+func ClearAgentThought(id string) acp.SessionUpdate {
+	return acp.SessionUpdateAgentThought{MessageID: acp.MessageID(id), Content: optional.Null[[]acp.ContentBlock]()}
+}
+
 func UserMessage(id, text string) acp.SessionUpdate {
 	return acp.SessionUpdateUserMessage{MessageID: acp.MessageID(id), Content: textContent(text)}
 }

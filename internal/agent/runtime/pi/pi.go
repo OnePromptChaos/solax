@@ -467,6 +467,7 @@ func (s *session) slash() slash.Router {
 				s.mu.Lock()
 				s.ref = ref
 				s.cmds = slices.Clone(cmds)
+				s.dec.ResetInline()
 				if model != "" {
 					s.model = model
 				}
@@ -595,6 +596,7 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		curProvider = cmp.Or(res.Provider, provider)
 		s.mu.Lock()
 		s.model, s.provider = curModel, curProvider
+		s.dec.ResetInline()
 		curEffort = s.effort
 		s.mu.Unlock()
 	case string(protocol.ConfigEffort):

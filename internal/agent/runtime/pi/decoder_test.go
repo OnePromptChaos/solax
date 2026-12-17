@@ -191,6 +191,7 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	want := []ev{
 		{"turn-1 agent_message " + m1 + " start", ""},
 		{"turn-1 agent_message_chunk " + m1, "The user asks.\n</th"},
+		{"turn-1 agent_message " + m1, ""},
 		{"turn-1 agent_thought " + m1, "The user asks."},
 		{"turn-1 agent_message " + m1 + ":answer start", ""},
 		{"turn-1 agent_message_chunk " + m1 + ":answer", "Hi"},
@@ -205,10 +206,28 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 		{"turn-1 agent_thought " + m3 + " start", ""},
 		{"turn-1 agent_thought_chunk " + m3, "No tag "},
 		{"turn-1 agent_thought_chunk " + m3, "here."},
+		{"turn-1 agent_thought " + m3, ""},
 		{"turn-1 agent_message " + m3, "No tag here."},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("events:\n%q\nwant:\n%q", got, want)
+	}
+	// Verify that retracted provisional updates explicitly clear content with null.
+	var clearedMsg, clearedThought bool
+	for _, e := range evs {
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateAgentMessage:
+			if string(u.MessageID) == m1 && u.Content.IsNull() {
+				clearedMsg = true
+			}
+		case acp.SessionUpdateAgentThought:
+			if string(u.MessageID) == m3 && u.Content.IsNull() {
+				clearedThought = true
+			}
+		}
+	}
+	if !clearedMsg || !clearedThought {
+		t.Fatalf("clearedMsg=%v clearedThought=%v, want both true", clearedMsg, clearedThought)
 	}
 	last, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
 	if answer, _ := protocol.Answer(last); !ok || answer != third {
@@ -294,7 +313,6 @@ func TestInlineThoughtWithTextEndDoesNotDuplicate(t *testing.T) {
 	agenttest.CheckTurns(t, evs)
 	want := []string{
 		"turn-1 running input",
-		"turn-1 agent_message turn-1:m1:0 start",
 		"turn-1 agent_thought turn-1:m1:0",
 		"turn-1 agent_message turn-1:m1:0:answer start",
 		"turn-1 agent_message_chunk turn-1:m1:0:answer",
@@ -303,5 +321,62 @@ func TestInlineThoughtWithTextEndDoesNotDuplicate(t *testing.T) {
 	}
 	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+func TestExplicitThinkTagNeverLeaksToAgentMessage(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	start := `{"type":"message_start","message":{"role":"assistant","content":[]}}`
+	textStart := func(idx int) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":` + strconv.Itoa(idx) + `}}`
+	}
+	delta := func(idx int, s string) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":` + strconv.Itoa(idx) + `,"delta":` + strconv.Quote(s) + `}}`
+	}
+	textEnd := func(idx int, s string) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":` + strconv.Itoa(idx) + `,"content":` + strconv.Quote(s) + `}}`
+	}
+
+	m1Full := " \n<think>\nPlan step 1.\n</think>\n\nHello!"
+	m2Full := "Plain reply without thinking."
+	m3Full := "<think>\nSecond block thought.</think>\nAfter tool."
+	m4Full := "<think>\nTruncated thought without close"
+
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		// First message in session: explicit <think> split across chunks must NEVER emit agent_message for thinking.
+		start, textStart(0), delta(0, " \n<th"), delta(0, "ink>\nPlan"), delta(0, " step 1.\n</th"), delta(0, "ink>\n\nHel"), delta(0, "lo!"), textEnd(0, m1Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m1Full)+`}],"stopReason":"stop"}}`,
+		// Second message: explicit <think> must NOT make subsequent normal messages stream as thought.
+		start, textStart(0), delta(0, "Plain reply "), delta(0, "without thinking."), textEnd(0, m2Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m2Full)+`}],"stopReason":"stop"}}`,
+		// Third message: explicit <think> at contentIndex > 0 must also split cleanly.
+		start, textStart(1), delta(1, "<think>\nSecond block "), delta(1, "thought.</think>\nAfter tool."), textEnd(1, m3Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":""},{"type":"text","text":`+strconv.Quote(m3Full)+`}],"stopReason":"stop"}}`,
+		// Fourth message: unclosed explicit <think> must remain agent_thought, never agent_message or turn answer.
+		start, textStart(0), delta(0, "<think>\nTruncated "), delta(0, "thought without close"), textEnd(0, m4Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+
+	for _, e := range evs {
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentMessageChunk:
+			txt := agenttest.Text(u)
+			if txt == "Plan" || txt == "Truncated " || len(txt) > 0 && (txt[0] == '<' || txt == "Plan step 1.") {
+				t.Fatalf("thinking leaked into agent message event: %+v", e)
+			}
+		case acp.SessionUpdateAgentThoughtChunk:
+			if txt := agenttest.Text(u); txt == "Plain reply " {
+				t.Fatalf("normal reply misrouted to agent_thought_chunk: %+v", e)
+			}
+		}
+	}
+	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, _ := protocol.Answer(end); !ok || answer != "" {
+		t.Fatalf("end_turn answer for truncated <think> = %q (ok=%v), want empty", answer, ok)
 	}
 }
