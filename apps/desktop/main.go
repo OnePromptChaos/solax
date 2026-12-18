@@ -70,12 +70,15 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:     "chats",
-		Group:  shell.RailWork,
-		Action: "nav.chat",
-		Path:   route.Chat,
-		Icon:   icon.Action("nav.chat"),
-		View:   func(func(string) bool) { widget.Note(locales.NoChatsYet()) },
+		ID:       "chats",
+		Group:    shell.RailWork,
+		Action:   "nav.chat",
+		Path:     route.Chat,
+		Icon:     icon.Action("nav.chat"),
+		Badge:    func() shell.Badge { return shell.Badge{Dot: chatPage.SidebarBusy(), Mark: widget.MarkAccent} },
+		Subtitle: chatPage.SidebarSubtitle,
+		Actions:  chatPage.SidebarActions,
+		View:     chatPage.Sidebar,
 	})
 	cn.onSwitch(chatPage.Reset)
 
@@ -85,11 +88,13 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 	side := activity.New(rem, inb, store, sh.Open)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:     "activity",
-		Group:  shell.RailWork,
-		Action: "nav.activity",
-		Icon:   icon.Action("nav.activity"),
-		View:   side.View,
+		ID:       "activity",
+		Group:    shell.RailWork,
+		Action:   "nav.activity",
+		Icon:     icon.Action("nav.activity"),
+		Badge:    func() shell.Badge { return shell.Badge{Count: side.NeedsCount(), Mark: widget.MarkWarn} },
+		Subtitle: side.Subtitle,
+		View:     side.View,
 	})
 	cn.onSwitch(side.Reset)
 

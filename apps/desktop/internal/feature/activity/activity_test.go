@@ -100,7 +100,7 @@ func TestLists(t *testing.T) {
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
 	f.has(t, locales.SideNeedsYou(), "fix-until-pass", locales.TagAsks(), "Review the auth change", locales.TagFailed(),
-		locales.SideWorking(), "Add a README to the repo", "2:00",
+		locales.SideWorking(), "Add a README to the repo", "2:00", "coder · solax",
 		locales.SideToday(), "You are doing a README pass", "update-and-review")
 
 	f.click(t, "Review the auth change")
@@ -153,7 +153,7 @@ func TestWorkspaces(t *testing.T) {
 	f := open(t, snap)
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
-	f.has(t, locales.SideWorkspaces(), locales.SideAll(), "solax", "app", locales.SideTasks(4), locales.SideTasks(2))
+	f.has(t, locales.SideAll(), "solax", "app")
 
 	f.click(t, "solax")
 	f.has(t, "Add a README to the repo", "Fix the build", locales.SideNeedsYou(), "Review the auth change", "fix-until-pass")

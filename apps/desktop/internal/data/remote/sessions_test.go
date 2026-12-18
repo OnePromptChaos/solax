@@ -405,6 +405,12 @@ func TestChatMessagesLoadPerChat(t *testing.T) {
 	c1, _ := s.Chat("c1")
 	c2, _ := s.Chat("c2")
 	l.until("chat c1", func() bool { return s.ChatSession(c1).MessageCount() == 2 })
+	if got := s.CachedChatMessageCount(c1); got != 2 {
+		t.Fatalf("cached message count for c1 = %d, want 2", got)
+	}
+	if got := s.CachedChatMessageCount(c2); got != 0 {
+		t.Fatalf("cached message count for c2 = %d, want 0", got)
+	}
 	if s.data.sessions["chat/c2"] != nil {
 		t.Fatal("opening c1 loaded c2")
 	}

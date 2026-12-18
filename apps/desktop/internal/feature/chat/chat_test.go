@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -473,5 +474,44 @@ func TestChatComposerUnifiedFooter(t *testing.T) {
 	}
 	if _, ok := tt.AccessNamed(locales.ChatRename()); !ok {
 		t.Fatalf("Rename button missing from chat header: %q", tt.Texts())
+	}
+}
+
+func TestSidebar(t *testing.T) {
+	now := time.Now()
+	rem := remote.New(func(fn func()) { fn() })
+	snap := sample()
+	snap.Chats = []protocol.Chat{
+		{ID: "cht_1", Title: "Desktop layout", Busy: true, UpdatedAt: now},
+		{ID: "cht_2", Title: "Auth review", UpdatedAt: now.Add(-time.Hour)},
+	}
+	rem.Seed(snap)
+	var opened []string
+	p := New(rem, func(loc string) { opened = append(opened, loc) })
+	if !p.SidebarBusy() || p.SidebarSubtitle() != locales.SideChatsSub(2) {
+		t.Fatalf("busy=%v sub=%q", p.SidebarBusy(), p.SidebarSubtitle())
+	}
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(s.Width(280), s.Height(600)).Children(func() {
+			p.Sidebar(func(loc string) bool { return loc == route.ChatPath("cht_1") })
+		})
+	}, 280, 600)
+	if !tt.HasText("Desktop layout") || !tt.HasText("Auth review") || !tt.HasText(locales.ChatWorking()) {
+		t.Fatalf("sidebar missing chats: %q", tt.Texts())
+	}
+	if err := tt.Click("Auth review"); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != route.ChatPath("cht_2") {
+		t.Fatalf("opened = %q", opened)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
 	}
 }

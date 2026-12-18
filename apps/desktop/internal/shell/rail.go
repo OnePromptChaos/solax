@@ -16,7 +16,7 @@ import (
 
 const RailW = 46
 
-func (sh *Shell) railView(mainPath func() string) {
+func (sh *Shell) railView(mainPath func() string, remRev, inbRev *ui.Signal[uint64]) {
 	ui.Column().Key("rail").Style(
 		s.Width(RailW), s.NoShrink(true), s.Align(s.Center), s.Padding(6, 0, 8, 0), s.Gap(2),
 		s.Background(theme.Rail),
@@ -32,7 +32,7 @@ func (sh *Shell) railView(mainPath func() string) {
 		}
 		for _, v := range sh.views {
 			if v.Group == RailWork {
-				sh.railItem(v)
+				sh.railItem(v, remRev, inbRev)
 			}
 		}
 		if hasWork && hasSetup {
@@ -42,7 +42,7 @@ func (sh *Shell) railView(mainPath func() string) {
 		}
 		for _, v := range sh.views {
 			if v.Group == RailSetup {
-				sh.railItem(v)
+				sh.railItem(v, remRev, inbRev)
 			}
 		}
 
@@ -60,19 +60,29 @@ func (sh *Shell) railView(mainPath func() string) {
 	})
 }
 
-func (sh *Shell) railItem(v SidebarView) {
+func (sh *Shell) railItem(v SidebarView, remRev, inbRev *ui.Signal[uint64]) {
 	label := text.ActionTitle(v.Action)
 	if label == "" {
 		label = v.ID
 	}
 	id := v.ID
+	var badge func() Badge
+	if v.Badge != nil {
+		fn := v.Badge
+		m := ui.NewMemo(func() Badge {
+			_ = remRev.Get()
+			_ = inbRev.Get()
+			return fn()
+		})
+		badge = m.Get
+	}
 	sh.railButton(
 		"rail-"+id,
 		v.Icon,
 		label,
 		text.Tip(label, v.Action),
 		func() bool { return !sh.sidebarHidden.Get() && sh.activeView.Get() == id },
-		v.Badge,
+		badge,
 		func() { sh.toggleView(id) },
 	)
 }

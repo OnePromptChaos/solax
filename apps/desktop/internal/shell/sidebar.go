@@ -9,7 +9,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 )
 
-func (sh *Shell) sidebarHost(mainPath func() string) {
+func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[uint64]) {
 	if len(sh.views) == 0 {
 		sh.legacySidebar(mainPath)
 		return
@@ -32,8 +32,14 @@ func (sh *Shell) sidebarHost(mainPath func() string) {
 				s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
 			)
 			if v.Subtitle != nil {
-				ui.Show(func() bool { return v.Subtitle() != "" }, func() {
-					ui.Text(v.Subtitle).Style(
+				fn := v.Subtitle
+				sub := ui.NewMemo(func() string {
+					_ = remRev.Get()
+					_ = inbRev.Get()
+					return fn()
+				})
+				ui.Show(func() bool { return sub.Get() != "" }, func() {
+					ui.Text(sub.Get).Style(
 						s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 						s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 					)

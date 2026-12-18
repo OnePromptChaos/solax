@@ -98,7 +98,7 @@ func (sh *Shell) View() {
 
 			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 				if len(sh.views) > 0 {
-					sh.railView(mainPath)
+					sh.railView(mainPath, remRev, inbRev)
 				}
 
 				ui.Row().Key("sidebar").Style(
@@ -113,7 +113,7 @@ func (sh *Shell) View() {
 								return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
 							}),
 							s.Opacity(func() float32 { return 0.4 + 0.6*shown.Get() }),
-						).Children(func() { sh.sidebarHost(mainPath) })
+						).Children(func() { sh.sidebarHost(mainPath, remRev, inbRev) })
 					})
 				})
 

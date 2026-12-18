@@ -84,6 +84,10 @@ func (s *State) key(kind, id, runtime string) string {
 	return s.publicID(kind, id)
 }
 
+func (s *State) CachedChatMessageCount(ch protocol.Chat) int {
+	return s.Session(s.key("chat", ch.ID, ch.SessionID)).MessageCount()
+}
+
 func (s *State) ChatSession(ch protocol.Chat) Session {
 	id := s.key("chat", ch.ID, ch.SessionID)
 	if ch.ID != "" {

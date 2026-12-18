@@ -278,21 +278,28 @@ func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, 
 			shown[spacesShown-1] = tiles[i]
 		}
 	}
-	ui.Column().Key("tiles-"+keyPrefix).Style(s.Gap(6), s.Padding(2, 2, 0, 2)).Children(func() {
-		for i := 0; i < len(shown); i += 2 {
-			ui.Row().Key(i).Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
-				sb.tileView(shown[i], selected, onPick)
-				if i+1 < len(shown) {
-					sb.tileView(shown[i+1], selected, onPick)
-					return
-				}
-				ui.Box().Style(s.Grow(1), s.Basis(0))
-			})
+	ui.Row().Key("filter-strip-"+keyPrefix).Style(
+		s.Wrap(true), s.Gap(4), s.Padding(2, 2, 6, 2), s.Align(s.Center), s.NoShrink(true),
+	).Children(func() {
+		for _, t := range shown {
+			sb.filterPill(t, selected, onPick)
+		}
+		if len(tiles) > spacesShown {
+			label := locales.ShowMore(len(tiles) - spacesShown)
+			if open {
+				label = locales.ShowLess()
+			}
+			ui.ButtonBase().Key("more-"+keyPrefix).Label(label).Style(
+				s.Height(24), s.Padding(0, 7), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.TextMuted)))
+				}),
+			).Children(func() {
+				ui.Text(label).Style(s.FontSize(11.5), s.SingleLine(true))
+			}).OnClick(func() { openSig.Set(!openSig.Peek()) })
 		}
 	})
-	if len(tiles) > spacesShown {
-		moreButton(keyPrefix, len(tiles)-spacesShown, open, func() { openSig.Set(!openSig.Peek()) })
-	}
 
 	if tab == tabWorkspaces && hasAg {
 		activeFilterChip("active-agent", icon.Runtime(sb.agentRuntime(agName)), agName, func() { sb.setAgent("") })
@@ -323,14 +330,14 @@ func filterTabButton(key, text, tip string, active, filtered bool, onClick func(
 	).OnClick(onClick).Children(func() {
 		ui.Text(text).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 		if filtered {
-			ui.Box().Key(key + "-dot").Style(s.Width(5), s.Height(5), s.Radius(2.5), s.Background(theme.Accent), s.NoShrink(true))
+			ui.Box().Key(key+"-dot").Style(s.Width(5), s.Height(5), s.Radius(2.5), s.Background(theme.Accent), s.NoShrink(true))
 		}
 	})
 }
 
 func activeFilterChip(key string, svg *ui.SVG, label string, onClear func()) {
 	ui.Row().Key(key).Style(s.Padding(6, 2, 0, 2)).Children(func() {
-		ui.ButtonBase().Key(key + "-clear").Label(locales.ClearFilter()).Tooltip(locales.ClearFilter()).Style(
+		ui.ButtonBase().Key(key+"-clear").Label(locales.ClearFilter()).Tooltip(locales.ClearFilter()).Style(
 			s.Height(22), s.Padding(0, 7), s.Radius(6), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
@@ -344,66 +351,41 @@ func activeFilterChip(key string, svg *ui.SVG, label string, onClear func()) {
 	})
 }
 
-func (sb *Sidebar) tileView(t tile, selectedID string, onPick func(string)) {
+func (sb *Sidebar) filterPill(t tile, selectedID string, onPick func(string)) {
 	selected := t.id == selectedID
 	prefix := "tile-"
 	if t.isAgent {
 		prefix = "agent-tile-"
 	}
 	b := ui.ButtonBase().Key(prefix+t.id).Label(t.name).Style(
-		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(7, 8), s.Gap(8), s.Radius(10), s.Align(s.Center),
-		s.BorderWidth(1),
+		s.Height(24), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if selected {
-				return s.Of(s.Background(pal.RowSelected), s.BorderColor(s.Transparent))
+				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 			}
-			return s.Of(s.Background(pal.Panel), s.BorderColor(pal.Divider), s.Hover(s.Background(pal.RowHover)))
+			return s.Of(s.Background(s.Transparent), s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
 		}),
 	)
-	if t.tip != "" {
-		b.Tooltip(t.tip)
+	tip := t.tip
+	if tip != "" {
+		tip += "\n" + locales.SideTasks(t.tasks)
+	} else {
+		tip = locales.SideTasks(t.tasks)
 	}
+	b.Tooltip(tip)
 	b.Children(func() {
-		ui.Box().Style(
-			s.Width(24), s.Height(24), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
-			s.NoShrink(true), s.Background(theme.Chip),
-		).Children(func() {
-			if t.id == "" {
-				ui.Icon(icon.All).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted))
-				return
-			}
-			if t.isAgent {
-				ui.Icon(icon.Runtime(t.runtime)).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted))
-				return
-			}
-			ui.Text(initial(t.name)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(theme.TextMuted))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(t.name).Style(
-					s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text),
-					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-				)
-				if t.working > 0 {
-					ui.Row().Tooltip(locales.SideWorkingCount(t.working)).Style(
-						s.Gap(3), s.Align(s.Center), s.NoShrink(true),
-					).Children(func() {
-						widget.StatusIcon("running", false, 10)
-						ui.Textf("%d", t.working).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
-					})
-				}
-			})
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.SideTasks(t.tasks)).Style(
-					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
-					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-				)
-				if t.flag != widget.MarkQuiet {
-					widget.Dot(t.flag).Style(s.Width(6), s.Height(6), s.Radius(3))
-				}
-			})
-		})
+		if t.flag != widget.MarkQuiet {
+			widget.Dot(t.flag).Style(s.Width(6), s.Height(6), s.Radius(3))
+		}
+		weight := s.FontWeight(400)
+		if selected {
+			weight = s.FontWeight(500)
+		}
+		ui.Text(t.name).Style(s.FontSize(12), weight, s.SingleLine(true))
+		if t.working > 0 && t.id != "" {
+			ui.Textf("%d", t.working).Style(s.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
+		}
 	})
 	if !selected {
 		id := t.id
