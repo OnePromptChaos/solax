@@ -2,74 +2,126 @@ package agent
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"strings"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStarted(ref ir.SessionRef, model string, caps ir.Caps, cmds ...ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionStarted, Session: &ir.SessionInfo{Ref: ref, Model: model, Caps: &caps, Commands: cmds}}
+// SessionStarted reports a started session, after the commands and the model
+// of the session: when a consumer sees the start, it already knows them.
+func SessionStarted(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref}, model, cmds)
 }
 
-func SessionUpdated(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionUpdated, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+// SessionReset reports that the runtime replaced its native session, after
+// the commands and the model of the new session.
+func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &ref}, model, cmds)
 }
 
-func SessionReset(ref ir.SessionRef, model string, cmds []ir.Command) ir.Event {
-	return ir.Event{Type: ir.SessionReset, Session: &ir.SessionInfo{Ref: ref, Model: model, Commands: cmds}}
+// SessionUpdated reports the model and the native session after one of them
+// changed.
+func SessionUpdated(ref protocol.SessionRef, model string) []protocol.Event {
+	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref}, model, nil)
 }
 
-func CommandCompleted() ir.Event {
-	return ir.Event{Type: ir.CommandCompleted}
+func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Event {
+	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleExited, Ref: &ref, ExitCode: &code, Reason: reason})
 }
 
-func SessionExited(ref ir.SessionRef, code int, reason string) ir.Event {
-	return ir.Event{Type: ir.SessionExitedEvent, Session: &ir.SessionInfo{Ref: ref, ExitCode: &code, Reason: reason}}
+// CommandStarted starts the turn of a slash command that a runtime runs
+// without the model. id is the ID of the command input; it is also the ID of
+// the turn. End the turn with CommandEnded.
+func CommandStarted(id, text string) []protocol.Event {
+	return []protocol.Event{protocol.NewEvent(id, protocol.Running(protocol.CauseInput)), protocol.NewEvent(id, protocol.UserMessage(id, text))}
 }
 
-func TurnStarted(turnID string, cause ir.TurnCause) ir.Event {
-	return ir.Event{Type: ir.TurnStarted, TurnID: turnID, Turn: &ir.Turn{Cause: cause}}
+// CommandEnded ends the turn of the slash command id.
+func CommandEnded(id string) protocol.Event {
+	return protocol.NewEvent(id, protocol.EndCommand())
 }
 
-func TurnCompleted(turnID string, status ir.TurnStatus, text string, usage *ir.Usage) ir.Event {
-	t := &ir.Turn{Status: status, Usage: usage}
-	if status == ir.TurnOK {
-		t.Answer = &text
-	} else if text != "" {
-		t.Error = &ir.Error{Message: text}
+// Commands reports the commands that a session offers.
+func Commands(cmds []command.Command) protocol.Event {
+	return protocol.NewEvent("", command.Update(cmds))
+}
+
+func withSetup(l protocol.Lifecycle, model string, cmds []command.Command) []protocol.Event {
+	var evs []protocol.Event
+	if len(cmds) > 0 {
+		evs = append(evs, Commands(cmds))
 	}
-	return ir.Event{Type: ir.TurnCompleted, TurnID: turnID, Turn: t}
-}
-
-func ItemStarted(turnID string, it ir.Item) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusInProgress
+	if model != "" {
+		evs = append(evs, protocol.NewEvent("", protocol.ModelOption(model)))
 	}
-	return ir.Event{Type: ir.ItemStarted, TurnID: turnID, Item: &it}
+	return append(evs, lifecycle(l))
 }
 
-func ItemCompleted(turnID string, it ir.Item) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusCompleted
+func lifecycle(l protocol.Lifecycle) protocol.Event { return protocol.NewEvent("", l.Update()) }
+
+// Tools maps the native tools of a runtime to ACP tool kinds. Classes marks
+// the tools that ACP has no kind for.
+type Tools struct {
+	Kinds   map[string]acp.ToolKind
+	Classes map[string]protocol.ToolClass
+}
+
+// Call starts an ACP tool call of the native tool name. m holds the facts that
+// ACP has no field for; Call adds the class of the tool.
+func (t Tools) Call(id, name string, input json.RawMessage, m protocol.ToolMeta) acp.SessionUpdateToolCallUpdate {
+	kind, ok := t.Kinds[name]
+	if !ok {
+		kind = acp.ToolKindOther
 	}
-	return ir.Event{Type: ir.ItemCompleted, TurnID: turnID, Item: &it}
+	if m.Class == "" {
+		m.Class = t.Classes[name]
+	}
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Kind:       optional.Of(kind),
+		Status:     optional.Of(acp.ToolCallStatusInProgress),
+		RawInput:   jsontext.Value(input),
+		Meta:       m.Meta(),
+	}
+	if name != "" {
+		call.Name = optional.Of(name)
+	}
+	return call
 }
 
-func ItemDelta(turnID, itemID, kind, text string) ir.Event {
-	return ir.Event{Type: ir.ItemDelta, TurnID: turnID, Delta: &ir.Delta{ItemID: itemID, Kind: kind, Text: text}}
+// Tokens counts the tokens of a turn.
+type Tokens struct {
+	Input, Output, CacheRead, CacheWrite int64
 }
 
-func UsageUpdated(turnID string, u ir.Usage) ir.Event {
-	return ir.Event{Type: ir.UsageUpdated, TurnID: turnID, Usage: &u}
+func (t *Tokens) Add(u Tokens) {
+	t.Input += u.Input
+	t.Output += u.Output
+	t.CacheRead += u.CacheRead
+	t.CacheWrite += u.CacheWrite
 }
 
-func Notice(turnID, level, code, msg string) ir.Event {
-	return ir.Event{Type: ir.NoticeEmitted, TurnID: turnID, Notice: &ir.Notice{Level: level, Code: code, Message: msg}}
+// Usage returns the counts as ACP usage, or nil when t counts nothing.
+func (t Tokens) Usage() *acp.Usage {
+	if t == (Tokens{}) {
+		return nil
+	}
+	u := &acp.Usage{InputTokens: count(t.Input), OutputTokens: count(t.Output)}
+	if t.CacheRead > 0 {
+		u.CachedReadTokens = new(count(t.CacheRead))
+	}
+	if t.CacheWrite > 0 {
+		u.CachedWriteTokens = new(count(t.CacheWrite))
+	}
+	u.TotalTokens = u.InputTokens + u.OutputTokens + count(t.CacheRead) + count(t.CacheWrite)
+	return u
 }
 
-func UserMessage(id, text string) ir.Event {
-	return ItemCompleted("", ir.Item{ID: id, Kind: ir.ItemUserMessage, Text: text})
-}
+func count(n int64) uint64 { return uint64(max(n, 0)) }
 
 const MaxToolOutput = 16 << 10
 
@@ -86,14 +138,9 @@ func CapOutput(s string) string {
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
-func ClassOf(table map[string]ir.ToolClass, name string) ir.ToolClass {
-	if c, ok := table[name]; ok {
-		return c
-	}
-	if strings.HasPrefix(name, "mcp__") {
-		return ir.ToolMCP
-	}
-	return ir.ToolOther
+type textBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 func TextOf(raw json.RawMessage) string {
@@ -104,10 +151,7 @@ func TextOf(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
+	var blocks []textBlock
 	if json.Unmarshal(raw, &blocks) != nil {
 		return ""
 	}

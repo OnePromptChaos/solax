@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
 )
@@ -17,11 +16,6 @@ const (
 	AuthorWorkflow AuthorKind = "workflow"
 )
 
-type Author struct {
-	Kind AuthorKind
-	ID   ID
-}
-
 type MessageKind string
 
 const (
@@ -30,70 +24,14 @@ const (
 	MessageSessionReset MessageKind = "session_reset"
 )
 
-type Message struct {
-	ID        ID
-	OwnerID   ID
-	ChatID    ID
-	Seq       int64
-	Author    Author
-	Kind      MessageKind
-	Text      string
-	CreatedAt time.Time
-}
-
-const messageCols = `id, owner_id, chat_id, seq, author_kind, author_id, kind, text, created_at`
-
-func GetMessage(ctx context.Context, db Querier, id ID) (Message, error) {
-	return scanMessage(db.QueryRowContext(ctx, `SELECT `+messageCols+` FROM messages WHERE id = ?`, id))
-}
-
-func AppendMessage(ctx context.Context, db QueryExecutor, m Message) (Message, error) {
+func (q *Queries) AppendMessage(ctx context.Context, m Message) (Message, error) {
 	if m.OwnerID == "" {
 		return m, errs.ErrInvalid
 	}
-	err := db.QueryRowContext(ctx, `UPDATE owners SET super_seq = super_seq + 1 WHERE id = ? RETURNING super_seq`,
-		m.OwnerID).Scan(&m.Seq)
+	seq, err := q.NextMessageSeq(ctx, m.OwnerID)
 	if err != nil {
-		return m, mapErr(err)
+		return m, err
 	}
-	_, err = exec(ctx, db, `INSERT INTO messages(`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, m.OwnerID, m.ChatID, m.Seq, m.Author.Kind, m.Author.ID, m.Kind, m.Text, ms(m.CreatedAt))
-	return m, err
-}
-
-func ListMessages(ctx context.Context, db Querier, ownerID ID, chatID ID, since int64, limit int) ([]Message, error) {
-	if chatID != "" {
-		rows, err := db.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE owner_id = ? AND chat_id = ? AND seq > ?
-			ORDER BY seq LIMIT ?`, ownerID, chatID, since, limitOr(limit))
-		return collect(rows, err, scanMessage)
-	}
-	rows, err := db.QueryContext(ctx, `SELECT `+messageCols+` FROM messages WHERE owner_id = ? AND seq > ?
-		ORDER BY seq LIMIT ?`, ownerID, since, limitOr(limit))
-	return collect(rows, err, scanMessage)
-}
-
-func ListLatestMessages(ctx context.Context, db Querier, ownerID, chatID ID, limit int) ([]Message, error) {
-	where, args := `owner_id = ?`, []any{ownerID}
-	if chatID != "" {
-		where, args = `owner_id = ? AND chat_id = ?`, append(args, chatID)
-	}
-	rows, err := db.QueryContext(ctx, `SELECT `+messageCols+` FROM (SELECT `+messageCols+` FROM messages
-		WHERE `+where+` ORDER BY seq DESC LIMIT ?) ORDER BY seq`, append(args, limitOr(limit))...)
-	return collect(rows, err, scanMessage)
-}
-
-func DeleteMessage(ctx context.Context, db Executor, ownerID, id ID) error {
-	_, err := exec(ctx, db, `DELETE FROM messages WHERE owner_id = ? AND id = ?`, ownerID, id)
-	return err
-}
-
-func scanMessage(s scanner) (Message, error) {
-	var m Message
-	var authorKind, kind string
-	var created int64
-	if err := s.Scan(&m.ID, &m.OwnerID, &m.ChatID, &m.Seq, &authorKind, &m.Author.ID, &kind, &m.Text, &created); err != nil {
-		return m, mapErr(err)
-	}
-	m.Author.Kind, m.Kind, m.CreatedAt = AuthorKind(authorKind), MessageKind(kind), tm(created)
-	return m, nil
+	m.Seq = seq
+	return m, q.InsertMessage(ctx, InsertMessageParams(m))
 }

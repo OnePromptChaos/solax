@@ -106,7 +106,7 @@ these rules for all packages, tests included.
 | --- | --- | --- |
 | `main` | `main.go`: the composition root. It opens the data, makes the shell and the features, and registers each feature in one block. `connector.go`: startup, connection, profile switch and quit | everything |
 | `internal/data/*` | I/O and state that stays after a frame. `remote`: the copy of the server. `remote/remotetest`: sample server data for tests. `profile`: profiles and keychain tokens. `local`: `app.json`. `inbox`: unread tasks and runs. `work`: sorts the tasks and runs into Needs you, Working and the rest | `pkg/*`, other `data/*`. No UI |
-| `internal/kit/*` | shared presentation. `theme`, `icon`, `text` (words and formats), `widget` (controls, page layout, `Confirm`), `transcript` (session events to blocks) | MyGo, `locales`, `pkg/protocol`, `pkg/ir`, `actions`, `route`, other `kit/*` |
+| `internal/kit/*` | shared presentation. `theme`, `icon`, `text` (words and formats), `widget` (controls, page layout, `Confirm`), `transcript` (session events to blocks) | MyGo, `locales`, `pkg/protocol`, `pkg/command`, `actions`, `route`, other `kit/*` |
 | `internal/shell` | the window, the two panes of each profile (`Main` in the middle and `Detail` in the panel, each with its router), sidebar, menu, status banner, notifications and badge | MyGo, `locales`, `pkg/protocol`, `data`, `kit`, `actions`, `route` |
 | `internal/feature/*` | one package for each page: `chat`, `tasks`, `workflows`, `agents`, `projects`, `machines`, `settings`, and `launcher` (⌘K). `activity`: the task and run lists of the sidebar | MyGo, `locales`, `pkg/*`, `data`, `kit`, `actions`, `route` |
 | `internal/actions` | the list of actions (menu bar, shortcuts, tooltips) | standard library only |
@@ -144,10 +144,10 @@ Run from this directory:
 
 ```sh
 go run .                                                   # run it
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11 dev      # run with hot reload
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11 build    # build/darwin-arm64/Solax.app
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11 generate # locales/catalog_gen.go
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11 vet      # Go vet + MyGo 1.0 UI checks
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 dev      # run with hot reload
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 build    # build/darwin-arm64/Solax.app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 generate # locales/catalog_gen.go
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 vet      # Go vet + MyGo 1.0 UI checks
 go vet ./... && CGO_ENABLED=0 go test ./...
 SOLAX_SHOTS=../../tmp/shots go test -run TestShots .  # draw each page to a PNG in the repo tmp/
 go run ../../tools/stripcomments/main.go internal *.go  # report comments

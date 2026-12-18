@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/locale"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -279,10 +278,10 @@ func expandDir(d string) string {
 	return d
 }
 
-func normalizeRuntime(raw string) ir.Kind {
+func normalizeRuntime(raw string) protocol.Kind {
 	s := strings.TrimSpace(raw)
 	if strings.EqualFold(s, "antigravity") {
-		return ir.KindAgy
+		return protocol.KindAgy
 	}
-	return ir.Kind(s)
+	return protocol.Kind(s)
 }

@@ -3,20 +3,24 @@ package agy
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Decoder struct {
-	Kind      ir.Kind
+	Kind      protocol.Kind
 	SessionID string
 	Run       string
 
 	model       string
-	cmds        []ir.Command
+	cmds        []command.Command
 	turns       int
 	turn        string
 	inputs      []queuedInput
@@ -26,11 +30,19 @@ type Decoder struct {
 
 	started map[int]bool
 	texts   map[int]string
-	tools   map[int]*ir.ToolCall
+	steps   map[int]toolStep
 }
 
 type queuedInput struct {
 	id, text string
+}
+
+// toolStep collects what the step updates of one tool report.
+type toolStep struct {
+	name     string
+	input    json.RawMessage
+	output   string
+	subagent bool
 }
 
 type usageCounts struct {
@@ -43,15 +55,15 @@ type usageCounts struct {
 
 func NewDecoder() *Decoder {
 	return &Decoder{
-		Kind:    ir.KindAgy,
-		cmds:    ir.MergeCommands(builtinCommands, terminalCommands),
+		Kind:    protocol.KindAgy,
+		cmds:    command.Merge(builtinCommands, terminalCommands),
 		started: map[int]bool{},
 		texts:   map[int]string{},
-		tools:   map[int]*ir.ToolCall{},
+		steps:   map[int]toolStep{},
 	}
 }
 
-func (d *Decoder) Commands() []ir.Command { return slices.Clone(d.cmds) }
+func (d *Decoder) Commands() []command.Command { return slices.Clone(d.cmds) }
 
 func (d *Decoder) Model() string { return d.model }
 
@@ -65,30 +77,22 @@ func (d *Decoder) Busy() bool { return d.turn != "" || len(d.inputs) > 0 }
 
 func (d *Decoder) TurnID() string { return d.turn }
 
-func (d *Decoder) AbortTurn(reason string) []ir.Event {
-	var out []ir.Event
+func (d *Decoder) AbortTurn(reason string) []protocol.Event {
+	var out []protocol.Event
 	if d.turn == "" && len(d.inputs) > 0 {
-		in := d.inputs[0]
-		d.inputs = d.inputs[1:]
-		d.read = true
-		out = append(out, agent.ItemCompleted("", ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text}))
+		out = append(out, d.takeInput("")...)
 		out = append(out, d.open()...)
 	}
 	if d.turn == "" {
 		d.interrupted = false
 		return out
 	}
-	for idx, call := range d.tools {
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{
-			ID: d.stepID(idx), Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call,
-		}))
-	}
-	status := ir.TurnFailed
+	out = append(out, d.cancelOpenSteps()...)
+	end := protocol.Failed(reason, nil)
 	if d.interrupted {
-		status = ir.TurnInterrupted
-		reason = ""
+		end = protocol.Cancelled(nil)
 	}
-	out = append(out, agent.TurnCompleted(d.turn, status, reason, nil))
+	out = append(out, d.event(end))
 	d.resetTurn()
 	return out
 }
@@ -105,7 +109,7 @@ func (d *Decoder) resetTurn() {
 	d.read = false
 	clear(d.started)
 	clear(d.texts)
-	clear(d.tools)
+	clear(d.steps)
 }
 
 type record struct {
@@ -155,7 +159,7 @@ type resultInfo struct {
 	Usage          *usageCounts `json:"usage"`
 }
 
-func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
+func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 	var r record
 	if err := json.Unmarshal(rec, &r); err != nil {
 		return nil, fmt.Errorf("agy: decode: %w", err)
@@ -177,11 +181,13 @@ func (d *Decoder) Decode(rec []byte) ([]ir.Event, error) {
 	return nil, nil
 }
 
-func (d *Decoder) ref() ir.SessionRef {
-	return ir.SessionRef{Kind: d.Kind, NativeID: d.SessionID}
+func (d *Decoder) event(u acp.SessionUpdate) protocol.Event { return protocol.NewEvent(d.turn, u) }
+
+func (d *Decoder) ref() protocol.SessionRef {
+	return protocol.SessionRef{Kind: d.Kind, NativeID: d.SessionID}
 }
 
-func (d *Decoder) updateSession(convID, model string) []ir.Event {
+func (d *Decoder) updateSession(convID, model string) []protocol.Event {
 	changed := false
 	if convID != "" && convID != d.SessionID {
 		d.SessionID = convID
@@ -194,10 +200,10 @@ func (d *Decoder) updateSession(convID, model string) []ir.Event {
 	if !changed {
 		return nil
 	}
-	return []ir.Event{agent.SessionUpdated(d.ref(), d.model, d.Commands())}
+	return agent.SessionUpdated(d.ref(), d.model)
 }
 
-func (d *Decoder) decodeInit(r record) []ir.Event {
+func (d *Decoder) decodeInit(r record) []protocol.Event {
 	model := ""
 	if r.Init != nil {
 		model = r.Init.Model
@@ -205,40 +211,45 @@ func (d *Decoder) decodeInit(r record) []ir.Event {
 	return d.updateSession(r.ConversationID, model)
 }
 
-func (d *Decoder) open() []ir.Event {
+func (d *Decoder) open() []protocol.Event {
 	if d.turn != "" {
 		return nil
 	}
 	d.turns++
 	d.turn = agent.RunScoped(d.Run, fmt.Sprintf("turn-%d", d.turns))
-	cause := ir.CauseAuto
+	cause := protocol.CauseAuto
 	if d.read {
-		cause = ir.CauseInput
+		cause = protocol.CauseInput
 	}
 	d.read = false
-	return []ir.Event{agent.TurnStarted(d.turn, cause)}
+	return []protocol.Event{d.event(protocol.Running(cause))}
+}
+
+// takeInput reports the next queued input as the message of the user.
+func (d *Decoder) takeInput(turnID string) []protocol.Event {
+	if len(d.inputs) == 0 {
+		return nil
+	}
+	in := d.inputs[0]
+	d.inputs = d.inputs[1:]
+	d.read = true
+	return []protocol.Event{protocol.NewEvent(turnID, protocol.UserMessage(in.id, in.text))}
 }
 
 func (d *Decoder) stepID(idx int) string {
 	return agent.RunScoped(d.Run, fmt.Sprintf("turn-%d:step-%d", d.turns, idx))
 }
 
-func (d *Decoder) decodeStep(su stepUpdate) []ir.Event {
+func (d *Decoder) decodeStep(su stepUpdate) []protocol.Event {
 	out := d.updateSession(su.ConversationID, "")
 	switch su.StepType {
 	case "user_input":
-		if len(d.inputs) > 0 {
-			in := d.inputs[0]
-			d.inputs = d.inputs[1:]
-			d.read = true
-			out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text}))
-		}
-		out = append(out, d.open()...)
-		return out
+		out = append(out, d.takeInput(d.turn)...)
+		return append(out, d.open()...)
 	case "agent_response":
-		return append(out, d.decodeTextStep(su, ir.ItemAgentMessage, "text")...)
+		return append(out, d.decodeTextStep(su, replyText)...)
 	case "thinking", "thought", "reasoning":
-		return append(out, d.decodeTextStep(su, ir.ItemReasoning, "reasoning")...)
+		return append(out, d.decodeTextStep(su, thoughtText)...)
 	case "tool", "subagent":
 		return append(out, d.decodeToolStep(su)...)
 	default:
@@ -249,59 +260,67 @@ func (d *Decoder) decodeStep(su stepUpdate) []ir.Event {
 	return out
 }
 
-func (d *Decoder) decodeTextStep(su stepUpdate, kind ir.ItemKind, deltaKind string) []ir.Event {
+// textUpdates builds the updates of one kind of streamed text.
+type textUpdates struct {
+	start       func(id string) acp.SessionUpdate
+	chunk, done func(id, text string) acp.SessionUpdate
+}
+
+var (
+	replyText   = textUpdates{protocol.MessageStart, protocol.MessageChunk, protocol.AgentMessage}
+	thoughtText = textUpdates{protocol.ThoughtStart, protocol.ThoughtChunk, protocol.AgentThought}
+)
+
+func (d *Decoder) decodeTextStep(su stepUpdate, text textUpdates) []protocol.Event {
 	out := d.open()
-	id := d.stepID(su.StepIndex)
-	d.texts[su.StepIndex] += su.TextDelta
+	idx := su.StepIndex
+	id := d.stepID(idx)
+	d.texts[idx] += su.TextDelta
 	switch su.State {
 	case "ACTIVE":
-		if !d.started[su.StepIndex] {
-			d.started[su.StepIndex] = true
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: kind, Native: su.StepType}))
+		if !d.started[idx] {
+			d.started[idx] = true
+			out = append(out, d.event(text.start(id)))
 		}
 		if su.TextDelta != "" {
-			out = append(out, agent.ItemDelta(d.turn, id, deltaKind, su.TextDelta))
+			out = append(out, d.event(text.chunk(id, su.TextDelta)))
 		}
 	case "DONE":
-		if d.started[su.StepIndex] && su.TextDelta != "" {
-			out = append(out, agent.ItemDelta(d.turn, id, deltaKind, su.TextDelta))
+		if d.started[idx] && su.TextDelta != "" {
+			out = append(out, d.event(text.chunk(id, su.TextDelta)))
 		}
-		text := strings.TrimSuffix(d.texts[su.StepIndex], "\n")
-		delete(d.texts, su.StepIndex)
-		delete(d.started, su.StepIndex)
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: kind, Text: text, Native: su.StepType}))
+		full := strings.TrimSuffix(d.texts[idx], "\n")
+		delete(d.texts, idx)
+		delete(d.started, idx)
+		out = append(out, d.event(text.done(id, full)))
 	}
 	return out
 }
 
-func (d *Decoder) decodeToolStep(su stepUpdate) []ir.Event {
+func (d *Decoder) decodeToolStep(su stepUpdate) []protocol.Event {
 	out := d.open()
-	id := d.stepID(su.StepIndex)
-	call := d.buildToolCall(su)
+	idx := su.StepIndex
+	step := d.steps[idx].with(su)
 	switch su.State {
 	case "ACTIVE":
-		d.tools[su.StepIndex] = call
-		if !d.started[su.StepIndex] {
-			d.started[su.StepIndex] = true
-			out = append(out, agent.ItemStarted(d.turn, ir.Item{ID: id, Kind: ir.ItemToolCall, Tool: call, Native: su.StepType}))
+		d.steps[idx] = step
+		if !d.started[idx] {
+			d.started[idx] = true
+			out = append(out, d.event(d.toolCall(idx, step, acp.ToolCallStatusInProgress)))
 		}
 	case "DONE":
-		delete(d.tools, su.StepIndex)
-		delete(d.started, su.StepIndex)
-		status := ir.StatusCompleted
+		delete(d.steps, idx)
+		delete(d.started, idx)
+		status := acp.ToolCallStatusCompleted
 		if su.ToolInfo != nil && su.ToolInfo.Error != nil {
-			status = ir.StatusFailed
+			status = acp.ToolCallStatusFailed
 		}
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{ID: id, Kind: ir.ItemToolCall, Status: status, Tool: call, Native: su.StepType}))
+		out = append(out, d.event(d.toolCall(idx, step, status)))
 	}
 	return out
 }
 
-func (d *Decoder) buildToolCall(su stepUpdate) *ir.ToolCall {
-	var call ir.ToolCall
-	if prev, ok := d.tools[su.StepIndex]; ok && prev != nil {
-		call = *prev
-	}
+func (s toolStep) with(su stepUpdate) toolStep {
 	name := su.ToolName
 	if name == "" && su.ToolInfo != nil {
 		name = su.ToolInfo.Name
@@ -310,84 +329,92 @@ func (d *Decoder) buildToolCall(su stepUpdate) *ir.ToolCall {
 		name = "invoke_subagent"
 	}
 	if name != "" {
-		call.Name = name
-		call.Class = agent.ClassOf(toolClass, name)
+		s.name = name
 	}
-	if len(su.SubagentInfo) > 0 && call.Class == "" {
-		call.Class = ir.ToolSubagent
-	}
-	if call.Class == "" {
-		call.Class = ir.ToolOther
-	}
-	if su.ToolInfo != nil {
-		if len(su.ToolInfo.Parameters) > 0 && string(su.ToolInfo.Parameters) != "null" {
-			call.Input = su.ToolInfo.Parameters
+	s.subagent = s.subagent || len(su.SubagentInfo) > 0
+	switch {
+	case su.ToolInfo != nil:
+		if p := su.ToolInfo.Parameters; len(p) > 0 && string(p) != "null" {
+			s.input = p
 		}
 		output := su.ToolInfo.Output
 		if output == "" && su.ToolInfo.Error != nil {
 			output = su.ToolInfo.Error.Message
 		}
 		if output != "" {
-			call.Output = agent.CapOutput(output)
+			s.output = agent.CapOutput(output)
 		}
-	} else if len(su.SubagentInfo) > 0 && len(call.Input) == 0 {
-		call.Input = su.SubagentInfo
+	case len(su.SubagentInfo) > 0 && len(s.input) == 0:
+		s.input = su.SubagentInfo
 	}
-	return &call
+	return s
 }
 
-func (d *Decoder) decodeResult(res resultInfo) []ir.Event {
+func (d *Decoder) toolCall(idx int, s toolStep, status acp.ToolCallStatus) acp.SessionUpdate {
+	var m protocol.ToolMeta
+	if s.subagent {
+		m.Class = protocol.ToolSubagent
+	}
+	call := tools.Call(d.stepID(idx), s.name, s.input, m)
+	call.Status = optional.Of(status)
+	if s.output != "" {
+		call.Content = protocol.ToolOutput(s.output)
+	}
+	return call
+}
+
+// cancelOpenSteps ends the tool steps that are still open when the turn stops.
+func (d *Decoder) cancelOpenSteps() []protocol.Event {
+	var out []protocol.Event
+	for _, idx := range slices.Sorted(maps.Keys(d.steps)) {
+		out = append(out, d.event(d.toolCall(idx, d.steps[idx], acp.ToolCallStatusCancelled)))
+	}
+	return out
+}
+
+func (d *Decoder) decodeResult(res resultInfo) []protocol.Event {
 	out := d.updateSession(res.ConversationID, "")
-	if len(d.inputs) > 0 && d.turn == "" {
-		in := d.inputs[0]
-		d.inputs = d.inputs[1:]
-		d.read = true
-		out = append(out, agent.ItemCompleted("", ir.Item{ID: in.id, Kind: ir.ItemUserMessage, Text: in.text}))
+	if d.turn == "" {
+		out = append(out, d.takeInput("")...)
 	}
 	out = append(out, d.open()...)
-	for idx, call := range d.tools {
-		out = append(out, agent.ItemCompleted(d.turn, ir.Item{
-			ID: d.stepID(idx), Kind: ir.ItemToolCall, Status: ir.StatusInterrupted, Tool: call,
-		}))
-	}
-	var u *ir.Usage
+	out = append(out, d.cancelOpenSteps()...)
+	var usage *acp.Usage
 	if res.Usage != nil {
-		u = d.turnUsage(*res.Usage)
-		out = append(out, agent.UsageUpdated(d.turn, *u))
+		usage = d.turnTokens(*res.Usage).Usage()
 	}
-	status := ir.TurnOK
-	msg := ""
+	var end acp.SessionUpdate
 	switch {
 	case d.interrupted || res.Status == "INTERRUPTED" || res.Status == "CANCELED":
-		status = ir.TurnInterrupted
+		end = protocol.Cancelled(usage)
 	case res.Status != "SUCCESS":
-		status = ir.TurnFailed
-		msg = res.Error
+		msg := res.Error
 		if msg == "" {
 			msg = strings.TrimSpace(res.Response)
 		}
 		if msg == "" {
 			msg = res.Status
 		}
+		end = protocol.Failed(msg, usage)
 	default:
-		msg = strings.TrimSuffix(res.Response, "\n")
+		end = protocol.EndTurn(strings.TrimSuffix(res.Response, "\n"), usage)
 	}
-	out = append(out, agent.TurnCompleted(d.turn, status, msg, u))
+	out = append(out, d.event(end))
 	d.resetTurn()
 	return out
 }
 
-func (d *Decoder) turnUsage(cur usageCounts) *ir.Usage {
-	inTok := cur.InputTokens - d.cumUsage.InputTokens
-	outTok := cur.OutputTokens - d.cumUsage.OutputTokens
-	cacheTok := cur.CacheReadTokens - d.cumUsage.CacheReadTokens
-	if inTok < 0 || outTok < 0 || cacheTok < 0 {
-		inTok, outTok, cacheTok = cur.InputTokens, cur.OutputTokens, cur.CacheReadTokens
+// turnTokens returns the tokens of the turn: Agy reports the counts of the
+// whole process.
+func (d *Decoder) turnTokens(cur usageCounts) agent.Tokens {
+	t := agent.Tokens{
+		Input:     cur.InputTokens - d.cumUsage.InputTokens,
+		Output:    cur.OutputTokens - d.cumUsage.OutputTokens,
+		CacheRead: cur.CacheReadTokens - d.cumUsage.CacheReadTokens,
+	}
+	if t.Input < 0 || t.Output < 0 || t.CacheRead < 0 {
+		t = agent.Tokens{Input: cur.InputTokens, Output: cur.OutputTokens, CacheRead: cur.CacheReadTokens}
 	}
 	d.cumUsage = cur
-	return &ir.Usage{
-		Input:     inTok,
-		Output:    outTok,
-		CacheRead: cacheTok,
-	}
+	return t
 }

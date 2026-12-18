@@ -19,6 +19,11 @@ import (
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
+type routers struct {
+	main  *ui.Router
+	panel *ui.Router
+}
+
 func (sh *Shell) View() {
 	c := ui.Current()
 	theme.SyncDark(c)
@@ -46,10 +51,6 @@ func (sh *Shell) View() {
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
 
-	type routers struct {
-		main  *ui.Router
-		panel *ui.Router
-	}
 	ui.Watch(func() routers {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
 	}, func(rt, _ routers) {
@@ -104,9 +105,6 @@ func (sh *Shell) View() {
 			})
 
 			ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
-					sh.resizeHandle()
-				})
 				ui.Column().Key("pane").Style(
 					s.Grow(1), s.MinHeight(0), s.Background(theme.Card), s.Overflow(s.Clip),
 					s.Dynamic(func() s.Attr {
@@ -121,26 +119,35 @@ func (sh *Shell) View() {
 						sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
 					})
 				})
+				ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
+					sh.resizeHandle()
+				})
 			})
 
 			ui.Show(func() bool { return panelW.Get() > 0 && sh.panel.router.Get() != nil }, func() {
 				ui.Row().Key("panel").Style(
 					s.Width(func() s.Length { return s.Px(panelW.Get()) }),
-					s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.ClipX),
+					s.NoShrink(true), s.Align(s.Stretch),
 				).Children(func() {
-					ui.Column().Style(
-						s.Width(func() s.Length { return s.Px(full.Get()) }),
-						s.NoShrink(true), s.Background(theme.Card),
-						s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
+					ui.Row().Style(
+						s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ClipX),
 					).Children(func() {
-						sh.panelHandle(full)
-						ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
-							if rt := sh.panel.router.Peek(); rt != nil {
-								rt.View(func(r *ui.Route) {
-									widget.WithPanel(func() { sh.detailPage(r) })
-								})
-							}
+						ui.Column().Style(
+							s.Width(func() s.Length { return s.Px(full.Get()) }),
+							s.NoShrink(true), s.Background(theme.Card),
+							s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
+						).Children(func() {
+							ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
+								if rt := sh.panel.router.Peek(); rt != nil {
+									rt.View(func(r *ui.Route) {
+										widget.WithPanel(func() { sh.detailPage(r) })
+									})
+								}
+							})
 						})
+					})
+					ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
+						sh.panelHandle(full, func() float32 { return winSize.Peek().Width - sideW.Peek() })
 					})
 				})
 			})
@@ -327,33 +334,61 @@ func (sh *Shell) connNote(remRev *ui.Signal[uint64]) {
 	})
 }
 
+func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.PointerEvent, dragging *ui.Signal[bool])) {
+	hovered := ui.NewSignal(false)
+	dragging := ui.NewSignal(false)
+	ui.Row().Key(key).KeepFocus().Style(
+		s.Position(s.Absolute), s.Left(left), s.Top(0), s.Bottom(0), s.Width(9),
+		s.Justify(s.Center), s.Align(s.Stretch), s.ZIndex(10), s.Cursor(s.CursorResizeColumn),
+	).OnHover(func(in bool) {
+		hovered.Set(in)
+	}).OnPointer(func(ev ui.PointerEvent) {
+		onPointer(ev, dragging)
+	}).Children(func() {
+		ui.Box().PassThrough(true).Style(
+			s.Width(2), s.Height(s.Fill),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				switch {
+				case dragging.Get():
+					return s.Background(pal.Accent)
+				case hovered.Get():
+					return s.Background(pal.Accent.Alpha(0.5))
+				default:
+					return s.Background(s.Transparent)
+				}
+			}),
+		)
+	})
+}
+
 func (sh *Shell) resizeHandle() {
-	var dragging bool
 	var startX, startW float32
-	ui.Box().Key("resize").KeepFocus().Style(
-		s.Position(s.Absolute), s.Left(-4), s.Top(0), s.Bottom(0), s.Width(9), s.Cursor(s.CursorResizeColumn),
-	).OnPointer(func(ev ui.PointerEvent) {
+	sh.resizeBar("resize", -4, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
 			if ev.Clicks == 2 {
-				dragging = false
+				dragging.Set(false)
 				sh.look.SidebarWidth = defaultSidebar
 				sh.saveLook()
 				return
 			}
-			dragging = true
+			dragging.Set(true)
 			startX = ev.Window.X
 			startW = sh.sidebarWidth.Peek()
 		case ui.PointerMove:
-			if !dragging {
+			if !dragging.Peek() {
 				return
 			}
 			w := min(max(startW+(ev.Window.X-startX), minSidebar), maxSidebar)
 			sh.look.SidebarWidth = w
 			sh.sidebarWidth.Set(w)
 		case ui.PointerRelease, ui.PointerCancel:
-			if dragging {
-				dragging = false
+			if dragging.Peek() {
+				dragging.Set(false)
 				sh.saveLook()
 			}
 		}
@@ -364,35 +399,45 @@ func panelWidth(room, wanted float32) float32 {
 	return max(min(wanted, room-minMain), min(minPanel, round(room*panelShare)))
 }
 
-func (sh *Shell) panelHandle(full *ui.Memo[float32]) {
-	var dragging bool
+func (sh *Shell) panelHandle(full *ui.Memo[float32], room func() float32) {
 	var startX, startW float32
-	ui.Box().Key("panel-resize").KeepFocus().Style(
-		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(6), s.Cursor(s.CursorResizeColumn),
-	).OnPointer(func(ev ui.PointerEvent) {
+	sh.resizeBar("panel-resize", -4, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
 			if ev.Clicks == 2 {
-				dragging = false
+				dragging.Set(false)
 				sh.look.PanelWidth = defaultPanel
 				sh.panel.wide.Set(false)
 				sh.saveLook()
 				return
 			}
-			dragging = true
+			dragging.Set(true)
 			startX = ev.Window.X
 			startW = full.Peek()
-			sh.panel.wide.Set(false)
+			if sh.panel.wide.Peek() {
+				sh.panel.wide.Set(false)
+				sh.look.PanelWidth = startW
+				sh.panelWidthSig.Set(startW)
+			}
 		case ui.PointerMove:
-			if !dragging {
+			if !dragging.Peek() {
 				return
 			}
-			w := min(max(startW-(ev.Window.X-startX), minPanel), maxPanel)
+			wanted := startW - (ev.Window.X - startX)
+			var w float32
+			if r := room(); r > 0 {
+				w = panelWidth(r, wanted)
+			} else {
+				w = max(wanted, minPanel)
+			}
 			sh.look.PanelWidth = w
 			sh.panelWidthSig.Set(w)
 		case ui.PointerRelease, ui.PointerCancel:
-			if dragging {
-				dragging = false
+			if dragging.Peek() {
+				dragging.Set(false)
 				sh.saveLook()
 			}
 		}

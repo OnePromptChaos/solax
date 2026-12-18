@@ -18,7 +18,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -202,6 +201,17 @@ func (p *Page) Reset() {
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
+type syncKey struct {
+	rev   uint64
+	reset int
+	name  string
+}
+
+type viewKey struct {
+	name   string
+	create bool
+}
+
 func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavAgents())
 	rev := widget.Track(p.rem)
@@ -213,11 +223,6 @@ func (p *Page) View(r *ui.Route) {
 		return r.Query(key)
 	}
 
-	type syncKey struct {
-		rev   uint64
-		reset int
-		name  string
-	}
 	ui.Watch(func() syncKey {
 		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), name: query("name")}
 	}, func(sk, _ syncKey) {
@@ -242,10 +247,6 @@ func (p *Page) View(r *ui.Route) {
 		}
 	})
 
-	type viewKey struct {
-		name   string
-		create bool
-	}
 	ui.DynamicOn(func() viewKey {
 		return viewKey{name: query("name"), create: query("new") != ""}
 	}, func(k viewKey) {
@@ -440,13 +441,20 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 		widget.Section("session", widget.SectionSpec{Title: locales.SectionSession(), Note: locales.SessionNote()}, func() {
 			widget.Row("model", locales.FieldModel(), "", func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-					widget.TextField(p.draft.model, locales.ModelDefault())
+					ui.Dynamic(func() {
+						a := agent()
+						models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+						widget.ModelField(p.draft.model, models, locales.ModelDefault())
+					})
 				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.DynamicOn(func() ir.Kind { return agent().Runtime }, func(k ir.Kind) {
+				ui.Dynamic(func() {
+					a := agent()
+					models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+					curModel := strings.TrimSpace(p.draft.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(p.effort.value, effortChoices(k, p.effort.base.Peek()), effortLabel, func(next string) {
+						widget.Choose(p.effort.value, effortChoices(a.Runtime, models, curModel, p.effort.base.Peek()), effortLabel, func(next string) {
 							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
 								p.saveEffort(agent())
 							}
@@ -631,12 +639,13 @@ func (p *Page) saveDraft(a protocol.Agent) {
 	}, func(error) { p.draft.busy.Set(false) })
 }
 
+type formKey struct {
+	rev              uint64
+	machine, runtime string
+}
+
 func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	f := &p.form
-	type formKey struct {
-		rev              uint64
-		machine, runtime string
-	}
 	ui.Watch(func() formKey {
 		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get()}
 	}, func(fk, _ formKey) {
@@ -647,10 +656,11 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			f.machine.Set(machine)
 		}
 		runtimes := readyRuntimes(probesOf(p.rem.Machines(), machine))
-		if !slices.Contains(runtimes, ir.Kind(fk.runtime)) && len(runtimes) > 0 {
+		if !slices.Contains(runtimes, protocol.Kind(fk.runtime)) && len(runtimes) > 0 {
 			f.runtime.Set(string(runtimes[0]))
 		}
-		if !slices.Contains(effortChoices(ir.Kind(f.runtime.Peek()), ""), f.effort.Peek()) {
+		models := p.rem.RuntimeModels("", machine, protocol.Kind(f.runtime.Peek()))
+		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), models, f.model.Peek(), ""), f.effort.Peek()) {
 			f.effort.Set("")
 		}
 	})
@@ -716,12 +726,22 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt) })
 		}}, func() {
 			widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.model, locales.ModelDefault()) })
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+					ui.Dynamic(func() {
+						_ = rev.Get()
+						models := p.rem.RuntimeModels("", f.machine.Get(), protocol.Kind(f.runtime.Get()))
+						widget.ModelField(f.model, models, locales.ModelDefault())
+					})
+				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.DynamicOn(func() string { return f.runtime.Get() }, func(k string) {
+				ui.Dynamic(func() {
+					_ = rev.Get()
+					k := protocol.Kind(f.runtime.Get())
+					models := p.rem.RuntimeModels("", f.machine.Get(), k)
+					curModel := strings.TrimSpace(f.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(f.effort, effortChoices(ir.Kind(k), ""), effortLabel)
+						widget.Choose(f.effort, effortChoices(k, models, curModel, ""), effortLabel)
 					})
 				})
 			})
@@ -773,7 +793,7 @@ func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 func (p *Page) add(rt *ui.Router) {
 	f := &p.form
 	req := protocol.CreateAgentRequest{
-		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: ir.Kind(f.runtime.Peek()),
+		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: protocol.Kind(f.runtime.Peek()),
 		Model: strings.TrimSpace(f.model.Peek()), Effort: strings.TrimSpace(f.effort.Peek()),
 		Description: strings.TrimSpace(f.desc.Peek()), Super: f.super.Peek(),
 		Instructions: strings.TrimSpace(f.instructions.Peek()),
@@ -800,16 +820,8 @@ const (
 	maxLimit     = 8
 )
 
-func effortChoices(runtime ir.Kind, cur string) []string {
-	var out []string
-	switch runtime {
-	case ir.KindPi:
-		out = []string{"", "off", "minimal", "low", "medium", "high", "xhigh"}
-	case ir.KindCodex:
-		out = []string{"", "minimal", "low", "medium", "high", "xhigh"}
-	default:
-		out = []string{"", "low", "medium", "high", "xhigh", "max"}
-	}
+func effortChoices(runtime protocol.Kind, models []protocol.ModelInfo, model, cur string) []string {
+	out := append([]string{""}, protocol.ModelEfforts(runtime, models, model)...)
 	if cur != "" && !slices.Contains(out, cur) {
 		out = append(out, cur)
 	}
@@ -841,15 +853,15 @@ func probesOf(machines []protocol.Machine, machine string) []protocol.RuntimePro
 			return m.Runtimes
 		}
 	}
-	out := make([]protocol.RuntimeProbe, len(ir.BuiltinKinds))
-	for i, k := range ir.BuiltinKinds {
+	out := make([]protocol.RuntimeProbe, len(protocol.BuiltinKinds))
+	for i, k := range protocol.BuiltinKinds {
 		out[i] = protocol.RuntimeProbe{Kind: k, OK: true}
 	}
 	return out
 }
 
-func readyRuntimes(probes []protocol.RuntimeProbe) []ir.Kind {
-	var out []ir.Kind
+func readyRuntimes(probes []protocol.RuntimeProbe) []protocol.Kind {
+	var out []protocol.Kind
 	for _, pr := range probes {
 		if pr.OK {
 			out = append(out, pr.Kind)

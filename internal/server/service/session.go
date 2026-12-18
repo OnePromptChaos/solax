@@ -3,144 +3,144 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func SessionStateChanged(ctx context.Context, machineID model.ID, r protocol.SessionStateReport) error {
-	var post afterCommit
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		ses, err := sessionOn(ctx, tx, machineID, model.ID(r.SessionID))
-		if err != nil {
-			return err
-		}
-		ses.State, ses.UpdatedAt = r.State, clock()
-		ses.Live = r.State != ir.SessionExited && r.State != model.SessionStopped
-		if !ses.Live {
-			ses.State = model.SessionStopped
-		}
-		if r.Ref != nil {
-			ses.Ref = r.Ref
-		}
-		if err := model.SaveSession(ctx, tx, ses); err != nil {
-			return err
-		}
-		return queueChatUpdate(ctx, tx, ses, &post)
-	})
-	if err == nil {
-		post.run()
-		Wake()
-	}
-	return err
+type RuntimeEvent struct {
+	SessionID string
+	TaskID    string
+	Super     bool
+	Event     protocol.Event
 }
 
-func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEvent) error {
-	ev := se.Event
+func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
 	var (
-		owner model.ID
-		note  protocol.SessionEventNote
+		owner string
+		note  RuntimeEvent
 		task  *model.Task
 		fresh = true
 		wake  bool
 		post  afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post, task, wake = nil, nil, false
-		ses, err := sessionOn(ctx, tx, machineID, model.ID(ev.SessionID))
+		ses, err := sessionOn(ctx, tx, machineID, string(ev.SessionID))
 		if err != nil {
 			return err
 		}
-		ag, err := model.GetAgent(ctx, tx, ses.AgentID)
+		ag, err := tx.GetAgent(ctx, ses.AgentID)
 		if err != nil {
 			return err
 		}
-		m, err := model.GetMachine(ctx, tx, machineID)
+		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
 		owner = m.OwnerID
-		note = protocol.SessionEventNote{SessionID: string(ses.ID), Agent: ag.Name, TaskID: string(ses.TaskID), Super: ag.Role == model.RoleSuper, Event: ev}
-		if !ev.Type.Reliable() {
+		note = RuntimeEvent{SessionID: ses.ID, TaskID: ses.TaskID, Super: ag.Role == model.RoleSuper, Event: ev}
+		if protocol.ChannelOf(ev.Update) != protocol.ChannelReliable {
 			return nil
 		}
-		if fresh, err = model.AddSessionEvent(ctx, tx, ses.ID, ev); err != nil || !fresh {
+		if fresh, err = tx.AddSessionEvent(ctx, ev); err != nil || !fresh {
 			return err
 		}
-		now := clock()
 		ses.LastSeq = max(ses.LastSeq, int64(ev.Seq))
-		var consumed bool
-		switch ev.Type {
-		case ir.SessionStarted:
-			ses.State, ses.Live = ir.SessionIdle, true
-			if ev.Session != nil {
-				ref := ev.Session.Ref
-				ses.Ref = &ref
-			}
-		case ir.SessionUpdated, ir.SessionReset:
-			if ev.Session != nil && (ev.Type == ir.SessionReset || ev.Session.Ref.NativeID != "") {
-				ref := ev.Session.Ref
-				ses.Ref = &ref
-			}
-		case ir.TurnStarted:
-			ses.State = ir.SessionBusy
-		case ir.TurnCompleted:
-			ses.State, wake = ir.SessionIdle, true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
+		var j model.Task
+		if ses.TaskID != "" {
+			if j, err = tx.GetTask(ctx, ses.TaskID); err != nil {
 				return err
 			}
-		case ir.CommandCompleted:
-			wake = true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
-				return err
+			if j.WorkflowID != "" {
+				ok, err := matchStepTurn(ctx, tx, j.ID, ev)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return tx.SaveSession(ctx, model.SaveSessionParams(ses))
+				}
 			}
-		case ir.ItemCompleted:
-			if ev.Item != nil && ev.Item.Kind == ir.ItemUserMessage {
-				if consumed, err = model.ConsumeInputsByBatch(ctx, tx, ses.ID, model.ID(ev.Item.ID)); err != nil {
+		}
+		now := clock()
+		var consumed int64
+		var stateChanged bool
+		switch u := ev.Update.(type) {
+		case acp.SessionUpdateStateUpdate:
+			switch u.Value.(type) {
+			case acp.StateUpdateRunning:
+				ses.State, stateChanged = protocol.SessionBusy, true
+			case acp.StateUpdateIdle:
+				ses.State, wake, stateChanged = protocol.SessionIdle, true, true
+				if consumed, err = tx.ConsumeSentInputs(ctx, ses.ID); err != nil {
 					return err
 				}
 			}
-		case ir.SessionExitedEvent:
-			ses.State, ses.Live, wake = model.SessionStopped, false, true
-			if consumed, err = model.ConsumeSentInputs(ctx, tx, ses.ID); err != nil {
+		case acp.SessionUpdateUserMessage:
+			if err := repositionBatchPrompts(ctx, tx, m.OwnerID, ses, string(u.MessageID)); err != nil {
 				return err
+			}
+			if consumed, err = tx.ConsumeInputsByBatch(ctx, ses.ID, string(u.MessageID)); err != nil {
+				return err
+			}
+		case acp.SessionUpdateCustom:
+			l, _ := protocol.LifecycleOf(ev.Update)
+			switch l.Kind {
+			case protocol.LifecycleStarted:
+				ses.State, ses.Live, stateChanged = protocol.SessionIdle, true, true
+				if l.Ref != nil {
+					ses.Ref.SessionRef = l.Ref
+				}
+			case protocol.LifecycleUpdated:
+				if l.Ref != nil && l.Ref.NativeID != "" {
+					ses.Ref.SessionRef = l.Ref
+				}
+			case protocol.LifecycleReset:
+				if l.Ref != nil {
+					ses.Ref.SessionRef = l.Ref
+				}
+			case protocol.LifecycleExited:
+				ses.State, ses.Live, wake, stateChanged = model.SessionStopped, false, true, true
+				if consumed, err = tx.ConsumeSentInputs(ctx, ses.ID); err != nil {
+					return err
+				}
 			}
 		}
 		ses.UpdatedAt = now
-		if err := model.SaveSession(ctx, tx, ses); err != nil {
+		if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			return err
 		}
-		if consumed {
+		switch {
+		case consumed > 0:
 			if err := queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post); err != nil {
 				return err
 			}
-		} else {
-			switch ev.Type {
-			case ir.SessionStarted, ir.TurnStarted, ir.TurnCompleted, ir.CommandCompleted, ir.SessionExitedEvent:
-				if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
-					return err
-				}
+		case stateChanged:
+			if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
+				return err
 			}
 		}
 		if ses.TaskID == "" {
 			return superEvent(ctx, tx, ses, ev, &post)
 		}
-		j, err := model.GetTask(ctx, tx, ses.TaskID)
-		if err != nil {
-			return err
-		}
 		if changed := applyTaskEvent(&j, ev); !changed {
 			return nil
 		}
 		j.UpdatedAt = now
-		if err := model.SaveTask(ctx, tx, j); err != nil {
+		if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 			return err
 		}
 		task = &j
 		if j.State.Terminal() {
+			if j.WorkflowID != "" {
+				if err := finishTaskStep(ctx, tx, task, ag, &post); err != nil || !task.State.Terminal() {
+					return err
+				}
+			}
 			return taskFinished(ctx, tx, j, ag, &post)
 		}
 		return nil
@@ -149,11 +149,11 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 		return err
 	}
 	if fresh {
-		Publish(ctx, owner, PushSession, note)
+		Publish(ctx, owner, RuntimeUpdate, note)
 	}
 	post.run()
 	if task != nil {
-		Publish(ctx, owner, PushTask, wireTask(ctx, *task))
+		Publish(ctx, owner, PushTask, WireTask(ctx, *task))
 		if task.State.Terminal() {
 			wake = true
 		}
@@ -164,12 +164,12 @@ func SessionEvent(ctx context.Context, machineID model.ID, se protocol.SessionEv
 	return nil
 }
 
-func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model.ID) (model.Session, error) {
-	ses, err := model.GetSession(ctx, db, sessionID)
+func sessionOn(ctx context.Context, db *model.Queries, machineID, sessionID string) (model.Session, error) {
+	ses, err := db.GetSession(ctx, sessionID)
 	if err != nil {
 		return model.Session{}, fmt.Errorf("session %s: %w", sessionID, err)
 	}
-	ag, err := model.GetAgent(ctx, db, ses.AgentID)
+	ag, err := db.GetAgent(ctx, ses.AgentID)
 	if err != nil {
 		return model.Session{}, err
 	}
@@ -179,32 +179,86 @@ func sessionOn(ctx context.Context, db model.Querier, machineID, sessionID model
 	return ses, nil
 }
 
-func SessionEvents(ctx context.Context, a model.Actor, sessionID model.ID, after int64, limit int) ([]ir.Event, error) {
-	if err := requireManager(a); err != nil {
-		return nil, err
+// repositionBatchPrompts moves submit-time user_message events for inputs in
+// the consumed batch to the end of public_events when earlier turn activity
+// already appeared after them. This keeps queued and steered prompts in true
+// conversation order for both live subscribers and future replays.
+func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID string, ses model.Session, ref string) error {
+	if ref == "" {
+		return nil
 	}
-	var out []ir.Event
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
-		if _, _, _, err := ownedSession(ctx, tx, a, sessionID); err != nil {
+	inputs, err := tx.ListBatchInputs(ctx, ses.ID, ref)
+	if err != nil || len(inputs) == 0 {
+		return err
+	}
+	var publicID string
+	keys := make([]string, 0, len(inputs))
+	if ses.TaskID != "" {
+		publicID = protocol.PublicSessionID("task", ses.TaskID)
+		for _, in := range inputs {
+			keys = append(keys, "prompt/"+in.ID)
+		}
+	} else {
+		chat, err := tx.GetChatBySession(ctx, ses.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil || chat.OwnerID != ownerID {
 			return err
 		}
-		var err error
-		out, err = model.ListSessionEvents(ctx, tx, sessionID, after, limit)
+		publicID = protocol.PublicSessionID("chat", chat.ID)
+		for _, in := range inputs {
+			if in.MessageID != "" {
+				keys = append(keys, "message/"+in.MessageID)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows := make([]model.GetPublicEventBySourceKeyRow, 0, len(keys))
+	var minSeq int64
+	for _, key := range keys {
+		row, err := tx.GetPublicEventBySourceKey(ctx, ownerID, publicID, key)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if minSeq == 0 || row.Seq < minSeq {
+			minSeq = row.Seq
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	behind, err := tx.HasPublicTurnActivityAfter(ctx, ownerID, publicID, minSeq)
+	if err != nil || !behind {
 		return err
-	})
-	return out, err
+	}
+	for _, row := range rows {
+		if err := tx.DeletePublicEventBySourceKey(ctx, ownerID, publicID, row.SourceKey); err != nil {
+			return err
+		}
+		if err := tx.AppendPublicEvent(ctx, ownerID, publicID, row.SourceKey, row.Payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func SessionInputs(ctx context.Context, a model.Actor, sessionID model.ID) ([]protocol.PendingInput, error) {
+func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
 	var out []protocol.PendingInput
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
+	err := model.Snapshot(ctx, func(tx *model.Queries) error {
 		if _, _, _, err := ownedSession(ctx, tx, a, sessionID); err != nil {
 			return err
 		}
-		ins, err := model.ListStagedInputs(ctx, tx, sessionID)
+		ins, err := tx.ListStagedInputs(ctx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -214,43 +268,48 @@ func SessionInputs(ctx context.Context, a model.Actor, sessionID model.ID) ([]pr
 	return out, err
 }
 
-func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID model.ID) error {
+func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		ses, ag, m, err := ownedSession(ctx, tx, a, sessionID)
 		if err != nil {
 			return err
 		}
-		in, err := model.GetInput(ctx, tx, inputID)
+		in, err := tx.GetInput(ctx, inputID)
 		if err != nil {
 			return err
 		}
 		if in.SessionID != sessionID {
 			return errs.ErrNotFound
 		}
+		if in.Author == model.AuthorWorkflow {
+			return fmt.Errorf("%w: workflow input belongs to an active step", errs.ErrConflict)
+		}
 		if in.Sent || in.Batch != "" {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
-		ok, err := model.DeletePendingInput(ctx, tx, sessionID, inputID)
+		n, err := tx.DeletePendingInput(ctx, inputID, sessionID)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if n == 0 {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
 		if in.MessageID != "" {
-			if err := model.DeleteMessage(ctx, tx, m.OwnerID, in.MessageID); err != nil {
+			msg, err := tx.GetMessage(ctx, in.MessageID)
+			if err != nil {
 				return err
 			}
-			msgID := string(in.MessageID)
-			owner := m.OwnerID
-			post.add(func() {
-				Publish(context.WithoutCancel(ctx), owner, PushMessageDeleted, protocol.MessageDeleted{ID: msgID})
-			})
+			if err := owned(a, msg.OwnerID); err != nil {
+				return err
+			}
+			if err := tx.DeleteMessage(ctx, m.OwnerID, in.MessageID); err != nil {
+				return err
+			}
 		}
 		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
 	})
@@ -260,29 +319,32 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID m
 	return err
 }
 
-func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID model.ID) error {
+func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		ses, ag, m, err := ownedSession(ctx, tx, a, sessionID)
 		if err != nil {
 			return err
 		}
-		if !ses.Live || ses.State != ir.SessionBusy {
+		if !ses.Live || ses.State != protocol.SessionBusy {
 			return fmt.Errorf("%w: session is not running", errs.ErrConflict)
 		}
-		if !runtimeCaps(m, ag.Runtime).Native[ir.ModeSteer] {
+		if !runtimeCaps(m, ag.Runtime).Native[protocol.ModeSteer] {
 			return fmt.Errorf("%w: runtime %s does not support steering", errs.ErrConflict, ag.Runtime)
 		}
-		in, err := model.GetInput(ctx, tx, inputID)
+		in, err := tx.GetInput(ctx, inputID)
 		if err != nil {
 			return err
 		}
 		if in.SessionID != sessionID {
 			return errs.ErrNotFound
+		}
+		if in.Author == model.AuthorWorkflow {
+			return fmt.Errorf("%w: workflow input belongs to an active step", errs.ErrConflict)
 		}
 		if in.Sent || in.Batch != "" {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
@@ -294,11 +356,11 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID mo
 		if isCommand(cmds, in.Mode, in.Text) {
 			return fmt.Errorf("%w: slash commands cannot steer a running turn", errs.ErrConflict)
 		}
-		ok, err := model.PromotePendingInput(ctx, tx, sessionID, inputID, ir.ModeSteer)
+		n, err := tx.PromotePendingInput(ctx, protocol.ModeSteer, inputID, sessionID)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if n == 0 {
 			return fmt.Errorf("%w: input already sent to the agent", errs.ErrConflict)
 		}
 		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, &post)
@@ -310,16 +372,16 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID mo
 	return err
 }
 
-func ownedSession(ctx context.Context, db model.Querier, a model.Actor, sessionID model.ID) (model.Session, model.Agent, model.Machine, error) {
-	ses, err := model.GetSession(ctx, db, sessionID)
+func ownedSession(ctx context.Context, db *model.Queries, a model.Actor, sessionID string) (model.Session, model.Agent, model.Machine, error) {
+	ses, err := db.GetSession(ctx, sessionID)
 	if err != nil {
 		return model.Session{}, model.Agent{}, model.Machine{}, err
 	}
-	ag, err := model.GetAgent(ctx, db, ses.AgentID)
+	ag, err := db.GetAgent(ctx, ses.AgentID)
 	if err != nil {
 		return model.Session{}, model.Agent{}, model.Machine{}, err
 	}
-	m, err := model.GetMachine(ctx, db, ag.MachineID)
+	m, err := db.GetMachine(ctx, ag.MachineID)
 	if err != nil {
 		return model.Session{}, model.Agent{}, model.Machine{}, err
 	}
@@ -337,29 +399,29 @@ func wirePendingInputs(ins []model.Input) []protocol.PendingInput {
 	return out
 }
 
-func queueSessionInputs(ctx context.Context, db model.Querier, ses model.Session, post *afterCommit) error {
-	ag, err := model.GetAgent(ctx, db, ses.AgentID)
+func queueSessionInputs(ctx context.Context, tx *model.Queries, ses model.Session, post *afterCommit) error {
+	ag, err := tx.GetAgent(ctx, ses.AgentID)
 	if err != nil {
 		return err
 	}
-	m, err := model.GetMachine(ctx, db, ag.MachineID)
+	m, err := tx.GetMachine(ctx, ag.MachineID)
 	if err != nil {
 		return err
 	}
-	return queueSessionInputsFor(ctx, db, m.OwnerID, ses, ag, post)
+	return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, ag, post)
 }
 
-func queueSessionInputsFor(ctx context.Context, db model.Querier, owner model.ID, ses model.Session, ag model.Agent, post *afterCommit) error {
-	ins, err := model.ListStagedInputs(ctx, db, ses.ID)
+func queueSessionInputsFor(ctx context.Context, tx *model.Queries, owner string, ses model.Session, ag model.Agent, post *afterCommit) error {
+	ins, err := tx.ListStagedInputs(ctx, ses.ID)
 	if err != nil {
 		return err
 	}
 	note := protocol.SessionInputsNote{
-		SessionID: string(ses.ID),
-		TaskID:    string(ses.TaskID),
+		SessionID: ses.ID,
+		TaskID:    ses.TaskID,
 		Super:     ag.Role == model.RoleSuper,
 		Inputs:    wirePendingInputs(ins),
 	}
 	post.add(func() { Publish(context.WithoutCancel(ctx), owner, PushSessionInputs, note) })
-	return queueChatUpdate(ctx, db, ses, post)
+	return queueChatUpdate(ctx, tx, ses, post)
 }

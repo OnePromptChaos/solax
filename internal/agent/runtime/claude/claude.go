@@ -2,9 +2,11 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,29 +19,28 @@ import (
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var Caps = ir.Caps{
-	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,
-		ir.ModeSteer:     true,
-		ir.ModeFollowUp:  true,
-		ir.ModeNote:      false,
-		ir.ModeInterrupt: true,
-		ir.ModeCommand:   true,
+var Caps = protocol.Caps{
+	Native: map[protocol.InputMode]bool{
+		protocol.ModePrompt:    true,
+		protocol.ModeSteer:     true,
+		protocol.ModeFollowUp:  true,
+		protocol.ModeNote:      false,
+		protocol.ModeInterrupt: true,
+		protocol.ModeCommand:   true,
 	},
-	Requests: false,
-	Deltas:   true,
-	Subagent: true,
 }
 
-var builtinCommands = []ir.Command{
-	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
+var builtinCommands = []command.Command{
+	{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
 }
 
-var probeTerminalCommands = []ir.Command{
+var probeTerminalCommands = []command.Command{
 	slash.Terminal("vim", "Toggle Vim editor mode"),
 	slash.Terminal("login", "Sign in through terminal"),
 	slash.Terminal("resume", "Pick a session interactively"),
@@ -49,7 +50,7 @@ var probeTerminalCommands = []ir.Command{
 const initRequestID = "solax-init"
 
 type Config struct {
-	Kind         ir.Kind
+	Kind         protocol.Kind
 	Binary       string
 	StateDir     string
 	InlinePrompt bool
@@ -61,7 +62,7 @@ type Runtime struct {
 
 func New(cfg Config) *Runtime {
 	if cfg.Kind == "" {
-		cfg.Kind = ir.KindClaude
+		cfg.Kind = protocol.KindClaude
 	}
 	if cfg.Binary == "" {
 		cfg.Binary = string(cfg.Kind)
@@ -69,17 +70,19 @@ func New(cfg Config) *Runtime {
 	return &Runtime{cfg: cfg}
 }
 
-func (d *Runtime) Kind() ir.Kind { return d.cfg.Kind }
+func (d *Runtime) Kind() protocol.Kind { return d.cfg.Kind }
 
-func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
+func (d *Runtime) Fingerprint() string {
+	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.claude/settings.json")
+}
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
-	cmds := ir.MergeCommands(builtinCommands, probeTerminalCommands)
+	cmds := command.Merge(builtinCommands, probeTerminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -142,17 +145,32 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	dec.Mode = mode
 	dec.SessionID = native
 	dec.Run = agent.NewRun()
+	effort := spec.EffortValue()
 	s := &session{
-		ref: ir.SessionRef{Kind: d.cfg.Kind, NativeID: native},
-		p:   p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID),
-		dec: dec, seen: map[string]bool{}, log: logw,
+		ref:                protocol.SessionRef{Kind: d.cfg.Kind, NativeID: native},
+		p:                  p,
+		w:                  framing.NewWriter(p.Stdin),
+		em:                 proc.NewEmitter(spec.SessionID),
+		dec:                dec,
+		seen:               map[string]bool{},
+		waiting:            map[string]chan controlResp{},
+		model:              spec.Model,
+		defaultModel:       spec.Model,
+		effort:             effort,
+		defaultEffort:      effort,
+		defaultEffortKnown: effort != "",
+		log:                logw,
 	}
-	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, Caps, dec.Commands()...))
+	evs := agent.SessionStarted(s.ref, spec.Model, dec.Commands())
+	if effort != "" {
+		evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(spec.Model, effort)))
+	}
+	s.em.Emit(evs...)
 	if !bypass {
-		s.em.Emit(agent.Notice("", "warn", "permission_mode",
-			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request."))
+		s.em.Emit(protocol.NewEvent("", protocol.Notice(acp.NoticeSeverityWarning, "permission_mode",
+			"Claude Code refuses --dangerously-skip-permissions as root. It runs in default mode, and solax approves each permission request.")))
 	}
-	_ = s.w.Write(map[string]any{
+	_ = s.write(map[string]any{
 		"type":       "control_request",
 		"request_id": initRequestID,
 		"request":    map[string]any{"subtype": "initialize"},
@@ -167,74 +185,91 @@ type session struct {
 	em  *proc.Emitter
 	log io.Writer
 
-	mu   sync.Mutex
-	ref  ir.SessionRef
-	dec  *Decoder
-	seen map[string]bool
-	n    int
+	writeMu sync.Mutex
+	cfgMu   sync.Mutex
+
+	mu                 sync.Mutex
+	ref                protocol.SessionRef
+	dec                *Decoder
+	seen               map[string]bool
+	waiting            map[string]chan controlResp
+	exited             bool
+	model              string
+	defaultModel       string
+	effort             string
+	defaultEffort      string
+	defaultEffortKnown bool
+	n                  int
+	ctrlSeq            int
 }
 
-func (s *session) Ref() ir.SessionRef {
+func (s *session) write(v any) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.w.Write(v)
+}
+
+func (s *session) Ref() protocol.SessionRef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ref
 }
-func (s *session) Caps() ir.Caps           { return Caps }
-func (s *session) Events() <-chan ir.Event { return s.em.Events() }
-func (s *session) Emitted() uint64         { return s.em.Emitted() }
+func (s *session) Caps() protocol.Caps           { return Caps }
+func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
+func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
-func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
+func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if in.Ref != "" && s.seen[in.Ref] {
+	if in.Ref() != "" && s.seen[in.Ref()] {
 		return agent.Accepted{Duplicate: true}, nil
 	}
 	switch in.Mode {
-	case ir.ModeInterrupt:
+	case protocol.ModeInterrupt:
 		if !s.dec.Busy() {
 			return agent.Accepted{}, nil
 		}
 		s.n++
 		s.dec.Interrupted()
-		err := s.w.Write(map[string]any{
+		err := s.write(map[string]any{
 			"type": "control_request", "request_id": fmt.Sprintf("int-%d", s.n),
 			"request": map[string]any{"subtype": "interrupt"},
 		})
 		return agent.Accepted{}, err
-	case ir.ModeCommand:
-		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
-	case ir.ModeSteer:
+	case protocol.ModeCommand:
+		return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
+	case protocol.ModeSteer:
 		if !s.dec.Busy() {
 			return agent.Accepted{}, fmt.Errorf("claude: steer with no open turn: %w", errs.ErrConflict)
 		}
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+		if _, ok := command.Find(s.dec.Commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
-		id := s.nextIDLocked(in.Ref)
+		id := s.nextIDLocked(in.Ref())
 		uuid := newUUID()
-		if err := s.w.Write(steerMessage(in, uuid)); err != nil {
+		if err := s.write(steerMessage(in, uuid)); err != nil {
 			return agent.Accepted{}, err
 		}
-		s.dec.NoteSteer(id, in.Text, uuid)
-		s.markSeenLocked(in.Ref)
+		s.dec.NoteSteer(id, in.Text(), uuid)
+		s.markSeenLocked(in.Ref())
 		return agent.Accepted{}, nil
-	case ir.ModePrompt, ir.ModeFollowUp:
-		if _, ok := ir.FindCommand(s.dec.Commands(), in.Text); ok {
-			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref), in, s.em, s.markSeenLocked)
+	case protocol.ModePrompt, protocol.ModeFollowUp:
+		if _, ok := command.Find(s.dec.Commands(), in.Text()); ok {
+			return s.slash().Dispatch(ctx, s.nextIDLocked(in.Ref()), in, s.em, s.markSeenLocked)
 		}
 	default:
 		return agent.Accepted{}, fmt.Errorf("claude: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
-	id := s.nextIDLocked(in.Ref)
-	if err := s.w.Write(userMessage(in)); err != nil {
+	id := s.nextIDLocked(in.Ref())
+	if err := s.write(userMessage(in)); err != nil {
 		return agent.Accepted{}, err
 	}
-	if _, _, slashOK := ir.ParseSlash(in.Text); slashOK {
-		s.dec.NoteCommand(id, in.Text)
+	if _, _, slashOK := command.Parse(in.Text()); slashOK {
+		s.dec.NoteCommand(id, in.Text())
 	} else {
-		s.dec.NoteInput(id, in.Text)
+		s.dec.NoteInput(id, in.Text())
 	}
-	s.markSeenLocked(in.Ref)
+	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
 }
 
@@ -257,47 +292,250 @@ func (s *session) slash() slash.Router {
 		Kind:     s.ref.Kind,
 		Commands: s.dec.Commands,
 		Fallback: func(_ context.Context, call slash.Call) (agent.Accepted, error) {
-			msgIn := ir.Input{Text: strings.TrimSpace(call.Input.Text), Images: call.Input.Images}
-			if err := s.w.Write(userMessage(msgIn)); err != nil {
+			msgIn := protocol.Input{PromptRequest: protocol.Prompt(strings.TrimSpace(call.Input.Text()), "", call.Input.Images()...)}
+			if err := s.write(userMessage(msgIn)); err != nil {
 				return agent.Accepted{}, err
 			}
-			s.dec.NoteCommand(call.ID, call.Input.Text)
+			s.dec.NoteCommand(call.ID, call.Input.Text())
 			return agent.Accepted{}, nil
 		},
 	}
 }
 
-func userMessage(in ir.Input) map[string]any {
+func userMessage(in protocol.Input) map[string]any {
 	content := []map[string]any{}
-	for _, img := range in.Images {
+	for _, img := range in.Images() {
 		content = append(content, map[string]any{
 			"type":   "image",
-			"source": map[string]any{"type": "base64", "media_type": img.MimeType, "data": img.Data},
+			"source": map[string]any{"type": "base64", "media_type": string(img.MIMEType), "data": img.Data},
 		})
 	}
 	for _, r := range in.Reminders {
 		content = append(content, map[string]any{"type": "text", "text": agent.Reminder(r)})
 	}
-	if in.Text != "" {
-		content = append(content, map[string]any{"type": "text", "text": in.Text})
+	if in.Text() != "" {
+		content = append(content, map[string]any{"type": "text", "text": in.Text()})
 	}
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }
 
-func steerMessage(in ir.Input, uuid string) map[string]any {
+func steerMessage(in protocol.Input, uuid string) map[string]any {
 	msg := userMessage(in)
 	msg["priority"] = "next"
 	msg["uuid"] = uuid
 	return msg
 }
 
-func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
-	return fmt.Errorf("claude: no open requests: %w", errs.ErrInvalid)
+func (s *session) Close(ctx context.Context) error {
+	_, _ = s.Send(ctx, protocol.Input{Mode: protocol.ModeInterrupt})
+	return s.p.Stop(ctx, 3*time.Second)
 }
 
-func (s *session) Close(ctx context.Context) error {
-	_, _ = s.Send(ctx, ir.Input{Mode: ir.ModeInterrupt})
-	return s.p.Stop(ctx, 3*time.Second)
+var validEfforts = map[string]bool{
+	"low": true, "medium": true, "high": true, "xhigh": true, "max": true,
+}
+
+const settingsReadTimeout = 1500 * time.Millisecond
+
+type controlResp struct {
+	Subtype   string          `json:"subtype"`
+	RequestID string          `json:"request_id"`
+	Error     string          `json:"error"`
+	Response  json.RawMessage `json:"response"`
+}
+
+func (s *session) sendControl(ctx context.Context, req map[string]any) (controlResp, error) {
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return controlResp{}, errs.ErrUnavailable
+	}
+	s.ctrlSeq++
+	id := fmt.Sprintf("solax-ctrl-%d", s.ctrlSeq)
+	ch := make(chan controlResp, 1)
+	s.waiting[id] = ch
+	s.mu.Unlock()
+
+	forget := func() {
+		s.mu.Lock()
+		delete(s.waiting, id)
+		s.mu.Unlock()
+	}
+	if err := s.write(map[string]any{"type": "control_request", "request_id": id, "request": req}); err != nil {
+		forget()
+		return controlResp{}, fmt.Errorf("%w: %v", errs.ErrUnavailable, err)
+	}
+	select {
+	case resp, ok := <-ch:
+		if !ok {
+			return controlResp{}, errs.ErrUnavailable
+		}
+		return resp, nil
+	case <-ctx.Done():
+		forget()
+		return controlResp{}, ctx.Err()
+	}
+}
+
+func (s *session) readSettingsEffort(ctx context.Context) (string, bool) {
+	rctx, cancel := context.WithTimeout(ctx, settingsReadTimeout)
+	defer cancel()
+	resp, err := s.sendControl(rctx, map[string]any{"subtype": "get_settings"})
+	if err != nil || resp.Subtype != "success" || len(resp.Response) == 0 {
+		return "", false
+	}
+	var body struct {
+		Applied *struct {
+			Effort *string `json:"effort"`
+		} `json:"applied"`
+		Effective *struct {
+			EffortLevel string `json:"effortLevel"`
+		} `json:"effective"`
+	}
+	if json.Unmarshal(resp.Response, &body) != nil {
+		return "", false
+	}
+	if body.Applied != nil {
+		if body.Applied.Effort == nil {
+			return "", true
+		}
+		return strings.TrimSpace(*body.Applied.Effort), true
+	}
+	if body.Effective != nil && strings.TrimSpace(body.Effective.EffortLevel) != "" {
+		return strings.TrimSpace(body.Effective.EffortLevel), true
+	}
+	return "", false
+}
+
+func isUnsupportedControlError(msg string) bool {
+	low := strings.ToLower(msg)
+	return strings.Contains(low, "unsupported") || strings.Contains(low, "unknown") || strings.Contains(low, "unrecognized")
+}
+
+// SetConfig applies a live model or effort update through Claude Code's
+// stream-json control_request protocol (set_model and apply_flag_settings).
+func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+
+	value = strings.TrimSpace(value)
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return agent.SessionConfig{}, errs.ErrUnavailable
+	}
+	curModel, curEffort := s.model, s.effort
+	defModel, defEffort, defEffortKnown := s.defaultModel, s.defaultEffort, s.defaultEffortKnown
+	s.mu.Unlock()
+
+	switch configID {
+	case string(protocol.ConfigModel):
+		target := value
+		if target == "" {
+			target = cmp.Or(defModel, "default")
+		}
+		resp, err := s.sendControl(ctx, map[string]any{"subtype": "set_model", "model": target})
+		if err != nil {
+			return agent.SessionConfig{}, err
+		}
+		if resp.Subtype != "success" {
+			if isUnsupportedControlError(resp.Error) {
+				return agent.SessionConfig{}, errors.ErrUnsupported
+			}
+			msg := cmp.Or(resp.Error, "set_model failed")
+			return agent.SessionConfig{}, fmt.Errorf("claude: %w: %s", errs.ErrInvalid, msg)
+		}
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(resp.Response, &body)
+		curModel = cmp.Or(strings.TrimSpace(body.Model), value, defModel)
+		s.mu.Lock()
+		s.model = curModel
+		curEffort = s.effort
+		s.mu.Unlock()
+
+	case string(protocol.ConfigEffort):
+		if value != "" && !validEfforts[value] {
+			return agent.SessionConfig{}, fmt.Errorf("claude: %w: unsupported effort %q", errs.ErrInvalid, value)
+		}
+		if !defEffortKnown {
+			if observed, ok := s.readSettingsEffort(ctx); ok {
+				defEffort = observed
+			}
+			s.mu.Lock()
+			s.defaultEffort = defEffort
+			s.defaultEffortKnown = true
+			s.mu.Unlock()
+		}
+		var level any
+		switch {
+		case value != "":
+			level = value
+		case defEffort != "":
+			level = defEffort
+		default:
+			level = nil
+		}
+		resp, err := s.sendControl(ctx, map[string]any{
+			"subtype":  "apply_flag_settings",
+			"settings": map[string]any{"effortLevel": level},
+		})
+		if err != nil {
+			return agent.SessionConfig{}, err
+		}
+		if resp.Subtype != "success" {
+			if isUnsupportedControlError(resp.Error) {
+				return agent.SessionConfig{}, errors.ErrUnsupported
+			}
+			msg := cmp.Or(resp.Error, "apply_flag_settings failed")
+			return agent.SessionConfig{}, fmt.Errorf("claude: %w: %s", errs.ErrInvalid, msg)
+		}
+		applied := value
+		if applied == "" {
+			applied = defEffort
+		}
+		if observed, ok := s.readSettingsEffort(ctx); ok && observed != "" {
+			applied = observed
+		}
+		curEffort = applied
+		s.mu.Lock()
+		s.effort = curEffort
+		curModel = s.model
+		s.mu.Unlock()
+
+	default:
+		return agent.SessionConfig{}, fmt.Errorf("claude: %w: unsupported config option %q", errs.ErrInvalid, configID)
+	}
+
+	if curModel != "" || curEffort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(curModel, curEffort)))
+	}
+	return agent.SessionConfig{Model: curModel, Effort: curEffort}, nil
+}
+
+func (s *session) deliverControlResponse(rec []byte) bool {
+	if !bytes.Contains(rec, []byte(`"control_response"`)) {
+		return false
+	}
+	var env struct {
+		Type     string      `json:"type"`
+		Response controlResp `json:"response"`
+	}
+	if json.Unmarshal(rec, &env) != nil || env.Type != "control_response" || env.Response.RequestID == "" {
+		return false
+	}
+	s.mu.Lock()
+	ch, ok := s.waiting[env.Response.RequestID]
+	if ok {
+		delete(s.waiting, env.Response.RequestID)
+	}
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	ch <- env.Response
+	return true
 }
 
 func (s *session) pump() {
@@ -311,27 +549,40 @@ func (s *session) pump() {
 			s.answer(req)
 			continue
 		}
+		if s.deliverControlResponse(rec) {
+			continue
+		}
 		s.mu.Lock()
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
 		for _, e := range evs {
-			if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID != "" {
-				s.ref = e.Session.Ref
+			if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID != "" {
+				s.ref = *l.Ref
+			}
+			if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok {
+				if m, ok := protocol.ModelOf(u); ok && m != "" {
+					s.model = m
+				}
 			}
 		}
 		s.mu.Unlock()
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
-			s.em.Emit(agent.Notice(turn, "warn", "decode_error", derr.Error()))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 			continue
 		}
 		s.em.Emit(evs...)
 	}
 	code, _ := s.p.Wait()
 	s.mu.Lock()
-	var tail []ir.Event
+	s.exited = true
+	for id, ch := range s.waiting {
+		close(ch)
+		delete(s.waiting, id)
+	}
+	var tail []protocol.Event
 	if s.dec.Busy() {
-		tail = append(tail, agent.TurnCompleted(s.dec.turn, ir.TurnFailed, "agent process exited", nil))
+		tail = append(tail, protocol.NewEvent(s.dec.turn, protocol.Failed("agent process exited", nil)))
 	}
 	ref := s.ref
 	s.mu.Unlock()
@@ -395,7 +646,7 @@ func (s *session) answer(c control) {
 	default:
 		res = map[string]any{"subtype": "error", "request_id": c.RequestID, "error": "solax: unsupported control request " + c.Request.Subtype}
 	}
-	if err := s.w.Write(map[string]any{"type": "control_response", "response": res}); err != nil {
+	if err := s.write(map[string]any{"type": "control_response", "response": res}); err != nil {
 		fmt.Fprintf(s.log, "solax: answer %s: %v\n", c.Request.Subtype, err)
 	}
 }

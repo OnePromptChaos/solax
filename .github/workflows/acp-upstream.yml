@@ -1,0 +1,41 @@
+name: Verify ACP v2 schema
+
+on:
+  pull_request:
+    paths:
+      - "pkg/acp/v2/**"
+      - ".github/workflows/acp-upstream.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acp-v2-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            pkg/acp/v2/internal/cmd/schema/go.sum
+            apps/desktop/go.sum
+      - name: Check the pinned sources and generated files
+        run: |
+          revision=$(cat pkg/acp/v2/typescript/REVISION)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          go -C pkg/acp/v2/internal/cmd/schema run . -upstream="$revision" -check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node pkg/acp/v2/tools/check-zod.mjs
+      - run: bash pkg/acp/v2/tools/verify.sh

@@ -4,66 +4,64 @@ import (
 	"sync"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Machine struct {
-	mu    sync.Mutex
-	state ir.SessionState
-	turn  string
-	open  map[string]struct{}
+	mu         sync.Mutex
+	state      protocol.SessionState
+	foreground acp.StateUpdate
 }
 
 func NewMachine() *Machine {
-	return &Machine{state: ir.SessionStarting, open: map[string]struct{}{}}
+	return &Machine{state: protocol.SessionStarting}
 }
 
-func (m *Machine) State() ir.SessionState {
+func (m *Machine) State() protocol.SessionState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
 }
 
-func (m *Machine) Apply(e ir.Event) (ir.SessionState, error) {
+func (m *Machine) Snapshot() (protocol.SessionState, acp.StateUpdate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state, m.foreground
+}
+
+func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.state == ir.SessionExited {
+	if m.state == protocol.SessionExited {
 		return m.state, errs.ErrConflict
 	}
-	switch e.Type {
-	case ir.SessionStarted:
-		if m.state != ir.SessionStarting {
+	switch protocol.LifecycleKind(e.Update.Tag()) {
+	case protocol.LifecycleStarted:
+		if m.state != protocol.SessionStarting {
 			return m.state, errs.ErrConflict
 		}
-		m.state = ir.SessionIdle
-	case ir.SessionUpdated, ir.SessionReset, ir.CommandCompleted:
-	case ir.TurnStarted:
-		if m.state != ir.SessionIdle {
+		m.state = protocol.SessionIdle
+		m.foreground = acp.StateUpdateIdle{Value: acp.IdleStateUpdateUntagged{}}
+	case protocol.LifecycleExited:
+		m.state = protocol.SessionExited
+	}
+	foreground := protocol.StateOf(e.Update)
+	switch foreground.(type) {
+	case acp.StateUpdateRunning:
+		if m.state != protocol.SessionIdle {
 			return m.state, errs.ErrConflict
 		}
-		m.state, m.turn = ir.SessionBusy, e.TurnID
-	case ir.TurnCompleted:
-		if m.state != ir.SessionBusy && m.state != ir.SessionWaiting {
+		m.state = protocol.SessionBusy
+	case acp.StateUpdateIdle:
+		if m.state != protocol.SessionBusy {
 			return m.state, errs.ErrConflict
 		}
-		m.state, m.turn, m.open = ir.SessionIdle, "", map[string]struct{}{}
-	case ir.RequestOpened:
-		if m.state != ir.SessionBusy || e.Request == nil || e.Request.ID == "" {
-			return m.state, errs.ErrConflict
-		}
-		m.open[e.Request.ID] = struct{}{}
-		m.state = ir.SessionWaiting
-	case ir.RequestResolved:
-		if m.state != ir.SessionWaiting || e.Request == nil {
-			return m.state, errs.ErrConflict
-		}
-		delete(m.open, e.Request.ID)
-		if len(m.open) == 0 {
-			m.state = ir.SessionBusy
-		}
-	case ir.SessionExitedEvent:
-		m.state, m.open = ir.SessionExited, map[string]struct{}{}
+		m.state = protocol.SessionIdle
+	}
+	if foreground != nil {
+		m.foreground = foreground
 	}
 	return m.state, nil
 }

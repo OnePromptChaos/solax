@@ -141,6 +141,12 @@ func saveBackend(p localconfig.Paths, rawURL, token string, resetMachine bool) (
 	return machineReset, p.SaveCredentials(creds)
 }
 
+type configView struct {
+	Home        string                  `json:"home"`
+	Config      localconfig.Config      `json:"config"`
+	Credentials localconfig.Credentials `json:"credentials"`
+}
+
 func configCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "config",
@@ -158,11 +164,7 @@ func configCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			view := struct {
-				Home        string                  `json:"home"`
-				Config      localconfig.Config      `json:"config"`
-				Credentials localconfig.Credentials `json:"credentials"`
-			}{p.Dir, cfg, localconfig.Credentials{
+			view := configView{p.Dir, cfg, localconfig.Credentials{
 				ClientToken:  mask(creds.ClientToken),
 				MachineID:    creds.MachineID,
 				MachineToken: mask(creds.MachineToken),

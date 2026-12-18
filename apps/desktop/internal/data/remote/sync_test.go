@@ -1,13 +1,10 @@
 package remote
 
 import (
-	"encoding/json"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -15,14 +12,17 @@ func TestReloadKeepsPushes(t *testing.T) {
 	s := New(newLoop(t).post)
 	r := &record{}
 	r.hook(s)
+	s.link = newConnection()
+	s.link.roots["chat/c"] = &attachment{}
+	s.addSession("chat/c")
 	now := time.Now()
 	s.data.gen, s.data.syncing = 1, true
 
 	s.push(push(t, "task", protocol.Task{ID: "t1", State: "running", UpdatedAt: now}))
 	s.push(push(t, "task", protocol.Task{ID: "t1", State: "done", UpdatedAt: now.Add(2 * time.Second)}))
-	s.push(push(t, "super.message", protocol.Message{ID: "m3", Seq: 3, Text: "Done."}))
-	if len(s.Tasks()) != 0 || len(s.data.logs) != 0 {
-		t.Fatalf("pushes applied during the reload: %v %v", s.Tasks(), s.data.logs)
+	s.afterSync(func() { s.update(chatEvent("c", "m3", 3)) })
+	if len(s.Tasks()) != 0 || len(s.Session("chat/c").Events) != 0 {
+		t.Fatalf("pushes applied during the reload: %v %v", s.Tasks(), s.Session("chat/c").Events)
 	}
 
 	s.synced(1, Snapshot{
@@ -31,7 +31,7 @@ func TestReloadKeepsPushes(t *testing.T) {
 	if j, _ := s.Task("t1"); j.State != protocol.TaskDone {
 		t.Fatalf("task after reload = %q, want done", j.State)
 	}
-	if m := s.MessagesInChat(""); len(m) != 1 || m[0].ID != "m3" {
+	if m := s.Session("chat/c").Events; len(m) != 1 || message(m[0].Update).MessageID != "m3" {
 		t.Fatalf("messages after reload = %v", m)
 	}
 	if s.data.syncing || s.data.held != nil {
@@ -39,15 +39,15 @@ func TestReloadKeepsPushes(t *testing.T) {
 	}
 
 	s.synced(0, Snapshot{}, nil)
-	if len(s.Tasks()) != 1 || len(s.MessagesInChat("")) != 1 {
-		t.Fatalf("stale snapshot applied: %v %v", s.Tasks(), s.MessagesInChat(""))
+	if len(s.Tasks()) != 1 || len(s.Session("chat/c").Events) != 1 {
+		t.Fatalf("stale snapshot applied: %v %v", s.Tasks(), s.Session("chat/c").Events)
 	}
 
 	s.data.gen, s.data.syncing = 2, true
-	s.push(push(t, "super.message", protocol.Message{ID: "m4", Seq: 4}))
+	s.afterSync(func() { s.update(chatEvent("c", "m4", 4)) })
 	s.synced(2, Snapshot{}, errors.New("offline"))
-	if len(s.MessagesInChat("")) != 2 || s.data.syncing || len(r.errs) != 1 {
-		t.Fatalf("after a failed reload: messages %d syncing %v errors %v", len(s.MessagesInChat("")), s.data.syncing, r.errs)
+	if len(s.Session("chat/c").Events) != 2 || s.data.syncing || len(r.errs) != 1 {
+		t.Fatalf("after a failed reload: messages %d syncing %v errors %v", len(s.Session("chat/c").Events), s.data.syncing, r.errs)
 	}
 	if !s.Loaded() || s.Conn().Err != nil {
 		t.Fatalf("a failed later reload changed the connection: %+v", s.Conn())
@@ -64,60 +64,12 @@ func TestOlderTaskPushIgnored(t *testing.T) {
 	}
 }
 
-func TestStreamPushes(t *testing.T) {
-	l := newLoop(t)
-	s := New(l.post)
-	s.Seed(Snapshot{
-		Agents:   []protocol.Agent{{ID: "a_sup", Role: "super", SessionID: "ses_s"}},
-		Sessions: map[string]Session{"ses_1": {}},
-	})
-	now := time.Now()
-	s.apply(push(t, "super.message", protocol.Message{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "On it."}))
-	s.apply(push(t, "super.message", protocol.Message{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "Fix the bug"}))
-	s.apply(push(t, "super.message", protocol.Message{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "Fix the bug"}))
-	if m := s.MessagesInChat(""); len(m) != 2 || m[0].ID != "m1" {
-		t.Fatalf("messages = %+v", m)
+func TestLegacyTranscriptPushIgnored(t *testing.T) {
+	s := New(newLoop(t).post)
+	s.Seed(Snapshot{Sessions: map[string]Session{"s": {}}})
+	s.apply(push(t, "super.message", map[string]string{"id": "m", "text": "old"}))
+	s.apply(push(t, "session.event", map[string]any{"session_id": "s", "event": ev(1, protocol.AgentMessage("a", "duplicate"))}))
+	if len(s.Session("chat/c").Events) > 0 || len(s.Session("s").Events) > 0 {
+		t.Fatal("accepted legacy transcript")
 	}
-
-	busy := func() bool { ch, _ := s.DefaultChat(); return ch.Busy }
-	superEvent := func(typ ir.EventType) {
-		s.apply(push(t, "session.event", protocol.SessionEventNote{Super: true, SessionID: "ses_s", Event: ir.Event{Type: typ}}))
-	}
-	superEvent(ir.TurnStarted)
-	if !busy() {
-		t.Fatal("Super Agent turn start left the chat idle")
-	}
-	superEvent(ir.TurnCompleted)
-	if busy() {
-		t.Fatal("Super Agent turn end left the chat busy")
-	}
-	superEvent(ir.TurnStarted)
-	superEvent(ir.CommandCompleted)
-	if busy() {
-		t.Fatal("Super Agent command end left the chat busy")
-	}
-
-	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", CreatedAt: now}
-	s.apply(push(t, "task", task))
-	tool := &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"go test ./..."}`), Output: "ok"}
-	for _, e := range []ir.Event{
-		{Seq: 1, Type: ir.TurnStarted, Turn: &ir.Turn{Cause: ir.CauseInput}},
-		{Seq: 2, Type: ir.ItemCompleted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusCompleted, Tool: tool}},
-		{Seq: 0, Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: "a1", Kind: "text", Text: "Fix"}},
-		{Seq: 0, Type: ir.ItemDelta, Delta: &ir.Delta{ItemID: "a1", Kind: "text", Text: "ed"}},
-		{Seq: 2, Type: ir.ItemStarted},
-	} {
-		s.apply(push(t, "session.event", protocol.SessionEventNote{SessionID: "ses_1", TaskID: "tsk_1", Agent: "coder", Event: e}))
-	}
-	ses := s.Session("ses_1")
-	if len(ses.Events) != 2 || ses.Live["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
-		t.Fatalf("events = %+v live = %+v", ses.Events, ses.Live)
-	}
-
-	task.State, task.Result = "done", "All tests pass."
-	s.apply(push(t, "task", task))
-	if ts := s.Tasks(); len(ts) != 1 || slices.ContainsFunc(ts, func(j protocol.Task) bool { return j.State.Active() }) {
-		t.Fatalf("tasks = %+v", ts)
-	}
-	l.idle()
 }

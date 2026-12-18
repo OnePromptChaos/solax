@@ -187,6 +187,39 @@ func TestWorkspaces(t *testing.T) {
 	f.has(t, locales.SideEmptyIn("solax"), "Review the auth change")
 }
 
+func TestAgentFilterAndCombination(t *testing.T) {
+	now := midday()
+	snap := remotetest.Snapshot(now)
+	snap.Tasks = append(snap.Tasks, protocol.Task{
+		ID: "tsk_4", AgentID: "a_rev", Agent: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
+	})
+	f := open(t, snap)
+	f.tt.Frame()
+
+	f.click(t, locales.SideFilterAgents())
+	f.has(t, "coder", "reviewer")
+	f.click(t, "reviewer")
+	f.has(t, "Check docs")
+	f.lacks(t, "Add a README to the repo", "You are doing a README pass")
+	if f.s.agent.Peek() != "reviewer" {
+		t.Fatalf("agent = %q, want reviewer", f.s.agent.Peek())
+	}
+
+	f.click(t, locales.SideFilterWorkspaces())
+	f.has(t, "reviewer", "Check docs")
+	f.click(t, "app")
+	f.has(t, "Review the auth change")
+	f.lacks(t, "Check docs")
+
+	f.click(t, "you-are-doing-a-readme-pass")
+	f.has(t, locales.SideEmptyInFor("reviewer", "you-are-doing-a-readme-pass"))
+
+	f.click(t, locales.ClearFilter())
+	if f.s.agent.Peek() != "" {
+		t.Fatalf("agent after clear = %q, want empty", f.s.agent.Peek())
+	}
+}
+
 func TestTileFlags(t *testing.T) {
 	f := open(t, remotetest.Snapshot(midday()))
 	f.inb.MarkUnread("tsk_2")

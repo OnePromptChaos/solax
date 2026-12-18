@@ -15,7 +15,8 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/runtime"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func tryCmd(g *globals) *cobra.Command {
@@ -73,7 +74,7 @@ func tryCmd(g *globals) *cobra.Command {
 						return nil
 					}
 					printEvent(out, e, g.json, raw)
-					if e.Type != ir.TurnCompleted {
+					if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateIdle); !ok {
 						continue
 					}
 					if len(inputs) == 0 {
@@ -97,12 +98,12 @@ func tryCmd(g *globals) *cobra.Command {
 }
 
 func send(ctx context.Context, s agent.Session, text string) error {
-	_, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: text})
+	_, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt(text, "")})
 	return err
 }
 
-func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
-	if e.Type == ir.ItemDelta && !deltas {
+func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
+	if protocol.ChannelOf(e.Update) == protocol.ChannelLive && !deltas {
 		return
 	}
 	if asJSON {
@@ -110,36 +111,125 @@ func printEvent(w io.Writer, e ir.Event, asJSON, deltas bool) {
 		fmt.Fprintln(w, string(b))
 		return
 	}
-	line := fmt.Sprintf("%4d %-16s", e.Seq, e.Type)
-	switch {
-	case e.Session != nil:
-		line += fmt.Sprintf(" %s %s model=%s", e.Session.Ref.Kind, e.Session.Ref.NativeID, e.Session.Model)
-		if e.Session.ExitCode != nil {
-			line += fmt.Sprintf(" exit=%d %s", *e.Session.ExitCode, e.Session.Reason)
+	line := fmt.Sprintf("%4d %-25s", e.Seq, e.Update.Tag())
+	switch u := e.Update.(type) {
+	case acp.SessionUpdateCustom:
+		l, _ := protocol.LifecycleOf(e.Update)
+		if l.Ref != nil {
+			line += fmt.Sprintf(" %s %s", l.Ref.Kind, l.Ref.NativeID)
 		}
-	case e.Turn != nil:
-		line += fmt.Sprintf(" %s%s", e.Turn.Cause, e.Turn.Status)
-		if e.Turn.Error != nil {
-			line += ": " + e.Turn.Error.Message
+		if l.ExitCode != nil {
+			line += fmt.Sprintf(" exit=%d %s", *l.ExitCode, l.Reason)
 		}
-	case e.Item != nil:
-		line += fmt.Sprintf(" %-13s %-11s", e.Item.Kind, e.Item.Status)
-		if t := e.Item.Tool; t != nil {
-			line += fmt.Sprintf(" %s[%s] %s", t.Name, t.Class, short(string(t.Input)))
-			if t.Output != "" {
-				line += " → " + short(t.Output)
+	case acp.SessionUpdateConfigOptionUpdate:
+		if model, ok := protocol.ModelOf(u); ok {
+			line += " model=" + model
+		}
+	case acp.SessionUpdateStateUpdate:
+		switch s := u.Value.(type) {
+		case acp.StateUpdateRunning:
+			line += " running " + string(protocol.CauseOf(s))
+		case acp.StateUpdateRequiresAction:
+			line += " requires_action"
+		case acp.StateUpdateIdle:
+			line += " " + s.Value.Tag()
+			switch end := s.Value.(type) {
+			case acp.IdleStateUpdateEndTurn:
+				line += tokens(end.Usage)
+			case acp.IdleStateUpdateCancelled:
+				line += tokens(end.Usage)
+			case acp.IdleStateUpdateError:
+				line += tokens(end.Usage)
+				if end.Error != nil {
+					line += ": " + end.Error.Message
+				}
 			}
-		} else {
-			line += " " + short(e.Item.Text)
 		}
-	case e.Delta != nil:
-		line += fmt.Sprintf(" %s %q", e.Delta.Kind, e.Delta.Text)
-	case e.Usage != nil:
-		line += fmt.Sprintf(" in=%d out=%d cache=%d $%.4f", e.Usage.Input, e.Usage.Output, e.Usage.CacheRead, e.Usage.CostUSD)
-	case e.Notice != nil:
-		line += fmt.Sprintf(" [%s] %s: %s", e.Notice.Level, e.Notice.Code, e.Notice.Message)
+	case acp.SessionUpdateUserMessage:
+		text := protocol.Text(u.Content.Or(nil))
+		if n := len(protocol.Images(u.Content.Or(nil))); n > 0 {
+			tag := "[image]"
+			if n > 1 {
+				tag = fmt.Sprintf("[%d images]", n)
+			}
+			if text == "" {
+				text = tag
+			} else {
+				text += " " + tag
+			}
+		}
+		line += " " + short(text)
+	case acp.SessionUpdateAgentMessage:
+		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateAgentThought:
+		line += " " + short(protocol.Text(u.Content.Or(nil)))
+	case acp.SessionUpdateSessionMessage:
+		line += fmt.Sprintf(" %s → %s %s", u.SenderSessionID.Or(""), u.RecipientSessionID.Or(""), short(protocol.Text(u.Content.Or(nil))))
+	case acp.SessionUpdateSubagentUpdate:
+		line += " " + childSummary(u)
+	case acp.SessionUpdateSessionMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateUserMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateAgentMessageChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateAgentThoughtChunk:
+		line += fmt.Sprintf(" %q", protocol.Text([]acp.ContentBlock{u.Content}))
+	case acp.SessionUpdateToolCallContentChunk:
+		line += fmt.Sprintf(" %q", protocol.ToolText([]acp.ToolCallContent{u.Content}))
+	case acp.SessionUpdateToolCallUpdate:
+		status, _ := u.Status.Get()
+		kind, _ := u.Kind.Get()
+		line += fmt.Sprintf(" %-11s %s[%s] %s", status, u.Name.Or(""), kind, short(string(u.RawInput)))
+		if out := protocol.ToolText(u.Content.Or(nil)); out != "" {
+			line += " → " + short(out)
+		}
+	case acp.SessionUpdateCompactionUpdate:
+		status, _ := u.Status.Get()
+		line += " " + string(status)
+	case acp.SessionUpdateAvailableCommandsUpdate:
+		line += fmt.Sprintf(" %d commands", len(u.AvailableCommands))
+	case acp.SessionUpdateNotice:
+		line += fmt.Sprintf(" [%s] %s: %s", u.Severity, protocol.NoticeCode(u), u.Title)
 	}
 	fmt.Fprintln(w, line)
+}
+
+func childSummary(u acp.SessionUpdateSubagentUpdate) string {
+	obj, _, _ := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
+	parts := []string{first(obj.Code, string(u.SessionID))}
+	if state, ok := u.State.Get(); ok {
+		name := state.Tag()
+		switch s := state.(type) {
+		case acp.StateUpdateRequiresAction:
+			name = "waiting"
+		case acp.StateUpdateIdle:
+			switch s.Value.(type) {
+			case acp.IdleStateUpdateEndTurn:
+				name = "done"
+			case acp.IdleStateUpdateCancelled:
+				name = "cancelled"
+			case acp.IdleStateUpdateError:
+				name = "failed"
+			}
+		}
+		parts = append(parts, T(name))
+	}
+	if title := u.Title.Or(""); title != "" {
+		parts = append(parts, short(title))
+	}
+	return strings.Join(parts, " ")
+}
+
+func tokens(u *acp.Usage) string {
+	if u == nil {
+		return ""
+	}
+	var cache uint64
+	if u.CachedReadTokens != nil {
+		cache = *u.CachedReadTokens
+	}
+	return fmt.Sprintf(" in=%d out=%d cache=%d", u.InputTokens, u.OutputTokens, cache)
 }
 
 func short(s string) string {

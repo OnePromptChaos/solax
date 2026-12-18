@@ -12,7 +12,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -268,7 +267,7 @@ func TestNewAgentOn(t *testing.T) {
 
 func TestRuntimes(t *testing.T) {
 	machines := sample().Machines
-	if got := readyRuntimes(probesOf(machines, "mbp")); !slices.Equal(got, []ir.Kind{"claude"}) {
+	if got := readyRuntimes(probesOf(machines, "mbp")); !slices.Equal(got, []protocol.Kind{"claude"}) {
 		t.Fatalf("ready runtimes of mbp = %q", got)
 	}
 	if got := readyRuntimes(probesOf(machines, "build-box")); len(got) < 2 || !slices.Contains(got, "claude") {

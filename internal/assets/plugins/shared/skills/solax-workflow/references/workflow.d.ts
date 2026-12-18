@@ -1,5 +1,4 @@
-// The API of a Solax workflow script. The server runs the script; the
-// Go tests check that the server gives exactly these methods and fields.
+// The Solax Workflow Runner script API.
 //
 // A script is one TypeScript module:
 //
@@ -21,8 +20,7 @@ interface Workflow {
   /** Lists the worker agents and whether they are online. */
   agents(): Promise<AgentInfo[]>;
 
-  /** Reads any Solax object by ID: tsk_, ses_, msg_, agt_, mch_. */
-  recall(id: string): Promise<RecalledObject>;
+  recall(type: RecalledObject["type"], id: string): Promise<RecalledObject>;
 
   /**
    * Starts a task in a new session of an agent and waits until its turn
@@ -32,14 +30,15 @@ interface Workflow {
   task(agent: string, prompt: string, opts?: TaskOpts): Promise<TaskOutcome>;
 
   /**
-   * Sends a follow-up to a finished task, in the same session, and waits
+   * Sends a follow-up to a finished task of this run in the same session and waits
    * until that turn ends. The agent keeps its context.
    */
   reply(taskId: string, text: string, opts?: TaskOpts): Promise<TaskOutcome>;
 
   /**
    * Asks whoever started the workflow and waits for the answer. With
-   * options, the answer is one of them.
+   * options, choice is one of them and text is an optional note.
+   * Without options, text holds the answer and choice is empty.
    */
   ask(prompt: string, options?: string[]): Promise<{ choice: string; text: string }>;
 
@@ -90,13 +89,13 @@ interface TaskOpts {
   loop?: string;           // loop name; default: the loop of wf.round
   round?: number;          // round in the loop, from 1; default: from wf.round
   maxRounds?: number;      // most rounds of the loop; default: from wf.round
-  stepKey?: string;        // custom step key; rarely needed
+  stepKey?: string;        // unique step key within this run
   failOnError?: boolean;   // default true
 }
 
 interface TaskOutcome {
   id: string;              // tsk_...
-  sessionId: string;       // ses_...
+  sessionId: string;       // opaque public task session ID
   agent: string;
   project: string;         // the project the task works in
   state: "done" | "failed" | "cancelled";
@@ -115,7 +114,7 @@ interface AgentInfo {
 
 interface RecalledObject {
   id: string;
-  type: string;
+  type: "agent" | "machine" | "project" | "message";
   summary: string;
   links?: Record<string, string>;  // relation -> ID
 }

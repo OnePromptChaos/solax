@@ -234,7 +234,7 @@ func StatusIconDynamic(state func() string, unread func() bool, size float32) ui
 		switch st {
 		case "queued":
 			ring(1.5, pal.TextFaint)
-		case "waiting":
+		case "waiting", "pending":
 			ring(1.5, pal.Attention)
 			var dot ui.Path
 			dot.Circle(cx, cy, rad*0.32)

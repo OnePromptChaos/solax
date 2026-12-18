@@ -12,9 +12,27 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+// startCommands reads the first events of s: the commands that s offers and
+// the start.
+func startCommands(t *testing.T, s agent.Session) []command.Command {
+	t.Helper()
+	e := <-s.Events()
+	u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
+	if !ok {
+		t.Fatalf("first event = %+v, want available_commands_update", e)
+	}
+	if e := <-s.Events(); protocol.LifecycleKind(e.Update.Tag()) != protocol.LifecycleStarted {
+		t.Fatalf("second event = %+v, want session_started", e)
+	}
+	return command.FromACP(u.AvailableCommands)
+}
 
 func fakeAppServer(t *testing.T, reject ...string) (bin, reqFile string) {
 	t.Helper()
@@ -45,7 +63,7 @@ func TestFullAccess(t *testing.T) {
 		d := New(Config{Binary: bin, StateDir: t.TempDir()})
 		spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Model: "gpt-5.3-codex", Effort: "high"}
 		if method == "thread/resume" {
-			spec.Resume = &ir.SessionRef{Kind: ir.KindCodex, NativeID: "th_1"}
+			spec.Resume = &protocol.SessionRef{Kind: protocol.KindCodex, NativeID: "th_1"}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		s, err := d.Start(ctx, spec)
@@ -53,7 +71,7 @@ func TestFullAccess(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi"}); err != nil {
+		if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", "")}); err != nil {
 			cancel()
 			t.Fatal(err)
 		}
@@ -191,7 +209,7 @@ func turnText(t *testing.T, params map[string]any) string {
 }
 
 func TestReminders(t *testing.T) {
-	in := ir.Input{Mode: ir.ModePrompt, Text: "hi", Reminders: []string{"[status] machine mac: offline"}}
+	in := protocol.Input{Mode: protocol.ModePrompt, Reminders: []string{"[status] machine mac: offline"}, PromptRequest: protocol.Prompt("hi", "")}
 	for _, older := range []bool{false, true} {
 		var reject []string
 		if older {
@@ -226,8 +244,8 @@ func TestReminders(t *testing.T) {
 			}
 			continue
 		}
-		if got != in.Text {
-			t.Errorf("turn text = %q, want %q", got, in.Text)
+		if got != in.Text() {
+			t.Errorf("turn text = %q, want %q", got, in.Text())
 		}
 		b, _ := json.Marshal(calls[0].Params)
 		want := `{"items":[{"content":[{"text":"[status] machine mac: offline","type":"input_text"}],"role":"developer","type":"message"}],"threadId":"th_1"}`
@@ -245,7 +263,7 @@ func TestRemindersWithoutText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Reminders: []string{"[task tsk_1] agent coder: done"}}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, Reminders: []string{"[task tsk_1] agent coder: done"}}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close(ctx)
@@ -298,46 +316,44 @@ done
 	}
 	defer s.Close(ctx)
 
-	started := <-s.Events()
-	if started.Type != ir.SessionStarted || len(started.Session.Commands) < 4 {
-		t.Fatalf("started = %+v, want supported and unsupported commands", started.Session)
+	cmds := startCommands(t, s)
+	if len(cmds) < 4 {
+		t.Fatalf("commands = %+v, want supported and unsupported commands", cmds)
 	}
-	if started.Session.Commands[2].Name != "demo-skill" || started.Session.Commands[2].Description != "Demo short" {
-		t.Fatalf("skill command = %+v", started.Session.Commands[2])
+	if cmds[2].Name != "demo-skill" || cmds[2].Description != "Demo short" {
+		t.Fatalf("skill command = %+v", cmds[2])
 	}
-	if resume, ok := ir.MatchCommand(started.Session.Commands, "resume"); !ok || resume.Unsupported != ir.UnsupportedTerminal {
+	if resume, ok := command.Match(cmds, "resume"); !ok || resume.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("resume command = (%+v, %v), want terminal unsupported", resume, ok)
 	}
 
-	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear", Ref: "c1"})
+	acc, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "c1")})
 	if err != nil || !acc.Handled || s.Ref().NativeID != "th_2" {
 		t.Fatalf("/clear alias = (%+v, %v), ref=%+v", acc, err, s.Ref())
 	}
 	var sawReset, sawDone bool
 	for !sawDone {
 		e := <-s.Events()
-		if e.Type == ir.SessionReset && e.Session.Ref.NativeID == "th_2" {
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "th_2" {
 			sawReset = true
 		}
-		if e.Type == ir.CommandCompleted {
-			sawDone = true
-		}
+		sawDone = agenttest.TurnEnded(e)
 	}
 	if !sawReset {
-		t.Fatal("missing SessionReset after /clear")
+		t.Fatal("missing session_reset after /clear")
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/resume", Ref: "c_unsup"})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/resume", "c_unsup")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/resume = (%+v, %v), want handled unsupported notice", acc, err)
 	}
 	var sawUnsup bool
 	for {
 		e := <-s.Events()
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "command_unsupported" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
-		if e.Type == ir.CommandCompleted {
+		if agenttest.TurnEnded(e) {
 			break
 		}
 	}
@@ -345,10 +361,10 @@ done
 		t.Fatal("missing command_unsupported notice for /resume")
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact", Ref: "c2"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "c2")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/demo-skill check auth", Ref: "c3"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/demo-skill check auth", "c3")}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close(ctx)
@@ -419,10 +435,10 @@ done
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "steer", Ref: "in_2"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("steer", "in_2")}); err != nil {
 		t.Fatalf("steer before turn/started: %v", err)
 	}
 	var steer request
@@ -438,16 +454,16 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			done = e.Type == ir.TurnCompleted && e.TurnID == "turn_1"
+			done = agenttest.TurnEnded(e) && e.TurnID == "turn_1"
 		case <-timeout:
-			t.Fatal("no TurnCompleted for turn_1")
+			t.Fatal("turn_1 did not end")
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "quick", Ref: "in_3"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("quick", "in_3")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too late", Ref: "in_4"}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("too late", "in_4")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer after the turn ended = %v, want ErrConflict", err)
 	}
 }
@@ -496,7 +512,7 @@ done
 	}
 	defer s.Close(ctx)
 
-	supported := func(cmds []ir.Command) []string {
+	supported := func(cmds []command.Command) []string {
 		var out []string
 		for _, c := range cmds {
 			if c.Supported() {
@@ -505,11 +521,11 @@ done
 		}
 		return out
 	}
-	if e := <-s.Events(); e.Type != ir.SessionStarted || !slices.Equal(supported(e.Session.Commands), []string{"new", "compact", "alpha"}) {
-		t.Fatalf("first event = %+v, want SessionStarted with supported [new compact alpha]", e)
+	if got := supported(startCommands(t, s)); !slices.Equal(got, []string{"new", "compact", "alpha"}) {
+		t.Fatalf("supported commands = %q, want [new compact alpha]", got)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "reload", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("reload", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var updates [][]string
@@ -517,8 +533,8 @@ done
 	for done := false; !done; {
 		select {
 		case e := <-s.Events():
-			if e.Type == ir.SessionUpdated {
-				updates = append(updates, supported(e.Session.Commands))
+			if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
+				updates = append(updates, supported(command.FromACP(u.AvailableCommands)))
 			}
 		case <-timeout:
 			done = true
@@ -662,21 +678,21 @@ done
 	defer s.Close(ctx)
 	<-s.Events()
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "in_1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawPromptMsg, sawTurnStart bool
 	for !(sawPromptMsg && sawTurnStart) {
 		e := <-s.Events()
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "in_1" {
+		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "in_1" {
 			sawPromptMsg = true
 		}
-		if e.Type == ir.TurnStarted {
+		if agenttest.TurnStarted(e) {
 			sawTurnStart = true
 		}
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus on BiuBot", Ref: "in_2"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("focus on BiuBot", "in_2")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -685,17 +701,109 @@ done
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	var userMsgs []ir.Item
+	var userMsgs []string
 	for {
 		e := <-s.Events()
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			userMsgs = append(userMsgs, *e.Item)
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
+			userMsgs = append(userMsgs, agenttest.ID(e.Update)+"="+agenttest.Text(e.Update))
 		}
-		if e.Type == ir.TurnCompleted {
+		if agenttest.TurnEnded(e) {
 			break
 		}
 	}
-	if len(userMsgs) != 1 || userMsgs[0].ID != "in_2" || userMsgs[0].Text != "focus on BiuBot" {
-		t.Fatalf("steer user messages = %+v, want single in_2", userMsgs)
+	if want := []string{"in_2=focus on BiuBot"}; !slices.Equal(userMsgs, want) {
+		t.Fatalf("steer user messages = %q, want %q", userMsgs, want)
+	}
+}
+
+func TestSetConfigUpdatesNextTurnAndResetsThread(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4"}}}\n' "$id"
+      ;;
+    *'"method":"thread/resume"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4"}}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1", Dir: dir, Model: "gpt-5.4", Effort: "medium",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg, ok := s.(agent.Configurable)
+	if !ok {
+		t.Fatal("codex session does not implement agent.Configurable")
+	}
+	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4-mini")
+	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "medium" {
+		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, "effort", "xhigh")
+	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "xhigh" {
+		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
+	}
+
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := <-s.Events()
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+
+	// Clearing explicit model resumes the thread without "model".
+	got, err = cfg.SetConfig(ctx, "model", "")
+	if err != nil || got.Model != "gpt-5.4" || got.Effort != "xhigh" {
+		t.Fatalf("reset model = %+v, %v", got, err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turnLine, resumeLine string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if strings.Contains(line, `"method":"turn/start"`) {
+			turnLine = line
+		}
+		if strings.Contains(line, `"method":"thread/resume"`) {
+			resumeLine = line
+		}
+	}
+	if !strings.Contains(turnLine, `"model":"gpt-5.4-mini"`) || !strings.Contains(turnLine, `"effort":"xhigh"`) {
+		t.Fatalf("turn/start = %s, want model=gpt-5.4-mini and effort=xhigh", turnLine)
+	}
+	if resumeLine == "" || strings.Contains(resumeLine, `"model":`) {
+		t.Fatalf("thread/resume = %s, want thread/resume without model", resumeLine)
 	}
 }

@@ -129,6 +129,17 @@ func (p *Page) Reset() {
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
+type syncKey struct {
+	rev   uint64
+	reset int
+	id    string
+}
+
+type viewKey struct {
+	id     string
+	create bool
+}
+
 func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavProjects())
 	rev := widget.Track(p.rem)
@@ -140,11 +151,6 @@ func (p *Page) View(r *ui.Route) {
 		return r.Query(key)
 	}
 
-	type syncKey struct {
-		rev   uint64
-		reset int
-		id    string
-	}
 	ui.Watch(func() syncKey {
 		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), id: query("id")}
 	}, func(sk, _ syncKey) {
@@ -161,10 +167,6 @@ func (p *Page) View(r *ui.Route) {
 		p.draft.sync(pr)
 	})
 
-	type viewKey struct {
-		id     string
-		create bool
-	}
 	ui.DynamicOn(func() viewKey {
 		return viewKey{id: query("id"), create: query("new") != ""}
 	}, func(k viewKey) {
@@ -396,12 +398,13 @@ func (p *Page) askRemove(rt *ui.Router, id, name string) {
 	})
 }
 
+type formKey struct {
+	rev     uint64
+	machine string
+}
+
 func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	f := &p.form
-	type formKey struct {
-		rev     uint64
-		machine string
-	}
 	ui.Watch(func() formKey { return formKey{rev: rev.Get(), machine: f.machine.Get()} }, func(fk, _ formKey) {
 		machines := approved(p.rem.Machines())
 		if !slices.Contains(machines, fk.machine) && len(machines) > 0 {

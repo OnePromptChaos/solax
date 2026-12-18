@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -37,14 +38,17 @@ type subscription struct {
 }
 
 type State struct {
+	Version      string
 	OnTaskEnded  func(j protocol.Task, notify bool)
 	OnRunStopped func(w protocol.Workflow, notify bool)
+	OnRunPending func(w protocol.Workflow)
 	OnChanged    func()
 	OnSynced     func(first bool)
 	OnError      func(error)
 
 	post    func(func())
 	client  *client.Client
+	link    *connection
 	ctx     context.Context
 	cancel  context.CancelFunc
 	drop    context.CancelFunc
@@ -58,10 +62,13 @@ type data struct {
 	loaded  bool
 	gen     int
 	syncing bool
-	held    []protocol.Push
+	held    []func()
 
+	objects   map[string]protocol.ACPObject
+	ids       map[objectKey]string
+	cwds      map[string]acp.AbsolutePath
+	firstChat string
 	chats     []protocol.Chat
-	logs      map[string]*chatLog
 	creating  bool
 	tasks     []protocol.Task
 	extra     map[string]*entry[protocol.Task]
@@ -71,12 +78,16 @@ type data struct {
 	workflows protocol.WorkflowList
 	items     map[string]*entry[protocol.WorkflowItem]
 	sessions  map[string]*session
+	drafts    map[string]*submission
 	tick      uint64
 }
 
 func newData() data {
 	return data{
-		logs:     map[string]*chatLog{},
+		objects:  map[string]protocol.ACPObject{},
+		cwds:     map[string]acp.AbsolutePath{},
+		drafts:   map[string]*submission{},
+		ids:      map[objectKey]string{},
 		extra:    map[string]*entry[protocol.Task]{},
 		items:    map[string]*entry[protocol.WorkflowItem]{},
 		sessions: map[string]*session{},
@@ -130,6 +141,7 @@ func (s *State) reset(c Conn) {
 	if s.cancel != nil {
 		s.cancel()
 	}
+	s.unlink()
 	s.client, s.ctx, s.cancel, s.drop = nil, nil, nil, nil
 	c.ID = s.conn.ID + 1
 	s.conn = c
@@ -141,6 +153,23 @@ func (s *State) Conn() Conn { return s.conn }
 func (s *State) Loaded() bool { return s.data.loaded }
 
 func (s *State) Do(work func(ctx context.Context, c *client.Client) (apply func(), err error), done func(error)) {
+	c := s.client
+	s.do(nil, func(ctx context.Context) (func(), error) { return work(ctx, c) }, done)
+}
+
+func (s *State) rpc(work func(context.Context, *client.ACP) (func(), error), done func(error)) {
+	link := s.link
+	if link == nil {
+		s.fail(ErrNoClient)
+		if done != nil {
+			done(ErrNoClient)
+		}
+		return
+	}
+	s.do(link, func(ctx context.Context) (func(), error) { return work(ctx, link.wire) }, done)
+}
+
+func (s *State) do(link *connection, work func(context.Context) (func(), error), done func(error)) {
 	if s.client == nil {
 		s.fail(ErrNoClient)
 		if done != nil {
@@ -148,13 +177,13 @@ func (s *State) Do(work func(ctx context.Context, c *client.Client) (apply func(
 		}
 		return
 	}
-	c, id, parent := s.client, s.conn.ID, s.ctx
+	id, parent := s.conn.ID, s.ctx
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
-		apply, err := work(ctx, c)
+		apply, err := work(ctx)
 		s.post(func() {
-			stale := s.conn.ID != id
+			stale := s.conn.ID != id || (link != nil && s.link != link)
 			switch {
 			case stale:
 				err = ErrStale
@@ -196,35 +225,33 @@ func (s *State) feed(ctx context.Context, c *client.Client, id uint64) {
 			s.notify()
 		})
 		attempt, drop := context.WithCancel(ctx)
-		ready := false
-		err := c.StreamReady(attempt, func() {
-			ready = true
+		link := newConnection()
+		err := link.dial(attempt, c, s, id)
+		if err == nil {
+			backoff = time.Second
 			s.on(id, func() {
 				s.conn = Conn{ID: id, State: Connected, Server: server}
-				s.drop = drop
+				s.link, s.drop = link, drop
 				s.Reload()
 				s.notify()
 			})
-		}, func(p protocol.Push) {
-			s.on(id, func() { s.push(p) })
-		})
+			err = link.wire.Wait()
+		}
 		dropped := attempt.Err() != nil
 		drop()
 		if ctx.Err() != nil {
 			return
 		}
-		if !dropped {
-			if ready {
-				backoff = time.Second
-			}
-			if err == nil {
-				err = ErrStreamClosed
-			}
-			s.on(id, func() {
+		s.on(id, func() {
+			if !dropped {
+				if err == nil {
+					err = ErrStreamClosed
+				}
 				s.conn = Conn{ID: id, State: Disconnected, Server: server, Err: err}
-				s.notify()
-			})
-		}
+			}
+			s.unlink()
+			s.notify()
+		})
 		select {
 		case <-ctx.Done():
 			return

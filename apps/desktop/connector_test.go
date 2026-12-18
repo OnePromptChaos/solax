@@ -10,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -38,7 +39,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	cn2 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn2, nil)
 	tt = ui.NewTester(cn2.sh.View, 1360, 860)
-	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.Chat || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
+	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.ChatPath("cht_main") || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
 		t.Fatalf("restored %q beside %q: %q", loc, cn2.sh.Location(), tt.Texts())
 	}
 	cn2.sh.Open(route.Workflow("wfl_1"))
@@ -53,7 +54,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	cn3 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn3, nil)
 	tt = ui.NewTester(cn3.sh.View, 1360, 860)
-	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.Chat || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
+	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.ChatPath("cht_main") || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
 		t.Fatalf("after the server moved: location %q: %q", cn3.sh.Location(), tt.Texts())
 	}
 }
@@ -139,7 +140,7 @@ func TestSwitchResetsPages(t *testing.T) {
 		return a
 	}
 	const agentName, projectName = "coder", "my-app"
-	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", `{"goal": "…"}`
+	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", "goal"
 
 	ask, more := locales.ChatPlaceholder(), locales.TaskFollowUp("coder")
 	open(route.Chat)
@@ -157,8 +158,10 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("follow-up draft %q before the switch: %q", value(more), tt.Texts())
 	}
 	open(route.Workflow("fix-until-pass"))
-	click(args)
-	tt.Type("{}")
+	tt.Scroll(ui.Point{X: 1100, Y: 200}, 0, 600)
+	tt.Frame()
+	tt.ClickAt(textField(args).Bounds.Center())
+	tt.Type("add tests")
 	open(route.NewAgent)
 	tt.ClickAt(textField(agentName).Bounds.Center())
 	tt.Type("writer")
@@ -187,14 +190,14 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("pair code = %q before the switch", value(code))
 	}
 	open(route.Workflow("fix-until-pass"))
-	if value(args) != "{}" {
-		t.Fatalf("workflow arguments = %q before the switch", value(args))
+	if got := textField(args).Value; got != "add tests" {
+		t.Fatalf("workflow arguments = %q before the switch", got)
 	}
-	open(route.Task("tsk_1"))
-	click(locales.TaskCancel())
+	open(route.Workflow("wfl_1"))
+	click(locales.WorkflowCancel())
 	cn.sh.Run("palette.open")
 	tt.Frame()
-	if !tt.HasText(locales.TaskCancelQuestion()) || !tt.HasText(locales.PaletteActions()) {
+	if !tt.HasText(locales.WorkflowCancelQuestion()) || !tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("no dialogs before the switch: %q", tt.Texts())
 	}
 
@@ -203,7 +206,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	}
 	cn.switchProfile(work.Name, work.Server)
 	tt.Frame()
-	if tt.HasText(locales.TaskCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
+	if tt.HasText(locales.WorkflowCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
 	open(route.Chat)
@@ -227,8 +230,10 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("pair code = %q after the switch", value(code))
 	}
 	open(route.Workflow("fix-until-pass"))
-	if value(args) != "" {
-		t.Fatalf("workflow arguments = %q after the switch", value(args))
+	tt.Scroll(ui.Point{X: 1100, Y: 200}, 0, 600)
+	tt.Frame()
+	if got := textField(args).Value; got != "" {
+		t.Fatalf("workflow arguments = %q after the switch", got)
 	}
 	open(route.Settings)
 	if value("local") != work.Name || value(url) != work.Server {
@@ -267,5 +272,37 @@ func TestUnreadAcrossRestart(t *testing.T) {
 	cn2.rem.UpsertTask(protocol.Task{ID: "b", State: "failed", UpdatedAt: time.Now().Add(2 * time.Minute)})
 	if !cn2.inb.Unread("b") {
 		t.Fatalf("after the push unread = %v", cn2.inb.IDs())
+	}
+}
+
+func TestAutoOpenPendingWorkflow(t *testing.T) {
+	cn := sampleConnector(t)
+	cn.sh.Replace(route.Chat)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	tt.Frame()
+
+	now := time.Now()
+	saved := remotetest.Snapshot(now).Items["fix-until-pass"].Saved
+	pending := protocol.Workflow{
+		ID:          "wfl_auto",
+		Name:        saved.Name,
+		Title:       saved.Name,
+		RequestedBy: "super",
+		State:       protocol.WorkflowPending,
+		Source:      saved.Source,
+		Meta:        saved.Meta,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	cn.rem.UpsertWorkflow(pending)
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	loc, shown := cn.sh.Panel()
+	if !shown || loc != route.Workflow("wfl_auto") {
+		t.Fatalf("panel after pending workflow push = (%q, %v), want (%q, true)", loc, shown, route.Workflow("wfl_auto"))
+	}
+	if !tt.HasText(locales.TagReview()) {
+		t.Fatalf("sidebar missing Review tag for pending workflow: %q", tt.Texts())
 	}
 }

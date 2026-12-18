@@ -11,7 +11,11 @@ the result comes back to the Super Agent, and it replies to you.
 Solax takes ideas from [Multica](https://multica.ai), [Alma](https://alma.now),
 [Kero](https://kero.sh), and other great apps.
 
+Thanks to EGOIST and the [MyGo](https://github.com/egoist/mygo) contributors
+for the toolkit we use to build the native macOS interface in Go.
+
 > **Status:** early work.
+> **THERE WILL BE BREAKING CHANGES.**
 
 ## How it works
 
@@ -110,8 +114,9 @@ Without `--project`, Solax launches a new project for the task in
 adds the text to the turn that runs now. `solax task events <task-id>`
 prints the stored agent events of a task.
 
-To follow everything live, run `solax watch`. To see any object and the
-IDs of related objects, run `solax recall <id>`.
+To follow everything live, run `solax watch`. To see an agent and its
+machine ID, run `solax recall --agent <id>`. Use one of `--agent`,
+`--machine`, `--project`, or `--message` with the full ID.
 
 Use the task number from `solax task list`. The full task ID still works.
 The number is unique for each owner.
@@ -158,14 +163,25 @@ error.
 
 ## Workflows
 
-A workflow is a TypeScript script that runs on the server in a sandbox.
-It starts tasks with `wf.task`, runs them at the same time with
+A workflow is a TypeScript script. The server starts a separate process
+from the same `solax` executable for each active run. The runner uses
+the embedded Go engine and talks to the server over [ACP stdio](api/workflow.md).
+You do not need Node.js, npm or a separate runner installation.
+
+The script starts tasks with `wf.task`, runs them at the same time with
 `wf.parallel`, and asks you a question with `wf.ask`.
+
+If the runner exits unexpectedly, the server can replace it up to three
+times. Recovery keeps the same run ID, the original deadline and the
+recorded order of parallel results. The server reuses committed tasks
+and answers. A script error ends the run.
 
 ```sh
 solax workflow run review.ts --args '{"pkg":"internal/auth"}'
 solax workflow list
-solax workflow answer <wfl-id> "<choice>"
+solax workflow list <wfl-id>
+solax workflow answer <wfl-id> --step <key> "<choice>" [--text "<note>"]
+solax workflow answer <wfl-id> --step <key> --text "<answer>"
 solax workflow cancel <wfl-id>
 ```
 
@@ -177,9 +193,10 @@ phase. Each run keeps its plan. `solax workflow list <wfl-id>` prints
 it, and the desktop app shows each phase as done, running, planned,
 skipped or not reached.
 
-`solax workflow run --resume <wfl-id>` starts a new run that reuses the
-successful steps of an earlier run and does the failed tasks again, for
-example after an agent or its model was down. It uses the script and the
+`solax workflow run --resume <wfl-id>` starts a new run. It reuses matching
+successful task and reply results. Questions and timers start again.
+Only tasks from the current run can receive new replies. Use a fresh
+`stepKey` to start a new task. By default the new run uses the script and the
 `--args` of the earlier run. Give a file to run a fixed script, or
 `--args` to change the args.
 
@@ -291,18 +308,60 @@ go test -race ./...
 go run tools/stripcomments/main.go cmd internal pkg
 ```
 
-Go, SQL, JS and TOML sources have no comments. The last command reports
-comments; `-write` removes them. For the desktop app, see
+Keep Go, SQL, JS and TOML sources free of comments. The last command
+reports comments. Use `-write` to remove them. It preserves Go directives
+and sqlc query annotations. For the desktop app, see
 [`apps/desktop/README.md`](apps/desktop/README.md).
 
 Commit messages use [Conventional Commits](https://www.conventionalcommits.org/).
+
+### SQLite queries
+
+Write server queries in [SQL files](internal/server/model/queries).
+For a schema change, add a [migration](internal/server/model/migrations).
+Set column types in [sqlc.yaml](internal/server/model/sqlc.yaml).
+Run these commands from the repository root.
+
+```sh
+go generate ./internal/server/model
+go test ./internal/server/model/... ./internal/server/service
+```
+
+The generator applies all SQL and Go migrations to an empty SQLite
+database in memory. It writes `schema.sql` and runs the sqlc version
+pinned in [generate.go](internal/server/model/generate.go). Include
+`schema.sql` and the generated `*.sql.go` files in the same commit.
+The pull request check repeats generation and checks for changes.
+
+Use `model.Read` for a single read. Use `model.Snapshot` for reads that
+must see the same data. Use `model.Atomic` for a write transaction.
+Both callbacks receive a `*model.Queries` bound to the transaction.
+Inside a callback, check for `sql.ErrNoRows` when a row can be absent.
+The transaction maps database errors when the callback returns.
+
+Declare timestamps as `DATETIME NOT NULL`. sqlc generates `time.Time`.
+Both database connections use `_time_format=sqlite` and `_timezone=UTC`.
+Migration 24 converts Unix milliseconds to UTC text. It maps the old
+value `0` to Go's zero time. Back up the database before the upgrade.
+Older servers cannot open the upgraded database.
+
+Migration 25 stores workflow questions, UTC wake times and task turns
+separately. Finish active workflows before upgrading. Earlier task steps
+lack the project fingerprint and input binding needed for safe replay.
+Upgrade the server, CLI and desktop together. Answers require a step key.
+
+Migration 26 records the current runner generation and result order.
+Finish active runs before upgrading from version 25. If an active run
+has two or more completed or failed steps, version 25 cannot tell which
+result the script saw first. Recovery marks that run as failed and
+preserves its history. Review its effects before starting another run.
 
 ## Credits
 
 - [Multica](https://multica.ai): server, local daemon and
   CLI; agents use the same CLI as humans.
+- EGOIST's [MyGo module](https://github.com/egoist/mygo/blob/main/go.mod)
+  provides `ui` for the desktop interface and `i18n` for translations.
 - [Kero](https://kero.sh) by EGOIST: the desktop layout,
   palettes and themes.
-- [MyGo](https://github.com/egoist/mygo) by EGOIST: the native UI
-  toolkit that the desktop app is built with.
 - [Alma](https://alma.now), and other great apps.

@@ -20,9 +20,8 @@ const (
 	maxSidebar     = 440
 
 	defaultPanel = 460
-	minPanel     = 340
-	maxPanel     = 960
-	minMain      = 380
+	minPanel     = 300
+	minMain      = 320
 	panelShare   = 0.45
 )
 
@@ -44,7 +43,7 @@ func loadLook(store *local.Store) look {
 	if l.PanelWidth == 0 {
 		l.PanelWidth = defaultPanel
 	}
-	l.PanelWidth = min(max(l.PanelWidth, minPanel), maxPanel)
+	l.PanelWidth = max(l.PanelWidth, minPanel)
 	if !theme.Valid(l.Theme) {
 		l.Theme = theme.Default
 	}

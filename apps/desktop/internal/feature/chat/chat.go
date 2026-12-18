@@ -16,8 +16,9 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -135,8 +136,9 @@ func (p *Page) View(r *ui.Route) {
 				return locales.ChatQueued()
 			case busy.Get():
 				return locales.ChatWorking()
-			case len(p.rem.MessagesInChat(ch.ID)) > 0:
-				return locales.ChatMessages(len(p.rem.MessagesInChat(ch.ID)))
+			}
+			if n := p.rem.ChatSession(ch).MessageCount(); n > 0 {
+				return locales.ChatMessages(n)
 			}
 			return ""
 		},
@@ -152,12 +154,6 @@ func (p *Page) View(r *ui.Route) {
 					}
 				})
 			})
-			ui.Show(ready, func() {
-				ui.Dynamic(func() {
-					_ = rev.Get()
-					widget.Button(locales.ChatNew(), widget.PlainButton, p.rem.CreatingChat(), p.newChat)
-				})
-			})
 		},
 	})
 
@@ -166,9 +162,9 @@ func (p *Page) View(r *ui.Route) {
 		if !found {
 			return nil
 		}
-		ses := p.rem.Session(ch.SessionID)
+		ses := p.rem.ChatSession(ch)
 		return transcript.WithWorking(
-			transcript.ChatBlocks(p.rem.MessagesInChat(ch.ID), ses.Events, transcript.LiveItems(ses.Live), ch.Busy, ses.Inputs...),
+			transcript.ChatBlocks(ses.Events, ses.Live, ch.Busy, ses.Inputs...),
 			busy.Get(),
 		)
 	}, func() {
@@ -181,11 +177,11 @@ func (p *Page) View(r *ui.Route) {
 	widget.PendingTray(widget.PendingSpec{
 		Inputs: func() []protocol.PendingInput {
 			ch, _ := selected()
-			return p.rem.Session(ch.SessionID).Inputs
+			return p.rem.ChatSession(ch).Inputs
 		},
 		CanSteer: func() bool {
 			ch, _ := selected()
-			return ch.Busy && p.rem.SuperCanSteer(ch.SessionID)
+			return ch.Busy && p.rem.SuperCanSteer()
 		},
 		Steer: func(id string) {
 			ch, _ := selected()
@@ -201,9 +197,9 @@ func (p *Page) View(r *ui.Route) {
 		Key:         "composer",
 		Placeholder: locales.ChatPlaceholder(),
 		Draft:       st.draft,
-		Commands: func() []ir.Command {
+		Commands: func() []command.Command {
 			ch, _ := selected()
-			return p.rem.SuperCommands(ch.SessionID)
+			return p.rem.SuperCommands(ch)
 		},
 		Disabled: func() bool { return !ready.Get() },
 		Busy:     st.sending.Get,
@@ -213,23 +209,43 @@ func (p *Page) View(r *ui.Route) {
 		Stop:     func() { p.interrupt(id) },
 		Info: func() {
 			ui.Show(ready, func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					ui.Icon(icon.Sparkles).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted))
-					ui.Text(func() string {
-						_ = rev.Get()
-						sa, _ := p.rem.SuperAgent()
-						return locales.ChatAgentOn(sa.Name, sa.Machine)
-					}).Selectable().Style(
-						s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				machine := ui.NewMemo(func() string {
+					_ = rev.Get()
+					sa, _ := p.rem.SuperAgent()
+					return sa.Machine
+				})
+				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					widget.MetaItem(
+						func() *ui.SVG { return icon.Sparkles },
+						locales.NavChat,
+						s.NoShrink(true),
 					)
+					ui.Show(func() bool { return machine.Get() != "" }, func() {
+						widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
+					})
 				})
 			})
 		},
 		Trailing: func() {
 			ui.Show(ready, func() {
-				widget.ModelChip(func() widget.RuntimeModel {
-					ch, _ := selected()
-					return widget.RuntimeModel(p.rem.ChatModel(ch))
+				widget.SessionConfigChip(widget.SessionConfigSpec{
+					Model: func() widget.RuntimeModel {
+						ch, _ := selected()
+						return widget.RuntimeModel(p.rem.ChatModel(ch))
+					},
+					Models: func() []protocol.ModelInfo {
+						ch, _ := selected()
+						return p.rem.ChatModels(ch)
+					},
+					Editable: func() bool {
+						ch, ok := selected()
+						return ok && p.rem.CanConfigureChat(ch)
+					},
+					Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+						if ch, ok := p.resolveChat(id); ok {
+							p.rem.SetChatConfig(ch, configID, value, done)
+						}
+					},
 				})
 			})
 		},
@@ -247,13 +263,12 @@ func (p *Page) renameDialog(id string, open *ui.Signal[bool], title *ui.Signal[s
 			return
 		}
 		saving.Set(true)
-		p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-			chat, err := c.RenameSuperChat(ctx, id, proposed)
-			return func() {
-				p.rem.UpsertChat(chat)
+		p.rem.RenameChat(id, proposed, func(err error) {
+			saving.Set(false)
+			if err == nil {
 				open.Set(false)
-			}, err
-		}, func(error) { saving.Set(false) })
+			}
+		})
 	}
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(theme.Overlay))
@@ -334,14 +349,6 @@ func (p *Page) suggestionCard(i int, sg suggestion, draft *ui.Signal[string]) {
 	})
 }
 
-func (p *Page) newChat() {
-	p.rem.CreateChat(func(ch protocol.Chat) {
-		if p.open != nil {
-			p.open(route.ChatPath(ch.ID))
-		}
-	})
-}
-
 func (p *Page) send(id, text string) {
 	ch, ok := p.resolveChat(id)
 	if !ok {
@@ -352,19 +359,13 @@ func (p *Page) send(id, text string) {
 		return
 	}
 	before := st.draft.Peek()
-	wasBusy := ch.Busy || ch.Queued
 	st.sending.Set(true)
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		m, err := c.SendToSuperChat(ctx, ch.ID, text, "")
-		return func() {
-			if st.draft.Peek() == before {
-				st.draft.Set("")
-			}
-			if !wasBusy {
-				p.rem.AddMessage(m)
-			}
-		}, err
-	}, func(error) { st.sending.Set(false) })
+	p.rem.SendChat(ch, text, func(err error) {
+		st.sending.Set(false)
+		if err == nil && st.draft.Peek() == before {
+			st.draft.Set("")
+		}
+	})
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {
@@ -389,7 +390,5 @@ func (p *Page) interrupt(id string) {
 		return
 	}
 	st.stopping = true
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		return nil, c.InterruptSuperChat(ctx, ch.ID)
-	}, func(error) { st.stopping = false })
+	p.rem.InterruptChat(ch, func(error) { st.stopping = false })
 }

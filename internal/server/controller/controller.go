@@ -8,6 +8,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/middleware"
+	"github.com/austiecodes/solax/internal/server/model"
 )
 
 func bind(c *gin.Context, v any) bool {
@@ -28,7 +29,7 @@ func bindQuery(c *gin.Context, v any) bool {
 
 func reply(c *gin.Context, code int, v any, err error) {
 	if err != nil {
-		middleware.Abort(c, err)
+		middleware.Abort(c, model.DBError(err))
 		return
 	}
 	if v == nil {

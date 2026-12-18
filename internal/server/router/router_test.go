@@ -13,12 +13,11 @@ import (
 
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/server/desktop"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/router"
 	"github.com/austiecodes/solax/internal/server/service"
-	"github.com/austiecodes/solax/internal/server/stream"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -39,7 +38,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 	}
 	defer model.Close()
 	auth.SetSecret([]byte("secret"))
-	srv := httptest.NewServer(router.New(http.NotFoundHandler(), stream.New()))
+	srv := httptest.NewServer(router.New(http.NotFoundHandler(), desktop.New()))
 	defer srv.Close()
 
 	owner, err := service.InitOwner(ctx)
@@ -64,7 +63,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("register = %+v, %v", reg, err)
 	}
 	cl, err := auth.Verify(ctx, machineToken)
-	if err != nil || cl.Kind != auth.KindMachine || string(cl.Subject) != reg.MachineID {
+	if err != nil || cl.Kind != auth.KindMachine || cl.Subject != reg.MachineID {
 		t.Fatalf("machine claims = %+v, %v", cl, err)
 	}
 	if code := status(t, client.New(srv.URL, machineToken).Ping(ctx)); code != http.StatusForbidden {
@@ -83,13 +82,13 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := service.MachineConnected(ctx, model.ID(reg.MachineID), protocol.Hello{Runtimes: []protocol.RuntimeProbe{
-		{Kind: ir.KindClaude, OK: true}, {Kind: ir.KindCodex, OK: true}}}); err != nil {
+	if err := service.MachineConnected(ctx, reg.MachineID, protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{
+		{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range []protocol.CreateAgentRequest{
-		{Machine: "mac", Name: "backend", Runtime: ir.KindClaude, Description: "Go backend"},
-		{Machine: reg.MachineID, Name: "infra", Runtime: ir.KindCodex},
+		{Machine: "mac", Name: "backend", Runtime: protocol.KindClaude, Description: "Go backend"},
+		{Machine: reg.MachineID, Name: "infra", Runtime: protocol.KindCodex},
 	} {
 		if _, err := c.CreateAgent(ctx, a); err != nil {
 			t.Fatalf("create agent %s: %v", a.Name, err)
@@ -104,12 +103,18 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("agents = %+v, %v", agents, err)
 	}
 
-	obj, err := c.Recall(ctx, agents[0].ID)
+	obj, err := c.Recall(ctx, "agent", agents[0].ID)
 	if err != nil || obj.Type != "agent" || obj.Links["machine"] != reg.MachineID {
 		t.Fatalf("recall = %+v, %v", obj, err)
 	}
+	if _, err := c.Recall(ctx, "machine", agents[0].ID); status(t, err) != http.StatusNotFound {
+		t.Fatalf("wrong object type: %v", err)
+	}
+	if _, err := c.Recall(ctx, "unknown", agents[0].ID); status(t, err) != http.StatusBadRequest {
+		t.Fatalf("unsupported object type: %v", err)
+	}
 
-	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Task: "tsk_1"})
+	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,19 +128,19 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if _, err := worker.Tasks(ctx, 0); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker tasks: %v", err)
 	}
-	if _, err := worker.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "w2", Runtime: ir.KindClaude}); status(t, err) != http.StatusForbidden {
+	if _, err := worker.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "w2", Runtime: protocol.KindClaude}); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker creates an agent: %v", err)
 	}
 
-	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: model.ID(agents[0].ID), Super: true})
+	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Super: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	super := client.New(srv.URL, superToken)
-	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "tester", Runtime: ir.KindClaude, Description: "Go tests"}); err != nil {
+	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "tester", Runtime: protocol.KindClaude, Description: "Go tests"}); err != nil {
 		t.Fatalf("super creates a worker agent: %v", err)
 	}
-	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "router", Runtime: ir.KindClaude, Super: true}); status(t, err) != http.StatusForbidden {
+	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "router", Runtime: protocol.KindClaude, Super: true}); status(t, err) != http.StatusForbidden {
 		t.Fatalf("super creates a Super Agent: %v", err)
 	}
 	desc := "x"

@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"strings"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -59,23 +57,36 @@ func (p *Page) runDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
 					p.resume(peekRun())
 				})
 			})
-			ui.Show(func() bool { return run().State.Active() }, func() {
+			ui.Show(func() bool { return run().State.Active() && p.rem.CanCancelWorkflow(run()) }, func() {
 				widget.Button(locales.WorkflowCancel(), widget.PlainButton, false, func() {
-					p.cancel(peekRun().ID)
+					p.cancel(peekRun())
 				})
 			})
 		},
 	}, func() {
 		scroll := ui.NewScrollState()
 		var lastFocus string
+		answers := make(map[string]*ui.Signal[string])
 		ui.Dynamic(func() {
 			w := run()
 			tl := buildTimeline(w)
 			if len(tl.phases) > 0 {
 				p.progress(tl, rt, scroll, &lastFocus)
 			}
-			if q, ok := openQuestion(w); ok && w.State == protocol.WorkflowWaiting {
-				p.questionView(w.ID, q)
+			if w.State.Active() {
+				for _, step := range w.Steps {
+					if step.Kind != "ask" || step.State != protocol.StepPending {
+						continue
+					}
+					q, ok := p.rem.Question(w.ID, step)
+					if !ok {
+						continue
+					}
+					if answers[step.Key] == nil {
+						answers[step.Key] = ui.NewSignal("")
+					}
+					p.questionView(w.ID, step.Key, q, answers[step.Key])
+				}
 			}
 			if w.State == protocol.WorkflowFailed {
 				p.failureCallout(w, tl, rt)
@@ -210,44 +221,29 @@ func resultText(raw json.RawMessage) string {
 	return b.String()
 }
 
-type question struct {
-	Prompt  string   `json:"prompt"`
-	Options []string `json:"options"`
-}
-
-func openQuestion(w protocol.Workflow) (question, bool) {
-	for _, st := range w.Steps {
-		if st.Kind != "ask" || st.State != protocol.StepPending {
-			continue
-		}
-		var q question
-		if json.Unmarshal([]byte(st.Target), &q) == nil {
-			return q, true
-		}
-	}
-	return question{}, false
-}
-
-func (p *Page) questionView(id string, q question) {
+func (p *Page) questionView(id, key string, q protocol.WorkflowQuestion, answer *ui.Signal[string]) {
+	sending := ui.NewSignal(false)
 	send := func(choice, note string) {
-		p.busy.Set(true)
-		p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-			nw, err := c.AnswerWorkflow(ctx, id, choice, note)
-			return func() {
-				p.answer.Set("")
-				p.rem.UpsertWorkflow(nw)
-			}, err
-		}, func(error) { p.busy.Set(false) })
+		sending.Set(true)
+		p.rem.AnswerWorkflow(id, protocol.AnswerRequest{StepKey: key, Choice: choice, Text: note}, func(err error) {
+			sending.Set(false)
+			if err == nil {
+				answer.Set("")
+			}
+		})
 	}
-	widget.Section("question", widget.SectionSpec{
+	widget.Section("question-"+key, widget.SectionSpec{
 		Title: locales.WorkflowQuestion(),
 		Lead:  func() { widget.Avatar(icon.Workflow, widget.MarkWarn) },
 		Footer: func() {
+			widget.Button(locales.Dismiss(), widget.PlainButton, sending, func() {
+				p.rem.DeclineWorkflow(id, key)
+			})
 			if len(q.Options) == 0 {
 				widget.Button(locales.WorkflowAnswer(), widget.PrimaryButton, func() bool {
-					return p.busy.Get() || strings.TrimSpace(p.answer.Get()) == ""
+					return sending.Get() || strings.TrimSpace(answer.Get()) == ""
 				}, func() {
-					send(strings.TrimSpace(p.answer.Peek()), "")
+					send("", strings.TrimSpace(answer.Peek()))
 				})
 				return
 			}
@@ -257,8 +253,8 @@ func (p *Page) questionView(id string, q question) {
 				if i == 0 {
 					kind = widget.PrimaryButton
 				}
-				widget.Button(o, kind, p.busy, func() {
-					send(o, strings.TrimSpace(p.answer.Peek()))
+				widget.Button(o, kind, sending, func() {
+					send(o, strings.TrimSpace(answer.Peek()))
 				})
 			}
 		},
@@ -271,7 +267,7 @@ func (p *Page) questionView(id string, q question) {
 		if len(q.Options) > 0 {
 			help = locales.WorkflowNoteHelp()
 		}
-		widget.StackRow("answer-text", help, "", func() { widget.TextArea(p.answer, "", 56) })
+		widget.StackRow("answer-text-"+key, help, "", func() { widget.TextArea(answer, "", 56) })
 	})
 }
 
@@ -287,9 +283,8 @@ func (p *Page) stepText(st protocol.WorkflowStep) (label, agent string) {
 			label = j.Label(label)
 		}
 	case "ask":
-		var q question
-		if label == "" && json.Unmarshal([]byte(st.Target), &q) == nil {
-			label = q.Prompt
+		if label == "" && st.Question != nil {
+			label = st.Question.Prompt
 		}
 	}
 	if label == "" {
@@ -306,6 +301,6 @@ func (p *Page) activity(taskID string) string {
 	if !ok || !j.State.Active() {
 		return ""
 	}
-	ses := p.rem.Session(j.SessionID)
-	return transcript.Activity(ses.Events, transcript.LiveItems(ses.Live))
+	ses := p.rem.TaskSession(j)
+	return transcript.Activity(ses.Events, ses.Live)
 }

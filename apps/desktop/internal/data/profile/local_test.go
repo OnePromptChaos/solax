@@ -47,7 +47,7 @@ func TestLoopback(t *testing.T) {
 func TestAdoptLocal(t *testing.T) {
 	local := Local{Server: "http://127.0.0.1:8740", Token: "sxc_1"}
 
-	s, _ := Open(filepath.Join(t.TempDir(), "p.json"), mem{})
+	s, _ := Open(filepath.Join(t.TempDir(), "p.json"), testKeychain(t))
 	if ok, err := s.AdoptLocal(Local{Server: "https://solax.example.com", Token: "sxc_1"}); ok || err != nil {
 		t.Errorf("remote: AdoptLocal = %t, %v; want false", ok, err)
 	}
@@ -60,7 +60,7 @@ func TestAdoptLocal(t *testing.T) {
 		t.Fatalf("Current = %+v %q %v", p, tok, err)
 	}
 
-	s2, _ := Open(filepath.Join(t.TempDir(), "p.json"), mem{})
+	s2, _ := Open(filepath.Join(t.TempDir(), "p.json"), testKeychain(t))
 	if err := s2.Save(Profile{Name: "work", Server: "https://solax.example.com"}, "sxc_w"); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAdoptLocal(t *testing.T) {
 }
 
 func TestSyncLocal(t *testing.T) {
-	sec := mem{}
+	sec := testKeychain(t)
 	s, _ := Open(filepath.Join(t.TempDir(), "p.json"), sec)
 	local := Local{Server: "http://127.0.0.1:8740", Token: "sxc_1"}
 
@@ -83,10 +83,13 @@ func TestSyncLocal(t *testing.T) {
 	if ok, _ := s.SyncLocal(local); ok {
 		t.Error("same token: SyncLocal = true")
 	}
-	if ok, err := s.SyncLocal(Local{Server: local.Server, Token: "sxc_2"}); !ok || err != nil || sec[LocalName] != "sxc_2" {
-		t.Errorf("new token: SyncLocal = %t, %v, saved %q", ok, err, sec[LocalName])
+	if ok, err := s.SyncLocal(Local{Server: local.Server, Token: "sxc_2"}); !ok || err != nil {
+		t.Errorf("new token: SyncLocal = %t, %v", ok, err)
 	}
-	if ok, _ := s.SyncLocal(Local{Server: "http://127.0.0.1:9000", Token: "sxc_3"}); ok || sec[LocalName] != "sxc_2" {
-		t.Errorf("other server: SyncLocal = %t, saved %q", ok, sec[LocalName])
+	if ok, err := s.SyncLocal(Local{Server: "http://127.0.0.1:9000", Token: "sxc_3"}); ok || err != nil {
+		t.Errorf("other server: SyncLocal = %t, %v", ok, err)
+	}
+	if token, err := sec.Get(LocalName); err != nil || token != "sxc_2" {
+		t.Errorf("saved token = %q, %v", token, err)
 	}
 }

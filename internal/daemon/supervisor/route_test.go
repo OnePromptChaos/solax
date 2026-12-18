@@ -4,12 +4,14 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/session"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestRoute(t *testing.T) {
-	caps := func(modes ...ir.InputMode) ir.Caps {
-		c := ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeCommand: true}}
+	caps := func(modes ...protocol.InputMode) protocol.Caps {
+		c := protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeCommand: true}}
 		for _, m := range modes {
 			c.Native[m] = true
 		}
@@ -18,12 +20,12 @@ func TestRoute(t *testing.T) {
 	starting := func() *session.Machine { return session.NewMachine() }
 	idle := func() *session.Machine {
 		m := session.NewMachine()
-		m.Apply(ir.Event{Type: ir.SessionStarted})
+		m.Apply(protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
 		return m
 	}
 	busy := func() *session.Machine {
 		m := idle()
-		m.Apply(ir.Event{Type: ir.TurnStarted, TurnID: "t1"})
+		m.Apply(protocol.NewEvent("t1", protocol.Running("")))
 		return m
 	}
 	cases := []struct {
@@ -31,37 +33,37 @@ func TestRoute(t *testing.T) {
 		state     *session.Machine
 		await     awaiting
 		queued    int
-		caps      ir.Caps
-		in        ir.InputMode
-		want      ir.InputMode
+		caps      protocol.Caps
+		in        protocol.InputMode
+		want      protocol.InputMode
 		wantQueue bool
 	}{
-		{"idle follow-up starts a turn", idle(), awaitNothing, 0, caps(), ir.ModeFollowUp, ir.ModePrompt, false},
-		{"idle steer starts a turn", idle(), awaitNothing, 0, caps(ir.ModeSteer), ir.ModeSteer, ir.ModePrompt, false},
-		{"busy native steer", busy(), awaitNothing, 0, caps(ir.ModeSteer), ir.ModeSteer, ir.ModeSteer, false},
-		{"busy steer without native steer waits", busy(), awaitNothing, 0, caps(ir.ModeFollowUp), ir.ModeSteer, ir.ModeFollowUp, true},
-		{"busy native follow-up", busy(), awaitNothing, 0, caps(ir.ModeFollowUp), ir.ModeFollowUp, ir.ModeFollowUp, false},
-		{"busy follow-up without native waits", busy(), awaitNothing, 0, caps(), ir.ModeFollowUp, ir.ModeFollowUp, true},
-		{"prompt waiting for its turn holds a follow-up", idle(), awaitTurn, 0, caps(), ir.ModePrompt, ir.ModeFollowUp, true},
-		{"prompt waiting for its turn takes a native follow-up", idle(), awaitTurn, 0, caps(ir.ModeFollowUp), ir.ModeFollowUp, ir.ModeFollowUp, false},
-		{"starting session waits even with native steer", starting(), awaitNothing, 0, caps(ir.ModeSteer), ir.ModeSteer, ir.ModeFollowUp, true},
-		{"idle command runs immediately", idle(), awaitNothing, 0, caps(), ir.ModeCommand, ir.ModeCommand, false},
-		{"busy command waits", busy(), awaitNothing, 0, caps(), ir.ModeCommand, ir.ModeCommand, true},
-		{"command waits for a prompt's turn", idle(), awaitTurn, 0, caps(), ir.ModeCommand, ir.ModeCommand, true},
-		{"command waits for a running command", idle(), awaitCommand, 0, caps(), ir.ModeCommand, ir.ModeCommand, true},
-		{"running command holds a native follow-up", idle(), awaitCommand, 0, caps(ir.ModeFollowUp), ir.ModeFollowUp, ir.ModeFollowUp, true},
-		{"running command holds a native steer", idle(), awaitCommand, 0, caps(ir.ModeSteer), ir.ModeSteer, ir.ModeFollowUp, true},
-		{"queued input holds a native follow-up", busy(), awaitNothing, 1, caps(ir.ModeFollowUp), ir.ModeFollowUp, ir.ModeFollowUp, true},
-		{"queued input does not hold a native steer", busy(), awaitNothing, 1, caps(ir.ModeSteer), ir.ModeSteer, ir.ModeSteer, false},
-		{"queued input holds an idle follow-up", idle(), awaitNothing, 1, caps(ir.ModeFollowUp), ir.ModeFollowUp, ir.ModeFollowUp, true},
-		{"queued input holds an idle command", idle(), awaitNothing, 1, caps(), ir.ModeCommand, ir.ModeCommand, true},
-		{"interrupt goes as it is", busy(), awaitCommand, 1, caps(), ir.ModeInterrupt, ir.ModeInterrupt, false},
+		{"idle follow-up starts a turn", idle(), awaitNothing, 0, caps(), protocol.ModeFollowUp, protocol.ModePrompt, false},
+		{"idle steer starts a turn", idle(), awaitNothing, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModePrompt, false},
+		{"busy native steer", busy(), awaitNothing, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeSteer, false},
+		{"busy steer without native steer waits", busy(), awaitNothing, 0, caps(protocol.ModeFollowUp), protocol.ModeSteer, protocol.ModeFollowUp, true},
+		{"busy native follow-up", busy(), awaitNothing, 0, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, false},
+		{"busy follow-up without native waits", busy(), awaitNothing, 0, caps(), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
+		{"prompt waiting for its turn holds a follow-up", idle(), awaitTurn, 0, caps(), protocol.ModePrompt, protocol.ModeFollowUp, true},
+		{"prompt waiting for its turn takes a native follow-up", idle(), awaitTurn, 0, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, false},
+		{"starting session waits even with native steer", starting(), awaitNothing, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeFollowUp, true},
+		{"idle command runs immediately", idle(), awaitNothing, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, false},
+		{"busy command waits", busy(), awaitNothing, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
+		{"command waits for a prompt's turn", idle(), awaitTurn, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
+		{"command waits for a running command", idle(), awaitEnd, 0, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
+		{"running command holds a native follow-up", idle(), awaitEnd, 0, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
+		{"running command holds a native steer", idle(), awaitEnd, 0, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeFollowUp, true},
+		{"queued input holds a native follow-up", busy(), awaitNothing, 1, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
+		{"queued input does not hold a native steer", busy(), awaitNothing, 1, caps(protocol.ModeSteer), protocol.ModeSteer, protocol.ModeSteer, false},
+		{"queued input holds an idle follow-up", idle(), awaitNothing, 1, caps(protocol.ModeFollowUp), protocol.ModeFollowUp, protocol.ModeFollowUp, true},
+		{"queued input holds an idle command", idle(), awaitNothing, 1, caps(), protocol.ModeCommand, protocol.ModeCommand, true},
+		{"interrupt goes as it is", busy(), awaitEnd, 1, caps(), protocol.ModeInterrupt, protocol.ModeInterrupt, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{state: c.state, await: c.await, caps: c.caps, queue: session.NewQueue()}
 			for range c.queued {
-				_ = r.queue.Push(ir.Input{Mode: ir.ModeFollowUp, Text: "queued"})
+				r.queue.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("queued", "")})
 			}
 			got, queue := r.route(c.in)
 			if got != c.want || queue != c.wantQueue {
@@ -72,80 +74,85 @@ func TestRoute(t *testing.T) {
 }
 
 func TestPermit(t *testing.T) {
-	cmds := []ir.Command{
-		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: ir.CommandScopeSuper},
+	cmds := []command.Command{
+		{Name: "clear", Aliases: []string{"reset", "new"}, Scope: command.ScopeSuper},
 		{Name: "compact"},
 	}
 	cases := []struct {
 		name  string
 		super bool
-		in    ir.Input
+		in    protocol.Input
 		ok    bool
 	}{
-		{"worker runs a shared command", false, ir.Input{Mode: ir.ModeCommand, Text: "/compact keep tests"}, true},
-		{"worker cannot run a super command", false, ir.Input{Mode: ir.ModeCommand, Text: "/clear"}, false},
-		{"worker cannot run a super command by alias", false, ir.Input{Mode: ir.ModeCommand, Text: "/NEW"}, false},
-		{"worker cannot send a super command as text", false, ir.Input{Mode: ir.ModeFollowUp, Text: "  /reset now"}, false},
-		{"worker sends text", false, ir.Input{Mode: ir.ModeFollowUp, Text: "clear the cache"}, true},
-		{"worker runs an unknown command", false, ir.Input{Mode: ir.ModeCommand, Text: "/deploy"}, true},
-		{"super runs a super command", true, ir.Input{Mode: ir.ModeCommand, Text: "/clear"}, true},
+		{"worker runs a shared command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact keep tests", "")}, true},
+		{"worker cannot run a super command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, false},
+		{"worker cannot run a super command by alias", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/NEW", "")}, false},
+		{"worker cannot send a super command as text", false, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("  /reset now", "")}, false},
+		{"worker sends text", false, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("clear the cache", "")}, true},
+		{"worker runs an unknown command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/deploy", "")}, true},
+		{"super runs a super command", true, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{super: c.super, cmds: cmds}
 			if err := r.permit(c.in); (err == nil) != c.ok {
-				t.Fatalf("permit(%q) = %v, want ok=%v", c.in.Text, err, c.ok)
+				t.Fatalf("permit(%q) = %v, want ok=%v", c.in.Text(), err, c.ok)
 			}
 		})
 	}
 }
 
 func TestClassify(t *testing.T) {
-	cmds := []ir.Command{{Name: "compact", Aliases: []string{"cmp"}}, {Name: "skill:demo"}}
-	withCommands := ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeCommand: true}}
+	cmds := []command.Command{{Name: "compact", Aliases: []string{"cmp"}}, {Name: "skill:demo"}}
+	withCommands := protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeCommand: true}}
 	cases := []struct {
 		name string
-		caps ir.Caps
-		in   ir.Input
-		want ir.InputMode
+		caps protocol.Caps
+		in   protocol.Input
+		want protocol.InputMode
 	}{
-		{"known command as follow-up", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "/compact keep tests"}, ir.ModeCommand},
-		{"alias as steer", withCommands, ir.Input{Mode: ir.ModeSteer, Text: "/CMP"}, ir.ModeCommand},
-		{"skill as prompt", withCommands, ir.Input{Mode: ir.ModePrompt, Text: "/skill:demo run it"}, ir.ModeCommand},
-		{"unknown name stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "/tmp is full"}, ir.ModeFollowUp},
-		{"plain text stays text", withCommands, ir.Input{Mode: ir.ModeFollowUp, Text: "compact this"}, ir.ModeFollowUp},
-		{"note stays a note", withCommands, ir.Input{Mode: ir.ModeNote, Text: "/compact"}, ir.ModeNote},
-		{"runtime without commands", ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true}}, ir.Input{Mode: ir.ModeFollowUp, Text: "/compact"}, ir.ModeFollowUp},
+		{"known command as follow-up", withCommands, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/compact keep tests", "")}, protocol.ModeCommand},
+		{"alias as steer", withCommands, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("/CMP", "")}, protocol.ModeCommand},
+		{"skill as prompt", withCommands, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("/skill:demo run it", "")}, protocol.ModeCommand},
+		{"unknown name stays text", withCommands, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/tmp is full", "")}, protocol.ModeFollowUp},
+		{"plain text stays text", withCommands, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("compact this", "")}, protocol.ModeFollowUp},
+		{"note stays a note", withCommands, protocol.Input{Mode: protocol.ModeNote, PromptRequest: protocol.Prompt("/compact", "")}, protocol.ModeNote},
+		{"runtime without commands", protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true}}, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/compact", "")}, protocol.ModeFollowUp},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := &running{caps: c.caps, cmds: cmds}
-			if got := r.classify(c.in); got.Mode != c.want || got.Text != c.in.Text {
-				t.Fatalf("classify(%s %q) = %s %q, want %s", c.in.Mode, c.in.Text, got.Mode, got.Text, c.want)
+			if got := r.classify(c.in); got.Mode != c.want || got.Text() != c.in.Text() {
+				t.Fatalf("classify(%s %q) = %s %q, want %s", c.in.Mode, c.in.Text(), got.Mode, got.Text(), c.want)
 			}
 		})
 	}
 }
 
 func TestObserveIgnoresStaleEvents(t *testing.T) {
+	at := func(seq uint64, u acp.SessionUpdate) protocol.Event {
+		e := protocol.NewEvent("", u)
+		e.Seq = seq
+		return e
+	}
 	r := &running{await: awaitTurn, since: 10}
-	for _, e := range []ir.Event{{Type: ir.TurnStarted, Seq: 9}, {Type: ir.TurnCompleted, Seq: 10}, {Type: ir.CommandCompleted, Seq: 11}} {
+	for _, e := range []protocol.Event{at(9, protocol.Running("")), at(10, protocol.EndTurn("", nil))} {
 		r.observe(e)
 		if r.await != awaitTurn {
-			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Type, e.Seq, r.await)
+			t.Fatalf("after %s seq %d: await = %d, want the turn wait kept", e.Update.Tag(), e.Seq, r.await)
 		}
 	}
-	if r.observe(ir.Event{Type: ir.TurnStarted, Seq: 11}); r.await != awaitNothing {
+	if r.observe(at(11, protocol.Running(""))); r.await != awaitNothing {
 		t.Fatalf("after a new turn: await = %d, want nothing", r.await)
 	}
-	r.await, r.since = awaitCommand, 20
-	for _, e := range []ir.Event{{Type: ir.CommandCompleted, Seq: 20}, {Type: ir.TurnCompleted, Seq: 19}} {
+	r.await, r.since = awaitEnd, 20
+	for _, e := range []protocol.Event{at(19, protocol.EndCommand()), at(21, protocol.Running(protocol.CauseInput))} {
 		r.observe(e)
-		if r.await != awaitCommand {
-			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Type, e.Seq, r.await)
+		if r.await != awaitEnd {
+			t.Fatalf("after %s seq %d: await = %d, want the command wait kept", e.Update.Tag(), e.Seq, r.await)
 		}
 	}
-	if r.observe(ir.Event{Type: ir.CommandCompleted, Seq: 21}); r.await != awaitNothing {
-		t.Fatalf("after the command completed: await = %d, want nothing", r.await)
+	if r.observe(at(22, protocol.EndCommand())); r.await != awaitNothing {
+		t.Fatalf("after the command turn ended: await = %d, want nothing", r.await)
 	}
 }

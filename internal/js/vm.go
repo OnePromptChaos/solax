@@ -18,6 +18,11 @@ type Func func(c Call) (any, error)
 
 type AsyncFunc func(ctx context.Context, c Call) (any, error)
 
+type OrderedResult struct {
+	Order int64
+	Value any
+}
+
 type Call struct {
 	Seq  int
 	Args []json.RawMessage
@@ -31,6 +36,10 @@ type VM struct {
 	busy *time.Timer
 	seqs [2]int
 	ctx  context.Context
+
+	pending  int
+	released int64
+	waiting  map[int64]func()
 }
 
 func New(ctx context.Context, m *Module, lim Limits) (*VM, error) {
@@ -39,7 +48,7 @@ func New(ctx context.Context, m *Module, lim Limits) (*VM, error) {
 		DisableDynamicCode: true,
 		MemoryLimit:        lim.Memory,
 	})
-	vm := &VM{rt: rt, mod: m.mod, lim: lim, ctx: ctx}
+	vm := &VM{rt: rt, mod: m.mod, lim: lim, ctx: ctx, waiting: make(map[int64]func())}
 	loop, err := eventloop.New(rt, eventloop.Options{OnIdle: vm.idle, OnWake: vm.wake})
 	if err != nil {
 		return nil, err
@@ -70,9 +79,7 @@ func New(ctx context.Context, m *Module, lim Limits) (*VM, error) {
 }
 
 func (vm *VM) Close() {
-	if vm.busy != nil {
-		vm.busy.Stop()
-	}
+	vm.stopBusy()
 	vm.loop.Terminate()
 }
 
@@ -133,17 +140,36 @@ func (vm *VM) Call(ctx context.Context, export string, args ...any) (json.RawMes
 }
 
 func (vm *VM) run(ctx context.Context, fn func(*moejs.Runtime) error) error {
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
 	vm.rt.ClearInterrupt()
 	vm.ctx = ctx
-	stop := context.AfterFunc(ctx, func() { vm.loop.Interrupt(context.Cause(ctx)) })
-	defer stop()
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		vm.loop.Interrupt(context.Cause(ctx))
+		close(interrupted)
+	})
 	vm.wake()
 	err := vm.loop.Run(fn)
-	vm.idle()
+	vm.stopBusy()
+	if !stop() {
+		<-interrupted
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
 	return vm.error(err)
 }
 
 func (vm *VM) idle() {
+	vm.stopBusy()
+	if vm.pending > 0 && len(vm.waiting) == vm.pending {
+		vm.loop.Interrupt(fmt.Errorf("js: missing settlement order %d", vm.released+1))
+	}
+}
+
+func (vm *VM) stopBusy() {
 	if vm.busy != nil {
 		vm.busy.Stop()
 	}
@@ -210,18 +236,46 @@ func (vm *VM) async(f AsyncFunc) moejs.NativeFunc {
 			return moejs.Undefined(), err
 		}
 		p, settle := vm.loop.NewPromise()
+		vm.pending++
 		ctx := vm.ctx
 		go func() {
 			v, err := f(ctx, c)
-			settle(func(rt *moejs.Runtime) (moejs.Value, error) {
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-				return rt.FromGo(v)
+			result, ordered := v.(OrderedResult)
+			if ordered {
+				v = result.Value
+			}
+			deliver := func() {
+				settle(func(rt *moejs.Runtime) (moejs.Value, error) {
+					vm.pending--
+					if err != nil {
+						return moejs.Undefined(), err
+					}
+					return rt.FromGo(v)
+				})
+			}
+			if !ordered {
+				deliver()
+				return
+			}
+			eventloop.Post(vm.loop, func(*moejs.Runtime) error {
+				return vm.release(result.Order, deliver)
 			})
 		}()
 		return p, nil
 	}
+}
+
+func (vm *VM) release(order int64, deliver func()) error {
+	if order <= vm.released || vm.waiting[order] != nil {
+		return fmt.Errorf("js: invalid or duplicate settlement order %d", order)
+	}
+	vm.waiting[order] = deliver
+	for vm.waiting[vm.released+1] != nil {
+		vm.released++
+		vm.waiting[vm.released]()
+		delete(vm.waiting, vm.released)
+	}
+	return nil
 }
 
 func (vm *VM) call(kind int, args []moejs.Value) (Call, error) {

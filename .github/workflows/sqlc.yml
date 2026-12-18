@@ -1,0 +1,31 @@
+name: Verify SQLite queries
+
+on:
+  pull_request:
+    paths:
+      - "internal/server/model/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/sqlc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check generated queries and schema
+        run: |
+          rm -f internal/server/model/*.sql.go
+          go generate ./internal/server/model
+          git diff --exit-code -- internal/server/model
+          test -z "$(git ls-files --others --exclude-standard -- internal/server/model)"
+      - run: go test ./internal/server/model/... ./internal/server/service

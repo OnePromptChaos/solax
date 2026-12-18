@@ -15,12 +15,13 @@ import (
 
 func workflowCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "workflow", Short: T("Run TypeScript workflows that start and combine tasks on the server")}
-	cmd.AddCommand(workflowRunCmd(g), workflowSaveCmd(g), workflowListCmd(g), workflowCancelCmd(g), workflowAnswerCmd(g))
+	cmd.AddCommand(workflowRunCmd(g), workflowApproveCmd(g), workflowSaveCmd(g), workflowListCmd(g), workflowCancelCmd(g), workflowAnswerCmd(g))
 	return cmd
 }
 
 func workflowRunCmd(g *globals) *cobra.Command {
 	var name, args, resume string
+	var preview bool
 	cmd := &cobra.Command{
 		Use:   "run [file]",
 		Short: T("Start a workflow script; it runs on the server and the result comes back later"),
@@ -30,8 +31,8 @@ command prints the workflow ID and returns at once; the server runs the
 script and reports when it ends.
 
 --name runs a saved workflow instead of a file. --resume starts a new run
-that reuses the successful steps of an earlier run and does the failed
-steps again. Without a file or --name, it runs the script of the earlier
+that reuses matching successful task and reply results. It asks questions
+again. Without a file or --name, it runs the script of the earlier
 run again; without --args, it uses the args of the earlier run.`),
 		Example: `  solax workflow run review.ts --args '{"pkg":"internal/auth"}'
   solax workflow run - <<'EOF'
@@ -42,7 +43,7 @@ run again; without --args, it uses the args of the earlier run.`),
   solax workflow run --resume wfl_01J... review.ts`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
-			r := protocol.StartWorkflowRequest{Name: name, Resume: resume}
+			r := protocol.StartWorkflowRequest{Name: name, Resume: resume, Preview: preview}
 			switch {
 			case name != "" && len(a) > 0:
 				return errors.New(T("give a file or --name, not both"))
@@ -70,6 +71,10 @@ run again; without --args, it uses the args of the earlier run.`),
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
+				if w.State == protocol.WorkflowPending {
+					fmt.Fprintf(w2, T("workflow %s is waiting for approval (%s). The user can review its blueprint in the desktop app; do not wait for it.\n"), w.ID, w.Title)
+					return
+				}
 				fmt.Fprintf(w2, T("workflow %s started (%s). Do not wait for it: the result comes back when it ends.\n"), w.ID, w.Title)
 			})
 		},
@@ -77,7 +82,39 @@ run again; without --args, it uses the args of the earlier run.`),
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", T("run the saved workflow with this name"))
 	f.StringVar(&args, "args", "", T("the args of run(wf, args), as JSON"))
-	f.StringVar(&resume, "resume", "", T("a workflow ID whose successful steps this run reuses"))
+	f.StringVar(&resume, "resume", "", T("reuse successful task and reply results from this workflow ID"))
+	f.BoolVar(&preview, "preview", false, T("create in pending state for visual review before running"))
+	return cmd
+}
+
+func workflowApproveCmd(g *globals) *cobra.Command {
+	var args string
+	cmd := &cobra.Command{
+		Use:   "approve <workflow>",
+		Short: T("Approve and launch a pending workflow"),
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			var r protocol.ApproveWorkflowRequest
+			if args != "" {
+				if !json.Valid([]byte(args)) {
+					return errors.New(T("--args is not valid JSON"))
+				}
+				r.Args = json.RawMessage(args)
+			}
+			c, err := g.client()
+			if err != nil {
+				return err
+			}
+			w, err := c.ApproveWorkflow(cmd.Context(), a[0], r)
+			if err != nil {
+				return err
+			}
+			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
+				fmt.Fprintf(w2, T("workflow %s started (%s).\n"), w.ID, w.Title)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&args, "args", "", T("optional JSON args to override the pending run arguments"))
 	return cmd
 }
 
@@ -164,28 +201,33 @@ func workflowCancelCmd(g *globals) *cobra.Command {
 }
 
 func workflowAnswerCmd(g *globals) *cobra.Command {
-	return &cobra.Command{
-		Use:   "answer <workflow> <choice> [text]",
-		Short: T("Answer the question of a workflow (wf.ask)"),
-		Args:  cobra.RangeArgs(2, 3),
+	var answer protocol.AnswerRequest
+	cmd := &cobra.Command{
+		Use:     "answer <workflow> --step <key> [choice]",
+		Short:   T("Answer a workflow question by step key"),
+		Example: "  solax workflow answer wfl_01J... --step ask_abc_1 yes --text 'After lunch'\n  solax workflow answer wfl_01J... --step ask_def_1 --text 'Run the unit tests'",
+		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, a []string) error {
+			if len(a) == 2 {
+				answer.Choice = a[1]
+			}
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			text := ""
-			if len(a) == 3 {
-				text = a[2]
-			}
-			w, err := c.AnswerWorkflow(cmd.Context(), a[0], a[1], text)
+			w, err := c.AnswerWorkflow(cmd.Context(), a[0], answer)
 			if err != nil {
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), w, func(w2 io.Writer) {
-				fmt.Fprintf(w2, T("answered workflow %s; it goes on.\n"), w.ID)
+				fmt.Fprintf(w2, T("answered step %s of workflow %s\n"), answer.StepKey, w.ID)
 			})
 		},
 	}
+	cmd.Flags().StringVar(&answer.StepKey, "step", "", T("question key from workflow list"))
+	cmd.Flags().StringVar(&answer.Text, "text", "", T("free-text answer or note for the selected choice"))
+	_ = cmd.MarkFlagRequired("step")
+	return cmd
 }
 
 func readSource(cmd *cobra.Command, path string) (string, error) {
@@ -239,10 +281,14 @@ func printRun(w io.Writer, r protocol.Workflow) {
 		fmt.Fprintln(tw, T("STEP\tKIND\tSTATE\tPHASE\tROUND\tTARGET"))
 		for _, s := range r.Steps {
 			target := s.Target
-			if s.Kind == "ask" {
-				target = ""
+			key := first(s.Label, s.Key)
+			if q := s.Question; q != nil {
+				key, target = s.Key, q.Prompt
+				if len(q.Options) > 0 {
+					target += " [" + strings.Join(q.Options, " | ") + "]"
+				}
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", first(s.Label, s.Key), s.Kind, T(string(s.State)), s.Phase, roundText(s), target)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", key, s.Kind, T(string(s.State)), s.Phase, roundText(s), target)
 		}
 		tw.Flush()
 	}

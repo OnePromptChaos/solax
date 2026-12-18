@@ -6,46 +6,47 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestGoldenToolAndText(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "tool_and_text.jsonl"))
+	d := NewDecoder()
+	d.NoteInput()
+	evs := agenttest.Replay(t, d, agenttest.Transcript(protocol.KindPi, "tool_and_text.jsonl"))
 	agenttest.CheckTurns(t, evs)
-	last := evs[len(evs)-1]
-	if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnOK {
-		t.Fatalf("last event = %+v, want a completed turn", last)
+	if _, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn); !ok {
+		t.Fatalf("last event = %+v, want end_turn", evs[len(evs)-1])
 	}
 	var tool, text bool
 	for _, e := range evs {
-		if e.Type != ir.ItemCompleted {
-			continue
-		}
-		switch e.Item.Kind {
-		case ir.ItemToolCall:
-			tool = e.Item.Tool.Class == ir.ToolShell && e.Item.Tool.Output != ""
-		case ir.ItemAgentMessage:
-			text = text || e.Item.Text == "hello"
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateToolCallUpdate:
+			tool = tool || (u.Kind.Or("") == acp.ToolKindExecute && protocol.ToolText(u.Content.Or(nil)) != "")
+		case acp.SessionUpdateAgentMessage:
+			text = text || agenttest.Text(e.Update) == "hello"
 		}
 	}
 	if !tool || !text {
-		t.Fatalf("shell tool with output = %v, final text \"hello\" = %v", tool, text)
+		t.Fatalf("execute tool with output = %v, final text \"hello\" = %v", tool, text)
 	}
 }
 
 func TestGoldenErrorRetry(t *testing.T) {
-	evs := agenttest.Replay(t, NewDecoder(), agenttest.Transcript(ir.KindPi, "error_retry.jsonl"))
+	d := NewDecoder()
+	d.NoteInput()
+	evs := agenttest.Replay(t, d, agenttest.Transcript(protocol.KindPi, "error_retry.jsonl"))
 	agenttest.CheckTurns(t, evs)
-	last := evs[len(evs)-1]
-	if last.Type != ir.TurnCompleted || last.Turn.Status != ir.TurnFailed || last.Turn.Error.Message != "Connection error." {
-		t.Fatalf("last event = %+v, want a failed turn", last.Turn)
+	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateError)
+	if !ok || end.Error.Message != "Connection error." {
+		t.Fatalf("last event = %+v, want an error with \"Connection error.\"", evs[len(evs)-1])
 	}
 	var retries int
 	for i, e := range evs {
-		if e.Type == ir.TurnStarted && i != 0 {
+		if _, ok := protocol.StateOf(e.Update).(acp.StateUpdateRunning); ok && i != 0 {
 			t.Fatal("a retry opened a second turn")
 		}
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "retry" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "retry" {
 			retries++
 		}
 	}
@@ -55,63 +56,26 @@ func TestGoldenErrorRetry(t *testing.T) {
 }
 
 func TestToolEndAnyStructuredContent(t *testing.T) {
-	d := NewDecoder()
-	recs := []string{
-		`{"type":"agent_start"}`,
+	evs := decodeAll(t, NewDecoder(),
 		`{"type":"tool_execution_start","toolCallId":"r1","toolName":"read","args":{"path":"README.md"}}`,
 		`{"type":"tool_execution_start","toolCallId":"b1","toolName":"bash","args":{"command":"false"}}`,
 		`{"type":"tool_execution_end","toolCallId":"r1","toolName":"read","result":{"content":[{"type":"text","text":"# Title"}],"structuredContent":"# Title"},"isError":false}`,
 		`{"type":"tool_execution_end","toolCallId":"b1","toolName":"bash","result":{"content":[{"type":"text","text":""}],"structuredContent":{"exit_code":1}},"isError":true}`,
+	)
+	read, ok := agenttest.Call(evs, "r1")
+	if !ok || protocol.ToolText(read.Content.Or(nil)) != "# Title" || protocol.ToolMetaOf(read).ExitCode != nil {
+		t.Errorf("read: found=%t call=%+v; want output \"# Title\" and no exit code", ok, read)
 	}
-	done := map[string]ir.Item{}
-	for _, rec := range recs {
-		evs, err := d.Decode([]byte(rec))
-		if err != nil {
-			t.Fatalf("Decode(%s): %v", rec, err)
-		}
-		for _, e := range evs {
-			if e.Type == ir.ItemCompleted {
-				done[e.Item.ID] = *e.Item
-			}
-		}
-	}
-	read, ok := done["r1"]
-	if !ok || read.Tool.Output != "# Title" || read.Tool.ExitCode != nil {
-		t.Errorf("read: completed=%t item=%+v; want output \"# Title\" and no exit code", ok, read.Tool)
-	}
-	bash, ok := done["b1"]
-	if !ok || bash.Tool.ExitCode == nil || *bash.Tool.ExitCode != 1 || bash.Status != ir.StatusFailed {
-		t.Errorf("bash: completed=%t item=%+v; want exit code 1, failed", ok, bash)
+	bash, ok := agenttest.Call(evs, "b1")
+	exit := protocol.ToolMetaOf(bash).ExitCode
+	if !ok || exit == nil || *exit != 1 || bash.Status.Or("") != acp.ToolCallStatusFailed {
+		t.Errorf("bash: found=%t call=%+v; want exit code 1, failed", ok, bash)
 	}
 }
 
-type step struct {
-	typ   ir.EventType
-	turn  string
-	item  string
-	state string
-}
-
-func steps(evs []ir.Event) []step {
-	out := make([]step, 0, len(evs))
-	for _, e := range evs {
-		s := step{typ: e.Type, turn: e.TurnID}
-		switch {
-		case e.Item != nil:
-			s.item, s.state = e.Item.ID, string(e.Item.Status)
-		case e.Type == ir.TurnStarted:
-			s.state = string(e.Turn.Cause)
-		case e.Type == ir.TurnCompleted:
-			s.state = string(e.Turn.Status)
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
-func decodeAll(t *testing.T, d *Decoder, recs ...string) []ir.Event {
+func decodeAll(t *testing.T, d *Decoder, recs ...string) []protocol.Event {
 	t.Helper()
-	var evs []ir.Event
+	var evs []protocol.Event
 	for _, rec := range recs {
 		out, err := d.Decode([]byte(rec))
 		if err != nil {
@@ -136,18 +100,18 @@ func TestCompactionTurns(t *testing.T) {
 		`{"type":"compaction_end","reason":"manual","aborted":true}`,
 	)
 	agenttest.CheckTurns(t, evs)
-	want := []step{
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, "turn-1", "turn-1:m0:0", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-2", string(ir.StatusFailed)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnOK)},
-		{ir.ItemStarted, "", "compact-3", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "", "compact-3", string(ir.StatusInterrupted)},
+	want := []string{
+		"turn-1 running input",
+		"turn-1 compaction_update turn-1:compact-1 in_progress",
+		"turn-1 compaction_update turn-1:compact-1 completed",
+		"turn-1 agent_message turn-1:m0:0",
+		"turn-1 compaction_update turn-1:compact-2 failed",
+		"turn-1 end_turn",
+		"compaction_update compact-3 in_progress",
+		"compaction_update compact-3 cancelled",
 	}
-	if got := steps(evs); !slices.Equal(got, want) {
-		t.Fatalf("events = %+v, want %+v", got, want)
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
 	}
 }
 
@@ -168,19 +132,19 @@ func TestRefusedPrompt(t *testing.T) {
 	}
 	evs = append(evs, decodeAll(t, d, `{"type":"agent_settled","aborted":false}`)...)
 	agenttest.CheckTurns(t, evs)
-	want := []step{
-		{ir.TurnStarted, "turn-1", "", string(ir.CauseInput)},
-		{ir.ItemStarted, "turn-1", "turn-1:compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, "turn-1", "turn-1:compact-1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, "turn-1", "", string(ir.TurnFailed)},
-		{ir.TurnStarted, "turn-2", "", string(ir.CauseAuto)},
-		{ir.TurnCompleted, "turn-2", "", string(ir.TurnOK)},
+	want := []string{
+		"turn-1 running input",
+		"turn-1 compaction_update turn-1:compact-1 in_progress",
+		"turn-1 compaction_update turn-1:compact-1 completed",
+		"turn-1 error",
+		"turn-2 running auto",
+		"turn-2 end_turn",
 	}
-	if got := steps(evs); !slices.Equal(got, want) {
-		t.Fatalf("events = %+v, want %+v", got, want)
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
 	}
-	if e := evs[3]; e.Turn.Error == nil || e.Turn.Error.Message != "pi: prompt: boom" {
-		t.Fatalf("refused turn = %+v, want the RPC error", e.Turn)
+	if end, ok := agenttest.End(evs[3]).(acp.IdleStateUpdateError); !ok || end.Error.Message != "pi: prompt: boom" {
+		t.Fatalf("refused turn = %+v, want the RPC error", evs[3])
 	}
 }
 
@@ -210,19 +174,13 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	)
 	agenttest.CheckTurns(t, evs)
 
-	type ev struct {
-		typ  ir.EventType
-		id   string
-		kind string
-		text string
-	}
+	type ev struct{ line, text string }
 	var got []ev
-	for _, e := range evs {
-		switch {
-		case e.Item != nil:
-			got = append(got, ev{e.Type, e.Item.ID, string(e.Item.Kind), e.Item.Text})
-		case e.Delta != nil:
-			got = append(got, ev{e.Type, e.Delta.ItemID, e.Delta.Kind, e.Delta.Text})
+	for i, line := range agenttest.Lines(evs) {
+		switch evs[i].Update.(type) {
+		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought,
+			acp.SessionUpdateAgentMessageChunk, acp.SessionUpdateAgentThoughtChunk:
+			got = append(got, ev{line, agenttest.Text(evs[i].Update)})
 		}
 	}
 	const (
@@ -230,31 +188,50 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 		m2 = "turn-1:m2:0"
 		m3 = "turn-1:m3:0"
 	)
-	msg, rsn := string(ir.ItemAgentMessage), string(ir.ItemReasoning)
 	want := []ev{
-		{ir.ItemStarted, m1, msg, ""},
-		{ir.ItemDelta, m1, "text", "The user asks.\n</th"},
-		{ir.ItemCompleted, m1, rsn, "The user asks."},
-		{ir.ItemStarted, m1 + ":answer", msg, ""},
-		{ir.ItemDelta, m1 + ":answer", "text", "Hi"},
-		{ir.ItemDelta, m1 + ":answer", "text", " there"},
-		{ir.ItemCompleted, m1 + ":answer", msg, "Hi there"},
-		{ir.ItemStarted, m2, rsn, ""},
-		{ir.ItemDelta, m2, "reasoning", "Check `a.go`."},
-		{ir.ItemCompleted, m2, rsn, "Check `a.go`."},
-		{ir.ItemStarted, m2 + ":answer", msg, ""},
-		{ir.ItemDelta, m2 + ":answer", "text", "Done."},
-		{ir.ItemCompleted, m2 + ":answer", msg, "Done."},
-		{ir.ItemStarted, m3, rsn, ""},
-		{ir.ItemDelta, m3, "reasoning", "No tag "},
-		{ir.ItemDelta, m3, "reasoning", "here."},
-		{ir.ItemCompleted, m3, msg, "No tag here."},
+		{"turn-1 agent_message " + m1 + " start", ""},
+		{"turn-1 agent_message_chunk " + m1, "The user asks.\n</th"},
+		{"turn-1 agent_message " + m1, ""},
+		{"turn-1 agent_thought " + m1, "The user asks."},
+		{"turn-1 agent_message " + m1 + ":answer start", ""},
+		{"turn-1 agent_message_chunk " + m1 + ":answer", "Hi"},
+		{"turn-1 agent_message_chunk " + m1 + ":answer", " there"},
+		{"turn-1 agent_message " + m1 + ":answer", "Hi there"},
+		{"turn-1 agent_thought " + m2 + " start", ""},
+		{"turn-1 agent_thought_chunk " + m2, "Check `a.go`."},
+		{"turn-1 agent_thought " + m2, "Check `a.go`."},
+		{"turn-1 agent_message " + m2 + ":answer start", ""},
+		{"turn-1 agent_message_chunk " + m2 + ":answer", "Done."},
+		{"turn-1 agent_message " + m2 + ":answer", "Done."},
+		{"turn-1 agent_thought " + m3 + " start", ""},
+		{"turn-1 agent_thought_chunk " + m3, "No tag "},
+		{"turn-1 agent_thought_chunk " + m3, "here."},
+		{"turn-1 agent_thought " + m3, ""},
+		{"turn-1 agent_message " + m3, "No tag here."},
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("events:\n%+v\nwant:\n%+v", got, want)
+		t.Fatalf("events:\n%q\nwant:\n%q", got, want)
 	}
-	if last := evs[len(evs)-1]; last.Type != ir.TurnCompleted || last.Turn.Answer == nil || *last.Turn.Answer != third {
-		t.Fatalf("last event = %+v, want turn answer %q", last.Turn, third)
+	// Verify that retracted provisional updates explicitly clear content with null.
+	var clearedMsg, clearedThought bool
+	for _, e := range evs {
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateAgentMessage:
+			if string(u.MessageID) == m1 && u.Content.IsNull() {
+				clearedMsg = true
+			}
+		case acp.SessionUpdateAgentThought:
+			if string(u.MessageID) == m3 && u.Content.IsNull() {
+				clearedThought = true
+			}
+		}
+	}
+	if !clearedMsg || !clearedThought {
+		t.Fatalf("clearedMsg=%v clearedThought=%v, want both true", clearedMsg, clearedThought)
+	}
+	last, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, _ := protocol.Answer(last); !ok || answer != third {
+		t.Fatalf("last event = %+v, want end_turn with answer %q", evs[len(evs)-1], third)
 	}
 }
 
@@ -270,16 +247,136 @@ func TestInlineThoughtTurnAnswer(t *testing.T) {
 		`{"type":"agent_settled","aborted":false}`,
 	)
 	agenttest.CheckTurns(t, evs)
-	var items []string
+	var texts []string
 	for _, e := range evs {
-		if e.Type == ir.ItemCompleted {
-			items = append(items, string(e.Item.Kind)+"="+e.Item.Text)
+		switch e.Update.(type) {
+		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentThought:
+			texts = append(texts, e.Update.Tag()+"="+agenttest.Text(e.Update))
 		}
 	}
-	if want := []string{"reasoning=Plan it.", "agent_message=The answer."}; !slices.Equal(items, want) {
-		t.Fatalf("completed items = %q, want %q", items, want)
+	if want := []string{"agent_thought=Plan it.", "agent_message=The answer."}; !slices.Equal(texts, want) {
+		t.Fatalf("messages = %q, want %q", texts, want)
 	}
-	if last := evs[len(evs)-1]; last.Turn.Answer == nil || *last.Turn.Answer != "The answer." {
-		t.Fatalf("turn answer = %v, want %q", last.Turn.Answer, "The answer.")
+	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, _ := protocol.Answer(end); !ok || answer != "The answer." {
+		t.Fatalf("last event = %+v, want end_turn with answer %q", evs[len(evs)-1], "The answer.")
+	}
+}
+
+func TestThinkingAndTextEndCompleteBlocksBeforeMessageEnd(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"Let me check."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":"Let me check."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":1}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"All good."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":1,"content":"All good."}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Let me check."},{"type":"text","text":"All good."}],"stopReason":"stop"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Let me check."},{"type":"text","text":"All good."}],"stopReason":"stop"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	want := []string{
+		"turn-1 running input",
+		"turn-1 agent_thought turn-1:m1:0 start",
+		"turn-1 agent_thought_chunk turn-1:m1:0",
+		"turn-1 agent_thought turn-1:m1:0",
+		"turn-1 agent_message turn-1:m1:1 start",
+		"turn-1 agent_message_chunk turn-1:m1:1",
+		"turn-1 agent_message turn-1:m1:1",
+		"turn-1 end_turn",
+	}
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+func TestInlineThoughtWithTextEndDoesNotDuplicate(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	full := "Plan it.</think>\n\nThe answer."
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		`{"type":"message_start","message":{"role":"assistant","content":[]}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":`+strconv.Quote("Plan it.</think>\n\n")+`}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"The answer."}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":`+strconv.Quote(full)+`}}`,
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(full)+`}],"stopReason":"stop"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(full)+`}],"stopReason":"stop"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+	want := []string{
+		"turn-1 running input",
+		"turn-1 agent_thought turn-1:m1:0",
+		"turn-1 agent_message turn-1:m1:0:answer start",
+		"turn-1 agent_message_chunk turn-1:m1:0:answer",
+		"turn-1 agent_message turn-1:m1:0:answer",
+		"turn-1 end_turn",
+	}
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+func TestExplicitThinkTagNeverLeaksToAgentMessage(t *testing.T) {
+	d := NewDecoder()
+	d.NoteInput()
+	start := `{"type":"message_start","message":{"role":"assistant","content":[]}}`
+	textStart := func(idx int) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":` + strconv.Itoa(idx) + `}}`
+	}
+	delta := func(idx int, s string) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":` + strconv.Itoa(idx) + `,"delta":` + strconv.Quote(s) + `}}`
+	}
+	textEnd := func(idx int, s string) string {
+		return `{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":` + strconv.Itoa(idx) + `,"content":` + strconv.Quote(s) + `}}`
+	}
+
+	m1Full := " \n<think>\nPlan step 1.\n</think>\n\nHello!"
+	m2Full := "Plain reply without thinking."
+	m3Full := "<think>\nSecond block thought.</think>\nAfter tool."
+	m4Full := "<think>\nTruncated thought without close"
+
+	evs := decodeAll(t, d,
+		`{"type":"agent_start"}`,
+		// First message in session: explicit <think> split across chunks must NEVER emit agent_message for thinking.
+		start, textStart(0), delta(0, " \n<th"), delta(0, "ink>\nPlan"), delta(0, " step 1.\n</th"), delta(0, "ink>\n\nHel"), delta(0, "lo!"), textEnd(0, m1Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m1Full)+`}],"stopReason":"stop"}}`,
+		// Second message: explicit <think> must NOT make subsequent normal messages stream as thought.
+		start, textStart(0), delta(0, "Plain reply "), delta(0, "without thinking."), textEnd(0, m2Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m2Full)+`}],"stopReason":"stop"}}`,
+		// Third message: explicit <think> at contentIndex > 0 must also split cleanly.
+		start, textStart(1), delta(1, "<think>\nSecond block "), delta(1, "thought.</think>\nAfter tool."), textEnd(1, m3Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":""},{"type":"text","text":`+strconv.Quote(m3Full)+`}],"stopReason":"stop"}}`,
+		// Fourth message: unclosed explicit <think> must remain agent_thought, never agent_message or turn answer.
+		start, textStart(0), delta(0, "<think>\nTruncated "), delta(0, "thought without close"), textEnd(0, m4Full),
+		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
+		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+	agenttest.CheckTurns(t, evs)
+
+	for _, e := range evs {
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateAgentMessage, acp.SessionUpdateAgentMessageChunk:
+			txt := agenttest.Text(u)
+			if txt == "Plan" || txt == "Truncated " || len(txt) > 0 && (txt[0] == '<' || txt == "Plan step 1.") {
+				t.Fatalf("thinking leaked into agent message event: %+v", e)
+			}
+		case acp.SessionUpdateAgentThoughtChunk:
+			if txt := agenttest.Text(u); txt == "Plain reply " {
+				t.Fatalf("normal reply misrouted to agent_thought_chunk: %+v", e)
+			}
+		}
+	}
+	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, _ := protocol.Answer(end); !ok || answer != "" {
+		t.Fatalf("end_turn answer for truncated <think> = %q (ok=%v), want empty", answer, ok)
 	}
 }

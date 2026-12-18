@@ -6,7 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/austiecodes/solax/internal/server/middleware"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -45,5 +44,5 @@ func ApproveMachine(c *gin.Context) {
 }
 
 func RevokeMachine(c *gin.Context) {
-	reply(c, 0, nil, service.RevokeMachine(c.Request.Context(), middleware.Actor(c), model.ID(c.Param("machine"))))
+	reply(c, 0, nil, service.RevokeMachine(c.Request.Context(), middleware.Actor(c), c.Param("machine")))
 }

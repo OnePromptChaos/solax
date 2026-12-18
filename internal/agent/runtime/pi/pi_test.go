@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,7 +13,11 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
+	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakePi(t *testing.T) (bin, reqFile string) {
@@ -99,9 +104,14 @@ func runScoped(s agent.Session, id string) string {
 	return agent.RunScoped(s.(*session).dec.Run, id)
 }
 
-func collectUntil(t *testing.T, ch <-chan ir.Event, stop func(ir.Event) bool) []ir.Event {
+func started(t *testing.T, s agent.Session) []protocol.Event {
 	t.Helper()
-	var out []ir.Event
+	return collectUntil(t, s.Events(), agenttest.Tagged(protocol.LifecycleStarted))
+}
+
+func collectUntil(t *testing.T, ch <-chan protocol.Event, stop func(protocol.Event) bool) []protocol.Event {
+	t.Helper()
+	var out []protocol.Event
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -127,10 +137,10 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	defer cancel()
 
 	p, err := rt.Probe(ctx)
-	if err != nil || !p.OK || len(p.Commands) < 3 || p.Commands[0].Name != "new" || p.Commands[0].Scope != ir.CommandScopeSuper {
+	if err != nil || !p.OK || len(p.Commands) < 3 || p.Commands[0].Name != "new" || p.Commands[0].Scope != command.ScopeSuper {
 		t.Fatalf("probe = %+v, err=%v", p, err)
 	}
-	if tree, ok := ir.MatchCommand(p.Commands, "tree"); !ok || tree.Unsupported != ir.UnsupportedTerminal {
+	if tree, ok := command.Match(p.Commands, "tree"); !ok || tree.Unsupported != command.UnsupportedTerminal {
 		t.Fatalf("tree command = (%+v, %v), want terminal unsupported", tree, ok)
 	}
 
@@ -140,20 +150,20 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
-	started := evs[len(evs)-1]
-	if got := len(started.Session.Commands); got != 9 {
-		t.Fatalf("started commands = %+v, want 9 (2 builtin + 2 discovered + 5 terminal)", started.Session.Commands)
+	evs := started(t, s)
+	cmds, _ := evs[0].Update.(acp.SessionUpdateAvailableCommandsUpdate)
+	if got := len(cmds.AvailableCommands); got != 9 {
+		t.Fatalf("commands = %+v, want 9 (2 builtin + 2 discovered + 5 terminal)", cmds.AvailableCommands)
 	}
 
-	acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear", Ref: "c1"})
+	acc, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "c1")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear alias = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawReset bool
 	for _, e := range evs {
-		if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID == "sid-2" && e.Session.Ref.Path == "/tmp/sid-2.jsonl" {
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "sid-2" && l.Ref.Path == "/tmp/sid-2.jsonl" {
 			sawReset = true
 		}
 	}
@@ -161,14 +171,14 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /clear: sawReset=%v ref=%+v evs=%+v", sawReset, s.Ref(), evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/tree", Ref: "c_unsup"})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/tree", "c_unsup")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/tree = (%+v, %v), want handled unsupported notice", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawUnsup bool
 	for _, e := range evs {
-		if e.Type == ir.NoticeEmitted && e.Notice.Code == "command_unsupported" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && protocol.NoticeCode(n) == "command_unsupported" {
 			sawUnsup = true
 		}
 	}
@@ -176,32 +186,33 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /tree: missing command_unsupported in %+v", evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact keep auth", Ref: "c2"})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact keep auth", "c2")})
 	if err != nil || acc.Handled {
 		t.Fatalf("/compact = (%+v, %v), want async non-handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
-	var sawCompact, sawTurn bool
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
+	agenttest.CheckTurns(t, evs)
+	var sawCompact bool
 	for _, e := range evs {
-		if e.Type == ir.TurnStarted {
-			sawTurn = true
+		if agenttest.TurnStarted(e) && e.TurnID != "c2" {
+			t.Fatalf("/compact started turn %q, want only its own turn c2", e.TurnID)
 		}
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemCompaction {
+		if c, ok := e.Update.(acp.SessionUpdateCompactionUpdate); ok && c.Status.Or("") == acp.CompactionStatusCompleted {
 			sawCompact = true
 		}
 	}
-	if !sawCompact || sawTurn {
-		t.Fatalf("after /compact: sawCompact=%v sawTurn=%v evs=%+v", sawCompact, sawTurn, evs)
+	if !sawCompact {
+		t.Fatalf("after /compact: no completed compaction in %+v", evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/think-full", Ref: "c3", Reminders: []string{"ignored"}})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"ignored"}, PromptRequest: protocol.Prompt("/think-full", "c3")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/think-full = (%+v, %v), want handled", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
 	var sawNotify bool
 	for _, e := range evs {
-		if e.Type == ir.NoticeEmitted && e.Notice != nil && e.Notice.Message == "Thinking: full text" && e.Notice.Level == "info" {
+		if n, ok := e.Update.(acp.SessionUpdateNotice); ok && n.Title == "Thinking: full text" && n.Severity == acp.NoticeSeverityInfo {
 			sawNotify = true
 		}
 	}
@@ -209,13 +220,13 @@ func TestCommandsDiscoveryAndExecution(t *testing.T) {
 		t.Fatalf("after /think-full: no notify event in %+v", evs)
 	}
 
-	acc, err = s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/skill:demo run it", Ref: "c4", Reminders: []string{"ignored"}})
+	acc, err = s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"ignored"}, PromptRequest: protocol.Prompt("/skill:demo run it", "c4")})
 	if err != nil || acc.Handled {
 		t.Fatalf("/skill:demo = (%+v, %v), want started turn", acc, err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
-	if evs[len(evs)-1].Turn.Status != ir.TurnOK {
-		t.Fatalf("skill turn = %+v", evs[len(evs)-1].Turn)
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
+	if _, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn); !ok {
+		t.Fatalf("skill turn = %+v, want end_turn", evs[len(evs)-1])
 	}
 
 	b, err := os.ReadFile(reqFile)
@@ -250,7 +261,7 @@ func TestResumeKeepsSessionDir(t *testing.T) {
 	state := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Effort: "high", Resume: &ir.SessionRef{Kind: ir.KindPi, Path: "/old/s.jsonl"}}
+	spec := agent.SessionSpec{SessionID: "ses_1", Dir: t.TempDir(), Effort: "high", Resume: &protocol.SessionRef{Kind: protocol.KindPi, Path: "/old/s.jsonl"}}
 	s, err := New(Config{Binary: bin, StateDir: state}).Start(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
@@ -280,29 +291,30 @@ func TestPromptCompletesItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	started(t, s)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", "p1")}); err != nil {
 		t.Fatal(err)
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
 	turn := runScoped(s, "turn-1")
-	want := []step{
-		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
-		{ir.TurnStarted, turn, "", string(ir.CauseInput)},
-		{ir.ItemStarted, turn, turn + ":m1:0", string(ir.StatusInProgress)},
-		{ir.ItemDelta, turn, "", ""},
-		{ir.ItemStarted, turn, turn + ":m1:1", string(ir.StatusInProgress)},
-		{ir.ItemDelta, turn, "", ""},
-		{ir.ItemCompleted, turn, turn + ":m1:0", string(ir.StatusCompleted)},
-		{ir.ItemCompleted, turn, turn + ":m1:1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, turn, "", string(ir.TurnOK)},
+	want := []string{
+		"user_message p1",
+		turn + " running input",
+		turn + " agent_thought " + turn + ":m1:0 start",
+		turn + " agent_thought_chunk " + turn + ":m1:0",
+		turn + " agent_message " + turn + ":m1:1 start",
+		turn + " agent_message_chunk " + turn + ":m1:1",
+		turn + " agent_thought " + turn + ":m1:0",
+		turn + " agent_message " + turn + ":m1:1",
+		turn + " end_turn",
 	}
-	if got := steps(evs); !slices.Equal(got, want) {
-		t.Fatalf("events = %+v, want %+v", got, want)
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
 	}
-	if a := evs[len(evs)-1].Turn.Answer; a == nil || *a != "done" {
-		t.Fatalf("turn answer = %v, want %q", a, "done")
+	end, _ := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
+	if answer, ok := protocol.Answer(end); !ok || answer != "done" {
+		t.Fatalf("turn answer = %q, want %q", answer, "done")
 	}
 }
 
@@ -316,16 +328,12 @@ func TestRunsOfOneSessionHaveDistinctIDs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
-		if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hi", Ref: fmt.Sprintf("p%d", run)}); err != nil {
+		started(t, s)
+		if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hi", fmt.Sprintf("p%d", run))}); err != nil {
 			t.Fatal(err)
 		}
-		for _, e := range collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted }) {
-			ids := []string{e.TurnID}
-			if e.Item != nil {
-				ids = append(ids, e.Item.ID)
-			}
-			for _, id := range ids {
+		for _, e := range collectUntil(t, s.Events(), agenttest.TurnEnded) {
+			for _, id := range []string{e.TurnID, agenttest.ID(e.Update)} {
 				if prev, ok := seen[id]; ok && prev != run {
 					t.Fatalf("run %d repeats ID %q of run %d", run, id, prev)
 				}
@@ -347,31 +355,32 @@ func TestPromptRefusedAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	started(t, s)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "compact then refuse", Ref: "p1"}); err == nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("compact then refuse", "p1")}); err == nil {
 		t.Fatal("Send succeeded, want the prompt error")
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
+	evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
 	turn := runScoped(s, "turn-1")
-	want := []step{
-		{ir.ItemCompleted, "", "p1", string(ir.StatusCompleted)},
-		{ir.TurnStarted, turn, "", string(ir.CauseInput)},
-		{ir.ItemStarted, turn, turn + ":compact-1", string(ir.StatusInProgress)},
-		{ir.ItemCompleted, turn, turn + ":compact-1", string(ir.StatusCompleted)},
-		{ir.TurnCompleted, turn, "", string(ir.TurnFailed)},
+	want := []string{
+		"user_message p1",
+		turn + " running input",
+		turn + " compaction_update " + turn + ":compact-1 in_progress",
+		turn + " compaction_update " + turn + ":compact-1 completed",
+		turn + " error",
 	}
-	if got := steps(evs); !slices.Equal(got, want) {
-		t.Fatalf("events = %+v, want %+v", got, want)
+	if got := agenttest.Lines(evs); !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
 	}
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "hello", Ref: "p2"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hello", "p2")}); err != nil {
 		t.Fatal(err)
 	}
-	evs = collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
-	i := slices.IndexFunc(evs, func(e ir.Event) bool { return e.Type == ir.TurnStarted })
-	if i < 0 || evs[i].TurnID != runScoped(s, "turn-2") || evs[i].Turn.Cause != ir.CauseInput || evs[len(evs)-1].Turn.Status != ir.TurnOK {
-		t.Fatalf("next prompt events = %+v, want turn-2 started by the input and completed", evs)
+	evs = collectUntil(t, s.Events(), agenttest.TurnEnded)
+	turn = runScoped(s, "turn-2")
+	lines := agenttest.Lines(evs)
+	if !slices.Contains(lines, turn+" running input") || lines[len(lines)-1] != turn+" end_turn" {
+		t.Fatalf("next prompt events = %q, want %s started by the input and ended", lines, turn)
 	}
 }
 
@@ -384,40 +393,44 @@ func TestCompactOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	started(t, s)
 
 	n := 0
 	for _, tc := range []struct {
 		args       string
-		wantStatus ir.ItemStatus
+		wantStatus acp.CompactionStatus
 		wantNotice string
 	}{
-		{"abort", ir.StatusInterrupted, ""},
-		{"fail", ir.StatusFailed, ""},
+		{"abort", acp.CompactionStatusCancelled, ""},
+		{"fail", acp.CompactionStatusFailed, ""},
 		{"refuse", "", "Unknown command: compact"},
-		{"keep auth", ir.StatusCompleted, ""},
+		{"keep auth", acp.CompactionStatusCompleted, ""},
 	} {
-		acc, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/compact " + tc.args, Ref: "c-" + tc.args})
+		acc, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact "+tc.args, "c-"+tc.args)})
 		if err != nil || acc.Handled {
 			t.Fatalf("/compact %s = (%+v, %v), want async non-handled", tc.args, acc, err)
 		}
 		if tc.wantStatus != "" {
 			n++
 		}
-		evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.CommandCompleted })
-		var status ir.ItemStatus
+		evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
+		var status acp.CompactionStatus
 		var notices []string
 		for _, e := range evs {
-			switch {
-			case e.Type == ir.TurnStarted:
-				t.Fatalf("/compact %s opened a turn: %+v", tc.args, evs)
-			case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemCompaction:
-				status = e.Item.Status
-				if want := runScoped(s, fmt.Sprintf("compact-%d", n)); e.Item.ID != want || e.TurnID != "" {
-					t.Fatalf("/compact %s: item %q in turn %q, want %q outside a turn", tc.args, e.Item.ID, e.TurnID, want)
+			if agenttest.TurnStarted(e) && e.TurnID != "c-"+tc.args {
+				t.Fatalf("/compact %s opened another turn: %+v", tc.args, evs)
+			}
+			switch u := e.Update.(type) {
+			case acp.SessionUpdateCompactionUpdate:
+				if u.Status.Or("") == acp.CompactionStatusInProgress {
+					continue
 				}
-			case e.Type == ir.NoticeEmitted:
-				notices = append(notices, e.Notice.Message)
+				status = u.Status.Or("")
+				if want := runScoped(s, fmt.Sprintf("compact-%d", n)); string(u.CompactionID) != want || e.TurnID != "" {
+					t.Fatalf("/compact %s: compaction %q in turn %q, want %q outside a turn", tc.args, u.CompactionID, e.TurnID, want)
+				}
+			case acp.SessionUpdateNotice:
+				notices = append(notices, u.Title)
 			}
 		}
 		if status != tc.wantStatus {
@@ -469,14 +482,14 @@ done
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.SessionStarted })
+	started(t, s)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "first", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "p1")}); err != nil {
 		t.Fatal(err)
 	}
-	collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnStarted })
+	collectUntil(t, s.Events(), agenttest.TurnStarted)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "steer text", Ref: "s1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("steer text", "s1")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -484,14 +497,94 @@ done
 		t.Fatalf("unexpected immediate event after steer: %+v", e)
 	case <-time.After(50 * time.Millisecond):
 	}
-	evs := collectUntil(t, s.Events(), func(e ir.Event) bool { return e.Type == ir.TurnCompleted })
-	var userMsgs []ir.Item
+	evs := collectUntil(t, s.Events(), agenttest.TurnEnded)
+	var userMsgs []string
 	for _, e := range evs {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage {
-			userMsgs = append(userMsgs, *e.Item)
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
+			userMsgs = append(userMsgs, agenttest.ID(e.Update)+"="+agenttest.Text(e.Update))
 		}
 	}
-	if len(userMsgs) != 1 || userMsgs[0].ID != "s1" || userMsgs[0].Text != "steer text" {
-		t.Fatalf("steer user messages = %+v, want single s1", userMsgs)
+	if want := []string{"s1=steer text"}; !slices.Equal(userMsgs, want) {
+		t.Fatalf("steer user messages = %q, want %q", userMsgs, want)
+	}
+}
+
+func TestSetConfigLiveModelAndThinking(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	script := `#!/bin/sh
+level="max"
+provider="magpie"
+model="zai/glm-5.4"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    *'"type":"get_state"'*)
+      printf '{"id":"%s","type":"response","command":"get_state","success":true,"data":{"sessionId":"sid-1","sessionFile":"/tmp/s.jsonl","thinkingLevel":"%s","model":{"id":"%s","provider":"%s"}}}\n' "$id" "$level" "$model" "$provider"
+      ;;
+    *'"type":"get_commands"'*)
+      printf '{"id":"%s","type":"response","command":"get_commands","success":true,"data":{"commands":[]}}\n' "$id"
+      ;;
+    *'"type":"get_available_models"'*)
+      printf '{"id":"%s","type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"magpie","id":"zai/glm-5.4"},{"provider":"openai","id":"gpt-5.4"}]}}\n' "$id"
+      ;;
+    *'"type":"set_model"'*)
+      provider=$(printf '%s' "$line" | sed -n 's/.*"provider":"\([^"]*\)".*/\1/p')
+      model=$(printf '%s' "$line" | sed -n 's/.*"modelId":"\([^"]*\)".*/\1/p')
+      printf '{"id":"%s","type":"response","command":"set_model","success":true,"data":{"id":"%s","provider":"%s"}}\n' "$id" "$model" "$provider"
+      ;;
+    *'"type":"set_thinking_level"'*)
+      level=$(printf '%s' "$line" | sed -n 's/.*"level":"\([^"]*\)".*/\1/p')
+      printf '{"type":"thinking_level_changed","level":"%s"}\n' "$level"
+      printf '{"id":"%s","type":"response","command":"set_thinking_level","success":true}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakepi")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	started(t, s)
+
+	cfg, ok := s.(agent.Configurable)
+	if !ok {
+		t.Fatal("pi session does not implement agent.Configurable")
+	}
+
+	// Switch model by id (resolved via get_available_models).
+	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4")
+	if err != nil || got.Model != "gpt-5.4" || got.Effort != "max" {
+		t.Fatalf("SetConfig(model, gpt-5.4) = %+v, %v", got, err)
+	}
+	// Unknown model fails with ErrInvalid.
+	if _, err := cfg.SetConfig(ctx, "model", "nonexistent-model"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("unknown model err = %v, want ErrInvalid", err)
+	}
+	// Switch thinking level to low.
+	got, err = cfg.SetConfig(ctx, "effort", "low")
+	if err != nil || got.Model != "gpt-5.4" || got.Effort != "low" {
+		t.Fatalf("SetConfig(effort, low) = %+v, %v", got, err)
+	}
+	// Bogus thinking level fails with ErrInvalid instead of silently clamping.
+	if _, err := cfg.SetConfig(ctx, "effort", "bogus"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
+	}
+	// Resetting model and effort with empty string restores recorded startup defaults.
+	got, err = cfg.SetConfig(ctx, "model", "")
+	if err != nil || got.Model != "zai/glm-5.4" {
+		t.Fatalf("reset model = %+v, %v", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, "effort", "")
+	if err != nil || got.Effort != "max" {
+		t.Fatalf("reset effort = %+v, %v", got, err)
 	}
 }

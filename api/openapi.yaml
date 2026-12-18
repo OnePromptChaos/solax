@@ -3,7 +3,7 @@ info:
   title: Solax API
   version: 0.0.0
   description: >
-    REST API of the Solax server. The Go source of truth for the shapes is
+    HTTP and WebSocket endpoints of the Solax server. The Go source of truth for the shapes is
     pkg/protocol. Schemas are added with the implementation.
 
     Task routes need a client token or the Super Agent token; a plain worker
@@ -36,29 +36,48 @@ paths:
     delete: { summary: Remove a project; its tasks and files stay }
   /v1/tasks:
     get: { summary: List tasks, newest first }
-    post: { summary: "Give a task to an agent: {agent, project, prompt}; no project launches a new managed project; returns at once" }
   /v1/tasks/{task}: { get: { summary: Show a task } }
-  /v1/tasks/{task}/messages: { post: { summary: "Send more input to a task: {text, mode: follow_up (default) | steer}" } }
-  /v1/tasks/{task}/cancel: { post: { summary: Cancel a task } }
-  /v1/tasks/{task}/interrupt: { post: { summary: "Stop the running turn of a task; more input starts it again" } }
   /v1/workflows:
     get: { summary: List the saved workflows and the recent runs }
-    post: { summary: "Start a workflow: {source | name, args, resume}; returns at once" }
   /v1/workflows/saved: { post: { summary: "Save a workflow script under its meta.name: {source}" } }
   /v1/workflows/{workflow}: { get: { summary: "Show a run (wfl_ ID) with its steps, or a saved workflow (name) with its runs" } }
-  /v1/workflows/{workflow}/cancel: { post: { summary: Cancel a run and its active tasks } }
-  /v1/workflows/{workflow}/answer: { post: { summary: "Answer the open question (wf.ask) of a run: {choice, text}" } }
-  /v1/sessions/{session}/events: { get: { summary: Read the stored IR events of a session } }
-  /v1/super/chats:
-    get: { summary: List the Super Agent chats and their status }
-    post: { summary: Create a Super Agent chat }
-  /v1/super/chats/{chat}:
-    patch: { summary: "Rename a Super Agent chat: {title}" }
-  /v1/super/messages:
-    get: { summary: "Read the Super Agent conversation: ?chat_id, since, limit, latest (the newest limit messages)" }
-    post: { summary: Send a user message to the Super Agent }
-  /v1/super/interrupt: { post: { summary: Stop the running turn of the Super Agent } }
-  /v1/super/replies: { post: { summary: Super Agent reply (Super Agent token only) } }
-  /v1/objects/{id}: { get: { summary: Recall an object by ID } }
-  /v1/stream: { get: { summary: Client event stream (WebSocket) } }
-  /v1/daemon: { get: { summary: Daemon connection (WebSocket) } }
+  /v1/sessions/{session}/inputs: { get: { summary: List pending session inputs } }
+  /v1/sessions/{session}/inputs/{input}: { delete: { summary: Remove a queued input } }
+  /v1/sessions/{session}/inputs/{input}/steer: { post: { summary: Send a queued input to the current turn } }
+  /v1/objects/{type}/{id}:
+    get:
+      summary: Recall an object by type and ID
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema: { type: string, enum: [agent, machine, project, message] }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+  /v1/acp:
+    get:
+      summary: Connect the desktop or CLI over ACP v2
+      description: >
+        Use a client token or a Super token bound to a chat. The latter can access
+        only the work delegated by that chat. The server is the ACP agent.
+        Each text message carries one JSON-RPC 2.0 object.
+      externalDocs:
+        url: ./desktop.md
+      responses:
+        "101": { description: The client sends initialize }
+        "401": { description: Invalid client token }
+        "403": { description: Machine, worker or unbound Super token }
+  /v1/daemon:
+    get:
+      summary: Connect a daemon over WebSocket
+      description: >
+        Use a machine token for the upgrade. The server is the ACP v2 client.
+        The daemon is the agent. Each text frame carries one JSON-RPC 2.0 message.
+      externalDocs:
+        url: ./daemon.md
+      responses:
+        "101": { description: The server sends initialize }
+        "401": { description: Invalid machine token }
+        "403": { description: Machine pending approval or revoked }

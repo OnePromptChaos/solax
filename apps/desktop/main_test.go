@@ -16,17 +16,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type memSecrets map[string]string
-
-func (m memSecrets) Get(p string) (string, error) { return m[p], nil }
-func (m memSecrets) Set(p, t string) error        { m[p] = t; return nil }
-func (m memSecrets) Delete(p string) error        { delete(m, p); return nil }
-
 func noPost(func()) {}
 
 func testProfiles(t *testing.T, ps ...profile.Profile) *profile.Store {
 	t.Helper()
-	st, err := profile.Open(t.TempDir()+"/profiles.json", memSecrets{})
+	st, err := profile.Open(t.TempDir()+"/profiles.json", profile.Keychain{Binary: "testdata/security", Service: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

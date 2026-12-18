@@ -6,15 +6,14 @@ import (
 	"testing"
 )
 
-type mem map[string]string
-
-func (m mem) Get(p string) (string, error) { return m[p], nil }
-func (m mem) Set(p, t string) error        { m[p] = t; return nil }
-func (m mem) Delete(p string) error        { delete(m, p); return nil }
+func testKeychain(t *testing.T) Keychain {
+	t.Helper()
+	return Keychain{Binary: "../../../testdata/security", Service: t.TempDir()}
+}
 
 func TestStoreRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profiles.json")
-	sec := mem{}
+	sec := testKeychain(t)
 	s, err := Open(path, sec)
 	if err != nil {
 		t.Fatal(err)
@@ -39,14 +38,17 @@ func TestStoreRoundTrip(t *testing.T) {
 	if _, tok, _ := s2.Current(); tok != "sxc_1" {
 		t.Fatalf("token = %q", tok)
 	}
-	if err := s2.Remove("local"); err != nil || len(s2.List()) != 0 || sec["local"] != "" {
-		t.Fatalf("remove: %v %+v %v", err, s2.List(), sec)
+	if err := s2.Remove("local"); err != nil || len(s2.List()) != 0 {
+		t.Fatalf("remove: %v %+v", err, s2.List())
+	}
+	if _, err := sec.Get("local"); err == nil {
+		t.Fatal("the keychain still has the token after removal")
 	}
 }
 
 func TestActive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profiles.json")
-	s, err := Open(path, nil)
+	s, err := Open(path, testKeychain(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,7 @@ func TestActive(t *testing.T) {
 	if err := s.Use("home"); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := Open(path, nil)
+	s2, err := Open(path, testKeychain(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +84,7 @@ func TestActiveMissing(t *testing.T) {
 	if err := os.WriteFile(path, []byte(b), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(path, nil)
+	s, err := Open(path, testKeychain(t))
 	if err != nil {
 		t.Fatal(err)
 	}

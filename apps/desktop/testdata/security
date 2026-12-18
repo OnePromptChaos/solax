@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+command=$1
+shift
+if [ "$command" = add-generic-password ]; then
+  [ "$1" = -U ]
+  shift
+fi
+[ "$1" = -s ] && [ "$3" = -a ] || exit 2
+[ -d "$2" ] || exit 2
+case "$4" in
+  */*) exit 2 ;;
+esac
+entry="$2/$4.token"
+case "$command" in
+  find-generic-password) [ "$5" = -w ] && cat "$entry" ;;
+  add-generic-password) [ "$5" = -w ] && printf '%s' "$6" > "$entry" ;;
+  delete-generic-password) rm "$entry" ;;
+  *) exit 2 ;;
+esac

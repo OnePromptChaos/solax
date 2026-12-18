@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"github.com/austiecodes/solax/internal/errs"
@@ -11,8 +10,8 @@ import (
 
 func InitOwner(ctx context.Context) (model.Owner, error) {
 	var o model.Owner
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
-		owners, err := model.ListOwners(ctx, tx)
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
+		owners, err := tx.ListOwners(ctx)
 		if err != nil {
 			return err
 		}
@@ -21,7 +20,7 @@ func InitOwner(ctx context.Context) (model.Owner, error) {
 		}
 		now := clock()
 		o = model.Owner{ID: model.NewIDAt(model.PrefixOwner, now), CreatedAt: now}
-		return model.SaveOwner(ctx, tx, o)
+		return tx.CreateOwner(ctx, o.ID, o.CreatedAt)
 	})
 	return o, err
 }

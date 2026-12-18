@@ -9,6 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -30,7 +31,9 @@ func server(t *testing.T, live bool, closed chan<- int) string {
 		defer ws.Close()
 		if !live {
 			_, _, _ = ws.ReadMessage()
-			<-r.Context().Done()
+			return
+		}
+		if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"test","version":"1"}}}`)); err != nil {
 			return
 		}
 		for {
@@ -49,16 +52,15 @@ func server(t *testing.T, live bool, closed chan<- int) string {
 }
 
 func newConn(url string) *Conn {
-	hello := func(context.Context) protocol.Hello { return protocol.Hello{} }
-	hb := func() protocol.Heartbeat { return protocol.Heartbeat{} }
-	return New(url, "tok", hello, hb, func(context.Context, protocol.Envelope) protocol.Ack { return protocol.Ack{OK: true} }, nil)
+	hello := func(context.Context) protocol.MachineInfo { return protocol.MachineInfo{} }
+	return New(url, "tok", hello, nil)
 }
 
 func TestDeadLinkEnds(t *testing.T) {
 	short(t)
 	c := newConn(server(t, false, nil))
 	errc := make(chan error, 1)
-	go func() { errc <- c.session(context.Background()) }()
+	go func() { errc <- c.session(t.Context(), supervisor.New(t.Context(), supervisor.Config{})) }()
 	select {
 	case err := <-errc:
 		if err == nil {
@@ -75,7 +77,7 @@ func TestLiveLinkStays(t *testing.T) {
 	c := newConn(server(t, true, closed))
 	ctx, cancel := context.WithCancel(context.Background())
 	errc := make(chan error, 1)
-	go func() { errc <- c.session(ctx) }()
+	go func() { errc <- c.session(ctx, supervisor.New(ctx, supervisor.Config{})) }()
 	select {
 	case err := <-errc:
 		t.Fatalf("live session ended: %v", err)

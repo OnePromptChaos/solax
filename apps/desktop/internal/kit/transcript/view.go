@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -174,16 +175,17 @@ func noteView(blk *ui.Memo[Block]) {
 	})
 }
 
+type eventInfo struct {
+	svg      *ui.SVG
+	name     string
+	state    string
+	detail   string
+	action   string
+	target   string
+	question bool
+}
+
 func (v *Viewer) eventView(blk *ui.Memo[Block]) {
-	type eventInfo struct {
-		svg      *ui.SVG
-		name     string
-		state    string
-		detail   string
-		action   string
-		target   string
-		question bool
-	}
 	info := ui.NewMemo(func() eventInfo {
 		ev := blk.Get().ev
 		out := eventInfo{
@@ -194,10 +196,17 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			target: route.Task(ev.id),
 		}
 		switch ev.kind {
-		case "task":
+		case protocol.ChildTask:
 			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
+					if j.Agent != "" {
+						out.name = j.Agent
+					}
+					if ev.detail != "" {
+						out.detail = ev.detail
+						return out
+					}
 					if j.Number > 0 {
 						out.detail = j.Label(j.Title)
 						return out
@@ -206,6 +215,8 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 				}
 			}
 			switch {
+			case ev.detail != "":
+				out.detail = ev.detail
 			case code == "":
 				out.detail = title
 			case title == "":
@@ -213,7 +224,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			default:
 				out.detail = code + " · " + title
 			}
-		case "workflow":
+		case protocol.ChildWorkflow:
 			out.svg, out.action, out.target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
 			var w protocol.Workflow
 			var known bool
@@ -221,6 +232,12 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 				w, known = v.Run(ev.id)
 			}
 			switch {
+			case ev.detail != "":
+				out.detail = ev.detail
+			case ev.state == "pending":
+				if !known || w.State == protocol.WorkflowPending {
+					out.action = locales.WorkflowReview()
+				}
 			case ev.question != "":
 				out.svg, out.detail, out.question = icon.Question, ev.question, true
 				if !known || w.State == protocol.WorkflowWaiting {
@@ -373,11 +390,12 @@ func (v *Viewer) stepsView(key string, blk *ui.Memo[Block]) {
 	})
 }
 
+type iconBar struct {
+	live  bool
+	icons []*ui.SVG
+}
+
 func stepIcons(blk *ui.Memo[Block]) {
-	type iconBar struct {
-		live  bool
-		icons []*ui.SVG
-	}
 	bar := ui.NewMemoFunc(func() iconBar {
 		b := blk.Get()
 		var icons []*ui.SVG
@@ -424,22 +442,26 @@ func stepIcons(blk *ui.Memo[Block]) {
 }
 
 func stepIcon(st step) *ui.SVG {
-	if st.kind == ir.ItemReasoning {
+	if st.kind == stepThought {
 		return icon.Thought
 	}
-	switch st.tool.Class {
-	case ir.ToolShell, ir.ToolScript:
-		return icon.Agent
-	case ir.ToolFileRead:
-		return icon.Doc
-	case ir.ToolFileSearch:
-		return icon.Search
-	case ir.ToolFileChange:
-		return icon.Pencil
-	case ir.ToolWeb:
-		return icon.Globe
-	case ir.ToolSubagent:
+	switch st.meta.Class {
+	case protocol.ToolSubagent:
 		return icon.Sparkles
+	case protocol.ToolScript:
+		return icon.Agent
+	}
+	switch st.call.Kind.Or(acp.ToolKindOther) {
+	case acp.ToolKindExecute:
+		return icon.Agent
+	case acp.ToolKindRead:
+		return icon.Doc
+	case acp.ToolKindSearch:
+		return icon.Search
+	case acp.ToolKindEdit, acp.ToolKindDelete, acp.ToolKindMove:
+		return icon.Pencil
+	case acp.ToolKindFetch:
+		return icon.Globe
 	}
 	return icon.Tool
 }
@@ -452,7 +474,7 @@ func workingView() {
 }
 
 func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
-	if st.Peek().kind == ir.ItemReasoning {
+	if st.Peek().kind == stepThought {
 		ui.Column().Style(s.Gap(3)).Children(func() {
 			ui.Text(func() string {
 				cur := st.Get()
@@ -471,27 +493,21 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 	}
 
 	hasMore := ui.NewMemo(func() bool {
-		t := st.Get().tool
-		if t == nil {
-			return false
-		}
-		return strings.TrimSpace(t.Output) != "" || len(t.Files) > 0
+		call := st.Get().call
+		return toolOutput(call) != "" || len(fileChanges(call)) > 0
 	})
 
 	head := func(open *ui.Signal[bool]) {
-		ui.Text(func() string { return toolVerb(st.Get().tool) }).Style(
+		ui.Text(func() string { return toolVerb(st.Get()) }).Style(
 			s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
 		)
-		ui.Text(func() string { return toolArg(st.Get().tool) }).Style(
+		ui.Text(func() string { return toolArg(st.Get()) }).Style(
 			s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 		)
 		ui.Show(func() bool { return st.Get().running() }, func() {
 			widget.StatusIcon("running", false, 11)
 		}, func() {
-			ui.Show(func() bool {
-				cur := st.Get()
-				return cur.status == ir.StatusFailed || cur.status == ir.StatusDeclined || exitFailed(cur.tool)
-			}, func() {
+			ui.Show(func() bool { return failed(st.Get()) }, func() {
 				ui.Text(func() string { return failure(st.Get()) }).Style(
 					s.FontSize(11.5), s.TextColor(theme.Danger), s.SingleLine(true), s.NoShrink(true),
 				)
@@ -523,8 +539,8 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 		f := v.foldFor("step-"+id, false)
 		p := ui.CollapsibleBase(f.open)
 		tr := p.Trigger.Key("step-"+id).Label(func() string {
-			t := st.Get().tool
-			return toolVerb(t) + " " + toolArg(t)
+			cur := st.Get()
+			return toolVerb(cur) + " " + toolArg(cur)
 		}).Style(s.Gap(6), s.Align(s.Center), s.MinHeight(20), s.Cursor(s.CursorPointer))
 		tr.OnChange(func() { f.set = true })
 		tr.Children(func() { head(f.open) })
@@ -533,16 +549,13 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 				s.Gap(4), s.Margin(6, 0, 0, 0), s.Padding(8, 10), s.Radius(8), s.Background(theme.Chip),
 			).Children(func() {
 				ui.Dynamic(func() {
-					t := st.Get().tool
-					if t == nil {
-						return
-					}
-					for _, fc := range t.Files {
-						ui.Text(fc.Op+" "+fc.Path).Selectable().Style(
+					call := st.Get().call
+					for _, c := range fileChanges(call) {
+						ui.Text(changeLine(c)).Selectable().Style(
 							s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextMuted),
 						)
 					}
-					if out := strings.TrimSpace(t.Output); out != "" {
+					if out := toolOutput(call); out != "" {
 						ui.Text(out).Selectable().Style(
 							s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.4), s.TextColor(theme.Text), s.MaxLines(24),
 						)
@@ -566,40 +579,20 @@ func blockEqual(a, b Block) bool {
 	return slices.EqualFunc(a.steps, b.steps, stepEqual)
 }
 
-func stepEqual(a, b step) bool {
-	if a.id != b.id || a.kind != b.kind || a.text != b.text || a.status != b.status || a.took != b.took {
-		return false
-	}
-	return toolEqual(a.tool, b.tool)
-}
+func stepEqual(a, b step) bool { return reflect.DeepEqual(a, b) }
 
-func toolEqual(a, b *ir.ToolCall) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	if a.Name != b.Name || a.Class != b.Class || a.Output != b.Output || string(a.Input) != string(b.Input) {
-		return false
-	}
-	if (a.ExitCode == nil) != (b.ExitCode == nil) {
-		return false
-	}
-	if a.ExitCode != nil && *a.ExitCode != *b.ExitCode {
-		return false
-	}
-	return slices.Equal(a.Files, b.Files)
+// failed reports whether a tool call failed, was declined or exited with an
+// error.
+func failed(st step) bool {
+	return st.status == acp.ToolCallStatusFailed || st.meta.Declined || (st.meta.ExitCode != nil && *st.meta.ExitCode != 0)
 }
-
-func exitFailed(t *ir.ToolCall) bool { return t != nil && t.ExitCode != nil && *t.ExitCode != 0 }
 
 func failure(st step) string {
 	switch {
-	case st.status == ir.StatusDeclined:
+	case st.meta.Declined:
 		return locales.StepDeclined()
-	case st.tool != nil && st.tool.ExitCode != nil && *st.tool.ExitCode != 0:
-		return locales.StepExit(*st.tool.ExitCode)
+	case st.meta.ExitCode != nil && *st.meta.ExitCode != 0:
+		return locales.StepExit(*st.meta.ExitCode)
 	}
 	return locales.StateFailed()
 }

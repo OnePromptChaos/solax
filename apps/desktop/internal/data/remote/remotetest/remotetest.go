@@ -2,13 +2,25 @@ package remotetest
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"time"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func earlierToday(now time.Time, back time.Duration) time.Time {
+	t := now.Add(-back)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if t.Before(start) {
+		return start
+	}
+	return t
+}
 
 func Snapshot(now time.Time) remote.Snapshot {
 	list := workflows(now)
@@ -18,15 +30,15 @@ func Snapshot(now time.Time) remote.Snapshot {
 		Machines: []protocol.Machine{
 			{ID: "mac_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true, LastSeen: now,
 				Runtimes: []protocol.RuntimeProbe{
-					{Kind: "claude", Version: "2.1.0", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
-						{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-						{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
-						{Name: "vim", Description: "Toggle Vim editor mode", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},
+					{Kind: "claude", Version: "2.1.0", OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeSteer: true, protocol.ModeFollowUp: true, protocol.ModeInterrupt: true, protocol.ModeCommand: true}}, Commands: []command.Command{
+						{Name: "clear", Description: "Clear conversation history", Aliases: []string{"reset", "new"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+						{Name: "compact", Description: "Compact conversation history", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
+						{Name: "vim", Description: "Toggle Vim editor mode", Source: command.SourceBuiltin, Unsupported: command.UnsupportedTerminal},
 					}},
-					{Kind: "pi", Version: "0.9.2", OK: true, Caps: ir.Caps{Native: map[ir.InputMode]bool{ir.ModePrompt: true, ir.ModeSteer: true, ir.ModeFollowUp: true, ir.ModeInterrupt: true, ir.ModeCommand: true}}, Commands: []ir.Command{
-						{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-						{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: ir.CommandBuiltin},
-						{Name: "tree", Description: "Browse conversation tree in TUI", Source: ir.CommandBuiltin, Unsupported: ir.UnsupportedTerminal},
+					{Kind: "pi", Version: "0.9.2", OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeSteer: true, protocol.ModeFollowUp: true, protocol.ModeInterrupt: true, protocol.ModeCommand: true}}, Commands: []command.Command{
+						{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+						{Name: "compact", Description: "Compact session context", ArgsHint: "[instructions]", Source: command.SourceBuiltin},
+						{Name: "tree", Description: "Browse conversation tree in TUI", Source: command.SourceBuiltin, Unsupported: command.UnsupportedTerminal},
 					}},
 					{Kind: "codex", Problem: "not found in PATH"},
 				}},
@@ -50,7 +62,7 @@ func Snapshot(now time.Time) remote.Snapshot {
 		Tasks: []protocol.Task{
 			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
 			{ID: "tsk_2", Agent: "reviewer", Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
-			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: now.Add(-time.Hour), SessionID: "ses_3",
+			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: earlierToday(now, time.Hour), SessionID: "ses_3",
 				Prompt: "Read the repo and write a short README."},
 		},
 		Workflows: list,
@@ -62,27 +74,29 @@ func Snapshot(now time.Time) remote.Snapshot {
 			"wfl_5":          startedRun(now),
 			"fix-until-pass": {Saved: &saved, Runs: list.Runs[:1]},
 		},
-		Messages: []protocol.Message{
-			{ID: "m1", Seq: 1, Author: protocol.Author{Kind: "human"}, Text: "hello", CreatedAt: now},
-			{ID: "m2", Seq: 2, Author: protocol.Author{Kind: "super"}, Text: "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?", CreatedAt: now},
-			{ID: "m3", Seq: 3, Author: protocol.Author{Kind: "human"}, Text: "can you add another pi as coder?", CreatedAt: now},
-			{ID: "m4", Seq: 4, Author: protocol.Author{Kind: "super"}, Text: "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.", CreatedAt: now},
-		},
-		Sessions: map[string]remote.Session{"ses_3": {Events: []ir.Event{
-			Completed(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Read the repo and write a short README."}, now),
-			Completed(2, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Look at the layout of the repo first, then at the commands."}, now.Add(3*time.Second)),
-			Completed(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: Bash("ls -la")}, now),
-			Completed(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: Bash("go list ./...")}, now),
-			Completed(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine"}, now),
-			Completed(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "Add a section on the desktop app too."}, now),
-			Completed(7, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: Bash("cat apps/desktop/README.md")}, now),
-			Completed(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Done. The new section links to `apps/desktop/README.md`."}, now),
-		}}},
+		Chats: []protocol.Chat{{ID: "cht_main", SessionID: "ses_s"}},
+		Sessions: map[string]remote.Session{
+			"ses_s": {Events: []protocol.Event{
+				Event(1, now, protocol.UserMessage("m1", "hello")),
+				Event(2, now, protocol.AgentMessage("m2", "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?")),
+				Event(3, now, protocol.UserMessage("m3", "can you add another pi as coder?")),
+				Event(4, now, protocol.AgentMessage("m4", "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.")),
+			}},
+			"ses_3": {Events: []protocol.Event{
+				Event(1, now, protocol.UserMessage("u1", "Read the repo and write a short README.")),
+				Event(2, now.Add(3*time.Second), protocol.AgentThought("r1", "Look at the layout of the repo first, then at the commands.")),
+				Event(3, now, Bash("t1", "ls -la", acp.ToolCallStatusCompleted)),
+				Event(4, now, Bash("t2", "go list ./...", acp.ToolCallStatusCompleted)),
+				Event(5, now, protocol.AgentMessage("a1", "I wrote `README.md`. It covers:\n\n- what Solax is\n- how to run the server and the daemon\n- how to pair a machine")),
+				Event(6, now, protocol.UserMessage("u2", "Add a section on the desktop app too.")),
+				Event(7, now, Bash("t3", "cat apps/desktop/README.md", acp.ToolCallStatusCompleted)),
+				Event(8, now, protocol.AgentMessage("a2", "Done. The new section links to `apps/desktop/README.md`.")),
+			}}},
 	}
 }
 
-func LongSession(now time.Time) []ir.Event {
-	evs := []ir.Event{Completed(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "Add a README to the repo."}, now)}
+func LongSession(now time.Time) []protocol.Event {
+	evs := []protocol.Event{Event(1, now, protocol.UserMessage("u1", "Add a README to the repo."))}
 	thoughts := []string{
 		"The command failed: unknown command \"job\". The CLI may have changed; the help said \"task send\". Let me check the current help.",
 		"The CLI has been updated: job is now task. The command is solax task send. Let me use that.",
@@ -91,29 +105,91 @@ func LongSession(now time.Time) []ir.Event {
 	for i := range 9 {
 		seq := uint64(2 + 2*i)
 		evs = append(evs,
-			Completed(seq, ir.Item{ID: fmt.Sprintf("r%d", i), Kind: ir.ItemReasoning, Text: thoughts[i%len(thoughts)]}, now),
-			Completed(seq+1, ir.Item{ID: fmt.Sprintf("t%d", i), Kind: ir.ItemToolCall, Tool: Bash(fmt.Sprintf("solax task send tester step %d", i))}, now))
+			Event(seq, now, protocol.AgentThought(fmt.Sprintf("r%d", i), thoughts[i%len(thoughts)])),
+			Event(seq+1, now, Bash(fmt.Sprintf("t%d", i), fmt.Sprintf("solax task send tester step %d", i), acp.ToolCallStatusCompleted)))
 	}
 	return evs
 }
 
-func Bash(cmd string) *ir.ToolCall {
-	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
-}
-
-func Completed(seq uint64, it ir.Item, at time.Time) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusCompleted
+// Bash returns a Bash tool call with the status. A completed call printed
+// "ok".
+func Bash(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Name:       optional.Of("Bash"),
+		Kind:       optional.Of(acp.ToolKindExecute),
+		Status:     optional.Of(status),
+		RawInput:   jsontext.Value(`{"command":"` + cmd + `"}`),
 	}
-	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &it, At: at}
+	if status == acp.ToolCallStatusCompleted {
+		call.Content = protocol.ToolOutput("ok")
+	}
+	return call
 }
 
-const source = `export const meta = { name: "fix-until-pass", description: "Coder fixes, reviewer checks, until the review passes" };
+func Event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
+	e := protocol.NewEvent("", u)
+	e.Seq, e.At = seq, at
+	return e
+}
 
-export async function run(wf, args) {
-  let code = await wf.task("coder", args.goal);
-  let review = await wf.task("reviewer", "Review: " + args.goal, { schema: VERDICT });
-  return review.data;
+func AddReport(s *remote.Session, kind, id, name, state, question string) {
+	child := acp.SessionID(protocol.PublicSessionID(kind, id))
+	root := acp.SessionID("chat/cht_main")
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: kind, ID: id, ParentID: string(root), RootID: string(root)})
+	sub := acp.SessionUpdateSubagentUpdate{
+		SessionID: child, Title: optional.Of(name), Meta: optional.Of(meta),
+		State: optional.Of(protocol.ChildState(protocol.TaskState(state), "")),
+	}
+	var report acp.Meta
+	_ = report.Set(protocol.ACPChildKey, protocol.Child{Kind: protocol.ChildKind(kind), State: state, Question: question})
+	m := acp.SessionUpdateSessionMessage{
+		MessageID:          acp.MessageID(fmt.Sprintf("report-%d", len(s.Events))),
+		RecipientSessionID: optional.Of(root), SenderSessionID: optional.Of(child),
+		Content: optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: name + " " + state}}),
+		Meta:    optional.Of(report),
+	}
+	s.Events = append(s.Events, Event(0, time.Now(), sub), Event(uint64(len(s.Events)+1), time.Now(), m))
+}
+
+const source = `export const meta = {
+  name: "fix-until-pass",
+  description: "Coder fixes, reviewer checks, until the review passes",
+  whenToUse: "A change that must pass a review",
+  phases: [
+    { title: "Code" },
+    { title: "Review", detail: "Up to 5 rounds" },
+    { title: "Ship", detail: "Open a pull request" },
+  ],
+};
+
+const VERDICT = {
+  type: "object",
+  properties: { pass: { type: "boolean" }, issues: { type: "array", items: { type: "string" } } },
+  required: ["pass", "issues"],
+};
+
+export async function run(wf: Workflow, args: { goal: string; branch: string; maxRounds?: number }) {
+  const max = args.maxRounds ?? 5;
+  wf.phase("Code");
+  let code = await wf.task("coder", ` + "`Implement: ${args.goal} on branch ${args.branch}`" + `, { label: "Implement changes" });
+
+  wf.phase("Review");
+  wf.round("fix", 1, max);
+  let review = await wf.task("reviewer", ` + "`Review ${args.branch} for: ${args.goal}`" + `, { label: "Review diff", schema: VERDICT });
+  for (let round = 2; !review.data.pass && round <= max; round++) {
+    wf.round("fix", round, max);
+    code = await wf.reply(code.id, "Fix review issues:\n" + review.data.issues.join("\n"), { label: "Apply fixes" });
+    review = await wf.reply(review.id, "Re-review the pushed fixes.", { label: "Re-review", schema: VERDICT });
+  }
+  wf.round(null);
+
+  if (!review.data.pass) {
+    const a = await wf.ask("The review still fails after 5 rounds. Keep the branch?", ["keep", "drop"]);
+    return { pass: false, choice: a.choice };
+  }
+  return { pass: true, summary: code.result };
 }`
 
 func workflows(at time.Time) protocol.WorkflowList {
@@ -150,7 +226,7 @@ func waitingRun(at time.Time) protocol.WorkflowItem {
 			State: "done", CreatedAt: t(4, 15), UpdatedAt: t(6, 24)},
 		{Key: "reply:dd:0", Seq: 4, Kind: "reply", Target: "tsk_2", Phase: "Review", Label: "review round 2", Loop: "fix", Round: 2, MaxRounds: 3,
 			State: "done", CreatedAt: t(6, 24), UpdatedAt: t(7, 46)},
-		{Key: "ask:ee:0", Seq: 5, Kind: "ask", Target: `{"prompt":"The review still fails after 5 rounds. Keep the branch?","options":["keep","drop"]}`,
+		{Key: "ask:ee:0", Seq: 5, Kind: "ask", Question: &protocol.WorkflowQuestion{Prompt: "The review still fails after 5 rounds. Keep the branch?", Options: []string{"keep", "drop"}},
 			Phase: "Review", State: "pending", CreatedAt: t(7, 46), UpdatedAt: t(7, 46)},
 	}
 	return protocol.WorkflowItem{Run: &w}

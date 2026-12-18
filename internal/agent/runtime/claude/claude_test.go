@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakeCLI(t *testing.T) (bin, argsFile string) {
@@ -128,7 +131,7 @@ func scriptCLI(t *testing.T, body string) string {
 	return bin
 }
 
-func run(t *testing.T, bin string) []ir.Event {
+func run(t *testing.T, bin string) []protocol.Event {
 	t.Helper()
 	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -137,7 +140,7 @@ func run(t *testing.T, bin string) []ir.Event {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var evs []ir.Event
+	var evs []protocol.Event
 	for e := range s.Events() {
 		evs = append(evs, e)
 	}
@@ -195,32 +198,35 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var updated *ir.Event
+	var cmds []command.Command
+	updates := 0
 	for e := range s.Events() {
-		if e.Type == ir.SessionUpdated {
-			cp := e
-			updated = &cp
-			break
+		if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
+			// The first update holds the builtin commands of the start.
+			if updates++; updates == 2 {
+				cmds = command.FromACP(u.AvailableCommands)
+				break
+			}
 		}
 	}
-	if updated == nil || len(updated.Session.Commands) != 3 {
-		t.Fatalf("updated = %+v, want 3 commands (excluding __internal)", updated)
+	if len(cmds) != 3 {
+		t.Fatalf("commands = %+v, want 3 commands (excluding __internal)", cmds)
 	}
-	if updated.Session.Commands[0].Name != "clear" || updated.Session.Commands[0].Scope != ir.CommandScopeSuper {
-		t.Fatalf("clear command = %+v, want super scope", updated.Session.Commands[0])
+	if cmds[0].Name != "clear" || cmds[0].Scope != command.ScopeSuper {
+		t.Fatalf("clear command = %+v, want super scope", cmds[0])
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/new", Ref: "cmd_1", Reminders: []string{"should not be sent"}}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, Reminders: []string{"should not be sent"}, PromptRequest: protocol.Prompt("/new", "cmd_1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawUserNew, sawReset, sawTurn bool
 	for e := range s.Events() {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.Text == "/new" {
+		if _, ok := e.Update.(acp.SessionUpdateUserMessage); ok && agenttest.Text(e.Update) == "/new" {
 			sawUserNew = true
 		}
-		if e.Type == ir.SessionReset && e.Session != nil && e.Session.Ref.NativeID == "new-sid" {
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID == "new-sid" {
 			sawReset = true
 		}
-		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK {
+		if _, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
 			sawTurn = true
 		}
 	}
@@ -259,8 +265,8 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close(ctx)
-	var evs []ir.Event
-	turn := func(in ir.Input) {
+	var evs []protocol.Event
+	turn := func(in protocol.Input) {
 		t.Helper()
 		if _, err := s.Send(ctx, in); err != nil {
 			t.Fatal(err)
@@ -269,33 +275,35 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 			select {
 			case e, ok := <-s.Events():
 				if !ok {
-					t.Fatalf("events closed after %q: %+v", in.Text, evs)
+					t.Fatalf("events closed after %q: %+v", in.Text(), evs)
 				}
 				evs = append(evs, e)
-				if e.Type == ir.TurnCompleted {
+				if agenttest.TurnEnded(e) {
 					return
 				}
 			case <-ctx.Done():
-				t.Fatalf("no TurnCompleted after %q: %+v", in.Text, evs)
+				t.Fatalf("the turn did not end after %q: %+v", in.Text(), evs)
 			}
 		}
 	}
-	turn(ir.Input{Mode: ir.ModePrompt, Text: "/context", Ref: "in_1"})
-	turn(ir.Input{Mode: ir.ModePrompt, Text: "hello", Ref: "in_2"})
+	turn(protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("/context", "in_1")})
+	turn(protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hello", "in_2")})
 	var users []string
-	var causes []ir.TurnCause
+	var causes []protocol.TurnCause
 	for _, e := range evs {
-		switch {
-		case e.Type == ir.ItemCompleted && e.Item.Kind == ir.ItemUserMessage:
-			users = append(users, e.Item.ID+":"+e.Item.Text)
-		case e.Type == ir.TurnStarted:
-			causes = append(causes, e.Turn.Cause)
+		switch u := e.Update.(type) {
+		case acp.SessionUpdateUserMessage:
+			users = append(users, string(u.MessageID)+":"+agenttest.Text(e.Update))
+		case acp.SessionUpdateStateUpdate:
+			if running, ok := u.Value.(acp.StateUpdateRunning); ok {
+				causes = append(causes, protocol.CauseOf(running))
+			}
 		}
 	}
 	if want := []string{"in_1:/context", "in_2:hello"}; !slices.Equal(users, want) {
 		t.Fatalf("user messages = %q, want %q", users, want)
 	}
-	if want := []ir.TurnCause{ir.CauseInput, ir.CauseInput}; !slices.Equal(causes, want) {
+	if want := []protocol.TurnCause{protocol.CauseInput, protocol.CauseInput}; !slices.Equal(causes, want) {
 		t.Fatalf("turn causes = %q, want %q", causes, want)
 	}
 }
@@ -303,8 +311,8 @@ func TestSlashTextKeepsInputsAligned(t *testing.T) {
 func TestRootRefusal(t *testing.T) {
 	evs := run(t, scriptCLI(t, "echo '"+rootRefusal+" for security reasons' >&2\nexit 1\n"))
 	last := evs[len(evs)-1]
-	if last.Type != ir.SessionExitedEvent || !strings.Contains(last.Session.Reason, "IS_SANDBOX=1") {
-		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last.Session)
+	if l, ok := protocol.LifecycleOf(last.Update); !ok || l.Kind != protocol.LifecycleExited || !strings.Contains(l.Reason, "IS_SANDBOX=1") {
+		t.Fatalf("last event = %+v, want an exit that names IS_SANDBOX=1", last)
 	}
 }
 
@@ -323,7 +331,7 @@ func TestPromptFileOrInline(t *testing.T) {
 }
 
 func TestKindDefaults(t *testing.T) {
-	if d := New(Config{}); d.Kind() != ir.KindClaude || d.cfg.Binary != "claude" {
+	if d := New(Config{}); d.Kind() != protocol.KindClaude || d.cfg.Binary != "claude" {
 		t.Fatalf("default = %+v", d.cfg)
 	}
 	if d := New(Config{Kind: "mycc"}); d.cfg.Binary != "mycc" {
@@ -342,14 +350,14 @@ func TestPluginDir(t *testing.T) {
 }
 
 func TestUserMessageReminders(t *testing.T) {
-	texts := func(in ir.Input) []string {
+	texts := func(in protocol.Input) []string {
 		var out []string
 		for _, c := range userMessage(in)["message"].(map[string]any)["content"].([]map[string]any) {
 			out = append(out, c["text"].(string))
 		}
 		return out
 	}
-	got := texts(ir.Input{Text: "hi", Reminders: []string{"[status] a", "[context]\n- b"}})
+	got := texts(protocol.Input{Reminders: []string{"[status] a", "[context]\n- b"}, PromptRequest: protocol.Prompt("hi", "")})
 	want := []string{
 		"<system-reminder>\n[status] a\n</system-reminder>",
 		"<system-reminder>\n[context]\n- b\n</system-reminder>",
@@ -358,7 +366,7 @@ func TestUserMessageReminders(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("content = %q, want %q", got, want)
 	}
-	got = texts(ir.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
+	got = texts(protocol.Input{Reminders: []string{"[task tsk_1] agent coder: done"}})
 	if want := []string{"<system-reminder>\n[task tsk_1] agent coder: done\n</system-reminder>"}; !slices.Equal(got, want) {
 		t.Fatalf("content without text = %q, want %q", got, want)
 	}
@@ -392,30 +400,31 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "too early", Ref: "s0"}); !errors.Is(err, errs.ErrConflict) {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("too early", "s0")}); !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("steer while idle = %v, want ErrConflict", err)
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "start", Ref: "p1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("start", "p1")}); err != nil {
 		t.Fatal(err)
 	}
 	for e := range s.Events() {
-		if e.Type == ir.TurnStarted {
+		if agenttest.TurnStarted(e) {
 			if run := s.(*session).dec.Run; run == "" || e.TurnID != agent.RunScoped(run, "turn-1") {
 				t.Fatalf("turn ID = %q, want turn-1 in run %q", e.TurnID, run)
 			}
 			break
 		}
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModeSteer, Text: "focus", Ref: "s1"}); err != nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeSteer, PromptRequest: protocol.Prompt("focus", "s1")}); err != nil {
 		t.Fatal(err)
 	}
 	var sawSteer, sawDone bool
 	for e := range s.Events() {
-		if e.Type == ir.ItemCompleted && e.Item != nil && e.Item.Kind == ir.ItemUserMessage && e.Item.ID == "s1" {
+		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "s1" {
 			sawSteer = true
 		}
-		if e.Type == ir.TurnCompleted && e.Turn.Status == ir.TurnOK && e.Turn.Answer != nil && *e.Turn.Answer == "focused" {
-			sawDone = true
+		if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
+			answer, _ := protocol.Answer(end)
+			sawDone = answer == "focused"
 			break
 		}
 	}
@@ -428,5 +437,121 @@ func TestSteerPriorityNextAndConflictWhenIdle(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"priority":"next"`) || !strings.Contains(string(b), `"uuid":"`) {
 		t.Fatalf("stdin did not include priority:next and uuid:\n%s", b)
+	}
+}
+
+func TestSetConfigLiveModelAndEffort(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"effort=xhigh\n"+
+		"model=claude-opus-5-5\n"+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"get_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      next=$(printf '%s' \"$line\" | sed -n 's/.*\"effortLevel\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"      if [ -n \"$next\" ]; then effort=\"$next\"; else effort=medium; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"set_model\"'*)\n"+
+		"      case \"$line\" in\n"+
+		"        *'\"model\":\"bad-model\"'*)\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"invalid model\"}}\\n' \"$rid\"\n"+
+		"          ;;\n"+
+		"        *'\"model\":\"sonnet\"'*)\n"+
+		"          model=claude-sonnet-5-5\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"          ;;\n"+
+		"        *)\n"+
+		"          model=claude-opus-5-5\n"+
+		"          printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"          ;;\n"+
+		"      esac\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_cc", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg, ok := s.(agent.Configurable)
+	if !ok {
+		t.Fatal("claude session does not implement agent.Configurable")
+	}
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "banana"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
+	}
+	got, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low")
+	if err != nil || got.Effort != "low" {
+		t.Fatalf("set effort low = (%+v, %v)", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "max")
+	if err != nil || got.Effort != "max" {
+		t.Fatalf("set effort max = (%+v, %v)", got, err)
+	}
+	// Reset effort restores initial xhigh observed via get_settings before first change.
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	if err != nil || got.Effort != "xhigh" {
+		t.Fatalf("reset effort = (%+v, %v), want xhigh", got, err)
+	}
+
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "bad-model"); !errors.Is(err, errs.ErrInvalid) {
+		t.Fatalf("bad model err = %v, want ErrInvalid", err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "sonnet")
+	if err != nil || got.Model != "claude-sonnet-5-5" || got.Effort != "xhigh" {
+		t.Fatalf("set model sonnet = (%+v, %v)", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	if err != nil || got.Model != "claude-opus-5-5" {
+		t.Fatalf("reset model = (%+v, %v), want claude-opus-5-5", got, err)
+	}
+
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"subtype":"apply_flag_settings"`) || !strings.Contains(string(b), `"effortLevel":"max"`) || !strings.Contains(string(b), `"model":"default"`) {
+		t.Fatalf("unexpected control requests:\n%s", b)
+	}
+}
+
+func TestSetConfigUnsupportedAndExited(t *testing.T) {
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"unknown control request: apply_flag_settings\"}}\\n' \"$rid\"\n"+
+		"      exit 0\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_old", Dir: t.TempDir(), Effort: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "high"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("unsupported apply_flag_settings err = %v, want ErrUnsupported", err)
+	}
+	for range s.Events() {
+	}
+	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low"); !errors.Is(err, errs.ErrUnavailable) {
+		t.Fatalf("after exit err = %v, want ErrUnavailable", err)
 	}
 }

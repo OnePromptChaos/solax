@@ -3,12 +3,12 @@ package session
 import (
 	"sync"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type Queue struct {
 	mu      sync.Mutex
-	pending []ir.Input
+	pending []protocol.Input
 	seen    map[string]struct{}
 }
 
@@ -36,40 +36,26 @@ func (q *Queue) Remember(ref string) {
 	q.seen[ref] = struct{}{}
 }
 
-func (q *Queue) Push(in ir.Input) error {
+func (q *Queue) Push(in protocol.Input) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if in.Ref != "" {
-		if _, ok := q.seen[in.Ref]; ok {
-			return nil
+	if in.Ref() != "" {
+		if _, ok := q.seen[in.Ref()]; ok {
+			return
 		}
-		q.seen[in.Ref] = struct{}{}
+		q.seen[in.Ref()] = struct{}{}
 	}
 	q.pending = append(q.pending, in)
-	return nil
 }
 
-func (q *Queue) Next() []ir.Input {
+func (q *Queue) Next() (protocol.Input, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.pending) == 0 {
-		return nil
+		return protocol.Input{}, false
 	}
-	n := 1
-	if !alone(q.pending[0]) {
-		for n < len(q.pending) && !alone(q.pending[n]) {
-			n++
-		}
-	}
-	out := q.pending[:n:n]
-	q.pending = q.pending[n:]
-	return out
-}
-
-func alone(in ir.Input) bool {
-	if in.Mode == ir.ModeCommand {
-		return true
-	}
-	_, _, ok := ir.ParseSlash(in.Text)
-	return ok
+	in := q.pending[0]
+	q.pending[0] = protocol.Input{}
+	q.pending = q.pending[1:]
+	return in, true
 }

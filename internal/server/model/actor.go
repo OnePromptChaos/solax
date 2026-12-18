@@ -4,18 +4,16 @@ import "time"
 
 type Actor struct {
 	Kind      AuthorKind
-	ID        ID
-	OwnerID   ID
-	SessionID ID
+	ID        string
+	OwnerID   string
+	SessionID string
 }
 
-func (a Actor) Author() Author { return Author{Kind: a.Kind, ID: a.ID} }
-
 type TokenRequest struct {
-	OwnerID   ID
-	AgentID   ID
-	SessionID ID
-	Task      ID
+	OwnerID   string
+	AgentID   string
+	SessionID string
+	Task      string
 	Super     bool
 	TTL       time.Duration
 }

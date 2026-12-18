@@ -1,14 +1,23 @@
 package pi
 
-import "github.com/austiecodes/solax/pkg/ir"
+import (
+	"github.com/austiecodes/solax/internal/agent"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
 
-var toolClass = map[string]ir.ToolClass{
-	"bash":     ir.ToolShell,
-	"read":     ir.ToolFileRead,
-	"ls":       ir.ToolFileRead,
-	"grep":     ir.ToolFileSearch,
-	"find":     ir.ToolFileSearch,
-	"edit":     ir.ToolFileChange,
-	"write":    ir.ToolFileChange,
-	"codemode": ir.ToolScript,
+var tools = agent.Tools{
+	Kinds: map[string]acp.ToolKind{
+		"bash":     acp.ToolKindExecute,
+		"read":     acp.ToolKindRead,
+		"ls":       acp.ToolKindRead,
+		"grep":     acp.ToolKindSearch,
+		"find":     acp.ToolKindSearch,
+		"edit":     acp.ToolKindEdit,
+		"write":    acp.ToolKindEdit,
+		"codemode": acp.ToolKindExecute,
+	},
+	Classes: map[string]protocol.ToolClass{
+		"codemode": protocol.ToolScript,
+	},
 }

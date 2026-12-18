@@ -1,0 +1,110 @@
+package migrations
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const Latest = -1
+
+//go:embed *.sql
+var migrationFS embed.FS
+
+type migration struct {
+	version int
+	name    string
+	sql     string
+	run     func(context.Context, *sql.Tx) error
+}
+
+var goMigrations = []migration{
+	{version: 21, name: "0021_acp_session_events", run: convertSessionEvents},
+	{version: 22, name: "0022_message_updates", run: addMessageUpdates},
+	{version: 23, name: "0023_reconvert_session_events", run: convertSessionEvents},
+}
+
+func load() ([]migration, error) {
+	files, err := fs.Glob(migrationFS, "*.sql")
+	if err != nil {
+		return nil, err
+	}
+	var out []migration
+	for _, name := range files {
+		num, _, ok := strings.Cut(name, "_")
+		if !ok {
+			return nil, fmt.Errorf("model: migration %q: want NNNN_name.sql", name)
+		}
+		v, err := strconv.Atoi(num)
+		if err != nil {
+			return nil, fmt.Errorf("model: migration %q: %w", name, err)
+		}
+		b, err := migrationFS.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, migration{version: v, name: name, sql: string(b)})
+	}
+	out = append(out, goMigrations...)
+	slices.SortFunc(out, func(a, b migration) int { return a.version - b.version })
+	for i, m := range out {
+		if m.version != i+1 {
+			return nil, fmt.Errorf("model: migration versions must be 1..n without gaps, got %d at %d", m.version, i+1)
+		}
+	}
+	return out, nil
+}
+
+func Apply(ctx context.Context, w *sql.DB, target int) error {
+	ms, err := load()
+	if err != nil {
+		return err
+	}
+	if target == Latest {
+		target = len(ms)
+	}
+	if target < 0 || target > len(ms) {
+		return fmt.Errorf("model: unknown schema version %d", target)
+	}
+	if _, err := w.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
+		return fmt.Errorf("model: migrations table: %w", err)
+	}
+	var cur int
+	if err := w.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&cur); err != nil {
+		return err
+	}
+	if cur > target {
+		return fmt.Errorf("model: database schema v%d is newer than this server (v%d)", cur, target)
+	}
+	for _, m := range ms[cur:target] {
+		tx, err := w.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if m.run != nil {
+			err = m.run(ctx, tx)
+		} else {
+			_, err = tx.ExecContext(ctx, m.sql)
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("model: migration %s: %w", m.name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
+			m.version, m.name, time.Now().UnixMilli()); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}

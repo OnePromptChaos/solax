@@ -8,13 +8,15 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
-	cmds := []ir.Command{
-		{Name: "clear", Aliases: []string{"new", "reset"}, Scope: ir.CommandScopeSuper},
-		{Name: "skill:demo", Source: ir.CommandSkill},
+	cmds := []command.Command{
+		{Name: "clear", Aliases: []string{"new", "reset"}, Scope: command.ScopeSuper},
+		{Name: "skill:demo", Source: command.SourceSkill},
 		Terminal("doctor", "Check installation"),
 	}
 	var gotCall Call
@@ -23,8 +25,8 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 	defer em.Close()
 
 	rt := Router{
-		Kind:     ir.KindClaude,
-		Commands: func() []ir.Command { return cmds },
+		Kind:     protocol.KindClaude,
+		Commands: func() []command.Command { return cmds },
 		Handlers: map[string]Handler{
 			"clear": func(_ context.Context, call Call) (agent.Accepted, error) {
 				gotCall = call
@@ -42,11 +44,11 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 		}
 	}
 
-	if _, err := rt.Dispatch(context.Background(), "i0", ir.Input{Text: "not slash"}, em, mark); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := rt.Dispatch(context.Background(), "i0", protocol.Input{PromptRequest: protocol.Prompt("not slash", "")}, em, mark); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("non-slash err = %v, want ErrInvalid", err)
 	}
 
-	acc, err := rt.Dispatch(context.Background(), "i1", ir.Input{Ref: "r1", Mode: ir.ModeCommand, Text: "  /NEW  "}, em, mark)
+	acc, err := rt.Dispatch(context.Background(), "i1", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("  /NEW  ", "r1")}, em, mark)
 	if err != nil || !acc.Handled {
 		t.Fatalf("alias dispatch = (%+v, %v), want handled", acc, err)
 	}
@@ -54,7 +56,7 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 		t.Fatalf("alias call = %+v, canonical = %q", gotCall, gotCall.CanonicalText())
 	}
 
-	acc, err = rt.Dispatch(context.Background(), "i2", ir.Input{Ref: "r2", Mode: ir.ModeCommand, Text: "/skill:demo focus on tests"}, em, mark)
+	acc, err = rt.Dispatch(context.Background(), "i2", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/skill:demo focus on tests", "r2")}, em, mark)
 	if err != nil || acc.Handled {
 		t.Fatalf("fallback dispatch = (%+v, %v)", acc, err)
 	}
@@ -62,19 +64,22 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 		t.Fatalf("fallback call = %+v, canonical = %q", gotCall, gotCall.CanonicalText())
 	}
 
-	acc, err = rt.Dispatch(context.Background(), "i3", ir.Input{Ref: "r3", Mode: ir.ModeCommand, Text: "/DOCTOR"}, em, mark)
+	acc, err = rt.Dispatch(context.Background(), "i3", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/DOCTOR", "r3")}, em, mark)
 	if err != nil || !acc.Handled {
 		t.Fatalf("unsupported dispatch = (%+v, %v), want handled", acc, err)
 	}
-	e1, e2, e3 := <-em.Events(), <-em.Events(), <-em.Events()
-	if e1.Type != ir.ItemCompleted || e1.Item.Kind != ir.ItemUserMessage || e1.Item.Text != "/DOCTOR" {
+	e0, e1, e2, e3 := <-em.Events(), <-em.Events(), <-em.Events(), <-em.Events()
+	if _, ok := protocol.StateOf(e0.Update).(acp.StateUpdateRunning); !ok || e0.TurnID != "i3" {
+		t.Fatalf("event 0 = %+v, want the start of turn i3", e0)
+	}
+	if u, ok := e1.Update.(acp.SessionUpdateUserMessage); !ok || protocol.Text(u.Content.Or(nil)) != "/DOCTOR" {
 		t.Fatalf("event 1 = %+v, want user message /DOCTOR", e1)
 	}
-	if e2.Type != ir.NoticeEmitted || e2.Notice.Code != "command_unsupported" || e2.Notice.Level != "error" {
+	if n, ok := e2.Update.(acp.SessionUpdateNotice); !ok || protocol.NoticeCode(n) != "command_unsupported" || n.Severity != acp.NoticeSeverityError {
 		t.Fatalf("event 2 = %+v, want command_unsupported error notice", e2)
 	}
-	if e3.Type != ir.CommandCompleted {
-		t.Fatalf("event 3 = %+v, want CommandCompleted", e3)
+	if _, ok := protocol.StateOf(e3.Update).(acp.StateUpdateIdle); !ok || e3.TurnID != "i3" {
+		t.Fatalf("event 3 = %+v, want the end of turn i3", e3)
 	}
 	if len(seen) != 3 || seen[0] != "r1" || seen[1] != "r2" || seen[2] != "r3" {
 		t.Fatalf("seen = %q, want [r1 r2 r3]", seen)

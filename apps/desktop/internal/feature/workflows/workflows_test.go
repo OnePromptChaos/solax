@@ -18,7 +18,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -83,6 +83,11 @@ func open(t *testing.T, store *local.Store, snap remote.Snapshot, loc string) *f
 func openSample(t *testing.T, loc string) *fixture {
 	t.Helper()
 	return open(t, local.New("", nil), remotetest.Snapshot(time.Now()), loc)
+}
+
+func (f *fixture) scrollY(dy float32) {
+	f.tt.Scroll(ui.Point{X: 620, Y: 200}, 0, dy)
+	f.tt.Frame()
 }
 
 func (f *fixture) click(t *testing.T, label string) {
@@ -172,7 +177,7 @@ func TestStatus(t *testing.T) {
 func TestRun(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.want(t,
-		locales.WorkflowQuestion(), "The review still fails after 5 rounds. Keep the branch?", "keep", "drop",
+		locales.WorkflowQuestion(), "The review still fails after 5 rounds. Keep the branch?", "keep", "drop", locales.Dismiss(),
 		locales.WorkflowProgress(), locales.WorkflowGraph(), locales.WorkflowRail(), "Code", "Review", "Ship", locales.WorkflowWaitsForAnswer(), "fix", locales.WorkflowRoundsOf(2, 3), "R2", "R2 · fix round 2",
 		locales.WorkflowLog(), "round 3: 1 issues", locales.WorkflowScript(), locales.WorkflowCancel(),
 	)
@@ -199,14 +204,18 @@ func TestCancel(t *testing.T) {
 	}
 }
 
-func TestOpenQuestionAndResult(t *testing.T) {
-	q, ok := openQuestion(sampleRun(time.Now(), "wfl_1"))
-	if !ok || q.Prompt == "" || len(q.Options) != 2 {
-		t.Fatalf("openQuestion = %+v %v", q, ok)
-	}
-	if _, ok := openQuestion(sampleRun(time.Now(), "wfl_2")); ok {
-		t.Fatal("a done run has an open question")
-	}
+func TestParallelQuestions(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	w := snap.Items["wfl_1"].Run
+	w.Steps = append(w.Steps, protocol.WorkflowStep{
+		Key: "second", Kind: "ask", State: protocol.StepPending,
+		Question: &protocol.WorkflowQuestion{Prompt: "Which version?", Options: []string{"stable", "preview"}},
+	})
+	f := open(t, local.New("", nil), snap, route.Workflow(w.ID))
+	f.want(t, "keep", "drop", "Which version?", "stable", "preview")
+}
+
+func TestResultText(t *testing.T) {
 	for raw, want := range map[string]string{
 		`"plain text"`: "plain text",
 		`{"a":1}`:      "{\n  \"a\": 1\n}",
@@ -223,7 +232,43 @@ const argsField = `{"goal": "…"}`
 func TestSavedWorkflow(t *testing.T) {
 	loc := route.Workflow("fix-until-pass")
 	f := openSample(t, loc)
-	f.want(t, locales.WorkflowRunTitle(), "A change that must pass a review", locales.WorkflowPhase(2, "Review"), "Up to 5 rounds", locales.WorkflowArgs(), locales.WorkflowRun())
+	f.want(t,
+		locales.WorkflowBlueprint(),
+		locales.WorkflowRunTitle(),
+		"A change that must pass a review",
+		"Code", "Review", "Ship", "Up to 5 rounds",
+		"Implement changes", "Review diff", "Apply fixes", "Re-review",
+		locales.WorkflowCrew(), "coder", "reviewer",
+		locales.WorkflowArgsForm(), locales.WorkflowArgsJson(),
+		locales.WorkflowRun(),
+	)
+
+	// Clicking a blueprint node opens the Step Flight-Card Inspector with schema fields and prompt.
+	f.click(t, "Review diff")
+	f.want(t, locales.WorkflowPromptLabel(), locales.WorkflowSchemaLabel(), "VERDICT", "pass", "issues", locales.WorkflowOpenAgent())
+	f.click(t, locales.WorkflowClearFocus())
+	if f.tt.HasText(locales.WorkflowSchemaLabel()) {
+		t.Fatalf("inspector stayed open after clear: %q", f.tt.Texts())
+	}
+
+	// Switch to Rail view in Blueprint.
+	f.click(t, locales.WorkflowRail())
+	f.want(t, "Implement changes", "Apply fixes")
+	f.click(t, locales.WorkflowGraph())
+
+	// Scroll down to Launch Console & Script disclosure.
+	f.scrollY(700)
+
+	// Toggle raw Script disclosure.
+	if f.tt.HasText("export async function run") {
+		t.Fatalf("script should start collapsed")
+	}
+	f.click(t, locales.WorkflowScript())
+	f.want(t, "export async function run")
+	f.click(t, locales.WorkflowScript())
+
+	// Switch args to JSON and test invalid JSON error reporting.
+	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type("{not json")
 	f.click(t, locales.WorkflowRun())
@@ -231,10 +276,59 @@ func TestSavedWorkflow(t *testing.T) {
 		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 
+	// Valid form launch attempts to call remote client.
 	f = openSample(t, loc)
+	f.scrollY(700)
 	f.click(t, locales.WorkflowRun())
 	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy.Peek() || f.rt.Location() != loc {
-		t.Fatalf("no arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
+		t.Fatalf("default launch: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
+	}
+}
+
+func TestPendingWorkflowPreview(t *testing.T) {
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	saved := snap.Items["fix-until-pass"].Saved
+	pending := protocol.Workflow{
+		ID:          "wfl_pending",
+		Name:        saved.Name,
+		Title:       saved.Name,
+		RequestedBy: "super",
+		State:       protocol.WorkflowPending,
+		Source:      saved.Source,
+		Args:        json.RawMessage(`{"goal":"add oauth","branch":"feat/oauth","maxRounds":3}`),
+		Meta:        saved.Meta,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	snap.Workflows.Runs = append([]protocol.Workflow{pending}, snap.Workflows.Runs...)
+	snap.Items[pending.ID] = protocol.WorkflowItem{Run: &pending}
+
+	f := open(t, local.New("", nil), snap, route.Workflow(pending.ID))
+	f.want(t,
+		locales.WorkflowPendingBanner(),
+		locales.WorkflowBlueprint(),
+		"Implement changes", "Review diff",
+		locales.WorkflowApproveRun(), locales.WorkflowReject(),
+	)
+
+	// Pre-filled Super Agent arguments show in the smart form.
+	f.scrollY(700)
+	if a, ok := f.tt.AccessByRole(ui.RoleTextField, "goal"); !ok || a.Value != "add oauth" {
+		t.Fatalf("prefilled goal = (%q, %v), want add oauth", a.Value, ok)
+	}
+	if a, ok := f.tt.AccessByRole(ui.RoleTextField, "branch"); !ok || a.Value != "feat/oauth" {
+		t.Fatalf("prefilled branch = (%q, %v), want feat/oauth", a.Value, ok)
+	}
+
+	// Transitioning state from pending -> running switches seamlessly to live run view.
+	running := pending
+	running.State = protocol.WorkflowRunning
+	running.UpdatedAt = now.Add(time.Second)
+	f.rem.UpsertWorkflow(running)
+	f.tt.Frame()
+	if f.tt.HasText(locales.WorkflowApproveRun()) || !f.tt.HasText(locales.WorkflowProgress()) {
+		t.Fatalf("did not switch from pending preview to live progress: %q", f.tt.Texts())
 	}
 }
 
@@ -276,8 +370,7 @@ func TestActivity(t *testing.T) {
 	now := time.Now()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks[0].SessionID = "ses_1"
-	snap.Sessions["ses_1"] = remote.Session{Events: []ir.Event{{Seq: 1, Type: ir.ItemStarted, At: now,
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: remotetest.Bash("go test ./internal/auth/...")}}}}
+	snap.Sessions["ses_1"] = remote.Session{Events: []protocol.Event{remotetest.Event(1, now, remotetest.Bash("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))}}
 	f := open(t, local.New("", nil), snap, route.Workflow("wfl_3"))
 	if got := f.p.activity("tsk_1"); !strings.Contains(got, "go test ./internal/auth/...") {
 		t.Fatalf("activity = %q", got)
@@ -326,6 +419,8 @@ func TestRounds(t *testing.T) {
 
 func TestReset(t *testing.T) {
 	f := openSample(t, route.Workflow("fix-until-pass"))
+	f.scrollY(700)
+	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type(`{"goal": "x"}`)
 	f.tt.Frame()
@@ -334,6 +429,7 @@ func TestReset(t *testing.T) {
 	}
 	f.p.Reset()
 	f.tt.Frame()
+	f.click(t, locales.WorkflowArgsJson())
 	if got := f.value(t, argsField); got != "" {
 		t.Fatalf("arguments = %q after Reset", got)
 	}

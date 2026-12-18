@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,33 +19,31 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/framing"
 	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/command"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var Caps = ir.Caps{
-	Native: map[ir.InputMode]bool{
-		ir.ModePrompt:    true,
-		ir.ModeSteer:     true,
-		ir.ModeFollowUp:  false,
-		ir.ModeNote:      false,
-		ir.ModeInterrupt: true,
-		ir.ModeCommand:   true,
+var Caps = protocol.Caps{
+	Native: map[protocol.InputMode]bool{
+		protocol.ModePrompt:    true,
+		protocol.ModeSteer:     true,
+		protocol.ModeFollowUp:  false,
+		protocol.ModeNote:      false,
+		protocol.ModeInterrupt: true,
+		protocol.ModeCommand:   true,
 	},
-	Requests: false,
-	Deltas:   true,
-	Subagent: false,
 }
 
-var builtinCommands = []ir.Command{
-	{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: ir.CommandBuiltin, Scope: ir.CommandScopeSuper, Resets: true},
-	{Name: "compact", Description: "Compact session context", Source: ir.CommandBuiltin},
+var builtinCommands = []command.Command{
+	{Name: "new", Description: "Start a new session", Aliases: []string{"clear", "reset"}, Source: command.SourceBuiltin, Scope: command.ScopeSuper, Resets: true},
+	{Name: "compact", Description: "Compact session context", Source: command.SourceBuiltin},
 }
 
-var terminalCommands = []ir.Command{
+var terminalCommands = []command.Command{
 	slash.Terminal("resume", "Pick a session interactively"),
 	slash.Terminal("diff", "Inspect working tree diff in TUI"),
 	slash.Terminal("status", "Show interactive TUI session status"),
@@ -73,17 +72,19 @@ func New(cfg Config) *Runtime {
 	return &Runtime{cfg: cfg}
 }
 
-func (d *Runtime) Kind() ir.Kind { return ir.KindCodex }
+func (d *Runtime) Kind() protocol.Kind { return protocol.KindCodex }
 
-func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
+func (d *Runtime) Fingerprint() string {
+	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.codex/config.toml")
+}
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
-	cmds := ir.MergeCommands(builtinCommands, terminalCommands)
+	cmds := command.Merge(builtinCommands, terminalCommands)
 	v, err := proc.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -106,9 +107,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s := &session{
 		p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, spec: spec, tempDir: tempDir,
 		kick: make(chan struct{}, 1), done: make(chan struct{}),
-		seen: map[string]bool{}, skills: map[string]string{}, cmds: ir.MergeCommands(builtinCommands, terminalCommands),
+		seen: map[string]bool{}, skills: map[string]string{}, cmds: command.Merge(builtinCommands, terminalCommands),
 	}
-	s.peer = framing.NewPeer(p.Stdout, p.Stdin, s)
+	s.peer = newPeer(p.Stdout, p.Stdin)
 	go s.run()
 
 	hctx, cancel := context.WithTimeout(ctx, startTimeout)
@@ -123,17 +124,23 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 	s.mu.Lock()
 	s.thread = thread.ID
-	s.ref = ir.SessionRef{Kind: ir.KindCodex, NativeID: thread.ID, Path: thread.Path}
+	s.ref = protocol.SessionRef{Kind: protocol.KindCodex, NativeID: thread.ID, Path: thread.Path}
+	s.model = spec.Model
+	s.reportedModel = thread.Model
+	s.effort = spec.EffortValue()
+	s.explicitModel = spec.Model != ""
+	s.explicitEffort = spec.EffortValue() != ""
 	ref := s.ref
+	effort := s.effort
 	s.mu.Unlock()
-	model := thread.Model
-	if model == "" {
-		model = spec.Model
-	}
+	model := cmp.Or(thread.Model, spec.Model)
 	if _, err := s.loadCommands(hctx); err != nil {
 		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
 	}
-	s.em.Emit(agent.SessionStarted(ref, model, Caps, s.commands()...))
+	s.em.Emit(agent.SessionStarted(ref, model, s.commands())...)
+	if effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+	}
 	go s.refresh()
 	return s, nil
 }
@@ -144,21 +151,23 @@ type thread struct {
 	Model string `json:"model"`
 }
 
+type threadResult struct {
+	Thread thread `json:"thread"`
+}
+
 func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread, error) {
-	err := s.peer.Call(ctx, "initialize", map[string]any{
+	err := s.peer.call(ctx, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "solax", "title": "Solax", "version": "0.1.0"},
 		"capabilities": map[string]any{"experimentalApi": true},
 	}, nil)
 	if err != nil {
 		return thread{}, fmt.Errorf("initialize: %w", err)
 	}
-	if err := s.peer.Notify(ctx, "initialized", map[string]any{}); err != nil {
+	if err := s.peer.notify("initialized", map[string]any{}); err != nil {
 		return thread{}, err
 	}
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
-		var res struct {
-			Thread thread `json:"thread"`
-		}
+		var res threadResult
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
 		if spec.Model != "" {
@@ -167,7 +176,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		if e := spec.EffortValue(); e != "" {
 			params["config"] = map[string]any{"model_reasoning_effort": e}
 		}
-		if err = s.peer.Call(ctx, "thread/resume", params, &res); err == nil {
+		if err = s.peer.call(ctx, "thread/resume", params, &res); err == nil {
 			return res.Thread, nil
 		}
 	}
@@ -175,9 +184,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 }
 
 func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thread, error) {
-	var res struct {
-		Thread thread `json:"thread"`
-	}
+	var res threadResult
 	params := fullAccess()
 	params["cwd"] = spec.Dir
 	if spec.Model != "" {
@@ -189,7 +196,7 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
 		params["developerInstructions"] = instr
 	}
-	if err := s.peer.Call(ctx, "thread/start", params, &res); err != nil {
+	if err := s.peer.call(ctx, "thread/start", params, &res); err != nil {
 		return thread{}, fmt.Errorf("thread/start: %w", err)
 	}
 	if res.Thread.ID == "" {
@@ -198,30 +205,32 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	return res.Thread, nil
 }
 
+type skillsResult struct {
+	Data []struct {
+		Skills []struct {
+			Name             string `json:"name"`
+			Description      string `json:"description"`
+			ShortDescription string `json:"shortDescription"`
+			Path             string `json:"path"`
+			Enabled          bool   `json:"enabled"`
+			Interface        *struct {
+				ShortDescription string `json:"shortDescription"`
+			} `json:"interface"`
+		} `json:"skills"`
+	} `json:"data"`
+}
+
 func (s *session) loadCommands(ctx context.Context) (changed bool, err error) {
 	params := map[string]any{}
 	if s.spec.Dir != "" {
 		params["cwds"] = []string{s.spec.Dir}
 	}
-	var res struct {
-		Data []struct {
-			Skills []struct {
-				Name             string `json:"name"`
-				Description      string `json:"description"`
-				ShortDescription string `json:"shortDescription"`
-				Path             string `json:"path"`
-				Enabled          bool   `json:"enabled"`
-				Interface        *struct {
-					ShortDescription string `json:"shortDescription"`
-				} `json:"interface"`
-			} `json:"skills"`
-		} `json:"data"`
-	}
-	if err := s.peer.Call(ctx, "skills/list", params, &res); err != nil {
+	var res skillsResult
+	if err := s.peer.call(ctx, "skills/list", params, &res); err != nil {
 		return false, err
 	}
 	skillPaths := map[string]string{}
-	var extra []ir.Command
+	var extra []command.Command
 	for _, entry := range res.Data {
 		for _, sk := range entry.Skills {
 			if !sk.Enabled || strings.TrimSpace(sk.Name) == "" {
@@ -238,10 +247,10 @@ func (s *session) loadCommands(ctx context.Context) (changed bool, err error) {
 			if sk.Path != "" {
 				skillPaths[key] = sk.Path
 			}
-			extra = append(extra, ir.Command{Name: sk.Name, Description: strings.TrimSpace(desc), Source: ir.CommandSkill})
+			extra = append(extra, command.Command{Name: sk.Name, Description: strings.TrimSpace(desc), Source: command.SourceSkill})
 		}
 	}
-	cmds := ir.MergeCommands(builtinCommands, extra, terminalCommands)
+	cmds := command.Merge(builtinCommands, extra, terminalCommands)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed = !reflect.DeepEqual(cmds, s.cmds)
@@ -263,12 +272,12 @@ func (s *session) refresh() {
 		case err != nil:
 			fmt.Fprintf(s.log, "solax: skills/list: %v\n", err)
 		case changed:
-			s.em.Emit(agent.SessionUpdated(s.Ref(), "", s.commands()))
+			s.em.Emit(agent.Commands(s.commands()))
 		}
 	}
 }
 
-func (s *session) commands() []ir.Command {
+func (s *session) commands() []command.Command {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.cmds)
@@ -296,7 +305,7 @@ func fullAccess() map[string]any {
 
 type session struct {
 	p       *proc.Proc
-	peer    *framing.Peer
+	peer    *peer
 	em      *proc.Emitter
 	log     io.Writer
 	spec    agent.SessionSpec
@@ -306,26 +315,31 @@ type session struct {
 	kick chan struct{}
 	done chan struct{}
 
-	mu     sync.Mutex
-	ref    ir.SessionRef
-	thread string
-	turn   string
-	ended  string
-	dec    *Decoder
-	seen   map[string]bool
-	skills map[string]string
-	cmds   []ir.Command
-	n      int
+	mu             sync.Mutex
+	ref            protocol.SessionRef
+	thread         string
+	turn           string
+	ended          string
+	model          string
+	reportedModel  string
+	effort         string
+	explicitModel  bool
+	explicitEffort bool
+	dec            *Decoder
+	seen           map[string]bool
+	skills         map[string]string
+	cmds           []command.Command
+	n              int
 }
 
-func (s *session) Ref() ir.SessionRef {
+func (s *session) Ref() protocol.SessionRef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ref
 }
-func (s *session) Caps() ir.Caps           { return Caps }
-func (s *session) Events() <-chan ir.Event { return s.em.Events() }
-func (s *session) Emitted() uint64         { return s.em.Emitted() }
+func (s *session) Caps() protocol.Caps           { return Caps }
+func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
+func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
 func (s *session) state() (threadID, turnID string) {
 	s.mu.Lock()
@@ -333,11 +347,11 @@ func (s *session) state() (threadID, turnID string) {
 	return s.thread, s.turn
 }
 
-func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error) {
+func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
 	s.mu.Lock()
-	dup := in.Ref != "" && s.seen[in.Ref]
+	dup := in.Ref() != "" && s.seen[in.Ref()]
 	s.mu.Unlock()
 	if dup {
 		return agent.Accepted{Duplicate: true}, nil
@@ -345,25 +359,25 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 	th, turn := s.state()
 	var err error
 	switch in.Mode {
-	case ir.ModeInterrupt:
+	case protocol.ModeInterrupt:
 		if turn == "" {
 			return agent.Accepted{}, nil
 		}
-		return agent.Accepted{}, s.peer.Call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
-	case ir.ModeCommand:
-		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
-	case ir.ModePrompt:
-		if _, ok := ir.FindCommand(s.commands(), in.Text); ok {
-			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref), in, s.em, s.markSeen)
+		return agent.Accepted{}, s.peer.call(ctx, "turn/interrupt", map[string]any{"threadId": th, "turnId": turn}, nil)
+	case protocol.ModeCommand:
+		return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
+	case protocol.ModePrompt:
+		if _, ok := command.Find(s.commands(), in.Text()); ok {
+			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
 		}
-		id := s.nextInputID(in.Ref)
+		id := s.nextInputID(in.Ref())
 		var text string
 		if text, err = s.remind(ctx, th, in); err == nil {
-			items := input(text, in.Images)
+			items := input(text, in.Images())
 			noted := len(items) > 0
 			if noted {
 				s.mu.Lock()
-				s.dec.NotePrompt(id, in.Text)
+				s.dec.NotePrompt(id, in.Text())
 				s.mu.Unlock()
 			}
 			err = s.startTurn(ctx, th, items)
@@ -376,25 +390,25 @@ func (s *session) Send(ctx context.Context, in ir.Input) (agent.Accepted, error)
 		if err != nil {
 			return agent.Accepted{}, err
 		}
-		s.markSeen(in.Ref)
-		s.em.Emit(agent.UserMessage(id, in.Text))
+		s.markSeen(in.Ref())
+		s.em.Emit(protocol.NewEvent("", protocol.UserMessage(id, in.Text())))
 		return agent.Accepted{}, nil
-	case ir.ModeSteer:
+	case protocol.ModeSteer:
 		if turn == "" {
 			return agent.Accepted{}, fmt.Errorf("codex: steer with no open turn: %w", errs.ErrConflict)
 		}
-		id := s.nextInputID(in.Ref)
+		id := s.nextInputID(in.Ref())
 		s.mu.Lock()
-		s.dec.NoteSteer(id, in.Text)
+		s.dec.NoteSteer(id, in.Text())
 		s.mu.Unlock()
-		err = s.peer.Call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images), "expectedTurnId": turn}, nil)
+		err = s.peer.call(ctx, "turn/steer", map[string]any{"threadId": th, "input": input(agent.InlineReminders(in), in.Images()), "expectedTurnId": turn}, nil)
 		if err != nil {
 			s.mu.Lock()
 			s.dec.DropInput(id)
 			s.mu.Unlock()
 			return agent.Accepted{}, err
 		}
-		s.markSeen(in.Ref)
+		s.markSeen(in.Ref())
 		return agent.Accepted{}, nil
 	default:
 		return agent.Accepted{}, fmt.Errorf("codex: mode %q: %w", in.Mode, errs.ErrInvalid)
@@ -422,32 +436,41 @@ func (s *session) markSeen(ref string) {
 
 func (s *session) slash(th string) slash.Router {
 	return slash.Router{
-		Kind:     ir.KindCodex,
+		Kind:     protocol.KindCodex,
 		Commands: s.commands,
 		Handlers: map[string]slash.Handler{
 			"new": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				nt, err := s.startThread(ctx, s.spec)
+				s.mu.Lock()
+				spec := s.spec
+				s.mu.Unlock()
+				nt, err := s.startThread(ctx, spec)
 				if err != nil {
 					return agent.Accepted{}, err
 				}
-				ref := ir.SessionRef{Kind: ir.KindCodex, NativeID: nt.ID, Path: nt.Path}
+				ref := protocol.SessionRef{Kind: protocol.KindCodex, NativeID: nt.ID, Path: nt.Path}
 				s.mu.Lock()
 				s.thread = nt.ID
 				s.ref = ref
+				s.reportedModel = nt.Model
+				s.explicitModel = spec.Model != ""
+				s.explicitEffort = spec.EffortValue() != ""
+				effort := s.effort
 				cmds := slices.Clone(s.cmds)
 				s.mu.Unlock()
-				model := nt.Model
-				if model == "" {
-					model = s.spec.Model
+				model := cmp.Or(nt.Model, spec.Model)
+				s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
+				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
+				if effort != "" {
+					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text), agent.SessionReset(ref, model, cmds), agent.CommandCompleted())
+				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil
 			},
 			"compact": func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
-				if err := s.peer.Call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
+				if err := s.peer.call(ctx, "thread/compact/start", map[string]any{"threadId": th}, nil); err != nil {
 					return agent.Accepted{}, err
 				}
-				s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+				s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 				return agent.Accepted{}, nil
 			},
 		},
@@ -460,16 +483,16 @@ func (s *session) slash(th string) slash.Router {
 				}
 				text := call.Args
 				if text == "" {
-					text = call.Input.Text
+					text = call.Input.Text()
 				}
-				items = append([]map[string]any{{"type": "skill", "name": skillName, "path": path}}, input(text, call.Input.Images)...)
+				items = append([]map[string]any{{"type": "skill", "name": skillName, "path": path}}, input(text, call.Input.Images())...)
 			} else {
-				items = input(call.Input.Text, call.Input.Images)
+				items = input(call.Input.Text(), call.Input.Images())
 			}
 			noted := len(items) > 0
 			if noted {
 				s.mu.Lock()
-				s.dec.NotePrompt(call.ID, call.Input.Text)
+				s.dec.NotePrompt(call.ID, call.Input.Text())
 				s.mu.Unlock()
 			}
 			if err := s.startTurn(ctx, th, items); err != nil {
@@ -480,23 +503,29 @@ func (s *session) slash(th string) slash.Router {
 				}
 				return agent.Accepted{}, err
 			}
-			s.em.Emit(agent.UserMessage(call.ID, call.Input.Text))
+			s.em.Emit(protocol.NewEvent("", protocol.UserMessage(call.ID, call.Input.Text())))
 			return agent.Accepted{}, nil
 		},
 	}
 }
 
+type turnResult struct {
+	Turn turn `json:"turn"`
+}
+
 func (s *session) startTurn(ctx context.Context, th string, items []map[string]any) error {
-	var res struct {
-		Turn struct {
-			ID string `json:"id"`
-		} `json:"turn"`
-	}
+	var res turnResult
+	s.mu.Lock()
+	model, effort := s.model, s.effort
+	s.mu.Unlock()
 	params := map[string]any{"threadId": th, "input": items}
-	if e := s.spec.EffortValue(); e != "" {
-		params["effort"] = e
+	if model != "" {
+		params["model"] = model
 	}
-	if err := s.peer.Call(ctx, "turn/start", params, &res); err != nil {
+	if effort != "" {
+		params["effort"] = effort
+	}
+	if err := s.peer.call(ctx, "turn/start", params, &res); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -507,9 +536,88 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 	return nil
 }
 
-func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, error) {
+// SetConfig updates the session's model or effort for subsequent turns.
+// Resetting an explicit thread-level setting back to empty resumes the thread
+// when idle so thread defaults clear cleanly.
+func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
+	s.send.Lock()
+	defer s.send.Unlock()
+
+	value = strings.TrimSpace(value)
+	if configID != string(protocol.ConfigModel) && configID != string(protocol.ConfigEffort) {
+		return agent.SessionConfig{}, fmt.Errorf("codex: %w: unsupported config option %q", errs.ErrInvalid, configID)
+	}
+
+	s.mu.Lock()
+	th, turn := s.thread, s.turn
+	nextModel, nextEffort := s.model, s.effort
+	needResume := false
+	if configID == string(protocol.ConfigModel) {
+		nextModel = value
+		needResume = value == "" && s.explicitModel
+	} else {
+		nextEffort = value
+		needResume = value == "" && s.explicitEffort
+	}
+	s.mu.Unlock()
+
+	var resumed *thread
+	if needResume {
+		if turn != "" || th == "" {
+			return agent.SessionConfig{}, errors.ErrUnsupported
+		}
+		var res threadResult
+		params := fullAccess()
+		params["threadId"] = th
+		if nextModel != "" {
+			params["model"] = nextModel
+		}
+		if nextEffort != "" {
+			params["config"] = map[string]any{"model_reasoning_effort": nextEffort}
+		}
+		if err := s.peer.call(ctx, "thread/resume", params, &res); err != nil {
+			return agent.SessionConfig{}, err
+		}
+		resumed = &res.Thread
+	}
+
+	s.mu.Lock()
+	if configID == string(protocol.ConfigModel) {
+		s.model = value
+		s.spec.Model = value
+		if value != "" {
+			s.explicitModel = true
+		} else if resumed != nil {
+			s.explicitModel = false
+			s.reportedModel = resumed.Model
+		}
+	} else {
+		s.effort = value
+		s.spec.Effort = value
+		if s.spec.Options != nil {
+			opts := maps.Clone(s.spec.Options)
+			delete(opts, "effort")
+			s.spec.Options = opts
+		}
+		if value != "" {
+			s.explicitEffort = true
+		} else if resumed != nil {
+			s.explicitEffort = false
+		}
+	}
+	effModel := cmp.Or(s.model, s.reportedModel)
+	effEffort := s.effort
+	s.mu.Unlock()
+
+	if effModel != "" || effEffort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(effModel, effEffort)))
+	}
+	return agent.SessionConfig{Model: effModel, Effort: effEffort}, nil
+}
+
+func (s *session) remind(ctx context.Context, th string, in protocol.Input) (string, error) {
 	if len(in.Reminders) == 0 {
-		return in.Text, nil
+		return in.Text(), nil
 	}
 	items := make([]map[string]any, len(in.Reminders))
 	for i, r := range in.Reminders {
@@ -518,32 +626,28 @@ func (s *session) remind(ctx context.Context, th string, in ir.Input) (string, e
 			"content": []map[string]any{{"type": "input_text", "text": r}},
 		}
 	}
-	err := s.peer.Call(ctx, "thread/inject_items", map[string]any{"threadId": th, "items": items}, nil)
-	if _, ok := errors.AsType[*framing.RPCError](err); ok {
+	err := s.peer.call(ctx, "thread/inject_items", map[string]any{"threadId": th, "items": items}, nil)
+	if _, ok := errors.AsType[*rpcError](err); ok {
 		return agent.InlineReminders(in), nil
 	}
-	return in.Text, err
+	return in.Text(), err
 }
 
-func input(text string, images []ir.Image) []map[string]any {
+func input(text string, images []acp.ContentBlockImage) []map[string]any {
 	out := []map[string]any{}
 	if text != "" {
 		out = append(out, map[string]any{"type": "text", "text": text})
 	}
 	for _, img := range images {
-		out = append(out, map[string]any{"type": "image", "url": "data:" + img.MimeType + ";base64," + img.Data})
+		out = append(out, map[string]any{"type": "image", "url": "data:" + string(img.MIMEType) + ";base64," + img.Data})
 	}
 	return out
-}
-
-func (s *session) Resolve(ctx context.Context, requestID string, d ir.Decision) error {
-	return fmt.Errorf("codex: no open requests: %w", errs.ErrInvalid)
 }
 
 func (s *session) Close(ctx context.Context) error {
 	if _, turn := s.state(); turn != "" {
 		ictx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		_, _ = s.Send(ictx, ir.Input{Mode: ir.ModeInterrupt})
+		_, _ = s.Send(ictx, protocol.Input{Mode: protocol.ModeInterrupt})
 		cancel()
 	}
 	err := s.p.Stop(ctx, 3*time.Second)
@@ -681,7 +785,7 @@ func linkProfileResource(base, home, name string) error {
 	return os.Symlink(src, dst)
 }
 
-func (s *session) HandleNotification(ctx context.Context, method string, params json.RawMessage, raw []byte) {
+func (s *session) handleNotification(method string, params json.RawMessage) {
 	if method == "skills/changed" {
 		select {
 		case s.kick <- struct{}{}:
@@ -692,10 +796,10 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.mu.Lock()
 	evs, err := s.dec.Notification(method, params)
 	for _, e := range evs {
-		switch e.Type {
-		case ir.TurnStarted:
+		switch protocol.StateOf(e.Update).(type) {
+		case acp.StateUpdateRunning:
 			s.turn = e.TurnID
-		case ir.TurnCompleted:
+		case acp.StateUpdateIdle:
 			s.turn, s.ended = "", e.TurnID
 		}
 	}
@@ -707,21 +811,25 @@ func (s *session) HandleNotification(ctx context.Context, method string, params 
 	s.em.Emit(evs...)
 }
 
-func (s *session) HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
+func (s *session) handleRequest(method string, params json.RawMessage) (any, *rpcError) {
 	if method == "mcpServer/elicitation/request" {
 		res, why := answerElicitation(params)
 		if why != "" {
 			_, turn := s.state()
-			s.em.Emit(agent.Notice(turn, "warn", "elicitation_cancelled", why))
+			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "elicitation_cancelled", why)))
 		}
 		return res, nil
 	}
 	res, ok := approve(method, params)
 	if !ok {
-		return nil, &framing.RPCError{Code: -32601, Message: "solax: unsupported request " + method}
+		return nil, &rpcError{Code: -32601, Message: "solax: unsupported request " + method}
 	}
 	fmt.Fprintf(s.log, "solax: approved %s\n", method)
 	return res, nil
+}
+
+type permissionsParams struct {
+	Permissions json.RawMessage `json:"permissions"`
 }
 
 func approve(method string, params json.RawMessage) (any, bool) {
@@ -731,9 +839,7 @@ func approve(method string, params json.RawMessage) (any, bool) {
 	case "execCommandApproval", "applyPatchApproval":
 		return map[string]any{"decision": "approved_for_session"}, true
 	case "item/permissions/requestApproval":
-		var p struct {
-			Permissions json.RawMessage `json:"permissions"`
-		}
+		var p permissionsParams
 		_ = json.Unmarshal(params, &p)
 		if len(p.Permissions) == 0 {
 			p.Permissions = json.RawMessage(`{}`)
@@ -744,7 +850,7 @@ func approve(method string, params json.RawMessage) (any, bool) {
 }
 
 func (s *session) run() {
-	if err := s.peer.Run(context.Background()); err != nil {
+	if err := s.readMessages(); err != nil {
 		fmt.Fprintf(s.log, "solax: rpc: %v\n", err)
 	}
 	close(s.done)
@@ -753,9 +859,9 @@ func (s *session) run() {
 	ref, turn := s.ref, s.turn
 	s.turn = ""
 	s.mu.Unlock()
-	var tail []ir.Event
+	var tail []protocol.Event
 	if turn != "" {
-		tail = append(tail, agent.TurnCompleted(turn, ir.TurnFailed, "agent process exited", nil))
+		tail = append(tail, protocol.NewEvent(turn, protocol.Failed("agent process exited", nil)))
 	}
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, proc.LastLine(s.p.StderrTail())))...)
 	s.em.Close()

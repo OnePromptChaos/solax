@@ -4,72 +4,69 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestMachineTransitions(t *testing.T) {
 	m := NewMachine()
+	started := protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()
+	running := protocol.Running(protocol.CauseInput)
 	steps := []struct {
-		typ ir.EventType
-		req string
-		in  ir.SessionState
-		out ir.SessionState
-		ok  bool
+		name string
+		u    acp.SessionUpdate
+		in   protocol.SessionState
+		out  protocol.SessionState
+		ok   bool
 	}{
-		{ir.SessionStarted, "", ir.SessionStarting, ir.SessionIdle, true},
-		{ir.SessionUpdated, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.SessionReset, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.CommandCompleted, "", ir.SessionIdle, ir.SessionIdle, true},
-		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
-		{ir.TurnStarted, "", ir.SessionBusy, ir.SessionBusy, false},
-		{ir.RequestOpened, "r1", ir.SessionBusy, ir.SessionWaiting, true},
-		{ir.TurnCompleted, "", ir.SessionWaiting, ir.SessionIdle, true},
-		{ir.TurnStarted, "", ir.SessionIdle, ir.SessionBusy, true},
-		{ir.TurnCompleted, "", ir.SessionBusy, ir.SessionIdle, true},
-		{ir.SessionExitedEvent, "", ir.SessionIdle, ir.SessionExited, true},
-		{ir.TurnStarted, "", ir.SessionExited, ir.SessionExited, false},
+		{"start", started, protocol.SessionStarting, protocol.SessionIdle, true},
+		{"update", protocol.Lifecycle{Kind: protocol.LifecycleUpdated}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
+		{"reset", protocol.Lifecycle{Kind: protocol.LifecycleReset}.Update(), protocol.SessionIdle, protocol.SessionIdle, true},
+		{"start again", started, protocol.SessionIdle, protocol.SessionIdle, false},
+		{"run", running, protocol.SessionIdle, protocol.SessionBusy, true},
+		{"run twice", running, protocol.SessionBusy, protocol.SessionBusy, false},
+		{"message", protocol.AgentMessage("m1", "hi"), protocol.SessionBusy, protocol.SessionBusy, true},
+		{"end", protocol.EndTurn("hi", nil), protocol.SessionBusy, protocol.SessionIdle, true},
+		{"end twice", protocol.Cancelled(nil), protocol.SessionIdle, protocol.SessionIdle, false},
+		{"exit", protocol.Lifecycle{Kind: protocol.LifecycleExited}.Update(), protocol.SessionIdle, protocol.SessionExited, true},
+		{"run after exit", running, protocol.SessionExited, protocol.SessionExited, false},
 	}
-	for i, s := range steps {
+	for _, s := range steps {
 		if got := m.State(); got != s.in {
-			t.Fatalf("step %d: state = %q, want %q", i, got, s.in)
+			t.Fatalf("%s: state = %q, want %q", s.name, got, s.in)
 		}
-		e := ir.Event{Type: s.typ, TurnID: "t1"}
-		if s.req != "" {
-			e.Request = &ir.Request{ID: s.req}
-		}
-		got, err := m.Apply(e)
+		got, err := m.Apply(protocol.NewEvent("t1", s.u))
 		if s.ok && err != nil {
-			t.Fatalf("step %d (%s): unexpected error %v", i, s.typ, err)
+			t.Fatalf("%s: unexpected error %v", s.name, err)
 		}
 		if !s.ok && err == nil {
-			t.Fatalf("step %d (%s): want an error", i, s.typ)
+			t.Fatalf("%s: want an error", s.name)
 		}
 		if err == nil && got != s.out {
-			t.Fatalf("step %d (%s): state = %q, want %q", i, s.typ, got, s.out)
+			t.Fatalf("%s: state = %q, want %q", s.name, got, s.out)
 		}
 	}
 }
 
 func TestQueueDedup(t *testing.T) {
 	q := NewQueue()
-	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "bat_1"},
-		{Mode: ir.ModeFollowUp, Text: "b", Ref: "bat_2"},
+	for _, in := range []protocol.Input{
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "bat_2")},
 	} {
-		if err := q.Push(in); err != nil {
-			t.Fatal(err)
-		}
+		q.Push(in)
 	}
 	if !q.Seen("bat_1") || q.Seen("bat_x") {
 		t.Fatal("Seen is wrong")
 	}
-	out := q.Next()
-	if len(out) != 2 || out[0].Text != "a" || out[1].Text != "b" {
-		t.Fatalf("Next = %+v, want [a b]", out)
+	for _, want := range []string{"a", "b"} {
+		if in, ok := q.Next(); !ok || in.Text() != want {
+			t.Fatalf("next = %+v, %t, want %s", in, ok, want)
+		}
 	}
-	if out := q.Next(); out != nil {
-		t.Fatalf("second Next = %+v, want nil", out)
+	if extra, ok := q.Next(); ok {
+		t.Fatalf("unexpected input = %+v", extra)
 	}
 }
 
@@ -79,8 +76,8 @@ func TestQueueConcurrent(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := range 100 {
-			_ = q.Push(ir.Input{Mode: ir.ModeFollowUp, Ref: string(rune('a' + i%26))})
-			_ = q.Next()
+			q.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", string(rune('a'+i%26)))})
+			q.Next()
 		}
 	}()
 	for range 100 {
@@ -97,28 +94,24 @@ func TestQueueConcurrent(t *testing.T) {
 
 func TestQueueNextBoundaries(t *testing.T) {
 	q := NewQueue()
-	for _, in := range []ir.Input{
-		{Mode: ir.ModeFollowUp, Text: "a", Ref: "r1"},
-		{Mode: ir.ModeFollowUp, Text: "b", Ref: "r2"},
-		{Mode: ir.ModeCommand, Text: "/new", Ref: "r3"},
-		{Mode: ir.ModeCommand, Text: "/compact", Ref: "r4"},
-		{Mode: ir.ModeFollowUp, Text: "c", Ref: "r5"},
-		{Mode: ir.ModeFollowUp, Text: " /compact keep tests", Ref: "r6"},
-		{Mode: ir.ModeFollowUp, Text: "d", Ref: "r7"},
-		{Mode: ir.ModeFollowUp, Text: "/ not a command", Ref: "r8"},
+	for _, in := range []protocol.Input{
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "r1")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "r2")},
+		{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/new", "r3")},
+		{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact", "r4")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("c", "r5")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt(" /compact keep tests", "r6")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("d", "r7")},
+		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("/ not a command", "r8")},
 	} {
-		_ = q.Push(in)
+		q.Push(in)
 	}
-	var got [][]string
-	for out := q.Next(); out != nil; out = q.Next() {
-		var refs []string
-		for _, in := range out {
-			refs = append(refs, in.Ref)
-		}
-		got = append(got, refs)
+	var got []string
+	for in, ok := q.Next(); ok; in, ok = q.Next() {
+		got = append(got, in.Ref())
 	}
-	want := [][]string{{"r1", "r2"}, {"r3"}, {"r4"}, {"r5"}, {"r6"}, {"r7", "r8"}}
+	want := []string{"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("batches = %v, want %v", got, want)
+		t.Fatalf("message IDs = %v, want %v", got, want)
 	}
 }

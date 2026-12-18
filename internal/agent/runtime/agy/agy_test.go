@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/internal/agent/agenttest"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func fakeAgy(t *testing.T) (bin, argsFile string) {
@@ -61,7 +63,7 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 	}
 	defer sess.Close(ctx)
 
-	if _, err := sess.Send(ctx, ir.Input{Mode: ir.ModePrompt, Ref: "r1", Text: "hello"}); err != nil {
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("hello", "r1")}); err != nil {
 		t.Fatal(err)
 	}
 	var firstAnswer string
@@ -70,24 +72,24 @@ func TestSessionEndToEndAndReset(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for turn")
 		case e := <-sess.Events():
-			if e.Type == ir.TurnCompleted && e.Turn != nil && e.Turn.Answer != nil {
-				firstAnswer = *e.Turn.Answer
+			if end, ok := agenttest.End(e).(acp.IdleStateUpdateEndTurn); ok {
+				firstAnswer, _ = protocol.Answer(end)
 			}
 		}
 	}
 	if firstAnswer != "ok-1" {
 		t.Fatalf("firstAnswer = %q, want ok-1", firstAnswer)
 	}
-	if got := sess.Ref(); got.Kind != ir.KindAgy || got.NativeID != "conv-fake" {
+	if got := sess.Ref(); got.Kind != protocol.KindAgy || got.NativeID != "conv-fake" {
 		t.Fatalf("ref = %+v", got)
 	}
 
-	acc, err := sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/model"})
+	acc, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/model", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/model = %+v, %v", acc, err)
 	}
 
-	acc, err = sess.Send(ctx, ir.Input{Mode: ir.ModeCommand, Text: "/clear"})
+	acc, err = sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")})
 	if err != nil || !acc.Handled {
 		t.Fatalf("/clear = %+v, %v", acc, err)
 	}
@@ -127,36 +129,40 @@ while :; do sleep 1; done
 	}
 	defer raw.Close(ctx)
 	s := raw.(*session)
-	send := func(mode ir.InputMode, text string) {
+	send := func(mode protocol.InputMode, text string) {
 		t.Helper()
-		if _, err := s.Send(ctx, ir.Input{Mode: mode, Text: text}); err != nil {
+		if _, err := s.Send(ctx, protocol.Input{Mode: mode, PromptRequest: protocol.Prompt(text, "")}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wait := func(typ ir.EventType) ir.Event {
+	exited := agenttest.Tagged(protocol.LifecycleExited)
+	wait := func(what string, match func(protocol.Event) bool) protocol.Event {
 		t.Helper()
 		for {
 			select {
 			case <-ctx.Done():
-				t.Fatalf("missing event %s", typ)
+				t.Fatalf("missing event: %s", what)
 			case ev, ok := <-s.Events():
-				if !ok || (ev.Type == ir.SessionExitedEvent && typ != ev.Type) {
-					t.Fatalf("session ended before %s: %v", typ, ev.Type)
+				if !ok {
+					t.Fatalf("events closed before %s", what)
 				}
-				if ev.Type == typ {
+				if match(ev) {
 					return ev
+				}
+				if exited(ev) {
+					t.Fatalf("session exited before %s", what)
 				}
 			}
 		}
 	}
-	send(ir.ModePrompt, "first")
-	if ev := wait(ir.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
+	send(protocol.ModePrompt, "first")
+	if ev := wait("turn start", agenttest.TurnStarted); s.dec.Run == "" || ev.TurnID != agent.RunScoped(s.dec.Run, "turn-1") {
 		t.Fatalf("turn ID = %q, want turn-1 in run %q", ev.TurnID, s.dec.Run)
 	}
-	send(ir.ModeInterrupt, "")
-	ev := wait(ir.TurnCompleted)
-	if ev.Turn == nil || ev.Turn.Status != ir.TurnInterrupted {
-		t.Fatalf("turn = %+v", ev.Turn)
+	send(protocol.ModeInterrupt, "")
+	ev := wait("turn end", agenttest.TurnEnded)
+	if _, ok := agenttest.End(ev).(acp.IdleStateUpdateCancelled); !ok {
+		t.Fatalf("turn end = %+v, want cancelled", ev)
 	}
 	for {
 		s.mu.Lock()
@@ -178,7 +184,7 @@ while :; do sleep 1; done
 	if err := s.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wait(ir.SessionExitedEvent)
+	wait("exit", exited)
 	select {
 	case _, ok := <-s.Events():
 		if ok {
@@ -187,7 +193,7 @@ while :; do sleep 1; done
 	case <-ctx.Done():
 		t.Fatal("event stream did not close")
 	}
-	if _, err := s.Send(ctx, ir.Input{Mode: ir.ModePrompt, Text: "no restart"}); err == nil {
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("no restart", "")}); err == nil {
 		t.Fatal("closed session accepted input")
 	}
 }
@@ -205,7 +211,7 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range evs {
-		if ev.Item != nil && ev.Item.Kind == ir.ItemUserMessage && ev.Item.ID == "new" {
+		if u, ok := ev.Update.(acp.SessionUpdateUserMessage); ok && u.MessageID == "new" {
 			return
 		}
 	}
@@ -214,7 +220,87 @@ func TestResetProcessDiscardsUnconsumedInput(t *testing.T) {
 
 func TestImageInputIsRejected(t *testing.T) {
 	s := &session{}
-	if _, err := s.Send(context.Background(), ir.Input{Mode: ir.ModePrompt, Images: []ir.Image{{MimeType: "image/png", Data: "sample"}}}); err == nil {
+	if _, err := s.Send(context.Background(), protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("", "", acp.ContentBlockImage{MIMEType: "image/png", Data: "sample"})}); err == nil {
 		t.Fatal("image input was accepted")
+	}
+}
+
+func TestBuildArgsIncludesEffortAndSetConfigRespawns(t *testing.T) {
+	args, err := buildArgs(agent.SessionSpec{Model: "gemini-3-pro", Effort: "high"}, "", "conv-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--conversation conv-1", "--model gemini-3-pro", "--effort high"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args = %q, want %q", joined, want)
+		}
+	}
+
+	bin, argsLog := fakeAgy(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_agy", Dir: t.TempDir(), Model: "m1", Effort: "low",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+
+	waitTurnEnd := func(failOnExit bool) {
+		t.Helper()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for turn end")
+			case ev, ok := <-sess.Events():
+				if !ok {
+					t.Fatalf("events closed before turn end")
+				}
+				if failOnExit {
+					if l, ok := protocol.LifecycleOf(ev.Update); ok && l.Kind == protocol.LifecycleExited {
+						t.Fatal("SetConfig unexpectedly emitted LifecycleExited")
+					}
+				}
+				if agenttest.TurnEnded(ev) {
+					return
+				}
+			}
+		}
+	}
+
+	// Run one turn to capture native conversation ID "conv-fake".
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnEnd(false)
+
+	// Change model and effort while idle; next turn respawns with --conversation conv-fake and new flags.
+	cfg := sess.(agent.Configurable)
+	if got, err := cfg.SetConfig(ctx, "model", "m2"); err != nil || got.Model != "m2" || got.Effort != "low" {
+		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
+	}
+	if got, err := cfg.SetConfig(ctx, "effort", "high"); err != nil || got.Model != "m2" || got.Effort != "high" {
+		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
+	}
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("second", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnEnd(true)
+
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("spawn count = %d (%q), want 2", len(lines), string(raw))
+	}
+	if !strings.Contains(lines[0], "--model m1") || !strings.Contains(lines[0], "--effort low") {
+		t.Fatalf("first spawn args = %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "--conversation conv-fake") || !strings.Contains(lines[1], "--model m2") || !strings.Contains(lines[1], "--effort high") {
+		t.Fatalf("second spawn args = %q", lines[1])
 	}
 }

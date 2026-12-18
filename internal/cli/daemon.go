@@ -15,7 +15,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/daemon"
-	"github.com/austiecodes/solax/internal/daemon/control"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
 	"github.com/austiecodes/solax/internal/svc"
@@ -30,7 +29,7 @@ func daemonCmd(g *globals) *cobra.Command {
 		daemonStartCmd(g),
 		daemonStopCmd(),
 		daemonRestartCmd(g),
-		daemonCtlCmd("reload", T("Reload config.yaml and probe the agent CLIs again"), func(ctx context.Context, c *control.Client, _ io.Writer) error {
+		daemonCtlCmd("reload", T("Reload config.yaml and probe the agent CLIs again"), func(ctx context.Context, c *daemon.Client, _ io.Writer) error {
 			return c.Reload(ctx)
 		}),
 		daemonStatusCmd(g),
@@ -119,7 +118,7 @@ func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, 
 }
 
 func daemonService(p localconfig.Paths) svc.Service {
-	ctl := control.NewClient(p.Socket())
+	ctl := daemon.NewClient(p.Socket())
 	return svc.Service{
 		Name:    "daemon",
 		PIDFile: p.PID(),
@@ -248,7 +247,7 @@ func daemonLogsCmd() *cobra.Command {
 	return cmd
 }
 
-func daemonCtlCmd(use, short string, fn func(context.Context, *control.Client, io.Writer) error) *cobra.Command {
+func daemonCtlCmd(use, short string, fn func(context.Context, *daemon.Client, io.Writer) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -278,10 +277,10 @@ func requireDaemon() error {
 	return nil
 }
 
-func ctlClient() (*control.Client, error) {
+func ctlClient() (*daemon.Client, error) {
 	p, err := paths()
 	if err != nil {
 		return nil, err
 	}
-	return control.NewClient(p.Socket()), nil
+	return daemon.NewClient(p.Socket()), nil
 }

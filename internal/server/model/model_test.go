@@ -6,15 +6,30 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/internal/server/model/migrations"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 var t0 = time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+
+func databaseAt(t *testing.T, path string, version int) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := migrations.Apply(t.Context(), db, version); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
 func open(t *testing.T) {
 	t.Helper()
@@ -24,7 +39,7 @@ func open(t *testing.T) {
 	t.Cleanup(func() { Close() })
 }
 
-func atomic_(t *testing.T, fn func(tx *sql.Tx) error) {
+func atomic_(t *testing.T, fn func(tx *Queries) error) {
 	t.Helper()
 	if err := Atomic(context.Background(), fn); err != nil {
 		t.Fatal(err)
@@ -36,14 +51,14 @@ func seed(t *testing.T) (Owner, Agent, Agent) {
 	ctx := context.Background()
 	o := Owner{ID: "own_1", CreatedAt: t0}
 	m := Machine{ID: "mch_1", OwnerID: o.ID, Name: "mac", State: MachineApproved, TokenHash: "h1"}
-	a := Agent{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: ir.KindClaude}
-	b := Agent{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: ir.KindCodex}
-	atomic_(t, func(tx *sql.Tx) error {
+	a := Agent{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: protocol.KindClaude}
+	b := Agent{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: protocol.KindCodex}
+	atomic_(t, func(tx *Queries) error {
 		return errors.Join(
-			SaveOwner(ctx, tx, o),
-			SaveMachine(ctx, tx, m),
-			SaveAgent(ctx, tx, a),
-			SaveAgent(ctx, tx, b),
+			tx.CreateOwner(ctx, o.ID, o.CreatedAt),
+			tx.SaveMachine(ctx, SaveMachineParams(m)),
+			tx.SaveAgent(ctx, SaveAgentParams(a)),
+			tx.SaveAgent(ctx, SaveAgentParams(b)),
 		)
 	})
 	return o, a, b
@@ -67,16 +82,16 @@ func TestTopology(t *testing.T) {
 	ctx := context.Background()
 	o, a, _ := seed(t)
 
-	err := Snapshot(ctx, func(tx *sql.Tx) error {
-		got, err := GetAgentByName(ctx, tx, "backend")
-		if err != nil || got.ID != a.ID || got.Runtime != ir.KindClaude {
+	err := Snapshot(ctx, func(tx *Queries) error {
+		got, err := tx.GetAgentByName(ctx, "backend")
+		if err != nil || got.ID != a.ID || got.Runtime != protocol.KindClaude {
 			t.Fatalf("AgentByName = %+v, %v", got, err)
 		}
-		if _, err := GetMachine(ctx, tx, "mch_x"); !errors.Is(err, errs.ErrNotFound) {
+		if _, err := tx.GetMachine(ctx, "mch_x"); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("missing machine: %v", err)
 		}
-		owners, err := ListOwners(ctx, tx)
-		if err != nil || len(owners) != 1 || owners[0].ID != o.ID || !owners[0].CreatedAt.Equal(t0) {
+		owners, err := tx.ListOwners(ctx)
+		if err != nil || len(owners) != 1 || owners[0].ID != o.ID || owners[0].CreatedAt != t0 {
 			t.Fatalf("owners = %+v, %v", owners, err)
 		}
 		return nil
@@ -85,8 +100,8 @@ func TestTopology(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = Atomic(ctx, func(tx *sql.Tx) error {
-		return SaveAgent(ctx, tx, Agent{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: ir.KindPi})
+	err = Atomic(ctx, func(tx *Queries) error {
+		return tx.SaveAgent(ctx, SaveAgentParams{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: protocol.KindPi})
 	})
 	if !errors.Is(err, errs.ErrConflict) {
 		t.Fatalf("duplicate agent: %v", err)
@@ -94,26 +109,26 @@ func TestTopology(t *testing.T) {
 
 	pending := Machine{ID: "mch_2", OwnerID: o.ID, Name: "pi", State: MachinePending, TokenHash: "h2",
 		PairCode: "ABCD-1234", PairUntil: t0.Add(PairTTL)}
-	atomic_(t, func(tx *sql.Tx) error { return SaveMachine(ctx, tx, pending) })
-	atomic_(t, func(tx *sql.Tx) error {
-		got, err := GetMachineByPairCode(ctx, tx, "ABCD-1234")
-		if err != nil || got.ID != pending.ID || !got.PairUntil.Equal(pending.PairUntil) {
+	atomic_(t, func(tx *Queries) error { return tx.SaveMachine(ctx, SaveMachineParams(pending)) })
+	atomic_(t, func(tx *Queries) error {
+		got, err := tx.GetMachineByPairCode(ctx, "ABCD-1234")
+		if err != nil || got.ID != pending.ID || got.PairUntil != pending.PairUntil {
 			t.Fatalf("ByPairCode = %+v, %v", got, err)
 		}
-		if _, err := GetMachineByPairCode(ctx, tx, ""); !errors.Is(err, errs.ErrNotFound) {
+		if _, err := tx.GetMachineByPairCode(ctx, ""); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("empty code matched: %v", err)
 		}
 		return nil
 	})
-	if m, err := GetMachineByTokenHash(ctx, ReadDB, "h2"); err != nil || m.ID != pending.ID {
+	if m, err := Read.GetMachineByTokenHash(ctx, "h2"); err != nil || m.ID != pending.ID {
 		t.Fatalf("MachineByTokenHash = %+v, %v", m, err)
 	}
 
 	other := Machine{ID: "mch_3", OwnerID: "own_2", Name: "other", State: MachineApproved, TokenHash: "h3"}
-	atomic_(t, func(tx *sql.Tx) error {
-		return errors.Join(SaveOwner(ctx, tx, Owner{ID: "own_2", CreatedAt: t0}), SaveMachine(ctx, tx, other))
+	atomic_(t, func(tx *Queries) error {
+		return errors.Join(tx.CreateOwner(ctx, "own_2", t0), tx.SaveMachine(ctx, SaveMachineParams(other)))
 	})
-	if ms, err := ListMachines(ctx, ReadDB, o.ID); err != nil || len(ms) != 2 {
+	if ms, err := Read.ListMachines(ctx, o.ID); err != nil || len(ms) != 2 {
 		t.Fatalf("ListMachines = %+v, %v", ms, err)
 	}
 }
@@ -122,19 +137,25 @@ func TestClientTokens(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	seed(t)
-	tok := ClientToken{ID: "cli_1", OwnerID: "own_1", Name: "desk", Hash: "x", CreatedAt: t0}
-	if err := SaveClient(ctx, WriteDB, tok); err != nil {
+	tok := CreateClientParams{ID: "cli_1", OwnerID: "own_1", Name: "desk", Hash: "x", CreatedAt: t0}
+	if _, err := Write.CreateClient(ctx, tok); err != nil {
 		t.Fatal(err)
 	}
-	tok.Revoked, tok.LastUsed = true, t0.Add(time.Minute)
-	if err := SaveClient(ctx, WriteDB, tok); err != nil {
+	used := t0.Add(time.Minute)
+	if err := Write.TouchClient(ctx, used, tok.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := GetClientByHash(ctx, ReadDB, "x")
-	if err != nil || !got.Revoked || !got.LastUsed.Equal(tok.LastUsed) {
+	if n, err := Write.RevokeClient(ctx, tok.ID); err != nil || n != 1 {
+		t.Fatalf("revoke = %d, %v", n, err)
+	}
+	if err := Write.TouchClient(ctx, used.Add(time.Millisecond), tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read.GetClientByHash(ctx, "x")
+	if err != nil || !got.Revoked || got.LastUsed != used {
 		t.Fatalf("ClientByHash = %+v, %v", got, err)
 	}
-	list, err := ListClients(ctx, ReadDB, "own_1")
+	list, err := Read.ListClients(ctx, "own_1")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Clients = %+v, %v", list, err)
 	}
@@ -150,16 +171,16 @@ func TestMessageSeqs(t *testing.T) {
 	for range n {
 		wg.Go(func() {
 			m := Message{ID: NewID(PrefixMessage), OwnerID: o.ID,
-				Author: Author{Kind: AuthorHuman, ID: o.ID}, Kind: MessageChat, Text: "hi", CreatedAt: t0}
-			if err := Atomic(ctx, func(tx *sql.Tx) error { _, err := AppendMessage(ctx, tx, m); return err }); err != nil {
+				AuthorKind: AuthorHuman, AuthorID: o.ID, Kind: MessageChat, Text: "hi", CreatedAt: t0}
+			if err := Atomic(ctx, func(tx *Queries) error { _, err := tx.AppendMessage(ctx, m); return err }); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
 
-	err := Snapshot(ctx, func(tx *sql.Tx) error {
-		all, err := ListMessages(ctx, tx, o.ID, "", 0, 0)
+	err := Snapshot(ctx, func(tx *Queries) error {
+		all, err := tx.ListMessages(ctx, o.ID, 0, Limit(0))
 		if err != nil {
 			return err
 		}
@@ -171,11 +192,11 @@ func TestMessageSeqs(t *testing.T) {
 				t.Fatalf("message %d has seq %d", i, m.Seq)
 			}
 		}
-		tail, err := ListMessages(ctx, tx, o.ID, "", n-5, 2)
+		tail, err := tx.ListMessages(ctx, o.ID, n-5, 2)
 		if err != nil || len(tail) != 2 || tail[0].Seq != n-4 {
 			t.Fatalf("Since tail = %+v, %v", tail, err)
 		}
-		if other, err := ListMessages(ctx, tx, "own_x", "", 0, 0); err != nil || len(other) != 0 {
+		if other, err := tx.ListMessages(ctx, "own_x", 0, Limit(0)); err != nil || len(other) != 0 {
 			t.Fatalf("other owner = %+v, %v", other, err)
 		}
 		return nil
@@ -189,15 +210,15 @@ func TestSessions(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	_, a, _ := seed(t)
-	ses := Session{ID: "ses_1", AgentID: a.ID, TaskID: "tsk_1", State: ir.SessionIdle,
-		Ref: &ir.SessionRef{Kind: ir.KindClaude, NativeID: "abc"}, UpdatedAt: t0}
-	atomic_(t, func(tx *sql.Tx) error { return SaveSession(ctx, tx, ses) })
-	err := Snapshot(ctx, func(tx *sql.Tx) error {
-		got, err := GetSession(ctx, tx, ses.ID)
-		if err != nil || got.AgentID != a.ID || got.TaskID != "tsk_1" || got.Ref == nil || got.Ref.NativeID != "abc" {
+	ses := Session{ID: "ses_1", AgentID: a.ID, TaskID: "tsk_1", State: protocol.SessionIdle,
+		Ref: SessionRef{&protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "abc"}}, UpdatedAt: t0}
+	atomic_(t, func(tx *Queries) error { return tx.SaveSession(ctx, SaveSessionParams(ses)) })
+	err := Snapshot(ctx, func(tx *Queries) error {
+		got, err := tx.GetSession(ctx, ses.ID)
+		if err != nil || got.AgentID != a.ID || got.TaskID != "tsk_1" || got.Ref.SessionRef == nil || got.Ref.NativeID != "abc" {
 			t.Fatalf("For = %+v, %v", got, err)
 		}
-		on, err := ListSessionsOnMachine(ctx, tx, "mch_1")
+		on, err := tx.ListSessionsOnMachine(ctx, "mch_1")
 		if err != nil || len(on) != 1 {
 			t.Fatalf("OnMachine = %+v, %v", on, err)
 		}
@@ -211,26 +232,12 @@ func TestSessions(t *testing.T) {
 func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms {
-		if m.version >= 20 {
-			break
-		}
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 19)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 1, 0)`,
 		`INSERT INTO chats(id, owner_id, session_id, created_at, updated_at)
 			VALUES ('cht_b', 'own_1', 'ses_1', 0, 0), ('cht_a', 'own_1', 'ses_1', 0, 0), ('cht_c', 'own_1', 'ses_2', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -242,10 +249,10 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	want := map[ID]ID{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
-	err = Snapshot(ctx, func(tx *sql.Tx) error {
+	want := map[string]string{"cht_b": "ses_1", "cht_a": "", "cht_c": "ses_2"}
+	err := Snapshot(ctx, func(tx *Queries) error {
 		for id, ses := range want {
-			c, err := GetChat(ctx, tx, id)
+			c, err := tx.GetChat(ctx, id)
 			if err != nil || c.SessionID != ses {
 				t.Fatalf("chat %s = %+v, %v; want session %q", id, c, err, ses)
 			}
@@ -255,8 +262,8 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = Atomic(ctx, func(tx *sql.Tx) error {
-		return SaveChat(ctx, tx, Chat{ID: "cht_d", OwnerID: "own_1", SessionID: "ses_2", CreatedAt: t0, UpdatedAt: t0})
+	err = Atomic(ctx, func(tx *Queries) error {
+		return tx.CreateChat(ctx, CreateChatParams{ID: "cht_d", OwnerID: "own_1", SessionID: "ses_2", CreatedAt: t0, UpdatedAt: t0})
 	})
 	if err == nil {
 		t.Fatal("a second chat on session ses_2 was saved, want a unique index error")
@@ -266,19 +273,8 @@ func TestMigrateUnbindsSharedChatSessions(t *testing.T) {
 func TestMigrateDropsTasks(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:2] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 2)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 1, 0)`,
 		`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES ('mch_1', 'own_1', 'mac', 'approved', 'h')`,
 		`INSERT INTO agents(id, machine_id, name, driver) VALUES ('agt_a', 'mch_1', 'backend', 'claude')`,
@@ -288,7 +284,7 @@ func TestMigrateDropsTasks(t *testing.T) {
 			VALUES ('msg_s', 'own_1', '', '', 1, 'human', 'chat', 'hello super', 0),
 			       ('msg_t', 'own_1', 'ws_1', 'tsk_1', 1, 'agent', 'chat', 'task talk', 0)`,
 		`INSERT INTO sessions(id, agent_id, task_id, state, updated_at) VALUES ('ses_1', 'agt_a', 'tsk_1', 'idle', 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -300,12 +296,12 @@ func TestMigrateDropsTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	err = Snapshot(ctx, func(tx *sql.Tx) error {
-		msgs, err := ListMessages(ctx, tx, "own_1", "", 0, 0)
+	err := Snapshot(ctx, func(tx *Queries) error {
+		msgs, err := tx.ListMessages(ctx, "own_1", 0, Limit(0))
 		if err != nil || len(msgs) != 1 || msgs[0].Text != "hello super" {
 			t.Fatalf("messages = %+v, %v", msgs, err)
 		}
-		ses, err := GetSession(ctx, tx, "ses_1")
+		ses, err := tx.GetSession(ctx, "ses_1")
 		if err != nil || ses.AgentID != "agt_a" || ses.TaskID != "tsk_1" {
 			t.Fatalf("session = %+v, %v", ses, err)
 		}
@@ -314,9 +310,9 @@ func TestMigrateDropsTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	atomic_(t, func(tx *sql.Tx) error {
-		m, err := AppendMessage(ctx, tx, Message{ID: "msg_2", OwnerID: "own_1",
-			Author: Author{Kind: AuthorHuman}, Kind: MessageChat, Text: "again", CreatedAt: t0})
+	atomic_(t, func(tx *Queries) error {
+		m, err := tx.AppendMessage(ctx, Message{ID: "msg_2", OwnerID: "own_1",
+			AuthorKind: AuthorHuman, Kind: MessageChat, Text: "again", CreatedAt: t0})
 		if err != nil || m.Seq != 2 {
 			t.Fatalf("Append = %+v, %v", m, err)
 		}
@@ -328,8 +324,8 @@ func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	boom := errors.New("boom")
-	err := Atomic(ctx, func(tx *sql.Tx) error {
-		if err := SaveOwner(ctx, tx, Owner{ID: "own_x", CreatedAt: t0}); err != nil {
+	err := Atomic(ctx, func(tx *Queries) error {
+		if err := tx.CreateOwner(ctx, "own_x", t0); err != nil {
 			return err
 		}
 		return boom
@@ -337,11 +333,11 @@ func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("Atomic = %v", err)
 	}
-	err = Snapshot(ctx, func(tx *sql.Tx) error {
-		if owners, err := ListOwners(ctx, tx); err != nil || len(owners) != 0 {
+	err = Snapshot(ctx, func(tx *Queries) error {
+		if owners, err := tx.ListOwners(ctx); err != nil || len(owners) != 0 {
 			t.Fatalf("rolled back owner exists: %+v, %v", owners, err)
 		}
-		return SaveOwner(ctx, tx, Owner{ID: "own_y", CreatedAt: t0})
+		return tx.CreateOwner(ctx, "own_y", t0)
 	})
 	if err == nil {
 		t.Fatal("write in Snapshot succeeded")
@@ -352,31 +348,31 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 	open(t)
 	o, a, _ := seed(t)
 	ctx := context.Background()
-	add := func(id ID, mode ir.InputMode, at time.Time) {
-		atomic_(t, func(tx *sql.Tx) error {
-			return AddInput(ctx, tx, Input{ID: id, SessionID: "ses_1", Mode: mode, Text: string(id), CreatedAt: at})
+	add := func(id string, mode protocol.InputMode, at time.Time) {
+		atomic_(t, func(tx *Queries) error {
+			return tx.AddInput(ctx, AddInputParams{ID: id, SessionID: "ses_1", Mode: mode, Text: id, CreatedAt: at})
 		})
 	}
-	add("inp_1", ir.ModeNote, t0)
-	if ids, err := ListPendingSessions(ctx, ReadDB); err != nil || len(ids) != 0 {
+	add("inp_1", protocol.ModeNote, t0)
+	if ids, err := Read.ListPendingSessions(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("pending with only a note = %v, %v; want none", ids, err)
 	}
-	add("inp_2", "", t0.Add(time.Second))
-	ids, err := ListPendingSessions(ctx, ReadDB)
+	add("inp_2", protocol.ModeFollowUp, t0.Add(time.Second))
+	ids, err := Read.ListPendingSessions(ctx)
 	if err != nil || len(ids) != 1 || ids[0] != "ses_1" {
 		t.Fatalf("pending = %v, %v; want ses_1", ids, err)
 	}
-	ins, err := ListPendingInputs(ctx, ReadDB, "ses_1")
-	if err != nil || len(ins) != 2 || ins[0].Mode != ir.ModeNote || ins[1].Mode != ir.ModeFollowUp {
+	ins, err := Read.ListPendingInputs(ctx, "ses_1")
+	if err != nil || len(ins) != 2 || ins[0].Mode != protocol.ModeNote || ins[1].Mode != protocol.ModeFollowUp {
 		t.Fatalf("inputs = %+v, %v", ins, err)
 	}
 
 	j := Task{ID: "tsk_1", OwnerID: o.ID, AgentID: a.ID, SessionID: "ses_1", RequestedBy: AuthorSuper, TurnBy: AuthorSuper,
 		State: TaskQueued, CreatedAt: t0, UpdatedAt: t0}
-	atomic_(t, func(tx *sql.Tx) error { return SaveTask(ctx, tx, j) })
+	atomic_(t, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
 	j.TurnBy = AuthorHuman
-	atomic_(t, func(tx *sql.Tx) error { return SaveTask(ctx, tx, j) })
-	got, err := GetTask(ctx, ReadDB, "tsk_1")
+	atomic_(t, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
+	got, err := Read.GetTask(ctx, "tsk_1")
 	if err != nil || got.RequestedBy != AuthorSuper || got.TurnBy != AuthorHuman {
 		t.Fatalf("task = %+v, %v; want requested by super, turn by human", got, err)
 	}
@@ -385,19 +381,8 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 func TestMigrateMakesProjects(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:9] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 9)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 0, 0)`,
 		`INSERT INTO machines(id, owner_id, name, state, token_hash) VALUES
 			('mch_1', 'own_1', 'mac', 'approved', 'h1'), ('mch_2', 'own_1', 'dev', 'approved', 'h2')`,
@@ -410,7 +395,7 @@ func TestMigrateMakesProjects(t *testing.T) {
 		`INSERT INTO tasks(id, owner_id, agent_id, session_id, prompt, state, created_at, updated_at) VALUES
 			('tsk_1', 'own_1', 'agt_000000003aa', 'ses_1', 'review', 'done', 0, 0),
 			('tsk_2', 'own_1', 'agt_000000004aa', 'ses_2', 'build', 'done', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -422,14 +407,14 @@ func TestMigrateMakesProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	ps, err := ListProjects(ctx, ReadDB, "own_1", false)
+	ps, err := Read.ListProjects(ctx, "own_1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]string{}
 	for _, p := range ps {
-		got[p.Name] = string(p.Source.MachineID) + ":" + p.Source.Path
-		if p.Source.Kind != SourceLocal || p.ID.Prefix() != PrefixProject {
+		got[p.Name] = p.MachineID + ":" + p.Path
+		if p.Kind != SourceLocal || !strings.HasPrefix(p.ID, PrefixProject+"_") {
 			t.Errorf("project %+v", p)
 		}
 	}
@@ -437,12 +422,12 @@ func TestMigrateMakesProjects(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("projects = %v, want %v", got, want)
 	}
-	for id, name := range map[ID]string{"tsk_1": "app", "tsk_2": "app-dev"} {
-		j, err := GetTask(ctx, ReadDB, id)
+	for id, name := range map[string]string{"tsk_1": "app", "tsk_2": "app-dev"} {
+		j, err := Read.GetTask(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := GetProject(ctx, ReadDB, j.ProjectID)
+		p, err := Read.GetProject(ctx, j.ProjectID)
 		if err != nil || p.Name != name {
 			t.Errorf("project of %s = %+v, %v; want %s", id, p, err, name)
 		}
@@ -452,26 +437,15 @@ func TestMigrateMakesProjects(t *testing.T) {
 func TestMigrateCopiesSavedMetaToRuns(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	db, err := sql.Open("sqlite", dsn(path, "immediate", false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`}
-	for _, m := range ms[:15] {
-		stmts = append(stmts, m.sql, fmt.Sprintf(`INSERT INTO schema_migrations VALUES (%d, '%s', 0)`, m.version, m.name))
-	}
-	stmts = append(stmts,
+	db := databaseAt(t, path, 15)
+	stmts := []string{
 		`INSERT INTO owners(id, super_seq, created_at) VALUES ('own_1', 0, 0)`,
 		`INSERT INTO saved_workflows(owner_id, name, meta_json, source, created_at, updated_at)
 			VALUES ('own_1', 'ship', '{"name":"ship","phases":[{"title":"Build"}]}', 'src', 0, 0)`,
 		`INSERT INTO workflows(id, owner_id, requested_by, name, source, state, created_at, updated_at) VALUES
 			('wfl_1', 'own_1', 'human', 'ship', 'src', 'done', 0, 0),
 			('wfl_2', 'own_1', 'super', 'adhoc', 'src', 'done', 0, 0)`,
-	)
+	}
 	for _, q := range stmts {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -483,10 +457,17 @@ func TestMigrateCopiesSavedMetaToRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close()
-	for id, want := range map[ID]string{"wfl_1": `{"name":"ship","phases":[{"title":"Build"}]}`, "wfl_2": `{}`} {
-		w, err := GetWorkflow(ctx, ReadDB, id)
+	for id, want := range map[string]string{"wfl_1": `{"name":"ship","phases":[{"title":"Build"}]}`, "wfl_2": `{}`} {
+		w, err := Read.GetWorkflow(ctx, id)
 		if err != nil || w.MetaJSON != want {
 			t.Errorf("meta of %s = %q, %v; want %q", id, w.MetaJSON, err, want)
 		}
+	}
+}
+
+func TestWireTimes(t *testing.T) {
+	got := WireChat(Chat{UpdatedAt: t0})
+	if !got.CreatedAt.IsZero() || got.UpdatedAt.Location() != time.UTC || !got.UpdatedAt.Equal(t0) {
+		t.Fatalf("wire times = %v, %v", got.CreatedAt, got.UpdatedAt)
 	}
 }

@@ -1,50 +1,57 @@
 package transcript
 
-import "strings"
+import (
+	"cmp"
+
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
 
 type chatEvent struct {
-	kind     string
+	kind     protocol.ChildKind
 	id       string
 	code     string
 	name     string
 	state    string
 	question string
+	detail   string
 }
 
-func parseEvent(text string) (chatEvent, bool) {
-	var ev chatEvent
-	rest, ok := strings.CutPrefix(text, "[")
+func childEvent(m acp.SessionUpdateSessionMessage, children map[acp.SessionID]acp.SessionUpdateSubagentUpdate) (chatEvent, bool) {
+	sub, ok := children[m.SenderSessionID.Or("")]
 	if !ok {
-		return ev, false
+		sub = children[m.RecipientSessionID.Or("")]
 	}
-	ev.kind, rest, ok = strings.Cut(rest, " ")
-	if !ok || (ev.kind != "task" && ev.kind != "workflow") {
-		return ev, false
+	obj, ok, err := sub.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
+	if err != nil || !ok || obj.ID == "" || (obj.Kind != "task" && obj.Kind != "workflow") {
+		return chatEvent{}, false
 	}
-	rawID, rest, ok := strings.Cut(rest, "] ")
-	if !ok || rawID == "" {
-		return ev, false
+	report, _, _ := m.Meta.Or(nil).Get[protocol.Child](protocol.ACPChildKey)
+	ev := chatEvent{
+		kind: protocol.ChildKind(obj.Kind), id: obj.ID, code: cmp.Or(report.Code, obj.Code),
+		name: cmp.Or(sub.Title.Or(""), obj.Code, obj.ID), question: report.Question, state: report.State,
 	}
-	ev.id, ev.code, _ = strings.Cut(rawID, " ")
-	if ev.id == "" {
-		return ev, false
-	}
-	if ev.kind == "task" {
-		if rest, ok = strings.CutPrefix(rest, "agent "); !ok {
-			return ev, false
-		}
-	}
-	if name, q, ok := strings.Cut(rest, ": asks: "); ok && ev.kind == "workflow" {
-		ev.name, ev.state, ev.question = name, "waiting", q
-		return ev, true
-	}
-	i := strings.LastIndex(rest, ": ")
-	if i < 0 {
-		return ev, false
-	}
-	ev.name, ev.state = rest[:i], rest[i+2:]
-	if strings.HasPrefix(ev.state, "cancelled") {
-		ev.state = "cancelled"
+	if ev.state == "" {
+		ev.state = childState(sub.State.Or(nil))
 	}
 	return ev, true
+}
+
+func childState(state acp.StateUpdate) string {
+	switch s := state.(type) {
+	case acp.StateUpdateRunning:
+		return "running"
+	case acp.StateUpdateRequiresAction:
+		return "waiting"
+	case acp.StateUpdateIdle:
+		switch s.Value.(type) {
+		case acp.IdleStateUpdateEndTurn:
+			return "done"
+		case acp.IdleStateUpdateCancelled:
+			return "cancelled"
+		default:
+			return "failed"
+		}
+	}
+	return ""
 }

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,15 +13,15 @@ func TestNewIDAtSorts(t *testing.T) {
 		time.Unix(0, 999_999_000),
 		time.Unix(1_700_000_000, 0),
 	}
-	var prev ID
+	var prev string
 	for _, ts := range times {
 		for range 3 {
 			id := NewIDAt(PrefixTask, ts)
 			if prev != "" && id <= prev {
 				t.Fatalf("ID %q does not sort after %q", id, prev)
 			}
-			if got := id.Prefix(); got != PrefixTask {
-				t.Fatalf("Prefix() = %q, want %q", got, PrefixTask)
+			if !strings.HasPrefix(id, PrefixTask+"_") {
+				t.Fatalf("task ID %q has the wrong prefix", id)
 			}
 		}
 		prev = NewIDAt(PrefixTask, ts)
@@ -37,8 +38,8 @@ func TestNewIDAtFixedWidth(t *testing.T) {
 }
 
 func TestPrefixesAreDistinct(t *testing.T) {
-	seen := map[Prefix]bool{}
-	for _, p := range []Prefix{PrefixOwner, PrefixClient, PrefixMachine, PrefixAgent, PrefixMessage, PrefixSession, PrefixTask, PrefixInput, PrefixWorkflow, PrefixProject} {
+	seen := map[string]bool{}
+	for _, p := range []string{PrefixOwner, PrefixClient, PrefixMachine, PrefixAgent, PrefixMessage, PrefixSession, PrefixTask, PrefixInput, PrefixWorkflow, PrefixProject, PrefixChat} {
 		if p == "" || seen[p] {
 			t.Fatalf("prefix %q is empty or repeated", p)
 		}

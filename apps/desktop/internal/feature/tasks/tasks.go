@@ -9,12 +9,12 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -46,13 +46,6 @@ func (p *Page) View(r *ui.Route) {
 	id := r.Param("id")
 	inPanel := widget.InPanel()
 	rev := widget.Track(p.rem)
-
-	// Each route page is mounted once per task ID, so reset the draft for a newly opened task.
-	draft := p.draft
-	if draft.Peek() != "" {
-		c := ui.Current()
-		c.Post(func() { draft.Set("") })
-	}
 
 	r.Title(func() string {
 		_ = rev.Get()
@@ -103,24 +96,26 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			j := task()
 			return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
 		},
-		Actions: func() {
-			ui.Show(func() bool { return task().State.Active() }, func() {
-				widget.Button(locales.TaskCancel(), widget.PlainButton, false, func() {
-					p.askCancel(peekTask())
-				})
-			})
-		},
 	})
 
 	p.viewer.View(func() []transcript.Block {
 		j := task()
-		ses := p.rem.Session(j.SessionID)
-		return transcript.WithWorking(
-			transcript.TaskBlocks(j, ses.Events, transcript.LiveItems(ses.Live)),
-			j.State.Active(),
-		)
+		ses := p.rem.TaskSession(j)
+		return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
 	}, nil)
 
+	draft := ui.NewSignal("")
+	sending := ui.NewSignal(false)
+	p.draft = draft
+	ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
+		p.composer(task, peekTask, draft, sending)
+	}, func() {
+		p.footer(task)
+	})
+}
+
+func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[string], sending *ui.Signal[bool]) {
+	viaSuper := func() bool { return p.rem.TaskAccess(task()).ViaSuper }
 	canSteer := func() bool {
 		j := task()
 		return j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
@@ -128,7 +123,10 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 
 	widget.PendingTray(widget.PendingSpec{
 		Inputs: func() []protocol.PendingInput {
-			return p.rem.Session(task().SessionID).Inputs
+			if viaSuper() {
+				return nil
+			}
+			return p.rem.TaskSession(task()).Inputs
 		},
 		CanSteer: canSteer,
 		ShowFrom: true,
@@ -148,51 +146,53 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 			}
 			return locales.TaskFollowUp(j.Agent)
 		},
-		Draft:    p.draft,
-		Commands: func() []ir.Command { return p.rem.TaskCommands(task()) },
+		Draft: draft,
+		Busy:  sending.Get,
+		Commands: func() []command.Command {
+			if viaSuper() {
+				return nil
+			}
+			return p.rem.TaskCommands(task())
+		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
-		CanStop:  func() bool { return task().State == protocol.TaskRunning },
+		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
 		Info: func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 				p.place(task)
 			})
 		},
-		Send: func(body string) { p.followUp(id, body) },
-		Stop: func() { p.interrupt(id) },
+		Trailing: func() {
+			widget.SessionConfigChip(widget.SessionConfigSpec{
+				Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
+				Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
+				Editable: func() bool {
+					return p.rem.CanConfigureTask(task())
+				},
+				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+					p.rem.SetTaskConfig(peekTask(), configID, value, done)
+				},
+			})
+		},
+		Send: func(body string) {
+			before := draft.Peek()
+			sending.Set(true)
+			p.rem.SendTask(peekTask(), body, func(err error) {
+				sending.Set(false)
+				if err == nil && draft.Peek() == before {
+					draft.Set("")
+				}
+			})
+		},
+		Stop: func() { p.interrupt(peekTask()) },
 	}.View()
 }
 
-func (p *Page) askCancel(j protocol.Task) {
-	id := j.ID
-	p.confirm.Ask(widget.Question{
-		Title: locales.TaskCancelQuestion(), Detail: locales.TaskCancelDetail(j.Agent, j.Title),
-		Action: locales.TaskCancel(), Keep: locales.TaskKeep(), Destroy: true,
-		Run: func() {
-			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-				nj, err := c.CancelTask(ctx, id)
-				return func() { p.rem.UpsertTask(nj) }, err
-			}, nil)
-		},
-	})
-}
-
-func (p *Page) followUp(id, body string) {
-	p.draft.Set("")
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		nj, err := c.FollowUp(ctx, id, body)
-		return func() { p.rem.UpsertTask(nj) }, err
-	}, nil)
-}
-
-func (p *Page) interrupt(id string) {
+func (p *Page) interrupt(j protocol.Task) {
 	if p.stopping {
 		return
 	}
 	p.stopping = true
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		nj, err := c.InterruptTask(ctx, id)
-		return func() { p.rem.UpsertTask(nj) }, err
-	}, func(error) { p.stopping = false })
+	p.rem.InterruptTask(j, func(error) { p.stopping = false })
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {
@@ -207,18 +207,22 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 	}, nil)
 }
 
-func (p *Page) place(task func() protocol.Task) {
-	part := func(svg func() *ui.SVG, label func() string, attrs ...s.Attr) ui.Element {
-		return ui.Row().Style(append([]s.Attr{s.Gap(6), s.Align(s.Center), s.MinWidth(0)}, attrs...)...).Children(func() {
-			ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-			ui.Text(label).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+func (p *Page) footer(task func() protocol.Task) {
+	ui.Row().Style(s.Justify(s.Center), s.Padding(8, widget.Gutter, 14, widget.Gutter), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				p.place(task)
+			})
+			ui.Spacer()
+			widget.ModelChip(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
 		})
-	}
-	model := ui.NewMemo(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
-	part(func() *ui.SVG { return icon.Runtime(model.Get().Runtime) }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140)).
-		Tooltip(func() string { return model.Get().Tip() })
+	})
+}
+
+func (p *Page) place(task func() protocol.Task) {
+	widget.MetaItem(func() *ui.SVG { return icon.Agent }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140))
 	ui.Show(func() bool { return task().Project != "" }, func() {
-		part(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
+		widget.MetaItem(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
 	})
 	machine := ui.NewMemo(func() string {
 		j := task()
@@ -228,7 +232,7 @@ func (p *Page) place(task func() protocol.Task) {
 		return ""
 	})
 	ui.Show(func() bool { return machine.Get() != "" }, func() {
-		part(func() *ui.SVG { return icon.Machine }, machine.Get)
+		widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
 	})
 }
 

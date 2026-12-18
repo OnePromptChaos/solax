@@ -11,7 +11,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -56,7 +55,7 @@ func PendingTray(spec PendingSpec) {
 }
 
 func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec) {
-	steering := in.State == protocol.InputSteering || in.Mode == ir.ModeSteer
+	steering := in.State == protocol.InputSteering || in.Mode == protocol.ModeSteer
 	queued := in.State == protocol.InputQueued
 	preview := strings.Join(strings.Fields(in.Text), " ")
 	if preview == "" {
@@ -78,7 +77,7 @@ func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec
 		ui.Text(preview).Tooltip(in.Text).Style(
 			s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
-		if queued && spec.Steer != nil && in.Mode != ir.ModeSteer {
+		if queued && spec.Steer != nil && in.Mode != protocol.ModeSteer {
 			id := in.ID
 			ui.Show(canSteer, func() {
 				ui.ButtonBase().Key("steer").Label(locales.StagedSteerNow()).Style(

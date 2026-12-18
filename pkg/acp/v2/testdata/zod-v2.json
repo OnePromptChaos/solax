@@ -1,0 +1,1245 @@
+[
+  {
+    "schema": "zCost",
+    "input": {
+      "amount": 1.5,
+      "currency": "USD"
+    },
+    "success": true,
+    "output": {
+      "amount": 1.5,
+      "currency": "USD"
+    }
+  },
+  {
+    "schema": "zCost",
+    "input": {
+      "amount": 1.5,
+      "currency": "usd"
+    },
+    "success": true,
+    "output": {
+      "amount": 1.5,
+      "currency": "usd"
+    }
+  },
+  {
+    "schema": "zCost",
+    "input": {
+      "amount": 1.5,
+      "currency": "USD",
+      "extra": true
+    },
+    "success": true,
+    "output": {
+      "amount": 1.5,
+      "currency": "USD"
+    }
+  },
+  {
+    "schema": "zRequestPermissionRequest",
+    "input": {
+      "sessionId": "s",
+      "title": "Permission",
+      "options": []
+    },
+    "success": false
+  },
+  {
+    "schema": "zAnnotations",
+    "input": {
+      "lastModified": "2026-09-22T10:20:30+09:00",
+      "priority": 2
+    },
+    "success": true,
+    "output": {
+      "lastModified": "2026-09-22T10:20:30+09:00"
+    }
+  },
+  {
+    "schema": "zAnnotations",
+    "input": {
+      "lastModified": "2026-09-22T10:20:30+24:00"
+    },
+    "success": true,
+    "output": {
+      "lastModified": "2026-09-22T10:20:30+24:00"
+    }
+  },
+  {
+    "schema": "zIcon",
+    "input": {
+      "src": "mailto:user@example.com",
+      "sizes": [
+        "32x32",
+        42
+      ]
+    },
+    "success": true,
+    "output": {
+      "src": "mailto:user@example.com",
+      "sizes": [
+        "32x32"
+      ]
+    }
+  },
+  {
+    "schema": "zIcon",
+    "input": {
+      "src": "relative/path"
+    },
+    "success": false
+  },
+  {
+    "schema": "zMultiSelectItems",
+    "input": {
+      "type": "future",
+      "_meta": 42,
+      "vendor": {
+        "key": "value"
+      }
+    },
+    "success": true,
+    "output": {
+      "type": "future",
+      "_meta": 42,
+      "vendor": {
+        "key": "value"
+      }
+    }
+  },
+  {
+    "schema": "zMultiSelectItems",
+    "input": {
+      "type": "string",
+      "enum": "bad"
+    },
+    "success": false
+  },
+  {
+    "schema": "zMessageMcpResponse",
+    "input": {
+      "error": {
+        "code": -32602,
+        "message": "Unknown tool",
+        "data": null,
+        "retryAfter": {
+          "ms": 5
+        }
+      },
+      "zzUnknown": 1
+    },
+    "success": true,
+    "output": {
+      "error": {
+        "code": -32602,
+        "message": "Unknown tool",
+        "data": null,
+        "retryAfter": {
+          "ms": 5
+        }
+      }
+    }
+  },
+  {
+    "schema": "zMessageMcpResponse",
+    "input": {
+      "result": null,
+      "_meta": "x"
+    },
+    "success": true,
+    "output": {
+      "result": null
+    }
+  },
+  {
+    "schema": "zMcpError",
+    "input": {
+      "code": 1.5,
+      "message": "m"
+    },
+    "success": false
+  },
+  {
+    "schema": "zAgentResponse",
+    "input": {
+      "id": "s",
+      "error": {
+        "code": -32002,
+        "message": "s",
+        "data": {
+          "any": 1
+        }
+      }
+    },
+    "success": true,
+    "output": {
+      "id": "s",
+      "error": {
+        "code": -32002,
+        "message": "s",
+        "data": {
+          "any": 1
+        }
+      }
+    }
+  },
+  {
+    "schema": "zAgentResponse",
+    "input": {
+      "id": "s"
+    },
+    "success": false
+  },
+  {
+    "schema": "zMessageMcpResponse",
+    "input": {},
+    "success": false
+  },
+  {
+    "schema": "zSetSessionConfigOptionRequest",
+    "input": {
+      "configId": "s",
+      "sessionId": "s",
+      "type": "custom"
+    },
+    "success": false
+  },
+  {
+    "schema": "zRequestId",
+    "input": 9007199254740992,
+    "success": true,
+    "output": 9007199254740992
+  },
+  {
+    "schema": "zRequestId",
+    "input": 1.5,
+    "success": false
+  },
+  {
+    "schema": "zRequestId",
+    "input": 2,
+    "success": true,
+    "output": 2
+  },
+  {
+    "schema": "zRequestId",
+    "input": "r",
+    "success": true,
+    "output": "r"
+  },
+  {
+    "schema": "zUsage",
+    "input": {
+      "totalTokens": 9007199254740992,
+      "inputTokens": 1,
+      "outputTokens": 2
+    },
+    "success": true,
+    "output": {
+      "totalTokens": 9007199254740992,
+      "inputTokens": 1,
+      "outputTokens": 2
+    }
+  },
+  {
+    "schema": "zUsage",
+    "input": {
+      "totalTokens": -1,
+      "inputTokens": 1,
+      "outputTokens": 2
+    },
+    "success": false
+  },
+  {
+    "schema": "zUsage",
+    "input": {
+      "totalTokens": 1.5,
+      "inputTokens": 1,
+      "outputTokens": 2
+    },
+    "success": false
+  },
+  {
+    "schema": "zMcpServerStdio",
+    "input": {
+      "name": "m",
+      "command": "c",
+      "args": null,
+      "env": null
+    },
+    "success": true,
+    "output": {
+      "name": "m",
+      "command": "c",
+      "args": [],
+      "env": []
+    }
+  },
+  {
+    "schema": "zMcpServerStdio",
+    "input": {
+      "name": "m",
+      "command": "c",
+      "args": [
+        "a"
+      ]
+    },
+    "success": true,
+    "output": {
+      "name": "m",
+      "command": "c",
+      "args": [
+        "a"
+      ]
+    }
+  },
+  {
+    "schema": "zAuthMethodTerminal",
+    "input": {
+      "id": "t",
+      "name": "T",
+      "args": null,
+      "env": null
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationContentValue",
+    "input": 1.5,
+    "success": true,
+    "output": 1.5
+  },
+  {
+    "schema": "zElicitationContentValue",
+    "input": 3,
+    "success": true,
+    "output": 3
+  },
+  {
+    "schema": "zElicitationContentValue",
+    "input": [
+      "a"
+    ],
+    "success": true,
+    "output": [
+      "a"
+    ]
+  },
+  {
+    "schema": "zElicitationFormMode",
+    "input": {
+      "sessionId": "s",
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "schema": "zElicitationFormMode",
+    "input": {
+      "requestId": 7,
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "success": true,
+    "output": {
+      "requestId": 7,
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "schema": "zElicitationFormMode",
+    "input": {
+      "sessionId": "s",
+      "requestId": 7,
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationFormMode",
+    "input": {
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationFormMode",
+    "input": {
+      "sessionId": null,
+      "requestedSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationUrlMode",
+    "input": {
+      "requestId": "r",
+      "elicitationId": "e",
+      "url": "https://example.com/a"
+    },
+    "success": true,
+    "output": {
+      "requestId": "r",
+      "elicitationId": "e",
+      "url": "https://example.com/a"
+    }
+  },
+  {
+    "schema": "zElicitationUrlMode",
+    "input": {
+      "sessionId": "s",
+      "toolCallId": 5,
+      "elicitationId": "e",
+      "url": "https://example.com/a"
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "elicitationId": "e",
+      "url": "https://example.com/a"
+    }
+  },
+  {
+    "schema": "zInitialSessionConfigOption",
+    "input": {
+      "configId": "mode",
+      "value": "fast"
+    },
+    "success": false
+  },
+  {
+    "schema": "zInitialSessionConfigOption",
+    "input": {
+      "configId": "verbose",
+      "type": "boolean",
+      "value": true
+    },
+    "success": true,
+    "output": {
+      "type": "boolean",
+      "value": true,
+      "configId": "verbose"
+    }
+  },
+  {
+    "schema": "zInitialSessionConfigOption",
+    "input": {
+      "configId": "verbose",
+      "type": "boolean",
+      "value": "yes"
+    },
+    "success": false
+  },
+  {
+    "schema": "zInitialSessionConfigOption",
+    "input": {
+      "configId": "x",
+      "type": "_custom",
+      "value": "v",
+      "extra": 1
+    },
+    "success": true,
+    "output": {
+      "type": "_custom",
+      "value": "v",
+      "configId": "x",
+      "extra": 1
+    }
+  },
+  {
+    "schema": "zInitialSessionConfigOption",
+    "input": {
+      "value": "fast"
+    },
+    "success": false
+  },
+  {
+    "schema": "zSessionOptionsRequest",
+    "input": {
+      "cwd": "/w",
+      "additionalDirectories": null,
+      "sessionId": null
+    },
+    "success": true,
+    "output": {
+      "cwd": "/w",
+      "additionalDirectories": [],
+      "sessionId": null
+    }
+  },
+  {
+    "schema": "zSessionOptionsRequest",
+    "input": {
+      "additionalDirectories": []
+    },
+    "success": false
+  },
+  {
+    "schema": "zSessionOptionsResponse",
+    "input": {
+      "configOptions": null
+    },
+    "success": true,
+    "output": {
+      "configOptions": []
+    }
+  },
+  {
+    "schema": "zSessionReference",
+    "input": {
+      "sessionId": "s",
+      "extra": 1
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s"
+    }
+  },
+  {
+    "schema": "zPlanUpdateContent",
+    "input": {
+      "type": "markdown",
+      "planId": "p",
+      "content": "# Plan",
+      "path": "/w/plan.md"
+    },
+    "success": true,
+    "output": {
+      "planId": "p",
+      "content": "# Plan",
+      "path": "/w/plan.md",
+      "type": "markdown"
+    }
+  },
+  {
+    "schema": "zPlanUpdateContent",
+    "input": {
+      "type": "markdown",
+      "planId": "p",
+      "content": "# Plan",
+      "path": 5
+    },
+    "success": true,
+    "output": {
+      "planId": "p",
+      "content": "# Plan",
+      "type": "markdown"
+    }
+  },
+  {
+    "schema": "zPlanUpdateContent",
+    "input": {
+      "type": "file",
+      "planId": "p",
+      "uri": "file:///w/plan.md",
+      "extra": 1
+    },
+    "success": true,
+    "output": {
+      "type": "file",
+      "planId": "p",
+      "uri": "file:///w/plan.md",
+      "extra": 1
+    }
+  },
+  {
+    "schema": "zPromptSuggestionsUpdate",
+    "input": {
+      "suggestions": [
+        {
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Run the tests"
+            }
+          ]
+        }
+      ]
+    },
+    "success": true,
+    "output": {
+      "suggestions": [
+        {
+          "prompt": [
+            {
+              "text": "Run the tests",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "schema": "zPromptSuggestionsUpdate",
+    "input": {
+      "suggestions": []
+    },
+    "success": true,
+    "output": {
+      "suggestions": []
+    }
+  },
+  {
+    "schema": "zPromptSuggestionsUpdate",
+    "input": {
+      "suggestions": null
+    },
+    "success": false
+  },
+  {
+    "schema": "zPromptSuggestionsUpdate",
+    "input": {},
+    "success": false
+  },
+  {
+    "schema": "zPromptSuggestion",
+    "input": {
+      "prompt": []
+    },
+    "success": false
+  },
+  {
+    "schema": "zForkSessionRequest",
+    "input": {
+      "sessionId": "s",
+      "cwd": "/w",
+      "configOptions": [
+        {
+          "configId": "m",
+          "type": "boolean",
+          "value": true
+        },
+        {
+          "bad": 1
+        }
+      ]
+    },
+    "success": false
+  },
+  {
+    "schema": "zReplayComplete",
+    "input": {
+      "extra": 1
+    },
+    "success": true,
+    "output": {}
+  },
+  {
+    "schema": "zSkill",
+    "input": {
+      "name": "review",
+      "description": "Review code",
+      "path": "relative"
+    },
+    "success": true,
+    "output": {
+      "name": "review",
+      "description": "Review code",
+      "path": "relative"
+    }
+  },
+  {
+    "schema": "zAvailableCommand",
+    "input": {
+      "type": "skill",
+      "name": "review",
+      "description": "Review code",
+      "path": "/s/review"
+    },
+    "success": true,
+    "output": {
+      "name": "review",
+      "description": "Review code",
+      "path": "/s/review",
+      "type": "skill"
+    }
+  },
+  {
+    "schema": "zAvailableCommand",
+    "input": {
+      "type": "skill",
+      "name": "review"
+    },
+    "success": false
+  },
+  {
+    "schema": "zContentBlock",
+    "input": {
+      "type": "skill",
+      "name": "review"
+    },
+    "success": true,
+    "output": {
+      "name": "review",
+      "type": "skill"
+    }
+  },
+  {
+    "schema": "zContentBlock",
+    "input": {
+      "type": "skill"
+    },
+    "success": false
+  },
+  {
+    "schema": "zCursorUpdate",
+    "input": {
+      "cursorId": "cur_1",
+      "capabilities": {
+        "fork": {}
+      },
+      "anchor": {
+        "type": "user_message",
+        "messageId": "m1",
+        "position": "before"
+      }
+    },
+    "success": true,
+    "output": {
+      "cursorId": "cur_1",
+      "capabilities": {
+        "fork": {}
+      },
+      "anchor": {
+        "messageId": "m1",
+        "position": "before",
+        "type": "user_message"
+      }
+    }
+  },
+  {
+    "schema": "zCursorUpdate",
+    "input": {
+      "cursorId": "cur_1",
+      "capabilities": null
+    },
+    "success": true,
+    "output": {
+      "cursorId": "cur_1",
+      "capabilities": null
+    }
+  },
+  {
+    "schema": "zCursorUpdate",
+    "input": {
+      "cursorId": "cur_1",
+      "capabilities": "bad"
+    },
+    "success": true,
+    "output": {
+      "cursorId": "cur_1"
+    }
+  },
+  {
+    "schema": "zCursorUpdate",
+    "input": {
+      "cursorId": "cur_1",
+      "anchor": {
+        "type": "tool_call",
+        "position": "after"
+      }
+    },
+    "success": false
+  },
+  {
+    "schema": "zCursorAnchor",
+    "input": {
+      "type": "compaction",
+      "compactionId": "cmp_1",
+      "position": "after"
+    },
+    "success": true,
+    "output": {
+      "compactionId": "cmp_1",
+      "position": "after",
+      "type": "compaction"
+    }
+  },
+  {
+    "schema": "zCursorAnchor",
+    "input": {
+      "type": "user_message",
+      "messageId": "m1",
+      "position": "_middle"
+    },
+    "success": true,
+    "output": {
+      "messageId": "m1",
+      "position": "_middle",
+      "type": "user_message"
+    }
+  },
+  {
+    "schema": "zCursorAnchor",
+    "input": {
+      "type": "_custom",
+      "extra": 42
+    },
+    "success": true,
+    "output": {
+      "type": "_custom",
+      "extra": 42
+    }
+  },
+  {
+    "schema": "zCursorAnchor",
+    "input": {
+      "type": "agent_message",
+      "position": "before"
+    },
+    "success": false
+  },
+  {
+    "schema": "zCursorCapabilities",
+    "input": {
+      "fork": "bad"
+    },
+    "success": true,
+    "output": {}
+  },
+  {
+    "schema": "zSessionUpdate",
+    "input": {
+      "sessionUpdate": "cursor_update",
+      "cursorId": "cur_1",
+      "capabilities": {
+        "fork": {}
+      },
+      "anchor": {
+        "type": "tool_call",
+        "toolCallId": "t1",
+        "position": "after"
+      }
+    },
+    "success": true,
+    "output": {
+      "cursorId": "cur_1",
+      "capabilities": {
+        "fork": {}
+      },
+      "anchor": {
+        "toolCallId": "t1",
+        "position": "after",
+        "type": "tool_call"
+      },
+      "sessionUpdate": "cursor_update"
+    }
+  },
+  {
+    "schema": "zSessionUpdate",
+    "input": {
+      "sessionUpdate": "cursor_update"
+    },
+    "success": false
+  },
+  {
+    "schema": "zForkSessionRequest",
+    "input": {
+      "sessionId": "s",
+      "cwd": "/w",
+      "cursorId": "cur_1"
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "cursorId": "cur_1",
+      "cwd": "/w"
+    }
+  },
+  {
+    "schema": "zForkSessionRequest",
+    "input": {
+      "sessionId": "s",
+      "cwd": "/w",
+      "cursorId": null
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "cursorId": null,
+      "cwd": "/w"
+    }
+  },
+  {
+    "schema": "zForkSessionRequest",
+    "input": {
+      "sessionId": "s",
+      "cwd": "/w",
+      "cursorId": 123
+    },
+    "success": false
+  },
+  {
+    "schema": "zIdempotencyKey",
+    "input": "key-1",
+    "success": true,
+    "output": "key-1"
+  },
+  {
+    "schema": "zIdempotencyKey",
+    "input": "",
+    "success": false
+  },
+  {
+    "schema": "zIdempotencyKey",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "success": false
+  },
+  {
+    "schema": "zPromptRequest",
+    "input": {
+      "sessionId": "s",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ],
+      "idempotencyKey": "key-1"
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "prompt": [
+        {
+          "text": "hi",
+          "type": "text"
+        }
+      ],
+      "idempotencyKey": "key-1"
+    }
+  },
+  {
+    "schema": "zPromptRequest",
+    "input": {
+      "sessionId": "s",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ],
+      "idempotencyKey": null
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "prompt": [
+        {
+          "text": "hi",
+          "type": "text"
+        }
+      ],
+      "idempotencyKey": null
+    }
+  },
+  {
+    "schema": "zPromptRequest",
+    "input": {
+      "sessionId": "s",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "hi"
+        }
+      ],
+      "idempotencyKey": ""
+    },
+    "success": false
+  },
+  {
+    "schema": "zStringPropertySchema",
+    "input": {
+      "minLength": 1,
+      "pattern": "^[a-z]+$"
+    },
+    "success": true,
+    "output": {
+      "minLength": 1
+    }
+  },
+  {
+    "schema": "zMessageMcpRequest",
+    "input": {
+      "serverId": "srv",
+      "requestId": "r1",
+      "method": "tools/call",
+      "sessionId": "s",
+      "toolCallId": "c"
+    },
+    "success": true,
+    "output": {
+      "serverId": "srv",
+      "requestId": "r1",
+      "method": "tools/call",
+      "sessionId": "s",
+      "toolCallId": "c"
+    }
+  },
+  {
+    "schema": "zMessageMcpRequest",
+    "input": {
+      "serverId": "srv",
+      "requestId": "r1",
+      "method": "tools/call",
+      "toolCallId": "c"
+    },
+    "success": false
+  },
+  {
+    "schema": "zMessageMcpRequest",
+    "input": {
+      "serverId": "srv",
+      "requestId": "r1",
+      "method": "tools/call",
+      "toolCallId": 42
+    },
+    "success": true,
+    "output": {
+      "serverId": "srv",
+      "requestId": "r1",
+      "method": "tools/call"
+    }
+  },
+  {
+    "schema": "zElicitationSessionScope",
+    "input": {
+      "sessionId": "s",
+      "toolCallId": "c"
+    },
+    "success": true,
+    "output": {
+      "sessionId": "s",
+      "toolCallId": "c"
+    }
+  },
+  {
+    "schema": "zElicitationSessionScope",
+    "input": {
+      "sessionId": "s",
+      "requestId": "r"
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationSessionScope",
+    "input": {
+      "sessionId": "s",
+      "requestId": null
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationRequestScope",
+    "input": {
+      "requestId": "r"
+    },
+    "success": true,
+    "output": {
+      "requestId": "r"
+    }
+  },
+  {
+    "schema": "zElicitationRequestScope",
+    "input": {
+      "requestId": "r",
+      "toolCallId": "c"
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationRequestScope",
+    "input": {
+      "requestId": "r",
+      "sessionId": null
+    },
+    "success": false
+  },
+  {
+    "schema": "zElicitationRequestScope",
+    "input": "text",
+    "success": false
+  },
+  {
+    "schema": "zTitledMultiSelectItems",
+    "input": {
+      "anyOf": [
+        {
+          "const": "a",
+          "title": "A"
+        }
+      ]
+    },
+    "success": true,
+    "output": {
+      "anyOf": [
+        {
+          "const": "a",
+          "title": "A"
+        }
+      ]
+    }
+  },
+  {
+    "schema": "zTitledMultiSelectItems",
+    "input": {
+      "type": "string",
+      "anyOf": [
+        {
+          "const": "a",
+          "title": "A"
+        }
+      ]
+    },
+    "success": false
+  },
+  {
+    "schema": "zTitledMultiSelectItems",
+    "input": {
+      "anyOf": []
+    },
+    "success": false
+  },
+  {
+    "schema": "zMultiSelectItems",
+    "input": {
+      "type": "string",
+      "anyOf": [
+        {
+          "const": "a",
+          "title": "A"
+        }
+      ]
+    },
+    "success": false
+  },
+  {
+    "schema": "zMultiSelectItems",
+    "input": {
+      "type": null,
+      "anyOf": [
+        {
+          "const": "a",
+          "title": "A"
+        }
+      ]
+    },
+    "success": false
+  },
+  {
+    "schema": "zCompactionUpdate",
+    "input": {
+      "compactionId": "c"
+    },
+    "success": true,
+    "output": {
+      "compactionId": "c"
+    }
+  },
+  {
+    "schema": "zCompactionUpdate",
+    "input": {
+      "compactionId": "c",
+      "status": null
+    },
+    "success": true,
+    "output": {
+      "compactionId": "c",
+      "status": null
+    }
+  },
+  {
+    "schema": "zCompactionUpdate",
+    "input": {
+      "compactionId": "c",
+      "status": "completed"
+    },
+    "success": true,
+    "output": {
+      "compactionId": "c",
+      "status": "completed"
+    }
+  },
+  {
+    "schema": "zCompactionUpdate",
+    "input": {
+      "compactionId": "c",
+      "status": 5
+    },
+    "success": true,
+    "output": {
+      "compactionId": "c"
+    }
+  },
+  {
+    "schema": "zUsageUpdate",
+    "input": {
+      "used": 1,
+      "size": 2,
+      "_meta": null
+    },
+    "success": true,
+    "output": {
+      "used": 1,
+      "size": 2,
+      "_meta": null
+    }
+  },
+  {
+    "schema": "zUsageUpdate",
+    "input": {
+      "used": 1,
+      "size": 2,
+      "_meta": {
+        "a": null
+      }
+    },
+    "success": true,
+    "output": {
+      "used": 1,
+      "size": 2,
+      "_meta": {
+        "a": null
+      }
+    }
+  },
+  {
+    "schema": "zUsageUpdate",
+    "input": {
+      "used": 1,
+      "size": 2,
+      "_meta": 3
+    },
+    "success": true,
+    "output": {
+      "used": 1,
+      "size": 2
+    }
+  }
+]

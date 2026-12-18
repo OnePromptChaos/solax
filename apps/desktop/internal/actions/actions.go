@@ -60,6 +60,11 @@ func Glyphs(accel string) string {
 	return glyphs(accel, runtime.GOOS == "darwin")
 }
 
+type modifier struct {
+	on    bool
+	label string
+}
+
 func glyphs(accel string, mac bool) string {
 	if accel == "" {
 		return ""
@@ -91,23 +96,17 @@ func glyphs(accel string, mac bool) string {
 	key = keyName(key, mac)
 	if !mac {
 		var out []string
-		for _, m := range []struct {
-			on   bool
-			name string
-		}{{cmd, "Super"}, {ctrl, "Ctrl"}, {alt, "Alt"}, {shift, "Shift"}} {
+		for _, m := range []modifier{{cmd, "Super"}, {ctrl, "Ctrl"}, {alt, "Alt"}, {shift, "Shift"}} {
 			if m.on {
-				out = append(out, m.name)
+				out = append(out, m.label)
 			}
 		}
 		return strings.Join(append(out, key), "+")
 	}
 	var b strings.Builder
-	for _, m := range []struct {
-		on    bool
-		glyph string
-	}{{ctrl, "⌃"}, {alt, "⌥"}, {shift, "⇧"}, {cmd, "⌘"}} {
+	for _, m := range []modifier{{ctrl, "⌃"}, {alt, "⌥"}, {shift, "⇧"}, {cmd, "⌘"}} {
 		if m.on {
-			b.WriteString(m.glyph)
+			b.WriteString(m.label)
 		}
 	}
 	b.WriteString(key)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/runtime/claude"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestHelloInstalledRuntime(t *testing.T) {
@@ -30,7 +30,7 @@ func TestHelloInstalledRuntime(t *testing.T) {
 		t.Fatal("fingerprints did not change after the install")
 	}
 	h = d.hello(t.Context())
-	if len(h.Runtimes) != 1 || h.Runtimes[0].Kind != ir.Kind("fork") || !h.Runtimes[0].OK || h.Runtimes[0].Version != "1.2.3" {
+	if len(h.Runtimes) != 1 || h.Runtimes[0].Kind != protocol.Kind("fork") || !h.Runtimes[0].OK || h.Runtimes[0].Version != "1.2.3" {
 		t.Fatalf("runtimes = %+v, want the fork as working", h.Runtimes)
 	}
 	if d.fp != d.fingerprints() {

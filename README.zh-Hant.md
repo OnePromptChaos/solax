@@ -8,7 +8,9 @@ Solax 是一個用於超級 Agent 工作流程的應用程式。
 
 Solax 借鏡了 [Multica](https://multica.ai)、[Alma](https://alma.now)、[Kero](https://kero.sh) 等優秀應用程式的設計。
 
-> **狀態**：早期開發中。
+感謝 EGOIST 和 [MyGo](https://github.com/egoist/mygo) 的貢獻者。有了 MyGo，我們可以完全用 Go 撰寫 Solax 的原生 macOS 介面。
+
+> **狀態**：早期開發中。**後續版本會有不相容的變更。**
 
 ## 運作方式
 
@@ -85,7 +87,7 @@ solax task cancel <task-id>
 
 不帶 `--project` 時，Solax 會在 Agent 所在機器的 `~/.solax/projects` 中為任務新建一個專案。`task reply --steer` 會把文字加入正在執行的這一回合。`solax task events <task-id>` 會列印任務已儲存的 Agent 事件。
 
-要即時追蹤所有動態，執行 `solax watch`。要查看任意物件及相關物件的 ID，執行 `solax recall <id>`。
+要即時追蹤所有動態，執行 `solax watch`。要查看 Agent 及其所在機器的 ID，執行 `solax recall --agent <id>`。請從 `--agent`、`--machine`、`--project` 和 `--message` 中選擇一項，並傳入完整 ID。
 
 ### 並行執行任務
 
@@ -110,16 +112,24 @@ solax task reply <task-id> /compact   # 壓縮任務的上下文
 
 ## 工作流程
 
-工作流程是一個在伺服器上、在沙箱中執行的 TypeScript 腳本。它用 `wf.task` 啟動任務，用 `wf.parallel` 讓多個任務同時執行，用 `wf.ask` 向你提問。
+工作流程是一個 TypeScript 腳本。伺服器使用同一個 `solax` 執行檔為每個執行中的工作流程啟動獨立行程。行程使用內建的純 Go 引擎執行腳本，透過 [ACP 標準輸入輸出](api/workflow.md) 與伺服器通訊。無須安裝 Node.js、npm 或額外的執行器。
+
+腳本用 `wf.task` 啟動任務，用 `wf.parallel` 讓多個任務同時執行，用 `wf.ask` 向你提問。
+
+執行器意外結束時，伺服器最多自動重啟執行器 3 次。復原時沿用原來的執行 ID 和截止時間，並依原來的順序傳回並行步驟的結果。腳本發生錯誤時會直接結束執行。
+
+從資料庫 v25 升級到 v26 前，請先結束執行中的工作流程。舊版未記錄傳回結果的順序。若執行中的工作流程已有兩個以上完成或失敗的步驟，復原時會將該工作流程標記為失敗並保留歷程。
 
 ```sh
 solax workflow run review.ts --args '{"pkg":"internal/auth"}'
 solax workflow list
-solax workflow answer <wfl-id> "<choice>"
+solax workflow list <wfl-id>
+solax workflow answer <wfl-id> --step <key> "<choice>" [--text "<note>"]
+solax workflow answer <wfl-id> --step <key> --text "<answer>"
 solax workflow cancel <wfl-id>
 ```
 
-`solax workflow save review.ts` 以腳本的 `meta.name` 儲存它；`solax workflow run --name <name>` 會再次執行它。`--resume <wfl-id>` 會啟動一次新的執行，複用先前某次執行的步驟，例如在你修好腳本之後。超級 Agent 會自己用 `solax-workflow` 技能撰寫並執行工作流程。
+`solax workflow save review.ts` 以腳本的 `meta.name` 儲存它。`solax workflow run --name <name>` 會再次執行它。`--resume <wfl-id>` 會啟動一次新的執行，只重用符合條件且成功的任務和回覆結果。系統會重新提問並重新計時。只有本次執行建立的任務可以接收新回覆。超級 Agent 會自己用 `solax-workflow` 技能撰寫並執行工作流程。
 
 `meta.phases` 是腳本的計畫，`wf.phase(title)` 開始其中的每個階段。每次執行都會儲存自己的計畫：`solax workflow list <wfl-id>` 會印出它，桌面應用程式會把每個階段顯示為已完成、執行中、計畫中、已跳過或未到達。
 
@@ -193,9 +203,20 @@ Go、SQL、JS 和 TOML 原始碼中沒有註解。最後一個命令會回報註
 
 提交訊息使用 [Conventional Commits](https://www.conventionalcommits.org/)。
 
+### SQLite 查詢
+
+在 [queries](internal/server/model/queries) 中修改 SQL。變更資料表結構時，新增[遷移檔案](internal/server/model/migrations)。從儲存庫根目錄執行下列命令，將 `schema.sql` 和產生的 `*.sql.go` 一起提交。
+
+```sh
+go generate ./internal/server/model
+go test ./internal/server/model/... ./internal/server/service
+```
+
+業務時間欄位使用 `DATETIME NOT NULL`，sqlc 直接產生 `time.Time`。第 24 版遷移將毫秒時間戳記轉換為 UTC 文字，並將舊值 `0` 轉換為 Go 零時間。升級前請備份資料庫。舊版伺服器無法開啟升級後的資料庫。
+
 ## 致謝
 
 - [Multica](https://multica.ai)：伺服器、本機守護程式和 CLI；Agent 使用和人相同的 CLI。
+- 桌面應用程式使用 EGOIST 的 [MyGo 模組](https://github.com/egoist/mygo/blob/main/go.mod) 中的 `ui` 套件建立介面，用 `i18n` 套件管理翻譯。
 - [Kero](https://kero.sh)（EGOIST）：桌面版面配置、命令面板和主題。
-- [MyGo](https://github.com/egoist/mygo)（EGOIST）：桌面應用程式使用的原生 UI 工具包。
 - [Alma](https://alma.now)，以及其他優秀的應用程式。

@@ -37,6 +37,8 @@ func (s *Shell) RunStopped(w protocol.Workflow, notify bool) {
 	}
 	title, body := "", w.Title
 	switch w.State {
+	case protocol.WorkflowPending:
+		title = locales.NotifyRunPending()
 	case protocol.WorkflowWaiting:
 		title = locales.NotifyRunAsks()
 	case protocol.WorkflowDone:

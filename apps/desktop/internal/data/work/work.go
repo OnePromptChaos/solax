@@ -51,6 +51,8 @@ func (it Item) At() time.Time {
 
 func (it Item) Failed() bool { return it.State() == "failed" }
 
+func (it Item) Pending() bool { return it.Run != nil && it.Run.State == protocol.WorkflowPending }
+
 func (it Item) Asks() bool { return it.Run != nil && it.Run.State == protocol.WorkflowWaiting }
 
 func (it Item) Active() bool {
@@ -60,7 +62,7 @@ func (it Item) Active() bool {
 	return it.Task.State.Active()
 }
 
-func (it Item) NeedsYou() bool { return it.Asks() || it.Unread && it.Failed() }
+func (it Item) NeedsYou() bool { return it.Pending() || it.Asks() || it.Unread && it.Failed() }
 
 func (it Item) In(project string) bool {
 	if project == "" {
@@ -70,6 +72,19 @@ func (it Item) In(project string) bool {
 		return it.Task.ProjectID == project
 	}
 	return slices.ContainsFunc(it.Tasks, func(j protocol.Task) bool { return j.ProjectID == project })
+}
+
+func (it Item) ByAgent(agentID, agentName string) bool {
+	if agentID == "" && agentName == "" {
+		return true
+	}
+	match := func(j protocol.Task) bool {
+		return (agentID != "" && j.AgentID == agentID) || (agentName != "" && j.Agent == agentName)
+	}
+	if it.Run == nil {
+		return match(*it.Task)
+	}
+	return slices.ContainsFunc(it.Tasks, match)
 }
 
 type Lists struct {
@@ -117,6 +132,22 @@ func (l Lists) In(project string) Lists {
 		var out []Item
 		for _, it := range items {
 			if it.In(project) {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	return Lists{Needs: keep(l.Needs), Working: keep(l.Working), Ended: keep(l.Ended)}
+}
+
+func (l Lists) ByAgent(agentID, agentName string) Lists {
+	if agentID == "" && agentName == "" {
+		return l
+	}
+	keep := func(items []Item) []Item {
+		var out []Item
+		for _, it := range items {
+			if it.ByAgent(agentID, agentName) {
 				out = append(out, it)
 			}
 		}

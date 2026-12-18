@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/austiecodes/solax/pkg/ir"
 )
 
 type Machine struct {
@@ -51,7 +49,7 @@ type Agent struct {
 	MachineID     string         `json:"machine_id"`
 	Machine       string         `json:"machine"`
 	Online        bool           `json:"online"`
-	Runtime       ir.Kind        `json:"runtime"`
+	Runtime       Kind           `json:"runtime"`
 	Role          string         `json:"role,omitempty"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
@@ -65,7 +63,7 @@ type CreateAgentRequest struct {
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
 	Instructions  string         `json:"instructions,omitempty"`
-	Runtime       ir.Kind        `json:"runtime"`
+	Runtime       Kind           `json:"runtime"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
@@ -163,11 +161,6 @@ func ParseTaskNumber(ref string) (int, bool) {
 	return n, true
 }
 
-type FollowUpRequest struct {
-	Text string `json:"text"`
-	Mode string `json:"mode,omitempty"`
-}
-
 type DispatchRequest struct {
 	Agent   string `json:"agent"`
 	Project string `json:"project,omitempty"`
@@ -209,7 +202,7 @@ const (
 type PendingInput struct {
 	ID        string            `json:"id"`
 	SessionID string            `json:"session_id"`
-	Mode      ir.InputMode      `json:"mode"`
+	Mode      InputMode         `json:"mode"`
 	State     PendingInputState `json:"state"`
 	Author    string            `json:"author,omitempty"`
 	MessageID string            `json:"message_id,omitempty"`
@@ -222,18 +215,6 @@ type SessionInputsNote struct {
 	TaskID    string         `json:"task_id,omitempty"`
 	Super     bool           `json:"super,omitempty"`
 	Inputs    []PendingInput `json:"inputs"`
-}
-
-type MessageDeleted struct {
-	ID string `json:"id"`
-}
-
-type SessionEventNote struct {
-	SessionID string   `json:"session_id"`
-	Agent     string   `json:"agent"`
-	TaskID    string   `json:"task_id,omitempty"`
-	Super     bool     `json:"super,omitempty"`
-	Event     ir.Event `json:"event"`
 }
 
 type Push struct {
@@ -249,42 +230,6 @@ type Chat struct {
 	Queued    bool      `json:"queued,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type CreateChatRequest struct {
-	Title string `json:"title,omitempty"`
-}
-
-type RenameChatRequest struct {
-	Title string `json:"title"`
-}
-
-type Message struct {
-	ID        string    `json:"id"`
-	ChatID    string    `json:"chat_id,omitempty"`
-	Seq       int64     `json:"seq"`
-	Author    Author    `json:"author"`
-	Kind      string    `json:"kind"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-type Author struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id,omitempty"`
-}
-
-type TextRequest struct {
-	Text   string `json:"text"`
-	Mode   string `json:"mode,omitempty"`
-	ChatID string `json:"chat_id,omitempty"`
-}
-
-type SuperMessagesQuery struct {
-	Since  int64  `form:"since"`
-	Limit  int    `form:"limit"`
-	ChatID string `form:"chat_id"`
-	Latest bool   `form:"latest"`
 }
 
 type Object struct {
@@ -313,6 +258,7 @@ type WorkflowPhase struct {
 type WorkflowState string
 
 const (
+	WorkflowPending   WorkflowState = "pending"
 	WorkflowRunning   WorkflowState = "running"
 	WorkflowWaiting   WorkflowState = "waiting"
 	WorkflowDone      WorkflowState = "done"
@@ -327,6 +273,7 @@ func (s WorkflowState) Terminal() bool {
 
 type Workflow struct {
 	ID          string          `json:"id"`
+	ChatID      string          `json:"chat_id,omitempty"`
 	Name        string          `json:"name,omitempty"`
 	Title       string          `json:"title"`
 	RequestedBy string          `json:"requested_by"`
@@ -336,6 +283,7 @@ type Workflow struct {
 	Error       string          `json:"error,omitempty"`
 	Logs        string          `json:"logs,omitempty"`
 	Source      string          `json:"source,omitempty"`
+	Args        json.RawMessage `json:"args,omitempty"`
 	Meta        WorkflowMeta    `json:"meta,omitzero"`
 	Steps       []WorkflowStep  `json:"steps,omitempty"`
 	CreatedAt   time.Time       `json:"created_at"`
@@ -351,19 +299,25 @@ const (
 )
 
 type WorkflowStep struct {
-	Key       string          `json:"key"`
-	Seq       int             `json:"seq"`
-	Kind      string          `json:"kind"`
-	Target    string          `json:"target,omitempty"`
-	Phase     string          `json:"phase,omitempty"`
-	Label     string          `json:"label,omitempty"`
-	Loop      string          `json:"loop,omitempty"`
-	Round     int             `json:"round,omitempty"`
-	MaxRounds int             `json:"max_rounds,omitempty"`
-	State     StepState       `json:"state"`
-	Output    json.RawMessage `json:"output,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	Key       string            `json:"key"`
+	Seq       int               `json:"seq"`
+	Kind      string            `json:"kind"`
+	Target    string            `json:"target,omitempty"`
+	Question  *WorkflowQuestion `json:"question,omitempty"`
+	Phase     string            `json:"phase,omitempty"`
+	Label     string            `json:"label,omitempty"`
+	Loop      string            `json:"loop,omitempty"`
+	Round     int               `json:"round,omitempty"`
+	MaxRounds int               `json:"max_rounds,omitempty"`
+	State     StepState         `json:"state"`
+	Output    json.RawMessage   `json:"output,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
+
+type WorkflowQuestion struct {
+	Prompt  string   `json:"prompt"`
+	Options []string `json:"options,omitempty"`
 }
 
 type SavedWorkflow struct {
@@ -386,10 +340,15 @@ type WorkflowItem struct {
 }
 
 type StartWorkflowRequest struct {
-	Source string          `json:"source,omitempty"`
-	Name   string          `json:"name,omitempty"`
-	Args   json.RawMessage `json:"args,omitempty"`
-	Resume string          `json:"resume,omitempty"`
+	Source  string          `json:"source,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Args    json.RawMessage `json:"args,omitempty"`
+	Resume  string          `json:"resume,omitempty"`
+	Preview bool            `json:"preview,omitempty"`
+}
+
+type ApproveWorkflowRequest struct {
+	Args json.RawMessage `json:"args,omitempty"`
 }
 
 type SaveWorkflowRequest struct {
@@ -397,6 +356,7 @@ type SaveWorkflowRequest struct {
 }
 
 type AnswerRequest struct {
-	Choice string `json:"choice"`
-	Text   string `json:"text,omitempty"`
+	StepKey string `json:"step_key"`
+	Choice  string `json:"choice,omitempty"`
+	Text    string `json:"text,omitempty"`
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -70,16 +71,28 @@ func machineCmd(g *globals) *cobra.Command {
 }
 
 func recallCmd(g *globals) *cobra.Command {
-	return &cobra.Command{
-		Use:   "recall <id>",
-		Short: T("Recall any object by ID, with the IDs of related objects"),
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+	kinds := []string{"agent", "machine", "project", "message"}
+	cmd := &cobra.Command{
+		Use:     "recall",
+		Short:   T("Show an object and related IDs. Select one object type."),
+		Example: "  solax recall --agent agt_123",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var kind, id string
+			for _, k := range kinds {
+				if f := cmd.Flags().Lookup(k); f.Changed {
+					kind, id = k, strings.TrimSpace(f.Value.String())
+					break
+				}
+			}
+			if id == "" {
+				return errors.New(T("an object ID is required"))
+			}
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			o, err := c.Recall(cmd.Context(), args[0])
+			o, err := c.Recall(cmd.Context(), kind, id)
 			if err != nil {
 				return err
 			}
@@ -91,4 +104,10 @@ func recallCmd(g *globals) *cobra.Command {
 			})
 		},
 	}
+	for _, kind := range kinds {
+		cmd.Flags().String(kind, "", T(kind+" ID"))
+	}
+	cmd.MarkFlagsOneRequired(kinds...)
+	cmd.MarkFlagsMutuallyExclusive(kinds...)
+	return cmd
 }

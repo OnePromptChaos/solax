@@ -14,12 +14,19 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/server/workflow"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/internal/workflowrunner"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func TestMain(m *testing.M) {
+	if workflowrunner.RunCommand() {
+		return
+	}
+	m.Run()
+}
 
 func workers(t *testing.T) (func(r *rig, spec agent.SessionSpec, text string) string, func() []string) {
 	var mu sync.Mutex
@@ -107,7 +114,7 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 		ts, _ := r.client.Tasks(ctx, 10)
 		return len(ts) == 2
 	})
-	service.StopWorkflow(model.ID(w.ID))
+	service.StopWorkflow(w.ID)
 	time.Sleep(50 * time.Millisecond)
 	next := workflow.New(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(next.Close)
@@ -151,15 +158,45 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	if !strings.Contains(done.Logs, "updated 2 packages") || strings.Count(done.Logs, "phase: Code") != 1 {
 		t.Fatalf("logs = %q, want each line once", done.Logs)
 	}
-	waitFor(t, "a system line", func() bool {
-		msgs, _ := r.client.SuperMessages(ctx, 0)
-		for _, m := range msgs {
-			if m.Kind == "system" && strings.Contains(m.Text, "[workflow "+w.ID+"] fanout-review: done") {
-				return true
-			}
+	id := acp.SessionID(protocol.PublicSessionID("workflow", w.ID))
+	events, err := r.replay(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if msg, ok := e.Update.(acp.SessionUpdateAgentMessage); ok && e.SessionID == id && protocol.Text(msg.Content.Or(nil)) == string(done.Result) {
+			return
 		}
-		return false
-	})
+	}
+	t.Fatal("missing workflow result in replay")
+}
+
+func TestWorkflowRecall(t *testing.T) {
+	reply, _ := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	agents, err := r.client.Agents(ctx)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("agents = %+v, %v", agents, err)
+	}
+	args, err := json.Marshal(agents[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Args: args, Source: `
+export async function run(wf: any, id: string) {
+  const agent = await wf.recall("agent", id);
+  const machine = await wf.recall("machine", agent.links.machine);
+  return [agent.type, machine.type];
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, "done")
+	if string(done.Result) != `["agent","machine"]` {
+		t.Fatalf("result = %s", done.Result)
+	}
 }
 
 func TestWorkflowAskAndAnswer(t *testing.T) {
@@ -174,11 +211,12 @@ export async function run(wf: any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitWorkflow(t, r, w.ID, "waiting")
-	if _, err := r.client.AnswerWorkflow(ctx, w.ID, "maybe", ""); err == nil {
+	wait := waitWorkflow(t, r, w.ID, "waiting")
+	key := wait.Steps[0].Key
+	if _, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: key, Choice: "maybe"}); err == nil {
 		t.Fatal("answer outside the options: want an error")
 	}
-	if _, err := r.client.AnswerWorkflow(ctx, w.ID, "yes", "after lunch"); err != nil {
+	if _, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: key, Choice: "yes", Text: "after lunch"}); err != nil {
 		t.Fatal(err)
 	}
 	done := waitWorkflow(t, r, w.ID, "done")
@@ -228,7 +266,7 @@ export async function run(wf: any) {
 	if !strings.Contains(wait.Logs, "round: fix 2/2") {
 		t.Errorf("logs = %q", wait.Logs)
 	}
-	if _, err := r.client.AnswerWorkflow(ctx, w.ID, "yes", ""); err != nil {
+	if _, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: ask.Key, Choice: "yes"}); err != nil {
 		t.Fatal(err)
 	}
 	waitWorkflow(t, r, w.ID, "done")
@@ -292,8 +330,8 @@ func TestWorkflowResumeAfterFailedTask(t *testing.T) {
 	outage.Store(true)
 	r := newRig(t, reply, func(f *agenttest.FakeRuntime) {
 		f.RefuseTurn = true
-		f.Reject = func(in ir.Input) error {
-			if outage.Load() && strings.HasPrefix(in.Text, "fix ") {
+		f.Reject = func(in protocol.Input) error {
+			if outage.Load() && strings.HasPrefix(in.Text(), "fix ") {
 				return errors.New("API Error: the model can't help with this")
 			}
 			return nil
@@ -391,5 +429,271 @@ export async function run(wf: any, args: { agent: string; prompt: string }) {
 	l, err := r.client.Workflows(ctx)
 	if err != nil || len(l.Saved) != 1 || len(l.Runs) != 1 || l.Runs[0].State != "cancelled" {
 		t.Fatalf("list = %+v, %v", l, err)
+	}
+}
+
+func TestWorkflowParallelAnswers(t *testing.T) {
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" })
+	ctx := t.Context()
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  return Promise.all([wf.ask("Which version?"), wf.ask("Ship?", ["yes", "no"])]);
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []protocol.WorkflowStep
+	waitFor(t, "two pending questions", func() bool {
+		item, err := r.client.Workflow(ctx, w.ID)
+		if err != nil || item.Run == nil {
+			return false
+		}
+		steps = item.Run.Steps
+		return len(steps) == 2
+	})
+	if steps[0].Question == nil || steps[0].Question.Prompt != "Which version?" || steps[1].Question == nil || steps[1].Question.Prompt != "Ship?" {
+		t.Fatalf("questions = %+v", steps)
+	}
+	first, second := steps[0].Key, steps[1].Key
+	for _, bad := range []protocol.AnswerRequest{{Text: "missing key"}, {StepKey: "unknown", Text: "x"}, {StepKey: first, Choice: "yes"}, {StepKey: first, Text: "  "}, {StepKey: second, Choice: "maybe"}} {
+		if _, err := r.client.AnswerWorkflow(ctx, w.ID, bad); err == nil {
+			t.Fatalf("accepted invalid answer %+v", bad)
+		}
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: second, Choice: "yes"})
+			results <- err
+		}()
+	}
+	if a, b := <-results, <-results; (a == nil) == (b == nil) {
+		t.Fatalf("concurrent answers: %v and %v", a, b)
+	}
+	wait := waitWorkflow(t, r, w.ID, protocol.WorkflowWaiting)
+	if wait.Steps[0].State != protocol.StepPending || wait.Steps[1].State != protocol.StepDone {
+		t.Fatalf("after answer: %+v", wait.Steps)
+	}
+	if _, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: second, Text: "stale"}); err == nil {
+		t.Fatal("accepted a late answer")
+	}
+	if _, err := r.client.AnswerWorkflow(ctx, w.ID, protocol.AnswerRequest{StepKey: first, Text: " v2 "}); err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	var got []struct{ Choice, Text string }
+	if err := json.Unmarshal(done.Result, &got); err != nil || len(got) != 2 || got[0].Text != "v2" || got[0].Choice != "" || got[1].Choice != "yes" || got[1].Text != "" {
+		t.Fatalf("answers = %s, %v", done.Result, err)
+	}
+	next, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Resume: w.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitWorkflow(t, r, next.ID, protocol.WorkflowWaiting)
+	if _, err := r.client.CancelWorkflow(ctx, next.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.client.AnswerWorkflow(ctx, next.ID, protocol.AnswerRequest{StepKey: first, Text: "late"}); err == nil {
+		t.Fatal("accepted an answer after cancellation")
+	}
+}
+
+func TestWorkflowProjectAndReplyScope(t *testing.T) {
+	reply, prompts := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	for _, name := range []string{"alpha", "beta"} {
+		if _, err := r.client.CreateProject(ctx, protocol.CreateProjectRequest{Name: name, Machine: "mac", Path: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const source = `
+export async function run(wf, args) {
+  const task = await wf.task("coder", "update app", {stepKey: "unit", project: args.project});
+  if (args.reply) return wf.reply(task.id, "new instruction");
+  return task.project;
+}`
+	start := func(resume, args string) protocol.Workflow {
+		t.Helper()
+		w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: source, Args: json.RawMessage(args), Resume: resume})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	a := start("", `{"project":"alpha"}`)
+	first := waitWorkflow(t, r, a.ID, protocol.WorkflowDone)
+	b := start(a.ID, `{"project":"beta"}`)
+	second := waitWorkflow(t, r, b.ID, protocol.WorkflowDone)
+	if string(first.Result) != `"alpha"` || string(second.Result) != `"beta"` || first.Steps[0].Target == second.Steps[0].Target {
+		t.Fatalf("results: %s, %s", first.Result, second.Result)
+	}
+	c := start(b.ID, `{"project":"beta","reply":true}`)
+	failed := waitWorkflow(t, r, c.ID, protocol.WorkflowFailed)
+	if !strings.Contains(failed.Error, "does not belong") || len(prompts()) != 2 {
+		t.Fatalf("resumed: %s, prompts %q", failed.Error, prompts())
+	}
+}
+
+func TestWorkflowSchemaRetryLimit(t *testing.T) {
+	var count atomic.Int32
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { count.Add(1); return "invalid" })
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  const result = await wf.task("coder", "review", {schema:{type:"object"},failOnError:false});
+  return result.state;
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	if count.Load() != 3 || string(done.Result) != `"failed"` {
+		t.Fatalf("attempts %d, result %s", count.Load(), done.Result)
+	}
+}
+
+func TestWorkflowDuplicateKey(t *testing.T) {
+	reply, prompts := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	w, err := r.client.StartWorkflow(t.Context(), protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  for (let i = 0; i < 2; i++) await wf.task("coder", "update app", {stepKey: "same"});
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitWorkflow(t, r, w.ID, protocol.WorkflowFailed)
+	if !strings.Contains(failed.Error, "duplicate stepKey") || len(prompts()) != 1 {
+		t.Fatalf("error %q, prompts %q", failed.Error, prompts())
+	}
+}
+
+func TestWorkflowReplyAfterSleep(t *testing.T) {
+	reply, prompts := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	ctx := t.Context()
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  const first = await wf.task("coder", "update one");
+  await wf.sleep(10);
+  const second = await wf.reply(first.id, "update two");
+  return [first.result, second.result];
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	if string(done.Result) != `["updated one","updated two"]` || len(prompts()) != 2 || len(done.Steps) != 3 {
+		t.Fatalf("run = %+v, prompts = %q", done, prompts())
+	}
+	if done.Steps[0].Target != done.Steps[2].Target || done.Steps[1].State != protocol.StepDone || done.Steps[1].Target != "" {
+		t.Fatalf("steps = %+v", done.Steps)
+	}
+	next, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{Resume: w.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed := waitWorkflow(t, r, next.ID, protocol.WorkflowDone)
+	if string(resumed.Result) != string(done.Result) || len(prompts()) != 2 {
+		t.Fatalf("resumed = %s, prompts = %q", resumed.Result, prompts())
+	}
+}
+
+func TestWorkflowTasksBeyondSlotLimit(t *testing.T) {
+	reply, prompts := workers(t)
+	r := newRig(t, reply)
+	r.addAgent(t, "coder", false)
+	w, err := r.client.StartWorkflow(t.Context(), protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  const agents = await wf.agents();
+  const tasks = await wf.parallel(Array.from({length: 10}, (_, i) =>
+    () => wf.task(agents[0].name, "update item " + i)));
+  return tasks.map(task => task.sessionId);
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	var sessions []string
+	if err := json.Unmarshal(done.Result, &sessions); err != nil || len(sessions) != 10 || len(done.Steps) != 11 || len(prompts()) != 10 {
+		t.Fatalf("sessions %s, steps %d, prompts %d, error %v", done.Result, len(done.Steps), len(prompts()), err)
+	}
+	for i, id := range sessions {
+		if want := "task/" + done.Steps[i+1].Target; id != want {
+			t.Errorf("session %d = %q, want %q", i, id, want)
+		}
+	}
+}
+
+func TestWorkflowEmptySchemaResult(t *testing.T) {
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "{}" })
+	r.addAgent(t, "coder", false)
+	w, err := r.client.StartWorkflow(t.Context(), protocol.StartWorkflowRequest{Source: `
+export async function run(wf) {
+  const result = await wf.task("coder", "review", {schema: {type: "object"}});
+  return result.data;
+}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone); string(done.Result) != "{}" {
+		t.Fatalf("expected an empty object, got %s", done.Result)
+	}
+}
+
+func TestWorkflowPreviewApproveAndReject(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "did: " + userText(text) })
+	r.addAgent(t, "coder", false)
+
+	// Preview flag holds the run in pending state without executing until approved.
+	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
+		Preview: true,
+		Args:    json.RawMessage(`{"goal":"initial"}`),
+		Source:  `export async function run(wf, args) { return (await wf.task("coder", args.goal)).result; }`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.State != protocol.WorkflowPending {
+		t.Fatalf("state = %q, want pending", w.State)
+	}
+	item, err := r.client.Workflow(ctx, w.ID)
+	if err != nil || item.Run == nil || string(item.Run.Args) != `{"goal":"initial"}` || len(item.Run.Steps) != 0 {
+		t.Fatalf("pending item = %+v, err = %v", item, err)
+	}
+
+	// Approving with overridden args starts execution with the new args.
+	started, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{
+		Args: json.RawMessage(`{"goal":"edited"}`),
+	})
+	if err != nil || started.State != protocol.WorkflowRunning {
+		t.Fatalf("approve = %+v, err = %v", started, err)
+	}
+	done := waitWorkflow(t, r, w.ID, protocol.WorkflowDone)
+	if got := string(done.Result); got != `"did: edited"` {
+		t.Fatalf("result = %s, want %q", got, `"did: edited"`)
+	}
+	// Approving an already-started run fails with conflict.
+	if _, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{}); err == nil {
+		t.Fatal("expected conflict on second approve")
+	}
+
+	// Rejecting a pending run transitions it to cancelled.
+	w2, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
+		Preview: true,
+		Source:  `export async function run(wf) { return (await wf.task("coder", "never")).result; }`,
+	})
+	if err != nil || w2.State != protocol.WorkflowPending {
+		t.Fatalf("second preview = %+v, err = %v", w2, err)
+	}
+	cancelled, err := r.client.CancelWorkflow(ctx, w2.ID)
+	if err != nil || cancelled.State != protocol.WorkflowCancelled {
+		t.Fatalf("reject pending = %+v, err = %v", cancelled, err)
 	}
 }

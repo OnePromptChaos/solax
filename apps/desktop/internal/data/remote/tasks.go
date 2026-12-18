@@ -103,17 +103,61 @@ func (s *State) ended(j protocol.Task, notify bool) {
 	}
 }
 
-func (d *data) activeSessions() map[string]bool {
+func (s *State) activeSessions() map[string]bool {
+	d := &s.data
 	ids := map[string]bool{}
 	for _, j := range d.tasks {
 		if j.State.Active() {
-			ids[j.SessionID] = true
+			ids[s.key("task", j.ID, j.SessionID)] = true
 		}
 	}
 	for _, e := range d.extra {
 		if e.found() && e.value.State.Active() {
-			ids[e.value.SessionID] = true
+			ids[s.key("task", e.value.ID, e.value.SessionID)] = true
 		}
 	}
 	return ids
+}
+
+type TaskAccess struct {
+	ViaSuper  bool
+	CanPrompt bool
+	CanStop   bool
+	CanClose  bool
+}
+
+func (s *State) taskRoot(j protocol.Task) string {
+	id := s.publicID("task", j.ID)
+	if obj := s.data.objects[id]; obj.RootID != "" {
+		return obj.RootID
+	}
+	if j.WorkflowID != "" {
+		if w, ok := s.Run(j.WorkflowID); ok {
+			return s.workflowRoot(w)
+		}
+		if it, ok := s.Workflow(j.WorkflowID); ok && it.Run != nil {
+			return s.workflowRoot(*it.Run)
+		}
+		return ""
+	}
+	if j.ChatID != "" {
+		return s.publicID("chat", j.ChatID)
+	}
+	return id
+}
+
+func (s *State) TaskAccess(j protocol.Task) TaskAccess {
+	id := s.publicID("task", j.ID)
+	obj := s.data.objects[id]
+	if obj.ReadOnly || j.WorkflowID != "" {
+		return TaskAccess{}
+	}
+	root := s.taskRoot(j)
+	if root == id && j.RequestedBy != "super" && j.RequestedBy != "workflow" {
+		return TaskAccess{CanPrompt: true, CanStop: true, CanClose: true}
+	}
+	if root != id && (j.ChatID != "" || s.data.objects[root].Kind == "chat") {
+		return TaskAccess{ViaSuper: true, CanPrompt: true, CanStop: s.link != nil && s.link.cancel[id]}
+	}
+	return TaskAccess{}
 }

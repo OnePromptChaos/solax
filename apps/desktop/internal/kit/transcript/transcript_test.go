@@ -1,8 +1,9 @@
 package transcript
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,19 +11,31 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/ir"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func shell(cmd string) *ir.ToolCall {
-	return &ir.ToolCall{Name: "Bash", Class: ir.ToolShell, Input: json.RawMessage(`{"command":"` + cmd + `"}`), Output: "ok"}
+// shell returns a Bash tool call with the status. A completed call printed
+// "ok".
+func shell(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
+	call := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: acp.ToolCallID(id),
+		Name:       optional.Of("Bash"),
+		Kind:       optional.Of(acp.ToolKindExecute),
+		Status:     optional.Of(status),
+		RawInput:   jsontext.Value(`{"command":"` + cmd + `"}`),
+	}
+	if status == acp.ToolCallStatusCompleted {
+		call.Content = protocol.ToolOutput("ok")
+	}
+	return call
 }
 
-func done(seq uint64, it ir.Item, at time.Time) ir.Event {
-	if it.Status == "" {
-		it.Status = ir.StatusCompleted
-	}
-	return ir.Event{Seq: seq, Type: ir.ItemCompleted, Item: &it, At: at}
+func event(seq uint64, at time.Time, u acp.SessionUpdate) protocol.Event {
+	e := protocol.NewEvent("", u)
+	e.Seq, e.At = seq, at
+	return e
 }
 
 func kinds(bs []Block) []blockKind {
@@ -35,15 +48,15 @@ func kinds(bs []Block) []blockKind {
 
 func TestEventBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "fix it"}, t0),
-		{Seq: 2, Type: ir.ItemStarted, Item: &ir.Item{ID: "r1", Kind: ir.ItemReasoning}, At: t0},
-		done(3, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "Let me look."}, t0.Add(2*time.Second)),
-		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("ls")}, At: t0},
-		done(5, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("ls")}, t0.Add(time.Second)),
-		done(6, ir.Item{ID: "r2", Kind: ir.ItemReasoning}, t0),
-		done(7, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Done."}, t0),
-		{Seq: 8, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test")}, At: t0},
+	evs := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "fix it")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(2*time.Second), protocol.AgentThought("r1", "Let me look.")),
+		event(4, t0, shell("t1", "ls", acp.ToolCallStatusInProgress)),
+		event(5, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+		event(6, t0, protocol.AgentThought("r2", "")),
+		event(7, t0, protocol.AgentMessage("a1", "Done.")),
+		event(8, t0, shell("t2", "go test", acp.ToolCallStatusInProgress)),
 	}
 	bs := eventBlocks(evs, nil, true)
 	want := []blockKind{blockUser, blockSteps, blockReply, blockSteps}
@@ -51,7 +64,7 @@ func TestEventBlocks(t *testing.T) {
 		t.Fatalf("kinds = %v, want %v", got, want)
 	}
 	g := bs[1]
-	if len(g.steps) != 2 || g.live || g.key != "steps-r1" {
+	if len(g.steps) != 2 || g.live || g.key != "steps-thought/r1" {
 		t.Fatalf("first group = %+v", g)
 	}
 	if g.steps[0].took != 2*time.Second || stepsTitle(g) != "1 tool used" {
@@ -61,8 +74,9 @@ func TestEventBlocks(t *testing.T) {
 		t.Fatalf("live group = %+v, title %q", last, stepsTitle(last))
 	}
 
-	live := map[string]Live{"r9": {Kind: "reasoning", Text: "hmm"}, "z9": {Kind: "text", Text: "Almost"}}
-	bs = eventBlocks(evs[:7], live, true)
+	live := map[int]string{7: "hmm", 8: "Almost"}
+	active := append(slices.Clone(evs[:7]), event(0, t0, protocol.ThoughtStart("r9")), event(0, t0, protocol.MessageStart("z9")))
+	bs = eventBlocks(active, live, true)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockReply, blockSteps, blockReply}) {
 		t.Fatalf("live kinds = %v", got)
 	}
@@ -73,38 +87,32 @@ func TestEventBlocks(t *testing.T) {
 
 func TestEndTurnStopsOpenSteps(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	open := func(seq uint64, id string) ir.Event {
-		return ir.Event{Seq: seq, Type: ir.ItemStarted, Item: &ir.Item{ID: id, Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("cat x")}, At: t0}
-	}
-	end := func(seq uint64, st ir.TurnStatus) ir.Event {
-		return ir.Event{Seq: seq, Type: ir.TurnCompleted, TurnID: "turn-1", Turn: &ir.Turn{Status: st}, At: t0}
-	}
-	for _, tc := range []struct {
-		turn ir.TurnStatus
-		want ir.ItemStatus
+	open := event(1, t0, shell("t1", "cat x", acp.ToolCallStatusInProgress))
+	for _, end := range []struct {
+		update acp.SessionUpdate
+		want   acp.ToolCallStatus
 	}{
-		{ir.TurnOK, ir.StatusCompleted},
-		{ir.TurnInterrupted, ir.StatusInterrupted},
-		{ir.TurnFailed, ir.StatusInterrupted},
+		{protocol.EndTurn("", nil), acp.ToolCallStatusCompleted},
+		{protocol.Cancelled(nil), acp.ToolCallStatusCancelled},
+		{protocol.Failed("boom", nil), acp.ToolCallStatusCancelled},
 	} {
-		bs := eventBlocks([]ir.Event{open(1, "t1"), end(2, tc.turn)}, nil, false)
-		if len(bs) != 1 || bs[0].live || bs[0].steps[0].status != tc.want {
-			t.Errorf("turn %s: blocks %+v; want one stopped step with status %s", tc.turn, bs, tc.want)
+		bs := eventBlocks([]protocol.Event{open, event(2, t0, end.update)}, nil, false)
+		if len(bs) == 0 || bs[0].live || bs[0].steps[0].status != end.want {
+			t.Errorf("turn %s: blocks %+v; want a stopped step with status %s", end.update.Tag(), bs, end.want)
 		}
 	}
-	if bs := eventBlocks([]ir.Event{open(1, "t1")}, nil, true); !bs[0].steps[0].running() {
+	if bs := eventBlocks([]protocol.Event{open}, nil, true); !bs[0].steps[0].running() {
 		t.Error("open turn: the step does not run")
 	}
 }
 
 func TestLateCompletionStopsEarlierGroup(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	slow := shell("python3 slow.py")
-	evs := []ir.Event{
-		{Seq: 1, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: slow}, At: t0},
-		done(2, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "The test still runs."}, t0),
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("rg epoch")}, At: t0},
-		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: slow}, t0.Add(30*time.Second)),
+	evs := []protocol.Event{
+		event(1, t0, shell("t1", "python3 slow.py", acp.ToolCallStatusInProgress)),
+		event(2, t0, protocol.AgentMessage("a1", "The test still runs.")),
+		event(3, t0, shell("t2", "rg epoch", acp.ToolCallStatusInProgress)),
+		event(4, t0.Add(30*time.Second), shell("t1", "python3 slow.py", acp.ToolCallStatusCompleted)),
 	}
 	bs := eventBlocks(evs, nil, true)
 	if got, want := kinds(bs), []blockKind{blockSteps, blockReply, blockSteps}; !slices.Equal(got, want) {
@@ -118,38 +126,48 @@ func TestLateCompletionStopsEarlierGroup(t *testing.T) {
 	}
 }
 
+func association(id acp.SessionID, obj protocol.ACPObject, state acp.StateUpdate) acp.SessionUpdateSubagentUpdate {
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPObjectKey, obj)
+	return acp.SessionUpdateSubagentUpdate{SessionID: id, Title: optional.Of("coder"), State: optional.Of(state), Meta: optional.Of(meta)}
+}
+
+func report(id, body string, sender acp.SessionID) acp.SessionUpdateSessionMessage {
+	return acp.SessionUpdateSessionMessage{
+		MessageID: acp.MessageID(id), SenderSessionID: optional.Of(sender),
+		Content: optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: body}}),
+	}
+}
+
 func TestChatBlocks(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	msg := func(id, kind, text string) protocol.Message {
-		return protocol.Message{ID: id, Author: protocol.Author{Kind: kind}, Text: text}
+	child := association("opaque", protocol.ACPObject{ID: "tsk_1", Kind: "task", Code: "T-12"}, protocol.ChildState(protocol.TaskDone, ""))
+	evs := []protocol.Event{
+		event(0, t0, child),
+		event(1, t0, protocol.UserMessage("same", "add a README")),
+		event(2, t0, shell("t1", "solax task send coder", acp.ToolCallStatusCompleted)),
+		event(3, t0, protocol.AgentMessage("same", "Done.")),
+		event(4, t0, report("same", "README is ready.", "opaque")),
+		event(5, t0, shell("t2", "solax task get tsk_1", acp.ToolCallStatusCompleted)),
+		event(6, t0, protocol.AgentMessage("a2", "Done.")),
+		event(7, t0, shell("t3", "solax tasks", acp.ToolCallStatusCompleted)),
 	}
-	msgs := []protocol.Message{
-		msg("m1", "human", "add a README"),
-		msg("m2", "super", "Sent it to coder."),
-		msg("m3", "system", "[task tsk_1] agent coder: done"),
-		msg("m4", "super", "The README is in."),
-	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "add a README"}, t0),
-		done(2, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("solax task send coder")}, t0),
-		done(3, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Sent it to coder.\n"}, t0),
-		done(4, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("solax task get tsk_1")}, t0),
-		done(5, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "The README is in."}, t0),
-		done(6, ir.Item{ID: "t3", Kind: ir.ItemToolCall, Tool: shell("solax tasks")}, t0),
-	}
-	bs := ChatBlocks(msgs, evs, nil, true)
+	bs := ChatBlocks(evs, nil, true)
 	want := []blockKind{blockUser, blockSteps, blockReply, blockEvent, blockSteps, blockReply, blockSteps}
 	if got := kinds(bs); !slices.Equal(got, want) {
 		t.Fatalf("kinds = %v, want %v", got, want)
 	}
-	if bs[1].steps[0].id != "t1" || bs[4].steps[0].id != "t2" || bs[3].ev != (chatEvent{kind: "task", id: "tsk_1", name: "coder", state: "done"}) {
+	if bs[1].steps[0].id != "t1" || bs[4].steps[0].id != "t2" || bs[3].ev != (chatEvent{kind: "task", id: "tsk_1", name: "coder", code: "T-12", state: "done", detail: "README is ready."}) {
 		t.Fatalf("blocks = %+v", bs)
+	}
+	if bs[0].key == bs[2].key || bs[2].key == bs[3].key || bs[2].key == bs[5].key {
+		t.Fatal("messages with the same ID or text share a row")
 	}
 	if !bs[6].live || bs[6].key != "steps-t3" {
 		t.Fatalf("tail = %+v", bs[6])
 	}
-	if got := kinds(ChatBlocks(msgs, nil, nil, false)); !slices.Equal(got, []blockKind{blockUser, blockReply, blockEvent, blockReply}) {
-		t.Fatalf("no events: %v", got)
+	if bs := ChatBlocks(evs[3:5], nil, false); len(bs) != 2 || bs[0].text != "Done." || bs[1].text != "README is ready." {
+		t.Fatalf("unlinked report missing: %+v", bs)
 	}
 }
 
@@ -159,8 +177,12 @@ func TestFolds(t *testing.T) {
 	if !f.open.Peek() {
 		t.Fatal("a live group is closed")
 	}
+	ls := func(status acp.ToolCallStatus) []step {
+		call, _ := shell("t1", "ls", status).(acp.SessionUpdateToolCallUpdate)
+		return []step{{id: "t1", kind: stepTool, call: call, status: status}}
+	}
 	blocks := ui.NewSignalFunc([]Block{
-		{kind: blockSteps, key: "g", live: true, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusInProgress}}},
+		{kind: blockSteps, key: "g", live: true, steps: ls(acp.ToolCallStatusInProgress)},
 	}, nil)
 	tt := ui.NewTester(func() {
 		v.View(blocks.Get, nil)
@@ -169,7 +191,7 @@ func TestFolds(t *testing.T) {
 		t.Fatal("a live group closed on mount")
 	}
 	blocks.Set([]Block{
-		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusCompleted}}},
+		{kind: blockSteps, key: "g", live: false, steps: ls(acp.ToolCallStatusCompleted)},
 	})
 	tt.Frame()
 	if f.open.Peek() {
@@ -178,11 +200,55 @@ func TestFolds(t *testing.T) {
 	f.open.Set(true)
 	f.set = true
 	blocks.Set([]Block{
-		{kind: blockSteps, key: "g", live: false, steps: []step{{id: "t1", kind: ir.ItemToolCall, tool: shell("ls"), status: ir.StatusCompleted}}},
+		{kind: blockSteps, key: "g", live: false, steps: ls(acp.ToolCallStatusCompleted)},
 	})
 	tt.Frame()
 	if !f.open.Peek() {
 		t.Fatal("the user's choice did not hold")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestExpandedThoughtShowsBody(t *testing.T) {
+	var v Viewer
+	body := strings.Repeat("Inspecting the repository layout and verifying each package.\n", 20)
+	blocks := ui.NewSignalFunc([]Block{
+		{
+			kind: blockSteps,
+			key:  "steps-thought/r1",
+			steps: []step{{
+				id:     "thought/r1",
+				kind:   stepThought,
+				text:   strings.TrimSpace(body),
+				status: acp.ToolCallStatusCompleted,
+				took:   111 * time.Second,
+			}},
+		},
+	}, nil)
+	tt := ui.NewTester(func() {
+		v.View(blocks.Get, nil)
+	}, 900, 600)
+	if err := tt.Click("Thought for 1m 51s"); err != nil {
+		t.Fatalf("click thought trigger: %v", err)
+	}
+	tt.Frame()
+	var bodyH float32
+	for _, info := range tt.AccessAll() {
+		if strings.HasPrefix(info.Name, "Inspecting the repository layout") {
+			bodyH = info.Bounds.H
+			break
+		}
+	}
+	if bodyH < 100 {
+		t.Fatalf("expanded thought body height = %.1f, want visible multi-line body", bodyH)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
@@ -220,119 +286,42 @@ func TestWithWorking(t *testing.T) {
 }
 
 func TestChatFollowUpDuringReply(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
-	msg := func(id, author, text string, n int) protocol.Message {
-		return protocol.Message{ID: id, Author: protocol.Author{Kind: author}, Text: text, CreatedAt: at(n)}
+	at := time.Unix(1000, 0)
+	evs := []protocol.Event{
+		event(1, at, protocol.UserMessage("u1", "list agents")),
+		event(2, at, protocol.Running("")),
+		event(3, at, shell("t1", "solax agents", acp.ToolCallStatusCompleted)),
+		event(4, at, protocol.MessageStart("a1")),
+		event(5, at, protocol.UserMessage("u2", "say hi")),
 	}
-	msgs := []protocol.Message{
-		msg("m1", "human", "list agents", 0), msg("m2", "human", "say hi", 3),
-		msg("m3", "super", "Three agents.", 5), msg("m4", "super", "Hi!", 7),
+	bs := ChatBlocks(evs, map[int]string{3: "Three"}, true)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockReply, blockUser}) || !bs[2].live {
+		t.Fatalf("live reply changed position: %+v", bs)
 	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "list agents"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
-		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("solax agents")}, at(2)),
-		{Seq: 4, Type: ir.ItemStarted, Item: &ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}, At: at(4)},
-		done(5, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Three agents."}, at(5)),
-		done(6, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "say hi"}, at(5)),
-		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("solax task send tester")}, at(6)),
-		done(8, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Hi!"}, at(7)),
-	}
-	for _, tc := range []struct {
-		name         string
-		msgs, events int
-		live         map[string]Live
-		keys         []string
-	}{
-		{"queued", 2, 3, nil, []string{"m1", "steps-t1", "m2"}},
-		{"streaming", 2, 4, map[string]Live{"a1": {Kind: "text", Text: "Three"}}, []string{"m1", "steps-t1", "a1", "m2"}},
-		{"completed", 3, 6, nil, []string{"m1", "steps-t1", "m3", "m2"}},
-		{"reloaded", 4, 8, nil, []string{"m1", "steps-t1", "m3", "m2", "steps-t2", "m4"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bs := ChatBlocks(msgs[:tc.msgs], evs[:tc.events], tc.live, tc.live != nil)
-			var keys []string
-			for _, b := range bs {
-				keys = append(keys, b.key)
-			}
-			if !slices.Equal(keys, tc.keys) {
-				t.Errorf("blocks = %v, want %v", keys, tc.keys)
-			}
-		})
+	evs[3].Update = protocol.AgentMessage("a1", "Three agents.")
+	evs = append(evs, event(6, at, protocol.AgentMessage("a2", "Hi!")))
+	bs = ChatBlocks(evs, nil, false)
+	if len(bs) != 5 || bs[2].text != "Three agents." || bs[3].text != "say hi" || bs[4].text != "Hi!" {
+		t.Fatalf("final reply changed position: %+v", bs)
 	}
 }
 
-func TestChatSteerDuringTurn(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
-	msg := func(id, author, text string, n int) protocol.Message {
-		return protocol.Message{ID: id, Author: protocol.Author{Kind: author}, Text: text, CreatedAt: at(n)}
-	}
-	msgs := []protocol.Message{
-		msg("m1", "human", "run sleep", 0), msg("m2", "human", "echo second too", 2),
-		msg("m3", "super", "first, second", 6),
-	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "run sleep"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("sleep 6")}, At: at(1)},
-		done(4, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("sleep 6")}, at(3)),
-		done(5, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "echo second too"}, at(3)),
-		{Seq: 6, Type: ir.ItemStarted, Item: &ir.Item{ID: "t2", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("echo second")}, At: at(4)},
-		done(7, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("echo second")}, at(5)),
-		done(8, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "first, second"}, at(6)),
-		{Seq: 9, Type: ir.TurnCompleted, Turn: &ir.Turn{Status: ir.TurnOK}, At: at(6)},
-	}
-	for _, tc := range []struct {
-		name         string
-		msgs, events int
-		busy         bool
-		keys         []string
-		live         string
-	}{
-		{"sent during the tool", 2, 3, true, []string{"m1", "steps-t1", "m2"}, "steps-t1"},
-		{"read after the tool", 2, 5, true, []string{"m1", "steps-t1", "m2"}, ""},
-		{"next tool runs", 2, 6, true, []string{"m1", "steps-t1", "m2", "steps-t2"}, "steps-t2"},
-		{"replied", 3, 9, false, []string{"m1", "steps-t1", "m2", "steps-t2", "m3"}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bs := ChatBlocks(msgs[:tc.msgs], evs[:tc.events], nil, tc.busy)
-			var keys []string
-			live := ""
-			for _, b := range bs {
-				keys = append(keys, b.key)
-				if b.live {
-					live = b.key
-				}
-			}
-			if !slices.Equal(keys, tc.keys) || live != tc.live {
-				t.Errorf("blocks = %v, live %q; want %v, live %q", keys, live, tc.keys, tc.live)
-			}
-		})
-	}
-}
-
-func TestParseEvent(t *testing.T) {
-	for _, tc := range []struct {
-		text string
-		want chatEvent
-	}{
-		{"[task tsk_9] agent coder: done", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "done"}},
-		{"[task tsk_9 T-12] agent coder: done", chatEvent{kind: "task", id: "tsk_9", code: "T-12", name: "coder", state: "done"}},
-		{"[task tsk_9] agent coder: cancelled by the user", chatEvent{kind: "task", id: "tsk_9", name: "coder", state: "cancelled"}},
-		{"[workflow wfl_1] timeline-demo: done", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "done"}},
-		{"[workflow wfl_1] fix: tests: failed", chatEvent{kind: "workflow", id: "wfl_1", name: "fix: tests", state: "failed"}},
-		{"[workflow wfl_1] timeline-demo: asks: Ship it? Yes: or no", chatEvent{kind: "workflow", id: "wfl_1", name: "timeline-demo", state: "waiting", question: "Ship it? Yes: or no"}},
-	} {
-		if got, ok := parseEvent(tc.text); !ok || got != tc.want {
-			t.Errorf("parseEvent(%q) = %+v, %v; want %+v", tc.text, got, ok, tc.want)
+func TestChildEvent(t *testing.T) {
+	for _, state := range []protocol.TaskState{protocol.TaskDone, protocol.TaskFailed, protocol.TaskCancelled, protocol.TaskRunning} {
+		sub := association("sub", protocol.ACPObject{Kind: "task", ID: "tsk_9", Code: "T-12"}, protocol.ChildState(state, ""))
+		got, ok := childEvent(report("msg", "report", "sub"), map[acp.SessionID]acp.SessionUpdateSubagentUpdate{"sub": sub})
+		if !ok || got != (chatEvent{kind: protocol.ChildTask, id: "tsk_9", code: "T-12", name: "coder", state: string(state)}) {
+			t.Errorf("childEvent = %+v, %v", got, ok)
 		}
 	}
-	for _, text := range []string{"hello", "[task tsk_9]", "[job j1] agent coder: done", "[task tsk_9] coder done"} {
-		if _, ok := parseEvent(text); ok {
-			t.Errorf("parseEvent(%q) reads an event", text)
-		}
+	sub := association("w", protocol.ACPObject{Kind: "workflow", ID: "wfl_1"}, protocol.ChildState(protocol.WorkflowDone, ""))
+	m := report("m", "Ship it?", "w")
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPChildKey, protocol.Child{Kind: protocol.ChildWorkflow, State: "waiting", Question: "Ship it?"})
+	m.Meta = optional.Of(meta)
+	got, ok := childEvent(m, map[acp.SessionID]acp.SessionUpdateSubagentUpdate{"w": sub})
+	if !ok || got.question != "Ship it?" || got.state != "waiting" || got.id != "wfl_1" {
+		t.Errorf("lost the historical question: %+v", got)
 	}
 }
 
@@ -346,162 +335,75 @@ func TestSecondsInChinese(t *testing.T) {
 
 func TestActivity(t *testing.T) {
 	t0 := time.Unix(1000, 0)
-	running := ir.Event{Seq: 2, Type: ir.ItemStarted, At: t0,
-		Item: &ir.Item{ID: "t1", Kind: ir.ItemToolCall, Status: ir.StatusInProgress, Tool: shell("go test ./internal/auth/...")}}
-	user := done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "fix it"}, t0)
-	if got := Activity([]ir.Event{user, running}, nil); got != "Running go test ./internal/auth/..." {
+	running := event(2, t0, shell("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))
+	user := event(1, t0, protocol.UserMessage("u1", "fix it"))
+	if got := Activity([]protocol.Event{user, running}, nil); got != "Running go test ./internal/auth/..." {
 		t.Errorf("a running tool: activity %q", got)
 	}
-	reply := done(3, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Done."}, t0)
-	if got := Activity([]ir.Event{user, running, reply}, nil); got != "" {
+	reply := event(3, t0, protocol.AgentMessage("a1", "Done."))
+	if got := Activity([]protocol.Event{user, running, reply}, nil); got != "" {
 		t.Errorf("after the reply: activity %q", got)
 	}
-	if got := Activity(nil, map[string]Live{"r1": {Kind: "reasoning", Text: "hmm"}}); got != "" {
-		t.Errorf("no events: activity %q", got)
-	}
-	if got := Activity([]ir.Event{user}, map[string]Live{"r1": {Kind: "reasoning", Text: "hmm"}}); got != "Thinking" {
+	thought := event(2, t0, protocol.ThoughtStart("r1"))
+	if got := Activity([]protocol.Event{user, thought}, map[int]string{1: "hm"}); got != "Thinking" {
 		t.Errorf("live thought: activity %q", got)
 	}
 }
 
-func TestLiveItems(t *testing.T) {
-	type item struct{ Kind, Text string }
-	if got := LiveItems(map[string]item{}); got != nil {
-		t.Fatalf("no items = %v", got)
-	}
-	got := LiveItems(map[string]item{"a1": {Kind: "text", Text: "Fixed"}})
-	if len(got) != 1 || got["a1"] != (Live{Kind: "text", Text: "Fixed"}) {
-		t.Fatalf("items = %v", got)
-	}
-}
-
 func TestChatSessionReset(t *testing.T) {
-	msgs := []protocol.Message{
-		{ID: "m1", Author: protocol.Author{Kind: "human"}, Kind: "chat", Text: "/new"},
-		{ID: "m2", Author: protocol.Author{Kind: "system"}, Kind: "session_reset", Text: "New session started."},
+	evs := []protocol.Event{
+		event(1, time.Time{}, protocol.UserMessage("m1", "/new")),
+		event(2, time.Time{}, protocol.Lifecycle{Kind: protocol.LifecycleReset}.Update()),
 	}
-	bs := ChatBlocks(msgs, nil, nil, false)
+	bs := ChatBlocks(evs, nil, false)
 	if len(bs) != 2 || bs[1].kind != blockNote || bs[1].text != locales.SessionReset() {
 		t.Fatalf("blocks = %+v, want the user message and a session reset note", bs)
 	}
 }
 
-func TestChatInputEventsMatchLegacyPrefix(t *testing.T) {
-	msgs := []protocol.Message{
-		{ID: "m1", Author: protocol.Author{Kind: "human"}, Text: "add a README"},
-		{ID: "m2", Author: protocol.Author{Kind: "human"}, Text: "run tests"},
-		{ID: "m3", Author: protocol.Author{Kind: "human"}, Text: "add a README"},
+func TestStagedMessagesUseIDs(t *testing.T) {
+	at := time.Unix(1000, 0)
+	evs := []protocol.Event{
+		event(1, at, protocol.UserMessage("u1", "again")),
+		event(2, at, protocol.Running("")),
+		event(3, at, shell("t1", "step1", acp.ToolCallStatusCompleted)),
+		event(4, at, protocol.UserMessage("u2", "again")),
+		event(5, at, shell("t2", "step2", acp.ToolCallStatusCompleted)),
+		event(6, at, protocol.AgentMessage("a1", "done")),
 	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "[user] add a README"}, time.Unix(1000, 0)),
-		done(2, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "run tests"}, time.Unix(1001, 0)),
-		done(3, ir.Item{ID: "u3", Kind: ir.ItemUserMessage, Text: "add a README"}, time.Unix(1002, 0)),
+	pending := protocol.PendingInput{ID: "in_2", MessageID: "u2", Text: "again", State: protocol.InputSteering}
+	bs := ChatBlocks(evs[:4], nil, true, pending)
+	if len(bs) != 2 || bs[0].key != "user/u1" || bs[1].key != "steps-t1" {
+		t.Fatalf("staged blocks = %+v", bs)
 	}
-	if got := chatInputEvents(msgs, evs); got["m1"] != 1 || got["m2"] != 2 || got["m3"] != 3 {
-		t.Fatalf("inputs = %v, want m1:1 m2:2 m3:3", got)
-	}
-}
-
-func TestChatBlocksHidesStagedPendingMessageAndOrdersSteerByEcho(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
-	msgs := []protocol.Message{
-		{ID: "m1", Author: protocol.Author{Kind: "human"}, Text: "start", CreatedAt: at(0)},
-		{ID: "m2", Author: protocol.Author{Kind: "human"}, Text: "steer later", CreatedAt: at(2)},
-		{ID: "m3", Author: protocol.Author{Kind: "super"}, Text: "done", CreatedAt: at(6)},
-	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "start"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(1)},
-		done(3, ir.Item{ID: "t1", Kind: ir.ItemToolCall, Tool: shell("step1")}, at(3)),
-		done(4, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "steer later"}, at(4)),
-		done(5, ir.Item{ID: "t2", Kind: ir.ItemToolCall, Tool: shell("step2")}, at(5)),
-		done(6, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "done"}, at(6)),
-	}
-	pending := []protocol.PendingInput{{ID: "in_2", MessageID: "m2", Text: "steer later", State: protocol.InputSteering}}
-	bs := ChatBlocks(msgs[:2], evs[:3], nil, true, pending...)
-	var keys []string
-	for _, b := range bs {
-		keys = append(keys, b.key)
-	}
-	if !slices.Equal(keys, []string{"m1", "steps-t1"}) {
-		t.Fatalf("while staged: blocks = %v, want [m1 steps-t1]", keys)
-	}
-
-	bs = ChatBlocks(msgs, evs, nil, false)
-	keys = nil
-	for _, b := range bs {
-		keys = append(keys, b.key)
-	}
-	if !slices.Equal(keys, []string{"m1", "steps-t1", "m2", "steps-t2", "m3"}) {
-		t.Fatalf("after consumed: blocks = %v, want [m1 steps-t1 m2 steps-t2 m3]", keys)
+	bs = ChatBlocks(evs, nil, false)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockUser, blockSteps, blockReply}) || bs[2].key != "user/u2" {
+		t.Fatalf("consumed blocks = %+v", bs)
 	}
 }
 
-func TestChatUserEchoDuringReasoning(t *testing.T) {
-	t0 := time.Unix(1000, 0)
-	at := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
-	msg := func(id, author, text string, n int) protocol.Message {
-		return protocol.Message{ID: id, Author: protocol.Author{Kind: author}, Text: text, CreatedAt: at(n)}
+func TestZeroSequenceIdleStopsTools(t *testing.T) {
+	at := time.Unix(1000, 0)
+	start := event(1, at, shell("t", "go test", acp.ToolCallStatusInProgress))
+	end := event(0, at, protocol.Failed("boom", nil))
+	for _, evs := range [][]protocol.Event{{start, end}, {start, end, end}} {
+		bs := TaskBlocks(protocol.Task{State: protocol.TaskFailed, Error: "boom"}, evs, nil)
+		if len(bs) != 2 || bs[0].live || bs[0].steps[0].running() || !bs[1].warn || bs[1].text != locales.TurnFailed("boom") {
+			t.Fatalf("failed turn = %+v", bs)
+		}
+		if got := Activity(evs, nil); got != "" {
+			t.Fatalf("failed tool still active: %q", got)
+		}
+		if bs := TaskBlocks(protocol.Task{State: protocol.TaskRunning}, evs, nil); len(bs) != 2 || bs[0].live {
+			t.Fatalf("late inventory kept the task active: %+v", bs)
+		}
 	}
-	msgs := []protocol.Message{
-		msg("m1", "human", "hello", 0),
-		msg("m2", "human", "follow up", 2),
-		msg("m3", "super", "Hi there!", 4),
-		msg("m4", "super", "Got it.", 8),
-	}
-	evs := []ir.Event{
-		done(1, ir.Item{ID: "u1", Kind: ir.ItemUserMessage, Text: "hello"}, at(0)),
-		{Seq: 2, Type: ir.TurnStarted, At: at(0)},
-		{Seq: 3, Type: ir.ItemStarted, Item: &ir.Item{ID: "r1", Kind: ir.ItemReasoning}, At: at(1)},
-		done(4, ir.Item{ID: "u2", Kind: ir.ItemUserMessage, Text: "follow up"}, at(2)),
-		{Seq: 5, Type: ir.ItemStarted, Item: &ir.Item{ID: "a1", Kind: ir.ItemAgentMessage}, At: at(3)},
-		done(6, ir.Item{ID: "r1", Kind: ir.ItemReasoning, Text: "think 1"}, at(4)),
-		done(7, ir.Item{ID: "a1", Kind: ir.ItemAgentMessage, Text: "Hi there!"}, at(4)),
-		{Seq: 8, Type: ir.ItemStarted, Item: &ir.Item{ID: "r2", Kind: ir.ItemReasoning}, At: at(6)},
-		done(9, ir.Item{ID: "r2", Kind: ir.ItemReasoning, Text: "think 2"}, at(8)),
-		done(10, ir.Item{ID: "a2", Kind: ir.ItemAgentMessage, Text: "Got it."}, at(8)),
-		{Seq: 11, Type: ir.TurnCompleted, Turn: &ir.Turn{Status: ir.TurnOK}, At: at(8)},
-	}
-	for _, tc := range []struct {
-		name         string
-		msgs, events int
-		live         map[string]Live
-		busy         bool
-		keys         []string
-	}{
-		{
-			"streaming reply 1",
-			2, 5,
-			map[string]Live{"r1": {Kind: "reasoning", Text: "think 1"}, "a1": {Kind: "text", Text: "Hi"}},
-			true,
-			[]string{"m1", "steps-r1", "a1", "m2"},
-		},
-		{
-			"after reply 1 completes",
-			3, 7,
-			nil,
-			true,
-			[]string{"m1", "steps-r1", "m3", "m2"},
-		},
-		{
-			"after reply 2 completes",
-			4, 11,
-			nil,
-			false,
-			[]string{"m1", "steps-r1", "m3", "m2", "steps-r2", "m4"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bs := ChatBlocks(msgs[:tc.msgs], evs[:tc.events], tc.live, tc.busy)
-			var keys []string
-			for _, b := range bs {
-				keys = append(keys, b.key)
-			}
-			if !slices.Equal(keys, tc.keys) {
-				t.Errorf("blocks = %v, want %v", keys, tc.keys)
-			}
-		})
+	start.TurnID = "old"
+	later := event(3, at, shell("next", "go vet", acp.ToolCallStatusInProgress))
+	later.TurnID = "new"
+	bs := ChatBlocks([]protocol.Event{start, later}, nil, true)
+	if len(bs) != 1 || bs[0].steps[0].running() || !bs[0].steps[1].running() {
+		t.Fatalf("replay kept an old tool open: %+v", bs)
 	}
 }
 
@@ -519,5 +421,196 @@ func TestLocalLinkPath(t *testing.T) {
 		if got, ok := localLinkPath(tc.in); got != tc.want || ok != (tc.want != "") {
 			t.Errorf("localLinkPath(%q) = %q, %v; want %q", tc.in, got, ok, tc.want)
 		}
+	}
+}
+
+func TestToolCallPatches(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	exit := 2
+	start := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: "t1",
+		Name:       optional.Of("apply_patch"),
+		Kind:       optional.Of(acp.ToolKindEdit),
+		Status:     optional.Of(acp.ToolCallStatusInProgress),
+		RawInput:   jsontext.Value(`{"path":"/src/a.go"}`),
+	}
+	end := acp.SessionUpdateToolCallUpdate{
+		ToolCallID: "t1",
+		Status:     optional.Of(acp.ToolCallStatusFailed),
+		Content: optional.Of([]acp.ToolCallContent{
+			protocol.FileDiff(acp.DiffChangeModify{Path: "/src/a.go"}, ""),
+			acp.ToolCallContentDiff{Changes: []acp.DiffChange{nil}},
+			protocol.FileDiff(acp.DiffChangeMove{OldPath: "/src/b.go", Path: "/src/c.go"}, ""),
+		}),
+		Meta: protocol.ToolMeta{ExitCode: &exit}.Meta(),
+	}
+	bs := eventBlocks([]protocol.Event{
+		event(1, t0, start),
+		event(2, t0.Add(3*time.Second), end),
+	}, nil, false)
+	if len(bs) != 1 || len(bs[0].steps) != 1 {
+		t.Fatalf("blocks = %+v, want one step", bs)
+	}
+	s := bs[0].steps[0]
+	if s.call.Name.Or("") != "apply_patch" || s.status != acp.ToolCallStatusFailed || s.took != 3*time.Second {
+		t.Fatalf("step = %+v, want the merged call", s)
+	}
+	if toolVerb(s) != locales.ToolEdited() || toolArg(s) != "/src/a.go, /src/c.go" {
+		t.Fatalf("head = %q %q", toolVerb(s), toolArg(s))
+	}
+	if !failed(s) || failure(s) != locales.StepExit(2) {
+		t.Fatalf("failure = %v %q, want exit 2", failed(s), failure(s))
+	}
+	var lines []string
+	for _, c := range fileChanges(s.call) {
+		lines = append(lines, changeLine(c))
+	}
+	if want := []string{"modify /src/a.go", "move /src/b.go → /src/c.go"}; !slices.Equal(lines, want) {
+		t.Fatalf("changes = %q, want %q", lines, want)
+	}
+}
+
+func TestToolVerbs(t *testing.T) {
+	tool := func(name string, kind acp.ToolKind, class protocol.ToolClass, input string) step {
+		call := acp.SessionUpdateToolCallUpdate{ToolCallID: "t", Name: optional.Of(name), Kind: optional.Of(kind), RawInput: jsontext.Value(input)}
+		return step{id: "t", kind: stepTool, call: call, meta: protocol.ToolMeta{Class: class}}
+	}
+	for _, tc := range []struct {
+		step      step
+		verb, arg string
+	}{
+		{tool("Bash", acp.ToolKindExecute, "", `{"command":"ls"}`), locales.ToolRan(), "ls"},
+		{tool("Read", acp.ToolKindRead, "", `{"file_path":"/a"}`), locales.ToolRead(), "/a"},
+		{tool("Grep", acp.ToolKindSearch, "", `{"pattern":"x"}`), locales.ToolSearched(), "x"},
+		{tool("WebFetch", acp.ToolKindFetch, "", `{"url":"https://example.com"}`), locales.ToolFetched(), "https://example.com"},
+		{tool("Task", acp.ToolKindOther, protocol.ToolSubagent, `{"description":"review"}`), locales.ToolDelegated(), "review"},
+		{tool("codemode", acp.ToolKindExecute, protocol.ToolScript, `{}`), locales.ToolRanScript(), "codemode"},
+		{tool("mcp__db__query", acp.ToolKindOther, "", `{}`), locales.ToolUsed("mcp__db__query"), ""},
+	} {
+		if verb, arg := toolVerb(tc.step), toolArg(tc.step); verb != tc.verb || arg != tc.arg {
+			t.Errorf("%s: head = %q %q, want %q %q", tc.step.call.Name.Or(""), verb, arg, tc.verb, tc.arg)
+		}
+	}
+	declined := tool("Bash", acp.ToolKindExecute, "", `{}`)
+	declined.status, declined.meta.Declined = acp.ToolCallStatusCancelled, true
+	if !failed(declined) || failure(declined) != locales.StepDeclined() {
+		t.Fatalf("declined: failed %v, failure %q", failed(declined), failure(declined))
+	}
+}
+
+func TestUserImageBlocks(t *testing.T) {
+	at := time.Unix(1000, 0)
+	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
+	evs := []protocol.Event{
+		event(1, at, protocol.UserMessageBlocks("u1", []acp.ContentBlock{img})),
+		event(2, at, protocol.UserMessageBlocks("u2", []acp.ContentBlock{acp.ContentBlockText{Text: "look"}, img, img})),
+	}
+	bs := ChatBlocks(evs, nil, false)
+	if len(bs) != 2 || bs[0].text != "[image]" || bs[1].text != "look\n[2 images]" {
+		t.Fatalf("blocks = %+v", bs)
+	}
+}
+
+func TestLateThoughtStaysAtStartPosition(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+
+	// Reproduces history.patch on a turn where AgentMessage patches MessageStart
+	// in place while AgentThought appends after MessageStart.
+	evs := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "list agents")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(time.Second), protocol.AgentMessage("a1", "Done.")),
+		event(4, t0.Add(4*time.Second), protocol.AgentThought("r1", "Let me check.")),
+	}
+	bs := ChatBlocks(evs, nil, true)
+	if got, want := kinds(bs), []blockKind{blockUser, blockSteps, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("late thought kinds = %v, want %v (%+v)", got, want, bs)
+	}
+	if bs[1].key != "steps-thought/r1" || bs[1].live || len(bs[1].steps) != 1 || bs[1].steps[0].took != 4*time.Second || stepsTitle(bs[1]) != "Thought for 4s" {
+		t.Fatalf("thought block = %+v", bs[1])
+	}
+	if got := Activity(evs, nil); got != "" {
+		t.Fatalf("activity after reply = %q, want empty", got)
+	}
+
+	// Thought stays grouped before a subsequent tool call and before the reply.
+	grouped := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r1")),
+		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+		event(3, t0.Add(2*time.Second), protocol.AgentMessage("a1", "Done.")),
+		event(4, t0.Add(3*time.Second), protocol.AgentThought("r1", "Check files.")),
+	}
+	bs = eventBlocks(grouped, nil, false)
+	if got, want := kinds(bs), []blockKind{blockSteps, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("grouped kinds = %v, want %v", got, want)
+	}
+	if len(bs[0].steps) != 2 || bs[0].steps[0].id != "thought/r1" || bs[0].steps[0].took != 3*time.Second || bs[0].steps[1].id != "t1" {
+		t.Fatalf("grouped steps = %+v", bs[0].steps)
+	}
+
+	// A follow-up message sent during thinking does not push the thought after it.
+	followUp := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "first")),
+		event(2, t0, protocol.ThoughtStart("r1")),
+		event(3, t0.Add(time.Second), protocol.UserMessage("u2", "second")),
+		event(4, t0.Add(2*time.Second), protocol.AgentThought("r1", "Thinking.")),
+		event(5, t0.Add(3*time.Second), protocol.AgentMessage("a1", "Answer.")),
+	}
+	bs = ChatBlocks(followUp, nil, false)
+	if got, want := kinds(bs), []blockKind{blockUser, blockSteps, blockUser, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("follow-up kinds = %v, want %v", got, want)
+	}
+
+	// An orphaned ThoughtStart (for example, pi inline text with no </think>) is pruned.
+	orphan := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("m3")),
+		event(2, t0.Add(time.Second), protocol.AgentMessage("m3", "No tag here.")),
+	}
+	bs = eventBlocks(orphan, nil, false)
+	if got, want := kinds(bs), []blockKind{blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("orphan kinds = %v, want %v", got, want)
+	}
+
+	// An orphaned ThoughtStart before a tool call does not pollute the group key.
+	orphanBeforeTool := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r0")),
+		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
+	}
+	bs = eventBlocks(orphanBeforeTool, nil, false)
+	if len(bs) != 1 || bs[0].key != "steps-t1" || len(bs[0].steps) != 1 {
+		t.Fatalf("orphan before tool = %+v", bs)
+	}
+
+	// A null content patch clears an earlier thought and prunes its group.
+	cleared := []protocol.Event{
+		event(1, t0, protocol.ThoughtStart("r1")),
+		event(2, t0.Add(time.Second), protocol.AgentThought("r1", "draft")),
+		event(3, t0.Add(2*time.Second), acp.SessionUpdateAgentThought{MessageID: "r1", Content: optional.Null[[]acp.ContentBlock]()}),
+		event(4, t0.Add(3*time.Second), protocol.AgentMessage("a1", "Done.")),
+	}
+	bs = eventBlocks(cleared, nil, false)
+	if got, want := kinds(bs), []blockKind{blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("cleared thought kinds = %v, want %v", got, want)
+	}
+}
+
+func TestTaskBlocksHidesOutgoingMirroredReport(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	out := event(3, t0, acp.SessionUpdateSessionMessage{
+		MessageID:          "report/msg_1",
+		SenderSessionID:    optional.Of(acp.SessionID("task/tsk_3")),
+		RecipientSessionID: optional.Of(acp.SessionID("chat/cht_1")),
+		RecipientMessageID: optional.Of(acp.MessageID("msg_1")),
+		Content:            optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: "Hi, Austie!"}}),
+	})
+	out.SessionID = "task/tsk_3"
+	evs := []protocol.Event{
+		event(1, t0, protocol.UserMessage("u1", "Say hi")),
+		event(2, t0, protocol.AgentMessage("a1", "Hi, Austie!")),
+		out,
+	}
+	bs := TaskBlocks(protocol.Task{ID: "tsk_3", State: protocol.TaskDone}, evs, nil)
+	if got, want := kinds(bs), []blockKind{blockUser, blockReply}; !slices.Equal(got, want) {
+		t.Fatalf("task blocks = %v, want %v (%+v)", got, want, bs)
 	}
 }

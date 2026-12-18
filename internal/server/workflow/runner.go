@@ -2,126 +2,97 @@ package workflow
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/austiecodes/solax/internal/js"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	"github.com/austiecodes/solax/internal/workflowrpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
-	maxWall  = 6 * time.Hour
-	maxSteps = 200
-	maxTasks = 8
+	maxWall      = service.WorkflowTimeout
+	maxRuns      = 16
+	maxChecks    = 4
+	setupTimeout = 10 * time.Second
 )
 
-//go:embed prelude.js
-var preludeSource string
-
-const entrySource = `import * as script from "solax:script";
-import { makeWf } from "solax:prelude";
-
-export function meta() {
-  return script.meta === undefined ? null : script.meta;
-}
-
-export async function main(host, args) {
-  if (typeof script.run !== "function") {
-    throw new Error("the script must export: async function run(wf, args)");
-  }
-  return await script.run(makeWf(host), args);
-}
-`
-
-var (
-	errStopped = errors.New("workflow: stopped")
-	errWall    = fmt.Errorf("workflow: ran longer than %s", maxWall)
-)
+var errStopped = errors.New("workflow: stopped")
 
 type Runner struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	log    *slog.Logger
-	lim    js.Limits
+	slots  chan struct{}
+	checks chan struct{}
 	wg     sync.WaitGroup
 
 	mu   sync.Mutex
-	runs map[model.ID]*run
+	runs map[string]*run
 }
 
 func New(log *slog.Logger) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runner{ctx: ctx, cancel: cancel, log: log, lim: js.DefaultLimits, runs: map[model.ID]*run{}}
+	return &Runner{
+		ctx: ctx, cancel: cancel, log: log, runs: make(map[string]*run),
+		slots: make(chan struct{}, maxRuns), checks: make(chan struct{}, maxChecks),
+	}
 }
 
 func (r *Runner) Close() {
+	r.mu.Lock()
 	r.cancel()
+	r.mu.Unlock()
 	r.wg.Wait()
 }
 
 func (r *Runner) Check(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
-	var meta protocol.WorkflowMeta
-	mod, err := r.compile(ctx, source)
+	r.mu.Lock()
+	if err := r.ctx.Err(); err != nil {
+		r.mu.Unlock()
+		return protocol.WorkflowMeta{}, err
+	}
+	r.wg.Add(1)
+	r.mu.Unlock()
+	defer r.wg.Done()
+
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
+	stop := context.AfterFunc(r.ctx, cancel)
+	defer stop()
+	select {
+	case r.checks <- struct{}{}:
+		defer func() { <-r.checks }()
+	case <-ctx.Done():
+		return protocol.WorkflowMeta{}, ctx.Err()
+	}
+	child, err := startChild(ctx, nil)
 	if err != nil {
-		return meta, err
+		return protocol.WorkflowMeta{}, err
 	}
-	vm, err := js.New(ctx, mod, r.lim)
-	if err != nil {
-		return meta, err
-	}
-	defer vm.Close()
-	out, err := vm.Call(ctx, "meta")
-	if err != nil {
-		return meta, fmt.Errorf("meta: %w", err)
-	}
-	if string(out) != "null" {
-		if err := json.Unmarshal(out, &meta); err != nil {
-			return meta, fmt.Errorf("meta: %w", err)
-		}
-	}
-	return meta, nil
+	defer child.close()
+	deadline, _ := ctx.Deadline()
+	return child.setup(ctx, workflowrpc.Program{Source: source, Args: []byte("null"), Deadline: deadline.UTC()})
 }
 
-func (r *Runner) compile(ctx context.Context, source string) (*js.Module, error) {
-	script, err := js.Compile(ctx, "script.ts", source, r.lim)
-	if err != nil {
-		return nil, err
-	}
-	prelude, err := js.Compile(ctx, "solax:prelude", preludeSource, js.Limits{})
-	if err != nil {
-		return nil, fmt.Errorf("prelude: %w", err)
-	}
-	entry, err := js.Compile(ctx, "solax:entry", entrySource, js.Limits{})
-	if err != nil {
-		return nil, fmt.Errorf("entry: %w", err)
-	}
-	return js.Link(entry, map[string]*js.Module{"solax:script": script, "solax:prelude": prelude})
-}
-
-func (r *Runner) Start(id model.ID) {
+func (r *Runner) Start(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.runs[id]; ok || r.ctx.Err() != nil {
 		return
 	}
 	ctx, cancel := context.WithCancelCause(r.ctx)
-	rn := &run{id: id, r: r, cancel: cancel, wake: make(chan struct{}), tasks: make(chan struct{}, maxTasks)}
+	rn := &run{id: id, r: r, cancel: cancel, wake: make(chan struct{})}
 	r.runs[id] = rn
-	r.wg.Add(1)
-	go func() {
-		defer r.wg.Done()
+	r.wg.Go(func() {
+		defer cancel(nil)
 		rn.exec(ctx)
-	}()
+	})
 }
 
-func (r *Runner) Stop(id model.ID) {
+func (r *Runner) Stop(id string) {
 	r.mu.Lock()
 	rn := r.runs[id]
 	r.mu.Unlock()
@@ -130,7 +101,7 @@ func (r *Runner) Stop(id model.ID) {
 	}
 }
 
-func (r *Runner) Wake(id model.ID) {
+func (r *Runner) Wake(id string) {
 	r.mu.Lock()
 	rn := r.runs[id]
 	r.mu.Unlock()
@@ -150,7 +121,7 @@ func (r *Runner) Resume(ctx context.Context) error {
 	return nil
 }
 
-func (r *Runner) done(id model.ID) {
+func (r *Runner) done(id string) {
 	r.mu.Lock()
 	delete(r.runs, id)
 	r.mu.Unlock()

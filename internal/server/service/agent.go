@@ -11,7 +11,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/ir"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const DefaultMaxConcurrent = 4
@@ -21,7 +21,7 @@ type AgentSpec struct {
 	Name          string
 	Description   string
 	Instructions  string
-	Runtime       ir.Kind
+	Runtime       protocol.Kind
 	Model         string
 	Effort        string
 	Options       map[string]any
@@ -62,18 +62,18 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 		return model.Agent{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var ag model.Agent
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := resolveMachine(ctx, tx, a, spec.Machine)
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(ir.BuiltinKinds, spec.Runtime) && !m.Reports(spec.Runtime) {
+		if !slices.Contains(protocol.BuiltinKinds, spec.Runtime) && !m.Reports(spec.Runtime) {
 			return fmt.Errorf("%w: runtime %q: machine %s does not report it; the built-in runtimes are %s",
 				errs.ErrInvalid, spec.Runtime, m.Name, kindList())
 		}
-		if _, err := model.GetAgentByName(ctx, tx, spec.Name); err == nil {
+		if _, err := tx.GetAgentByName(ctx, spec.Name); err == nil {
 			return fmt.Errorf("%w: agent %q exists", errs.ErrConflict, spec.Name)
-		} else if !errors.Is(err, errs.ErrNotFound) {
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		now := clock()
@@ -84,12 +84,12 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 			MaxConcurrent: spec.MaxConcurrent, CreatedAt: now,
 		}
 		if spec.Super {
-			if err := clearSuper(ctx, tx); err != nil {
+			if err := tx.ClearSuper(ctx); err != nil {
 				return err
 			}
 			ag.Role = model.RoleSuper
 		}
-		return model.SaveAgent(ctx, tx, ag)
+		return tx.SaveAgent(ctx, model.SaveAgentParams(ag))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushAgents, nil)
@@ -105,7 +105,7 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 		return model.Agent{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var ag model.Agent
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if ag, err = resolveAgentRef(ctx, tx, a, ref); err != nil {
 			return err
@@ -130,7 +130,7 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 		}
 		if p.Super != nil {
 			if *p.Super && ag.Role != model.RoleSuper {
-				if err := clearSuper(ctx, tx); err != nil {
+				if err := tx.ClearSuper(ctx); err != nil {
 					return err
 				}
 				ag.Role = model.RoleSuper
@@ -138,7 +138,7 @@ func UpdateAgent(ctx context.Context, a model.Actor, ref string, p AgentPatch) (
 				ag.Role = model.RoleWorker
 			}
 		}
-		return model.SaveAgent(ctx, tx, ag)
+		return tx.SaveAgent(ctx, model.SaveAgentParams(ag))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushAgents, nil)
@@ -150,13 +150,13 @@ func DeleteAgent(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *sql.Tx) error {
+	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		ag, err := resolveAgentRef(ctx, tx, a, ref)
 		if err != nil {
 			return err
 		}
 		ag.Deleted = true
-		return model.SaveAgent(ctx, tx, ag)
+		return tx.SaveAgent(ctx, model.SaveAgentParams(ag))
 	})
 	if err == nil {
 		Publish(ctx, a.OwnerID, PushAgents, nil)
@@ -165,50 +165,21 @@ func DeleteAgent(ctx context.Context, a model.Actor, ref string) error {
 }
 
 func kindList() string {
-	names := make([]string, len(ir.BuiltinKinds))
-	for i, k := range ir.BuiltinKinds {
+	names := make([]string, len(protocol.BuiltinKinds))
+	for i, k := range protocol.BuiltinKinds {
 		names[i] = string(k)
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
-func clearSuper(ctx context.Context, tx *sql.Tx) error {
-	all, err := model.ListAgents(ctx, tx)
-	if err != nil {
-		return err
-	}
-	for _, old := range all {
-		if old.Role == model.RoleSuper {
-			old.Role = model.RoleWorker
-			if err := model.SaveAgent(ctx, tx, old); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func resolveMachine(ctx context.Context, db model.Querier, a model.Actor, ref string) (model.Machine, error) {
+func resolveMachine(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Machine, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return model.Machine{}, fmt.Errorf("%w: machine is required", errs.ErrInvalid)
 	}
-	if model.ID(ref).Prefix() == model.PrefixMachine {
-		m, err := model.GetMachine(ctx, db, model.ID(ref))
-		if err != nil {
-			return model.Machine{}, err
-		}
-		return m, owned(a, m.OwnerID)
-	}
-	all, err := model.ListMachines(ctx, db, a.OwnerID)
+	found, err := db.FindMachines(ctx, a.OwnerID, ref)
 	if err != nil {
 		return model.Machine{}, err
-	}
-	var found []model.Machine
-	for _, m := range all {
-		if m.Name == ref && m.State != model.MachineRevoked {
-			found = append(found, m)
-		}
 	}
 	switch len(found) {
 	case 0:
@@ -219,70 +190,39 @@ func resolveMachine(ctx context.Context, db model.Querier, a model.Actor, ref st
 	return model.Machine{}, fmt.Errorf("%w: machine name %q is not unique; use its ID", errs.ErrInvalid, ref)
 }
 
-func resolveAgentRef(ctx context.Context, db model.Querier, a model.Actor, ref string) (model.Agent, error) {
+func resolveAgentRef(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Agent, error) {
 	ref = strings.TrimPrefix(strings.TrimSpace(ref), "@")
-	var (
-		ag  model.Agent
-		err error
-	)
-	if model.ID(ref).Prefix() == model.PrefixAgent {
-		ag, err = model.GetAgent(ctx, db, model.ID(ref))
-		if err == nil && ag.Deleted {
-			err = errs.ErrNotFound
-		}
-	} else {
-		ag, err = model.GetAgentByName(ctx, db, ref)
-	}
+	ag, err := db.FindAgent(ctx, a.OwnerID, ref)
 	if err != nil {
-		return model.Agent{}, fmt.Errorf("agent %q: %w", ref, err)
-	}
-	m, err := model.GetMachine(ctx, db, ag.MachineID)
-	if err != nil {
-		return model.Agent{}, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return model.Agent{}, fmt.Errorf("agent %q: %w", ref, err)
+		return model.Agent{}, fmt.Errorf("agent %q: %w", ref, model.DBError(err))
 	}
 	return ag, nil
-}
-
-func superAgent(ctx context.Context, db model.Querier) (model.Agent, error) {
-	all, err := model.ListAgents(ctx, db)
-	if err != nil {
-		return model.Agent{}, err
-	}
-	for _, ag := range all {
-		if ag.Role == model.RoleSuper {
-			return ag, nil
-		}
-	}
-	return model.Agent{}, fmt.Errorf("no Super Agent is set up: %w", errs.ErrNotFound)
 }
 
 type AgentView struct {
 	model.Agent
 	MachineName string
 	Online      bool
-	SessionID   model.ID
+	SessionID   string
 }
 
 func Agents(ctx context.Context, a model.Actor) ([]AgentView, error) {
 	var out []AgentView
-	err := model.Snapshot(ctx, func(tx *sql.Tx) error {
-		machines, err := model.ListMachines(ctx, tx, a.OwnerID)
+	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+		machines, err := tx.ListMachines(ctx, a.OwnerID)
 		if err != nil {
 			return err
 		}
-		byID := map[model.ID]model.Machine{}
+		byID := map[string]model.Machine{}
 		for _, m := range machines {
 			byID[m.ID] = m
 		}
-		all, err := model.ListAgents(ctx, tx)
+		all, err := tx.ListAgents(ctx)
 		if err != nil {
 			return err
 		}
-		defaultChat, err := model.DefaultChat(ctx, tx, a.OwnerID)
-		if err != nil && !errors.Is(err, errs.ErrNotFound) {
+		defaultChat, err := tx.DefaultChat(ctx, a.OwnerID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		for _, ag := range all {
