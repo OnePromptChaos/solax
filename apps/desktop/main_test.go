@@ -96,8 +96,8 @@ func TestActions(t *testing.T) {
 	if !tt.HasText(locales.FieldServerURL()) {
 		t.Fatalf("settings page not shown: %q", tt.Texts())
 	}
-	if tt.HasText(locales.NavMachines()) {
-		t.Fatal("sidebar still shows after it hid")
+	if tt.HasText(locales.NoChatsYet()) {
+		t.Fatal("sidebar content still shows after it hid")
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()

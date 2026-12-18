@@ -7,7 +7,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 )
 
 func (s *Shell) Start(ready func()) {
@@ -32,8 +31,8 @@ func (s *Shell) Start(ready func()) {
 
 func framed(o mygo.WindowOptions) mygo.WindowOptions {
 	o.TitleBarStyle = mygo.TitleBarHiddenInset
-	o.TitleBarHeight = widget.HeaderH
-	o.TrafficLightPosition = &mygo.Point{X: 18, Y: widget.HeaderH/2 - 7}
+	o.TitleBarHeight = TopBarH
+	o.TrafficLightPosition = &mygo.Point{X: 16, Y: TopBarH/2 - 7}
 	return o
 }
 

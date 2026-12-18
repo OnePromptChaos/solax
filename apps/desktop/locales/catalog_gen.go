@@ -5511,3 +5511,179 @@ func ClearFilter() string {
 func (msgs Messages) ClearFilter() string {
 	return Catalog.Format(msgs.locale, "clearFilter", nil)
 }
+
+// NavChats says "Chats"
+// in the language the app shows.
+//
+// Activity Bar view for Super Agent chat threads.
+func NavChats() string {
+	return Catalog.Say("navChats", nil)
+}
+
+// NavChats says "Chats"
+// in the language of msgs.
+//
+// Activity Bar view for Super Agent chat threads.
+func (msgs Messages) NavChats() string {
+	return Catalog.Format(msgs.locale, "navChats", nil)
+}
+
+// NavActivity says "Activity"
+// in the language the app shows.
+//
+// Activity Bar view for coding agent subchats and workflow runs.
+func NavActivity() string {
+	return Catalog.Say("navActivity", nil)
+}
+
+// NavActivity says "Activity"
+// in the language of msgs.
+//
+// Activity Bar view for coding agent subchats and workflow runs.
+func (msgs Messages) NavActivity() string {
+	return Catalog.Format(msgs.locale, "navActivity", nil)
+}
+
+// SideChatsSub says "Super Chat · {n}"
+// in the language the app shows.
+func SideChatsSub(n int) string {
+	return Catalog.Say("sideChatsSub", map[string]any{"n": n})
+}
+
+// SideChatsSub says "Super Chat · {n}"
+// in the language of msgs.
+func (msgs Messages) SideChatsSub(n int) string {
+	return Catalog.Format(msgs.locale, "sideChatsSub", map[string]any{"n": n})
+}
+
+// SideActivitySub says "agent subchats · {n}"
+// in the language the app shows.
+func SideActivitySub(n int) string {
+	return Catalog.Say("sideActivitySub", map[string]any{"n": n})
+}
+
+// SideActivitySub says "agent subchats · {n}"
+// in the language of msgs.
+func (msgs Messages) SideActivitySub(n int) string {
+	return Catalog.Format(msgs.locale, "sideActivitySub", map[string]any{"n": n})
+}
+
+// CommandCenterHint says "Solax — search tasks, agents, commands"
+// in the language the app shows.
+func CommandCenterHint() string {
+	return Catalog.Say("commandCenterHint", nil)
+}
+
+// CommandCenterHint says "Solax — search tasks, agents, commands"
+// in the language of msgs.
+func (msgs Messages) CommandCenterHint() string {
+	return Catalog.Format(msgs.locale, "commandCenterHint", nil)
+}
+
+// StatusWorking says "{n} working"
+// in the language the app shows.
+func StatusWorking(n int) string {
+	return Catalog.Say("statusWorking", map[string]any{"n": n})
+}
+
+// StatusWorking says "{n} working"
+// in the language of msgs.
+func (msgs Messages) StatusWorking(n int) string {
+	return Catalog.Format(msgs.locale, "statusWorking", map[string]any{"n": n})
+}
+
+// StatusNeedsYou says "{n} need you"
+// in the language the app shows.
+func StatusNeedsYou(n int) string {
+	return Catalog.Say("statusNeedsYou", map[string]any{"n": n})
+}
+
+// StatusNeedsYou says "{n} need you"
+// in the language of msgs.
+func (msgs Messages) StatusNeedsYou(n int) string {
+	return Catalog.Format(msgs.locale, "statusNeedsYou", map[string]any{"n": n})
+}
+
+// StatusMachines says "{online}/{total} machines"
+// in the language the app shows.
+func StatusMachines(online int, total int) string {
+	return Catalog.Say("statusMachines", map[string]any{"online": online, "total": total})
+}
+
+// StatusMachines says "{online}/{total} machines"
+// in the language of msgs.
+func (msgs Messages) StatusMachines(online int, total int) string {
+	return Catalog.Format(msgs.locale, "statusMachines", map[string]any{"online": online, "total": total})
+}
+
+// PromoteToTab says "Open in Editor Tab"
+// in the language the app shows.
+func PromoteToTab() string {
+	return Catalog.Say("promoteToTab", nil)
+}
+
+// PromoteToTab says "Open in Editor Tab"
+// in the language of msgs.
+func (msgs Messages) PromoteToTab() string {
+	return Catalog.Format(msgs.locale, "promoteToTab", nil)
+}
+
+// CloseTab says "Close Tab"
+// in the language the app shows.
+func CloseTab() string {
+	return Catalog.Say("closeTab", nil)
+}
+
+// CloseTab says "Close Tab"
+// in the language of msgs.
+func (msgs Messages) CloseTab() string {
+	return Catalog.Format(msgs.locale, "closeTab", nil)
+}
+
+// NoActivityYet says "No agent subchats yet."
+// in the language the app shows.
+func NoActivityYet() string {
+	return Catalog.Say("noActivityYet", nil)
+}
+
+// NoActivityYet says "No agent subchats yet."
+// in the language of msgs.
+func (msgs Messages) NoActivityYet() string {
+	return Catalog.Format(msgs.locale, "noActivityYet", nil)
+}
+
+// NoChatsYet says "No Super Chats yet."
+// in the language the app shows.
+func NoChatsYet() string {
+	return Catalog.Say("noChatsYet", nil)
+}
+
+// NoChatsYet says "No Super Chats yet."
+// in the language of msgs.
+func (msgs Messages) NoChatsYet() string {
+	return Catalog.Format(msgs.locale, "noChatsYet", nil)
+}
+
+// OpenAll says "Open page"
+// in the language the app shows.
+func OpenAll() string {
+	return Catalog.Say("openAll", nil)
+}
+
+// OpenAll says "Open page"
+// in the language of msgs.
+func (msgs Messages) OpenAll() string {
+	return Catalog.Format(msgs.locale, "openAll", nil)
+}
+
+// SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
+// in the language the app shows.
+func SubchatSteps(n int) string {
+	return Catalog.Say("subchatSteps", map[string]any{"n": n})
+}
+
+// SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
+// in the language of msgs.
+func (msgs Messages) SubchatSteps(n int) string {
+	return Catalog.Format(msgs.locale, "subchatSteps", map[string]any{"n": n})
+}

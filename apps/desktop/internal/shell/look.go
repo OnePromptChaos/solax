@@ -31,6 +31,7 @@ type look struct {
 	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
 	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
 	PanelWidth    float32 `json:"panelWidth,omitempty"`
+	ActiveView    string  `json:"activeView,omitempty"`
 }
 
 func loadLook(store *local.Store) look {
@@ -56,6 +57,9 @@ func (sh *Shell) syncLookSignals() {
 	sh.sidebarWidth.Set(sh.look.SidebarWidth)
 	sh.sidebarHidden.Set(sh.look.SidebarHidden)
 	sh.panelWidthSig.Set(sh.look.PanelWidth)
+	if sh.look.ActiveView != "" {
+		sh.activeView.Set(sh.look.ActiveView)
+	}
 	theme.Set(sh.look.Theme)
 }
 

@@ -180,7 +180,7 @@ func TestPanel(t *testing.T) {
 
 	sh.Open("/probe/2")
 	tt.Frame()
-	if tt.HasText(back) {
+	if sh.panel.router.Peek().CanGoBack() {
 		t.Fatalf("a panel opened from outside keeps the history of the one before: %q", tt.Texts())
 	}
 
@@ -325,7 +325,7 @@ func TestMenuGroups(t *testing.T) {
 	s := newShell(profileStore())
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
-		actions.MenuGo:   {"palette.open", "nav.chat", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
+		actions.MenuGo:   {"palette.open", "nav.chat", "nav.activity", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
 		actions.MenuView: {"sidebar.toggle", "panel.toggle", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
@@ -356,7 +356,7 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click(locales.NavChat()); err != nil {
+	if err := tt.Click(locales.NavChats()); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -506,6 +506,65 @@ func TestLookRoundTrip(t *testing.T) {
 	}
 }
 
+func TestActivityBarViews(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	var selected int
+	sh.AddSidebarView(SidebarView{
+		ID:     "chats",
+		Group:  RailWork,
+		Action: "nav.chat",
+		Path:   route.Chat,
+		Icon:   icon.Chat,
+		View:   func(func(string) bool) { ui.Text("super chats body") },
+	})
+	sh.AddSidebarView(SidebarView{
+		ID:       "activity",
+		Group:    RailWork,
+		Action:   "nav.activity",
+		Icon:     icon.Bell,
+		Badge:    func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
+		OnSelect: func() { selected++ },
+		View:     func(func(string) bool) { ui.Text("subchats body") },
+	})
+	sh.AddSidebarView(SidebarView{
+		ID:     "agents",
+		Group:  RailSetup,
+		Action: "nav.agents",
+		Path:   route.Agents,
+		Icon:   icon.Agent,
+		View:   func(func(string) bool) { ui.Text("agents body") },
+	})
+	sh.SetDefaultView("activity")
+
+	tt := ui.NewTester(sh.View, 1300, 700)
+	if !tt.HasText("subchats body") || !tt.HasText("2") {
+		t.Fatalf("default activity view missing: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.NavChats()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if sh.ActiveView() != "chats" || !tt.HasText("super chats body") {
+		t.Fatalf("switching rail view failed: active=%q texts=%q", sh.ActiveView(), tt.Texts())
+	}
+	if err := tt.Click(locales.NavChats()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !sh.sidebarHidden.Peek() || tt.HasText("super chats body") {
+		t.Fatalf("clicking active rail icon did not collapse sidebar: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.NavActivity()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if sh.sidebarHidden.Peek() || sh.ActiveView() != "activity" || selected != 1 || !tt.HasText("subchats body") {
+		t.Fatalf("reopening activity failed: hidden=%v active=%q selected=%d", sh.sidebarHidden.Peek(), sh.ActiveView(), selected)
+	}
+	checkClean(t, tt)
+}
+
 func TestLanguage(t *testing.T) {
 	setTestLocale("zh-Hans")
 	t.Cleanup(func() { setTestLocale("en") })
@@ -589,9 +648,8 @@ func TestPanelResizeDrag(t *testing.T) {
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
 
-	// Seam sits at x = winW - defaultPanel; verify resize cursor in both header and body.
 	seamX := float32(winW - defaultPanel)
-	for _, y := range []float32{20, 300} {
+	for _, y := range []float32{TopBarH + 20, 300} {
 		tt.MoveTo(ui.Point{X: seamX, Y: y})
 		tt.Frame()
 		if got := tt.Cursor(); got != s.CursorResizeColumn {

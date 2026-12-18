@@ -8,13 +8,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
-	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
@@ -28,8 +25,14 @@ func (sh *Shell) View() {
 	c := ui.Current()
 	theme.SyncDark(c)
 	remRev := widget.Track(sh.rem)
+	inbRev := widget.Track(sh.inb)
 	tb := c.TitleBar()
 	winSize := c.Size()
+
+	railW := float32(0)
+	if len(sh.views) > 0 {
+		railW = RailW
+	}
 
 	sideAnim := ui.AnimateTo(func() float32 { return b2f(!sh.sidebarHidden.Get()) }, sidebarMotion)
 	sideW := ui.NewMemo(func() float32 { return round(sh.sidebarWidth.Get() * unit(sideAnim.Get())) })
@@ -46,7 +49,7 @@ func (sh *Shell) View() {
 		if sh.panel.wide.Get() {
 			wanted = winW
 		}
-		return panelWidth(winW-sideW.Get(), wanted)
+		return panelWidth(winW-railW-sideW.Get(), wanted)
 	})
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
@@ -55,9 +58,10 @@ func (sh *Shell) View() {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
 	}, func(rt, _ routers) {
 		ch := widget.Chrome{
+			HasTopBar:     true,
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return winSize.Get().Width - sideW.Get() - panelW.Get() },
+			MainWidth:     func() float32 { return winSize.Get().Width - railW - sideW.Get() - panelW.Get() },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
@@ -81,76 +85,88 @@ func (sh *Shell) View() {
 		sh.handleRoute(cur)
 	})
 
+	mainPath := func() string { return sh.main.Get().Path() }
+
 	ui.Themed(func() *ui.Theme {
 		base := c.Theme()
 		return theme.UI(base, theme.ForDark(base.Dark))
 	}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).Children(func() {
-		row := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-		theme.Backdrop(row)
-		row.Children(func() {
-			ui.Row().Key("sidebar").Style(
-				s.Width(func() s.Length { return s.Px(sideW.Get()) }),
-				s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.ClipX),
-			).Children(func() {
-				ui.Show(func() bool { return sideW.Get() > 0 }, func() {
-					ui.Column().Style(
-						s.Width(func() s.Length { return s.Px(sh.sidebarWidth.Get()) }),
-						s.NoShrink(true),
-						s.Dynamic(func() s.Attr {
-							return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
-						}),
-						s.Opacity(func() float32 { return 0.4 + 0.6*shown.Get() }),
-					).Children(func() { sh.sidebar(tb, remRev) })
-				})
-			})
+		root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+		theme.Backdrop(root)
+		root.Children(func() {
+			sh.topbar(tb)
 
-			ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Column().Key("pane").Style(
-					s.Grow(1), s.MinHeight(0), s.Background(theme.Card), s.Overflow(s.Clip),
-					s.Dynamic(func() s.Attr {
-						if sideW.Get() > 0 {
-							return s.Of(s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.For().Divider))
-						}
-						return s.BorderWidth(0)
-					}),
+			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				if len(sh.views) > 0 {
+					sh.railView(mainPath)
+				}
+
+				ui.Row().Key("sidebar").Style(
+					s.Width(func() s.Length { return s.Px(sideW.Get()) }),
+					s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.ClipX),
 				).Children(func() {
-					sh.bannerView()
-					ui.DynamicOn(sh.gen.Get, func(_ int) {
-						sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
+					ui.Show(func() bool { return sideW.Get() > 0 }, func() {
+						ui.Column().Style(
+							s.Width(func() s.Length { return s.Px(sh.sidebarWidth.Get()) }),
+							s.NoShrink(true),
+							s.Dynamic(func() s.Attr {
+								return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
+							}),
+							s.Opacity(func() float32 { return 0.4 + 0.6*shown.Get() }),
+						).Children(func() { sh.sidebarHost(mainPath) })
 					})
 				})
-				ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
-					sh.resizeHandle()
-				})
-			})
 
-			ui.Show(func() bool { return panelW.Get() > 0 && sh.panel.router.Get() != nil }, func() {
-				ui.Row().Key("panel").Style(
-					s.Width(func() s.Length { return s.Px(panelW.Get()) }),
-					s.NoShrink(true), s.Align(s.Stretch),
-				).Children(func() {
-					ui.Row().Style(
-						s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ClipX),
+				ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Column().Key("pane").Style(
+						s.Grow(1), s.MinHeight(0), s.Background(theme.Card), s.Overflow(s.Clip),
+						s.Dynamic(func() s.Attr {
+							if sideW.Get() > 0 {
+								return s.Of(s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.For().Divider))
+							}
+							return s.BorderWidth(0)
+						}),
 					).Children(func() {
-						ui.Column().Style(
-							s.Width(func() s.Length { return s.Px(full.Get()) }),
-							s.NoShrink(true), s.Background(theme.Card),
-							s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
-						).Children(func() {
-							ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
-								if rt := sh.panel.router.Peek(); rt != nil {
-									rt.View(func(r *ui.Route) {
-										widget.WithPanel(func() { sh.detailPage(r) })
-									})
-								}
-							})
+						sh.bannerView()
+						ui.DynamicOn(sh.gen.Get, func(_ int) {
+							sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
 						})
 					})
-					ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
-						sh.panelHandle(full, func() float32 { return winSize.Peek().Width - sideW.Peek() })
+					ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
+						sh.resizeHandle()
+					})
+				})
+
+				ui.Show(func() bool { return panelW.Get() > 0 && sh.panel.router.Get() != nil }, func() {
+					ui.Row().Key("panel").Style(
+						s.Width(func() s.Length { return s.Px(panelW.Get()) }),
+						s.NoShrink(true), s.Align(s.Stretch),
+					).Children(func() {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ClipX),
+						).Children(func() {
+							ui.Column().Style(
+								s.Width(func() s.Length { return s.Px(full.Get()) }),
+								s.NoShrink(true), s.Background(theme.Card),
+								s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
+							).Children(func() {
+								ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
+									if rt := sh.panel.router.Peek(); rt != nil {
+										rt.View(func(r *ui.Route) {
+											widget.WithPanel(func() { sh.detailPage(r) })
+										})
+									}
+								})
+							})
+						})
+						ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
+							sh.panelHandle(full, func() float32 { return winSize.Peek().Width - railW - sideW.Peek() })
+						})
 					})
 				})
 			})
+
+			sh.statusbar(remRev, inbRev)
 		})
 
 		for _, view := range sh.overlays {
@@ -218,32 +234,6 @@ func (sh *Shell) peekDetailPath() string {
 	return ""
 }
 
-func (sh *Shell) sidebar(tb ui.Reader[ui.TitleBar], remRev *ui.Signal[uint64]) {
-	mainPath := func() string { return sh.main.Get().Path() }
-	ui.Row().DragWindow().Style(
-		s.Height(widget.HeaderH), s.NoShrink(true), s.Align(s.Center), s.Gap(6),
-		s.Dynamic(func() s.Attr {
-			return s.Padding(0, 10, 0, max(tb.Get().Left, 16))
-		}),
-	).Children(func() {
-		ui.Spacer()
-		widget.IconButton(icon.Sidebar, text.Tip(locales.HideSidebar(), "sidebar.toggle"), func() { sh.Run("sidebar.toggle") })
-	})
-	ui.Column().Key("nav").Style(s.NoShrink(true), s.Padding(0, 8), s.Gap(1)).Children(func() {
-		for _, n := range sh.nav {
-			sh.navRow(n, mainPath)
-		}
-	})
-	ui.ScrollView().Key("sections").DragWindow().Style(
-		s.Grow(1), s.Padding(0, 8, 12, 8), s.Gap(1),
-	).Children(func() {
-		for _, sec := range sh.sections {
-			sec(sh.shown)
-		}
-	})
-	sh.footer(mainPath, remRev)
-}
-
 func (sh *Shell) navRow(n NavItem, mainPath func() string) {
 	label := text.ActionTitle(n.Action)
 	selected := func() bool {
@@ -273,64 +263,6 @@ func (sh *Shell) navRow(n NavItem, mainPath func() string) {
 		if ui.Untrack(mainPath) != n.Path {
 			sh.Open(n.Path)
 		}
-	})
-}
-
-func (sh *Shell) footer(mainPath func() string, remRev *ui.Signal[uint64]) {
-	ui.Row().DragWindow().Style(
-		s.Height(44), s.NoShrink(true), s.Padding(0, 8, 4, 8), s.Gap(2), s.Align(s.Center),
-	).Children(func() {
-		gear := widget.IconButton(icon.Gear, text.Tip(locales.Settings(), "settings.open"), func() { sh.Run("settings.open") })
-		gear.Style(s.Dynamic(func() s.Attr {
-			if mainPath() == route.Settings {
-				pal := theme.For()
-				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
-			}
-			return s.Attr{}
-		}))
-		if sh.Handles("palette.open") {
-			widget.IconButton(icon.Search, text.Tip(locales.GoTo(), "palette.open"), func() { sh.Run("palette.open") })
-		}
-		widget.IconButton(icon.Reload, text.Tip(locales.ActionReload(), "data.reload"), func() { sh.Run("data.reload") })
-		ui.Spacer()
-		ui.Show(func() bool {
-			_ = remRev.Get()
-			return sh.rem.Conn().State != remote.Connected
-		}, func() {
-			sh.connNote(remRev)
-		})
-	})
-}
-
-func (sh *Shell) connNote(remRev *ui.Signal[uint64]) {
-	conn := ui.NewMemo(func() remote.Conn {
-		_ = remRev.Get()
-		return sh.rem.Conn()
-	})
-	tip := func() string {
-		cn := conn.Get()
-		t := cn.Server
-		if cn.Err != nil {
-			t += "\n" + ErrorText(cn.Err)
-		}
-		return t
-	}
-	ui.Row().Key("conn").Tooltip(tip).Style(
-		s.Gap(7), s.Padding(0, 6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
-	).Children(func() {
-		ui.Box().Style(
-			s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true),
-			s.Background(func() s.Color {
-				pal := theme.For()
-				if conn.Get().State == remote.Connecting {
-					return pal.Attention
-				}
-				return pal.Danger
-			}),
-		)
-		ui.Text(func() string { return text.StateWord(conn.Get().State) }).Style(
-			s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-		)
 	})
 }
 

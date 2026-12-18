@@ -11,6 +11,8 @@ type Palette struct {
 	Dark bool
 
 	backdrop    s.Color
+	Rail        s.Color
+	StatusBg    s.Color
 	Text        s.Color
 	TextMuted   s.Color
 	TextFaint   s.Color
@@ -44,6 +46,8 @@ type Palette struct {
 
 var lightPalette = Palette{
 	backdrop:    s.Hex("#eceef4"),
+	Rail:        s.Hex("#e4e7ef"),
+	StatusBg:    s.Hex("#e4e7ef"),
 	Text:        s.Hex("#1d1d1f"),
 	TextMuted:   s.Hex("#6e6e78"),
 	TextFaint:   s.Hex("#a3a3ad"),
@@ -78,6 +82,8 @@ var lightPalette = Palette{
 var darkPalette = Palette{
 	Dark:        true,
 	backdrop:    s.Hex("#141418"),
+	Rail:        s.Hex("#101014"),
+	StatusBg:    s.Hex("#101014"),
 	Text:        s.Hex("#ececf0"),
 	TextMuted:   s.Hex("#a9a9b4"),
 	TextFaint:   s.Hex("#83838f"),
@@ -111,6 +117,8 @@ var darkPalette = Palette{
 
 var graphiteLight = Palette{
 	backdrop:    s.Hex("#f5f5f5"),
+	Rail:        s.Hex("#efefef"),
+	StatusBg:    s.Hex("#efefef"),
 	Text:        s.Hex("#0d0d0d"),
 	TextMuted:   s.Hex("#6b6b6b"),
 	TextFaint:   s.Hex("#a1a1a1"),
@@ -145,6 +153,8 @@ var graphiteLight = Palette{
 var graphiteDark = Palette{
 	Dark:        true,
 	backdrop:    s.Hex("#1f1f1f"),
+	Rail:        s.Hex("#171717"),
+	StatusBg:    s.Hex("#161616"),
 	Text:        s.Hex("#ececec"),
 	TextMuted:   s.Hex("#a3a3a3"),
 	TextFaint:   s.Hex("#6f6f6f"),
@@ -240,6 +250,8 @@ func Peek(t *ui.Theme) *Palette {
 }
 
 // Reactive color accessors for direct use in style attributes (e.g. s.TextColor(theme.Text)).
+func Rail() s.Color         { return For().Rail }
+func StatusBg() s.Color     { return For().StatusBg }
 func Text() s.Color         { return For().Text }
 func TextMuted() s.Color    { return For().TextMuted }
 func TextFaint() s.Color    { return For().TextFaint }
@@ -403,8 +415,12 @@ func tinted(bg, fg, accent s.Color) *Palette {
 	p.Done, p.OnDone = fg, bg
 	p.Accent = accent
 	if p.Dark {
+		p.Rail = bg.Mix(s.Hex("#000000"), 0.22)
+		p.StatusBg = bg.Mix(s.Hex("#000000"), 0.26)
 		p.Popover = bg.Mix(white, 0.04)
 	} else {
+		p.Rail = bg.Mix(fg, 0.035)
+		p.StatusBg = bg.Mix(fg, 0.035)
 		p.RowSelected = bg.Mix(white, 0.5)
 		p.Popover = bg.Mix(white, 0.6)
 	}

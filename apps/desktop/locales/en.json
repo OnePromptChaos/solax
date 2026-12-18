@@ -915,5 +915,70 @@
   "sideEmptyInFor": "No tasks for {agent} in {project} yet",
   "sideFilterWorkspaces": "Filter by workspace",
   "sideFilterAgents": "Filter by agent",
-  "clearFilter": "Clear filter"
+  "clearFilter": "Clear filter",
+  "navChats": "Chats",
+  "@navChats": {
+    "description": "Activity Bar view for Super Agent chat threads."
+  },
+  "navActivity": "Activity",
+  "@navActivity": {
+    "description": "Activity Bar view for coding agent subchats and workflow runs."
+  },
+  "sideChatsSub": "Super Chat · {n}",
+  "@sideChatsSub": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sideActivitySub": "agent subchats · {n}",
+  "@sideActivitySub": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "commandCenterHint": "Solax — search tasks, agents, commands",
+  "statusWorking": "{n} working",
+  "@statusWorking": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "statusNeedsYou": "{n} need you",
+  "@statusNeedsYou": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "statusMachines": "{online}/{total} machines",
+  "@statusMachines": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "promoteToTab": "Open in Editor Tab",
+  "closeTab": "Close Tab",
+  "noActivityYet": "No agent subchats yet.",
+  "noChatsYet": "No Super Chats yet.",
+  "openAll": "Open page",
+  "subchatSteps": "{n, plural, one {# agent subchat} other {# agent subchats}}",
+  "@subchatSteps": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

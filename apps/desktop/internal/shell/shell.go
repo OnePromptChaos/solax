@@ -8,6 +8,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
@@ -19,6 +20,32 @@ const (
 	Main Pane = iota
 	Detail
 )
+
+type RailGroup int
+
+const (
+	RailWork RailGroup = iota
+	RailSetup
+)
+
+type Badge struct {
+	Count int
+	Dot   bool
+	Mark  widget.Mark
+}
+
+type SidebarView struct {
+	ID       string
+	Group    RailGroup
+	Action   string
+	Path     string
+	Icon     *ui.SVG
+	Badge    func() Badge
+	Subtitle func() string
+	Actions  func()
+	View     func(shown func(loc string) bool)
+	OnSelect func()
+}
 
 type Page func(r *ui.Route)
 
@@ -63,10 +90,12 @@ type Shell struct {
 	sidebarWidth  *ui.Signal[float32]
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
+	activeView    *ui.Signal[string]
 	lang          string
 	langSig       *ui.Signal[string]
 
 	pages    []page
+	views    []SidebarView
 	nav      []NavItem
 	sections []Section
 	overlays []func()
@@ -92,6 +121,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		sidebarWidth:  ui.NewSignal(l.SidebarWidth),
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
+		activeView:    ui.NewSignal(l.ActiveView),
 		langSig:       ui.NewSignal(""),
 		handlers:      map[string]func(){},
 		sendNote:      func(string, string, string) {},
@@ -117,6 +147,72 @@ func newRouter(loc string) *ui.Router {
 
 func (sh *Shell) Add(pane Pane, pattern string, view Page) {
 	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
+}
+
+func (sh *Shell) AddSidebarView(v SidebarView) {
+	sh.views = append(sh.views, v)
+	if sh.activeView.Peek() == "" {
+		sh.activeView.Set(v.ID)
+	}
+	if v.Action != "" {
+		id, path := v.ID, v.Path
+		sh.Handle(v.Action, func() {
+			sh.ShowView(id)
+			if path != "" {
+				sh.Open(path)
+			}
+		})
+	}
+}
+
+func (sh *Shell) SetDefaultView(id string) {
+	if sh.look.ActiveView == "" {
+		sh.activeView.Set(id)
+	}
+}
+
+func (sh *Shell) ActiveView() string { return sh.activeView.Peek() }
+
+func (sh *Shell) ShowView(id string) {
+	v, ok := sh.lookupView(id)
+	if !ok {
+		return
+	}
+	changed := sh.activeView.Peek() != id
+	sh.look.ActiveView = id
+	sh.look.SidebarHidden = false
+	sh.activeView.Set(id)
+	sh.saveLook()
+	if changed && v.OnSelect != nil {
+		v.OnSelect()
+	}
+}
+
+func (sh *Shell) toggleView(id string) {
+	if sh.activeView.Peek() == id && !sh.sidebarHidden.Peek() {
+		sh.toggleSidebar()
+		return
+	}
+	sh.ShowView(id)
+}
+
+func (sh *Shell) lookupView(id string) (SidebarView, bool) {
+	for _, v := range sh.views {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return SidebarView{}, false
+}
+
+func (sh *Shell) findView(id string) (SidebarView, bool) {
+	if v, ok := sh.lookupView(id); ok {
+		return v, true
+	}
+	if len(sh.views) > 0 {
+		return sh.views[0], true
+	}
+	return SidebarView{}, false
 }
 
 func (sh *Shell) AddNav(n NavItem) {

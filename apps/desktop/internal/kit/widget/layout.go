@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	Gutter     = 20
-	SectionPad = 16
-	FieldW     = 260
-	ReadW      = 720
-	HeaderH    = 52
+	Gutter       = 20
+	SectionPad   = 16
+	FieldW       = 260
+	ReadW        = 720
+	HeaderH      = 52
+	WorkbenchBar = 36
 
 	pageW = 760
 	wideW = 1040
@@ -69,18 +70,25 @@ func ShowPage(p PageSpec, body func()) {
 		})
 		return
 	}
-	bar(false, func() {
-		if p.Parent != "" {
-			crumb(p.Parent, p.ToParent)
-		}
-		ui.Spacer()
-	})
+	hasTop := chrome.Peek().HasTopBar
+	if !hasTop || p.Parent != "" {
+		bar(false, func() {
+			if p.Parent != "" {
+				crumb(p.Parent, p.ToParent)
+			}
+			ui.Spacer()
+		})
+	}
 	bottom := float32(32)
 	if p.Float != nil {
 		bottom = 88
 	}
+	topPad := float32(4)
+	if hasTop && p.Parent == "" {
+		topPad = 18
+	}
 	ui.ScrollView().Key("page").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Row().Style(s.Justify(s.Center), s.Padding(4, Gutter, bottom, Gutter)).Children(func() {
+		ui.Row().Style(s.Justify(s.Center), s.Padding(topPad, Gutter, bottom, Gutter)).Children(func() {
 			w := float32(pageW)
 			if p.Wide {
 				w = wideW
@@ -195,12 +203,13 @@ func Header(p PageSpec) {
 func bar(panel bool, body func()) {
 	c := ui.Current()
 	tb := c.TitleBar()
+	hasTop := func() bool { return currentChrome().HasTopBar }
 	hasBack := func() bool {
 		ch := currentChrome()
 		return panel && ch.Panel != nil && ch.Panel.CanGoBack()
 	}
 	showSidebarBtn := func() bool {
-		if panel {
+		if panel || hasTop() {
 			return false
 		}
 		ch := currentChrome()
@@ -209,17 +218,27 @@ func bar(panel bool, body func()) {
 		}
 		return ch.SidebarShown() < 0.5
 	}
-	ui.Row().Key("header").DragWindow().Style(
-		s.Height(HeaderH), s.NoShrink(true), s.Gap(8), s.Align(s.Center),
+	row := ui.Row().Key("header")
+	if !chrome.Peek().HasTopBar {
+		row.DragWindow()
+	}
+	row.Style(
+		s.NoShrink(true), s.Gap(8), s.Align(s.Center),
 		s.Dynamic(func() s.Attr {
+			h := float32(HeaderH)
 			left := float32(Gutter)
+			var border s.Attr
+			if hasTop() {
+				h = WorkbenchBar
+				border = s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.For().Divider))
+			}
 			switch {
 			case hasBack():
 				left = 8
 			case panel:
-				left = 16
+				left = 14
 			}
-			return s.Padding(0, 10, 0, left)
+			return s.Of(s.Height(h), s.Padding(0, 10, 0, left), border)
 		}),
 	).Children(func() {
 		ui.Show(hasBack, func() {
@@ -246,6 +265,13 @@ func bar(panel bool, body func()) {
 		})
 		body()
 		if panel {
+			ui.Show(func() bool { return currentChrome().PromotePanel != nil }, func() {
+				IconButton(icon.Promote, locales.PromoteToTab(), func() {
+					if fn := chrome.Peek().PromotePanel; fn != nil {
+						fn()
+					}
+				})
+			})
 			ui.Show(func() bool { return currentChrome().WidenPanel != nil }, func() {
 				IconButtonDynamic(func() *ui.SVG {
 					if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
@@ -273,6 +299,9 @@ func bar(panel bool, body func()) {
 		} else {
 			ui.Show(func() bool {
 				ch := currentChrome()
+				if ch.HasTopBar {
+					return false
+				}
 				shown := ch.PanelShown != nil && ch.PanelShown()
 				return !shown && ch.ShowPanel != nil
 			}, func() {

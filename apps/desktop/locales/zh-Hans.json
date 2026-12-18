@@ -432,5 +432,19 @@
   "sideEmptyInFor": "{agent} 在 {project} 中还没有任务",
   "sideFilterWorkspaces": "按工作区筛选",
   "sideFilterAgents": "按 Agent 筛选",
-  "clearFilter": "清除筛选"
+  "clearFilter": "清除筛选",
+  "navChats": "超级对话",
+  "navActivity": "动态",
+  "sideChatsSub": "超级对话 · {n}",
+  "sideActivitySub": "编码子会话 · {n}",
+  "commandCenterHint": "Solax — 搜索任务、Agent 与命令",
+  "statusWorking": "{n} 运行中",
+  "statusNeedsYou": "{n} 需处理",
+  "statusMachines": "{online}/{total} 台机器",
+  "promoteToTab": "在编辑器标签中打开",
+  "closeTab": "关闭标签页",
+  "noActivityYet": "暂无编码 Agent 子会话。",
+  "noChatsYet": "暂无超级对话。",
+  "openAll": "打开页面",
+  "subchatSteps": "{n, plural, other {# 个子会话}}"
 }

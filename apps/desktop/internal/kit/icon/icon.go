@@ -20,17 +20,23 @@ func load(name string) *ui.SVG {
 }
 
 var (
-	Sidebar  = load("f7-sidebar-left")
-	Panel    = load("f7-sidebar-right")
-	Back     = load("f7-chevron-left")
-	Widen    = load("f7-arrow-up-left-arrow-down-right")
-	Narrow   = load("f7-arrow-down-right-arrow-up-left")
-	Search   = load("f7-search")
-	Return   = load("f7-return")
-	Gear     = load("f7-gear-alt")
-	Reload   = load("f7-arrow-clockwise")
-	Sparkles = load("f7-sparkles")
-	Tasks    = load("f7-list-bullet-indent")
+	Sidebar    = load("f7-sidebar-left")
+	Panel      = load("f7-sidebar-right")
+	Back       = load("f7-chevron-left")
+	ArrowLeft  = load("f7-arrow-left")
+	ArrowRight = load("f7-arrow-right")
+	Promote    = load("f7-arrow-up-right")
+	Widen      = load("f7-arrow-up-left-arrow-down-right")
+	Narrow     = load("f7-arrow-down-right-arrow-up-left")
+	Search     = load("f7-search")
+	Return     = load("f7-return")
+	Gear       = load("f7-gear-alt")
+	Reload     = load("f7-arrow-clockwise")
+	Sparkles   = load("f7-sparkles")
+	Chat       = load("f7-chat-bubble")
+	Bell       = load("f7-bell")
+	Play       = load("f7-play")
+	Tasks      = load("f7-list-bullet-indent")
 	Workflow = load("f7-flowchart")
 	Agent    = load("meteor-terminal")
 	Machine  = load("f7-desktopcomputer")
@@ -62,7 +68,8 @@ var (
 )
 
 var byAction = map[string]*ui.SVG{
-	"nav.chat":      Sparkles,
+	"nav.chat":      Chat,
+	"nav.activity":  Bell,
 	"nav.workflows": Workflow,
 	"nav.agents":    Agent,
 	"nav.projects":  Folder,

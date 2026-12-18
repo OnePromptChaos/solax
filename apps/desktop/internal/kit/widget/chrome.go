@@ -3,17 +3,19 @@ package widget
 import "github.com/egoist/mygo/ui"
 
 type Chrome struct {
+	HasTopBar     bool
 	SidebarShown  func() float32
 	ToggleSidebar func()
 	MainWidth     func() float32
 
-	Main       *ui.Router
-	Panel      *ui.Router
-	PanelShown func() bool
-	PanelWide  func() bool
-	ShowPanel  func()
-	WidenPanel func()
-	ClosePanel func()
+	Main         *ui.Router
+	Panel        *ui.Router
+	PanelShown   func() bool
+	PanelWide    func() bool
+	ShowPanel    func()
+	PromotePanel func()
+	WidenPanel   func()
+	ClosePanel   func()
 }
 
 var (

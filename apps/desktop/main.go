@@ -69,7 +69,14 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	chatPage := chat.New(rem, sh.Open)
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
-	sh.AddNav(nav(route.Chat, "nav.chat", chatPage.Status))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "chats",
+		Group:  shell.RailWork,
+		Action: "nav.chat",
+		Path:   route.Chat,
+		Icon:   icon.Action("nav.chat"),
+		View:   func(func(string) bool) { widget.Note(locales.NoChatsYet()) },
+	})
 	cn.onSwitch(chatPage.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
@@ -77,30 +84,67 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn.onSwitch(tasksPage.Reset)
 
 	side := activity.New(rem, inb, store, sh.Open)
-	sh.AddSection(side.View)
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "activity",
+		Group:  shell.RailWork,
+		Action: "nav.activity",
+		Icon:   icon.Action("nav.activity"),
+		View:   side.View,
+	})
 	cn.onSwitch(side.Reset)
 
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
 	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
-	sh.AddNav(nav(route.Workflows, "nav.workflows", workflowsPage.Status))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:       "workflows",
+		Group:    shell.RailWork,
+		Action:   "nav.workflows",
+		Path:     route.Workflows,
+		Icon:     icon.Action("nav.workflows"),
+		OnSelect: rem.ReloadWorkflows,
+		View:     func(func(string) bool) { widget.Note(locales.WorkflowRunsEmpty()) },
+	})
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
 	agentsPage := agents.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/agents", agentsPage.View)
-	sh.AddNav(nav(route.Agents, "nav.agents", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "agents",
+		Group:  shell.RailSetup,
+		Action: "nav.agents",
+		Path:   route.Agents,
+		Icon:   icon.Action("nav.agents"),
+		View:   func(func(string) bool) { widget.Note(locales.AgentsEmpty()) },
+	})
 	cn.onSwitch(agentsPage.Reset)
 
 	projectsPage := projects.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/projects", projectsPage.View)
-	sh.AddNav(nav(route.Projects, "nav.projects", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "projects",
+		Group:  shell.RailSetup,
+		Action: "nav.projects",
+		Path:   route.Projects,
+		Icon:   icon.Action("nav.projects"),
+		View:   func(func(string) bool) { widget.Note(locales.ProjectsEmpty()) },
+	})
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/machines", machinesPage.View)
-	sh.AddNav(nav(route.Machines, "nav.machines", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "machines",
+		Group:  shell.RailSetup,
+		Action: "nav.machines",
+		Path:   route.Machines,
+		Icon:   icon.Action("nav.machines"),
+		View:   func(func(string) bool) { widget.Note(locales.NoMachinesYet()) },
+	})
 	cn.onSwitch(machinesPage.Reset)
+
+	sh.SetDefaultView("activity")
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
 		ChangeProfile: cn.changeProfile,
@@ -119,8 +163,4 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddOverlay(confirm.View)
 	cn.onSwitch(confirm.Reset)
 	return cn
-}
-
-func nav(path, action string, status func()) shell.NavItem {
-	return shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
 }
