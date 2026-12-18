@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
@@ -103,7 +104,7 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		click string
 		want  []string
 	}{
-		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "工作区", "全部", "需要你处理", "等你回答", "进行中", "今天", "关闭面板 (⌥⌘B)", "加宽面板"}},
+		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "工作区", "全部", "需要你处理", "等你回答", "进行中", "今天", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
 		{"agents", func(cn *connector) { cn.sh.Replace(route.Agents) }, "", []string{"执行 Agent", "模型", "运行中", "空闲"}},
 		{"agent", func(cn *connector) { cn.sh.Replace(route.Agent("coder")) }, "", []string{"在线", "当前", "并发上限", "运行时默认值", "设为 Solax", "派活依据", "指令", "删除 coder"}},
 		{"new-agent", func(cn *connector) { cn.sh.Replace(route.Agents) }, "新建 Agent", []string{"新建 Agent", "名称", "运行位置", "运行时", "描述", "指令", "添加 Agent"}},
