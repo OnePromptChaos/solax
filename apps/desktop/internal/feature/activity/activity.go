@@ -291,7 +291,7 @@ func (sb *Sidebar) subline(it work.Item) string {
 			parts = append(parts, p.Name)
 		}
 	} else if it.Run != nil {
-		parts = append(parts, strings.ToLower(locales.NavWorkflows()))
+		parts = append(parts, text.StateWord(string(it.Run.State)))
 		if len(it.Tasks) > 0 {
 			if p, ok := sb.project(it.Tasks[0].ProjectID); ok {
 				parts = append(parts, p.Name)

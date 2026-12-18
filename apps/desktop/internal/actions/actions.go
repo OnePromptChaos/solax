@@ -34,6 +34,7 @@ var All = []Action{
 
 	{ID: "sidebar.toggle", Title: "Toggle Sidebar", Menu: MenuView, Keys: "CmdOrCtrl+B"},
 	{ID: "panel.toggle", Title: "Toggle Panel", Menu: MenuView, Keys: "CmdOrCtrl+Alt+B"},
+	{ID: "tab.close", Title: "Close Tab", Menu: MenuView, Keys: "CmdOrCtrl+W"},
 	{ID: "theme.toggle", Title: "Toggle Dark Mode", Menu: MenuView, Keys: "CmdOrCtrl+Shift+L"},
 	{ID: "data.reload", Title: "Reload", Menu: MenuView, Keys: "CmdOrCtrl+R"},
 }

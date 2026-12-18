@@ -326,7 +326,7 @@ func TestMenuGroups(t *testing.T) {
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
 		actions.MenuGo:   {"palette.open", "nav.chat", "nav.activity", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
-		actions.MenuView: {"sidebar.toggle", "panel.toggle", "theme.toggle", "data.reload"},
+		actions.MenuView: {"sidebar.toggle", "panel.toggle", "tab.close", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
 		for _, it := range s.items(menu) {
@@ -561,6 +561,49 @@ func TestActivityBarViews(t *testing.T) {
 	settle(tt)
 	if sh.sidebarHidden.Peek() || sh.ActiveView() != "activity" || selected != 1 || !tt.HasText("subchats body") {
 		t.Fatalf("reopening activity failed: hidden=%v active=%q selected=%d", sh.sidebarHidden.Peek(), sh.ActiveView(), selected)
+	}
+	checkClean(t, tt)
+}
+
+func TestEditorTabsAndPromote(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	sh.AddSidebarView(SidebarView{
+		ID: "activity", Group: RailWork, Action: "nav.activity", Icon: icon.Bell,
+		View: func(func(string) bool) { ui.Text("activity") },
+	})
+	sh.rem.Seed(remote.Snapshot{
+		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", State: "running"}},
+	})
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	sh.Open(route.Workflows)
+	tt.Frame()
+	if want := []string{route.Chat, route.Workflows}; !slices.Equal(sh.Tabs(), want) {
+		t.Fatalf("tabs = %q, want %q", sh.Tabs(), want)
+	}
+
+	sh.Open(route.Task("tsk_1"))
+	settle(tt)
+	if err := tt.Click(locales.PromoteToTab()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if sh.Location() != route.Task("tsk_1") || !tt.HasText("page /tasks/tsk_1") {
+		t.Fatalf("promote failed: loc=%q texts=%q", sh.Location(), tt.Texts())
+	}
+	if _, shown := sh.Panel(); shown {
+		t.Fatal("right panel stayed open after promote")
+	}
+	if !slices.Contains(sh.Tabs(), route.Task("tsk_1")) {
+		t.Fatalf("promoted task missing from tabs: %q", sh.Tabs())
+	}
+
+	sh.Run("tab.close")
+	tt.Frame()
+	if slices.Contains(sh.Tabs(), route.Task("tsk_1")) || sh.Location() != route.Workflows {
+		t.Fatalf("after close tab: loc=%q tabs=%q", sh.Location(), sh.Tabs())
 	}
 	checkClean(t, tt)
 }

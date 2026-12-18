@@ -160,6 +160,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn.onSwitch(machinesPage.Reset)
 
 	sh.SetDefaultView("activity")
+	sh.OnNewTab(chatPage.NewChat)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
 		ChangeProfile: cn.changeProfile,

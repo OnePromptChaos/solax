@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -64,9 +66,15 @@ type page struct {
 	view    Page
 }
 
+type placeKey struct {
+	Location string
+	Detail   string
+}
+
 type place struct {
-	Location string `json:"location,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+	Location string   `json:"location,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Tabs     []string `json:"tabs,omitempty"`
 }
 
 type Shell struct {
@@ -74,13 +82,16 @@ type Shell struct {
 	inb   *inbox.State
 	store *local.Store
 
-	win     *mygo.Window
-	main    *ui.Signal[*ui.Router]
-	gen     *ui.Signal[int]
-	last    place
-	errLoc  string
-	banner  *ui.Signal[string]
-	focused bool
+	win      *mygo.Window
+	main     *ui.Signal[*ui.Router]
+	tabs     *ui.Signal[[]string]
+	promoted map[string]bool
+	onNewTab func()
+	gen      *ui.Signal[int]
+	last     place
+	errLoc   string
+	banner   *ui.Signal[string]
+	focused  bool
 
 	panel panel
 
@@ -112,6 +123,8 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	sh := &Shell{
 		rem: rem, inb: inb, store: store, focused: true, badge: -1,
 		main:          ui.NewSignal[*ui.Router](nil),
+		tabs:          ui.NewSignalFunc([]string(nil), slices.Equal),
+		promoted:      map[string]bool{},
 		gen:           ui.NewSignal(0),
 		banner:        ui.NewSignal(""),
 		panel:         newPanel(),
@@ -132,6 +145,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
 	sh.Handle("panel.toggle", sh.panel.toggle)
+	sh.Handle("tab.close", func() { sh.CloseTab(sh.Location()) })
 	sh.Handle("theme.toggle", sh.toggleDark)
 	sh.Handle("data.reload", sh.rem.Reload)
 	sh.Handle("nav.back", func() { sh.main.Peek().Back() })
@@ -242,6 +256,8 @@ func (sh *Shell) Run(id string) bool {
 
 func (sh *Shell) OnRoute(fn func(loc string)) { sh.edges = append(sh.edges, fn) }
 
+func (sh *Shell) OnNewTab(fn func()) { sh.onNewTab = fn }
+
 func (sh *Shell) Open(loc string) {
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
@@ -278,11 +294,33 @@ func (sh *Shell) restore() {
 	if p.Location == "" {
 		p.Location = route.Chat
 	}
+	clear(sh.promoted)
+	tabs := slices.Clone(p.Tabs)
+	if len(tabs) == 0 {
+		tabs = []string{p.Location}
+	} else if !slices.Contains(tabs, p.Location) {
+		tabs = append(tabs, p.Location)
+	}
+	for _, loc := range tabs {
+		p := pathOf(loc)
+		if _, ok := route.TaskID(p); ok {
+			sh.promoted[p] = true
+		} else if _, ok := route.WorkflowRef(p); ok {
+			sh.promoted[p] = true
+		}
+	}
+	sh.tabs.Set(tabs)
 	sh.main.Set(newRouter(p.Location))
 	sh.panel.clear()
 	if p.Detail != "" {
 		sh.panel.open(p.Detail)
 	}
+}
+
+func (sh *Shell) persistPlace() {
+	cur := sh.last
+	cur.Tabs = slices.Clone(sh.tabs.Peek())
+	sh.store.WriteProfile(placeSection, cur)
 }
 
 func (sh *Shell) SwitchProfile() {
@@ -300,13 +338,15 @@ func (sh *Shell) Update(fn func()) {
 	sh.win.Update(fn)
 }
 
-func (sh *Shell) handleRoute(cur place) {
-	if cur == sh.last {
+func (sh *Shell) handleRoute(cur placeKey) {
+	if cur.Location == sh.last.Location && cur.Detail == sh.last.Detail {
 		return
 	}
 	prev := sh.last
-	sh.last = cur
-	sh.store.WriteProfile(placeSection, cur)
+	sh.syncTab(cur.Location)
+	next := place{Location: cur.Location, Detail: cur.Detail, Tabs: slices.Clone(sh.tabs.Peek())}
+	sh.last = next
+	sh.store.WriteProfile(placeSection, next)
 	if sh.focused {
 		sh.markRead()
 	}

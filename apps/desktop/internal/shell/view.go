@@ -66,6 +66,7 @@ func (sh *Shell) View() {
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
 			PanelWide:     sh.panel.wide.Get,
+			PromotePanel:  sh.PromotePanel,
 			WidenPanel:    sh.panel.widen,
 			ClosePanel:    sh.panel.close,
 		}
@@ -75,13 +76,13 @@ func (sh *Shell) View() {
 		widget.SetChrome(ch)
 	})
 
-	ui.Watch(func() place {
-		cur := place{Location: sh.main.Get().Location()}
+	ui.Watch(func() placeKey {
+		cur := placeKey{Location: sh.main.Get().Location()}
 		if loc, ok := sh.panel.location(); ok {
 			cur.Detail = loc
 		}
 		return cur
-	}, func(cur, _ place) {
+	}, func(cur, _ placeKey) {
 		sh.handleRoute(cur)
 	})
 
@@ -127,6 +128,9 @@ func (sh *Shell) View() {
 							return s.BorderWidth(0)
 						}),
 					).Children(func() {
+						if len(sh.views) > 0 {
+							sh.tabBar(remRev)
+						}
 						sh.bannerView()
 						ui.DynamicOn(sh.gen.Get, func(_ int) {
 							sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
@@ -182,6 +186,14 @@ func (sh *Shell) mainPage(r *ui.Route) {
 			return
 		}
 	}
+	if sh.promoted[r.Path()] {
+		for _, p := range sh.pages {
+			if p.pane == Detail && r.Match(p.pattern) {
+				p.view(r)
+				return
+			}
+		}
+	}
 	c := ui.Current()
 	loc := ui.Untrack(sh.main.Peek().Location)
 	c.Post(func() {
@@ -220,7 +232,8 @@ func (sh *Shell) shown(loc string) bool {
 		}
 		return sh.main.Get().Path() == pathOf(loc)
 	}
-	return sh.detailPath() == pathOf(loc)
+	p := pathOf(loc)
+	return sh.detailPath() == p || (sh.promoted[p] && sh.main.Get().Path() == p)
 }
 
 func (sh *Shell) detailPath() string {
