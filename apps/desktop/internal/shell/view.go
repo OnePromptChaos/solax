@@ -215,6 +215,9 @@ func (sh *Shell) detailPage(r *ui.Route) {
 
 func (sh *Shell) shown(loc string) bool {
 	if sh.paneOf(loc) == Main {
+		if strings.Contains(loc, "?") {
+			return sh.main.Get().Location() == loc
+		}
 		return sh.main.Get().Path() == pathOf(loc)
 	}
 	return sh.detailPath() == pathOf(loc)

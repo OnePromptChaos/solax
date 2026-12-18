@@ -156,6 +156,40 @@ func TestLauncher(t *testing.T) {
 	checkClean(t, tt)
 }
 
+func TestSidebarExplorers(t *testing.T) {
+	cn := sampleConnector(t)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+
+	cn.sh.ShowView("workflows")
+	tt.Frame()
+	if !tt.HasText("fix-until-pass") || !tt.HasText(locales.WorkflowSaved()) {
+		t.Fatalf("workflows sidebar missing items: %q", tt.Texts())
+	}
+
+	cn.sh.ShowView("agents")
+	tt.Frame()
+	if !tt.HasText("coder") || !tt.HasText(locales.AgentsWorkers()) {
+		t.Fatalf("agents sidebar missing items: %q", tt.Texts())
+	}
+	mustClick(t, tt, "coder")
+	if cn.sh.Location() != route.Agent("coder") {
+		t.Fatalf("clicking coder in sidebar opened %q", cn.sh.Location())
+	}
+
+	cn.sh.ShowView("projects")
+	tt.Frame()
+	if !tt.HasText("solax") || !tt.HasText("app") {
+		t.Fatalf("projects sidebar missing items: %q", tt.Texts())
+	}
+
+	cn.sh.ShowView("machines")
+	tt.Frame()
+	if !tt.HasText("build-box") || !tt.HasText(locales.MachinesApproved()) {
+		t.Fatalf("machines sidebar missing items: %q", tt.Texts())
+	}
+	checkClean(t, tt)
+}
+
 func checkClean(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	if u := tt.Untracked(); len(u) > 0 {

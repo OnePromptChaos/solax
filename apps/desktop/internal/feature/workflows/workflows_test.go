@@ -285,6 +285,17 @@ func TestSavedWorkflow(t *testing.T) {
 	}
 }
 
+func TestPendingWorkflowSidebar(t *testing.T) {
+	snap := remote.Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
+		{ID: "wfl_pending", Title: "Review plan", State: protocol.WorkflowPending},
+	}}}
+	f := open(t, local.New("", nil), snap, route.Workflows)
+	tt := ui.NewTester(func() { f.p.Sidebar(func(string) bool { return false }) }, 280, 600)
+	if !f.p.SidebarWaiting() || !tt.HasText(locales.TagReview()) {
+		t.Fatalf("missing workflow review in the sidebar: %q", tt.Texts())
+	}
+}
+
 func TestPendingWorkflowPreview(t *testing.T) {
 	now := time.Now()
 	snap := remotetest.Snapshot(now)

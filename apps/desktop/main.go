@@ -107,8 +107,11 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		Action:   "nav.workflows",
 		Path:     route.Workflows,
 		Icon:     icon.Action("nav.workflows"),
+		Badge:    func() shell.Badge { return shell.Badge{Dot: workflowsPage.SidebarWaiting(), Mark: widget.MarkWarn} },
+		Subtitle: workflowsPage.SidebarSubtitle,
+		Actions:  workflowsPage.SidebarActions,
 		OnSelect: rem.ReloadWorkflows,
-		View:     func(func(string) bool) { widget.Note(locales.WorkflowRunsEmpty()) },
+		View:     workflowsPage.Sidebar,
 	})
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
@@ -116,36 +119,43 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	agentsPage := agents.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/agents", agentsPage.View)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:     "agents",
-		Group:  shell.RailSetup,
-		Action: "nav.agents",
-		Path:   route.Agents,
-		Icon:   icon.Action("nav.agents"),
-		View:   func(func(string) bool) { widget.Note(locales.AgentsEmpty()) },
+		ID:       "agents",
+		Group:    shell.RailSetup,
+		Action:   "nav.agents",
+		Path:     route.Agents,
+		Icon:     icon.Action("nav.agents"),
+		Subtitle: agentsPage.SidebarSubtitle,
+		Actions:  agentsPage.SidebarActions,
+		View:     agentsPage.Sidebar,
 	})
 	cn.onSwitch(agentsPage.Reset)
 
 	projectsPage := projects.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/projects", projectsPage.View)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:     "projects",
-		Group:  shell.RailSetup,
-		Action: "nav.projects",
-		Path:   route.Projects,
-		Icon:   icon.Action("nav.projects"),
-		View:   func(func(string) bool) { widget.Note(locales.ProjectsEmpty()) },
+		ID:       "projects",
+		Group:    shell.RailSetup,
+		Action:   "nav.projects",
+		Path:     route.Projects,
+		Icon:     icon.Action("nav.projects"),
+		Subtitle: projectsPage.SidebarSubtitle,
+		Actions:  projectsPage.SidebarActions,
+		View:     projectsPage.Sidebar,
 	})
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/machines", machinesPage.View)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:     "machines",
-		Group:  shell.RailSetup,
-		Action: "nav.machines",
-		Path:   route.Machines,
-		Icon:   icon.Action("nav.machines"),
-		View:   func(func(string) bool) { widget.Note(locales.NoMachinesYet()) },
+		ID:       "machines",
+		Group:    shell.RailSetup,
+		Action:   "nav.machines",
+		Path:     route.Machines,
+		Icon:     icon.Action("nav.machines"),
+		Badge:    func() shell.Badge { return shell.Badge{Count: machinesPage.SidebarPending(), Mark: widget.MarkWarn} },
+		Subtitle: machinesPage.SidebarSubtitle,
+		Actions:  machinesPage.SidebarActions,
+		View:     machinesPage.Sidebar,
 	})
 	cn.onSwitch(machinesPage.Reset)
 
