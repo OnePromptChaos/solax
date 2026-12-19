@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	stagePad = 6
-	paneGap  = 6
+	stagePad = 8
+	paneGap  = 8
 )
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
@@ -335,7 +335,7 @@ func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.Pointe
 
 func (sh *Shell) resizeHandle() {
 	var startX, startW float32
-	sh.resizeBar("resize", -7, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("resize", -8, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {
@@ -372,7 +372,7 @@ func panelWidth(room, wanted float32) float32 {
 
 func (sh *Shell) panelHandle(full *ui.Memo[float32], room func() float32) {
 	var startX, startW float32
-	sh.resizeBar("panel-resize", -7, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("panel-resize", -8, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {

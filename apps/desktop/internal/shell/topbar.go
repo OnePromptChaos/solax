@@ -23,7 +23,13 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 		ui.Row().Key("top-left").DragWindow().Style(
 			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Gap(6),
 			s.Dynamic(func() s.Attr {
-				return s.Padding(0, 0, 0, max(tb.Get().Left, 14))
+				left := tb.Get().Left
+				if left > 0 {
+					left += 10
+				} else {
+					left = 14
+				}
+				return s.Padding(0, 0, 0, left)
 			}),
 		).Children(func() {
 			ui.Text(locales.NavChat()).Style(

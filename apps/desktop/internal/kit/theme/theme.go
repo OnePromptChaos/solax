@@ -45,9 +45,9 @@ type Palette struct {
 }
 
 var lightPalette = Palette{
-	backdrop:    s.Hex("#eceef4"),
-	Rail:        s.Hex("#e4e7ef"),
-	StatusBg:    s.Hex("#e4e7ef"),
+	backdrop:    s.Hex("#e6e9f0"),
+	Rail:        s.Hex("#e6e9f0"),
+	StatusBg:    s.Hex("#e6e9f0"),
 	Text:        s.Hex("#1d1d1f"),
 	TextMuted:   s.Hex("#6e6e78"),
 	TextFaint:   s.Hex("#a3a3ad"),
@@ -116,9 +116,9 @@ var darkPalette = Palette{
 }
 
 var graphiteLight = Palette{
-	backdrop:    s.Hex("#efefef"),
-	Rail:        s.Hex("#efefef"),
-	StatusBg:    s.Hex("#efefef"),
+	backdrop:    s.Hex("#e8e8ec"),
+	Rail:        s.Hex("#e8e8ec"),
+	StatusBg:    s.Hex("#e8e8ec"),
 	Text:        s.Hex("#0d0d0d"),
 	TextMuted:   s.Hex("#6b6b6b"),
 	TextFaint:   s.Hex("#a1a1a1"),
@@ -152,9 +152,9 @@ var graphiteLight = Palette{
 
 var graphiteDark = Palette{
 	Dark:        true,
-	backdrop:    s.Hex("#121214"),
-	Rail:        s.Hex("#121214"),
-	StatusBg:    s.Hex("#121214"),
+	backdrop:    s.Hex("#0e0e10"),
+	Rail:        s.Hex("#0e0e10"),
+	StatusBg:    s.Hex("#0e0e10"),
 	Text:        s.Hex("#ececec"),
 	TextMuted:   s.Hex("#a3a3a3"),
 	TextFaint:   s.Hex("#6f6f6f"),
