@@ -23,10 +23,12 @@ import (
 )
 
 type Page struct {
-	rem    *remote.State
-	open   func(loc string)
-	viewer transcript.Viewer
-	states map[string]*chatState
+	rem       *remote.State
+	open      func(loc string)
+	viewer    transcript.Viewer
+	states    map[string]*chatState
+	superOpen *ui.Signal[bool]
+	moreOpen  *ui.Signal[bool]
 }
 
 type chatState struct {
@@ -37,10 +39,12 @@ type chatState struct {
 
 func New(rem *remote.State, open func(loc string)) *Page {
 	return &Page{
-		rem:    rem,
-		open:   open,
-		viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open},
-		states: make(map[string]*chatState),
+		rem:       rem,
+		open:      open,
+		viewer:    transcript.Viewer{Task: rem.Task, Run: rem.Run, Open: open},
+		states:    make(map[string]*chatState),
+		superOpen: ui.NewSignal(true),
+		moreOpen:  ui.NewSignal(false),
 	}
 }
 
@@ -58,6 +62,8 @@ func (p *Page) Reset() {
 		st.draft.Set("")
 	}
 	clear(p.states)
+	p.superOpen.Set(true)
+	p.moreOpen.Set(false)
 	p.viewer.Reset()
 }
 
@@ -117,32 +123,29 @@ func (p *Page) View(r *ui.Route) {
 	renameTitle := ui.NewSignal("")
 	renameSaving := ui.NewSignal(false)
 
-	widget.Header(widget.PageSpec{
-		TitleFunc: func() string {
-			ch, _ := selected()
-			if ch.Title != "" {
-				return ch.Title
-			}
-			return locales.NavChat()
-		},
-		SubFunc: func() string {
-			ch, found := selected()
-			switch {
-			case id != "" && !found:
-				return locales.ChatNotFound()
-			case !ready.Get():
-				return locales.ChatNotSetUp()
-			case ch.Queued && !ch.Busy:
-				return locales.ChatQueued()
-			case busy.Get():
-				return locales.ChatWorking()
-			}
-			if n := p.rem.ChatSession(ch).MessageCount(); n > 0 {
-				return locales.ChatMessages(n)
-			}
-			return ""
-		},
-		Actions: func() {
+	subFunc := func() string {
+		ch, found := selected()
+		switch {
+		case id != "" && !found:
+			return locales.ChatNotFound()
+		case !ready.Get():
+			return locales.ChatNotSetUp()
+		case ch.Queued && !ch.Busy:
+			return locales.ChatQueued()
+		case busy.Get():
+			return locales.ChatWorking()
+		}
+		if n := p.rem.ChatSession(ch).MessageCount(); n > 0 {
+			return locales.ChatMessages(n)
+		}
+		return ""
+	}
+	if widget.HasTopBar() {
+		ui.Row().Key("chat-meta").Style(
+			s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 14, 0, 18), s.Gap(6),
+		).Children(func() {
+			ui.Spacer()
+			ui.Text(subFunc).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
 			ui.Show(func() bool {
 				ch, _ := selected()
 				return ch.ID != ""
@@ -154,8 +157,32 @@ func (p *Page) View(r *ui.Route) {
 					}
 				})
 			})
-		},
-	})
+		})
+	} else {
+		widget.Header(widget.PageSpec{
+			TitleFunc: func() string {
+				ch, _ := selected()
+				if ch.Title != "" {
+					return ch.Title
+				}
+				return locales.NavChat()
+			},
+			SubFunc: subFunc,
+			Actions: func() {
+				ui.Show(func() bool {
+					ch, _ := selected()
+					return ch.ID != ""
+				}, func() {
+					widget.IconButton(icon.Pencil, locales.ChatRename(), func() {
+						if ch, ok := p.resolveChat(id); ok {
+							renameTitle.Set(ch.Title)
+							renameOpen.Set(true)
+						}
+					})
+				})
+			},
+		})
+	}
 
 	p.viewer.View(func() []transcript.Block {
 		ch, found := selected()

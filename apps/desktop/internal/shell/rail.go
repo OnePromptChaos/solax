@@ -6,21 +6,16 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
-	"github.com/austiecodes/solax/apps/desktop/internal/route"
-	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-const RailW = 46
-
-func (sh *Shell) railView(mainPath func() string, remRev, inbRev *ui.Signal[uint64]) {
-	ui.Column().Key("rail").Style(
-		s.Width(RailW), s.NoShrink(true), s.Align(s.Center), s.Padding(6, 0, 8, 0), s.Gap(2),
+func (sh *Shell) sidebarIconStrip(remRev, inbRev *ui.Signal[uint64]) {
+	ui.Row().Key("side-icons").Style(
+		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 8), s.Gap(2),
 		s.Background(theme.Rail),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Divider),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
 	).Children(func() {
 		hasWork, hasSetup := false, false
 		for _, v := range sh.views {
@@ -32,35 +27,24 @@ func (sh *Shell) railView(mainPath func() string, remRev, inbRev *ui.Signal[uint
 		}
 		for _, v := range sh.views {
 			if v.Group == RailWork {
-				sh.railItem(v, remRev, inbRev)
+				sh.topIconItem(v, remRev, inbRev)
 			}
 		}
 		if hasWork && hasSetup {
 			ui.Box().Style(
-				s.Width(20), s.Height(1), s.Margin(4, 0), s.Background(theme.Divider), s.NoShrink(true),
+				s.Width(1), s.Height(16), s.Margin(0, 3), s.Background(theme.Divider), s.NoShrink(true),
 			)
 		}
 		for _, v := range sh.views {
 			if v.Group == RailSetup {
-				sh.railItem(v, remRev, inbRev)
+				sh.topIconItem(v, remRev, inbRev)
 			}
 		}
-
 		ui.Spacer()
-
-		sh.railButton(
-			"settings",
-			icon.Gear,
-			locales.Settings(),
-			text.Tip(locales.Settings(), "settings.open"),
-			func() bool { return mainPath() == route.Settings },
-			nil,
-			func() { sh.Run("settings.open") },
-		)
 	})
 }
 
-func (sh *Shell) railItem(v SidebarView, remRev, inbRev *ui.Signal[uint64]) {
+func (sh *Shell) topIconItem(v SidebarView, remRev, inbRev *ui.Signal[uint64]) {
 	label := text.ActionTitle(v.Action)
 	if label == "" {
 		label = v.ID
@@ -76,35 +60,29 @@ func (sh *Shell) railItem(v SidebarView, remRev, inbRev *ui.Signal[uint64]) {
 		})
 		badge = m.Get
 	}
-	sh.railButton(
+	sh.topIconButton(
 		"rail-"+id,
 		v.Icon,
 		label,
 		text.Tip(label, v.Action),
-		func() bool { return !sh.sidebarHidden.Get() && sh.activeView.Get() == id },
+		func() bool { return sh.activeView.Get() == id },
 		badge,
-		func() { sh.toggleView(id) },
+		func() { sh.ShowView(id) },
 	)
 }
 
-func (sh *Shell) railButton(key string, svg *ui.SVG, label, tip string, active func() bool, badge func() Badge, onClick func()) {
+func (sh *Shell) topIconButton(key string, svg *ui.SVG, label, tip string, active func() bool, badge func() Badge, onClick func()) {
 	ui.ButtonBase().Key(key).Label(label).Tooltip(tip).Style(
-		s.Width(RailW), s.Height(40), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Width(30), s.Height(28), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active() {
-				return s.TextColor(pal.Text)
+				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 			}
-			return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.TextColor(pal.Text)))
+			return s.Of(s.Background(s.Transparent), s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
 		}),
 	).Children(func() {
-		ui.Show(active, func() {
-			ui.Box().Style(
-				s.Position(s.Absolute), s.Left(0), s.Top(8), s.Bottom(8), s.Width(2),
-				s.Radius(1), s.Background(theme.Text),
-			)
-		})
-		ui.Icon(svg).Style(s.Width(18), s.Height(18))
+		ui.Icon(svg).Style(s.Width(16), s.Height(16))
 		if badge != nil {
 			ui.Show(func() bool {
 				b := badge()
@@ -112,8 +90,8 @@ func (sh *Shell) railButton(key string, svg *ui.SVG, label, tip string, active f
 			}, func() {
 				ui.Show(func() bool { return badge().Count > 0 }, func() {
 					ui.Row().Style(
-						s.Position(s.Absolute), s.Top(5), s.Right(6),
-						s.MinWidth(15), s.Height(15), s.Padding(0, 4), s.Radius(7.5),
+						s.Position(s.Absolute), s.Top(2), s.Right(2),
+						s.MinWidth(14), s.Height(14), s.Padding(0, 3.5), s.Radius(7),
 						s.Align(s.Center), s.Justify(s.Center),
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
@@ -135,12 +113,12 @@ func (sh *Shell) railButton(key string, svg *ui.SVG, label, tip string, active f
 								return "99+"
 							}
 							return strconv.Itoa(n)
-						}).Style(s.FontSize(10), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
+						}).Style(s.FontSize(9.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
 					})
 				}, func() {
 					ui.Box().Style(
-						s.Position(s.Absolute), s.Top(8), s.Right(10),
-						s.Width(6), s.Height(6), s.Radius(3),
+						s.Position(s.Absolute), s.Top(5), s.Right(5),
+						s.Width(5), s.Height(5), s.Radius(2.5),
 						s.Background(func() s.Color {
 							pal := theme.For()
 							m := badge().Mark

@@ -9,21 +9,32 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
 const TopBarH = 38
 
-func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar]) {
+func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], mainPath func() string, remRev *ui.Signal[uint64]) {
 	ui.Row().Key("topbar").DragWindow().Style(
-		s.Height(TopBarH), s.NoShrink(true), s.Align(s.Center), s.Gap(8),
+		s.Height(TopBarH), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 12, 0, 0), s.Gap(8),
 		s.Background(theme.Rail),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
-		s.Dynamic(func() s.Attr {
-			return s.Padding(0, 10, 0, max(tb.Get().Left, 14))
-		}),
 	).Children(func() {
-		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Gap(2)).Children(func() {
+		ui.Row().Key("top-left").DragWindow().Style(
+			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Gap(6),
+			s.Dynamic(func() s.Attr {
+				return s.Padding(0, 0, 0, max(tb.Get().Left, 14))
+			}),
+		).Children(func() {
+			ui.Text(locales.NavChat()).Style(
+				s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
+			)
+		})
+
+		ui.Row().Key("top-center").Style(
+			s.Align(s.Center), s.Gap(6), s.NoShrink(true),
+		).Children(func() {
 			sh.historyBtn(icon.ArrowLeft, "nav.back", func() bool {
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoBack()
@@ -32,11 +43,14 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar]) {
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoForward()
 			})
+			if sh.Handles("palette.open") {
+				sh.commandCenterPill(winSize)
+			}
 		})
 
-		sh.commandCenter()
-
-		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Justify(s.End), s.Gap(2)).Children(func() {
+		ui.Row().Key("top-right").DragWindow().Style(
+			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center), s.Gap(4),
+		).Children(func() {
 			sideBtn := widget.IconButton(
 				icon.Sidebar,
 				text.Tip(locales.ActionToggleSidebar(), "sidebar.toggle"),
@@ -50,7 +64,17 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar]) {
 				return s.TextColor(pal.TextMuted)
 			}))
 
-			ui.Show(func() bool { return sh.panel.router.Get() != nil }, func() {
+			hasPanelTarget := ui.NewMemo(func() bool {
+				if sh.panel.router.Get() != nil {
+					return true
+				}
+				if len(sh.views) == 0 {
+					return false
+				}
+				_ = remRev.Get()
+				return sh.defaultPanelTarget() != ""
+			})
+			ui.Show(hasPanelTarget.Get, func() {
 				panelBtn := widget.IconButtonDynamic(
 					func() *ui.SVG { return icon.Panel },
 					func() string {
@@ -69,8 +93,58 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar]) {
 					return s.TextColor(pal.TextMuted)
 				}))
 			})
+
+			setBtn := widget.IconButton(
+				icon.Gear,
+				text.Tip(locales.Settings(), "settings.open"),
+				func() { sh.Run("settings.open") },
+			)
+			setBtn.Style(s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				if mainPath() == route.Settings {
+					return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+				}
+				return s.TextColor(pal.TextMuted)
+			}))
 		})
 	})
+}
+
+func (sh *Shell) commandCenterPill(winSize ui.Reader[ui.Size]) {
+	key := ""
+	if a, ok := actions.Find("palette.open"); ok {
+		key = actions.Glyphs(a.Keys)
+	}
+	ui.ButtonBase().Key("command-center").Label(locales.GoTo()).Tooltip(text.Tip(locales.GoTo(), "palette.open")).Style(
+		s.Height(26), s.Padding(0, 8, 0, 10), s.Gap(8), s.Radius(7), s.Align(s.Center), s.NoShrink(true),
+		s.BorderWidth(1),
+		s.Width(func() s.Length {
+			w := winSize.Get().Width * 0.34
+			return s.Px(min(max(w, 220), 420))
+		}),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			bg := pal.Panel
+			if !pal.Dark {
+				bg = pal.Card
+			}
+			return s.Of(
+				s.Background(bg), s.BorderColor(pal.Divider), s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.NoShrink(true))
+		ui.Text(locales.CommandCenterHint()).Style(
+			s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+		)
+		if key != "" {
+			ui.Text(key).Style(
+				s.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint),
+				s.Padding(1, 5), s.Radius(4), s.Background(theme.Kbd), s.SingleLine(true), s.NoShrink(true),
+			)
+		}
+	}).OnClick(func() { sh.Run("palette.open") })
 }
 
 func (sh *Shell) historyBtn(svg *ui.SVG, actionID string, enabled func() bool) {
@@ -92,33 +166,4 @@ func (sh *Shell) historyBtn(svg *ui.SVG, actionID string, enabled func() bool) {
 			sh.Run(actionID)
 		}
 	})
-}
-
-func (sh *Shell) commandCenter() {
-	if !sh.Handles("palette.open") {
-		return
-	}
-	a, _ := actions.Find("palette.open")
-	keys := actions.Glyphs(a.Keys)
-	ui.ButtonBase().Key("command-center").Label(locales.GoTo()).Tooltip(text.Tip(locales.GoTo(), "palette.open")).Style(
-		s.Grow(1), s.MinWidth(220), s.MaxWidth(440), s.Height(26), s.Padding(0, 8, 0, 10),
-		s.Gap(8), s.Radius(7), s.Align(s.Center), s.BorderWidth(1),
-		s.Dynamic(func() s.Attr {
-			pal := theme.For()
-			return s.Of(
-				s.Background(pal.Panel),
-				s.BorderColor(pal.Divider),
-				s.TextColor(pal.TextMuted),
-				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
-			)
-		}),
-	).Children(func() {
-		ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.NoShrink(true))
-		ui.Text(locales.CommandCenterHint()).Style(
-			s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-		)
-		if keys != "" {
-			widget.Kbd(keys)
-		}
-	}).OnClick(func() { sh.Run("palette.open") })
 }

@@ -15,6 +15,8 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+const superChatsShown = 4
+
 func (p *Page) SidebarSubtitle() string {
 	n := len(p.rem.Chats())
 	if n == 0 {
@@ -47,28 +49,60 @@ func (p *Page) NewChat() {
 }
 
 func (p *Page) Sidebar(shown func(loc string) bool) {
+	p.SidebarSection(shown)
+}
+
+func (p *Page) SidebarSection(shown func(loc string) bool) {
 	rev := widget.Track(p.rem)
 	ui.Dynamic(func() {
 		_ = rev.Get()
 		sa, hasSuper := p.rem.SuperAgent()
 		chats := p.rem.Chats()
+		open := p.superOpen.Get()
+		var extra func()
 		if hasSuper {
-			ui.Row().Key("head-super").Style(
-				s.Height(24), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
-			).Children(func() {
-				ui.Text(sa.Name).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
-				ui.Spacer()
-				ui.Text(string(sa.Runtime)+" · "+sa.Machine).Style(
+			meta := sa.Name
+			if sa.Machine != "" {
+				meta += " · " + sa.Machine
+			}
+			extra = func() {
+				ui.Text(meta).Style(
 					s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
-			})
+			}
+		}
+		widget.AccordionHead("super", locales.SideSuperChat(), len(chats), open, extra, func() {
+			p.superOpen.Set(!p.superOpen.Peek())
+		})
+		if !open {
+			return
 		}
 		if len(chats) == 0 {
 			widget.Note(locales.NoChatsYet())
 			return
 		}
-		for _, ch := range chats {
+		more := p.moreOpen.Get()
+		limit := superChatsShown
+		for i, ch := range chats {
+			if i == limit && !more {
+				break
+			}
 			p.sidebarRow(ch, shown)
+		}
+		if len(chats) > limit {
+			label := locales.ShowMore(len(chats) - limit)
+			if more {
+				label = locales.ShowLess()
+			}
+			ui.ButtonBase().Key("more-super").Label(label).Style(
+				s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.TextColor(pal.TextMuted)))
+				}),
+			).Children(func() {
+				ui.Text(label).Style(s.FontSize(11.5))
+			}).OnClick(func() { p.moreOpen.Set(!p.moreOpen.Peek()) })
 		}
 	})
 }
@@ -88,19 +122,8 @@ func (p *Page) sidebarRow(ch protocol.Chat, shown func(loc string) bool) {
 		}
 		return false
 	}
-	sub := ""
-	switch {
-	case ch.Busy:
-		sub = locales.ChatWorking()
-	case ch.Queued:
-		sub = locales.ChatQueued()
-	default:
-		if n := p.rem.CachedChatMessageCount(ch); n > 0 {
-			sub = locales.ChatMessages(n)
-		}
-	}
 	row := widget.SideRow("chat-"+ch.ID, selected).Label(title).Tooltip(title).Style(
-		s.Height(0), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
+		s.Height(30), s.Padding(0, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(15), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -114,23 +137,14 @@ func (p *Page) sidebarRow(ch protocol.Chat, shown func(loc string) bool) {
 			}
 			ui.Icon(sym).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Text(title).Style(
-					s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-				)
-				if !ch.UpdatedAt.IsZero() {
-					ui.Text(text.Since(ch.UpdatedAt)).Style(
-						s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
-					)
-				}
-			})
-			if sub != "" {
-				ui.Text(sub).Style(
-					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-				)
-			}
-		})
+		ui.Text(title).Style(
+			s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+		)
+		if !ch.UpdatedAt.IsZero() {
+			ui.Text(text.Since(ch.UpdatedAt)).Style(
+				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+			)
+		}
 	})
 	row.OnClick(func() {
 		if p.open != nil {

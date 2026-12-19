@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
@@ -20,6 +22,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/workflows"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
@@ -67,36 +70,42 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	confirm := &widget.Confirm{}
 
 	chatPage := chat.New(rem, sh.Open)
+	side := activity.New(rem, inb, store, sh.Open)
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
 	sh.AddSidebarView(shell.SidebarView{
-		ID:       "chats",
-		Group:    shell.RailWork,
-		Action:   "nav.chat",
-		Path:     route.Chat,
-		Icon:     icon.Action("nav.chat"),
-		Badge:    func() shell.Badge { return shell.Badge{Dot: chatPage.SidebarBusy(), Mark: widget.MarkAccent} },
-		Subtitle: chatPage.SidebarSubtitle,
-		Actions:  chatPage.SidebarActions,
-		View:     chatPage.Sidebar,
+		ID:     "chats",
+		Group:  shell.RailWork,
+		Action: "nav.chat",
+		Path:   route.Chat,
+		Icon:   icon.Action("nav.chat"),
+		Badge: func() shell.Badge {
+			if n := side.NeedsCount(); n > 0 {
+				return shell.Badge{Count: n, Mark: widget.MarkWarn}
+			}
+			return shell.Badge{Dot: chatPage.SidebarBusy(), Mark: widget.MarkAccent}
+		},
+		Subtitle: func() string {
+			sc, ac := len(rem.Chats()), side.ActiveCount()
+			if sc == 0 && ac == 0 {
+				return ""
+			}
+			return locales.SideChatsUnifiedSub(sc, ac)
+		},
+		Actions: chatPage.SidebarActions,
+		View: func(shown func(loc string) bool) {
+			chatPage.SidebarSection(shown)
+			ui.Box().Style(s.Height(1), s.Margin(8, 4, 4, 4), s.Background(theme.Divider), s.NoShrink(true))
+			side.ViewMain(shown)
+		},
+		Dock: side.Dock,
 	})
 	cn.onSwitch(chatPage.Reset)
+	cn.onSwitch(side.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
 	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
-
-	side := activity.New(rem, inb, store, sh.Open)
-	sh.AddSidebarView(shell.SidebarView{
-		ID:       "activity",
-		Group:    shell.RailWork,
-		Action:   "nav.activity",
-		Icon:     icon.Action("nav.activity"),
-		Badge:    func() shell.Badge { return shell.Badge{Count: side.NeedsCount(), Mark: widget.MarkWarn} },
-		Subtitle: side.Subtitle,
-		View:     side.View,
-	})
-	cn.onSwitch(side.Reset)
 
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
@@ -159,7 +168,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	})
 	cn.onSwitch(machinesPage.Reset)
 
-	sh.SetDefaultView("activity")
+	sh.SetDefaultView("chats")
 	sh.OnNewTab(chatPage.NewChat)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{

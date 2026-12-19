@@ -285,3 +285,32 @@ func TestInitial(t *testing.T) {
 		}
 	}
 }
+
+func TestCollapsibleSectionsAndDock(t *testing.T) {
+	now := midday()
+	snap := remotetest.Snapshot(now)
+	snap.Tasks = append(snap.Tasks, protocol.Task{
+		ID: "tsk_y", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "done",
+		Title: "Yesterday task", CreatedAt: now.AddDate(0, 0, -1), UpdatedAt: now.AddDate(0, 0, -1),
+	})
+	f := open(t, snap)
+	f.inb.MarkUnread("tsk_2")
+	f.tt.Frame()
+
+	f.has(t, locales.SideWorking(), "Add a README to the repo", locales.SideYesterday(), locales.SideSavedWorkflows())
+	f.lacks(t, "Yesterday task")
+
+	f.click(t, locales.SideWorking())
+	f.lacks(t, "Add a README to the repo")
+	f.click(t, locales.SideWorking())
+	f.has(t, "Add a README to the repo")
+
+	f.click(t, locales.SideYesterday())
+	f.has(t, "Yesterday task")
+
+	f.click(t, locales.SideSavedWorkflows())
+	f.click(t, "fix-until-pass")
+	if !slices.Contains(f.opened, route.Workflow("wfl_1")) && !slices.Contains(f.opened, route.Workflow("fix-until-pass")) {
+		t.Fatalf("clicking workflow failed: %q", f.opened)
+	}
+}

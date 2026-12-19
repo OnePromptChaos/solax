@@ -496,9 +496,20 @@ func TestSidebar(t *testing.T) {
 			p.Sidebar(func(loc string) bool { return loc == route.ChatPath("cht_1") })
 		})
 	}, 280, 600)
-	if !tt.HasText("Desktop layout") || !tt.HasText("Auth review") || !tt.HasText(locales.ChatWorking()) {
+	if !tt.HasText(locales.SideSuperChat()) || !tt.HasText("Desktop layout") || !tt.HasText("Auth review") || !tt.HasText("solax · mbp") {
 		t.Fatalf("sidebar missing chats: %q", tt.Texts())
 	}
+	if err := tt.Click(locales.SideSuperChat()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Desktop layout") {
+		t.Fatalf("collapsing Super Chat did not hide rows: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.SideSuperChat()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Auth review"); err != nil {
 		t.Fatal(err)
 	}

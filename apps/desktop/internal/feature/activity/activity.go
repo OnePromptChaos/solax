@@ -51,6 +51,8 @@ type Sidebar struct {
 	agent      *ui.Signal[string]
 	tab        *ui.Signal[string]
 	more       *ui.Set[string]
+	closed     *ui.Set[string]
+	dockOpen   *ui.Set[string]
 	spaces     *ui.Signal[bool]
 	agentsOpen *ui.Signal[bool]
 }
@@ -62,6 +64,8 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store, open func(loc 
 		agent:      ui.NewSignal(""),
 		tab:        ui.NewSignal(tabWorkspaces),
 		more:       ui.NewSet[string](),
+		closed:     ui.NewSet[string](),
+		dockOpen:   ui.NewSet[string](),
 		spaces:     ui.NewSignal(false),
 		agentsOpen: ui.NewSignal(false),
 	}
@@ -80,6 +84,8 @@ func (sb *Sidebar) Reset() {
 		sb.tab.Set(tabWorkspaces)
 	}
 	sb.more.Clear()
+	sb.closed.Clear()
+	sb.dockOpen.Clear()
 	sb.spaces.Set(false)
 	sb.agentsOpen.Set(false)
 }
@@ -123,6 +129,11 @@ func (sb *Sidebar) NeedsCount() int {
 	return len(work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread).Needs)
 }
 
+func (sb *Sidebar) ActiveCount() int {
+	l := work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread)
+	return len(l.Needs) + len(l.Working)
+}
+
 func (sb *Sidebar) Subtitle() string {
 	l := work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread)
 	n := len(l.Needs) + len(l.Working)
@@ -136,6 +147,11 @@ func (sb *Sidebar) Subtitle() string {
 }
 
 func (sb *Sidebar) View(shown func(loc string) bool) {
+	sb.ViewMain(shown)
+	sb.Dock(shown)
+}
+
+func (sb *Sidebar) ViewMain(shown func(loc string) bool) {
 	remRev := widget.Track(sb.rem)
 	inbRev := widget.Track(sb.inb)
 	hasWorking := ui.NewMemo(func() bool {
@@ -170,14 +186,12 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 		hasAg := agName != ""
 		sb.filters(all, proj, hasProj, agID, agName)
 		l := all.In(sp).ByAgent(agID, agName)
-		sb.list("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
-		sb.list("working", locales.SideWorking(), l.Working, workingShown, shown, func(it work.Item, shown func(string) bool) {
+		sb.collapsibleList("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
+		sb.collapsibleList("working", locales.SideWorking(), l.Working, workingShown, shown, func(it work.Item, shown func(string) bool) {
 			sb.workingRow(it, shown, tick)
 		})
-		today, yesterday, earlier := days(l.Ended, sb.now())
-		sb.list("today", locales.SideToday(), today, endedShown, shown, sb.endedRow)
-		sb.list("yesterday", locales.SideYesterday(), yesterday, endedShown, shown, sb.endedRow)
-		sb.list("earlier", locales.SideEarlier(), earlier, endedShown, shown, sb.endedRow)
+		today, _, _ := days(l.Ended, sb.now())
+		sb.collapsibleList("today", locales.SideToday(), today, endedShown, shown, sb.endedRow)
 		if (hasProj || hasAg) && len(l.Working)+len(l.Ended) == 0 {
 			msg := ""
 			switch {
@@ -191,6 +205,96 @@ func (sb *Sidebar) View(shown func(loc string) bool) {
 			ui.Text(msg).Style(
 				s.FontSize(12.5), s.TextColor(theme.TextFaint), s.Padding(10, 10, 0, 10),
 			)
+		}
+	})
+}
+
+func (sb *Sidebar) Dock(shown func(loc string) bool) {
+	remRev := widget.Track(sb.rem)
+	inbRev := widget.Track(sb.inb)
+	ui.Dynamic(func() {
+		_ = remRev.Get()
+		_ = inbRev.Get()
+		tasks := sb.rem.Tasks()
+		wfs := sb.rem.Workflows()
+		all := work.Split(tasks, wfs.Runs, sb.inb.Unread)
+		sp := ""
+		if p, ok := sb.project(sb.space.Get()); ok {
+			sp = p.ID
+		}
+		agID, agName := sb.resolveAgent(sb.agent.Get())
+		l := all.In(sp).ByAgent(agID, agName)
+		_, yesterday, earlier := days(l.Ended, sb.now())
+		saved := wfs.Saved
+		if len(yesterday) == 0 && len(earlier) == 0 && len(saved) == 0 {
+			return
+		}
+		yOpen, yMore := sb.dockOpen.Has("yesterday"), sb.more.Has("yesterday")
+		eOpen, eMore := sb.dockOpen.Has("earlier"), sb.more.Has("earlier")
+		sOpen := sb.dockOpen.Has("saved")
+		ui.Column().Key("side-dock").Style(
+			s.NoShrink(true), s.MaxHeight(260),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
+			s.Padding(4, 8, 6, 8), s.Gap(2),
+		).Children(func() {
+			sb.dockList("yesterday", locales.SideYesterday(), yesterday, yOpen, yMore, shown)
+			sb.dockList("earlier", locales.SideEarlier(), earlier, eOpen, eMore, shown)
+			sb.dockSaved(saved, sOpen, shown)
+		})
+	})
+}
+
+func (sb *Sidebar) dockList(key, title string, items []work.Item, open, moreOpen bool, shown func(string) bool) {
+	if len(items) == 0 {
+		return
+	}
+	widget.AccordionHead(key, title, len(items), open, nil, func() {
+		sb.dockOpen.Toggle(key)
+	})
+	if !open {
+		return
+	}
+	ui.ScrollView().Key("dock-scroll-" + key).Style(s.MaxHeight(160), s.Gap(2)).Children(func() {
+		for i, it := range items {
+			if i == endedShown && !moreOpen {
+				break
+			}
+			sb.endedRow(it, shown)
+		}
+		if len(items) > endedShown {
+			moreButton(key, len(items)-endedShown, moreOpen, func() { sb.more.Toggle(key) })
+		}
+	})
+}
+
+func (sb *Sidebar) dockSaved(saved []protocol.SavedWorkflow, open bool, shown func(string) bool) {
+	if len(saved) == 0 {
+		return
+	}
+	widget.AccordionHead("saved", locales.SideSavedWorkflows(), len(saved), open, nil, func() {
+		sb.dockOpen.Toggle("saved")
+	})
+	if !open {
+		return
+	}
+	ui.ScrollView().Key("dock-scroll-saved").Style(s.MaxHeight(140), s.Gap(2)).Children(func() {
+		for _, w := range saved {
+			name := w.Name
+			target := route.Workflow(name)
+			selected := func() bool { return shown(target) }
+			row := widget.SideRow("saved-"+name, selected).Label(name).Tooltip(w.Description).Style(
+				s.Height(28), s.Padding(0, 8), s.Align(s.Center),
+			)
+			row.Children(func() {
+				ui.Icon(icon.Workflow).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
+				ui.Text(name).Style(s.FontSize(12.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+				ui.Icon(icon.Play).Style(s.Width(11), s.Height(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
+			})
+			row.OnClick(func() {
+				if sb.open != nil {
+					sb.open(target)
+				}
+			})
 		}
 	})
 }
@@ -213,7 +317,7 @@ func days(items []work.Item, now time.Time) (today, yesterday, earlier []work.It
 
 func heading(key, title string, n int) {
 	ui.Row().Key("head-"+key).Style(
-		s.Height(26), s.Margin(10, 0, 2, 0), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
+		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
 		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		if n > 0 {
@@ -224,20 +328,26 @@ func heading(key, title string, n int) {
 
 type rowView func(it work.Item, shown func(loc string) bool)
 
-func (sb *Sidebar) list(key, title string, items []work.Item, limit int, shown func(string) bool, row rowView) {
+func (sb *Sidebar) collapsibleList(key, title string, items []work.Item, limit int, shown func(string) bool, row rowView) {
 	if len(items) == 0 {
 		return
 	}
-	heading(key, title, len(items))
-	open := sb.more.Has(key)
+	open := !sb.closed.Has(key)
+	widget.AccordionHead(key, title, len(items), open, nil, func() {
+		sb.closed.Toggle(key)
+	}).Style(s.Margin(8, 0, 2, 0))
+	if !open {
+		return
+	}
+	moreOpen := sb.more.Has(key)
 	for i, it := range items {
-		if i == limit && !open {
+		if i == limit && !moreOpen {
 			break
 		}
 		row(it, shown)
 	}
 	if len(items) > limit {
-		moreButton(key, len(items)-limit, open, func() { sb.more.Toggle(key) })
+		moreButton(key, len(items)-limit, moreOpen, func() { sb.more.Toggle(key) })
 	}
 }
 

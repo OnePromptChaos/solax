@@ -29,11 +29,6 @@ func (sh *Shell) View() {
 	tb := c.TitleBar()
 	winSize := c.Size()
 
-	railW := float32(0)
-	if len(sh.views) > 0 {
-		railW = RailW
-	}
-
 	sideAnim := ui.AnimateTo(func() float32 { return b2f(!sh.sidebarHidden.Get()) }, sidebarMotion)
 	sideW := ui.NewMemo(func() float32 { return round(sh.sidebarWidth.Get() * unit(sideAnim.Get())) })
 	shown := ui.NewMemo(func() float32 {
@@ -49,7 +44,7 @@ func (sh *Shell) View() {
 		if sh.panel.wide.Get() {
 			wanted = winW
 		}
-		return panelWidth(winW-railW-sideW.Get(), wanted)
+		return panelWidth(winW-sideW.Get(), wanted)
 	})
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
@@ -59,9 +54,10 @@ func (sh *Shell) View() {
 	}, func(rt, _ routers) {
 		ch := widget.Chrome{
 			HasTopBar:     true,
+			PanelHasBar:   len(sh.views) > 0,
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return winSize.Get().Width - railW - sideW.Get() - panelW.Get() },
+			MainWidth:     func() float32 { return winSize.Get().Width - sideW.Get() - panelW.Get() },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
@@ -71,7 +67,7 @@ func (sh *Shell) View() {
 			ClosePanel:    sh.panel.close,
 		}
 		if rt.panel != nil {
-			ch.ShowPanel = sh.panel.toggle
+			ch.ShowPanel = sh.togglePanel
 		}
 		widget.SetChrome(ch)
 	})
@@ -95,13 +91,9 @@ func (sh *Shell) View() {
 		root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 		theme.Backdrop(root)
 		root.Children(func() {
-			sh.topbar(tb)
+			sh.topbar(tb, winSize, mainPath, remRev)
 
 			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-				if len(sh.views) > 0 {
-					sh.railView(mainPath, remRev, inbRev)
-				}
-
 				ui.Row().Key("sidebar").Style(
 					s.Width(func() s.Length { return s.Px(sideW.Get()) }),
 					s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.ClipX),
@@ -141,7 +133,7 @@ func (sh *Shell) View() {
 					})
 				})
 
-				ui.Show(func() bool { return panelW.Get() > 0 && sh.panel.router.Get() != nil }, func() {
+				ui.Show(func() bool { return panelW.Get() > 0 && sh.panel.hasContent() }, func() {
 					ui.Row().Key("panel").Style(
 						s.Width(func() s.Length { return s.Px(panelW.Get()) }),
 						s.NoShrink(true), s.Align(s.Stretch),
@@ -154,6 +146,9 @@ func (sh *Shell) View() {
 								s.NoShrink(true), s.Background(theme.Card),
 								s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
 							).Children(func() {
+								if len(sh.views) > 0 {
+									sh.panelBar(remRev)
+								}
 								ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
 									if rt := sh.panel.router.Peek(); rt != nil {
 										rt.View(func(r *ui.Route) {
@@ -164,7 +159,7 @@ func (sh *Shell) View() {
 							})
 						})
 						ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
-							sh.panelHandle(full, func() float32 { return winSize.Peek().Width - railW - sideW.Peek() })
+							sh.panelHandle(full, func() float32 { return winSize.Peek().Width - sideW.Peek() })
 						})
 					})
 				})

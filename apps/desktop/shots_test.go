@@ -170,6 +170,11 @@ func TestShots(t *testing.T) {
 				cn.sh.OpenInTab(route.Task("tsk_1"))
 				cn.sh.Open(route.Workflow("wfl_1"))
 			},
+			"workbench-info": func(cn *connector) {
+				cn.sh.ShowView("chats")
+				cn.sh.Open(route.Chat)
+				cn.sh.Open(route.TaskInfo("tsk_3"))
+			},
 		}
 		drive := map[string]func(*connector, *ui.Tester) error{
 			"task":        click(locales.ToolsUsed(2)),

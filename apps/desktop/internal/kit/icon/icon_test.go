@@ -7,7 +7,7 @@ import (
 )
 
 func TestAction(t *testing.T) {
-	if Action("nav.workflows") != Workflow || Action("nav.chat") != Chat || Action("nav.activity") != Bell {
+	if Action("nav.workflows") != Workflow || Action("nav.chat") != Chat || Action("nav.agents") != Agent {
 		t.Fatal("a nav action has the wrong icon")
 	}
 	if Action("data.reload") != nil {

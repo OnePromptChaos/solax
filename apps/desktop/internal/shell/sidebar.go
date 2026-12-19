@@ -6,7 +6,6 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 )
 
 func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[uint64]) {
@@ -14,6 +13,7 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 		sh.legacySidebar(mainPath)
 		return
 	}
+	sh.sidebarIconStrip(remRev, inbRev)
 	ui.DynamicOn(sh.activeView.Get, func(id string) {
 		v, ok := sh.findView(id)
 		if !ok {
@@ -24,9 +24,8 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 			title = v.ID
 		}
 		ui.Row().Key("side-head").Style(
-			s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Gap(6),
-			s.Padding(0, 8, 0, 12),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+			s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Gap(6),
+			s.Padding(4, 8, 0, 12),
 		).Children(func() {
 			ui.Text(title).Style(
 				s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
@@ -52,12 +51,16 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 		})
 
 		ui.ScrollView().Key("side-body-" + v.ID).Style(
-			s.Grow(1), s.MinHeight(0), s.Padding(8, 8, 12, 8), s.Gap(2),
+			s.Grow(1), s.MinHeight(0), s.Padding(4, 8, 10, 8), s.Gap(2),
 		).Children(func() {
 			if v.View != nil {
 				v.View(sh.shown)
 			}
 		})
+
+		if v.Dock != nil {
+			v.Dock(sh.shown)
+		}
 	})
 }
 

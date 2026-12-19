@@ -23,8 +23,15 @@ func newPanel() panel {
 }
 
 func (p *panel) open(loc string) {
-	if p.shown.Peek() {
-		if rt := p.router.Peek(); rt != nil && rt.Location() == loc {
+	if rt := p.router.Peek(); rt != nil {
+		cur := ui.Untrack(rt.Location)
+		if cur == loc {
+			p.shown.Set(true)
+			return
+		}
+		if pathOf(cur) == pathOf(loc) {
+			rt.Replace(loc)
+			p.shown.Set(true)
 			return
 		}
 	}
@@ -33,9 +40,19 @@ func (p *panel) open(loc string) {
 	p.shown.Set(true)
 }
 
-func (p *panel) toggle() {
+func (p *panel) toggle(fallback func() string) {
+	if p.shown.Peek() {
+		p.shown.Set(false)
+		return
+	}
 	if p.router.Peek() != nil {
-		p.shown.Set(!p.shown.Peek())
+		p.shown.Set(true)
+		return
+	}
+	if fallback != nil {
+		if loc := fallback(); loc != "" {
+			p.open(loc)
+		}
 	}
 }
 
@@ -47,7 +64,6 @@ func (p *panel) clear() {
 	p.wide.Set(false)
 }
 
-// location reads the panel's location and visibility reactively.
 func (p *panel) location() (string, bool) {
 	rt := p.router.Get()
 	shown := p.shown.Get()
@@ -57,13 +73,16 @@ func (p *panel) location() (string, bool) {
 	return rt.Location(), shown
 }
 
-// peekLocation reads the panel's location and visibility without tracking signals.
 func (p *panel) peekLocation() (string, bool) {
 	rt := p.router.Peek()
 	if rt == nil {
 		return "", false
 	}
 	return ui.Untrack(rt.Location), p.shown.Peek()
+}
+
+func (p *panel) hasContent() bool {
+	return p.router.Get() != nil
 }
 
 func (p *panel) widen() { p.wide.Set(!p.wide.Peek()) }

@@ -15,8 +15,8 @@ import (
 const lookSection = "look"
 
 const (
-	defaultSidebar = 268
-	minSidebar     = 200
+	defaultSidebar = 280
+	minSidebar     = 220
 	maxSidebar     = 440
 
 	defaultPanel = 460
@@ -47,6 +47,9 @@ func loadLook(store *local.Store) look {
 	l.PanelWidth = max(l.PanelWidth, minPanel)
 	if !theme.Valid(l.Theme) {
 		l.Theme = theme.Default
+	}
+	if l.ActiveView == "activity" {
+		l.ActiveView = "chats"
 	}
 	return l
 }

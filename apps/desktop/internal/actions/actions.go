@@ -24,11 +24,10 @@ var All = []Action{
 
 	{ID: "palette.open", Title: "Go to…", Menu: MenuGo, Keys: "CmdOrCtrl+K"},
 	{ID: "nav.chat", Title: "Chats", Menu: MenuGo, Keys: "CmdOrCtrl+1"},
-	{ID: "nav.activity", Title: "Activity", Menu: MenuGo, Keys: "CmdOrCtrl+2"},
-	{ID: "nav.workflows", Title: "Workflows", Menu: MenuGo, Keys: "CmdOrCtrl+3"},
-	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
-	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+5"},
-	{ID: "nav.machines", Title: "Machines", Menu: MenuGo, Keys: "CmdOrCtrl+6"},
+	{ID: "nav.workflows", Title: "Workflows", Menu: MenuGo, Keys: "CmdOrCtrl+2"},
+	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+3"},
+	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
+	{ID: "nav.machines", Title: "Machines", Menu: MenuGo, Keys: "CmdOrCtrl+5"},
 	{ID: "nav.back", Title: "Back", Menu: MenuGo, Keys: "CmdOrCtrl+[", NewGroup: true},
 	{ID: "nav.forward", Title: "Forward", Menu: MenuGo, Keys: "CmdOrCtrl+]"},
 

@@ -980,5 +980,30 @@
         "type": "int"
       }
     }
-  }
+  },
+  "sideSuperChat": "Super Chat",
+  "sideChatsUnifiedSub": "{super} super · {active} active",
+  "@sideChatsUnifiedSub": {
+    "placeholders": {
+      "super": {
+        "type": "int"
+      },
+      "active": {
+        "type": "int"
+      }
+    }
+  },
+  "sideSavedWorkflows": "Saved workflows",
+  "panelInfo": "Info",
+  "panelRun": "Run",
+  "taskInfoSection": "Task",
+  "taskDetailsSection": "Details",
+  "taskActionsSection": "Actions",
+  "taskViewTranscript": "View transcript",
+  "taskFieldAgent": "Agent",
+  "taskFieldModel": "Model",
+  "taskFieldProject": "Project",
+  "taskFieldMachine": "Machine",
+  "taskFieldStarted": "Started",
+  "taskFieldSession": "Session"
 }

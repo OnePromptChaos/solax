@@ -46,6 +46,7 @@ type SidebarView struct {
 	Subtitle func() string
 	Actions  func()
 	View     func(shown func(loc string) bool)
+	Dock     func(shown func(loc string) bool)
 	OnSelect func()
 }
 
@@ -144,7 +145,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	sh.restore()
 	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
-	sh.Handle("panel.toggle", sh.panel.toggle)
+	sh.Handle("panel.toggle", sh.togglePanel)
 	sh.Handle("tab.close", func() { sh.CloseTab(sh.Location()) })
 	sh.Handle("theme.toggle", sh.toggleDark)
 	sh.Handle("data.reload", sh.rem.Reload)
@@ -202,12 +203,18 @@ func (sh *Shell) ShowView(id string) {
 	}
 }
 
-func (sh *Shell) toggleView(id string) {
-	if sh.activeView.Peek() == id && !sh.sidebarHidden.Peek() {
-		sh.toggleSidebar()
-		return
+func (sh *Shell) togglePanel() {
+	sh.panel.toggle(sh.defaultPanelTarget)
+}
+
+func (sh *Shell) defaultPanelTarget() string {
+	if id, _ := sh.quickTaskTarget(""); id != "" {
+		return route.Task(id)
 	}
-	sh.ShowView(id)
+	if ref, _ := sh.quickRunTarget(""); ref != "" {
+		return route.Workflow(ref)
+	}
+	return ""
 }
 
 func (sh *Shell) lookupView(id string) (SidebarView, bool) {

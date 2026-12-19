@@ -325,7 +325,7 @@ func TestMenuGroups(t *testing.T) {
 	s := newShell(profileStore())
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
-		actions.MenuGo:   {"palette.open", "nav.chat", "nav.activity", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
+		actions.MenuGo:   {"palette.open", "nav.chat", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
 		actions.MenuView: {"sidebar.toggle", "panel.toggle", "tab.close", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
@@ -516,16 +516,17 @@ func TestActivityBarViews(t *testing.T) {
 		Action: "nav.chat",
 		Path:   route.Chat,
 		Icon:   icon.Chat,
-		View:   func(func(string) bool) { ui.Text("super chats body") },
+		Badge:  func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
+		View:   func(func(string) bool) { ui.Text("chats body") },
 	})
 	sh.AddSidebarView(SidebarView{
-		ID:       "activity",
+		ID:       "workflows",
 		Group:    RailWork,
-		Action:   "nav.activity",
-		Icon:     icon.Bell,
-		Badge:    func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
+		Action:   "nav.workflows",
+		Path:     route.Workflows,
+		Icon:     icon.Workflow,
 		OnSelect: func() { selected++ },
-		View:     func(func(string) bool) { ui.Text("subchats body") },
+		View:     func(func(string) bool) { ui.Text("workflows body") },
 	})
 	sh.AddSidebarView(SidebarView{
 		ID:     "agents",
@@ -535,32 +536,28 @@ func TestActivityBarViews(t *testing.T) {
 		Icon:   icon.Agent,
 		View:   func(func(string) bool) { ui.Text("agents body") },
 	})
-	sh.SetDefaultView("activity")
+	sh.SetDefaultView("chats")
 
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("subchats body") || !tt.HasText("2") {
-		t.Fatalf("default activity view missing: %q", tt.Texts())
+	if !tt.HasText("chats body") || !tt.HasText("2") {
+		t.Fatalf("default chats view missing: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.NavChats()); err != nil {
+	if err := tt.Click(locales.NavWorkflows()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if sh.ActiveView() != "chats" || !tt.HasText("super chats body") {
-		t.Fatalf("switching rail view failed: active=%q texts=%q", sh.ActiveView(), tt.Texts())
+	if sh.ActiveView() != "workflows" || selected != 1 || !tt.HasText("workflows body") {
+		t.Fatalf("switching top icon view failed: active=%q selected=%d texts=%q", sh.ActiveView(), selected, tt.Texts())
 	}
-	if err := tt.Click(locales.NavChats()); err != nil {
-		t.Fatal(err)
-	}
+	sh.Run("sidebar.toggle")
 	settle(tt)
-	if !sh.sidebarHidden.Peek() || tt.HasText("super chats body") {
-		t.Fatalf("clicking active rail icon did not collapse sidebar: %q", tt.Texts())
+	if !sh.sidebarHidden.Peek() || tt.HasText("workflows body") {
+		t.Fatalf("sidebar.toggle did not collapse sidebar: %q", tt.Texts())
 	}
-	if err := tt.Click(locales.NavActivity()); err != nil {
-		t.Fatal(err)
-	}
+	sh.Run("sidebar.toggle")
 	settle(tt)
-	if sh.sidebarHidden.Peek() || sh.ActiveView() != "activity" || selected != 1 || !tt.HasText("subchats body") {
-		t.Fatalf("reopening activity failed: hidden=%v active=%q selected=%d", sh.sidebarHidden.Peek(), sh.ActiveView(), selected)
+	if sh.sidebarHidden.Peek() || sh.ActiveView() != "workflows" || !tt.HasText("workflows body") {
+		t.Fatalf("reopening sidebar failed: hidden=%v active=%q", sh.sidebarHidden.Peek(), sh.ActiveView())
 	}
 	checkClean(t, tt)
 }
@@ -569,8 +566,8 @@ func TestEditorTabsAndPromote(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
 	sh.AddSidebarView(SidebarView{
-		ID: "activity", Group: RailWork, Action: "nav.activity", Icon: icon.Bell,
-		View: func(func(string) bool) { ui.Text("activity") },
+		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
+		View: func(func(string) bool) { ui.Text("chats") },
 	})
 	sh.rem.Seed(remote.Snapshot{
 		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", State: "running"}},
@@ -604,6 +601,42 @@ func TestEditorTabsAndPromote(t *testing.T) {
 	tt.Frame()
 	if slices.Contains(sh.Tabs(), route.Task("tsk_1")) || sh.Location() != route.Workflows {
 		t.Fatalf("after close tab: loc=%q tabs=%q", sh.Location(), sh.Tabs())
+	}
+	checkClean(t, tt)
+}
+
+func TestRightSidebarTaskInfoAndToggle(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	sh.AddSidebarView(SidebarView{
+		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
+		View: func(func(string) bool) { ui.Text("chats") },
+	})
+	sh.rem.Seed(remote.Snapshot{
+		Agents: []protocol.Agent{{Name: "solax", Role: "super", Runtime: "claude", Machine: "mac", Online: true}},
+		Tasks:  []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", Agent: "coder", State: "running"}},
+	})
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	sh.Run("panel.toggle")
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.Task("tsk_1") {
+		t.Fatalf("panel.toggle did not open active task: loc=%q shown=%v", loc, shown)
+	}
+	if err := tt.Click(locales.PanelInfo()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.TaskInfo("tsk_1") {
+		t.Fatalf("clicking Info pill failed: loc=%q shown=%v", loc, shown)
+	}
+	if err := tt.Click("T-21"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.Task("tsk_1") {
+		t.Fatalf("clicking T-21 pill failed: loc=%q shown=%v", loc, shown)
 	}
 	checkClean(t, tt)
 }

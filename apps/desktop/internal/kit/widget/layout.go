@@ -204,7 +204,11 @@ func bar(panel bool, body func()) {
 	c := ui.Current()
 	tb := c.TitleBar()
 	hasTop := func() bool { return currentChrome().HasTopBar }
+	panelHasBar := func() bool { return panel && currentChrome().PanelHasBar }
 	hasBack := func() bool {
+		if panelHasBar() {
+			return false
+		}
 		ch := currentChrome()
 		return panel && ch.Panel != nil && ch.Panel.CanGoBack()
 	}
@@ -225,6 +229,9 @@ func bar(panel bool, body func()) {
 	row.Style(
 		s.NoShrink(true), s.Gap(8), s.Align(s.Center),
 		s.Dynamic(func() s.Attr {
+			if panelHasBar() {
+				return s.Of(s.Height(32), s.Padding(4, 12, 0, 14))
+			}
 			h := float32(HeaderH)
 			left := float32(Gutter)
 			var border s.Attr
@@ -265,35 +272,37 @@ func bar(panel bool, body func()) {
 		})
 		body()
 		if panel {
-			ui.Show(func() bool { return currentChrome().PromotePanel != nil }, func() {
-				IconButton(icon.Promote, locales.PromoteToTab(), func() {
-					if fn := chrome.Peek().PromotePanel; fn != nil {
-						fn()
-					}
+			ui.Show(func() bool { return !panelHasBar() }, func() {
+				ui.Show(func() bool { return currentChrome().PromotePanel != nil }, func() {
+					IconButton(icon.Promote, locales.PromoteToTab(), func() {
+						if fn := chrome.Peek().PromotePanel; fn != nil {
+							fn()
+						}
+					})
 				})
-			})
-			ui.Show(func() bool { return currentChrome().WidenPanel != nil }, func() {
-				IconButtonDynamic(func() *ui.SVG {
-					if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
-						return icon.Narrow
-					}
-					return icon.Widen
-				}, func() string {
-					if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
-						return locales.NarrowPanel()
-					}
-					return locales.WidenPanel()
-				}, func() {
-					if fn := chrome.Peek().WidenPanel; fn != nil {
-						fn()
-					}
+				ui.Show(func() bool { return currentChrome().WidenPanel != nil }, func() {
+					IconButtonDynamic(func() *ui.SVG {
+						if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
+							return icon.Narrow
+						}
+						return icon.Widen
+					}, func() string {
+						if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
+							return locales.NarrowPanel()
+						}
+						return locales.WidenPanel()
+					}, func() {
+						if fn := chrome.Peek().WidenPanel; fn != nil {
+							fn()
+						}
+					})
 				})
-			})
-			ui.Show(func() bool { return currentChrome().ClosePanel != nil }, func() {
-				IconButton(icon.Close, text.Tip(locales.ClosePanel(), "panel.toggle"), func() {
-					if fn := chrome.Peek().ClosePanel; fn != nil {
-						fn()
-					}
+				ui.Show(func() bool { return currentChrome().ClosePanel != nil }, func() {
+					IconButton(icon.Close, text.Tip(locales.ClosePanel(), "panel.toggle"), func() {
+						if fn := chrome.Peek().ClosePanel; fn != nil {
+							fn()
+						}
+					})
 				})
 			})
 		} else {
@@ -554,6 +563,39 @@ type EmptySpec struct {
 	Command       string
 	Action        string
 	Run           func()
+}
+
+func AccordionHead(key, title string, count int, open bool, extra func(), onToggle func()) ui.Element {
+	rot := float32(0)
+	if open {
+		rot = 90
+	}
+	b := ui.ButtonBase().Key("acc-"+key).Label(title).Style(
+		s.Height(26), s.Padding(0, 6), s.Gap(5), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return s.Of(
+				s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Chevron).Style(
+			s.Width(10), s.Height(10), s.Rotate(rot), s.TextColor(theme.TextFaint), s.NoShrink(true),
+		)
+		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true))
+		if count > 0 {
+			ui.Textf("%d", count).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		}
+		ui.Spacer()
+		if extra != nil {
+			extra()
+		}
+	})
+	if onToggle != nil {
+		b.OnClick(onToggle)
+	}
+	return b
 }
 
 func EmptyState(e EmptySpec) {

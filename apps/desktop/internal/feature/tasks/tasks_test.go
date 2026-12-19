@@ -297,3 +297,35 @@ func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskInfoTab(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	f := open(t, &snap, route.TaskInfo("tsk_3"), 1240, 820)
+	f.tt.Advance(time.Second)
+	for _, want := range []string{
+		locales.TaskInfoSection(),
+		locales.TaskDetailsSection(),
+		"You are doing a README pass",
+		"Read the repo and write a short README.",
+		"coder · pi",
+		"ses_3",
+		locales.TaskViewTranscript(),
+	} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("task info tab missing %q: %q", want, f.tt.Texts())
+		}
+	}
+	f.click(t, locales.TaskViewTranscript())
+	if f.rt.Location() != route.Task("tsk_3") {
+		t.Fatalf("View transcript opened %q", f.rt.Location())
+	}
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}

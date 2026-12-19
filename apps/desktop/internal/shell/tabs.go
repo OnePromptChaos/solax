@@ -78,6 +78,9 @@ func (sh *Shell) PromotePanel() {
 	if !ok || loc == "" {
 		return
 	}
+	if route.IsTaskInfo(loc) {
+		loc = pathOf(loc)
+	}
 	sh.OpenInTab(loc)
 	sh.panel.close()
 }
@@ -96,59 +99,70 @@ func (sh *Shell) OpenInTab(loc string) {
 func (sh *Shell) Tabs() []string { return slices.Clone(sh.tabs.Peek()) }
 
 func (sh *Shell) tabBar(remRev *ui.Signal[uint64]) {
-	ui.Row().Key("tabbar").Style(
-		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Stretch),
+	ui.Row().Key("tabs").Style(
+		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 10), s.Gap(4),
 		s.Background(theme.Rail),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
 		s.Overflow(s.ClipX),
 	).Children(func() {
-		ui.Dynamic(func() {
-			_ = remRev.Get()
-			cur := sh.main.Get().Location()
-			tabs := sh.tabs.Get()
-			canClose := len(tabs) > 1
-			for _, loc := range tabs {
-				sh.tabView(loc, cur == loc, canClose)
-			}
-			if sh.onNewTab != nil {
-				ui.Row().Style(s.Align(s.Center), s.Padding(0, 6), s.NoShrink(true)).Children(func() {
-					widget.IconButton(icon.Plus, locales.ChatNew(), sh.onNewTab)
-				})
-			}
-		})
+		sh.tabPills(remRev)
 		ui.Spacer()
 	})
 }
 
-func (sh *Shell) tabView(loc string, active, canClose bool) {
+func (sh *Shell) tabPills(remRev *ui.Signal[uint64]) {
+	ui.Dynamic(func() {
+		_ = remRev.Get()
+		cur := sh.main.Get().Location()
+		tabs := sh.tabs.Get()
+		canClose := len(tabs) > 1
+		for _, loc := range tabs {
+			sh.tabPill(loc, cur == loc, canClose)
+		}
+		if sh.onNewTab != nil {
+			widget.IconButton(icon.Plus, locales.ChatNew(), sh.onNewTab)
+		}
+	})
+}
+
+func (sh *Shell) tabPill(loc string, active, canClose bool) {
 	info := sh.tabMeta(loc)
 	target := loc
 	ui.Row().Key("tab-"+loc).Style(
-		s.Height(widget.WorkbenchBar), s.MaxWidth(220), s.NoShrink(true), s.Align(s.Center),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Divider),
+		s.Height(26), s.MaxWidth(220), s.Radius(7), s.NoShrink(true), s.Align(s.Center),
+		s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				return s.Of(s.Background(pal.Card), s.TextColor(pal.Text))
+				bg := pal.Control
+				if !pal.Dark {
+					bg = pal.Card
+				}
+				return s.Of(s.Background(bg), s.BorderColor(pal.Divider), s.TextColor(pal.Text))
 			}
-			return s.Of(s.Background(s.Transparent), s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+			return s.Of(
+				s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
 		}),
 	).Children(func() {
+		padRight := float32(10)
+		if canClose {
+			padRight = 4
+		}
 		ui.ButtonBase().Key("sel-"+loc).Label(info.title).Role(ui.RoleTab).Selected(active).Style(
-			s.Height(widget.WorkbenchBar), s.Padding(0, 8, 0, 11), s.Gap(7), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
+			s.Height(26), s.Padding(0, padRight, 0, 10), s.Gap(7), s.Radius(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				col := pal.TextMuted
-				bg := s.Transparent
 				if active {
 					col = pal.Text
-					bg = pal.Card
 				}
 				return s.Of(
-					s.Background(bg),
+					s.Background(s.Transparent),
 					s.TextColor(col),
-					s.Checked(s.Background(pal.Card), s.TextColor(pal.Text)),
-					s.Hover(s.Background(bg), s.TextColor(pal.Text)),
+					s.Checked(s.Background(s.Transparent), s.TextColor(pal.Text)),
+					s.Hover(s.Background(s.Transparent), s.TextColor(pal.Text)),
 				)
 			}),
 		).Children(func() {
@@ -172,13 +186,13 @@ func (sh *Shell) tabView(loc string, active, canClose bool) {
 
 		if canClose {
 			ui.ButtonBase().Key("close-"+loc).Label(locales.CloseTab()).Tooltip(locales.CloseTab()).Style(
-				s.Width(20), s.Height(20), s.Margin(0, 5, 0, 0), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Width(18), s.Height(18), s.Margin(0, 4, 0, 0), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
 					return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
 				}),
 			).Children(func() {
-				ui.Icon(icon.Close).Style(s.Width(10), s.Height(10))
+				ui.Icon(icon.Close).Style(s.Width(9), s.Height(9))
 			}).OnClick(func() { sh.CloseTab(target) })
 		}
 	})

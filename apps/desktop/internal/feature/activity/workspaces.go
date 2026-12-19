@@ -310,7 +310,7 @@ func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, 
 
 func (sb *Sidebar) filterHeader(tab string, hasProj, hasAg bool) {
 	ui.Row().Key("head-filters").Style(
-		s.Height(28), s.Margin(14, 0, 2, 0), s.Padding(0, 2, 0, 2), s.Gap(2), s.Align(s.Center),
+		s.Height(26), s.Margin(4, 0, 2, 0), s.Padding(0, 2, 0, 2), s.Gap(2), s.Align(s.Center),
 	).Children(func() {
 		filterTabButton("tab-spaces", locales.SideWorkspaces(), locales.SideFilterWorkspaces(), tab == tabWorkspaces, hasProj, func() { sb.setTab(tabWorkspaces) })
 		filterTabButton("tab-agents", locales.NavAgents(), locales.SideFilterAgents(), tab == tabAgents, hasAg, func() { sb.setTab(tabAgents) })

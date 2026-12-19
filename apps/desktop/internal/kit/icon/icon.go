@@ -69,7 +69,6 @@ var (
 
 var byAction = map[string]*ui.SVG{
 	"nav.chat":      Chat,
-	"nav.activity":  Bell,
 	"nav.workflows": Workflow,
 	"nav.agents":    Agent,
 	"nav.projects":  Folder,
