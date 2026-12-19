@@ -143,26 +143,26 @@ func (p *Page) bpRailRow(i, total int, it bpRailItem, focusID string) {
 					if it.future {
 						ink = theme.TextFaint
 					}
-					ui.Text(it.phase.Title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
+					ui.Text(it.phase.Title).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
 					if it.phase.Detail != "" {
-						ui.Text(it.phase.Detail).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+						ui.Text(it.phase.Detail).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 					} else if it.future {
 						widget.Chip(locales.WorkflowPlanned(), widget.MarkQuiet)
 					}
 				})
 			case bpRailLoop:
 				ui.Row().Style(s.Height(36), s.Gap(8), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
-					ui.Text(it.loop.Name).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Accent), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(it.loop.Name).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Accent), s.SingleLine(true), s.NoShrink(true))
 					if it.loop.MaxRounds > 0 {
 						widget.Chip(locales.WorkflowLoopUpTo(it.loop.MaxRounds), widget.MarkAccent)
 					}
 					if cond := shortLoopCond(it.loop); cond != "" {
-						ui.Text(cond).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+						ui.Text(cond).Style(s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 					}
 				})
 			case bpRailParallel:
 				ui.Column().Style(s.Gap(6), s.Padding(2, 0, 8, 10)).Children(func() {
-					ui.Text(locales.WorkflowParallel(len(it.steps))).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint))
+					ui.Text(locales.WorkflowParallel(len(it.steps))).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint))
 					ui.Row().Style(s.Gap(8), s.Align(s.Stretch)).Children(func() {
 						for _, st := range it.steps {
 							p.bpRailStepCard(st, st.ID == focusID, true)
@@ -227,16 +227,16 @@ func (p *Page) bpRailStepCard(st workflowplan.Step, selected, compact bool) {
 	if compact {
 		attrs = append(attrs, s.Grow(1), s.Basis(0), s.MinWidth(0))
 	}
-	b := ui.ButtonBase().Key("bp-rail-step-"+step.ID).Label(step.Label).Style(attrs...).Children(func() {
+	b := ui.ButtonBase().Key("bp-rail-step-" + step.ID).Label(step.Label).Style(attrs...).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(step.Label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(step.Label).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			if step.SchemaName != "" {
 				bpMicroChip("{"+step.SchemaName+"}", widget.MarkAccent)
 			}
 			bpNodeCornerBadge(step, as)
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 			if step.FanOut && step.FanOutOver != "" {
 				bpMicroChip("×N "+step.FanOutOver, widget.MarkAccent)
 			}

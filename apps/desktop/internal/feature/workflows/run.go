@@ -175,7 +175,12 @@ func (p *Page) outputView(w protocol.Workflow) {
 func (p *Page) codeView(lang, code string) {
 	fence := strings.Repeat("`", max(3, longestRun(code, '`')+1))
 	ui.Column().Style(s.Padding(4, 2)).Children(func() {
-		markdown.View(fence+lang+"\n"+code+"\n"+fence, &p.code)
+		ui.DynamicOn(theme.BaseFontSize, func(size int) {
+			markdown.View(fence+lang+"\n"+code+"\n"+fence, &markdown.Options{
+				Theme:     &markdown.Theme{FontSize: float32(size)},
+				CodeBlock: func(b *markdown.CodeBlockView) { b.Body() },
+			})
+		})
 	})
 }
 
@@ -204,7 +209,7 @@ func logView(log string) {
 			case strings.Contains(line, " failed: "):
 				col = theme.Danger
 			}
-			ui.Text(line).Key(i).Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.5), s.TextColor(col))
+			ui.Text(line).Key(i).Style(s.Font("monospace"), theme.FontSize(12), s.LineHeight(1.5), s.TextColor(col))
 		}
 	})
 }
@@ -260,7 +265,7 @@ func (p *Page) questionView(id, key string, q protocol.WorkflowQuestion, answer 
 		},
 	}, func() {
 		ui.Text(q.Prompt).Selectable().Style(
-			s.FontSize(13.5), s.LineHeight(1.5), s.TextColor(theme.Text),
+			theme.FontSize(13.5), s.LineHeight(1.5), s.TextColor(theme.Text),
 			s.Padding(14, widget.SectionPad, 6, widget.SectionPad),
 		)
 		help := locales.WorkflowAnswerHelp()

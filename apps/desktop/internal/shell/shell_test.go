@@ -180,7 +180,7 @@ func TestPanel(t *testing.T) {
 
 	sh.Open("/probe/2")
 	tt.Frame()
-	if tt.HasText(back) {
+	if sh.panel.router.Peek().CanGoBack() {
 		t.Fatalf("a panel opened from outside keeps the history of the one before: %q", tt.Texts())
 	}
 
@@ -326,7 +326,7 @@ func TestMenuGroups(t *testing.T) {
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
 		actions.MenuGo:   {"palette.open", "nav.chat", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
-		actions.MenuView: {"sidebar.toggle", "panel.toggle", "theme.toggle", "data.reload"},
+		actions.MenuView: {"sidebar.toggle", "panel.toggle", "tab.close", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
 		for _, it := range s.items(menu) {
@@ -356,7 +356,7 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click(locales.NavChat()); err != nil {
+	if err := tt.Click(locales.NavChats()); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -478,6 +478,85 @@ func TestRunNotifications(t *testing.T) {
 	}
 }
 
+func TestThemeSwitch(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	store := profileStore()
+	store.Write(lookSection, look{Theme: "monochrome", Appearance: "dark", SidebarWidth: 310})
+	sh := newShell(store)
+	tt := ui.NewTester(sh.LookView, 640, 460)
+	if !tt.HasText("GitHub") || theme.Name() != theme.GitHub {
+		t.Fatalf("old theme did not fall back to GitHub: %v", tt.Texts())
+	}
+	for _, label := range []string{"GitHub", "VS Code Default"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	got := loadLook(store)
+	if theme.Name() != theme.VSCode || got.Theme != theme.VSCode || got.Appearance != "dark" || got.SidebarWidth != 310 {
+		t.Fatalf("look after theme change = %+v", got)
+	}
+	checkClean(t, tt)
+}
+
+func TestFontSizeSetting(t *testing.T) {
+	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
+	path := filepath.Join(t.TempDir(), "app.json")
+	noPost := func(func()) {}
+	store := local.New(path, noPost)
+	sh := newShell(store)
+	tt := ui.NewTester(sh.LookView, 640, 480)
+	if !tt.HasText("12") || sh.look.FontSize != 12 {
+		t.Fatalf("default font size = %d", sh.look.FontSize)
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click(locales.StepMore())
+	click(locales.StepMore())
+	if !tt.HasText("14") || theme.BaseFontSize() != 14 {
+		t.Fatal("the new font size was not applied")
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLook(local.New(path, noPost)).FontSize; got != 14 {
+		t.Fatalf("saved font size = %d", got)
+	}
+	click(locales.StepLess())
+	click(locales.StepLess())
+	if theme.BaseFontSize() != 12 {
+		t.Fatal("the font size did not decrease")
+	}
+	click(locales.StepLess())
+	if theme.BaseFontSize() != theme.MinFontSize {
+		t.Fatal("the minimum font size is not available")
+	}
+	for i := theme.MinFontSize; i < theme.MaxFontSize; i++ {
+		click(locales.StepMore())
+	}
+	if theme.BaseFontSize() != theme.MaxFontSize {
+		t.Fatal("the maximum font size is not available")
+	}
+	tt.Resize(280, 720)
+	tt.Frame()
+	help, hasHelp := tt.Find(locales.FontSizeHelp(theme.DefaultFontSize))
+	reset, hasReset := tt.Find(locales.ResetFontSize())
+	if !hasHelp || !hasReset || reset.Y < help.Y+help.H {
+		t.Fatalf("narrow settings layout: help = %+v, reset = %+v", help, reset)
+	}
+	click(locales.ResetFontSize())
+	if !tt.HasText("12") || theme.BaseFontSize() != 12 || loadLook(store).FontSize != 12 {
+		t.Fatal("reset did not restore the default font size")
+	}
+	checkClean(t, tt)
+}
+
 func TestLookRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.json")
 	noPost := func(func()) {}
@@ -504,6 +583,141 @@ func TestLookRoundTrip(t *testing.T) {
 	if l := newShell(again).look; l.SidebarWidth != 300 || !l.SidebarHidden || l.PanelWidth != 520 {
 		t.Fatalf("restored look = %+v", l)
 	}
+}
+
+func TestActivityBarViews(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	var selected int
+	sh.AddSidebarView(SidebarView{
+		ID:     "chats",
+		Group:  RailWork,
+		Action: "nav.chat",
+		Path:   route.Chat,
+		Icon:   icon.Chat,
+		Badge:  func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
+		View:   func(func(string) bool) { ui.Text("chats body") },
+	})
+	sh.AddSidebarView(SidebarView{
+		ID:       "workflows",
+		Group:    RailWork,
+		Action:   "nav.workflows",
+		Path:     route.Workflows,
+		Icon:     icon.Workflow,
+		OnSelect: func() { selected++ },
+		View:     func(func(string) bool) { ui.Text("workflows body") },
+	})
+	sh.AddSidebarView(SidebarView{
+		ID:     "agents",
+		Group:  RailSetup,
+		Action: "nav.agents",
+		Path:   route.Agents,
+		Icon:   icon.Agent,
+		View:   func(func(string) bool) { ui.Text("agents body") },
+	})
+	sh.SetDefaultView("chats")
+
+	tt := ui.NewTester(sh.View, 1300, 700)
+	if !tt.HasText("chats body") || !tt.HasText("2") {
+		t.Fatalf("default chats view missing: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.NavWorkflows()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if sh.ActiveView() != "workflows" || selected != 1 || !tt.HasText("workflows body") {
+		t.Fatalf("switching top icon view failed: active=%q selected=%d texts=%q", sh.ActiveView(), selected, tt.Texts())
+	}
+	sh.Run("sidebar.toggle")
+	settle(tt)
+	if !sh.sidebarHidden.Peek() || tt.HasText("workflows body") {
+		t.Fatalf("sidebar.toggle did not collapse sidebar: %q", tt.Texts())
+	}
+	sh.Run("sidebar.toggle")
+	settle(tt)
+	if sh.sidebarHidden.Peek() || sh.ActiveView() != "workflows" || !tt.HasText("workflows body") {
+		t.Fatalf("reopening sidebar failed: hidden=%v active=%q", sh.sidebarHidden.Peek(), sh.ActiveView())
+	}
+	checkClean(t, tt)
+}
+
+func TestEditorTabsAndPromote(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	sh.AddSidebarView(SidebarView{
+		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
+		View: func(func(string) bool) { ui.Text("chats") },
+	})
+	sh.rem.Seed(remote.Snapshot{
+		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", State: "running"}},
+	})
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	sh.Open(route.Workflows)
+	tt.Frame()
+	if want := []string{route.Chat, route.Workflows}; !slices.Equal(sh.Tabs(), want) {
+		t.Fatalf("tabs = %q, want %q", sh.Tabs(), want)
+	}
+
+	sh.Open(route.Task("tsk_1"))
+	settle(tt)
+	if err := tt.Click(locales.PromoteToTab()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if sh.Location() != route.Task("tsk_1") || !tt.HasText("page /tasks/tsk_1") {
+		t.Fatalf("promote failed: loc=%q texts=%q", sh.Location(), tt.Texts())
+	}
+	if _, shown := sh.Panel(); shown {
+		t.Fatal("right panel stayed open after promote")
+	}
+	if !slices.Contains(sh.Tabs(), route.Task("tsk_1")) {
+		t.Fatalf("promoted task missing from tabs: %q", sh.Tabs())
+	}
+
+	sh.Run("tab.close")
+	tt.Frame()
+	if slices.Contains(sh.Tabs(), route.Task("tsk_1")) || sh.Location() != route.Workflows {
+		t.Fatalf("after close tab: loc=%q tabs=%q", sh.Location(), sh.Tabs())
+	}
+	checkClean(t, tt)
+}
+
+func TestRightSidebarTaskInfoAndToggle(t *testing.T) {
+	store := profileStore()
+	sh := newShell(store)
+	sh.AddSidebarView(SidebarView{
+		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
+		View: func(func(string) bool) { ui.Text("chats") },
+	})
+	sh.rem.Seed(remote.Snapshot{
+		Agents: []protocol.Agent{{Name: "solax", Role: "super", Runtime: "claude", Machine: "mac", Online: true}},
+		Tasks:  []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", Agent: "coder", State: "running"}},
+	})
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	sh.Run("panel.toggle")
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.Task("tsk_1") {
+		t.Fatalf("panel.toggle did not open active task: loc=%q shown=%v", loc, shown)
+	}
+	if err := tt.Click(locales.PanelInfo()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.TaskInfo("tsk_1") {
+		t.Fatalf("clicking Info pill failed: loc=%q shown=%v", loc, shown)
+	}
+	if err := tt.Click("T-21"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.Task("tsk_1") {
+		t.Fatalf("clicking T-21 pill failed: loc=%q shown=%v", loc, shown)
+	}
+	checkClean(t, tt)
 }
 
 func TestLanguage(t *testing.T) {
@@ -578,6 +792,78 @@ func TestPanelWidth(t *testing.T) {
 	}
 }
 
+func TestTopBarAlignment(t *testing.T) {
+	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
+	sh := newShell(profileStore())
+	sh.Handle("palette.open", func() {})
+	tt := ui.NewTester(sh.View, 1360, 700)
+	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 68})
+	action, _ := actions.Find("palette.open")
+	for _, width := range []float32{1360, 960} {
+		tt.Resize(width, 700)
+		for _, size := range []int{theme.MinFontSize, theme.DefaultFontSize, theme.MaxFontSize} {
+			theme.SetFontSize(size)
+			settle(tt)
+			title, ok := tt.Find(locales.NavChat())
+			if !ok || title.X != 88 {
+				t.Fatalf("title after the window controls = %+v", title)
+			}
+			button, foundButton := tt.Find(locales.GoTo())
+			hint, foundHint := tt.Find(locales.CommandCenterHint())
+			key, foundKey := tt.Find(actions.Glyphs(action.Keys))
+			if !foundButton || !foundHint || !foundKey || hint.X+hint.W >= key.X {
+				t.Fatalf("invalid search layout: button=%+v hint=%+v key=%+v", button, hint, key)
+			}
+			if dx := button.Center().X - width/2; dx < 49.5 || dx > 50.5 {
+				t.Fatalf("width %v, font %d: search bar offset = %v, want 50", width, size, dx)
+			}
+			if dx := hint.Center().X - button.Center().X; dx < -0.5 || dx > 0.5 {
+				t.Fatalf("width %v, font %d: search text offset = %v", width, size, dx)
+			}
+		}
+	}
+	checkClean(t, tt)
+}
+
+func TestPaneGaps(t *testing.T) {
+	const winW = 1360
+	sh := newShell(profileStore())
+	tt := ui.NewTester(sh.View, winW, 700)
+	sh.Open(route.Task("tsk_1"))
+	settle(tt)
+
+	for _, scale := range []int{1, 2} {
+		tt.SetScale(float32(scale))
+		img := tt.Image()
+		for _, start := range []int{stagePad + defaultSidebar, winW - stagePad - defaultPanel - paneGap} {
+			left, right, y := start*scale, (start+paneGap)*scale, 300*scale
+			gap := img.RGBAAt(left, y)
+			for x := left + 1; x < right; x++ {
+				if img.RGBAAt(x, y) != gap {
+					t.Fatalf("scale %d: uneven gap at x=%d", scale, x)
+				}
+			}
+			for _, edge := range []struct{ x, step int }{{left - 1, -1}, {right, 1}} {
+				line := img.RGBAAt(edge.x, y)
+				fill := img.RGBAAt(edge.x+edge.step, y)
+				if line == gap || line == fill || fill != img.RGBAAt(edge.x+2*edge.step, y) {
+					t.Fatalf("scale %d: expected a one-pixel border at x=%d", scale, edge.x)
+				}
+			}
+		}
+	}
+	for _, center := range []float32{stagePad + defaultSidebar + paneGap/2, winW - stagePad - defaultPanel - paneGap/2} {
+		for _, offset := range []float32{-4, 0, 4} {
+			tt.MoveTo(ui.Point{X: center + offset, Y: 300})
+			tt.Frame()
+			if tt.Cursor() != s.CursorResizeColumn {
+				t.Fatalf("resize cursor missing at x=%v", center+offset)
+			}
+		}
+	}
+	checkClean(t, tt)
+}
+
 func TestPanelResizeDrag(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.json")
 	noPost := func(func()) {}
@@ -589,9 +875,8 @@ func TestPanelResizeDrag(t *testing.T) {
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
 
-	// Seam sits at x = winW - defaultPanel; verify resize cursor in both header and body.
-	seamX := float32(winW - defaultPanel)
-	for _, y := range []float32{20, 300} {
+	seamX := float32(winW - stagePad - defaultPanel - paneGap/2)
+	for _, y := range []float32{TopBarH + 20, 300} {
 		tt.MoveTo(ui.Point{X: seamX, Y: y})
 		tt.Frame()
 		if got := tt.Cursor(); got != s.CursorResizeColumn {
@@ -599,7 +884,6 @@ func TestPanelResizeDrag(t *testing.T) {
 		}
 	}
 
-	// Drag left past the old 960px ceiling.
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX - 600, Y: 300})
 	tt.Frame()
 	wantWide := float32(defaultPanel + 600)
@@ -615,19 +899,17 @@ func TestPanelResizeDrag(t *testing.T) {
 		t.Fatalf("reloaded PanelWidth = %v, want %v", got, wantWide)
 	}
 
-	// Drag right down below minPanel; clamps to minPanel.
-	seamX = winW - wantWide
+	seamX = winW - stagePad - wantWide - paneGap/2
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: winW - 50, Y: 300})
 	tt.Frame()
 	if got := sh.panelWidthSig.Peek(); got != minPanel {
 		t.Fatalf("width after shrinking drag = %v, want %v", got, minPanel)
 	}
 
-	// Dragging from wide mode starts from the current wide width without jumping.
 	sh.panel.widen()
 	tt.Frame()
-	wideW := panelWidth(winW-defaultSidebar, winW)
-	seamX = winW - wideW
+	wideW := panelWidth(winW-2*stagePad-defaultSidebar-2*paneGap, winW-2*stagePad)
+	seamX = winW - stagePad - wideW - paneGap/2
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX + 100, Y: 300})
 	tt.Frame()
 	if sh.panel.wide.Peek() {
@@ -637,8 +919,7 @@ func TestPanelResizeDrag(t *testing.T) {
 		t.Fatalf("width after dragging from wide mode = %v, want %v", got, want)
 	}
 
-	// Double-click resets to defaultPanel.
-	seamX = winW - sh.panelWidthSig.Peek()
+	seamX = winW - stagePad - sh.panelWidthSig.Peek() - paneGap/2
 	tt.ClickCount(ui.Point{X: seamX, Y: 300}, 2)
 	tt.Frame()
 	if got := sh.panelWidthSig.Peek(); got != defaultPanel {

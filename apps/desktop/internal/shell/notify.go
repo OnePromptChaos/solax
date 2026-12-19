@@ -83,11 +83,18 @@ func (s *Shell) TasksSynced(first bool) {
 }
 
 func (s *Shell) openItem() (string, bool) {
-	path := s.peekDetailPath()
-	if id, ok := route.TaskID(path); ok {
-		return id, true
+	for _, path := range []string{s.peekDetailPath(), pathOf(s.Location())} {
+		if path == "" {
+			continue
+		}
+		if id, ok := route.TaskID(path); ok {
+			return id, true
+		}
+		if ref, ok := route.WorkflowRef(path); ok {
+			return ref, true
+		}
 	}
-	return route.WorkflowRef(path)
+	return "", false
 }
 
 func (s *Shell) watching(id string) bool {

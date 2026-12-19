@@ -37,7 +37,7 @@ func (sh *Shell) bannerView() {
 		ui.Row().Key("status").Style(
 			s.Gap(10), s.Padding(8, 12, 8, 16), s.Align(s.Center), s.Background(theme.DangerBg),
 		).Children(func() {
-			ui.Text(sh.banner).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.Danger), s.Grow(1))
+			ui.Text(sh.banner).Selectable().Style(theme.FontSize(12.5), s.TextColor(theme.Danger), s.Grow(1))
 			widget.Button(locales.Dismiss(), widget.PlainButton, false, func() {
 				sh.banner.Set("")
 				sh.errLoc = ""

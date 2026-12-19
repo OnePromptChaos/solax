@@ -11,6 +11,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/transcript"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -46,6 +47,13 @@ func (p *Page) View(r *ui.Route) {
 	id := r.Param("id")
 	inPanel := widget.InPanel()
 	rev := widget.Track(p.rem)
+	rt := widget.Router()
+	isInfo := func() bool {
+		if rt != nil && rt.Path() == route.Task(id) {
+			return rt.Query("tab") == "info"
+		}
+		return r.Query("tab") == "info"
+	}
 
 	r.Title(func() string {
 		_ = rev.Get()
@@ -62,7 +70,7 @@ func (p *Page) View(r *ui.Route) {
 	})
 
 	ui.Show(found, func() {
-		widget.WithPanelIf(inPanel, func() { p.detail(id, rev) })
+		widget.WithPanelIf(inPanel, func() { p.detail(id, rev, isInfo) })
 	}, func() {
 		widget.WithPanelIf(inPanel, func() {
 			widget.Missing(func() widget.MissingSpec {
@@ -79,7 +87,8 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
+func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
+	inPanel := widget.InPanel()
 	task := func() protocol.Task {
 		_ = rev.Get()
 		j, _ := p.rem.Task(id)
@@ -90,27 +99,39 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64]) {
 		return j
 	}
 
-	widget.Header(widget.PageSpec{
-		TitleFunc: func() string { return task().Title },
-		SubFunc: func() string {
-			j := task()
-			return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
-		},
-	})
-
-	p.viewer.View(func() []transcript.Block {
-		j := task()
-		ses := p.rem.TaskSession(j)
-		return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
-	}, nil)
-
-	draft := ui.NewSignal("")
-	sending := ui.NewSignal(false)
-	p.draft = draft
-	ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
-		p.composer(task, peekTask, draft, sending)
+	ui.Show(isInfo, func() {
+		widget.WithPanelIf(inPanel, func() {
+			p.infoView(id, task, peekTask)
+		})
 	}, func() {
-		p.footer(task)
+		widget.WithPanelIf(inPanel, func() {
+			if inPanel && widget.PanelHasBar() {
+				p.panelMetaBar(task)
+			} else {
+				widget.Header(widget.PageSpec{
+					TitleFunc: func() string { return task().Title },
+					SubFunc: func() string {
+						j := task()
+						return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
+					},
+				})
+			}
+
+			p.viewer.View(func() []transcript.Block {
+				j := task()
+				ses := p.rem.TaskSession(j)
+				return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
+			}, nil)
+
+			draft := ui.NewSignal("")
+			sending := ui.NewSignal(false)
+			p.draft = draft
+			ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
+				p.composer(task, peekTask, draft, sending)
+			}, func() {
+				p.footer(task)
+			})
+		})
 	})
 }
 
@@ -156,22 +177,20 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
 		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
-		Info: func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				p.place(task)
-			})
+		Context: func() widget.ComposerContext {
+			j := task()
+			a, _ := agentOf(j, p.rem.Agents())
+			return widget.ComposerContext{AgentIcon: icon.Agent, Agent: j.Agent, Project: j.Project, Machine: a.Machine}
 		},
-		Trailing: func() {
-			widget.SessionConfigChip(widget.SessionConfigSpec{
-				Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
-				Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
-				Editable: func() bool {
-					return p.rem.CanConfigureTask(task())
-				},
-				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
-					p.rem.SetTaskConfig(peekTask(), configID, value, done)
-				},
-			})
+		Config: widget.SessionConfigSpec{
+			Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
+			Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
+			Editable: func() bool {
+				return p.rem.CanConfigureTask(task())
+			},
+			Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+				p.rem.SetTaskConfig(peekTask(), configID, value, done)
+			},
 		},
 		Send: func(body string) {
 			before := draft.Peek()

@@ -64,5 +64,8 @@ solax server token revoke <token-id>
 ## Desktop app settings
 
 - **Settings > Server**: manage multiple server profiles (URL + client token stored in macOS Keychain under `dev.austiecodes.solax`).
-- **Settings > Look**: Theme (Graphite default + Kero themes), Appearance (System / Light / Dark), Language (System / English / Simplified Chinese), Sidebar task grouping (Project / Agent / None).
+- **Settings > Look** lets you select the theme, appearance, font size and language.
+  Select GitHub (default) or VS Code Default. Both themes support light and dark modes.
+  Select System to use the macOS appearance. Set the font size from 11 to 18 pt.
+  Select Reset to restore 12 pt. For the language, select System, English or Simplified Chinese.
 - **Agents**: create agents and edit Model, Effort, Max concurrent (default 4), Description, Instructions, or promote an agent to Solax (Super Agent).

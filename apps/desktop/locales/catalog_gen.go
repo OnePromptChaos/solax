@@ -572,54 +572,6 @@ func (msgs Messages) RuntimeModelTip(runtime string, model string, effort string
 	return Catalog.Format(msgs.locale, "runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
 }
 
-// ChatSuggestionReadme says "Ask coder to add a README to the repo"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionReadme() string {
-	return Catalog.Say("chatSuggestionReadme", nil)
-}
-
-// ChatSuggestionReadme says "Ask coder to add a README to the repo"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionReadme() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionReadme", nil)
-}
-
-// ChatSuggestionDoing says "What are my agents doing?"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionDoing() string {
-	return Catalog.Say("chatSuggestionDoing", nil)
-}
-
-// ChatSuggestionDoing says "What are my agents doing?"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionDoing() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionDoing", nil)
-}
-
-// ChatSuggestionFailed says "Which tasks failed today?"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionFailed() string {
-	return Catalog.Say("chatSuggestionFailed", nil)
-}
-
-// ChatSuggestionFailed says "Which tasks failed today?"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionFailed() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionFailed", nil)
-}
-
 // ChatNoSolaxTitle says "Solax is not set up yet"
 // in the language the app shows.
 func ChatNoSolaxTitle() string {
@@ -1406,13 +1358,13 @@ func (msgs Messages) Theme() string {
 	return Catalog.Format(msgs.locale, "theme", nil)
 }
 
-// ThemeHelp says "Graphite is the default. The others are Kero's themes."
+// ThemeHelp says "Both themes support light and dark modes."
 // in the language the app shows.
 func ThemeHelp() string {
 	return Catalog.Say("themeHelp", nil)
 }
 
-// ThemeHelp says "Graphite is the default. The others are Kero's themes."
+// ThemeHelp says "Both themes support light and dark modes."
 // in the language of msgs.
 func (msgs Messages) ThemeHelp() string {
 	return Catalog.Format(msgs.locale, "themeHelp", nil)
@@ -1468,6 +1420,42 @@ func AppearanceDark() string {
 // in the language of msgs.
 func (msgs Messages) AppearanceDark() string {
 	return Catalog.Format(msgs.locale, "appearanceDark", nil)
+}
+
+// FontSize says "Font size"
+// in the language the app shows.
+func FontSize() string {
+	return Catalog.Say("fontSize", nil)
+}
+
+// FontSize says "Font size"
+// in the language of msgs.
+func (msgs Messages) FontSize() string {
+	return Catalog.Format(msgs.locale, "fontSize", nil)
+}
+
+// FontSizeHelp says "Adjust text across the app. The default is {size} pt."
+// in the language the app shows.
+func FontSizeHelp(size int) string {
+	return Catalog.Say("fontSizeHelp", map[string]any{"size": size})
+}
+
+// FontSizeHelp says "Adjust text across the app. The default is {size} pt."
+// in the language of msgs.
+func (msgs Messages) FontSizeHelp(size int) string {
+	return Catalog.Format(msgs.locale, "fontSizeHelp", map[string]any{"size": size})
+}
+
+// ResetFontSize says "Reset"
+// in the language the app shows.
+func ResetFontSize() string {
+	return Catalog.Say("resetFontSize", nil)
+}
+
+// ResetFontSize says "Reset"
+// in the language of msgs.
+func (msgs Messages) ResetFontSize() string {
+	return Catalog.Format(msgs.locale, "resetFontSize", nil)
 }
 
 // Language says "Language"
@@ -5510,4 +5498,360 @@ func ClearFilter() string {
 // in the language of msgs.
 func (msgs Messages) ClearFilter() string {
 	return Catalog.Format(msgs.locale, "clearFilter", nil)
+}
+
+// NavChats says "Chats"
+// in the language the app shows.
+//
+// Activity Bar view for Super Agent chat threads.
+func NavChats() string {
+	return Catalog.Say("navChats", nil)
+}
+
+// NavChats says "Chats"
+// in the language of msgs.
+//
+// Activity Bar view for Super Agent chat threads.
+func (msgs Messages) NavChats() string {
+	return Catalog.Format(msgs.locale, "navChats", nil)
+}
+
+// NavActivity says "Activity"
+// in the language the app shows.
+//
+// Activity Bar view for coding agent subchats and workflow runs.
+func NavActivity() string {
+	return Catalog.Say("navActivity", nil)
+}
+
+// NavActivity says "Activity"
+// in the language of msgs.
+//
+// Activity Bar view for coding agent subchats and workflow runs.
+func (msgs Messages) NavActivity() string {
+	return Catalog.Format(msgs.locale, "navActivity", nil)
+}
+
+// SideChatsSub says "Super Chat · {n}"
+// in the language the app shows.
+func SideChatsSub(n int) string {
+	return Catalog.Say("sideChatsSub", map[string]any{"n": n})
+}
+
+// SideChatsSub says "Super Chat · {n}"
+// in the language of msgs.
+func (msgs Messages) SideChatsSub(n int) string {
+	return Catalog.Format(msgs.locale, "sideChatsSub", map[string]any{"n": n})
+}
+
+// SideActivitySub says "agent subchats · {n}"
+// in the language the app shows.
+func SideActivitySub(n int) string {
+	return Catalog.Say("sideActivitySub", map[string]any{"n": n})
+}
+
+// SideActivitySub says "agent subchats · {n}"
+// in the language of msgs.
+func (msgs Messages) SideActivitySub(n int) string {
+	return Catalog.Format(msgs.locale, "sideActivitySub", map[string]any{"n": n})
+}
+
+// CommandCenterHint says "Solax — search tasks, agents, commands"
+// in the language the app shows.
+func CommandCenterHint() string {
+	return Catalog.Say("commandCenterHint", nil)
+}
+
+// CommandCenterHint says "Solax — search tasks, agents, commands"
+// in the language of msgs.
+func (msgs Messages) CommandCenterHint() string {
+	return Catalog.Format(msgs.locale, "commandCenterHint", nil)
+}
+
+// StatusWorking says "{n} working"
+// in the language the app shows.
+func StatusWorking(n int) string {
+	return Catalog.Say("statusWorking", map[string]any{"n": n})
+}
+
+// StatusWorking says "{n} working"
+// in the language of msgs.
+func (msgs Messages) StatusWorking(n int) string {
+	return Catalog.Format(msgs.locale, "statusWorking", map[string]any{"n": n})
+}
+
+// StatusNeedsYou says "{n} need you"
+// in the language the app shows.
+func StatusNeedsYou(n int) string {
+	return Catalog.Say("statusNeedsYou", map[string]any{"n": n})
+}
+
+// StatusNeedsYou says "{n} need you"
+// in the language of msgs.
+func (msgs Messages) StatusNeedsYou(n int) string {
+	return Catalog.Format(msgs.locale, "statusNeedsYou", map[string]any{"n": n})
+}
+
+// StatusMachines says "{online}/{total} machines"
+// in the language the app shows.
+func StatusMachines(online int, total int) string {
+	return Catalog.Say("statusMachines", map[string]any{"online": online, "total": total})
+}
+
+// StatusMachines says "{online}/{total} machines"
+// in the language of msgs.
+func (msgs Messages) StatusMachines(online int, total int) string {
+	return Catalog.Format(msgs.locale, "statusMachines", map[string]any{"online": online, "total": total})
+}
+
+// PromoteToTab says "Open in Editor Tab"
+// in the language the app shows.
+func PromoteToTab() string {
+	return Catalog.Say("promoteToTab", nil)
+}
+
+// PromoteToTab says "Open in Editor Tab"
+// in the language of msgs.
+func (msgs Messages) PromoteToTab() string {
+	return Catalog.Format(msgs.locale, "promoteToTab", nil)
+}
+
+// CloseTab says "Close Tab"
+// in the language the app shows.
+func CloseTab() string {
+	return Catalog.Say("closeTab", nil)
+}
+
+// CloseTab says "Close Tab"
+// in the language of msgs.
+func (msgs Messages) CloseTab() string {
+	return Catalog.Format(msgs.locale, "closeTab", nil)
+}
+
+// NoActivityYet says "No agent subchats yet."
+// in the language the app shows.
+func NoActivityYet() string {
+	return Catalog.Say("noActivityYet", nil)
+}
+
+// NoActivityYet says "No agent subchats yet."
+// in the language of msgs.
+func (msgs Messages) NoActivityYet() string {
+	return Catalog.Format(msgs.locale, "noActivityYet", nil)
+}
+
+// NoChatsYet says "No Super Chats yet."
+// in the language the app shows.
+func NoChatsYet() string {
+	return Catalog.Say("noChatsYet", nil)
+}
+
+// NoChatsYet says "No Super Chats yet."
+// in the language of msgs.
+func (msgs Messages) NoChatsYet() string {
+	return Catalog.Format(msgs.locale, "noChatsYet", nil)
+}
+
+// OpenAll says "Open page"
+// in the language the app shows.
+func OpenAll() string {
+	return Catalog.Say("openAll", nil)
+}
+
+// OpenAll says "Open page"
+// in the language of msgs.
+func (msgs Messages) OpenAll() string {
+	return Catalog.Format(msgs.locale, "openAll", nil)
+}
+
+// SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
+// in the language the app shows.
+func SubchatSteps(n int) string {
+	return Catalog.Say("subchatSteps", map[string]any{"n": n})
+}
+
+// SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
+// in the language of msgs.
+func (msgs Messages) SubchatSteps(n int) string {
+	return Catalog.Format(msgs.locale, "subchatSteps", map[string]any{"n": n})
+}
+
+// SideSuperChat says "Super Chat"
+// in the language the app shows.
+func SideSuperChat() string {
+	return Catalog.Say("sideSuperChat", nil)
+}
+
+// SideSuperChat says "Super Chat"
+// in the language of msgs.
+func (msgs Messages) SideSuperChat() string {
+	return Catalog.Format(msgs.locale, "sideSuperChat", nil)
+}
+
+// SideChatsUnifiedSub says "{super} super · {active} active"
+// in the language the app shows.
+func SideChatsUnifiedSub(super int, active int) string {
+	return Catalog.Say("sideChatsUnifiedSub", map[string]any{"super": super, "active": active})
+}
+
+// SideChatsUnifiedSub says "{super} super · {active} active"
+// in the language of msgs.
+func (msgs Messages) SideChatsUnifiedSub(super int, active int) string {
+	return Catalog.Format(msgs.locale, "sideChatsUnifiedSub", map[string]any{"super": super, "active": active})
+}
+
+// SideSavedWorkflows says "Saved workflows"
+// in the language the app shows.
+func SideSavedWorkflows() string {
+	return Catalog.Say("sideSavedWorkflows", nil)
+}
+
+// SideSavedWorkflows says "Saved workflows"
+// in the language of msgs.
+func (msgs Messages) SideSavedWorkflows() string {
+	return Catalog.Format(msgs.locale, "sideSavedWorkflows", nil)
+}
+
+// PanelInfo says "Info"
+// in the language the app shows.
+func PanelInfo() string {
+	return Catalog.Say("panelInfo", nil)
+}
+
+// PanelInfo says "Info"
+// in the language of msgs.
+func (msgs Messages) PanelInfo() string {
+	return Catalog.Format(msgs.locale, "panelInfo", nil)
+}
+
+// PanelRun says "Run"
+// in the language the app shows.
+func PanelRun() string {
+	return Catalog.Say("panelRun", nil)
+}
+
+// PanelRun says "Run"
+// in the language of msgs.
+func (msgs Messages) PanelRun() string {
+	return Catalog.Format(msgs.locale, "panelRun", nil)
+}
+
+// TaskInfoSection says "Task"
+// in the language the app shows.
+func TaskInfoSection() string {
+	return Catalog.Say("taskInfoSection", nil)
+}
+
+// TaskInfoSection says "Task"
+// in the language of msgs.
+func (msgs Messages) TaskInfoSection() string {
+	return Catalog.Format(msgs.locale, "taskInfoSection", nil)
+}
+
+// TaskDetailsSection says "Details"
+// in the language the app shows.
+func TaskDetailsSection() string {
+	return Catalog.Say("taskDetailsSection", nil)
+}
+
+// TaskDetailsSection says "Details"
+// in the language of msgs.
+func (msgs Messages) TaskDetailsSection() string {
+	return Catalog.Format(msgs.locale, "taskDetailsSection", nil)
+}
+
+// TaskActionsSection says "Actions"
+// in the language the app shows.
+func TaskActionsSection() string {
+	return Catalog.Say("taskActionsSection", nil)
+}
+
+// TaskActionsSection says "Actions"
+// in the language of msgs.
+func (msgs Messages) TaskActionsSection() string {
+	return Catalog.Format(msgs.locale, "taskActionsSection", nil)
+}
+
+// TaskViewTranscript says "View transcript"
+// in the language the app shows.
+func TaskViewTranscript() string {
+	return Catalog.Say("taskViewTranscript", nil)
+}
+
+// TaskViewTranscript says "View transcript"
+// in the language of msgs.
+func (msgs Messages) TaskViewTranscript() string {
+	return Catalog.Format(msgs.locale, "taskViewTranscript", nil)
+}
+
+// TaskFieldAgent says "Agent"
+// in the language the app shows.
+func TaskFieldAgent() string {
+	return Catalog.Say("taskFieldAgent", nil)
+}
+
+// TaskFieldAgent says "Agent"
+// in the language of msgs.
+func (msgs Messages) TaskFieldAgent() string {
+	return Catalog.Format(msgs.locale, "taskFieldAgent", nil)
+}
+
+// TaskFieldModel says "Model"
+// in the language the app shows.
+func TaskFieldModel() string {
+	return Catalog.Say("taskFieldModel", nil)
+}
+
+// TaskFieldModel says "Model"
+// in the language of msgs.
+func (msgs Messages) TaskFieldModel() string {
+	return Catalog.Format(msgs.locale, "taskFieldModel", nil)
+}
+
+// TaskFieldProject says "Project"
+// in the language the app shows.
+func TaskFieldProject() string {
+	return Catalog.Say("taskFieldProject", nil)
+}
+
+// TaskFieldProject says "Project"
+// in the language of msgs.
+func (msgs Messages) TaskFieldProject() string {
+	return Catalog.Format(msgs.locale, "taskFieldProject", nil)
+}
+
+// TaskFieldMachine says "Machine"
+// in the language the app shows.
+func TaskFieldMachine() string {
+	return Catalog.Say("taskFieldMachine", nil)
+}
+
+// TaskFieldMachine says "Machine"
+// in the language of msgs.
+func (msgs Messages) TaskFieldMachine() string {
+	return Catalog.Format(msgs.locale, "taskFieldMachine", nil)
+}
+
+// TaskFieldStarted says "Started"
+// in the language the app shows.
+func TaskFieldStarted() string {
+	return Catalog.Say("taskFieldStarted", nil)
+}
+
+// TaskFieldStarted says "Started"
+// in the language of msgs.
+func (msgs Messages) TaskFieldStarted() string {
+	return Catalog.Format(msgs.locale, "taskFieldStarted", nil)
+}
+
+// TaskFieldSession says "Session"
+// in the language the app shows.
+func TaskFieldSession() string {
+	return Catalog.Say("taskFieldSession", nil)
+}
+
+// TaskFieldSession says "Session"
+// in the language of msgs.
+func (msgs Messages) TaskFieldSession() string {
+	return Catalog.Format(msgs.locale, "taskFieldSession", nil)
 }

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
@@ -67,40 +69,106 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	confirm := &widget.Confirm{}
 
 	chatPage := chat.New(rem, sh.Open)
+	side := activity.New(rem, inb, store, sh.Open)
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
-	sh.AddNav(nav(route.Chat, "nav.chat", chatPage.Status))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:     "chats",
+		Group:  shell.RailWork,
+		Action: "nav.chat",
+		Path:   route.Chat,
+		Icon:   icon.NavChat,
+		Badge: func() shell.Badge {
+			if n := side.NeedsCount(); n > 0 {
+				return shell.Badge{Count: n, Mark: widget.MarkWarn}
+			}
+			return shell.Badge{Dot: chatPage.SidebarBusy(), Mark: widget.MarkAccent}
+		},
+		Subtitle: func() string {
+			sc, ac := len(rem.Chats()), side.ActiveCount()
+			if sc == 0 && ac == 0 {
+				return ""
+			}
+			return locales.SideChatsUnifiedSub(sc, ac)
+		},
+		Actions: chatPage.SidebarActions,
+		View: func(shown func(loc string) bool) {
+			chatPage.SidebarSection(shown)
+			ui.Box().Style(s.Height(6), s.NoShrink(true))
+			side.ViewMain(shown)
+		},
+		Dock: side.Dock,
+	})
 	cn.onSwitch(chatPage.Reset)
+	cn.onSwitch(side.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
 	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
 
-	side := activity.New(rem, inb, store, sh.Open)
-	sh.AddSection(side.View)
-	cn.onSwitch(side.Reset)
-
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
 	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
-	sh.AddNav(nav(route.Workflows, "nav.workflows", workflowsPage.Status))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:       "workflows",
+		Group:    shell.RailWork,
+		Action:   "nav.workflows",
+		Path:     route.Workflows,
+		Icon:     icon.NavWorkflows,
+		Badge:    func() shell.Badge { return shell.Badge{Dot: workflowsPage.SidebarWaiting(), Mark: widget.MarkWarn} },
+		Subtitle: workflowsPage.SidebarSubtitle,
+		Actions:  workflowsPage.SidebarActions,
+		OnSelect: rem.ReloadWorkflows,
+		View:     workflowsPage.Sidebar,
+	})
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
 	agentsPage := agents.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/agents", agentsPage.View)
-	sh.AddNav(nav(route.Agents, "nav.agents", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:       "agents",
+		Group:    shell.RailSetup,
+		Action:   "nav.agents",
+		Path:     route.Agents,
+		Icon:     icon.NavAgents,
+		Subtitle: agentsPage.SidebarSubtitle,
+		Actions:  agentsPage.SidebarActions,
+		View:     agentsPage.Sidebar,
+	})
 	cn.onSwitch(agentsPage.Reset)
 
 	projectsPage := projects.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/projects", projectsPage.View)
-	sh.AddNav(nav(route.Projects, "nav.projects", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:       "projects",
+		Group:    shell.RailSetup,
+		Action:   "nav.projects",
+		Path:     route.Projects,
+		Icon:     icon.NavProjects,
+		Subtitle: projectsPage.SidebarSubtitle,
+		Actions:  projectsPage.SidebarActions,
+		View:     projectsPage.Sidebar,
+	})
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, "/machines", machinesPage.View)
-	sh.AddNav(nav(route.Machines, "nav.machines", nil))
+	sh.AddSidebarView(shell.SidebarView{
+		ID:       "machines",
+		Group:    shell.RailSetup,
+		Action:   "nav.machines",
+		Path:     route.Machines,
+		Icon:     icon.NavMachines,
+		Badge:    func() shell.Badge { return shell.Badge{Count: machinesPage.SidebarPending(), Mark: widget.MarkWarn} },
+		Subtitle: machinesPage.SidebarSubtitle,
+		Actions:  machinesPage.SidebarActions,
+		View:     machinesPage.Sidebar,
+	})
 	cn.onSwitch(machinesPage.Reset)
+
+	sh.SetDefaultView("chats")
+	sh.OnNewTab(chatPage.NewChat)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
 		ChangeProfile: cn.changeProfile,
@@ -119,8 +187,4 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddOverlay(confirm.View)
 	cn.onSwitch(confirm.Reset)
 	return cn
-}
-
-func nav(path, action string, status func()) shell.NavItem {
-	return shell.NavItem{Path: path, Action: action, Icon: icon.Action(action), Status: status}
 }

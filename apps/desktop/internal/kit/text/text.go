@@ -95,7 +95,7 @@ func StateWord(state string) string {
 var actionTitles = map[string]func() string{
 	"settings.open":  locales.ActionSettings,
 	"palette.open":   locales.ActionGoTo,
-	"nav.chat":       locales.NavChat,
+	"nav.chat":       locales.NavChats,
 	"nav.workflows":  locales.NavWorkflows,
 	"nav.agents":     locales.NavAgents,
 	"nav.projects":   locales.NavProjects,
@@ -104,6 +104,7 @@ var actionTitles = map[string]func() string{
 	"nav.forward":    locales.ActionForward,
 	"sidebar.toggle": locales.ActionToggleSidebar,
 	"panel.toggle":   locales.ActionTogglePanel,
+	"tab.close":      locales.CloseTab,
 	"theme.toggle":   locales.ActionToggleDark,
 	"data.reload":    locales.ActionReload,
 }

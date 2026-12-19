@@ -100,7 +100,7 @@ func TestLists(t *testing.T) {
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
 	f.has(t, locales.SideNeedsYou(), "fix-until-pass", locales.TagAsks(), "Review the auth change", locales.TagFailed(),
-		locales.SideWorking(), "Add a README to the repo", "2:00",
+		locales.SideWorking(), "Add a README to the repo", "2:00", "coder · solax",
 		locales.SideToday(), "You are doing a README pass", "update-and-review")
 
 	f.click(t, "Review the auth change")
@@ -153,7 +153,7 @@ func TestWorkspaces(t *testing.T) {
 	f := open(t, snap)
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
-	f.has(t, locales.SideWorkspaces(), locales.SideAll(), "solax", "app", locales.SideTasks(4), locales.SideTasks(2))
+	f.has(t, locales.SideAll(), "solax", "app")
 
 	f.click(t, "solax")
 	f.has(t, "Add a README to the repo", "Fix the build", locales.SideNeedsYou(), "Review the auth change", "fix-until-pass")
@@ -283,5 +283,34 @@ func TestInitial(t *testing.T) {
 		if got := initial(in); got != want {
 			t.Errorf("initial(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestCollapsibleSectionsAndDock(t *testing.T) {
+	now := midday()
+	snap := remotetest.Snapshot(now)
+	snap.Tasks = append(snap.Tasks, protocol.Task{
+		ID: "tsk_y", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "done",
+		Title: "Yesterday task", CreatedAt: now.AddDate(0, 0, -1), UpdatedAt: now.AddDate(0, 0, -1),
+	})
+	f := open(t, snap)
+	f.inb.MarkUnread("tsk_2")
+	f.tt.Frame()
+
+	f.has(t, locales.SideWorking(), "Add a README to the repo", locales.SideYesterday(), locales.SideSavedWorkflows())
+	f.lacks(t, "Yesterday task")
+
+	f.click(t, locales.SideWorking())
+	f.lacks(t, "Add a README to the repo")
+	f.click(t, locales.SideWorking())
+	f.has(t, "Add a README to the repo")
+
+	f.click(t, locales.SideYesterday())
+	f.has(t, "Yesterday task")
+
+	f.click(t, locales.SideSavedWorkflows())
+	f.click(t, "fix-until-pass")
+	if !slices.Contains(f.opened, route.Workflow("wfl_1")) && !slices.Contains(f.opened, route.Workflow("fix-until-pass")) {
+		t.Fatalf("clicking workflow failed: %q", f.opened)
 	}
 }

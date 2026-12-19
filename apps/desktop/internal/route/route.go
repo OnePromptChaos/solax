@@ -29,6 +29,17 @@ const taskPrefix = "/tasks/"
 
 func Task(id string) string { return taskPrefix + url.PathEscape(id) }
 
+func TaskInfo(id string) string { return Task(id) + "?tab=info" }
+
+func IsTaskInfo(loc string) bool {
+	u, err := url.Parse(loc)
+	if err != nil {
+		return false
+	}
+	_, ok := TaskID(u.Path)
+	return ok && u.Query().Get("tab") == "info"
+}
+
 func TaskID(path string) (string, bool) { return lastPart(path, taskPrefix) }
 
 const workflowPrefix = "/workflows/"

@@ -74,7 +74,7 @@ func TestPagesInChinese(t *testing.T) {
 		{route.Agents, []string{"还没有 Agent。", "新建 Agent"}},
 		{route.Projects, []string{"还没有项目。", "新建项目"}},
 		{route.Machines, []string{"还没有机器", "添加机器", "刷新"}},
-		{route.Settings, []string{"外观", "语言", "跟随系统", "保存并连接"}},
+		{route.Settings, []string{"外观", "字号", "12", "重置", "语言", "跟随系统", "保存并连接"}},
 		{route.Task("tsk_1"), []string{"无法连接服务器", "打开设置"}},
 	} {
 		t.Run(tc.loc, func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		click string
 		want  []string
 	}{
-		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "工作区", "全部", "需要你处理", "等你回答", "进行中", "今天", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
+		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "对话", "超级对话", "工作区", "全部", "需要你处理", "等你回答", "进行中", "今天", "详情", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
 		{"agents", func(cn *connector) { cn.sh.Replace(route.Agents) }, "", []string{"执行 Agent", "模型", "运行中", "空闲"}},
 		{"agent", func(cn *connector) { cn.sh.Replace(route.Agent("coder")) }, "", []string{"在线", "当前", "并发上限", "运行时默认值", "设为 Solax", "派活依据", "指令", "删除 coder"}},
 		{"new-agent", func(cn *connector) { cn.sh.Replace(route.Agents) }, "新建 Agent", []string{"新建 Agent", "名称", "运行位置", "运行时", "描述", "指令", "添加 Agent"}},
@@ -143,6 +143,7 @@ func TestLocalizedSelectValues(t *testing.T) {
 		values                            []string
 		label                             func(string) string
 	}{
+		{"theme", theme.GitHub, "GitHub", "VS Code Default", theme.VSCode, theme.Names, theme.Label},
 		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -130,21 +130,21 @@ func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
 	case blockUser:
 		ui.Row().Style(s.Justify(s.End), s.Padding(0, 0, 0, 96)).Children(func() {
 			ui.Text(func() string { return blk.Get().text }).Selectable().Style(
-				s.FontSize(14), s.LineHeight(1.5), s.TextColor(theme.Text),
+				theme.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.Text),
 				s.Padding(8, 14), s.Radius(16), s.Background(theme.Chip), s.MinWidth(0),
 			)
 		})
 	case blockReply:
 		ui.Column().Selectable().Children(func() {
-			if blk.Peek().live {
-				markdown.Stream(
-					func() string { return blk.Get().text },
-					func() bool { return !blk.Get().live },
-					&replyMarkdown,
-				)
-				return
-			}
-			markdown.View(func() string { return blk.Get().text }, &replyMarkdown)
+			ui.DynamicOn(theme.BaseFontSize, func(size int) {
+				opts := markdown.Options{Theme: &markdown.Theme{FontSize: float32(size)}, LinkMenu: localFileMenu}
+				body := func() string { return blk.Get().text }
+				if blk.Peek().live {
+					markdown.Stream(body, func() bool { return !blk.Get().live }, &opts)
+					return
+				}
+				markdown.View(body, &opts)
+			})
 		})
 	case blockSteps:
 		v.stepsView(key, blk)
@@ -163,7 +163,7 @@ func noteView(blk *ui.Memo[Block]) {
 			widget.StatusIcon("failed", true, 14)
 		})
 		ui.Text(func() string { return blk.Get().text }).Selectable().Style(
-			s.FontSize(12.5), s.MinWidth(0),
+			theme.FontSize(12.5), s.MinWidth(0),
 			s.TextColor(func() s.Color {
 				pal := theme.For()
 				if blk.Get().warn {
@@ -274,7 +274,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string { return info.Get().name }).Style(
-					s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
+					theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
 					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				)
 				ui.Show(func() bool { return info.Get().state != "" }, func() {
@@ -286,7 +286,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			})
 			ui.Show(func() bool { return info.Get().detail != "" }, func() {
 				ui.Text(func() string { return info.Get().detail }).Style(
-					s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
+					theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
 					s.Ellipsis("…"), s.MinWidth(0),
 					s.MaxLines(func() int {
 						if info.Get().question {
@@ -299,7 +299,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 16)).Children(func() {
 			ui.Text(func() string { return info.Get().action }).Style(
-				s.FontSize(12.5), s.FontWeight(500), s.SingleLine(true),
+				theme.FontSize(12.5), s.FontWeight(500), s.SingleLine(true),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
 					return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
@@ -341,7 +341,7 @@ func (v *Viewer) stepsView(key string, blk *ui.Memo[Block]) {
 	tr.Children(func() {
 		stepIcons(blk)
 		ui.Text(func() string { return stepsTitle(blk.Get()) }).Style(
-			s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			theme.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
@@ -469,7 +469,7 @@ func stepIcon(st step) *ui.SVG {
 func workingView() {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(2, 0)).Children(func() {
 		widget.StatusIcon("running", false, 12)
-		ui.Text(locales.ChatWorking()).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true))
+		ui.Text(locales.ChatWorking()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true))
 	})
 }
 
@@ -482,10 +482,10 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 					return locales.ThinkingNow()
 				}
 				return thoughtFor(cur.took)
-			}).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text))
+			}).Style(theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text))
 			ui.Show(func() bool { return st.Get().text != "" }, func() {
 				ui.Text(func() string { return st.Get().text }).Selectable().Style(
-					s.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted),
+					theme.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted),
 				)
 			})
 		})
@@ -499,17 +499,17 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 
 	head := func(open *ui.Signal[bool]) {
 		ui.Text(func() string { return toolVerb(st.Get()) }).Style(
-			s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
+			theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
 		)
 		ui.Text(func() string { return toolArg(st.Get()) }).Style(
-			s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 		)
 		ui.Show(func() bool { return st.Get().running() }, func() {
 			widget.StatusIcon("running", false, 11)
 		}, func() {
 			ui.Show(func() bool { return failed(st.Get()) }, func() {
 				ui.Text(func() string { return failure(st.Get()) }).Style(
-					s.FontSize(11.5), s.TextColor(theme.Danger), s.SingleLine(true), s.NoShrink(true),
+					theme.FontSize(11.5), s.TextColor(theme.Danger), s.SingleLine(true), s.NoShrink(true),
 				)
 			})
 		})
@@ -518,7 +518,7 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 			return cur.took >= time.Second && !cur.running()
 		}, func() {
 			ui.Text(func() string { return seconds(st.Get().took) }).Style(
-				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 			)
 		})
 		if open != nil {
@@ -552,12 +552,12 @@ func (v *Viewer) stepView(id string, st *ui.Memo[step]) {
 					call := st.Get().call
 					for _, c := range fileChanges(call) {
 						ui.Text(changeLine(c)).Selectable().Style(
-							s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextMuted),
+							s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextMuted),
 						)
 					}
 					if out := toolOutput(call); out != "" {
 						ui.Text(out).Selectable().Style(
-							s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.4), s.TextColor(theme.Text), s.MaxLines(24),
+							s.Font("monospace"), theme.FontSize(11.5), s.LineHeight(1.4), s.TextColor(theme.Text), s.MaxLines(24),
 						)
 					}
 				})
@@ -596,9 +596,6 @@ func failure(st step) string {
 	}
 	return locales.StateFailed()
 }
-
-// Keep the default click behavior for web links and document anchors.
-var replyMarkdown = markdown.Options{LinkMenu: localFileMenu}
 
 func localLinkPath(dest string) (string, bool) {
 	u, err := url.Parse(strings.TrimSpace(dest))

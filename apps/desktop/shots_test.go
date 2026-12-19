@@ -127,10 +127,10 @@ func TestShots(t *testing.T) {
 				cn.sh.Replace(route.Workflow("wfl_2"))
 				followSample(cn)
 			},
-			"workflow-run-rail":    func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
-			"workflow-failed-rail": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
-			"workflow-failed":      func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_4")) },
-			"workflow-start":       func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_5")) },
+			"workflow-run-rail":      func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
+			"workflow-failed-rail":   func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
+			"workflow-failed":        func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_4")) },
+			"workflow-start":         func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_5")) },
 			"workflow-saved":         func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
 			"workflow-saved-wide":    func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
 			"workflow-saved-inspect": func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
@@ -143,7 +143,7 @@ func TestShots(t *testing.T) {
 					w := protocol.Workflow{
 						ID: "wfl_6", Name: saved.Name, Title: saved.Name, RequestedBy: "super",
 						State: protocol.WorkflowPending, Source: saved.Source, Meta: saved.Meta,
-						Args: json.RawMessage(`{"goal":"Add OAuth login","branch":"feat/oauth","maxRounds":3}`),
+						Args:      json.RawMessage(`{"goal":"Add OAuth login","branch":"feat/oauth","maxRounds":3}`),
 						CreatedAt: now, UpdatedAt: now,
 					}
 					s.Workflows.Runs = append([]protocol.Workflow{w}, s.Workflows.Runs...)
@@ -153,6 +153,27 @@ func TestShots(t *testing.T) {
 					s.Sessions["ses_s"] = ses
 				})
 				cn.sh.Open(route.Workflow("wfl_6"))
+			},
+			"workbench-chats": func(cn *connector) {
+				cn.sh.ShowView("chats")
+				cn.sh.Open(route.Agent("coder"))
+				cn.sh.Open(route.Chat)
+				cn.sh.Open(route.Task("tsk_1"))
+			},
+			"workbench-agents": func(cn *connector) {
+				cn.sh.ShowView("agents")
+				cn.sh.Open(route.Agent("coder"))
+				cn.sh.Open(route.Task("tsk_1"))
+			},
+			"workbench-promoted": func(cn *connector) {
+				cn.sh.Run("sidebar.toggle")
+				cn.sh.OpenInTab(route.Task("tsk_1"))
+				cn.sh.Open(route.Workflow("wfl_1"))
+			},
+			"workbench-info": func(cn *connector) {
+				cn.sh.ShowView("chats")
+				cn.sh.Open(route.Chat)
+				cn.sh.Open(route.TaskInfo("tsk_3"))
 			},
 		}
 		drive := map[string]func(*connector, *ui.Tester) error{

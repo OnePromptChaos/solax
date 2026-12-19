@@ -50,11 +50,21 @@ func (m RuntimeModel) Tip() string {
 	return locales.RuntimeModelTip(string(m.Runtime), model, effort)
 }
 
+const (
+	metaFont     = 12.5
+	metaIcon     = 13
+	chipGap      = 5
+	modelIcon    = 12
+	modelPadding = 5
+	modelChevron = 8
+	overrideDot  = 5
+)
+
 func MetaItem(svg func() *ui.SVG, label func() string, attrs ...s.Attr) ui.Element {
-	return ui.Row().Style(append([]s.Attr{s.Gap(5), s.Align(s.Center), s.MinWidth(0)}, attrs...)...).Children(func() {
-		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
+	return ui.Row().Style(append([]s.Attr{s.Gap(chipGap), s.Align(s.Center), s.MinWidth(0)}, attrs...)...).Children(func() {
+		ui.Icon(svg).Style(s.Width(metaIcon), s.Height(metaIcon), s.TextColor(theme.TextMuted), s.NoShrink(true))
 		ui.Text(label).Selectable().Style(
-			s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+			theme.FontSize(metaFont), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 		)
 	})
 }
@@ -66,26 +76,40 @@ func RuntimeChip(k protocol.Kind) ui.Element {
 	).Children(func() {
 		ui.Icon(icon.Runtime(k)).Style(s.Width(11), s.Height(11), s.NoShrink(true), s.TextColor(theme.TextMuted))
 		ui.Text(string(k)).Style(
-			s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.TextColor(theme.TextMuted),
+			theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.TextColor(theme.TextMuted),
 		)
 	})
 }
 
+type modelLabel struct {
+	name, effort string
+}
+
+func (m RuntimeModel) label() modelLabel {
+	return modelLabel{name: m.name(), effort: m.Effort}
+}
+
 func ModelChip(get func() RuntimeModel) {
 	m := ui.NewMemo(get)
+	modelChip(m, func() modelLabel { return m.Get().label() })
+}
+
+func modelChip(m *ui.Memo[RuntimeModel], label func() modelLabel) {
 	ui.Show(func() bool { return m.Get() != RuntimeModel{} }, func() {
 		ui.Row().Key("runtime-model").Tooltip(func() string { return m.Get().Tip() }).Style(
-			s.Gap(5), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(240),
+			s.Gap(chipGap), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(240),
 		).Children(func() {
 			ui.Icon(func() *ui.SVG { return icon.Runtime(m.Get().Runtime) }).Style(
-				s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(theme.TextMuted),
+				s.Width(modelIcon), s.Height(modelIcon), s.NoShrink(true), s.TextColor(theme.TextMuted),
 			)
-			ui.Text(func() string { return m.Get().name() }).Style(
-				s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-			)
-			ui.Show(func() bool { return m.Get().Effort != "" }, func() {
-				ui.Text(func() string { return "· " + m.Get().Effort }).Style(
-					s.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true),
+			ui.Show(func() bool { return label().name != "" }, func() {
+				ui.Text(func() string { return label().name }).Style(
+					theme.FontSize(metaFont), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				)
+			})
+			ui.Show(func() bool { return label().effort != "" }, func() {
+				ui.Text(func() string { return "· " + label().effort }).Style(
+					theme.FontSize(metaFont), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true),
 				)
 			})
 		})
@@ -93,14 +117,23 @@ func ModelChip(get func() RuntimeModel) {
 }
 
 type SessionConfigSpec struct {
+	label    func() modelLabel
 	Model    func() RuntimeModel
 	Models   func() []protocol.ModelInfo
 	Editable func() bool
 	Apply    func(configID acp.SessionConfigID, value string, done func(error))
 }
 
+func (spec SessionConfigSpec) canEdit(m RuntimeModel) bool {
+	return m.Runtime != "" && spec.Editable != nil && spec.Apply != nil && spec.Editable()
+}
+
 func SessionConfigChip(spec SessionConfigSpec) {
 	m := ui.NewMemo(spec.Model)
+	label := spec.label
+	if label == nil {
+		label = func() modelLabel { return m.Get().label() }
+	}
 	modelsOf := func() []protocol.ModelInfo {
 		if spec.Models == nil {
 			return nil
@@ -108,7 +141,7 @@ func SessionConfigChip(spec SessionConfigSpec) {
 		return spec.Models()
 	}
 	editable := ui.NewMemo(func() bool {
-		return m.Get().Runtime != "" && spec.Editable != nil && spec.Apply != nil && spec.Editable()
+		return spec.canEdit(m.Get())
 	})
 	open := ui.NewSignal(false)
 	draftModel := ui.NewSignal("")
@@ -205,7 +238,7 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				}
 				return tip + "\n" + locales.SessionConfigTip()
 			}).Style(
-				s.Height(24), s.Padding(0, 7), s.Radius(6), s.Gap(5), s.Align(s.Center),
+				s.Height(24), s.Padding(0, modelPadding), s.Radius(6), s.Gap(chipGap), s.Align(s.Center),
 				s.NoShrink(true), s.MaxWidth(260), s.Cursor(s.CursorPointer),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond}, Colors: true}),
 				s.Dynamic(func() s.Attr {
@@ -229,21 +262,23 @@ func SessionConfigChip(spec SessionConfigSpec) {
 			})
 			trigger.Children(func() {
 				ui.Icon(func() *ui.SVG { return icon.Runtime(m.Get().Runtime) }).Style(
-					s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(theme.TextMuted),
+					s.Width(modelIcon), s.Height(modelIcon), s.NoShrink(true), s.TextColor(theme.TextMuted),
 				)
-				ui.Text(func() string { return m.Get().name() }).Style(
-					s.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-					s.Dynamic(func() s.Attr {
-						pal := theme.For()
-						if m.Get().ModelOverride {
-							return s.Of(s.TextColor(pal.Text), s.FontWeight(500))
-						}
-						return s.TextColor(pal.TextMuted)
-					}),
-				)
-				ui.Show(func() bool { return m.Get().Effort != "" }, func() {
-					ui.Text(func() string { return "· " + m.Get().Effort }).Style(
-						s.FontSize(12.5), s.SingleLine(true), s.NoShrink(true),
+				ui.Show(func() bool { return label().name != "" }, func() {
+					ui.Text(func() string { return label().name }).Style(
+						theme.FontSize(metaFont), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							if m.Get().ModelOverride {
+								return s.Of(s.TextColor(pal.Text), s.FontWeight(500))
+							}
+							return s.TextColor(pal.TextMuted)
+						}),
+					)
+				})
+				ui.Show(func() bool { return label().effort != "" }, func() {
+					ui.Text(func() string { return "· " + label().effort }).Style(
+						theme.FontSize(metaFont), s.SingleLine(true), s.NoShrink(true),
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
 							if m.Get().EffortOverride {
@@ -255,11 +290,11 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				})
 				ui.Show(func() bool { return m.Get().overridden() }, func() {
 					ui.Box().Key("override-dot").Style(
-						s.Width(5), s.Height(5), s.Radius(3), s.Background(theme.Accent), s.NoShrink(true),
+						s.Width(overrideDot), s.Height(overrideDot), s.Radius(3), s.Background(theme.Accent), s.NoShrink(true),
 					)
 				})
 				ui.Icon(icon.Chevron).Style(
-					s.Width(8), s.Height(8), s.TextColor(theme.TextFaint), s.NoShrink(true),
+					s.Width(modelChevron), s.Height(modelChevron), s.TextColor(theme.TextFaint), s.NoShrink(true),
 					s.Dynamic(func() s.Attr {
 						if open.Get() {
 							return s.Rotate(90)
@@ -276,7 +311,7 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				)
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(locales.SessionConfigTitle()).Style(
-						s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true),
+						theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true),
 					)
 					ui.DynamicOn(func() protocol.Kind { return m.Get().Runtime }, func(k protocol.Kind) {
 						if k != "" {
@@ -293,7 +328,7 @@ func SessionConfigChip(spec SessionConfigSpec) {
 								return s.Of(s.TextColor(pal.Accent), s.Hover(s.Background(pal.RowHover)))
 							}),
 						).OnClick(resetAll).Children(func() {
-							ui.Text(locales.SessionConfigReset()).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+							ui.Text(locales.SessionConfigReset()).Style(theme.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 						})
 					})
 				})
@@ -351,15 +386,15 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				})
 
 				ui.Show(func() bool { return errText.Get() != "" }, func() {
-					ui.Text(errText.Get).Style(s.FontSize(12), s.TextColor(theme.Danger), s.LineHeight(1.35))
+					ui.Text(errText.Get).Style(theme.FontSize(12), s.TextColor(theme.Danger), s.LineHeight(1.35))
 				})
 
 				ui.Text(locales.SessionConfigNote()).Style(
-					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.LineHeight(1.35),
+					theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.LineHeight(1.35),
 				)
 			}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 		}, func() {
-			ModelChip(m.Get)
+			modelChip(m, label)
 		})
 	})
 }
@@ -410,7 +445,7 @@ func ModelField(value *ui.Signal[string], models []protocol.ModelInfo, placehold
 	})
 	trigger.Children(func() {
 		ui.Text(label).Style(
-			s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				if strings.TrimSpace(value.Get()) == "" {
@@ -508,7 +543,7 @@ func modelListView(spec modelListSpec) {
 				modelRow("custom-input", locales.ModelUseCustom(custom), "", false, isDisabled, func() { spec.OnPick(custom) })
 			}
 			if q != "" && len(matched) == 0 && exact {
-				ui.Text(locales.ModelNoMatch()).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.Padding(6, 8))
+				ui.Text(locales.ModelNoMatch()).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.Padding(6, 8))
 			}
 		})
 	})
@@ -528,7 +563,7 @@ func modelRow(key, title, sub string, active bool, disabled func() bool, onClick
 	).OnClick(onClick).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(title).Style(
-				s.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
 					if active {
@@ -539,13 +574,13 @@ func modelRow(key, title, sub string, active bool, disabled func() bool, onClick
 			)
 			if sub != "" {
 				ui.Text(sub).Style(
-					s.FontSize(11), s.Font("monospace"), s.TextColor(theme.TextFaint),
+					theme.FontSize(11), s.Font("monospace"), s.TextColor(theme.TextFaint),
 					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				)
 			}
 		})
 		if active {
-			ui.Text("✓").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(theme.Accent), s.NoShrink(true))
+			ui.Text("✓").Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Accent), s.NoShrink(true))
 		}
 	})
 }
@@ -605,7 +640,7 @@ func filterModels(models []protocol.ModelInfo, query string) []protocol.ModelInf
 
 func configFieldHeader(label string, overridden func() bool) {
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true))
 		ui.Spacer()
 		ui.Text(func() string {
 			if overridden() {
@@ -613,7 +648,7 @@ func configFieldHeader(label string, overridden func() bool) {
 			}
 			return locales.SessionConfigDefault()
 		}).Style(
-			s.FontSize(11.5), s.SingleLine(true),
+			theme.FontSize(11.5), s.SingleLine(true),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				if overridden() {
@@ -626,7 +661,7 @@ func configFieldHeader(label string, overridden func() bool) {
 }
 
 func effortPill(key, label string, active bool, disabled func() bool, onClick func()) {
-	ui.ButtonBase().Key("effort-" + key).Label(label).Disabled(disabled).Style(
+	ui.ButtonBase().Key("effort-"+key).Label(label).Disabled(disabled).Style(
 		s.Height(24), s.Padding(0, 9), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(0.45)),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 80 * time.Millisecond}, Colors: true}),
@@ -641,7 +676,7 @@ func effortPill(key, label string, active bool, disabled func() bool, onClick fu
 			)
 		}),
 	).OnClick(onClick).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 	})
 }
 
@@ -670,10 +705,10 @@ func effortOptions(m RuntimeModel, models []protocol.ModelInfo) []string {
 func ModelText(m RuntimeModel) {
 	ui.Row().Tooltip(m.Tip()).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
 		ui.Text(m.name()).Style(
-			s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+			theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 		)
 		if m.Effort != "" {
-			ui.Text("· "+m.Effort).Style(s.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+			ui.Text("· "+m.Effort).Style(theme.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 }

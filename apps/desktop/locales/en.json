@@ -90,18 +90,6 @@
   "@runtimeModelTip": {
     "description": "Tooltip of the runtime, model and reasoning effort of an agent, next to the send button."
   },
-  "chatSuggestionReadme": "Ask coder to add a README to the repo",
-  "@chatSuggestionReadme": {
-    "description": "Sent to Solax as is when clicked."
-  },
-  "chatSuggestionDoing": "What are my agents doing?",
-  "@chatSuggestionDoing": {
-    "description": "Sent to Solax as is when clicked."
-  },
-  "chatSuggestionFailed": "Which tasks failed today?",
-  "@chatSuggestionFailed": {
-    "description": "Sent to Solax as is when clicked."
-  },
   "chatNoSolaxTitle": "Solax is not set up yet",
   "chatNoSolaxDetail": "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your machines, or choose the agent that is Solax.",
   "chatEmptyTitle": "What should your agents do?",
@@ -184,7 +172,7 @@
   "inUse": "In use",
   "look": "Look",
   "theme": "Theme",
-  "themeHelp": "Graphite is the default. The others are Kero's themes.",
+  "themeHelp": "Both themes support light and dark modes.",
   "appearance": "Appearance",
   "appearanceSystem": "System",
   "@appearanceSystem": {
@@ -192,6 +180,16 @@
   },
   "appearanceLight": "Light",
   "appearanceDark": "Dark",
+  "fontSize": "Font size",
+  "fontSizeHelp": "Adjust text across the app. The default is {size} pt.",
+  "@fontSizeHelp": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "resetFontSize": "Reset",
   "language": "Language",
   "languageSystem": "System",
   "@languageSystem": {
@@ -915,5 +913,95 @@
   "sideEmptyInFor": "No tasks for {agent} in {project} yet",
   "sideFilterWorkspaces": "Filter by workspace",
   "sideFilterAgents": "Filter by agent",
-  "clearFilter": "Clear filter"
+  "clearFilter": "Clear filter",
+  "navChats": "Chats",
+  "@navChats": {
+    "description": "Activity Bar view for Super Agent chat threads."
+  },
+  "navActivity": "Activity",
+  "@navActivity": {
+    "description": "Activity Bar view for coding agent subchats and workflow runs."
+  },
+  "sideChatsSub": "Super Chat · {n}",
+  "@sideChatsSub": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sideActivitySub": "agent subchats · {n}",
+  "@sideActivitySub": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "commandCenterHint": "Solax — search tasks, agents, commands",
+  "statusWorking": "{n} working",
+  "@statusWorking": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "statusNeedsYou": "{n} need you",
+  "@statusNeedsYou": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "statusMachines": "{online}/{total} machines",
+  "@statusMachines": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "promoteToTab": "Open in Editor Tab",
+  "closeTab": "Close Tab",
+  "noActivityYet": "No agent subchats yet.",
+  "noChatsYet": "No Super Chats yet.",
+  "openAll": "Open page",
+  "subchatSteps": "{n, plural, one {# agent subchat} other {# agent subchats}}",
+  "@subchatSteps": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "sideSuperChat": "Super Chat",
+  "sideChatsUnifiedSub": "{super} super · {active} active",
+  "@sideChatsUnifiedSub": {
+    "placeholders": {
+      "super": {
+        "type": "int"
+      },
+      "active": {
+        "type": "int"
+      }
+    }
+  },
+  "sideSavedWorkflows": "Saved workflows",
+  "panelInfo": "Info",
+  "panelRun": "Run",
+  "taskInfoSection": "Task",
+  "taskDetailsSection": "Details",
+  "taskActionsSection": "Actions",
+  "taskViewTranscript": "View transcript",
+  "taskFieldAgent": "Agent",
+  "taskFieldModel": "Model",
+  "taskFieldProject": "Project",
+  "taskFieldMachine": "Machine",
+  "taskFieldStarted": "Started",
+  "taskFieldSession": "Session"
 }

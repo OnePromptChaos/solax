@@ -59,8 +59,8 @@ func (cf *Confirm) View() {
 				}
 			}
 			ui.Shortcut(0, ui.KeyEnter, accept)
-			ui.Text(q.Title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text))
-			ui.Text(q.Detail).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.LineHeight(1.45))
+			ui.Text(q.Title).Style(theme.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text))
+			ui.Text(q.Detail).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.LineHeight(1.45))
 			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(16, 0, 0, 0)).Children(func() {
 				keep := q.Keep
 				if keep == "" {

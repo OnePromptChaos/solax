@@ -96,8 +96,8 @@ func TestActions(t *testing.T) {
 	if !tt.HasText(locales.FieldServerURL()) {
 		t.Fatalf("settings page not shown: %q", tt.Texts())
 	}
-	if tt.HasText(locales.NavMachines()) {
-		t.Fatal("sidebar still shows after it hid")
+	if tt.HasText(locales.NoChatsYet()) {
+		t.Fatal("sidebar content still shows after it hid")
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()
@@ -152,6 +152,40 @@ func TestLauncher(t *testing.T) {
 	tt.Frame()
 	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines {
 		t.Fatalf("the launcher opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
+	}
+	checkClean(t, tt)
+}
+
+func TestSidebarExplorers(t *testing.T) {
+	cn := sampleConnector(t)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+
+	cn.sh.ShowView("workflows")
+	tt.Frame()
+	if !tt.HasText("fix-until-pass") || !tt.HasText(locales.WorkflowSaved()) {
+		t.Fatalf("workflows sidebar missing items: %q", tt.Texts())
+	}
+
+	cn.sh.ShowView("agents")
+	tt.Frame()
+	if !tt.HasText("coder") || !tt.HasText(locales.AgentsWorkers()) {
+		t.Fatalf("agents sidebar missing items: %q", tt.Texts())
+	}
+	mustClick(t, tt, "coder")
+	if cn.sh.Location() != route.Agent("coder") {
+		t.Fatalf("clicking coder in sidebar opened %q", cn.sh.Location())
+	}
+
+	cn.sh.ShowView("projects")
+	tt.Frame()
+	if !tt.HasText("solax") || !tt.HasText("app") {
+		t.Fatalf("projects sidebar missing items: %q", tt.Texts())
+	}
+
+	cn.sh.ShowView("machines")
+	tt.Frame()
+	if !tt.HasText("build-box") || !tt.HasText(locales.MachinesApproved()) {
+		t.Fatalf("machines sidebar missing items: %q", tt.Texts())
 	}
 	checkClean(t, tt)
 }

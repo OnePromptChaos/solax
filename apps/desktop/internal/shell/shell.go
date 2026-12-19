@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
@@ -19,6 +22,33 @@ const (
 	Main Pane = iota
 	Detail
 )
+
+type RailGroup int
+
+const (
+	RailWork RailGroup = iota
+	RailSetup
+)
+
+type Badge struct {
+	Count int
+	Dot   bool
+	Mark  widget.Mark
+}
+
+type SidebarView struct {
+	ID       string
+	Group    RailGroup
+	Action   string
+	Path     string
+	Icon     *ui.SVG
+	Badge    func() Badge
+	Subtitle func() string
+	Actions  func()
+	View     func(shown func(loc string) bool)
+	Dock     func(shown func(loc string) bool)
+	OnSelect func()
+}
 
 type Page func(r *ui.Route)
 
@@ -37,9 +67,15 @@ type page struct {
 	view    Page
 }
 
+type placeKey struct {
+	Location string
+	Detail   string
+}
+
 type place struct {
-	Location string `json:"location,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+	Location string   `json:"location,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Tabs     []string `json:"tabs,omitempty"`
 }
 
 type Shell struct {
@@ -47,26 +83,32 @@ type Shell struct {
 	inb   *inbox.State
 	store *local.Store
 
-	win     *mygo.Window
-	main    *ui.Signal[*ui.Router]
-	gen     *ui.Signal[int]
-	last    place
-	errLoc  string
-	banner  *ui.Signal[string]
-	focused bool
+	win      *mygo.Window
+	main     *ui.Signal[*ui.Router]
+	tabs     *ui.Signal[[]string]
+	promoted map[string]bool
+	onNewTab func()
+	gen      *ui.Signal[int]
+	last     place
+	errLoc   string
+	banner   *ui.Signal[string]
+	focused  bool
 
 	panel panel
 
 	look          look
 	themeSig      *ui.Signal[string]
 	appearanceSig *ui.Signal[string]
+	fontSizeSig   *ui.Signal[int]
 	sidebarWidth  *ui.Signal[float32]
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
+	activeView    *ui.Signal[string]
 	lang          string
 	langSig       *ui.Signal[string]
 
 	pages    []page
+	views    []SidebarView
 	nav      []NavItem
 	sections []Section
 	overlays []func()
@@ -83,25 +125,31 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	sh := &Shell{
 		rem: rem, inb: inb, store: store, focused: true, badge: -1,
 		main:          ui.NewSignal[*ui.Router](nil),
+		tabs:          ui.NewSignalFunc([]string(nil), slices.Equal),
+		promoted:      map[string]bool{},
 		gen:           ui.NewSignal(0),
 		banner:        ui.NewSignal(""),
 		panel:         newPanel(),
 		look:          l,
 		themeSig:      ui.NewSignal(l.Theme),
 		appearanceSig: ui.NewSignal(l.Appearance),
+		fontSizeSig:   ui.NewSignal(l.FontSize),
 		sidebarWidth:  ui.NewSignal(l.SidebarWidth),
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
+		activeView:    ui.NewSignal(l.ActiveView),
 		langSig:       ui.NewSignal(""),
 		handlers:      map[string]func(){},
 		sendNote:      func(string, string, string) {},
 		setBadge:      func(int) {},
 	}
 	theme.Set(l.Theme)
+	theme.SetFontSize(l.FontSize)
 	sh.restore()
 	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
-	sh.Handle("panel.toggle", sh.panel.toggle)
+	sh.Handle("panel.toggle", sh.togglePanel)
+	sh.Handle("tab.close", func() { sh.CloseTab(sh.Location()) })
 	sh.Handle("theme.toggle", sh.toggleDark)
 	sh.Handle("data.reload", sh.rem.Reload)
 	sh.Handle("nav.back", func() { sh.main.Peek().Back() })
@@ -117,6 +165,78 @@ func newRouter(loc string) *ui.Router {
 
 func (sh *Shell) Add(pane Pane, pattern string, view Page) {
 	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
+}
+
+func (sh *Shell) AddSidebarView(v SidebarView) {
+	sh.views = append(sh.views, v)
+	if sh.activeView.Peek() == "" {
+		sh.activeView.Set(v.ID)
+	}
+	if v.Action != "" {
+		id, path := v.ID, v.Path
+		sh.Handle(v.Action, func() {
+			sh.ShowView(id)
+			if path != "" {
+				sh.Open(path)
+			}
+		})
+	}
+}
+
+func (sh *Shell) SetDefaultView(id string) {
+	if sh.look.ActiveView == "" {
+		sh.activeView.Set(id)
+	}
+}
+
+func (sh *Shell) ActiveView() string { return sh.activeView.Peek() }
+
+func (sh *Shell) ShowView(id string) {
+	v, ok := sh.lookupView(id)
+	if !ok {
+		return
+	}
+	changed := sh.activeView.Peek() != id
+	sh.look.ActiveView = id
+	sh.look.SidebarHidden = false
+	sh.activeView.Set(id)
+	sh.saveLook()
+	if changed && v.OnSelect != nil {
+		v.OnSelect()
+	}
+}
+
+func (sh *Shell) togglePanel() {
+	sh.panel.toggle(sh.defaultPanelTarget)
+}
+
+func (sh *Shell) defaultPanelTarget() string {
+	if id, _ := sh.quickTaskTarget(""); id != "" {
+		return route.Task(id)
+	}
+	if ref, _ := sh.quickRunTarget(""); ref != "" {
+		return route.Workflow(ref)
+	}
+	return ""
+}
+
+func (sh *Shell) lookupView(id string) (SidebarView, bool) {
+	for _, v := range sh.views {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return SidebarView{}, false
+}
+
+func (sh *Shell) findView(id string) (SidebarView, bool) {
+	if v, ok := sh.lookupView(id); ok {
+		return v, true
+	}
+	if len(sh.views) > 0 {
+		return sh.views[0], true
+	}
+	return SidebarView{}, false
 }
 
 func (sh *Shell) AddNav(n NavItem) {
@@ -145,6 +265,8 @@ func (sh *Shell) Run(id string) bool {
 }
 
 func (sh *Shell) OnRoute(fn func(loc string)) { sh.edges = append(sh.edges, fn) }
+
+func (sh *Shell) OnNewTab(fn func()) { sh.onNewTab = fn }
 
 func (sh *Shell) Open(loc string) {
 	if sh.paneOf(loc) == Detail {
@@ -182,11 +304,33 @@ func (sh *Shell) restore() {
 	if p.Location == "" {
 		p.Location = route.Chat
 	}
+	clear(sh.promoted)
+	tabs := slices.Clone(p.Tabs)
+	if len(tabs) == 0 {
+		tabs = []string{p.Location}
+	} else if !slices.Contains(tabs, p.Location) {
+		tabs = append(tabs, p.Location)
+	}
+	for _, loc := range tabs {
+		p := pathOf(loc)
+		if _, ok := route.TaskID(p); ok {
+			sh.promoted[p] = true
+		} else if _, ok := route.WorkflowRef(p); ok {
+			sh.promoted[p] = true
+		}
+	}
+	sh.tabs.Set(tabs)
 	sh.main.Set(newRouter(p.Location))
 	sh.panel.clear()
 	if p.Detail != "" {
 		sh.panel.open(p.Detail)
 	}
+}
+
+func (sh *Shell) persistPlace() {
+	cur := sh.last
+	cur.Tabs = slices.Clone(sh.tabs.Peek())
+	sh.store.WriteProfile(placeSection, cur)
 }
 
 func (sh *Shell) SwitchProfile() {
@@ -204,13 +348,15 @@ func (sh *Shell) Update(fn func()) {
 	sh.win.Update(fn)
 }
 
-func (sh *Shell) handleRoute(cur place) {
-	if cur == sh.last {
+func (sh *Shell) handleRoute(cur placeKey) {
+	if cur.Location == sh.last.Location && cur.Detail == sh.last.Detail {
 		return
 	}
 	prev := sh.last
-	sh.last = cur
-	sh.store.WriteProfile(placeSection, cur)
+	sh.syncTab(cur.Location)
+	next := place{Location: cur.Location, Detail: cur.Detail, Tabs: slices.Clone(sh.tabs.Peek())}
+	sh.last = next
+	sh.store.WriteProfile(placeSection, next)
 	if sh.focused {
 		sh.markRead()
 	}

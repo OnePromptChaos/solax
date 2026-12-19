@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -99,19 +100,20 @@ func TestDraft(t *testing.T) {
 	p, rem, _, tt := open(t, snap)
 	var errs []error
 	rem.OnError = func(err error) { errs = append(errs, err) }
-	idea := locales.ChatSuggestionReadme()
-	if err := tt.Click(idea); err != nil {
+	const draft = "Review the current changes"
+	if err := tt.Click(locales.ChatPlaceholder()); err != nil {
 		t.Fatal(err)
 	}
+	tt.Type(draft)
 	tt.Frame()
-	if a, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || a.Value != idea {
-		t.Fatalf("the suggestion did not fill the draft: %+v", a)
+	if a, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || a.Value != draft {
+		t.Fatalf("the composer did not keep the typed draft: %+v", a)
 	}
 	if err := tt.Click(locales.Send()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p.state("").sending.Peek() || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != idea {
+	if p.state("").sending.Peek() || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != draft {
 		t.Fatalf("a failed send: sending %v errors %v draft %q", p.state("").sending.Peek(), errs, p.state("").draft.Peek())
 	}
 	p.Reset()
@@ -151,11 +153,17 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-func TestSuggestionsFollowLocale(t *testing.T) {
+func TestEmptyChatInChinese(t *testing.T) {
 	setTestLocale("zh-Hans")
 	t.Cleanup(func() { setTestLocale("en") })
-	if got := suggestions[0].text(); got != "让 coder 给仓库加一个 README" {
-		t.Fatalf("suggestion = %q", got)
+	snap := sample()
+	snap.Sessions = nil
+	_, _, _, tt := open(t, snap)
+	if !tt.HasText("要让你的 Agent 做什么？") || !tt.HasText(locales.ChatEmptyDetail()) {
+		t.Fatalf("missing welcome text: %v", tt.Texts())
+	}
+	if input, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || input.Value != "" {
+		t.Fatalf("expected an empty composer: %+v", input)
 	}
 }
 
@@ -473,5 +481,55 @@ func TestChatComposerUnifiedFooter(t *testing.T) {
 	}
 	if _, ok := tt.AccessNamed(locales.ChatRename()); !ok {
 		t.Fatalf("Rename button missing from chat header: %q", tt.Texts())
+	}
+}
+
+func TestSidebar(t *testing.T) {
+	now := time.Now()
+	rem := remote.New(func(fn func()) { fn() })
+	snap := sample()
+	snap.Chats = []protocol.Chat{
+		{ID: "cht_1", Title: "Desktop layout", Busy: true, UpdatedAt: now},
+		{ID: "cht_2", Title: "Auth review", UpdatedAt: now.Add(-time.Hour)},
+	}
+	rem.Seed(snap)
+	var opened []string
+	p := New(rem, func(loc string) { opened = append(opened, loc) })
+	if !p.SidebarBusy() || p.SidebarSubtitle() != locales.SideChatsSub(2) {
+		t.Fatalf("busy=%v sub=%q", p.SidebarBusy(), p.SidebarSubtitle())
+	}
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(s.Width(280), s.Height(600)).Children(func() {
+			p.Sidebar(func(loc string) bool { return loc == route.ChatPath("cht_1") })
+		})
+	}, 280, 600)
+	if !tt.HasText(locales.SideSuperChat()) || !tt.HasText("Desktop layout") || !tt.HasText("Auth review") || !tt.HasText("solax · mbp") {
+		t.Fatalf("sidebar missing chats: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.SideSuperChat()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Desktop layout") {
+		t.Fatalf("collapsing Super Chat did not hide rows: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.SideSuperChat()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Auth review"); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != route.ChatPath("cht_2") {
+		t.Fatalf("opened = %q", opened)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
 	}
 }

@@ -23,7 +23,7 @@ var All = []Action{
 	{ID: "settings.open", Title: "Settings…", Menu: MenuApp, Keys: "CmdOrCtrl+,"},
 
 	{ID: "palette.open", Title: "Go to…", Menu: MenuGo, Keys: "CmdOrCtrl+K"},
-	{ID: "nav.chat", Title: "Solax", Menu: MenuGo, Keys: "CmdOrCtrl+1"},
+	{ID: "nav.chat", Title: "Chats", Menu: MenuGo, Keys: "CmdOrCtrl+1"},
 	{ID: "nav.workflows", Title: "Workflows", Menu: MenuGo, Keys: "CmdOrCtrl+2"},
 	{ID: "nav.agents", Title: "Agents", Menu: MenuGo, Keys: "CmdOrCtrl+3"},
 	{ID: "nav.projects", Title: "Projects", Menu: MenuGo, Keys: "CmdOrCtrl+4"},
@@ -33,6 +33,7 @@ var All = []Action{
 
 	{ID: "sidebar.toggle", Title: "Toggle Sidebar", Menu: MenuView, Keys: "CmdOrCtrl+B"},
 	{ID: "panel.toggle", Title: "Toggle Panel", Menu: MenuView, Keys: "CmdOrCtrl+Alt+B"},
+	{ID: "tab.close", Title: "Close Tab", Menu: MenuView, Keys: "CmdOrCtrl+W"},
 	{ID: "theme.toggle", Title: "Toggle Dark Mode", Menu: MenuView, Keys: "CmdOrCtrl+Shift+L"},
 	{ID: "data.reload", Title: "Reload", Menu: MenuView, Keys: "CmdOrCtrl+R"},
 }

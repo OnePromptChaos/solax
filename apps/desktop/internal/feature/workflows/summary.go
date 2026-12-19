@@ -33,7 +33,7 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 			}
 			summaryCell(locales.FieldStatus(), statusSub(w, tl), func() {
 				widget.StatusIcon(string(w.State), false, 15)
-				ui.Text(capital(text.StateWord(string(w.State)))).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(col), s.SingleLine(true))
+				ui.Text(capital(text.StateWord(string(w.State)))).Style(theme.FontSize(16), s.FontWeight(600), s.TextColor(col), s.SingleLine(true))
 			})
 
 			when := clock(w.CreatedAt) + " → " + clock(w.UpdatedAt)
@@ -41,18 +41,18 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 				when = locales.WorkflowSince(clock(w.CreatedAt))
 			}
 			summaryCell(locales.WorkflowDuration(), when, func() {
-				ui.Box().Style(s.Height(20), s.Grow(1)).Draw(func(p *ui.Painter, r ui.Rect) {
+				ui.Box().Style(theme.TextHeight(20), s.Grow(1)).Draw(func(p *ui.Painter, r ui.Rect) {
 					pal := theme.Peek(p.Theme())
 					if tl.live {
 						p.AnimationFrameRate(2)
 					}
-					l := p.ShapeText(span(tl.elapsed(p.Now())), s.Of(s.FontSize(16), s.FontWeight(600)), 0)
+					l := p.ShapeText(span(tl.elapsed(p.Now())), s.Of(theme.PaintFontSize(16), s.FontWeight(600)), 0)
 					p.Text(l, r.X, r.Y+(r.H-l.Height)/2, pal.Text)
 				})
 			})
 
 			summaryCell(locales.WorkflowStepsLabel(), stepsSub(w, tl), func() {
-				ui.Textf("%d", len(w.Steps)).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"), s.SingleLine(true))
+				ui.Textf("%d", len(w.Steps)).Style(theme.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"), s.SingleLine(true))
 			})
 
 			by := locales.WorkflowByYou()
@@ -60,13 +60,13 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 				by = locales.NavChat()
 			}
 			summaryCell(locales.WorkflowStartedBy(), text.Ago(w.CreatedAt), func() {
-				ui.Text(by).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+				ui.Text(by).Style(theme.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 			})
 		})
 
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(5, 10, 5, 18)).Children(func() {
 			ui.Text(w.ID).Selectable().Style(
-				s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextFaint),
+				s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextFaint),
 				s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 			id := w.ID
@@ -74,12 +74,12 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 			ui.Spacer()
 			if w.ResumeFrom != "" {
 				from := w.ResumeFrom
-				ui.Text(locales.WorkflowResumes()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+				ui.Text(locales.WorkflowResumes()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 				ui.ButtonBase().Key("resume-from").Label(from).Style(
 					s.Padding(2, 4), s.Radius(5),
 					s.Dynamic(func() s.Attr { return s.Hover(s.Background(theme.For().RowHover)) }),
 				).Children(func() {
-					ui.Text(from).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.Accent), s.SingleLine(true))
+					ui.Text(from).Style(s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.Accent), s.SingleLine(true))
 				}).OnClick(func() {
 					if rt != nil {
 						rt.Push(route.Workflow(from))
@@ -92,9 +92,9 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 
 func summaryCell(label, sub string, value func()) {
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(5), s.Padding(14, 18, 13, 18)).Children(func() {
-		ui.Text(label).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
-		ui.Row().Style(s.Height(22), s.Gap(7), s.Align(s.Center)).Children(value)
-		ui.Text(sub).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(label).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Row().Style(theme.TextHeight(22), s.Gap(7), s.Align(s.Center)).Children(value)
+		ui.Text(sub).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }
 
@@ -174,9 +174,9 @@ func (p *Page) failureCallout(w protocol.Workflow, tl timeline, rt *ui.Router) {
 	).Children(func() {
 		ui.Box().Style(s.Padding(1, 0, 0, 0), s.NoShrink(true)).Children(func() { widget.StatusIcon("failed", true, 15) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text))
+			ui.Text(title).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text))
 			if w.Error != "" {
-				ui.Text(w.Error).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.55), s.TextColor(theme.Danger))
+				ui.Text(w.Error).Selectable().Style(s.Font("monospace"), theme.FontSize(12), s.LineHeight(1.55), s.TextColor(theme.Danger))
 			}
 		})
 		ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {

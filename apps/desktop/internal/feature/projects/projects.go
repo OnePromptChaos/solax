@@ -12,6 +12,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/tasklist"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -261,7 +262,7 @@ func (p *Page) item(pr protocol.Project, wide bool) {
 		}, pr.Description, locales.NoDescription())
 		if wide {
 			widget.Cell(pathW, false, func() {
-				widget.CellText(pr.Path, true).Style(s.Font("monospace"), s.FontSize(12))
+				widget.CellText(pr.Path, true).Style(s.Font("monospace"), theme.FontSize(12))
 			})
 		}
 		widget.Cell(tasksW, true, func() {
@@ -336,7 +337,7 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 			}, func() {
 				widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.TextField(d.path.value, "~/src/my-app").Style(s.Font("monospace"), s.FontSize(12))
+						widget.TextField(d.path.value, "~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
 					})
 				})
 			})
@@ -447,7 +448,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 			})
 			widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-					widget.TextField(f.path, "~/src/my-app").Style(s.Font("monospace"), s.FontSize(12))
+					widget.TextField(f.path, "~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
 				})
 			})
 			widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {

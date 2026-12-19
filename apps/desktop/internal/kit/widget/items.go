@@ -105,7 +105,7 @@ func Lines(name string, tags func(), desc, empty string) {
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			ui.Text(name).Style(
-				s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
+				theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
 				s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 			if tags != nil {
@@ -117,7 +117,7 @@ func Lines(name string, tags func(), desc, empty string) {
 			desc, col = empty, theme.TextFaint
 		}
 		if desc != "" {
-			ui.Text(desc).Style(s.FontSize(12.5), s.TextColor(col), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(desc).Style(theme.FontSize(12.5), s.TextColor(col), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}
 	})
 }
@@ -138,7 +138,7 @@ func CellText[V ui.StringValue](value V, faint bool) ui.Element {
 	if faint {
 		col = theme.TextFaint
 	}
-	return ui.Text(value).Style(s.FontSize(12.5), s.TextColor(col), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+	return ui.Text(value).Style(theme.FontSize(12.5), s.TextColor(col), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 }
 
 type Caption struct {
@@ -165,14 +165,14 @@ func Group(key string, g GroupSpec, body func()) {
 				if g.Icon != nil {
 					ui.Icon(g.Icon).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
 				}
-				ui.Text(g.Title).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				ui.Text(g.Title).Style(theme.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 				if g.Count != "" {
-					ui.Text(g.Count).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(g.Count).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
 			for _, c := range g.Cols {
 				Cell(c.W, c.End, func() {
-					ui.Text(c.Text).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
+					ui.Text(c.Text).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
 				})
 			}
 			if len(g.Cols) > 0 {
@@ -190,9 +190,9 @@ func Fact(svg *ui.SVG, value string, mono bool) {
 		if svg != nil {
 			ui.Icon(svg).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted), s.NoShrink(true))
 		}
-		attrs := []s.Attr{s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true)}
+		attrs := []s.Attr{theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true)}
 		if mono {
-			attrs = append(attrs, s.Font("monospace"), s.FontSize(12))
+			attrs = append(attrs, s.Font("monospace"), theme.FontSize(12))
 		}
 		ui.Text(value).Selectable().Style(attrs...)
 	})
@@ -208,7 +208,7 @@ func FactLink(svg *ui.SVG, value string, onClick func()) {
 		}),
 	).Children(func() {
 		ui.Icon(svg).Style(s.Width(12), s.Height(12), s.NoShrink(true))
-		ui.Text(value).Style(s.FontSize(13), s.SingleLine(true))
+		ui.Text(value).Style(theme.FontSize(13), s.SingleLine(true))
 	}).OnClick(onClick)
 }
 
@@ -217,9 +217,9 @@ func FactLink(svg *ui.SVG, value string, onClick func()) {
 func Facts(online bool, facts ...func()) {
 	m, word := OnOff(online)
 	Dot(m)
-	ui.Text(word).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
+	ui.Text(word).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
 	for _, f := range facts {
-		ui.Text("·").Style(s.FontSize(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
+		ui.Text("·").Style(theme.FontSize(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
 		f()
 	}
 }
@@ -247,23 +247,23 @@ func TaskRow(t TaskLine) {
 	).Children(func() {
 		StatusIcon(t.State, false, 12)
 		if t.Code != "" {
-			ui.Text(t.Code).Style(s.Width(44), s.NoShrink(true), s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
+			ui.Text(t.Code).Style(s.Width(44), s.NoShrink(true), s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		}
 		titleCol := theme.Text
 		if t.State == "queued" {
 			titleCol = theme.TextMuted
 		}
-		ui.Text(t.Title).Style(s.FontSize(13), s.TextColor(titleCol), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		ui.Text(t.Title).Style(theme.FontSize(13), s.TextColor(titleCol), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		if t.Tag != "" {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Padding(2, 7, 2, 6), s.Radius(6), s.Background(theme.Chip)).Children(func() {
 				if t.TagIcon != nil {
 					ui.Icon(t.TagIcon).Style(s.Width(11), s.Height(11), s.TextColor(theme.TextMuted), s.NoShrink(true))
 				}
-				ui.Text(t.Tag).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true))
+				ui.Text(t.Tag).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true))
 			})
 		}
 		if t.When != nil {
-			ui.Text(t.When).Style(s.Width(56), s.NoShrink(true), s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.TextAlign(s.End), s.SingleLine(true))
+			ui.Text(t.When).Style(s.Width(56), s.NoShrink(true), theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.TextAlign(s.End), s.SingleLine(true))
 		}
 	})
 	if t.Open != nil {
@@ -279,7 +279,7 @@ func SaveBar(busy func() bool, cancel, save func()) {
 		theme.Floating(),
 	).Children(func() {
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(theme.Accent), s.NoShrink(true))
-		ui.Text(locales.UnsavedChanges()).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Margin(0, 8, 0, 0))
+		ui.Text(locales.UnsavedChanges()).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Margin(0, 8, 0, 0))
 		Button(locales.Cancel(), PlainButton, busy, cancel)
 		Button(locales.Save(), PrimaryButton, busy, save)
 	})

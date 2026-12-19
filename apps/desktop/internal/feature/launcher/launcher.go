@@ -243,7 +243,7 @@ func (o *Overlay) View() {
 					o.revealSeq.Update(func(n int) int { return n + 1 })
 				}).
 				OnSubmit(chooseCurrent)
-			in.Key("q").Label(locales.PaletteSearch()).AutoFocus().Style(s.Grow(1), s.FontSize(14))
+			in.Key("q").Label(locales.PaletteSearch()).AutoFocus().Style(s.Grow(1), theme.FontSize(14))
 		})
 		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
 
@@ -252,7 +252,7 @@ func (o *Overlay) View() {
 				_ = inbRev.Get()
 				its := results.Get()
 				if len(its) == 0 {
-					ui.Text(locales.PaletteNoMatches()).Style(s.FontSize(13), s.TextColor(theme.TextFaint), s.Padding(12))
+					ui.Text(locales.PaletteNoMatches()).Style(theme.FontSize(13), s.TextColor(theme.TextFaint), s.Padding(12))
 					return
 				}
 				showGroups := o.query.Get() == ""
@@ -262,7 +262,7 @@ func (o *Overlay) View() {
 					if showGroups && cur.group != group {
 						group = cur.group
 						ui.Text(group).Style(
-							s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextFaint), s.Padding(10, 10, 4, 10),
+							theme.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextFaint), s.Padding(10, 10, 4, 10),
 						)
 					}
 					row := ui.Row().Key(idx).Label(cur.title).Style(
@@ -289,10 +289,10 @@ func (o *Overlay) View() {
 							ui.Icon(cur.icon).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextFaint))
 						}
 						ui.Text(cur.title).Style(
-							s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(300),
+							theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(300),
 						)
 						ui.Text(cur.detail).Style(
-							s.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+							theme.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 						)
 						if cur.keys != "" {
 							widget.Kbd(cur.keys)
@@ -309,7 +309,7 @@ func (o *Overlay) View() {
 			for _, k := range [][2]string{{"↑↓", locales.PaletteMove()}, {"↩", locales.PaletteOpen()}, {"esc", locales.Close()}} {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 					widget.Kbd(k[0])
-					ui.Text(k[1]).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
+					ui.Text(k[1]).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
 				})
 			}
 		})

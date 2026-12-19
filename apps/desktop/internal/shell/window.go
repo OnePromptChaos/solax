@@ -7,7 +7,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 )
 
 func (s *Shell) Start(ready func()) {
@@ -22,7 +21,7 @@ func (s *Shell) Start(ready func()) {
 		s.sendNote, s.setBadge, s.badge = s.systemNote, mygo.App.SetBadgeCount, -1
 		s.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title: "Solax", Width: 1360, Height: 860, MinWidth: 960, MinHeight: 520,
-			StateKey: "main", Vibrancy: mygo.VibrancySidebar, Content: ui.View(s.View),
+			StateKey: "main", Content: ui.View(s.View),
 		}))
 		s.win.OnFocus(func() { s.Update(func() { s.setFocused(true) }) })
 		s.win.OnBlur(func() { s.Update(func() { s.setFocused(false) }) })
@@ -32,8 +31,8 @@ func (s *Shell) Start(ready func()) {
 
 func framed(o mygo.WindowOptions) mygo.WindowOptions {
 	o.TitleBarStyle = mygo.TitleBarHiddenInset
-	o.TitleBarHeight = widget.HeaderH
-	o.TrafficLightPosition = &mygo.Point{X: 18, Y: widget.HeaderH/2 - 7}
+	o.TitleBarHeight = TopBarH
+	o.TrafficLightPosition = &mygo.Point{X: 16, Y: TopBarH/2 - 7}
 	return o
 }
 
