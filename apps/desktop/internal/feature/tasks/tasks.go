@@ -177,22 +177,20 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
 		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
-		Info: func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				p.place(task)
-			})
+		Context: func() widget.ComposerContext {
+			j := task()
+			a, _ := agentOf(j, p.rem.Agents())
+			return widget.ComposerContext{AgentIcon: icon.Agent, Agent: j.Agent, Project: j.Project, Machine: a.Machine}
 		},
-		Trailing: func() {
-			widget.SessionConfigChip(widget.SessionConfigSpec{
-				Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
-				Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
-				Editable: func() bool {
-					return p.rem.CanConfigureTask(task())
-				},
-				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
-					p.rem.SetTaskConfig(peekTask(), configID, value, done)
-				},
-			})
+		Config: widget.SessionConfigSpec{
+			Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
+			Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
+			Editable: func() bool {
+				return p.rem.CanConfigureTask(task())
+			},
+			Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+				p.rem.SetTaskConfig(peekTask(), configID, value, done)
+			},
 		},
 		Send: func(body string) {
 			before := draft.Peek()

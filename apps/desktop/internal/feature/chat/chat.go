@@ -234,47 +234,35 @@ func (p *Page) View(r *ui.Route) {
 		Focus:    true,
 		Send:     func(text string) { p.send(id, text) },
 		Stop:     func() { p.interrupt(id) },
-		Info: func() {
-			ui.Show(ready, func() {
-				machine := ui.NewMemo(func() string {
-					_ = rev.Get()
-					sa, _ := p.rem.SuperAgent()
-					return sa.Machine
-				})
-				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					widget.MetaItem(
-						func() *ui.SVG { return icon.Sparkles },
-						locales.NavChat,
-						s.NoShrink(true),
-					)
-					ui.Show(func() bool { return machine.Get() != "" }, func() {
-						widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
-					})
-				})
-			})
+		Context: func() widget.ComposerContext {
+			if !ready.Get() {
+				return widget.ComposerContext{}
+			}
+			_ = rev.Get()
+			sa, _ := p.rem.SuperAgent()
+			return widget.ComposerContext{AgentIcon: icon.Sparkles, Agent: locales.NavChat(), Machine: sa.Machine}
 		},
-		Trailing: func() {
-			ui.Show(ready, func() {
-				widget.SessionConfigChip(widget.SessionConfigSpec{
-					Model: func() widget.RuntimeModel {
-						ch, _ := selected()
-						return widget.RuntimeModel(p.rem.ChatModel(ch))
-					},
-					Models: func() []protocol.ModelInfo {
-						ch, _ := selected()
-						return p.rem.ChatModels(ch)
-					},
-					Editable: func() bool {
-						ch, ok := selected()
-						return ok && p.rem.CanConfigureChat(ch)
-					},
-					Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
-						if ch, ok := p.resolveChat(id); ok {
-							p.rem.SetChatConfig(ch, configID, value, done)
-						}
-					},
-				})
-			})
+		Config: widget.SessionConfigSpec{
+			Model: func() widget.RuntimeModel {
+				if !ready.Get() {
+					return widget.RuntimeModel{}
+				}
+				ch, _ := selected()
+				return widget.RuntimeModel(p.rem.ChatModel(ch))
+			},
+			Models: func() []protocol.ModelInfo {
+				ch, _ := selected()
+				return p.rem.ChatModels(ch)
+			},
+			Editable: func() bool {
+				ch, ok := selected()
+				return ok && p.rem.CanConfigureChat(ch)
+			},
+			Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+				if ch, ok := p.resolveChat(id); ok {
+					p.rem.SetChatConfig(ch, configID, value, done)
+				}
+			},
 		},
 	}.View()
 	p.renameDialog(id, renameOpen, renameTitle, renameSaving)

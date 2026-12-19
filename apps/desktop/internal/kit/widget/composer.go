@@ -25,8 +25,8 @@ type Composer struct {
 	Busy            func() bool
 	CanStop         func() bool
 	Focus           bool
-	Info            func()
-	Trailing        func()
+	Context         func() ComposerContext
+	Config          SessionConfigSpec
 	Send            func(text string)
 	Stop            func()
 }
@@ -96,6 +96,7 @@ func (cm Composer) View() {
 	revealSeq := ui.NewSignal(0)
 	var box ui.Element
 	var in *ui.TextAreaElement
+	details := ui.NewSignal(false)
 
 	ui.Watch(func() slashQuery {
 		q, has := command.Prefix(cm.Draft.Get())
@@ -125,6 +126,7 @@ func (cm Composer) View() {
 			return
 		}
 		if cm.Send != nil {
+			details.Set(false)
 			cm.Send(text)
 		}
 	}
@@ -167,7 +169,17 @@ func (cm Composer) View() {
 				)
 			}),
 		)
+		box.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key != ui.KeyEscape || k.Mods != 0 || !details.Peek() {
+				return false
+			}
+			details.Set(false)
+			return true
+		})
+		size := box.Size()
+		bar := cm.toolbar(size, details, unsupName)
 		box.Children(func() {
+			bar.drawer()
 			ph := cm.placeholder()
 			in = ui.TextAreaBase(cm.Draft).Lines(1, 9).Placeholder(ph).
 				OnTextKey(func(k ui.TextKey) bool {
@@ -179,7 +191,7 @@ func (cm Composer) View() {
 			if cm.Focus {
 				in.AutoFocus()
 			}
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(2, 8, 8, 12)).Children(func() {
+			ui.Row().Style(s.Gap(toolbarGap), s.Align(s.Center), s.Padding(2, toolbarRight, 8, toolbarLeft)).Children(func() {
 				ui.Show(func() bool { return unsupName.Get() != "" }, func() {
 					ui.Text(func() string {
 						return locales.CommandUnsupportedHint(unsupName.Get())
@@ -187,15 +199,9 @@ func (cm Composer) View() {
 						theme.FontSize(12.5), s.TextColor(theme.Attention),
 						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 					)
-				}, func() {
-					if cm.Info != nil {
-						cm.Info()
-					}
-				})
+				}, func() { bar.context(in) })
 				ui.Spacer()
-				if cm.Trailing != nil {
-					cm.Trailing()
-				}
+				bar.model()
 				ui.Show(func() bool {
 					return canStop() && !isBusy() && trimmed.Get() == ""
 				}, func() {
@@ -377,7 +383,7 @@ func clampSlashIndex(idx, supported int) int {
 func sendButton(ready, busy func() bool, send func()) {
 	b := ui.ButtonBase().Key("send").Label(locales.Send()).Tooltip(locales.SendTip()).
 		Disabled(func() bool { return !ready() }).Style(
-		s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Width(actionWidth), s.Height(actionWidth), s.Radius(actionWidth/2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
@@ -405,7 +411,7 @@ func sendButton(ready, busy func() bool, send func()) {
 
 func stopButton(stop func()) {
 	ui.ButtonBase().Key("stop").Label(locales.Stop()).Tooltip(locales.StopTip()).Style(
-		s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Width(actionWidth), s.Height(actionWidth), s.Radius(actionWidth/2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
