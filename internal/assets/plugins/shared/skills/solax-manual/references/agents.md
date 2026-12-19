@@ -28,8 +28,10 @@ solax agent add <name> \
 
 ### Naming rules
 
-- Pattern: `^[a-z][a-z0-9-]{0,31}$` (lowercase ASCII letters, digits, and `-`, starting with a letter, max 32 chars).
-- Agent names are globally unique across all machines (not per machine). For multi-machine setups, include a short machine or role suffix such as `coder-linux` or `gpu-trainer`.
+- Names are case-sensitive Unicode text. Solax trims leading and trailing whitespace and rejects empty names and control characters.
+- Each machine must have a unique name for each active agent. You can reuse a name on another machine or after you remove the agent.
+- Quote names in shell commands, for example `solax agent add 'Go Reviewer 🦀' --machine mac --runtime codex`. For a name that starts with a dash, put the flags first and use `--` before the name.
+- Use an agent ID or a unique name for `solax task send`, `solax agent edit`, and `solax agent rm`. If multiple machines have the same agent name, use `solax agent list` to find the ID on the intended machine.
 
 ### `--machine`
 

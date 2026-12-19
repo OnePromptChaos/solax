@@ -69,6 +69,12 @@ solax agent add reviewer --runtime claude \
     --instructions-file review.md
 ```
 
+Agent names can contain Unicode text, spaces, and emoji. Quote names in shell
+commands, for example `solax agent add 'Go Reviewer' --runtime codex`.
+Names are case-sensitive and must be unique on each machine. If several
+machines have an agent with the same name, find its ID in `solax agent list`.
+Use that ID for `solax task send`, `solax agent edit`, and `solax agent rm`.
+
 The Super Agent uses `--desc` to choose an agent for a task, so write it
 clearly. The instructions (`--instructions` or `--instructions-file`)
 are the system prompt of the agent: its sessions get them after the

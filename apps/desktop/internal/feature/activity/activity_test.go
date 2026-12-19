@@ -191,7 +191,7 @@ func TestAgentFilterAndCombination(t *testing.T) {
 	now := midday()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks = append(snap.Tasks, protocol.Task{
-		ID: "tsk_4", AgentID: "a_rev", Agent: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
+		ID: "tsk_4", AgentID: "a3", Agent: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
 	})
 	f := open(t, snap)
 	f.tt.Frame()
@@ -201,8 +201,8 @@ func TestAgentFilterAndCombination(t *testing.T) {
 	f.click(t, "reviewer")
 	f.has(t, "Check docs")
 	f.lacks(t, "Add a README to the repo", "You are doing a README pass")
-	if f.s.agent.Peek() != "reviewer" {
-		t.Fatalf("agent = %q, want reviewer", f.s.agent.Peek())
+	if f.s.agent.Peek() != "a3" {
+		t.Fatalf("agent = %q, want a3", f.s.agent.Peek())
 	}
 
 	f.click(t, locales.SideFilterWorkspaces())
@@ -217,6 +217,29 @@ func TestAgentFilterAndCombination(t *testing.T) {
 	f.click(t, locales.ClearFilter())
 	if f.s.agent.Peek() != "" {
 		t.Fatalf("agent after clear = %q, want empty", f.s.agent.Peek())
+	}
+}
+
+func TestSameAgentNameOnTwoMachines(t *testing.T) {
+	now := midday()
+	snap := remotetest.Snapshot(now)
+	snap.Agents = []protocol.Agent{
+		{ID: "a1", Name: "coder", Machine: "mac"},
+		{ID: "a2", Name: "coder", Machine: "linux"},
+	}
+	snap.Tasks = []protocol.Task{
+		{ID: "t1", AgentID: "a1", Agent: "coder", Title: "Build on mac", State: "running", CreatedAt: now},
+		{ID: "t2", AgentID: "a2", Agent: "coder", Title: "Build on linux", State: "running", CreatedAt: now},
+	}
+	f := open(t, snap)
+	f.tt.Frame()
+	f.click(t, locales.SideFilterAgents())
+	f.has(t, "coder · mac", "coder · linux")
+	f.click(t, "coder · linux")
+	f.has(t, "Build on linux")
+	f.lacks(t, "Build on mac")
+	if f.s.agent.Peek() != "a2" {
+		t.Fatalf("selected agent = %q", f.s.agent.Peek())
 	}
 }
 

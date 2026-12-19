@@ -14,7 +14,7 @@ func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	env := newEnv(t)
 	ctx := context.Background()
 	machine := env.machine(t, "host", 'a', agentDef{Name: "router", Runtime: protocol.KindAgy, Role: "super"})
-	ag, err := model.Read.GetAgentByName(ctx, "router")
+	ag, err := model.Read.GetAgentByName(ctx, machine.ID, "router")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,8 @@ A workflow is a short TypeScript script. The server runs it in a separate proces
 
 ## When to use a workflow
 
-- **One task**: do not write a workflow. Use `solax task send <agent> --project <project> "<prompt>"`.
+- For one task, use `solax task send <agent> --project <project> "<prompt>"`.
+- Use an agent ID or a unique name for `wf.task`. Agents on different machines can have the same name. Select the worker by machine and name from `await wf.agents()` and pass its `id` to `wf.task`.
 - **Two or more tasks that depend on each other, parallel tasks, or a loop** (code → review → fix until the review passes): write a workflow.
 
 ## Steps

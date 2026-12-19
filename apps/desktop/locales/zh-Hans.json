@@ -69,7 +69,7 @@
   "agentRemoveDetail": "Solax 将不能再给 {name} 派任务。它以前的任务会保留。",
   "agentModel": "模型 {model}",
   "fieldName": "名称",
-  "fieldNameHelp": "小写字母、数字和短横线。",
+  "fieldNameHelp": "同一台机器上不能重名。可使用中文、空格和表情符号。",
   "fieldMachine": "机器",
   "fieldRuntime": "运行时",
   "fieldRuntimeHelp": "守护进程在这台机器上发现的 Agent CLI。",

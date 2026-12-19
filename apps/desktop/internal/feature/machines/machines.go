@@ -300,7 +300,7 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
 				Title: locales.NavAgents(), Count: text.Count(len(agents)),
 				Actions: func() {
 					if m.State == protocol.MachineApproved {
-						widget.Button(locales.NewAgentHere(), widget.PlainButton, false, func() { p.open(route.NewAgentOn(m.Name)) })
+						widget.Button(locales.NewAgentHere(), widget.PlainButton, false, func() { p.open(route.NewAgentOn(m.ID)) })
 					}
 				},
 			}, func() {
@@ -353,7 +353,7 @@ func (p *Page) agentItem(a protocol.Agent) {
 	if a.Role == "super" {
 		empty = locales.AgentRoleHelp()
 	}
-	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.Name)) }, func() {
+	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.ID)) }, func() {
 		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
 		widget.Lines(a.Name, func() {
 			if a.Role == "super" {

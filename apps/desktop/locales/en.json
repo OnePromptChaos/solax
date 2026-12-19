@@ -137,7 +137,7 @@
   "agentRemoveDetail": "Solax can no longer give tasks to {name}. Its past tasks stay.",
   "agentModel": "model {model}",
   "fieldName": "Name",
-  "fieldNameHelp": "Lower case, digits and dashes.",
+  "fieldNameHelp": "Use a unique name on this machine. Spaces and emoji are allowed.",
   "fieldMachine": "Machine",
   "fieldRuntime": "Runtime",
   "fieldRuntimeHelp": "The agent CLIs that the daemon found on this machine.",

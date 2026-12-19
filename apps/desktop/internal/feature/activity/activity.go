@@ -103,8 +103,8 @@ func (sb *Sidebar) setSpace(id string) {
 	sb.savePrefs()
 }
 
-func (sb *Sidebar) setAgent(name string) {
-	sb.agent.Set(name)
+func (sb *Sidebar) setAgent(key string) {
+	sb.agent.Set(key)
 	sb.savePrefs()
 }
 

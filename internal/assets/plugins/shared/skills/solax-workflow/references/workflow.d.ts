@@ -105,7 +105,9 @@ interface TaskOutcome {
 }
 
 interface AgentInfo {
+  id: string;
   name: string;
+  machineId: string;
   machine: string;
   runtime: string;         // pi | claude | codex | ...
   online: boolean;

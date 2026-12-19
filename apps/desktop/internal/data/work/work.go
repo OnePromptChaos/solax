@@ -74,12 +74,22 @@ func (it Item) In(project string) bool {
 	return slices.ContainsFunc(it.Tasks, func(j protocol.Task) bool { return j.ProjectID == project })
 }
 
+func TaskMatchesAgent(j protocol.Task, agentID, agentName string) bool {
+	if agentID == "" && agentName == "" {
+		return true
+	}
+	if agentID != "" && j.AgentID != "" {
+		return j.AgentID == agentID
+	}
+	return agentName != "" && j.Agent == agentName
+}
+
 func (it Item) ByAgent(agentID, agentName string) bool {
 	if agentID == "" && agentName == "" {
 		return true
 	}
 	match := func(j protocol.Task) bool {
-		return (agentID != "" && j.AgentID == agentID) || (agentName != "" && j.Agent == agentName)
+		return TaskMatchesAgent(j, agentID, agentName)
 	}
 	if it.Run == nil {
 		return match(*it.Task)

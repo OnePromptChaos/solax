@@ -77,13 +77,49 @@ func TestOpenTwiceIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestAgentNameUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := databaseAt(t, filepath.Join(t.TempDir(), "solax.db"), 31)
+	_, err := db.ExecContext(ctx, `
+INSERT INTO owners(id, created_at) VALUES ('o', ?1);
+INSERT INTO machines(id, owner_id, name, state, token_hash)
+VALUES ('m1','o','mac','approved','h1'), ('m2','o','linux','approved','h2');
+INSERT INTO agents(id, machine_id, name, runtime, instructions, created_at)
+VALUES ('a1','m1','coder','pi','Review the diff.',?1);
+INSERT INTO sessions(id, agent_id, state, updated_at) VALUES ('s','a1','idle',?1);
+INSERT INTO tasks(id, owner_id, agent_id, session_id, prompt, state, created_at, updated_at)
+VALUES ('t','o','a1','s','review','done',?1,?1);`, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Apply(ctx, db, migrations.Latest); err != nil {
+		t.Fatal(err)
+	}
+	q := New(db)
+	a, err := q.GetAgentByName(ctx, "m1", "coder")
+	if err != nil || a.ID != "a1" || a.Instructions != "Review the diff." || !a.CreatedAt.Equal(t0) {
+		t.Fatalf("migrated agent = %+v, %v", a, err)
+	}
+	if _, err := db.ExecContext(ctx, `
+INSERT INTO agents(id, machine_id, name, runtime) VALUES ('a2','m2','coder','pi');
+UPDATE agents SET deleted = 1 WHERE id = 'a1';
+INSERT INTO agents(id, machine_id, name, runtime) VALUES ('a3','m1','coder','pi');`); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM tasks t JOIN sessions s ON s.id = t.session_id
+JOIN agents a ON a.id = s.agent_id AND a.id = t.agent_id WHERE t.id = 't' AND a.id = 'a1' AND a.deleted = 1`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("historical task links = %d, %v", count, err)
+	}
+}
+
 func TestTopology(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	o, a, _ := seed(t)
 
 	err := Snapshot(ctx, func(tx *Queries) error {
-		got, err := tx.GetAgentByName(ctx, "backend")
+		got, err := tx.GetAgentByName(ctx, a.MachineID, "backend")
 		if err != nil || got.ID != a.ID || got.Runtime != protocol.KindClaude {
 			t.Fatalf("AgentByName = %+v, %v", got, err)
 		}

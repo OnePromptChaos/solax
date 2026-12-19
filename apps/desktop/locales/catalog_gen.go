@@ -938,13 +938,13 @@ func (msgs Messages) FieldName() string {
 	return Catalog.Format(msgs.locale, "fieldName", nil)
 }
 
-// FieldNameHelp says "Lower case, digits and dashes."
+// FieldNameHelp says "Use a unique name on this machine. Spaces and emoji are allowed."
 // in the language the app shows.
 func FieldNameHelp() string {
 	return Catalog.Say("fieldNameHelp", nil)
 }
 
-// FieldNameHelp says "Lower case, digits and dashes."
+// FieldNameHelp says "Use a unique name on this machine. Spaces and emoji are allowed."
 // in the language of msgs.
 func (msgs Messages) FieldNameHelp() string {
 	return Catalog.Format(msgs.locale, "fieldNameHelp", nil)

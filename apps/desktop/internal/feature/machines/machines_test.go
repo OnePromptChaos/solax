@@ -103,13 +103,13 @@ func TestList(t *testing.T) {
 func TestLinks(t *testing.T) {
 	h := open(t, sample(), route.Machine("mac_1"))
 	h.click(t, locales.NewAgentHere())
-	if h.rt.Location() != route.NewAgentOn("mbp") {
+	if h.rt.Location() != route.NewAgentOn("mac_1") {
 		t.Fatalf("New agent here opened %q", h.rt.Location())
 	}
 	h.rt.Back()
 	h.tt.Frame()
 	h.click(t, "coder")
-	if h.rt.Location() != route.Agent("coder") {
+	if h.rt.Location() != route.Agent("a1") {
 		t.Fatalf("the agent row opened %q", h.rt.Location())
 	}
 	h.rt.Back()

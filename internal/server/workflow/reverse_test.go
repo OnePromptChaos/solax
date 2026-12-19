@@ -113,7 +113,7 @@ func TestReverseReadSnapshotAndOwnership(t *testing.T) {
 	list := func() []workflowrpc.AgentInfo {
 		return reverseCall(t, rn, workflowrpc.Agents, p).(workflowrpc.AgentsResult).Agents
 	}
-	if a := list(); len(a) != 1 || a[0].Name != "coder" {
+	if a := list(); len(a) != 1 || a[0].Name != "coder" || a[0].ID == "" || a[0].MachineID != m.ID {
 		t.Fatalf("agents = %+v", a)
 	}
 	if _, err := service.CreateAgent(ctx, actor, service.AgentSpec{Machine: m.ID, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {

@@ -52,16 +52,15 @@ type crewSummary struct {
 	Dynamic int
 }
 
-func (p *Page) resolveAgent(name string, dynamic bool) agentStatus {
+func (p *Page) resolveAgent(ref string, dynamic bool) agentStatus {
 	if dynamic {
 		return agentStatus{Dynamic: true}
 	}
-	for _, ag := range p.rem.Agents() {
-		if ag.Name == name {
-			return agentStatus{Found: true, Online: ag.Online, Agent: ag}
-		}
+	ag, ok := p.rem.AgentByID(ref)
+	if !ok {
+		ag, ok = p.rem.AgentByName(ref)
 	}
-	return agentStatus{}
+	return agentStatus{Found: ok, Online: ag.Online, Agent: ag}
 }
 
 func (p *Page) summarizeCrew(crew []workflowplan.CrewMember) crewSummary {
@@ -476,6 +475,9 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 }
 
 func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
+	if as.Found {
+		name = as.Agent.Name
+	}
 	mark := widget.MarkWarn
 	sub := locales.WorkflowAgentMissing()
 	svg := icon.Agent
@@ -504,8 +506,8 @@ func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
 		ui.Text(name).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 		ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
 		if withAction && as.Found && p.open != nil {
-			target := route.Agent(as.Agent.Name)
-			ui.ButtonBase().Key("open-agent-"+as.Agent.Name).Label(locales.WorkflowOpenAgent()).Style(
+			target := route.Agent(as.Agent.ID)
+			ui.ButtonBase().Key("open-agent-"+as.Agent.ID).Label(locales.WorkflowOpenAgent()).Style(
 				s.Padding(2, 7), s.Radius(5),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
@@ -550,6 +552,10 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 			for _, member := range crew {
 				m := member
 				as := p.resolveAgent(m.Agent, m.Dynamic)
+				label := m.Agent
+				if as.Found {
+					label = p.rem.AgentLabel(as.Agent)
+				}
 				mark := widget.MarkWarn
 				statusText := locales.WorkflowAgentMissing()
 				svg := icon.Agent
@@ -569,8 +575,8 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 				totalSteps := m.TaskCount + m.Replies
 				var card ui.Element
 				if as.Found && p.open != nil {
-					target := route.Agent(as.Agent.Name)
-					card = ui.ButtonBase().Key("crew-" + m.Agent).Label(m.Agent).Style(
+					target := route.Agent(as.Agent.ID)
+					card = ui.ButtonBase().Key("crew-" + m.Agent).Label(label).Style(
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
 							return s.Hover(s.BorderColor(pal.Text.Alpha(0.24)), s.Background(pal.RowHover))
@@ -591,7 +597,7 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 					})
 					ui.Column().Style(s.Gap(1)).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							ui.Text(m.Agent).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+							ui.Text(label).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 							widget.Dot(mark)
 						})
 						sub := statusText

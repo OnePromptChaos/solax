@@ -12,8 +12,8 @@ func TestPaths(t *testing.T) {
 		{Workflow("wfl_1"), "/workflows/wfl_1"},
 		{Workflow("fix-until-pass"), "/workflows/fix-until-pass"},
 		{Workflow("../settings"), "/workflows/..%2Fsettings"},
-		{Agent("coder"), "/agents?name=coder"},
-		{Agent("a&b=c d"), "/agents?name=a%26b%3Dc+d"},
+		{Agent("coder"), "/agents?id=coder"},
+		{Agent("a&b=c d"), "/agents?id=a%26b%3Dc+d"},
 		{Project("prj_1"), "/projects?id=prj_1"},
 		{Machine("mac_1"), "/machines?id=mac_1"},
 	} {
@@ -31,7 +31,7 @@ func TestValuesRoundTrip(t *testing.T) {
 	}{
 		{Task(odd), func(u *url.URL) string { return u.Path[len("/tasks/"):] }},
 		{Workflow(odd), func(u *url.URL) string { return u.Path[len("/workflows/"):] }},
-		{Agent(odd), func(u *url.URL) string { return u.Query().Get("name") }},
+		{Agent(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 		{Project(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 		{Machine(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 	} {

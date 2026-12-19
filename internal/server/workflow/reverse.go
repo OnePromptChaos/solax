@@ -122,7 +122,8 @@ func (rn *run) operation(ctx context.Context, m acprpc.Message) (any, error) {
 			for _, v := range views {
 				if v.Role != model.RoleSuper {
 					agents = append(agents, workflowrpc.AgentInfo{
-						Name: v.Name, Machine: v.MachineName, Runtime: string(v.Runtime), Online: v.Online, Description: v.Description,
+						ID: v.ID, Name: v.Name, MachineID: v.MachineID, Machine: v.MachineName,
+						Runtime: string(v.Runtime), Online: v.Online, Description: v.Description,
 					})
 				}
 			}

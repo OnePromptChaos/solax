@@ -10,6 +10,49 @@ import (
 
 func (s *State) Agents() []protocol.Agent { return s.data.agents }
 
+func (s *State) AgentByID(id string) (protocol.Agent, bool) {
+	for _, a := range s.data.agents {
+		if a.ID == id && id != "" {
+			return a, true
+		}
+	}
+	return protocol.Agent{}, false
+}
+
+func (s *State) AgentByName(name string) (protocol.Agent, bool) {
+	var match protocol.Agent
+	for _, a := range s.data.agents {
+		if a.Name != name {
+			continue
+		}
+		if match.Name != "" {
+			return protocol.Agent{}, false
+		}
+		match = a
+	}
+	return match, match.Name != ""
+}
+
+func (s *State) TaskAgent(j protocol.Task) (protocol.Agent, bool) {
+	if j.AgentID != "" {
+		return s.AgentByID(j.AgentID)
+	}
+	return s.AgentByName(j.Agent)
+}
+
+func (s *State) AgentLabel(a protocol.Agent) string {
+	label := a.Name
+	for _, other := range s.data.agents {
+		if other.ID != a.ID && other.Name == a.Name {
+			if other.Machine == a.Machine {
+				return a.Name + " · " + a.MachineID
+			}
+			label = a.Name + " · " + a.Machine
+		}
+	}
+	return label
+}
+
 func (s *State) Projects() []protocol.Project { return s.data.projects }
 
 func (s *State) Machines() []protocol.Machine { return s.data.machines }

@@ -116,10 +116,9 @@ func (o *Overlay) agentItems() []item {
 		if a.Role == "super" {
 			detail = locales.NavChat() + " · " + detail
 		}
-		name := a.Name
 		out = append(out, item{
 			group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Runtime(a.Runtime),
-			run: func() { o.acts.Open(route.Agent(name)) },
+			run: func() { o.acts.Open(route.Agent(a.ID)) },
 		})
 	}
 	return out

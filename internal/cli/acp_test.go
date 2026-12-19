@@ -82,6 +82,29 @@ func runJSON[T any](t *testing.T, args ...string) T {
 	return result
 }
 
+func TestTaskAgentOnTwoMachines(t *testing.T) {
+	c := cliServer(t)
+	if _, err := c.RegisterMachine(t.Context(), protocol.MachineEnrollment{Name: "linux", TokenHash: auth.Hash("linux")}); err != nil {
+		t.Fatal(err)
+	}
+	const name = "Go 助手 🦀"
+	add := func(machine string) protocol.Agent {
+		return runJSON[protocol.Agent](t, "agent", "add", name, "--machine", machine, "--runtime", "codex")
+	}
+	mac, linux := add("mac"), add("linux")
+	list, err := run(t, "agent", "list")
+	if err != nil || !strings.Contains(list, mac.ID) || !strings.Contains(list, linux.ID) {
+		t.Fatalf("agent list = %q, %v", list, err)
+	}
+	if _, err := run(t, "task", "send", name, "review"); err == nil || !strings.Contains(err.Error(), mac.ID) || !strings.Contains(err.Error(), linux.ID) {
+		t.Fatalf("ambiguous agent error = %v", err)
+	}
+	task := runJSON[protocol.Task](t, "task", "send", linux.ID, "review")
+	if task.AgentID != linux.ID || task.Agent != name {
+		t.Fatalf("wrong agent: %+v", task)
+	}
+}
+
 func TestTaskCommands(t *testing.T) {
 	cliServer(t)
 	task := runJSON[protocol.Task](t, "task", "send", "coder", "first")

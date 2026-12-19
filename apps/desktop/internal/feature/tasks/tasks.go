@@ -179,7 +179,7 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
 		Context: func() widget.ComposerContext {
 			j := task()
-			a, _ := agentOf(j, p.rem.Agents())
+			a, _ := p.rem.TaskAgent(j)
 			return widget.ComposerContext{AgentIcon: icon.Agent, Agent: j.Agent, Project: j.Project, Machine: a.Machine}
 		},
 		Config: widget.SessionConfigSpec{
@@ -245,7 +245,7 @@ func (p *Page) place(task func() protocol.Task) {
 	})
 	machine := ui.NewMemo(func() string {
 		j := task()
-		if a, ok := agentOf(j, p.rem.Agents()); ok {
+		if a, ok := p.rem.TaskAgent(j); ok {
 			return a.Machine
 		}
 		return ""
@@ -253,18 +253,4 @@ func (p *Page) place(task func() protocol.Task) {
 	ui.Show(func() bool { return machine.Get() != "" }, func() {
 		widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
 	})
-}
-
-func agentOf(j protocol.Task, agents []protocol.Agent) (protocol.Agent, bool) {
-	for _, a := range agents {
-		if j.AgentID != "" && a.ID == j.AgentID {
-			return a, true
-		}
-	}
-	for _, a := range agents {
-		if a.Name == j.Agent {
-			return a, true
-		}
-	}
-	return protocol.Agent{}, false
 }

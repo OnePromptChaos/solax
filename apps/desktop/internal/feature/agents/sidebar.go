@@ -47,22 +47,22 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 		if len(super) > 0 {
 			sideHead("super", locales.NavChat(), 0)
 			for _, a := range super {
-				p.sideRow(a, load[a.Name], true, shown)
+				p.sideRow(a, load[a.ID], true, shown)
 			}
 		}
 		if len(workers) > 0 {
 			sideHead("workers", locales.AgentsWorkers(), len(workers))
 			for _, a := range workers {
-				p.sideRow(a, load[a.Name], false, shown)
+				p.sideRow(a, load[a.ID], false, shown)
 			}
 		}
 	})
 }
 
 func (p *Page) sideRow(a protocol.Agent, w work, isSuper bool, shown func(loc string) bool) {
-	target := route.Agent(a.Name)
+	target := route.Agent(a.ID)
 	selected := func() bool { return shown(target) }
-	row := widget.SideRow("agent-"+a.Name, selected).Label(a.Name).Tooltip(a.Description).Style(
+	row := widget.SideRow("agent-"+a.ID, selected).Label(p.rem.AgentLabel(a)).Tooltip(a.Description).Style(
 		s.Height(s.Auto), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
@@ -78,7 +78,7 @@ func (p *Page) sideRow(a protocol.Agent, w work, isSuper bool, shown func(loc st
 			ui.Text(a.Name).Style(
 				theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
-			ui.Text(string(a.Runtime)+" · "+a.Machine).Style(
+			ui.Text(string(a.Runtime)+" · "+machineLabel(p.rem.Machines(), a.MachineID)).Style(
 				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 		})

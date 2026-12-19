@@ -60,7 +60,7 @@ func lastPart(path, prefix string) (string, bool) {
 	return v, true
 }
 
-func Agent(name string) string { return "/agents?name=" + url.QueryEscape(name) }
+func Agent(id string) string { return "/agents?id=" + url.QueryEscape(id) }
 
 // NewAgentOn is the form for a new agent, with machine picked.
 func NewAgentOn(machine string) string { return NewAgent + "&machine=" + url.QueryEscape(machine) }

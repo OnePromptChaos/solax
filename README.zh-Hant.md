@@ -59,6 +59,8 @@ solax agent add reviewer --runtime claude \
     --instructions-file review.md
 ```
 
+Agent 名稱可以包含中文、空格和表情符號，區分大小寫。同一台機器上的 Agent 不能重名。在命令列中，請用引號括住含空格的名稱，例如 `solax agent add 'Go Reviewer' --runtime codex`。如果多台機器上有同名 Agent，請用 `solax agent list` 找出目標機器上的 Agent ID，再用該 ID 指派任務、編輯或刪除 Agent。
+
 超級 Agent 根據 `--desc` 為任務選擇 Agent，所以要寫清楚。指示（`--instructions` 或 `--instructions-file`）是 Agent 的系統提示詞：Agent 的工作階段會在 Solax 角色提示詞之後收到它。指示是選用的。用 `solax agent edit reviewer --instructions-file review.md` 修改；修改後啟動的工作階段會使用新的文字。其他參數：`--machine`（預設：本機）、`--model`、`--effort`、`--option KEY=VALUE`（執行環境的選項，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（見[並行執行任務](#並行執行任務)）。
 
 新增一個專案，即 Agent 工作的資料夾：

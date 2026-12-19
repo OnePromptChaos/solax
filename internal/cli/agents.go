@@ -47,13 +47,13 @@ func agentListCmd(g *globals) *cobra.Command {
 			}
 			return g.print(cmd.OutOrStdout(), as, func(w io.Writer) {
 				tw := table(w)
-				fmt.Fprintln(tw, T("NAME\tMACHINE\tRUNTIME\tONLINE\tMAX\tDESCRIPTION"))
+				fmt.Fprintln(tw, T("NAME\tMACHINE\tID\tRUNTIME\tONLINE\tMAX\tDESCRIPTION"))
 				for _, a := range as {
 					name := a.Name
 					if a.Role == "super" {
 						name += T(" (super)")
 					}
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", name, a.Machine, a.Runtime, locale.Bool(a.Online), a.MaxConcurrent, a.Description)
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", name, a.Machine, a.ID, a.Runtime, locale.Bool(a.Online), a.MaxConcurrent, a.Description)
 				}
 				tw.Flush()
 			})

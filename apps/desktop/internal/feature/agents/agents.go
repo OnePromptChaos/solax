@@ -21,8 +21,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Page shows the agents: a list at /agents, the page of one agent at
-// /agents?name=, and the form for a new agent at /agents?new=1.
 type Page struct {
 	rem      *remote.State
 	confirm  *widget.Confirm
@@ -202,13 +200,13 @@ func (p *Page) Reset() {
 }
 
 type syncKey struct {
-	rev   uint64
-	reset int
-	name  string
+	rev            uint64
+	reset          int
+	id, legacyName string
 }
 
 type viewKey struct {
-	name   string
+	id     string
 	create bool
 }
 
@@ -224,12 +222,19 @@ func (p *Page) View(r *ui.Route) {
 	}
 
 	ui.Watch(func() syncKey {
-		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), name: query("name")}
+		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), id: query("id"), legacyName: query("name")}
 	}, func(sk, _ syncKey) {
-		if sk.name == "" {
+		if sk.id == "" {
+			if sk.legacyName != "" && p.rem.Loaded() && rt != nil {
+				if a, ok := p.rem.AgentByName(sk.legacyName); ok {
+					rt.Replace(route.Agent(a.ID))
+				} else {
+					rt.Replace(route.Agents)
+				}
+			}
 			return
 		}
-		a, ok := find(p.rem.Agents(), sk.name)
+		a, ok := p.rem.AgentByID(sk.id)
 		if !ok {
 			if p.rem.Loaded() && rt != nil {
 				rt.Replace(route.Agents)
@@ -248,13 +253,13 @@ func (p *Page) View(r *ui.Route) {
 	})
 
 	ui.DynamicOn(func() viewKey {
-		return viewKey{name: query("name"), create: query("new") != ""}
+		return viewKey{id: query("id"), create: query("new") != ""}
 	}, func(k viewKey) {
 		switch {
 		case k.create:
 			p.newView(rt, rev)
-		case k.name != "":
-			p.agentView(rt, rev, k.name)
+		case k.id != "":
+			p.agentView(rt, rev, k.id)
 		default:
 			p.listView(rev)
 		}
@@ -264,14 +269,6 @@ func (p *Page) View(r *ui.Route) {
 // limitOf is the number of tasks that the daemon runs at the same time for the
 // agent: its Max concurrent, and at least one.
 func limitOf(a protocol.Agent) int { return max(a.MaxConcurrent, 1) }
-
-func find(agents []protocol.Agent, name string) (protocol.Agent, bool) {
-	i := slices.IndexFunc(agents, func(a protocol.Agent) bool { return a.Name == name })
-	if i < 0 {
-		return protocol.Agent{}, false
-	}
-	return agents[i], true
-}
 
 const (
 	modelW   = 140
@@ -331,7 +328,8 @@ type work struct{ running, queued int }
 func (p *Page) load() map[string]work {
 	out := map[string]work{}
 	for _, j := range p.rem.Tasks() {
-		w := out[j.Agent]
+		id := p.taskAgentID(j)
+		w := out[id]
 		switch j.State {
 		case protocol.TaskRunning:
 			w.running++
@@ -340,7 +338,7 @@ func (p *Page) load() map[string]work {
 		default:
 			continue
 		}
-		out[j.Agent] = w
+		out[id] = w
 	}
 	return out
 }
@@ -350,13 +348,18 @@ func (p *Page) solaxBusy() bool {
 }
 
 func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
-	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.Name)) }, func() {
+	label := p.rem.AgentLabel(a)
+	widget.Item(a.ID, label, func() { p.open(route.Agent(a.ID)) }, func() {
 		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
 		empty := locales.NoDescription()
 		if a.Role == "super" {
 			empty = locales.AgentRoleHelp()
 		}
-		widget.Lines(a.Name, func() {
+		name := a.Name
+		if !wide {
+			name = label
+		}
+		widget.Lines(name, func() {
 			if a.Role == "super" {
 				widget.Chip(locales.NavChat(), widget.MarkAccent)
 			}
@@ -367,7 +370,7 @@ func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
 		if wide {
 			widget.Cell(machineW, false, func() {
 				ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
-				widget.CellText(strings.TrimSuffix(a.Machine, ".local"), true)
+				widget.CellText(strings.TrimSuffix(machineLabel(p.rem.Machines(), a.MachineID), ".local"), true)
 			})
 		}
 		widget.Cell(loadW, true, func() {
@@ -380,7 +383,7 @@ func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
 			case a.Role == "super":
 				widget.CellText(locales.AgentIdle(), true)
 			default:
-				w, limit := load[a.Name], limitOf(a)
+				w, limit := load[a.ID], limitOf(a)
 				widget.Slots(limit, w.running, false)
 				widget.CellText(fmt.Sprintf("%d/%d", w.running, limit), false).Style(s.FontFeatures("tnum"))
 			}
@@ -388,17 +391,18 @@ func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
 	})
 }
 
-func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
+func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 	agent := func() protocol.Agent {
 		_ = rev.Get()
-		a, _ := find(p.rem.Agents(), name)
+		a, _ := p.rem.AgentByID(id)
 		return a
 	}
+	label := func() string { return p.rem.AgentLabel(agent()) }
 	super := ui.NewMemo(func() bool { return agent().Role == "super" })
 	toList := func() { p.open(route.Agents) }
 
 	widget.ShowPage(widget.PageSpec{
-		Icon: icon.Agent, Title: name, Parent: locales.NavAgents(), ToParent: toList,
+		Icon: icon.Agent, TitleFunc: label, Parent: locales.NavAgents(), ToParent: toList,
 		Lead: func() {
 			ui.Dynamic(func() {
 				a := agent()
@@ -420,7 +424,7 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 		},
 		Actions: func() {
 			ui.Show(func() bool { return !super.Get() }, func() {
-				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(name) })
+				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(id) })
 			})
 		},
 		Float: func() {
@@ -469,24 +473,33 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], name string) {
 
 		ui.Dynamic(func() {
 			_ = rev.Get()
-			_, ended := tasklist.Split(p.tasksOf(name))
+			_, ended := tasklist.Split(p.tasksOf(id))
 			tasklist.Recent(ended, projectTag, p.open)
 		})
 
 		widget.Section("remove", widget.SectionSpec{}, func() {
-			widget.Row("remove", locales.RemoveTitle(name), locales.AgentRemoveDetail(name), func() {
-				widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, name) })
+			ui.Dynamic(func() {
+				name := label()
+				widget.Row("remove", locales.RemoveTitle(name), locales.AgentRemoveDetail(name), func() {
+					widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
+				})
 			})
 		})
 	})
 }
 
-func (p *Page) tasksOf(name string) []protocol.Task {
-	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool { return j.Agent != name })
+func (p *Page) taskAgentID(j protocol.Task) string {
+	if j.AgentID != "" {
+		return j.AgentID
+	}
+	a, _ := p.rem.AgentByName(j.Agent)
+	return a.ID
 }
 
-// nowView shows how many tasks the agent runs out of its Max concurrent, sets
-// the limit, and lists the tasks that run or wait.
+func (p *Page) tasksOf(id string) []protocol.Task {
+	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool { return p.taskAgentID(j) != id })
+}
+
 func projectTag(j protocol.Task) (string, *ui.SVG) { return j.Project, icon.Folder }
 
 // nowView shows how many tasks the agent runs out of its Max concurrent, sets
@@ -494,7 +507,7 @@ func projectTag(j protocol.Task) (string, *ui.SVG) { return j.Project, icon.Fold
 func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 	active := func() []protocol.Task {
 		_ = rev.Get()
-		list, _ := tasklist.Split(p.tasksOf(agent().Name))
+		list, _ := tasklist.Split(p.tasksOf(agent().ID))
 		return list
 	}
 	running := ui.NewMemo(func() bool { return tasklist.Running(active()) })
@@ -529,26 +542,26 @@ func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 	})
 }
 
-func (p *Page) makeSuper(name string) {
+func (p *Page) makeSuper(id string) {
 	yes := true
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		_, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Super: &yes})
+		_, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{Super: &yes})
 		return p.rem.ReloadSetup, err
 	}, nil)
 }
 
-func (p *Page) askRemove(rt *ui.Router, name string) {
+func (p *Page) askRemove(rt *ui.Router, id, name string) {
 	p.confirm.Ask(widget.Question{
 		Title: locales.AgentRemoveQuestion(name), Detail: locales.AgentRemoveDetail(name),
 		Action: locales.AgentRemove(), Destroy: true,
 		Run: func() {
 			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 				return func() {
-					if rt != nil && ui.Untrack(func() string { return rt.Query("name") }) == name {
+					if rt != nil && ui.Untrack(func() string { return rt.Query("id") }) == id {
 						rt.Replace(route.Agents)
 					}
 					p.rem.ReloadSetup()
-				}, c.DeleteAgent(ctx, name)
+				}, c.DeleteAgent(ctx, id)
 			}, nil)
 		},
 	})
@@ -556,10 +569,10 @@ func (p *Page) askRemove(rt *ui.Router, name string) {
 
 func (p *Page) saveEffort(a protocol.Agent) {
 	ef := &p.effort
-	name, id, value := a.Name, a.ID, ef.value.Peek()
+	id, value := a.ID, ef.value.Peek()
 	ef.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{Effort: &value})
+		updated, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{Effort: &value})
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.effort.agent == id {
@@ -580,13 +593,13 @@ func (p *Page) saveEffort(a protocol.Agent) {
 
 func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 	lim := &p.limit
-	name, id, n := a.Name, a.ID, lim.value.Peek()
+	id, n := a.ID, lim.value.Peek()
 	if n == lim.base.Peek() || lim.busy.Peek() {
 		return
 	}
 	lim.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{MaxConcurrent: &n})
+		updated, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{MaxConcurrent: &n})
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.limit.agent == id {
@@ -607,7 +620,7 @@ func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 
 func (p *Page) saveDraft(a protocol.Agent) {
 	ed := &p.draft
-	name, id := a.Name, a.ID
+	id := a.ID
 	model := strings.TrimSpace(ed.model.Peek())
 	desc := strings.TrimSpace(ed.desc.Peek())
 	instr := strings.TrimSpace(ed.instr.Peek())
@@ -623,7 +636,7 @@ func (p *Page) saveDraft(a protocol.Agent) {
 	}
 	ed.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, name, req)
+		updated, err := c.UpdateAgent(ctx, id, req)
 		return func() {
 			p.rem.UpsertAgent(updated)
 			if p.draft.agent == id {
@@ -659,7 +672,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 		if !slices.Contains(runtimes, protocol.Kind(fk.runtime)) && len(runtimes) > 0 {
 			f.runtime.Set(string(runtimes[0]))
 		}
-		models := p.rem.RuntimeModels("", machine, protocol.Kind(f.runtime.Peek()))
+		models := p.rem.RuntimeModels(machine, "", protocol.Kind(f.runtime.Peek()))
 		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), models, f.model.Peek(), ""), f.effort.Peek()) {
 			f.effort.Set("")
 		}
@@ -701,7 +714,11 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 						widget.ValueText(locales.NoMachinesYet(), false)
 						return
 					}
-					ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.Select(f.machine, machines) })
+					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+						widget.Choose(f.machine, machines, func(id string) string {
+							return machineLabel(p.rem.Machines(), id)
+						})
+					})
 				})
 			})
 			widget.StackRow("runtime", locales.FieldRuntime(), locales.FieldRuntimeHelp(), func() {
@@ -729,7 +746,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
 					ui.Dynamic(func() {
 						_ = rev.Get()
-						models := p.rem.RuntimeModels("", f.machine.Get(), protocol.Kind(f.runtime.Get()))
+						models := p.rem.RuntimeModels(f.machine.Get(), "", protocol.Kind(f.runtime.Get()))
 						widget.ModelField(f.model, models, locales.ModelDefault())
 					})
 				})
@@ -738,7 +755,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 				ui.Dynamic(func() {
 					_ = rev.Get()
 					k := protocol.Kind(f.runtime.Get())
-					models := p.rem.RuntimeModels("", f.machine.Get(), k)
+					models := p.rem.RuntimeModels(f.machine.Get(), "", k)
 					curModel := strings.TrimSpace(f.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
 						widget.Choose(f.effort, effortChoices(k, models, curModel, ""), effortLabel)
@@ -808,7 +825,7 @@ func (p *Page) add(rt *ui.Router) {
 			f.clear(req.Machine)
 			p.rem.UpsertAgent(a)
 			if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
-				rt.Replace(route.Agent(a.Name))
+				rt.Replace(route.Agent(a.ID))
 			}
 			p.rem.ReloadSetup()
 		}, err
@@ -839,17 +856,29 @@ func approved(machines []protocol.Machine) []string {
 	var out []string
 	for _, m := range machines {
 		if m.State == protocol.MachineApproved {
-			out = append(out, m.Name)
+			out = append(out, m.ID)
 		}
 	}
 	return out
 }
 
-// probesOf returns the runtimes that the machine reported. A machine that did
-// not report yet gives the builtin runtimes, all ready.
-func probesOf(machines []protocol.Machine, machine string) []protocol.RuntimeProbe {
+func machineLabel(machines []protocol.Machine, id string) string {
 	for _, m := range machines {
-		if m.Name == machine && len(m.Runtimes) > 0 {
+		if m.ID == id {
+			if slices.ContainsFunc(machines, func(other protocol.Machine) bool {
+				return other.ID != id && other.Name == m.Name && other.State == protocol.MachineApproved
+			}) {
+				return m.Name + " · " + id
+			}
+			return m.Name
+		}
+	}
+	return id
+}
+
+func probesOf(machines []protocol.Machine, machineID string) []protocol.RuntimeProbe {
+	for _, m := range machines {
+		if m.ID == machineID && len(m.Runtimes) > 0 {
 			return m.Runtimes
 		}
 	}

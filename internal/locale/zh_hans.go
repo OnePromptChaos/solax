@@ -4,7 +4,7 @@ var zhHans = map[string]string{
 	"Coding agents on your machines: set up, list, change":    "你机器上的编码 Agent：添加、列出、修改",
 	"Remove an agent (its tasks stay)":                        "删除一个 Agent（它的任务会保留）",
 	"List agents with their machine, runtime and description": "列出 Agent 及其机器、运行时和描述",
-	"NAME\tMACHINE\tRUNTIME\tONLINE\tMAX\tDESCRIPTION":        "名称\t机器\t运行时\t在线\t并发上限\t描述",
+	"NAME\tMACHINE\tID\tRUNTIME\tONLINE\tMAX\tDESCRIPTION":    "名称\t机器\tID\t运行时\t在线\t并发上限\t描述",
 	" (super)":                     "（超级 Agent）",
 	"Set up an agent on a machine": "在一台机器上添加 Agent",
 	"agent %s on %s (%s)\n":        "Agent %s 位于 %s（%s）\n",
