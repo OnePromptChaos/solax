@@ -16,6 +16,7 @@ import (
 const TopBarH = 38
 
 func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], mainPath func() string, remRev *ui.Signal[uint64]) {
+	const searchShiftLeft = 20
 	ui.Row().Key("topbar").DragWindow().Style(
 		s.Height(TopBarH), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 12, 0, 0), s.Gap(8),
 		s.Background(s.Transparent),
@@ -25,7 +26,7 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 			s.Dynamic(func() s.Attr {
 				left := tb.Get().Left
 				if left > 0 {
-					left += 10
+					left += 20
 				} else {
 					left = 14
 				}
@@ -33,7 +34,7 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 			}),
 		).Children(func() {
 			ui.Text(locales.NavChat()).Style(
-				s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
+				theme.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
 			)
 		})
 
@@ -54,7 +55,7 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 		})
 
 		ui.Row().Key("top-right").DragWindow().Style(
-			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center), s.Gap(4),
+			s.Grow(1), s.Basis(2*searchShiftLeft), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center), s.Gap(4),
 		).Children(func() {
 			sideBtn := widget.IconButton(
 				icon.Sidebar,
@@ -121,7 +122,7 @@ func (sh *Shell) commandCenterPill(winSize ui.Reader[ui.Size]) {
 		key = actions.Glyphs(a.Keys)
 	}
 	ui.ButtonBase().Key("command-center").Label(locales.GoTo()).Tooltip(text.Tip(locales.GoTo(), "palette.open")).Style(
-		s.Height(26), s.Padding(0, 8, 0, 10), s.Gap(8), s.Radius(7), s.Align(s.Center), s.NoShrink(true),
+		s.Height(26), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Align(s.Center), s.NoShrink(true),
 		s.BorderWidth(1),
 		s.Width(func() s.Length {
 			w := winSize.Get().Width * 0.34
@@ -135,16 +136,22 @@ func (sh *Shell) commandCenterPill(winSize ui.Reader[ui.Size]) {
 			)
 		}),
 	).Children(func() {
-		ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.NoShrink(true))
+		const iconSize, inset = 13, 2
+		leading := ui.Row().Style(s.MinWidth(iconSize+inset), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon.Search).Style(s.Width(iconSize), s.Height(iconSize), s.Margin(0, 0, 0, inset))
+		})
 		ui.Text(locales.CommandCenterHint()).Style(
-			s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(12), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
-		if key != "" {
-			ui.Text(key).Style(
-				s.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint),
-				s.Padding(1, 5), s.Radius(4), s.Background(theme.Kbd), s.SingleLine(true), s.NoShrink(true),
-			)
-		}
+		trailing := ui.Row().Style(s.MinWidth(iconSize+inset), s.NoShrink(true), s.Justify(s.End)).Children(func() {
+			if key != "" {
+				ui.Text(key).Style(
+					theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint),
+					s.Padding(1, 5), s.Radius(4), s.Background(theme.Kbd), s.SingleLine(true), s.NoShrink(true),
+				)
+			}
+		}).Size()
+		leading.Style(s.Width(func() s.Length { return s.Px(trailing.Get().Width) }))
 	}).OnClick(func() { sh.Run("palette.open") })
 }
 

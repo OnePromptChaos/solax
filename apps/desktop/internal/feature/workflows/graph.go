@@ -182,7 +182,7 @@ func (p *Page) graphView(tl timeline, rt *ui.Router, scroll *ui.ScrollState, las
 					s.Top(top+nodesH+gLoopPad+gReturnH-20), s.Justify(s.Center),
 				).Children(func() {
 					ui.Text("↻ "+label).Style(
-						s.FontSize(11.5), s.FontWeight(600),
+						theme.FontSize(11.5), s.FontWeight(600),
 						s.TextColor(func() s.Color { return markColor(theme.For(), head) }),
 						s.SingleLine(true), s.Padding(2, 9), s.Radius(10),
 						s.Background(theme.Card), s.BorderWidth(1),
@@ -381,27 +381,27 @@ func (p *Page) graphNode(tl timeline, step tlStep, x, y float32, rt *ui.Router) 
 			if step.round > 0 {
 				title = fmt.Sprintf("R%d · %s", step.round, label)
 			}
-			ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"))
 			act := ""
 			if step.state == "live" {
 				act = p.activity(step.Target)
 			}
-			ui.Box().Style(s.Height(15)).Draw(func(pt *ui.Painter, r ui.Rect) {
+			ui.Box().Style(theme.TextHeight(15)).Draw(func(pt *ui.Painter, r ui.Rect) {
 				pal := theme.Peek(pt.Theme())
 				if step.waiting() {
 					pt.AnimationFrameRate(2)
 				}
 				var spans []ui.Span
 				if agent != "" {
-					spans = append(spans, ui.Span{Text: agent + " · ", Style: s.Of(s.FontSize(11.5), s.TextColor(pal.TextFaint))})
+					spans = append(spans, ui.Span{Text: agent + " · ", Style: s.Of(theme.PaintFontSize(11.5), s.TextColor(pal.TextFaint))})
 				}
 				tcol := pal.TextFaint
 				if hot {
 					tcol = stateColor(pal, stCopy)
 				}
-				spans = append(spans, ui.Span{Text: span(tl.to(step, pt.Now()) - step.from), Style: s.Of(s.FontSize(11.5), s.TextColor(tcol))})
+				spans = append(spans, ui.Span{Text: span(tl.to(step, pt.Now()) - step.from), Style: s.Of(theme.PaintFontSize(11.5), s.TextColor(tcol))})
 				if act != "" {
-					spans = append(spans, ui.Span{Text: " · " + act, Style: s.Of(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.TextMuted))})
+					spans = append(spans, ui.Span{Text: " · " + act, Style: s.Of(s.Font("monospace"), theme.PaintFontSize(11), s.TextColor(pal.TextMuted))})
 				}
 				pt.Clip(r, 0, func() { pt.RichText(r.X, r.Y, 0, spans...) })
 			})
@@ -432,12 +432,12 @@ func ghostNode(tl timeline, ph tlPhase, x, y float32) {
 		pt.StrokeDashed(r, theme.Peek(pt.Theme()).TextFaint.Alpha(0.6), 12, 1.2)
 	}).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(ph.title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(ph.title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
 			detail := ph.detail
 			if detail == "" {
 				detail = phaseMeta(tl, ph, phaseState(tl, ph), false)
 			}
-			ui.Text(detail).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(detail).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }
@@ -451,7 +451,7 @@ func (p *Page) loopHead(l gLoop, shown int, x, y float32) {
 			s.Width(12), s.Height(12), s.NoShrink(true),
 			s.TextColor(func() s.Color { return markColor(theme.For(), head) }),
 		)
-		ui.Text(loopName(head)).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+		ui.Text(loopName(head)).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 		if len(l.rounds) < 2 {
 			return
 		}
@@ -467,7 +467,7 @@ func (p *Page) loopHead(l gLoop, shown int, x, y float32) {
 				}
 				key := l.key
 				ui.ButtonBase().Key(n).Label(locales.WorkflowRoundN(n)).Style(attrs...).Children(func() {
-					ui.Textf("R%d", n).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(ink), s.FontFeatures("tnum"))
+					ui.Textf("R%d", n).Style(theme.FontSize(11), s.FontWeight(600), s.TextColor(ink), s.FontFeatures("tnum"))
 				}).OnClick(func() {
 					p.rounds.Update(func(m map[string]int) map[string]int {
 						next := maps.Clone(m)
@@ -496,7 +496,7 @@ func phaseLabel(tl timeline, i int, ph tlPhase, x float32) {
 	ui.Row().Key(fmt.Sprintf("phase-%d", i)).Style(
 		s.Position(s.Absolute), s.Left(x), s.Top(gPad-2), s.Gap(8), s.Align(s.Center),
 	).Children(func() {
-		ui.Text(ph.title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
-		ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
+		ui.Text(ph.title).Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
+		ui.Text(meta).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
 	})
 }

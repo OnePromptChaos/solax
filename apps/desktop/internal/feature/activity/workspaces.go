@@ -296,7 +296,7 @@ func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, 
 					return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.TextMuted)))
 				}),
 			).Children(func() {
-				ui.Text(label).Style(s.FontSize(11.5), s.SingleLine(true))
+				ui.Text(label).Style(theme.FontSize(11.5), s.SingleLine(true))
 			}).OnClick(func() { openSig.Set(!openSig.Peek()) })
 		}
 	})
@@ -328,7 +328,7 @@ func filterTabButton(key, text, tip string, active, filtered bool, onClick func(
 			return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.TextMuted)))
 		}),
 	).OnClick(onClick).Children(func() {
-		ui.Text(text).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+		ui.Text(text).Style(theme.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 		if filtered {
 			ui.Box().Key(key+"-dot").Style(s.Width(5), s.Height(5), s.Radius(2.5), s.Background(theme.Accent), s.NoShrink(true))
 		}
@@ -345,7 +345,7 @@ func activeFilterChip(key string, svg *ui.SVG, label string, onClear func()) {
 			}),
 		).OnClick(onClear).Children(func() {
 			ui.Icon(svg).Style(s.Width(11), s.Height(11), s.NoShrink(true))
-			ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(150))
+			ui.Text(label).Style(theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(150))
 			ui.Icon(icon.Close).Style(s.Width(10), s.Height(10), s.TextColor(theme.TextFaint), s.NoShrink(true))
 		})
 	})
@@ -382,9 +382,9 @@ func (sb *Sidebar) filterPill(t tile, selectedID string, onPick func(string)) {
 		if selected {
 			weight = s.FontWeight(500)
 		}
-		ui.Text(t.name).Style(s.FontSize(12), weight, s.SingleLine(true))
+		ui.Text(t.name).Style(theme.FontSize(12), weight, s.SingleLine(true))
 		if t.working > 0 && t.id != "" {
-			ui.Textf("%d", t.working).Style(s.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
+			ui.Textf("%d", t.working).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
 		}
 	})
 	if !selected {

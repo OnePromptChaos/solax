@@ -41,9 +41,9 @@ func Button[L ui.StringValue, D ui.BoolValue](label L, kind ButtonKind, disabled
 			bg, fg := pal.Control, pal.Text
 			switch kind {
 			case PrimaryButton:
-				bg, fg = pal.Text, pal.Card
+				bg, fg = pal.Primary, pal.OnPrimary
 			case DangerButton:
-				bg, fg = pal.Danger, s.Hex("#ffffff")
+				bg, fg = pal.Danger, pal.OnSolid
 			case RemoveButton:
 				fg = pal.Danger
 			}
@@ -67,7 +67,7 @@ func Button[L ui.StringValue, D ui.BoolValue](label L, kind ButtonKind, disabled
 			)
 		}),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(13), s.FontWeight(500), s.SingleLine(true))
 	})
 	if onClick != nil {
 		b.OnClick(onClick)
@@ -105,7 +105,7 @@ func TextField(value *ui.Signal[string], placeholder string) *ui.TextInputElemen
 	frame.Children(func() {
 		in = ui.TextInputBase(value).Placeholder(placeholder)
 		in.Label(placeholder).Style(
-			s.Grow(1), s.MinWidth(0), s.AlignSelf(s.Stretch), s.Padding(0, 10), s.FontSize(13),
+			s.Grow(1), s.MinWidth(0), s.AlignSelf(s.Stretch), s.Padding(0, 10), theme.FontSize(13),
 		)
 	})
 	styleFieldFrame(frame)
@@ -118,7 +118,7 @@ func TextArea(value *ui.Signal[string], placeholder string, h float32) *ui.TextA
 	frame.Children(func() {
 		in = ui.TextAreaBase(value).Placeholder(placeholder)
 		in.Label(placeholder).Style(
-			s.Height(h), s.Padding(8, 10), s.FontSize(13), s.LineHeight(1.45),
+			s.Height(h), s.Padding(8, 10), theme.FontSize(13), s.LineHeight(1.45),
 		)
 	})
 	styleFieldFrame(frame)
@@ -160,7 +160,7 @@ func Choose(value *ui.Signal[string], values []string, label func(string) string
 	)
 	tr.Children(func() {
 		ui.Text(func() string { return label(value.Get()) }).Style(
-			s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
 		ui.Icon(icon.Chevron).Style(s.Width(9), s.Height(9), s.Rotate(90), s.TextColor(theme.TextMuted), s.NoShrink(true))
 	})
@@ -192,7 +192,7 @@ func Choose(value *ui.Signal[string], values []string, label func(string) string
 				}),
 			)
 			item.Children(func() {
-				ui.Text(label(v)).Style(s.FontSize(13), s.SingleLine(true))
+				ui.Text(label(v)).Style(theme.FontSize(13), s.SingleLine(true))
 			})
 		}
 	})
@@ -254,10 +254,10 @@ func StatusIconDynamic(state func() string, unread func() bool, size float32) ui
 				col = col.Alpha(0.75)
 			}
 			disc(col)
-			p.Line(cx, cy-rad*0.45, cx, cy+rad*0.08, 1.7, pal.OnDone)
+			p.Line(cx, cy-rad*0.45, cx, cy+rad*0.08, 1.7, pal.OnSolid)
 			var dot ui.Path
 			dot.Circle(cx, cy+rad*0.42, 1)
-			p.FillPath(&dot, pal.OnDone)
+			p.FillPath(&dot, pal.OnSolid)
 		case "cancelled":
 			ring(1.5, pal.TextFaint)
 			k := rad * 0.38
@@ -267,7 +267,7 @@ func StatusIconDynamic(state func() string, unread func() bool, size float32) ui
 			if un {
 				disc(pal.Done)
 				check := (&ui.Path{}).MoveTo(cx-rad*0.42, cy+0.2).LineTo(cx-rad*0.08, cy+rad*0.36).LineTo(cx+rad*0.46, cy-rad*0.34)
-				p.StrokePath(check, 1.6, pal.OnDone)
+				p.StrokePath(check, 1.6, pal.OnSolid)
 				return
 			}
 			check := (&ui.Path{}).MoveTo(cx-rad*0.62, cy+0.4).LineTo(cx-rad*0.12, cy+rad*0.5).LineTo(cx+rad*0.66, cy-rad*0.46)
@@ -302,7 +302,7 @@ func Segmented(value *ui.Signal[string], segs []Segment, onChange ...func(string
 					)
 				}),
 			).Children(func() {
-				ui.Text(lbl).Style(s.FontSize(12.5), s.FontWeight(500), s.SingleLine(true))
+				ui.Text(lbl).Style(theme.FontSize(12.5), s.FontWeight(500), s.SingleLine(true))
 			})
 			b.OnClick(func() {
 				if value.Peek() == v {
@@ -321,7 +321,7 @@ func Segmented(value *ui.Signal[string], segs []Segment, onChange ...func(string
 
 func Kbd(keys string) {
 	ui.Text(keys).Style(
-		s.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(1, 5), s.Radius(4),
+		theme.FontSize(11), s.TextColor(theme.TextMuted), s.Padding(1, 5), s.Radius(4),
 		s.Background(theme.Kbd), s.SingleLine(true), s.NoShrink(true),
 	)
 }
@@ -363,7 +363,7 @@ func Stepper(value *ui.Signal[int], lo, hi int, busy func() bool, onChange func(
 	).Children(func() {
 		step(icon.Minus, locales.StepLess(), -1)
 		ui.Text(func() string { return strconv.Itoa(value.Get()) }).Style(
-			s.MinWidth(26), s.FontSize(13), s.FontWeight(500), s.TextAlign(s.Center), s.FontFeatures("tnum"), s.TextColor(theme.Text),
+			s.MinWidth(26), theme.FontSize(13), s.FontWeight(500), s.TextAlign(s.Center), s.FontFeatures("tnum"), s.TextColor(theme.Text),
 		)
 		step(icon.Plus, locales.StepMore(), 1)
 	})

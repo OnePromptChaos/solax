@@ -74,7 +74,7 @@ func TestPagesInChinese(t *testing.T) {
 		{route.Agents, []string{"还没有 Agent。", "新建 Agent"}},
 		{route.Projects, []string{"还没有项目。", "新建项目"}},
 		{route.Machines, []string{"还没有机器", "添加机器", "刷新"}},
-		{route.Settings, []string{"外观", "语言", "跟随系统", "保存并连接"}},
+		{route.Settings, []string{"外观", "字号", "12", "重置", "语言", "跟随系统", "保存并连接"}},
 		{route.Task("tsk_1"), []string{"无法连接服务器", "打开设置"}},
 	} {
 		t.Run(tc.loc, func(t *testing.T) {
@@ -143,6 +143,7 @@ func TestLocalizedSelectValues(t *testing.T) {
 		values                            []string
 		label                             func(string) string
 	}{
+		{"theme", theme.GitHub, "GitHub", "VS Code Default", theme.VSCode, theme.Names, theme.Label},
 		{"appearance", "", "跟随系统", "深色", "dark", theme.Appearances, theme.AppearanceLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

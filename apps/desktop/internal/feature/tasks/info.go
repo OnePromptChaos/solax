@@ -34,7 +34,7 @@ func (p *Page) panelMetaBar(task func() protocol.Task) {
 			}
 			parts = append(parts, text.StateWord(string(j.State)))
 			ui.Text(strings.Join(parts, " · ")).Style(
-				s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				theme.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 			ui.Spacer()
 			if !j.CreatedAt.IsZero() {
@@ -43,10 +43,10 @@ func (p *Page) panelMetaBar(task func() protocol.Task) {
 					ui.Text(func() string {
 						_ = tick.Get()
 						return text.Elapsed(time.Since(started))
-					}).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+					}).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 				} else {
 					ui.Text(text.Since(j.CreatedAt)).Style(
-						s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+						theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 					)
 				}
 			}
@@ -59,7 +59,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 	running := ui.NewMemo(func() bool { return task().State.Active() })
 	tick := widget.Ticking(running.Get)
 
-	ui.ScrollView().Key("task-info-" + id).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key("task-info-"+id).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(12, 16, 24, 16), s.Gap(16)).Children(func() {
 			ui.Dynamic(func() {
 				j := task()
@@ -74,7 +74,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 					if j.Number > 0 {
 						head = j.Code() + " · " + head
 					}
-					ui.Text(head).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
+					ui.Text(head).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
 					ui.Spacer()
 					if !j.CreatedAt.IsZero() {
 						if j.State.Active() {
@@ -82,10 +82,10 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 							ui.Text(func() string {
 								_ = tick.Get()
 								return text.Elapsed(time.Since(started))
-							}).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
+							}).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true))
 						} else {
 							ui.Text(text.Since(j.CreatedAt)).Style(
-								s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true),
+								theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true),
 							)
 						}
 					}
@@ -98,11 +98,11 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 						title = j.ID
 					}
 					ui.Text(title).Selectable().Style(
-						s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text), s.LineHeight(1.4),
+						theme.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text), s.LineHeight(1.4),
 					)
 					if j.Prompt != "" && j.Prompt != title {
 						ui.Text(j.Prompt).Selectable().Style(
-							s.FontSize(12.5), s.TextColor(theme.TextMuted), s.LineHeight(1.5),
+							theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.LineHeight(1.5),
 						)
 					}
 				})
@@ -169,14 +169,14 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 									attrs = append(attrs, s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider))
 								}
 								ui.Row().Key(r.k).Style(attrs...).Children(func() {
-									ui.Text(r.k).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
+									ui.Text(r.k).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
 									ui.Spacer()
 									vAttrs := []s.Attr{
-										s.FontSize(12), s.TextColor(theme.Text), s.FontFeatures("tnum"),
+										theme.FontSize(12), s.TextColor(theme.Text), s.FontFeatures("tnum"),
 										s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 									}
 									if r.mono {
-										vAttrs = append(vAttrs, s.Font("monospace"), s.FontSize(11.5))
+										vAttrs = append(vAttrs, s.Font("monospace"), theme.FontSize(11.5))
 									}
 									ui.Text(r.v).Selectable().Style(vAttrs...)
 									if r.copy != "" {
@@ -213,7 +213,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 
 func infoHeading(label string) {
 	ui.Text(label).Style(
-		s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true),
+		theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true),
 	)
 }
 

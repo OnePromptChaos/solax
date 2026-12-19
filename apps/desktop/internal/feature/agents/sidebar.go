@@ -63,7 +63,7 @@ func (p *Page) sideRow(a protocol.Agent, w work, isSuper bool, shown func(loc st
 	target := route.Agent(a.Name)
 	selected := func() bool { return shown(target) }
 	row := widget.SideRow("agent-"+a.Name, selected).Label(a.Name).Tooltip(a.Description).Style(
-		s.Height(0), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(16), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -76,10 +76,10 @@ func (p *Page) sideRow(a protocol.Agent, w work, isSuper bool, shown func(loc st
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(a.Name).Style(
-				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 			ui.Text(string(a.Runtime)+" · "+a.Machine).Style(
-				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 		})
 		if isSuper {
@@ -107,9 +107,9 @@ func sideHead(key, title string, n int) {
 	ui.Row().Key("ahead-"+key).Style(
 		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Text(title).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		if n > 0 {
-			ui.Textf("%d", n).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
+			ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
 		}
 	})
 }

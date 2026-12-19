@@ -7,7 +7,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -33,7 +32,6 @@ type Page struct {
 	errText func(error) string
 	report  func(string)
 	open    func(loc string)
-	code    markdown.Options
 
 	view       *ui.Signal[string]
 	args       *ui.Signal[string]
@@ -57,10 +55,6 @@ func New(rem *remote.State, store *local.Store, confirm *widget.Confirm, errText
 	}
 	return &Page{
 		rem: rem, store: store, confirm: confirm, errText: errText, report: report, open: open,
-		code: markdown.Options{
-			Theme:     &markdown.Theme{FontSize: 13},
-			CodeBlock: func(b *markdown.CodeBlockView) { b.Body() },
-		},
 		view:       ui.NewSignal(v),
 		args:       ui.NewSignal(""),
 		argsMode:   ui.NewSignal(argsModeForm),
@@ -124,7 +118,7 @@ func (p *Page) Status() {
 	}, func() {
 		ui.Show(func() bool { return st.Get().live > 0 }, func() {
 			ui.Text(func() string { return text.Count(st.Get().live) }).Style(
-				s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+				theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 			)
 		})
 	})
@@ -278,7 +272,7 @@ func runList(open func(loc string), runs func() []protocol.Workflow) {
 			}
 		}, func() {
 			widget.StatusIconDynamic(func() string { return string(state.Get()) }, func() bool { return false }, 15)
-			ui.Text(title).Style(s.FontSize(13.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(title).Style(theme.FontSize(13.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			ui.Show(func() bool { return state.Get() == protocol.WorkflowPending }, func() {
 				widget.Chip(locales.WorkflowReview(), widget.MarkWarn)
 			})
@@ -289,7 +283,7 @@ func runList(open func(loc string), runs func() []protocol.Workflow) {
 				widget.Chip(name, widget.MarkQuiet)
 			})
 			ui.Text(func() string { return text.Ago(at.Get()) }).Style(
-				s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+				theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 				s.SingleLine(true), s.TextAlign(s.End), s.Width(80), s.NoShrink(true),
 			)
 		})
@@ -318,8 +312,8 @@ func savedList(open func(loc string), saved func() []protocol.SavedWorkflow) {
 				open(target)
 			}
 		}, func() {
-			ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
-			ui.Text(desc).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(name).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(desc).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		})
 	})
 }

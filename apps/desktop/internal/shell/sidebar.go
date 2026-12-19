@@ -28,7 +28,7 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 			s.Padding(4, 8, 0, 12),
 		).Children(func() {
 			ui.Text(title).Style(
-				s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
+				theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),
 			)
 			if v.Subtitle != nil {
 				fn := v.Subtitle
@@ -39,7 +39,7 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 				})
 				ui.Show(func() bool { return sub.Get() != "" }, func() {
 					ui.Text(sub.Get).Style(
-						s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+						theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 						s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 					)
 				})
@@ -50,7 +50,7 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 			}
 		})
 
-		ui.ScrollView().Key("side-body-" + v.ID).Style(
+		ui.ScrollView().Key("side-body-"+v.ID).Style(
 			s.Grow(1), s.MinHeight(0), s.Padding(4, 8, 10, 8), s.Gap(2),
 		).Children(func() {
 			if v.View != nil {

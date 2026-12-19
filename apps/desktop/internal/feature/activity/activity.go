@@ -203,7 +203,7 @@ func (sb *Sidebar) ViewMain(shown func(loc string) bool) {
 				msg = locales.SideEmptyFor(agName)
 			}
 			ui.Text(msg).Style(
-				s.FontSize(12.5), s.TextColor(theme.TextFaint), s.Padding(10, 10, 0, 10),
+				theme.FontSize(12.5), s.TextColor(theme.TextFaint), s.Padding(10, 10, 0, 10),
 			)
 		}
 	})
@@ -253,7 +253,7 @@ func (sb *Sidebar) dockList(key, title string, items []work.Item, open, moreOpen
 	if !open {
 		return
 	}
-	ui.ScrollView().Key("dock-scroll-" + key).Style(s.MaxHeight(160), s.Gap(2)).Children(func() {
+	ui.ScrollView().Key("dock-scroll-"+key).Style(s.MaxHeight(160), s.Gap(2)).Children(func() {
 		for i, it := range items {
 			if i == endedShown && !moreOpen {
 				break
@@ -286,7 +286,7 @@ func (sb *Sidebar) dockSaved(saved []protocol.SavedWorkflow, open bool, shown fu
 			)
 			row.Children(func() {
 				ui.Icon(icon.Workflow).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
-				ui.Text(name).Style(s.FontSize(12.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+				ui.Text(name).Style(theme.FontSize(12.5), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 				ui.Icon(icon.Play).Style(s.Width(11), s.Height(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			})
 			row.OnClick(func() {
@@ -318,9 +318,9 @@ func heading(key, title string, n int) {
 	ui.Row().Key("head-"+key).Style(
 		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Text(title).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		if n > 0 {
-			ui.Textf("%d", n).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
+			ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
 		}
 	})
 }
@@ -362,7 +362,7 @@ func moreButton(key string, hidden int, open bool, onClick func()) {
 			return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.TextColor(pal.TextMuted)))
 		}),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(12))
+		ui.Text(label).Style(theme.FontSize(12))
 	}).OnClick(onClick)
 }
 
@@ -416,13 +416,13 @@ func (sb *Sidebar) item(it work.Item, shown func(string) bool, lead, tail func()
 	selected := func() bool { return shown(target) }
 	sub := sb.subline(it)
 	row := widget.SideRow(it.ID(), selected).Label(it.Title()).Tooltip(tip(it)).Style(
-		s.Height(0), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(15), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(lead)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				attrs := []s.Attr{s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
+				attrs := []s.Attr{theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
 				if it.Unread {
 					attrs = append(attrs, s.FontWeight(600))
 				}
@@ -431,7 +431,7 @@ func (sb *Sidebar) item(it work.Item, shown func(string) bool, lead, tail func()
 			})
 			if sub != "" {
 				ui.Text(sub).Style(
-					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+					theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				)
 			}
@@ -464,7 +464,7 @@ func (sb *Sidebar) workingRow(it work.Item, shown func(string) bool, tick *ui.Si
 		ui.Text(func() string {
 			_ = tick.Get()
 			return text.Elapsed(sb.now().Sub(started))
-		}).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		}).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 	})
 	for _, j := range it.Tasks {
 		sb.step(j, shown)
@@ -480,8 +480,8 @@ func (sb *Sidebar) step(j protocol.Task, shown func(string) bool) {
 	row.Children(func() {
 		widget.StatusIcon(string(j.State), false, 11)
 		taskNumber(j)
-		ui.Text(j.Title).Style(s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		ui.Text(j.Agent).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(j.Title).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		ui.Text(j.Agent).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 	})
 	row.OnClick(func() {
 		if !ui.Untrack(selected) {
@@ -492,7 +492,7 @@ func (sb *Sidebar) step(j protocol.Task, shown func(string) bool) {
 
 func taskNumber(j protocol.Task) {
 	if j.Number > 0 {
-		ui.Text(j.Code()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(j.Code()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 	}
 }
 
@@ -508,6 +508,6 @@ func (sb *Sidebar) endedRow(it work.Item, shown func(string) bool) {
 		}
 		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
 	}, func() {
-		ui.Text(text.Since(it.At())).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(text.Since(it.At())).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 	})
 }

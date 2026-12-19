@@ -67,7 +67,7 @@ func (p *Page) SidebarSection(shown func(loc string) bool) {
 			}
 			extra = func() {
 				ui.Text(meta).Style(
-					s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+					theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
 			}
 		}
@@ -101,7 +101,7 @@ func (p *Page) SidebarSection(shown func(loc string) bool) {
 					return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.TextColor(pal.TextMuted)))
 				}),
 			).Children(func() {
-				ui.Text(label).Style(s.FontSize(11.5))
+				ui.Text(label).Style(theme.FontSize(11.5))
 			}).OnClick(func() { p.moreOpen.Set(!p.moreOpen.Peek()) })
 		}
 	})
@@ -138,11 +138,11 @@ func (p *Page) sidebarRow(ch protocol.Chat, shown func(loc string) bool) {
 			ui.Icon(sym).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
 		})
 		ui.Text(title).Style(
-			s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
 		if !ch.UpdatedAt.IsZero() {
 			ui.Text(text.Since(ch.UpdatedAt)).Style(
-				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 			)
 		}
 	})

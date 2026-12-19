@@ -1,5 +1,9 @@
 # Icons
 
+The five `nav-*.svg` icons are original Solax assets for the sidebar.
+They use a 16 × 16 grid. The round chat bubble is slightly wider than
+the rectangular icons to give them the same visual weight.
+
 The same sets as Kero uses, as [Iconify](https://iconify.design) serves them:
 
 - `f7-*.svg`: [Framework7 Icons](https://framework7.io/icons/) (MIT, © Vladimir Kharlampidi), drawn after Apple's SF Symbols.

@@ -147,7 +147,7 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 					ui.Row().Style(
 						s.Height(28), s.Gap(6), s.Padding(0, 2, 0, 10), s.Radius(8), s.Align(s.Center), s.Background(theme.Chip),
 					).Children(func() {
-						ui.Text(cmd.line).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true))
+						ui.Text(cmd.line).Selectable().Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true))
 						widget.IconButton(icon.Copy, locales.Copy(), func() { c.WriteClipboard(cmd.line) })
 					})
 				})
@@ -182,8 +182,8 @@ func (p *Page) pairView(pending func() []protocol.Machine) {
 					return locales.MachineAsksToJoin(list[0].Name)
 				}
 				return locales.MachinesAskToJoin(len(list))
-			}).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
-			ui.Text(locales.PairCodeHelp()).Style(s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+			}).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(locales.PairCodeHelp()).Style(theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
 		})
 		ui.Row().Style(s.Width(140), s.NoShrink(true)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
 		widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
@@ -336,10 +336,10 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
 func cliRow(pr protocol.RuntimeProbe) {
 	ui.Row().Key(string(pr.Kind)).Style(s.Gap(12), s.Align(s.Center), s.MinHeight(46), s.Padding(0, widget.SectionPad)).Children(func() {
 		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
-		ui.Text(string(pr.Kind)).Style(s.Width(80), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
-		note := []s.Attr{s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
+		ui.Text(string(pr.Kind)).Style(s.Width(80), s.NoShrink(true), theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
+		note := []s.Attr{theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
 		if pr.OK {
-			ui.Text(pr.Version).Selectable().Style(append(note, s.Font("monospace"), s.FontSize(12))...)
+			ui.Text(pr.Version).Selectable().Style(append(note, s.Font("monospace"), theme.FontSize(12))...)
 			widget.Chip(locales.RuntimeReady(), widget.MarkGood)
 			return
 		}
@@ -376,7 +376,7 @@ func (p *Page) projectItem(pr protocol.Project, wide bool) {
 		}, pr.Description, locales.NoDescription())
 		if wide {
 			widget.Cell(pathW, false, func() {
-				widget.CellText(pr.Path, true).Style(s.Font("monospace"), s.FontSize(12))
+				widget.CellText(pr.Path, true).Style(s.Font("monospace"), theme.FontSize(12))
 			})
 		}
 	})

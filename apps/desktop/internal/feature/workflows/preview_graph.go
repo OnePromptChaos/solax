@@ -357,7 +357,7 @@ func (p *Page) blueprintPhaseRibbon(plan workflowplan.Plan, lay bpLayout, scroll
 					s.Dynamic(func() s.Attr {
 						pal := theme.For()
 						if active() {
-							return s.Of(s.Background(pal.Accent), s.BorderColor(pal.Accent), s.TextColor(s.Hex("#ffffff")))
+							return s.Of(s.Background(pal.Accent), s.BorderColor(pal.Accent), s.TextColor(pal.OnSolid))
 						}
 						if ph.Planned {
 							return s.Of(s.Background(pal.Card), s.BorderColor(pal.TextFaint.Alpha(0.5)), s.TextColor(pal.TextFaint))
@@ -365,10 +365,10 @@ func (p *Page) blueprintPhaseRibbon(plan workflowplan.Plan, lay bpLayout, scroll
 						return s.Of(s.Background(pal.Card), s.BorderColor(pal.Accent.Alpha(0.55)), s.TextColor(pal.Accent))
 					}),
 				).Children(func() {
-					ui.Textf("%d", idx).Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"))
+					ui.Textf("%d", idx).Style(theme.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"))
 				})
 				ui.Text(ph.Title).Style(
-					s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW-6),
+					theme.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW-6),
 					s.TextColor(func() s.Color {
 						pal := theme.For()
 						if active() {
@@ -382,7 +382,7 @@ func (p *Page) blueprintPhaseRibbon(plan workflowplan.Plan, lay bpLayout, scroll
 				)
 				if meta != "" {
 					ui.Text(meta).Style(
-						s.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+						theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 						s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW-6),
 					)
 				}
@@ -436,7 +436,7 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 						s.Position(s.Absolute), s.Left(band.left+12), s.Top(bpPadY-2), s.Gap(6), s.Align(s.Center),
 					).Children(func() {
 						ui.Icon(icon.All).Style(s.Width(11), s.Height(11), s.TextColor(theme.Accent))
-						ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.Accent), s.SingleLine(true))
+						ui.Text(label).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.Accent), s.SingleLine(true))
 					})
 				}
 
@@ -770,11 +770,11 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text(step.Label).Style(
-					s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
+					theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
 					s.SingleLine(true), s.Ellipsis("…"),
 				)
 				ui.Text(sub).Style(
-					s.FontSize(11), s.TextColor(theme.TextMuted),
+					theme.FontSize(11), s.TextColor(theme.TextMuted),
 					s.SingleLine(true), s.Ellipsis("…"),
 				)
 			})
@@ -819,7 +819,7 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 					bpMicroChip(step.Project, widget.MarkQuiet)
 				} else if step.Prompt != "" && step.Prompt != step.Label {
 					ui.Text(step.Prompt).Style(
-						s.FontSize(10.5), s.TextColor(theme.TextFaint),
+						theme.FontSize(10.5), s.TextColor(theme.TextFaint),
 						s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 					)
 				} else {
@@ -874,7 +874,7 @@ func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
 	switch {
 	case st.FanOut:
 		ui.Text("×N").Style(
-			s.Font("monospace"), s.FontSize(10.5), s.FontWeight(600), s.NoShrink(true),
+			s.Font("monospace"), theme.FontSize(10.5), s.FontWeight(600), s.NoShrink(true),
 			s.Padding(1, 5), s.Radius(5),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
@@ -910,14 +910,14 @@ func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
 				return s.Of(s.Background(pal.Attention.Alpha(0.18)), s.TextColor(pal.Attention))
 			}),
 		).Children(func() {
-			ui.Text("?").Style(s.FontSize(10.5), s.FontWeight(700))
+			ui.Text("?").Style(theme.FontSize(10.5), s.FontWeight(700))
 		})
 	}
 }
 
 func bpMicroChip(label string, m widget.Mark) {
 	ui.Text(label).Style(
-		s.Font("monospace"), s.FontSize(10.5), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(118),
+		s.Font("monospace"), theme.FontSize(10.5), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(118),
 		s.Padding(1, 6), s.Radius(5),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
@@ -941,7 +941,7 @@ func bpBeacon(key, label string, start bool, x, y float32) {
 		} else {
 			widget.Dot(widget.MarkAccent)
 		}
-		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextMuted), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextMuted), s.SingleLine(true))
 	})
 }
 
@@ -953,11 +953,11 @@ func bpPhaseHeader(i int, title, detail string, planned bool, x float32) {
 	ui.Row().Key(fmt.Sprintf("bp-phase-%d", i)).Style(
 		s.Position(s.Absolute), s.Left(x), s.Top(bpPadY-2), s.Gap(7), s.Align(s.Center),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
+		ui.Text(title).Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true))
 		if detail != "" {
-			ui.Text(detail).Style(s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true))
+			ui.Text(detail).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		} else if planned {
-			ui.Text(locales.WorkflowPlanned()).Style(s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true))
+			ui.Text(locales.WorkflowPlanned()).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		}
 	})
 }
@@ -967,7 +967,7 @@ func bpLoopHeader(lf bpLoopFrame, y float32) {
 		s.Position(s.Absolute), s.Left(lf.left+12), s.Top(y+8), s.Gap(6), s.Align(s.Center),
 	).Children(func() {
 		ui.Icon(icon.Reload).Style(s.Width(12), s.Height(12), s.TextColor(theme.Accent), s.NoShrink(true))
-		ui.Text(lf.loop.Name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+		ui.Text(lf.loop.Name).Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 		if lf.loop.MaxRounds > 0 {
 			widget.Chip(locales.WorkflowLoopUpTo(lf.loop.MaxRounds), widget.MarkAccent)
 		} else if lf.loop.MaxExpr != "" {
@@ -1015,7 +1015,7 @@ func bpLoopReturnChip(lf bpLoopFrame, y float32) {
 		s.Top(y), s.Justify(s.Center),
 	).Children(func() {
 		ui.Text("↻ "+label).Style(
-			s.Font("monospace"), s.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.Accent),
+			s.Font("monospace"), theme.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.Accent),
 			s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(max(lf.right-lf.left-24, 80)),
 			s.Padding(2, 9), s.Radius(10),
 			s.Background(theme.Card), s.BorderWidth(1),
@@ -1035,7 +1035,7 @@ func bpCondTag(i int, label string, cx, cy float32, dimmed bool) {
 		s.Justify(s.Center), s.Opacity(op),
 	).Children(func() {
 		ui.Text(label).Style(
-			s.Font("monospace"), s.FontSize(10), s.FontWeight(600), s.TextColor(theme.Attention),
+			s.Font("monospace"), theme.FontSize(10), s.FontWeight(600), s.TextColor(theme.Attention),
 			s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(w),
 			s.Padding(1, 6), s.Radius(7), s.Background(theme.Card),
 			s.BorderWidth(1), s.BorderColor(func() s.Color { return theme.For().Attention.Alpha(0.4) }),
@@ -1052,12 +1052,12 @@ func bpGhostNode(title, detail string, x, y float32) {
 		pt.StrokeDashed(r, pal.TextFaint.Alpha(0.55), 12, 1.2)
 	}).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
 			sub := detail
 			if sub == "" {
 				sub = locales.WorkflowPlanned()
 			}
-			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }

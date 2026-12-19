@@ -149,7 +149,7 @@ func (p *Page) pendingBanner(msg string) {
 		}),
 	).Children(func() {
 		widget.Avatar(icon.Workflow, widget.MarkWarn)
-		ui.Text(msg).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.Text), s.Grow(1), s.MinWidth(0))
+		ui.Text(msg).Selectable().Style(theme.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.Text), s.Grow(1), s.MinWidth(0))
 	})
 }
 
@@ -200,7 +200,7 @@ func (p *Page) blueprintHero(sp previewSpec, plan workflowplan.Plan, crew crewSu
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 						ui.Text(name).Selectable().Style(
-							s.FontSize(15.5), s.FontWeight(600), s.TextColor(theme.Text),
+							theme.FontSize(15.5), s.FontWeight(600), s.TextColor(theme.Text),
 							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 						)
 						if crew.Total > 0 {
@@ -209,7 +209,7 @@ func (p *Page) blueprintHero(sp previewSpec, plan workflowplan.Plan, crew crewSu
 					})
 					if plan.Description != "" {
 						ui.Text(plan.Description).Selectable().Style(
-							s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
+							theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
 						)
 					}
 				})
@@ -223,8 +223,8 @@ func (p *Page) blueprintHero(sp previewSpec, plan workflowplan.Plan, crew crewSu
 					ui.Box().Style(s.Width(3), s.Height(14), s.Radius(1.5), s.NoShrink(true), s.Background(func() s.Color {
 						return theme.For().Accent.Alpha(0.6)
 					}))
-					ui.Text(locales.WorkflowWhen()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.NoShrink(true))
-					ui.Text(plan.WhenToUse).Selectable().Style(s.FontSize(12.5), s.TextColor(theme.Text), s.Grow(1), s.MinWidth(0))
+					ui.Text(locales.WorkflowWhen()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.NoShrink(true))
+					ui.Text(plan.WhenToUse).Selectable().Style(theme.FontSize(12.5), s.TextColor(theme.Text), s.Grow(1), s.MinWidth(0))
 				})
 			}
 		})
@@ -277,7 +277,7 @@ func crewStatusPill(crew crewSummary) {
 	).Children(func() {
 		widget.Dot(mark)
 		ui.Text(label).Style(
-			s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true),
+			theme.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true),
 			s.TextColor(func() s.Color { return mark.Color(theme.For()) }),
 		)
 	})
@@ -293,7 +293,7 @@ func telemetryMetric(svg *ui.SVG, label string, mark widget.Mark) {
 			return mark.Color(pal)
 		}))
 		ui.Text(label).Style(
-			s.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true),
+			theme.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true),
 			s.TextColor(func() s.Color {
 				pal := theme.For()
 				if mark == widget.MarkQuiet {
@@ -365,7 +365,7 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.Text(st.Label).Selectable().Style(
-						s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
+						theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
 						s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 					)
 					widget.Chip(stepKindLabel(st.Kind), stMark)
@@ -374,7 +374,7 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 					}
 					if st.Line > 0 {
 						ui.Text(locales.WorkflowLineRef(st.Line)).Style(
-							s.Font("monospace"), s.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true),
+							s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true),
 						)
 					}
 				})
@@ -428,13 +428,13 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 		// Prompt / Question body.
 		if st.Prompt != "" {
 			ui.Column().Style(s.Gap(5)).Children(func() {
-				ui.Text(locales.WorkflowPromptLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
+				ui.Text(locales.WorkflowPromptLabel()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
 				ui.Box().Style(
 					s.Padding(10, 12), s.Radius(9), s.Background(theme.Panel),
 					s.BorderWidth(1), s.BorderColor(theme.Divider),
 				).Children(func() {
 					ui.Text(st.Prompt).Selectable().Style(
-						s.Font("monospace"), s.FontSize(12), s.LineHeight(1.5), s.TextColor(theme.Text),
+						s.Font("monospace"), theme.FontSize(12), s.LineHeight(1.5), s.TextColor(theme.Text),
 					)
 				})
 			})
@@ -444,14 +444,14 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 		if st.SchemaName != "" {
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Text(locales.WorkflowSchemaLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
+					ui.Text(locales.WorkflowSchemaLabel()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
 					widget.Chip(st.SchemaName, widget.MarkAccent)
 				})
 				if len(st.SchemaFields) > 0 {
 					ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 						for _, field := range st.SchemaFields {
 							ui.Text(field).Style(
-								s.Font("monospace"), s.FontSize(11.5), s.TextColor(theme.Text),
+								s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.Text),
 								s.Padding(2, 8), s.Radius(6), s.Background(theme.Panel),
 								s.BorderWidth(1), s.BorderColor(theme.Divider),
 							)
@@ -464,7 +464,7 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 		// Ask options.
 		if st.Kind == workflowplan.KindAsk && len(st.Options) > 0 {
 			ui.Column().Style(s.Gap(5)).Children(func() {
-				ui.Text(locales.WorkflowOptionsLabel()).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
+				ui.Text(locales.WorkflowOptionsLabel()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
 				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 					for _, opt := range st.Options {
 						widget.Chip(opt, widget.MarkWarn)
@@ -501,8 +501,8 @@ func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
 	).Children(func() {
 		widget.Dot(mark)
 		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
-		ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
-		ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
+		ui.Text(name).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+		ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
 		if withAction && as.Found && p.open != nil {
 			target := route.Agent(as.Agent.Name)
 			ui.ButtonBase().Key("open-agent-"+as.Agent.Name).Label(locales.WorkflowOpenAgent()).Style(
@@ -512,7 +512,7 @@ func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
 					return s.Of(s.TextColor(pal.Accent), s.Hover(s.Background(pal.Accent.Alpha(0.12))))
 				}),
 			).Children(func() {
-				ui.Text(locales.WorkflowOpenAgent()).Style(s.FontSize(11.5), s.FontWeight(600), s.SingleLine(true))
+				ui.Text(locales.WorkflowOpenAgent()).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true))
 			}).OnClick(func() { p.open(target) })
 		}
 	})
@@ -537,7 +537,7 @@ func metaPill(svg *ui.SVG, label string, mark widget.Mark) {
 			}
 			return mark.Color(pal)
 		}))
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true))
 	})
 }
 
@@ -570,7 +570,7 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 				var card ui.Element
 				if as.Found && p.open != nil {
 					target := route.Agent(as.Agent.Name)
-					card = ui.ButtonBase().Key("crew-"+m.Agent).Label(m.Agent).Style(
+					card = ui.ButtonBase().Key("crew-" + m.Agent).Label(m.Agent).Style(
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
 							return s.Hover(s.BorderColor(pal.Text.Alpha(0.24)), s.Background(pal.RowHover))
@@ -591,14 +591,14 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 					})
 					ui.Column().Style(s.Gap(1)).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							ui.Text(m.Agent).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+							ui.Text(m.Agent).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 							widget.Dot(mark)
 						})
 						sub := statusText
 						if totalSteps > 0 {
 							sub += " · " + locales.WorkflowStepCount(totalSteps)
 						}
-						ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
+						ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
 					})
 				})
 			}
@@ -701,7 +701,7 @@ func (p *Page) launchConsole(sp previewSpec, plan workflowplan.Plan, crew crewSu
 				}
 				widget.Dot(mark)
 				ui.Text(msg).Style(
-					s.FontSize(12), s.TextColor(theme.TextMuted),
+					theme.FontSize(12), s.TextColor(theme.TextMuted),
 					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
 			})
@@ -731,10 +731,10 @@ func (p *Page) launchConsole(sp previewSpec, plan workflowplan.Plan, crew crewSu
 func (p *Page) argFieldRow(f workflowplan.ArgField, sig *ui.Signal[string], onChange func()) {
 	ui.Column().Key("arg-"+f.Name).Style(s.Gap(6), s.Padding(10, widget.SectionPad)).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(f.Name).Style(s.Font("monospace"), s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text))
+			ui.Text(f.Name).Style(s.Font("monospace"), theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text))
 			widget.Chip(f.Type, widget.MarkQuiet)
 			if f.Optional {
-				ui.Text(locales.WorkflowArgsOptional()).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint))
+				ui.Text(locales.WorkflowArgsOptional()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint))
 			}
 		})
 		switch f.Type {
@@ -773,13 +773,13 @@ func (p *Page) scriptDisclosure(src string) {
 					s.Width(11), s.Height(11), s.TextColor(theme.TextFaint),
 					s.Rotate(func() float32 { return b2f(p.showScript.Get()) * 90 }),
 				)
-				ui.Text(locales.WorkflowScript()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(theme.TextMuted))
+				ui.Text(locales.WorkflowScript()).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.TextMuted))
 				ui.Text(func() string {
 					if p.showScript.Get() {
 						return locales.WorkflowHideScript()
 					}
 					return locales.WorkflowShowScript()
-				}).Style(s.FontSize(12), s.TextColor(theme.TextFaint))
+				}).Style(theme.FontSize(12), s.TextColor(theme.TextFaint))
 			}).OnClick(func() {
 				p.showScript.Set(!p.showScript.Peek())
 			})

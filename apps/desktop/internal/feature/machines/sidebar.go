@@ -55,8 +55,8 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 			).Children(func() {
 				widget.StatusIcon("waiting", false, 12)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-					ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
-					ui.Text(locales.Approve()).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
+					ui.Text(label).Style(theme.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+					ui.Text(locales.Approve()).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
 				})
 			}).OnClick(func() {
 				if p.open != nil {
@@ -93,7 +93,7 @@ func (p *Page) sideRow(m protocol.Machine, shown func(loc string) bool) {
 	agentsCount := len(p.agentsOn(m.ID))
 	projectsCount := len(p.projectsOn(m.ID))
 	row := widget.SideRow("mac-"+m.ID, selected).Label(m.Name).Tooltip(m.Name).Style(
-		s.Height(0), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(16), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -102,14 +102,14 @@ func (p *Page) sideRow(m protocol.Machine, shown func(loc string) bool) {
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(m.Name).Style(
-				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 			ui.Text(sub).Style(
-				s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 		})
 		ui.Text(fmt.Sprintf("%da · %dp", agentsCount, projectsCount)).Style(
-			s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+			theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 		)
 	})
 	row.OnClick(func() {
@@ -123,9 +123,9 @@ func sideHead(key, title string, n int) {
 	ui.Row().Key("mhead-"+key).Style(
 		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Text(title).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		if n > 0 {
-			ui.Textf("%d", n).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
+			ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
 		}
 	})
 }

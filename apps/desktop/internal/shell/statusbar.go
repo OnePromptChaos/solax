@@ -82,7 +82,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 				}),
 			)
 			ui.Text(func() string { return text.StateWord(conn.Get().State) }).Style(
-				s.FontSize(11.5), s.SingleLine(true),
+				theme.FontSize(11.5), s.SingleLine(true),
 			)
 		})
 
@@ -90,7 +90,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 			sh.statusItem("working", nil, func() { sh.ShowView("chats") }, func() {
 				widget.StatusIcon("running", false, 10)
 				ui.Text(func() string { return locales.StatusWorking(stats.Get().working) }).Style(
-					s.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
+					theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
 				)
 			})
 		})
@@ -99,7 +99,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 			sh.statusItem("needs", nil, func() { sh.ShowView("chats") }, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(theme.Attention), s.NoShrink(true))
 				ui.Text(func() string { return locales.StatusNeedsYou(stats.Get().needs) }).Style(
-					s.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
+					theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
 				)
 			})
 		})
@@ -110,7 +110,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 				ui.Text(func() string {
 					st := stats.Get()
 					return locales.StatusMachines(st.online, st.total)
-				}).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true))
+				}).Style(theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true))
 			})
 		})
 
@@ -119,7 +119,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 		ui.Show(func() bool { return stats.Get().superLabel != "" }, func() {
 			sh.statusItem("super", nil, func() { sh.ShowView("agents") }, func() {
 				ui.Text(func() string { return stats.Get().superLabel }).Style(
-					s.FontSize(11.5), s.SingleLine(true),
+					theme.FontSize(11.5), s.SingleLine(true),
 				)
 			})
 		})
@@ -128,13 +128,13 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 			sh.Run("data.reload")
 		}, func() {
 			ui.Icon(icon.Reload).Style(s.Width(11), s.Height(11), s.NoShrink(true))
-			ui.Text(locales.ActionReload()).Style(s.FontSize(11.5), s.SingleLine(true))
+			ui.Text(locales.ActionReload()).Style(theme.FontSize(11.5), s.SingleLine(true))
 		})
 	})
 }
 
 func (sh *Shell) statusItem(key string, tip func() string, onClick func(), body func()) {
-	b := ui.ButtonBase().Key("sb-" + key).Style(
+	b := ui.ButtonBase().Key("sb-"+key).Style(
 		s.Height(20), s.Padding(0, 5), s.Gap(5), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()

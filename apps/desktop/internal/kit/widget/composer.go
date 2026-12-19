@@ -174,7 +174,7 @@ func (cm Composer) View() {
 					return handleSlashKey(k, index, dismissed, revealSeq, pickCommand, getCommands(), isDisabled() || isBusy(), submit)
 				})
 			in.Key("in").Label(ph).Style(
-				s.Padding(14, 16, 6, 16), s.FontSize(14), s.LineHeight(1.5),
+				s.Padding(14, 16, 6, 16), theme.FontSize(13), s.LineHeight(1.5),
 			)
 			if cm.Focus {
 				in.AutoFocus()
@@ -184,7 +184,7 @@ func (cm Composer) View() {
 					ui.Text(func() string {
 						return locales.CommandUnsupportedHint(unsupName.Get())
 					}).Style(
-						s.FontSize(12.5), s.TextColor(theme.Attention),
+						theme.FontSize(12.5), s.TextColor(theme.Attention),
 						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 					)
 				}, func() {
@@ -254,12 +254,12 @@ func (cm Composer) View() {
 								if !ok {
 									col = theme.TextMuted
 								}
-								ui.Text("/"+c.Name).Style(s.FontSize(13), s.FontWeight(550), s.TextColor(col), s.SingleLine(true), s.NoShrink(true))
+								ui.Text("/"+c.Name).Style(theme.FontSize(13), s.FontWeight(550), s.TextColor(col), s.SingleLine(true), s.NoShrink(true))
 								if c.ArgsHint != "" && ok {
-									ui.Text(c.ArgsHint).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(160))
+									ui.Text(c.ArgsHint).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(160))
 								}
 								if c.Description != "" {
-									ui.Text(c.Description).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+									ui.Text(c.Description).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 								} else {
 									ui.Spacer()
 								}
@@ -383,8 +383,8 @@ func sendButton(ready, busy func() bool, send func()) {
 			pal := theme.For()
 			if ready() {
 				return s.Of(
-					s.Background(pal.Text), s.TextColor(pal.Card),
-					s.Hover(s.Background(pal.Text.Mix(pal.Card, 0.15))),
+					s.Background(pal.Primary), s.TextColor(pal.OnPrimary),
+					s.Hover(s.Background(pal.Primary.Mix(pal.Card, 0.15))),
 				)
 			}
 			return s.Of(s.Background(pal.Chip), s.TextColor(pal.TextFaint))

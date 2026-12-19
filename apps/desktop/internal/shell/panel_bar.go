@@ -20,7 +20,7 @@ func (sh *Shell) panelBar(remRev *ui.Signal[uint64]) {
 	}
 	ui.Row().Key("panel-bar").Style(
 		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 8, 0, 8), s.Gap(4),
-		s.Background(s.Transparent),
+		s.Background(theme.Chrome),
 	).Children(func() {
 		ui.Show(hasBack, func() {
 			widget.IconButton(icon.Back, locales.ActionBack(), func() {
@@ -147,7 +147,7 @@ func (sh *Shell) modePill(key string, svg *ui.SVG, label string, active bool, ma
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+				return s.Of(s.Background(pal.ActiveTab), s.TextColor(pal.Text))
 			}
 			return s.Of(
 				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
@@ -160,6 +160,6 @@ func (sh *Shell) modePill(key string, svg *ui.SVG, label string, active bool, ma
 		if active {
 			weight = s.FontWeight(500)
 		}
-		ui.Text(label).Style(s.FontSize(12), weight, s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Text(label).Style(theme.FontSize(12), weight, s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 	}).OnClick(onClick)
 }

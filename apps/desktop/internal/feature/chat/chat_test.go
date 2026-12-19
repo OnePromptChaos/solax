@@ -100,19 +100,20 @@ func TestDraft(t *testing.T) {
 	p, rem, _, tt := open(t, snap)
 	var errs []error
 	rem.OnError = func(err error) { errs = append(errs, err) }
-	idea := locales.ChatSuggestionReadme()
-	if err := tt.Click(idea); err != nil {
+	const draft = "Review the current changes"
+	if err := tt.Click(locales.ChatPlaceholder()); err != nil {
 		t.Fatal(err)
 	}
+	tt.Type(draft)
 	tt.Frame()
-	if a, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || a.Value != idea {
-		t.Fatalf("the suggestion did not fill the draft: %+v", a)
+	if a, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || a.Value != draft {
+		t.Fatalf("the composer did not keep the typed draft: %+v", a)
 	}
 	if err := tt.Click(locales.Send()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p.state("").sending.Peek() || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != idea {
+	if p.state("").sending.Peek() || len(errs) != 1 || !errors.Is(errs[0], remote.ErrNoClient) || p.state("").draft.Peek() != draft {
 		t.Fatalf("a failed send: sending %v errors %v draft %q", p.state("").sending.Peek(), errs, p.state("").draft.Peek())
 	}
 	p.Reset()
@@ -152,11 +153,17 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-func TestSuggestionsFollowLocale(t *testing.T) {
+func TestEmptyChatInChinese(t *testing.T) {
 	setTestLocale("zh-Hans")
 	t.Cleanup(func() { setTestLocale("en") })
-	if got := suggestions[0].text(); got != "让 coder 给仓库加一个 README" {
-		t.Fatalf("suggestion = %q", got)
+	snap := sample()
+	snap.Sessions = nil
+	_, _, _, tt := open(t, snap)
+	if !tt.HasText("要让你的 Agent 做什么？") || !tt.HasText(locales.ChatEmptyDetail()) {
+		t.Fatalf("missing welcome text: %v", tt.Texts())
+	}
+	if input, ok := tt.AccessNamed(locales.ChatPlaceholder()); !ok || input.Value != "" {
+		t.Fatalf("expected an empty composer: %+v", input)
 	}
 }
 

@@ -75,7 +75,7 @@ func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec
 			Chip(locales.NavChat(), MarkQuiet)
 		}
 		ui.Text(preview).Tooltip(in.Text).Style(
-			s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
 		if queued && spec.Steer != nil && in.Mode != protocol.ModeSteer {
 			id := in.ID
@@ -93,7 +93,7 @@ func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec
 						)
 					}),
 				).Children(func() {
-					ui.Text(locales.StagedSteerNow()).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+					ui.Text(locales.StagedSteerNow()).Style(theme.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 				}).OnClick(func() { spec.Steer(id) })
 			})
 		}

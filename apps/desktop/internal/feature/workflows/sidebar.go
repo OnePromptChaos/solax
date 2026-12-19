@@ -68,7 +68,7 @@ func (p *Page) sideRunRow(w protocol.Workflow, shown func(loc string) bool) {
 		at = w.CreatedAt
 	}
 	row := widget.SideRow("wrun-"+w.ID, selected).Label(w.Title).Tooltip(w.Title).Style(
-		s.Height(0), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(15), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -77,7 +77,7 @@ func (p *Page) sideRunRow(w protocol.Workflow, shown func(loc string) bool) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 				ui.Text(w.Title).Style(
-					s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+					theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 				)
 				switch w.State {
 				case protocol.WorkflowPending:
@@ -87,7 +87,7 @@ func (p *Page) sideRunRow(w protocol.Workflow, shown func(loc string) bool) {
 				default:
 					if !at.IsZero() {
 						ui.Text(text.Since(at)).Style(
-							s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+							theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 						)
 					}
 				}
@@ -96,7 +96,7 @@ func (p *Page) sideRunRow(w protocol.Workflow, shown func(loc string) bool) {
 			if w.Name != "" && w.Name != w.Title {
 				sub = w.Name + " · " + sub
 			}
-			ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		})
 	})
 	row.OnClick(func() {
@@ -110,7 +110,7 @@ func (p *Page) sideSavedRow(sw protocol.SavedWorkflow, shown func(loc string) bo
 	target := route.Workflow(sw.Name)
 	selected := func() bool { return shown(target) }
 	row := widget.SideRow("wsaved-"+sw.Name, selected).Label(sw.Name).Tooltip(sw.Description).Style(
-		s.Height(0), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(40), s.Padding(5, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(15), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -118,11 +118,11 @@ func (p *Page) sideSavedRow(sw protocol.SavedWorkflow, shown func(loc string) bo
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(sw.Name).Style(
-				s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 			if sw.Description != "" {
 				ui.Text(sw.Description).Style(
-					s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+					theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				)
 			}
 		})
@@ -139,9 +139,9 @@ func sideHead(key, title string, n int) {
 	ui.Row().Key("whead-"+key).Style(
 		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
+		ui.Text(title).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		if n > 0 {
-			ui.Textf("%d", n).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
+			ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"))
 		}
 	})
 }

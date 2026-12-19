@@ -119,11 +119,11 @@ func pageTitle(p PageSpec) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(30)).Children(func() {
 				ui.Text(p.titleText()).Selectable().Style(
-					s.FontSize(22), s.FontWeight(600), s.TextColor(theme.Text),
+					theme.FontSize(22), s.FontWeight(600), s.TextColor(theme.Text),
 					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
 				if p.Count != nil {
-					ui.Text(p.Count).Style(s.FontSize(15), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(p.Count).Style(theme.FontSize(15), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 				}
 				ui.Spacer()
 				if p.Lead == nil {
@@ -136,7 +136,7 @@ func pageTitle(p PageSpec) {
 			}
 			subFn := p.subText()
 			ui.Show(func() bool { return subFn() != "" }, func() {
-				ui.Text(subFn).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
+				ui.Text(subFn).Selectable().Style(theme.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
 			})
 		})
 		if p.Lead != nil {
@@ -157,7 +157,7 @@ func crumb(label string, onClick func()) {
 		}),
 	).Children(func() {
 		ui.Icon(icon.Back).Style(s.Width(16), s.Height(16))
-		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
+		ui.Text(label).Style(theme.FontSize(13), s.SingleLine(true))
 	})
 	if onClick != nil {
 		b.OnClick(onClick)
@@ -187,11 +187,11 @@ func Header(p PageSpec) {
 			ui.Icon(p.Icon).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted), s.NoShrink(true))
 		}
 		ui.Text(p.titleText()).ContextMenu(copyText(p.titleText())).Style(
-			s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text),
+			theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text),
 			s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 		)
 		ui.Text(p.subText()).ContextMenu(copyText(p.subText())).Style(
-			s.FontSize(13), s.TextColor(theme.TextFaint),
+			theme.FontSize(13), s.TextColor(theme.TextFaint),
 			s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(2), s.MinWidth(0),
 		)
 		if p.Actions != nil {
@@ -350,19 +350,19 @@ func Section(key string, spec SectionSpec, body func()) {
 							spec.Lead()
 						}
 						ui.Text(titleFn).Selectable().Style(
-							s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text),
+							theme.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text),
 							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 						)
 						if spec.CountFunc != nil {
 							ui.Show(func() bool { return spec.CountFunc() != "" }, func() {
 								ui.Text(spec.CountFunc).Style(
-									s.FontSize(13), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+									theme.FontSize(13), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 									s.SingleLine(true), s.NoShrink(true),
 								)
 							})
 						} else if spec.Count != "" {
 							ui.Text(spec.Count).Style(
-								s.FontSize(13), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+								theme.FontSize(13), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 								s.SingleLine(true), s.NoShrink(true),
 							)
 						}
@@ -373,13 +373,13 @@ func Section(key string, spec SectionSpec, body func()) {
 					})
 				}
 				if spec.Desc != "" {
-					ui.Text(spec.Desc).Selectable().Style(s.FontSize(12.5), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
+					ui.Text(spec.Desc).Selectable().Style(theme.FontSize(12.5), s.LineHeight(1.45), s.TextColor(theme.TextMuted))
 				}
 			})
 		}
 		Card(body)
 		if spec.Note != "" {
-			ui.Text(spec.Note).Selectable().Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(theme.TextFaint), s.Padding(0, 2))
+			ui.Text(spec.Note).Selectable().Style(theme.FontSize(12), s.LineHeight(1.45), s.TextColor(theme.TextFaint), s.Padding(0, 2))
 		}
 		if spec.Footer != nil {
 			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(spec.Footer)
@@ -397,11 +397,11 @@ func Card(body func()) ui.Element {
 }
 
 func Row(key, label, help string, control func()) {
-	ui.Row().Key(key).Style(s.Gap(20), s.Align(s.Center), s.MinHeight(52), s.Padding(10, SectionPad)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(label).Selectable().Style(s.FontSize(13), s.TextColor(theme.Text))
+	ui.Row().Key(key).Style(s.Wrap(true), s.Gap(10), s.Align(s.Center), s.MinHeight(52), s.Padding(10, SectionPad)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(180), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(label).Selectable().Style(theme.FontSize(13), s.TextColor(theme.Text))
 			if help != "" {
-				ui.Text(help).Selectable().Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+				ui.Text(help).Selectable().Style(theme.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
 			}
 		})
 		if control != nil {
@@ -413,9 +413,9 @@ func Row(key, label, help string, control func()) {
 func StackRow(key, label, help string, control func()) {
 	ui.Column().Key(key).Style(s.Gap(8), s.Padding(12, SectionPad)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Text(label).Selectable().Style(s.FontSize(13), s.TextColor(theme.Text))
+			ui.Text(label).Selectable().Style(theme.FontSize(13), s.TextColor(theme.Text))
 			if help != "" {
-				ui.Text(help).Selectable().Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+				ui.Text(help).Selectable().Style(theme.FontSize(12), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
 			}
 		})
 		control()
@@ -424,10 +424,10 @@ func StackRow(key, label, help string, control func()) {
 
 func ValueText[V ui.StringValue](value V, mono bool) ui.Element {
 	attrs := []s.Attr{
-		s.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(380),
+		theme.FontSize(13), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(380),
 	}
 	if mono {
-		attrs = append(attrs, s.Font("monospace"), s.FontSize(12))
+		attrs = append(attrs, s.Font("monospace"), theme.FontSize(12))
 	}
 	return ui.Text(value).Selectable().Style(attrs...)
 }
@@ -465,7 +465,7 @@ func SideRow(key string, selected func() bool) ui.Element {
 }
 
 func Note[V ui.StringValue](msg V) {
-	ui.Text(msg).Selectable().Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted), s.Padding(14, SectionPad))
+	ui.Text(msg).Selectable().Style(theme.FontSize(13), s.LineHeight(1.45), s.TextColor(theme.TextMuted), s.Padding(14, SectionPad))
 }
 
 type Mark int
@@ -498,7 +498,7 @@ func Chip[V ui.StringValue](label V, m Mark) ui.Element {
 
 func ChipDynamic[V ui.StringValue](label V, mark func() Mark) ui.Element {
 	return ui.Text(label).Style(
-		s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true),
+		theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true),
 		s.Padding(2, 7), s.Radius(6),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
@@ -581,9 +581,9 @@ func AccordionHead(key, title string, count int, open bool, extra func(), onTogg
 		ui.Icon(icon.Chevron).Style(
 			s.Width(10), s.Height(10), s.Rotate(rot), s.TextColor(theme.TextFaint), s.NoShrink(true),
 		)
-		ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(title).Style(theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true))
 		if count > 0 {
-			ui.Textf("%d", count).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+			ui.Textf("%d", count).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 		ui.Spacer()
 		if extra != nil {
@@ -601,11 +601,11 @@ func EmptyState(e EmptySpec) {
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24), s.Gap(8),
 	).Children(func() {
 		ui.Icon(e.Icon).Style(s.Width(28), s.Height(28), s.TextColor(theme.TextFaint), s.Margin(0, 0, 8, 0))
-		ui.Text(e.Title).Style(s.FontSize(17), s.FontWeight(600), s.TextColor(theme.Text), s.TextAlign(s.Center))
-		ui.Text(e.Detail).Style(s.FontSize(13), s.TextColor(theme.TextMuted), s.MaxWidth(400), s.TextAlign(s.Center), s.LineHeight(1.45))
+		ui.Text(e.Title).Style(theme.FontSize(17), s.FontWeight(600), s.TextColor(theme.Text), s.TextAlign(s.Center))
+		ui.Text(e.Detail).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.MaxWidth(400), s.TextAlign(s.Center), s.LineHeight(1.45))
 		if e.Command != "" {
 			ui.Text(e.Command).Selectable().Style(
-				s.Font("monospace"), s.FontSize(12), s.TextColor(theme.Text),
+				s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text),
 				s.Padding(8, 12), s.Radius(8), s.Background(theme.Panel),
 				s.BorderWidth(1), s.BorderColor(theme.Divider), s.Margin(10, 0, 0, 0),
 			)

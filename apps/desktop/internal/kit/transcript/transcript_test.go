@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
@@ -168,6 +169,32 @@ func TestChatBlocks(t *testing.T) {
 	}
 	if bs := ChatBlocks(evs[3:5], nil, false); len(bs) != 2 || bs[0].text != "Done." || bs[1].text != "README is ready." {
 		t.Fatalf("unlinked report missing: %+v", bs)
+	}
+}
+
+func TestTranscriptFontSize(t *testing.T) {
+	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
+	var v Viewer
+	blocks := []Block{
+		{kind: blockUser, key: "u", text: "User message"},
+		{kind: blockReply, key: "r", text: "Agent reply"},
+	}
+	tt := ui.NewTester(func() {
+		v.View(func() []Block { return blocks }, nil)
+	}, 800, 400)
+	height := func(text string) float32 {
+		t.Helper()
+		bounds, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("missing %q in %v", text, tt.Texts())
+		}
+		return bounds.H
+	}
+	user, reply := height("User message"), height("Agent reply")
+	theme.SetFontSize(theme.MaxFontSize)
+	tt.Frame()
+	if height("User message") <= user || height("Agent reply") <= reply {
+		t.Fatal("changing the font size did not resize both messages")
 	}
 }
 

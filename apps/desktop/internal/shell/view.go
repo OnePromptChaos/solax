@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	stagePad = 8
-	paneGap  = 8
+	stagePad    = 4
+	paneGap     = 3.0
+	resizeWidth = 9
 )
 
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
@@ -43,20 +44,20 @@ func (sh *Shell) View() {
 		}
 		return sideW.Get() / w
 	})
+	sideGap := func() float32 { return round(paneGap * shown.Get()) }
+	room := ui.NewMemo(func() float32 {
+		return winSize.Get().Width - 2*stagePad - sideW.Get() - sideGap()
+	})
 	full := ui.NewMemo(func() float32 {
-		winW := winSize.Get().Width - 2*stagePad
 		wanted := sh.panelWidthSig.Get()
 		if sh.panel.wide.Get() {
-			wanted = winW
+			wanted = room.Get()
 		}
-		gap := float32(paneGap)
-		if sideW.Get() > 0 {
-			gap += paneGap
-		}
-		return panelWidth(winW-sideW.Get()-gap, wanted)
+		return panelWidth(room.Get()-paneGap, wanted)
 	})
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
+	panelGap := func() float32 { return round(paneGap * unit(panelAnim.Get())) }
 
 	ui.Watch(func() routers {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
@@ -66,7 +67,7 @@ func (sh *Shell) View() {
 			PanelHasBar:   len(sh.views) > 0,
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return winSize.Get().Width - 2*stagePad - sideW.Get() - panelW.Get() },
+			MainWidth:     func() float32 { return room.Get() - panelW.Get() - panelGap() },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
@@ -96,10 +97,8 @@ func (sh *Shell) View() {
 	ui.Themed(func() *ui.Theme {
 		base := c.Theme()
 		return theme.UI(base, theme.ForDark(base.Dark))
-	}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).Children(func() {
-		root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-		theme.Backdrop(root)
-		root.Children(func() {
+	}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Backdrop)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			sh.topbar(tb, winSize, mainPath, remRev)
 
 			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Padding(0, stagePad)).Children(func() {
@@ -107,9 +106,8 @@ func (sh *Shell) View() {
 					s.Width(func() s.Length { return s.Px(sideW.Get()) }),
 					s.NoShrink(true), s.Align(s.Stretch),
 					s.Dynamic(func() s.Attr {
-						shw := shown.Get()
-						m := s.Margin(0, round(paneGap*shw), 0, 0)
-						if shw < 0.999 {
+						m := s.Margin(0, sideGap(), 0, 0)
+						if shown.Get() < 0.999 {
 							return s.Of(m, s.Overflow(s.ClipX))
 						}
 						return m
@@ -119,7 +117,7 @@ func (sh *Shell) View() {
 						ui.Column().Style(
 							s.Width(func() s.Length { return s.Px(sh.sidebarWidth.Get()) }),
 							s.NoShrink(true), s.Overflow(s.Clip),
-							theme.PaneCard(),
+							theme.PaneCard(theme.Chrome),
 							s.Dynamic(func() s.Attr {
 								return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
 							}),
@@ -131,7 +129,7 @@ func (sh *Shell) View() {
 				ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					ui.Column().Key("pane").Style(
 						s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
-						theme.PaneCard(),
+						theme.PaneCard(theme.Card),
 					).Children(func() {
 						if len(sh.views) > 0 {
 							sh.tabBar(remRev)
@@ -151,7 +149,7 @@ func (sh *Shell) View() {
 						s.Width(func() s.Length { return s.Px(panelW.Get()) }),
 						s.NoShrink(true), s.Align(s.Stretch),
 						s.Dynamic(func() s.Attr {
-							return s.Margin(0, 0, 0, round(paneGap*unit(panelAnim.Get())))
+							return s.Margin(0, 0, 0, panelGap())
 						}),
 					).Children(func() {
 						ui.Row().Style(
@@ -166,7 +164,7 @@ func (sh *Shell) View() {
 							ui.Column().Style(
 								s.Width(func() s.Length { return s.Px(full.Get()) }),
 								s.NoShrink(true), s.Overflow(s.Clip),
-								theme.PaneCard(),
+								theme.PaneCard(theme.Card),
 							).Children(func() {
 								if len(sh.views) > 0 {
 									sh.panelBar(remRev)
@@ -181,13 +179,7 @@ func (sh *Shell) View() {
 							})
 						})
 						ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
-							sh.panelHandle(full, func() float32 {
-								gap := float32(paneGap)
-								if sideW.Peek() > 0 {
-									gap += paneGap
-								}
-								return winSize.Peek().Width - 2*stagePad - sideW.Peek() - gap
-							})
+							sh.panelHandle(full, func() float32 { return room.Peek() - paneGap })
 						})
 					})
 				})
@@ -292,7 +284,7 @@ func (sh *Shell) navRow(n NavItem, mainPath func() string) {
 			}),
 		)
 		ui.Text(label).Style(
-			s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
 		if n.Status != nil {
 			n.Status()
@@ -305,11 +297,12 @@ func (sh *Shell) navRow(n NavItem, mainPath func() string) {
 	})
 }
 
-func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.PointerEvent, dragging *ui.Signal[bool])) {
+func (sh *Shell) resizeBar(key string, onPointer func(ev ui.PointerEvent, dragging *ui.Signal[bool])) {
+	const left = -(paneGap + resizeWidth) / 2
 	hovered := ui.NewSignal(false)
 	dragging := ui.NewSignal(false)
 	ui.Row().Key(key).KeepFocus().Style(
-		s.Position(s.Absolute), s.Left(left), s.Top(0), s.Bottom(0), s.Width(9),
+		s.Position(s.Absolute), s.Left(left), s.Top(0), s.Bottom(0), s.Width(resizeWidth),
 		s.Justify(s.Center), s.Align(s.Stretch), s.ZIndex(10), s.Cursor(s.CursorResizeColumn),
 	).OnHover(func(in bool) {
 		hovered.Set(in)
@@ -335,7 +328,7 @@ func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.Pointe
 
 func (sh *Shell) resizeHandle() {
 	var startX, startW float32
-	sh.resizeBar("resize", -8, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("resize", func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {
@@ -372,7 +365,7 @@ func panelWidth(room, wanted float32) float32 {
 
 func (sh *Shell) panelHandle(full *ui.Memo[float32], room func() float32) {
 	var startX, startW float32
-	sh.resizeBar("panel-resize", -8, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("panel-resize", func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {

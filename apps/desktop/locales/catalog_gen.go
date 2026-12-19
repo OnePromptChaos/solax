@@ -39,7 +39,7 @@ func In(locale string) Messages { return Messages{locale} }
 //
 // Menu item that opens Settings.
 func ActionSettings() string {
-	return i18n.Say(func(l string) string { return In(l).ActionSettings() })
+	return Catalog.Say("actionSettings", nil)
 }
 
 // ActionSettings says "Settings…"
@@ -55,7 +55,7 @@ func (msgs Messages) ActionSettings() string {
 //
 // Menu item that opens the ⌘K palette.
 func ActionGoTo() string {
-	return i18n.Say(func(l string) string { return In(l).ActionGoTo() })
+	return Catalog.Say("actionGoTo", nil)
 }
 
 // ActionGoTo says "Go to…"
@@ -71,7 +71,7 @@ func (msgs Messages) ActionGoTo() string {
 //
 // The page of the chat with Solax, the Super Agent. A name.
 func NavChat() string {
-	return i18n.Say(func(l string) string { return In(l).NavChat() })
+	return Catalog.Say("navChat", nil)
 }
 
 // NavChat says "Solax"
@@ -85,7 +85,7 @@ func (msgs Messages) NavChat() string {
 // NavTasks says "Tasks"
 // in the language the app shows.
 func NavTasks() string {
-	return i18n.Say(func(l string) string { return In(l).NavTasks() })
+	return Catalog.Say("navTasks", nil)
 }
 
 // NavTasks says "Tasks"
@@ -97,7 +97,7 @@ func (msgs Messages) NavTasks() string {
 // NavAgents says "Agents"
 // in the language the app shows.
 func NavAgents() string {
-	return i18n.Say(func(l string) string { return In(l).NavAgents() })
+	return Catalog.Say("navAgents", nil)
 }
 
 // NavAgents says "Agents"
@@ -109,7 +109,7 @@ func (msgs Messages) NavAgents() string {
 // NavMachines says "Machines"
 // in the language the app shows.
 func NavMachines() string {
-	return i18n.Say(func(l string) string { return In(l).NavMachines() })
+	return Catalog.Say("navMachines", nil)
 }
 
 // NavMachines says "Machines"
@@ -121,7 +121,7 @@ func (msgs Messages) NavMachines() string {
 // ActionToggleSidebar says "Toggle Sidebar"
 // in the language the app shows.
 func ActionToggleSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).ActionToggleSidebar() })
+	return Catalog.Say("actionToggleSidebar", nil)
 }
 
 // ActionToggleSidebar says "Toggle Sidebar"
@@ -133,7 +133,7 @@ func (msgs Messages) ActionToggleSidebar() string {
 // ActionToggleDark says "Toggle Dark Mode"
 // in the language the app shows.
 func ActionToggleDark() string {
-	return i18n.Say(func(l string) string { return In(l).ActionToggleDark() })
+	return Catalog.Say("actionToggleDark", nil)
 }
 
 // ActionToggleDark says "Toggle Dark Mode"
@@ -145,7 +145,7 @@ func (msgs Messages) ActionToggleDark() string {
 // ActionReload says "Reload"
 // in the language the app shows.
 func ActionReload() string {
-	return i18n.Say(func(l string) string { return In(l).ActionReload() })
+	return Catalog.Say("actionReload", nil)
 }
 
 // ActionReload says "Reload"
@@ -159,7 +159,7 @@ func (msgs Messages) ActionReload() string {
 //
 // Menu item that goes back to the page shown before.
 func ActionBack() string {
-	return i18n.Say(func(l string) string { return In(l).ActionBack() })
+	return Catalog.Say("actionBack", nil)
 }
 
 // ActionBack says "Back"
@@ -175,7 +175,7 @@ func (msgs Messages) ActionBack() string {
 //
 // Menu item that goes forward again, after Back.
 func ActionForward() string {
-	return i18n.Say(func(l string) string { return In(l).ActionForward() })
+	return Catalog.Say("actionForward", nil)
 }
 
 // ActionForward says "Forward"
@@ -191,7 +191,7 @@ func (msgs Messages) ActionForward() string {
 //
 // A menu of the menu bar.
 func MenuGo() string {
-	return i18n.Say(func(l string) string { return In(l).MenuGo() })
+	return Catalog.Say("menuGo", nil)
 }
 
 // MenuGo says "Go"
@@ -207,7 +207,7 @@ func (msgs Messages) MenuGo() string {
 //
 // A menu of the menu bar.
 func MenuView() string {
-	return i18n.Say(func(l string) string { return In(l).MenuView() })
+	return Catalog.Say("menuView", nil)
 }
 
 // MenuView says "View"
@@ -223,7 +223,7 @@ func (msgs Messages) MenuView() string {
 //
 // Closes the error banner.
 func Dismiss() string {
-	return i18n.Say(func(l string) string { return In(l).Dismiss() })
+	return Catalog.Say("dismiss", nil)
 }
 
 // Dismiss says "Dismiss"
@@ -237,7 +237,7 @@ func (msgs Messages) Dismiss() string {
 // ShowSidebar says "Show Sidebar"
 // in the language the app shows.
 func ShowSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).ShowSidebar() })
+	return Catalog.Say("showSidebar", nil)
 }
 
 // ShowSidebar says "Show Sidebar"
@@ -249,7 +249,7 @@ func (msgs Messages) ShowSidebar() string {
 // HideSidebar says "Hide Sidebar"
 // in the language the app shows.
 func HideSidebar() string {
-	return i18n.Say(func(l string) string { return In(l).HideSidebar() })
+	return Catalog.Say("hideSidebar", nil)
 }
 
 // HideSidebar says "Hide Sidebar"
@@ -261,7 +261,7 @@ func (msgs Messages) HideSidebar() string {
 // Settings says "Settings"
 // in the language the app shows.
 func Settings() string {
-	return i18n.Say(func(l string) string { return In(l).Settings() })
+	return Catalog.Say("settings", nil)
 }
 
 // Settings says "Settings"
@@ -273,7 +273,7 @@ func (msgs Messages) Settings() string {
 // GoTo says "Go to"
 // in the language the app shows.
 func GoTo() string {
-	return i18n.Say(func(l string) string { return In(l).GoTo() })
+	return Catalog.Say("goTo", nil)
 }
 
 // GoTo says "Go to"
@@ -285,7 +285,7 @@ func (msgs Messages) GoTo() string {
 // ConnConnecting says "connecting"
 // in the language the app shows.
 func ConnConnecting() string {
-	return i18n.Say(func(l string) string { return In(l).ConnConnecting() })
+	return Catalog.Say("connConnecting", nil)
 }
 
 // ConnConnecting says "connecting"
@@ -297,7 +297,7 @@ func (msgs Messages) ConnConnecting() string {
 // ConnConnected says "connected"
 // in the language the app shows.
 func ConnConnected() string {
-	return i18n.Say(func(l string) string { return In(l).ConnConnected() })
+	return Catalog.Say("connConnected", nil)
 }
 
 // ConnConnected says "connected"
@@ -309,7 +309,7 @@ func (msgs Messages) ConnConnected() string {
 // ConnDisconnected says "disconnected"
 // in the language the app shows.
 func ConnDisconnected() string {
-	return i18n.Say(func(l string) string { return In(l).ConnDisconnected() })
+	return Catalog.Say("connDisconnected", nil)
 }
 
 // ConnDisconnected says "disconnected"
@@ -321,7 +321,7 @@ func (msgs Messages) ConnDisconnected() string {
 // StreamClosed says "stream closed"
 // in the language the app shows.
 func StreamClosed() string {
-	return i18n.Say(func(l string) string { return In(l).StreamClosed() })
+	return Catalog.Say("streamClosed", nil)
 }
 
 // StreamClosed says "stream closed"
@@ -333,7 +333,7 @@ func (msgs Messages) StreamClosed() string {
 // ErrNoProfile says "no server profile: add one in Settings"
 // in the language the app shows.
 func ErrNoProfile() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoProfile() })
+	return Catalog.Say("errNoProfile", nil)
 }
 
 // ErrNoProfile says "no server profile: add one in Settings"
@@ -347,7 +347,7 @@ func (msgs Messages) ErrNoProfile() string {
 //
 // A task state.
 func StateQueued() string {
-	return i18n.Say(func(l string) string { return In(l).StateQueued() })
+	return Catalog.Say("stateQueued", nil)
 }
 
 // StateQueued says "queued"
@@ -363,7 +363,7 @@ func (msgs Messages) StateQueued() string {
 //
 // A task state.
 func StateRunning() string {
-	return i18n.Say(func(l string) string { return In(l).StateRunning() })
+	return Catalog.Say("stateRunning", nil)
 }
 
 // StateRunning says "running"
@@ -379,7 +379,7 @@ func (msgs Messages) StateRunning() string {
 //
 // A task state.
 func StateDone() string {
-	return i18n.Say(func(l string) string { return In(l).StateDone() })
+	return Catalog.Say("stateDone", nil)
 }
 
 // StateDone says "done"
@@ -395,7 +395,7 @@ func (msgs Messages) StateDone() string {
 //
 // A task state, and a failed tool call.
 func StateFailed() string {
-	return i18n.Say(func(l string) string { return In(l).StateFailed() })
+	return Catalog.Say("stateFailed", nil)
 }
 
 // StateFailed says "failed"
@@ -411,7 +411,7 @@ func (msgs Messages) StateFailed() string {
 //
 // A task state.
 func StateCancelled() string {
-	return i18n.Say(func(l string) string { return In(l).StateCancelled() })
+	return Catalog.Say("stateCancelled", nil)
 }
 
 // StateCancelled says "cancelled"
@@ -427,7 +427,7 @@ func (msgs Messages) StateCancelled() string {
 //
 // A machine state.
 func StatePending() string {
-	return i18n.Say(func(l string) string { return In(l).StatePending() })
+	return Catalog.Say("statePending", nil)
 }
 
 // StatePending says "pending"
@@ -443,7 +443,7 @@ func (msgs Messages) StatePending() string {
 //
 // A machine state.
 func StateApproved() string {
-	return i18n.Say(func(l string) string { return In(l).StateApproved() })
+	return Catalog.Say("stateApproved", nil)
 }
 
 // StateApproved says "approved"
@@ -459,7 +459,7 @@ func (msgs Messages) StateApproved() string {
 //
 // A machine state.
 func StateRevoked() string {
-	return i18n.Say(func(l string) string { return In(l).StateRevoked() })
+	return Catalog.Say("stateRevoked", nil)
 }
 
 // StateRevoked says "revoked"
@@ -473,7 +473,7 @@ func (msgs Messages) StateRevoked() string {
 // Online says "online"
 // in the language the app shows.
 func Online() string {
-	return i18n.Say(func(l string) string { return In(l).Online() })
+	return Catalog.Say("online", nil)
 }
 
 // Online says "online"
@@ -485,7 +485,7 @@ func (msgs Messages) Online() string {
 // Offline says "offline"
 // in the language the app shows.
 func Offline() string {
-	return i18n.Say(func(l string) string { return In(l).Offline() })
+	return Catalog.Say("offline", nil)
 }
 
 // Offline says "offline"
@@ -497,7 +497,7 @@ func (msgs Messages) Offline() string {
 // ChatNotSetUp says "Not set up yet"
 // in the language the app shows.
 func ChatNotSetUp() string {
-	return i18n.Say(func(l string) string { return In(l).ChatNotSetUp() })
+	return Catalog.Say("chatNotSetUp", nil)
 }
 
 // ChatNotSetUp says "Not set up yet"
@@ -509,7 +509,7 @@ func (msgs Messages) ChatNotSetUp() string {
 // ChatWorking says "Working…"
 // in the language the app shows.
 func ChatWorking() string {
-	return i18n.Say(func(l string) string { return In(l).ChatWorking() })
+	return Catalog.Say("chatWorking", nil)
 }
 
 // ChatWorking says "Working…"
@@ -521,7 +521,7 @@ func (msgs Messages) ChatWorking() string {
 // ChatMessages says "{count, plural, one {# message} other {# messages}}"
 // in the language the app shows.
 func ChatMessages(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatMessages(count) })
+	return Catalog.Say("chatMessages", map[string]any{"count": count})
 }
 
 // ChatMessages says "{count, plural, one {# message} other {# messages}}"
@@ -533,7 +533,7 @@ func (msgs Messages) ChatMessages(count int) string {
 // ChatPlaceholder says "Message Solax"
 // in the language the app shows.
 func ChatPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ChatPlaceholder() })
+	return Catalog.Say("chatPlaceholder", nil)
 }
 
 // ChatPlaceholder says "Message Solax"
@@ -545,7 +545,7 @@ func (msgs Messages) ChatPlaceholder() string {
 // ChatAgentOn says "{agent} on {machine}"
 // in the language the app shows.
 func ChatAgentOn(agent string, machine string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatAgentOn(agent, machine) })
+	return Catalog.Say("chatAgentOn", map[string]any{"agent": agent, "machine": machine})
 }
 
 // ChatAgentOn says "{agent} on {machine}"
@@ -560,7 +560,7 @@ func (msgs Messages) ChatAgentOn(agent string, machine string) string {
 // Tooltip of the runtime, model and reasoning effort of an agent, next to
 // the send button.
 func RuntimeModelTip(runtime string, model string, effort string) string {
-	return i18n.Say(func(l string) string { return In(l).RuntimeModelTip(runtime, model, effort) })
+	return Catalog.Say("runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
 }
 
 // RuntimeModelTip says "Runtime: {runtime}\nModel: {model}\nEffort: {effort}"
@@ -572,58 +572,10 @@ func (msgs Messages) RuntimeModelTip(runtime string, model string, effort string
 	return Catalog.Format(msgs.locale, "runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
 }
 
-// ChatSuggestionReadme says "Ask coder to add a README to the repo"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionReadme() string {
-	return i18n.Say(func(l string) string { return In(l).ChatSuggestionReadme() })
-}
-
-// ChatSuggestionReadme says "Ask coder to add a README to the repo"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionReadme() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionReadme", nil)
-}
-
-// ChatSuggestionDoing says "What are my agents doing?"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionDoing() string {
-	return i18n.Say(func(l string) string { return In(l).ChatSuggestionDoing() })
-}
-
-// ChatSuggestionDoing says "What are my agents doing?"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionDoing() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionDoing", nil)
-}
-
-// ChatSuggestionFailed says "Which tasks failed today?"
-// in the language the app shows.
-//
-// Sent to Solax as is when clicked.
-func ChatSuggestionFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ChatSuggestionFailed() })
-}
-
-// ChatSuggestionFailed says "Which tasks failed today?"
-// in the language of msgs.
-//
-// Sent to Solax as is when clicked.
-func (msgs Messages) ChatSuggestionFailed() string {
-	return Catalog.Format(msgs.locale, "chatSuggestionFailed", nil)
-}
-
 // ChatNoSolaxTitle says "Solax is not set up yet"
 // in the language the app shows.
 func ChatNoSolaxTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ChatNoSolaxTitle() })
+	return Catalog.Say("chatNoSolaxTitle", nil)
 }
 
 // ChatNoSolaxTitle says "Solax is not set up yet"
@@ -635,7 +587,7 @@ func (msgs Messages) ChatNoSolaxTitle() string {
 // ChatNoSolaxDetail says "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your…"
 // in the language the app shows.
 func ChatNoSolaxDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ChatNoSolaxDetail() })
+	return Catalog.Say("chatNoSolaxDetail", nil)
 }
 
 // ChatNoSolaxDetail says "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your…"
@@ -647,7 +599,7 @@ func (msgs Messages) ChatNoSolaxDetail() string {
 // ChatEmptyTitle says "What should your agents do?"
 // in the language the app shows.
 func ChatEmptyTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ChatEmptyTitle() })
+	return Catalog.Say("chatEmptyTitle", nil)
 }
 
 // ChatEmptyTitle says "What should your agents do?"
@@ -659,7 +611,7 @@ func (msgs Messages) ChatEmptyTitle() string {
 // ChatEmptyDetail says "Solax gives tasks to your agents and tells you when they are done."
 // in the language the app shows.
 func ChatEmptyDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ChatEmptyDetail() })
+	return Catalog.Say("chatEmptyDetail", nil)
 }
 
 // ChatEmptyDetail says "Solax gives tasks to your agents and tells you when they are done."
@@ -671,7 +623,7 @@ func (msgs Messages) ChatEmptyDetail() string {
 // TaskCancel says "Cancel task"
 // in the language the app shows.
 func TaskCancel() string {
-	return i18n.Say(func(l string) string { return In(l).TaskCancel() })
+	return Catalog.Say("taskCancel", nil)
 }
 
 // TaskCancel says "Cancel task"
@@ -683,7 +635,7 @@ func (msgs Messages) TaskCancel() string {
 // TaskCancelQuestion says "Cancel this task?"
 // in the language the app shows.
 func TaskCancelQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).TaskCancelQuestion() })
+	return Catalog.Say("taskCancelQuestion", nil)
 }
 
 // TaskCancelQuestion says "Cancel this task?"
@@ -695,7 +647,7 @@ func (msgs Messages) TaskCancelQuestion() string {
 // TaskCancelDetail says "{agent} stops work on \"{title}\". You cannot resume it."
 // in the language the app shows.
 func TaskCancelDetail(agent string, title string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskCancelDetail(agent, title) })
+	return Catalog.Say("taskCancelDetail", map[string]any{"agent": agent, "title": title})
 }
 
 // TaskCancelDetail says "{agent} stops work on \"{title}\". You cannot resume it."
@@ -707,7 +659,7 @@ func (msgs Messages) TaskCancelDetail(agent string, title string) string {
 // TaskKeep says "Keep task"
 // in the language the app shows.
 func TaskKeep() string {
-	return i18n.Say(func(l string) string { return In(l).TaskKeep() })
+	return Catalog.Say("taskKeep", nil)
 }
 
 // TaskKeep says "Keep task"
@@ -719,7 +671,7 @@ func (msgs Messages) TaskKeep() string {
 // TaskFollowUp says "Send more input to {agent}"
 // in the language the app shows.
 func TaskFollowUp(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskFollowUp(agent) })
+	return Catalog.Say("taskFollowUp", map[string]any{"agent": agent})
 }
 
 // TaskFollowUp says "Send more input to {agent}"
@@ -731,7 +683,7 @@ func (msgs Messages) TaskFollowUp(agent string) string {
 // TaskViaSuper says "Send via Super"
 // in the language the app shows.
 func TaskViaSuper() string {
-	return i18n.Say(func(l string) string { return In(l).TaskViaSuper() })
+	return Catalog.Say("taskViaSuper", nil)
 }
 
 // TaskViaSuper says "Send via Super"
@@ -743,7 +695,7 @@ func (msgs Messages) TaskViaSuper() string {
 // TaskQueue says "Queue a follow-up for {agent}"
 // in the language the app shows.
 func TaskQueue(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskQueue(agent) })
+	return Catalog.Say("taskQueue", map[string]any{"agent": agent})
 }
 
 // TaskQueue says "Queue a follow-up for {agent}"
@@ -755,7 +707,7 @@ func (msgs Messages) TaskQueue(agent string) string {
 // TaskSteer says "Steer the running turn of {agent}"
 // in the language the app shows.
 func TaskSteer(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskSteer(agent) })
+	return Catalog.Say("taskSteer", map[string]any{"agent": agent})
 }
 
 // TaskSteer says "Steer the running turn of {agent}"
@@ -767,7 +719,7 @@ func (msgs Messages) TaskSteer(agent string) string {
 // StagedSteering says "Steering"
 // in the language the app shows.
 func StagedSteering() string {
-	return i18n.Say(func(l string) string { return In(l).StagedSteering() })
+	return Catalog.Say("stagedSteering", nil)
 }
 
 // StagedSteering says "Steering"
@@ -779,7 +731,7 @@ func (msgs Messages) StagedSteering() string {
 // StagedQueued says "Queued"
 // in the language the app shows.
 func StagedQueued() string {
-	return i18n.Say(func(l string) string { return In(l).StagedQueued() })
+	return Catalog.Say("stagedQueued", nil)
 }
 
 // StagedQueued says "Queued"
@@ -791,7 +743,7 @@ func (msgs Messages) StagedQueued() string {
 // StagedSteerNow says "Steer now"
 // in the language the app shows.
 func StagedSteerNow() string {
-	return i18n.Say(func(l string) string { return In(l).StagedSteerNow() })
+	return Catalog.Say("stagedSteerNow", nil)
 }
 
 // StagedSteerNow says "Steer now"
@@ -803,7 +755,7 @@ func (msgs Messages) StagedSteerNow() string {
 // StagedCancel says "Cancel queued message"
 // in the language the app shows.
 func StagedCancel() string {
-	return i18n.Say(func(l string) string { return In(l).StagedCancel() })
+	return Catalog.Say("stagedCancel", nil)
 }
 
 // StagedCancel says "Cancel queued message"
@@ -815,7 +767,7 @@ func (msgs Messages) StagedCancel() string {
 // TaskWasCancelled says "The task was cancelled"
 // in the language the app shows.
 func TaskWasCancelled() string {
-	return i18n.Say(func(l string) string { return In(l).TaskWasCancelled() })
+	return Catalog.Say("taskWasCancelled", nil)
 }
 
 // TaskWasCancelled says "The task was cancelled"
@@ -827,7 +779,7 @@ func (msgs Messages) TaskWasCancelled() string {
 // AgoNow says "just now"
 // in the language the app shows.
 func AgoNow() string {
-	return i18n.Say(func(l string) string { return In(l).AgoNow() })
+	return Catalog.Say("agoNow", nil)
 }
 
 // AgoNow says "just now"
@@ -839,7 +791,7 @@ func (msgs Messages) AgoNow() string {
 // AgoMinutes says "{n} min ago"
 // in the language the app shows.
 func AgoMinutes(n int) string {
-	return i18n.Say(func(l string) string { return In(l).AgoMinutes(n) })
+	return Catalog.Say("agoMinutes", map[string]any{"n": n})
 }
 
 // AgoMinutes says "{n} min ago"
@@ -851,7 +803,7 @@ func (msgs Messages) AgoMinutes(n int) string {
 // AgoHours says "{n} h ago"
 // in the language the app shows.
 func AgoHours(n int) string {
-	return i18n.Say(func(l string) string { return In(l).AgoHours(n) })
+	return Catalog.Say("agoHours", map[string]any{"n": n})
 }
 
 // AgoHours says "{n} h ago"
@@ -866,7 +818,7 @@ func (msgs Messages) AgoHours(n int) string {
 // A Go time layout (package time) for a day before today: Jan is the month,
 // 2 the day, 15:04 the time.
 func AgoLayout() string {
-	return i18n.Say(func(l string) string { return In(l).AgoLayout() })
+	return Catalog.Say("agoLayout", nil)
 }
 
 // AgoLayout says "Jan 2 15:04"
@@ -881,7 +833,7 @@ func (msgs Messages) AgoLayout() string {
 // Refresh says "Refresh"
 // in the language the app shows.
 func Refresh() string {
-	return i18n.Say(func(l string) string { return In(l).Refresh() })
+	return Catalog.Say("refresh", nil)
 }
 
 // Refresh says "Refresh"
@@ -893,7 +845,7 @@ func (msgs Messages) Refresh() string {
 // AgentsEmpty says "No agents yet."
 // in the language the app shows.
 func AgentsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).AgentsEmpty() })
+	return Catalog.Say("agentsEmpty", nil)
 }
 
 // AgentsEmpty says "No agents yet."
@@ -905,7 +857,7 @@ func (msgs Messages) AgentsEmpty() string {
 // AgentsAddTitle says "Add an agent"
 // in the language the app shows.
 func AgentsAddTitle() string {
-	return i18n.Say(func(l string) string { return In(l).AgentsAddTitle() })
+	return Catalog.Say("agentsAddTitle", nil)
 }
 
 // AgentsAddTitle says "Add an agent"
@@ -917,7 +869,7 @@ func (msgs Messages) AgentsAddTitle() string {
 // AgentMakeSolax says "Make it Solax"
 // in the language the app shows.
 func AgentMakeSolax() string {
-	return i18n.Say(func(l string) string { return In(l).AgentMakeSolax() })
+	return Catalog.Say("agentMakeSolax", nil)
 }
 
 // AgentMakeSolax says "Make it Solax"
@@ -929,7 +881,7 @@ func (msgs Messages) AgentMakeSolax() string {
 // AgentRemove says "Remove"
 // in the language the app shows.
 func AgentRemove() string {
-	return i18n.Say(func(l string) string { return In(l).AgentRemove() })
+	return Catalog.Say("agentRemove", nil)
 }
 
 // AgentRemove says "Remove"
@@ -941,7 +893,7 @@ func (msgs Messages) AgentRemove() string {
 // AgentRemoveQuestion says "Remove {name}?"
 // in the language the app shows.
 func AgentRemoveQuestion(name string) string {
-	return i18n.Say(func(l string) string { return In(l).AgentRemoveQuestion(name) })
+	return Catalog.Say("agentRemoveQuestion", map[string]any{"name": name})
 }
 
 // AgentRemoveQuestion says "Remove {name}?"
@@ -953,7 +905,7 @@ func (msgs Messages) AgentRemoveQuestion(name string) string {
 // AgentRemoveDetail says "Solax can no longer give tasks to {name}. Its past tasks stay."
 // in the language the app shows.
 func AgentRemoveDetail(name string) string {
-	return i18n.Say(func(l string) string { return In(l).AgentRemoveDetail(name) })
+	return Catalog.Say("agentRemoveDetail", map[string]any{"name": name})
 }
 
 // AgentRemoveDetail says "Solax can no longer give tasks to {name}. Its past tasks stay."
@@ -965,7 +917,7 @@ func (msgs Messages) AgentRemoveDetail(name string) string {
 // AgentModel says "model {model}"
 // in the language the app shows.
 func AgentModel(model string) string {
-	return i18n.Say(func(l string) string { return In(l).AgentModel(model) })
+	return Catalog.Say("agentModel", map[string]any{"model": model})
 }
 
 // AgentModel says "model {model}"
@@ -977,7 +929,7 @@ func (msgs Messages) AgentModel(model string) string {
 // FieldName says "Name"
 // in the language the app shows.
 func FieldName() string {
-	return i18n.Say(func(l string) string { return In(l).FieldName() })
+	return Catalog.Say("fieldName", nil)
 }
 
 // FieldName says "Name"
@@ -989,7 +941,7 @@ func (msgs Messages) FieldName() string {
 // FieldNameHelp says "Lower case, digits and dashes."
 // in the language the app shows.
 func FieldNameHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldNameHelp() })
+	return Catalog.Say("fieldNameHelp", nil)
 }
 
 // FieldNameHelp says "Lower case, digits and dashes."
@@ -1001,7 +953,7 @@ func (msgs Messages) FieldNameHelp() string {
 // FieldMachine says "Machine"
 // in the language the app shows.
 func FieldMachine() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMachine() })
+	return Catalog.Say("fieldMachine", nil)
 }
 
 // FieldMachine says "Machine"
@@ -1013,7 +965,7 @@ func (msgs Messages) FieldMachine() string {
 // FieldRuntime says "Runtime"
 // in the language the app shows.
 func FieldRuntime() string {
-	return i18n.Say(func(l string) string { return In(l).FieldRuntime() })
+	return Catalog.Say("fieldRuntime", nil)
 }
 
 // FieldRuntime says "Runtime"
@@ -1025,7 +977,7 @@ func (msgs Messages) FieldRuntime() string {
 // FieldRuntimeHelp says "The agent CLIs that the daemon found on this machine."
 // in the language the app shows.
 func FieldRuntimeHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldRuntimeHelp() })
+	return Catalog.Say("fieldRuntimeHelp", nil)
 }
 
 // FieldRuntimeHelp says "The agent CLIs that the daemon found on this machine."
@@ -1037,7 +989,7 @@ func (msgs Messages) FieldRuntimeHelp() string {
 // FieldModel says "Model"
 // in the language the app shows.
 func FieldModel() string {
-	return i18n.Say(func(l string) string { return In(l).FieldModel() })
+	return Catalog.Say("fieldModel", nil)
 }
 
 // FieldModel says "Model"
@@ -1049,7 +1001,7 @@ func (msgs Messages) FieldModel() string {
 // FieldModelPlaceholder says "optional, for example haiku"
 // in the language the app shows.
 func FieldModelPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FieldModelPlaceholder() })
+	return Catalog.Say("fieldModelPlaceholder", nil)
 }
 
 // FieldModelPlaceholder says "optional, for example haiku"
@@ -1061,7 +1013,7 @@ func (msgs Messages) FieldModelPlaceholder() string {
 // FieldDesc says "Description"
 // in the language the app shows.
 func FieldDesc() string {
-	return i18n.Say(func(l string) string { return In(l).FieldDesc() })
+	return Catalog.Say("fieldDesc", nil)
 }
 
 // FieldDesc says "Description"
@@ -1073,7 +1025,7 @@ func (msgs Messages) FieldDesc() string {
 // FieldDescPlaceholder says "Implements features, refactors and fixes code"
 // in the language the app shows.
 func FieldDescPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FieldDescPlaceholder() })
+	return Catalog.Say("fieldDescPlaceholder", nil)
 }
 
 // FieldDescPlaceholder says "Implements features, refactors and fixes code"
@@ -1085,7 +1037,7 @@ func (msgs Messages) FieldDescPlaceholder() string {
 // FieldRoleSolax says "This is Solax (the agent you talk to)"
 // in the language the app shows.
 func FieldRoleSolax() string {
-	return i18n.Say(func(l string) string { return In(l).FieldRoleSolax() })
+	return Catalog.Say("fieldRoleSolax", nil)
 }
 
 // FieldRoleSolax says "This is Solax (the agent you talk to)"
@@ -1097,7 +1049,7 @@ func (msgs Messages) FieldRoleSolax() string {
 // AgentAdd says "Add agent"
 // in the language the app shows.
 func AgentAdd() string {
-	return i18n.Say(func(l string) string { return In(l).AgentAdd() })
+	return Catalog.Say("agentAdd", nil)
 }
 
 // AgentAdd says "Add agent"
@@ -1109,7 +1061,7 @@ func (msgs Messages) AgentAdd() string {
 // RuntimeMissing says "not available: {problem}"
 // in the language the app shows.
 func RuntimeMissing(problem string) string {
-	return i18n.Say(func(l string) string { return In(l).RuntimeMissing(problem) })
+	return Catalog.Say("runtimeMissing", map[string]any{"problem": problem})
 }
 
 // RuntimeMissing says "not available: {problem}"
@@ -1121,7 +1073,7 @@ func (msgs Messages) RuntimeMissing(problem string) string {
 // LastSeen says "last seen {ago} · {id}"
 // in the language the app shows.
 func LastSeen(ago string, id string) string {
-	return i18n.Say(func(l string) string { return In(l).LastSeen(ago, id) })
+	return Catalog.Say("lastSeen", map[string]any{"ago": ago, "id": id})
 }
 
 // LastSeen says "last seen {ago} · {id}"
@@ -1133,7 +1085,7 @@ func (msgs Messages) LastSeen(ago string, id string) string {
 // PairPlaceholder says "Pairing code, for example K7QM-2XRP"
 // in the language the app shows.
 func PairPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).PairPlaceholder() })
+	return Catalog.Say("pairPlaceholder", nil)
 }
 
 // PairPlaceholder says "Pairing code, for example K7QM-2XRP"
@@ -1145,7 +1097,7 @@ func (msgs Messages) PairPlaceholder() string {
 // Approve says "Approve"
 // in the language the app shows.
 func Approve() string {
-	return i18n.Say(func(l string) string { return In(l).Approve() })
+	return Catalog.Say("approve", nil)
 }
 
 // Approve says "Approve"
@@ -1157,7 +1109,7 @@ func (msgs Messages) Approve() string {
 // SettingsSubtitle says "How the app looks, and the server it talks to"
 // in the language the app shows.
 func SettingsSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSubtitle() })
+	return Catalog.Say("settingsSubtitle", nil)
 }
 
 // SettingsSubtitle says "How the app looks, and the server it talks to"
@@ -1169,7 +1121,7 @@ func (msgs Messages) SettingsSubtitle() string {
 // SettingsServer says "Server"
 // in the language the app shows.
 func SettingsServer() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsServer() })
+	return Catalog.Say("settingsServer", nil)
 }
 
 // SettingsServer says "Server"
@@ -1181,7 +1133,7 @@ func (msgs Messages) SettingsServer() string {
 // FieldProfile says "Profile"
 // in the language the app shows.
 func FieldProfile() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProfile() })
+	return Catalog.Say("fieldProfile", nil)
 }
 
 // FieldProfile says "Profile"
@@ -1193,7 +1145,7 @@ func (msgs Messages) FieldProfile() string {
 // FieldServerURL says "Server URL"
 // in the language the app shows.
 func FieldServerURL() string {
-	return i18n.Say(func(l string) string { return In(l).FieldServerURL() })
+	return Catalog.Say("fieldServerURL", nil)
 }
 
 // FieldServerURL says "Server URL"
@@ -1205,7 +1157,7 @@ func (msgs Messages) FieldServerURL() string {
 // FieldToken says "Client token"
 // in the language the app shows.
 func FieldToken() string {
-	return i18n.Say(func(l string) string { return In(l).FieldToken() })
+	return Catalog.Say("fieldToken", nil)
 }
 
 // FieldToken says "Client token"
@@ -1217,7 +1169,7 @@ func (msgs Messages) FieldToken() string {
 // TokenPlaceholder says "sxc_… (leave empty to keep the saved one)"
 // in the language the app shows.
 func TokenPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).TokenPlaceholder() })
+	return Catalog.Say("tokenPlaceholder", nil)
 }
 
 // TokenPlaceholder says "sxc_… (leave empty to keep the saved one)"
@@ -1229,7 +1181,7 @@ func (msgs Messages) TokenPlaceholder() string {
 // TokenHelp says "Create one on the server host: solax server token create --name desktop. Leave it empty to keep the saved one."
 // in the language the app shows.
 func TokenHelp() string {
-	return i18n.Say(func(l string) string { return In(l).TokenHelp() })
+	return Catalog.Say("tokenHelp", nil)
 }
 
 // TokenHelp says "Create one on the server host: solax server token create --name desktop. Leave it empty to keep the saved one."
@@ -1241,7 +1193,7 @@ func (msgs Messages) TokenHelp() string {
 // SaveConnect says "Save and connect"
 // in the language the app shows.
 func SaveConnect() string {
-	return i18n.Say(func(l string) string { return In(l).SaveConnect() })
+	return Catalog.Say("saveConnect", nil)
 }
 
 // SaveConnect says "Save and connect"
@@ -1253,7 +1205,7 @@ func (msgs Messages) SaveConnect() string {
 // SavedProfiles says "Saved profiles"
 // in the language the app shows.
 func SavedProfiles() string {
-	return i18n.Say(func(l string) string { return In(l).SavedProfiles() })
+	return Catalog.Say("savedProfiles", nil)
 }
 
 // SavedProfiles says "Saved profiles"
@@ -1265,7 +1217,7 @@ func (msgs Messages) SavedProfiles() string {
 // Use says "Use"
 // in the language the app shows.
 func Use() string {
-	return i18n.Say(func(l string) string { return In(l).Use() })
+	return Catalog.Say("use", nil)
 }
 
 // Use says "Use"
@@ -1277,7 +1229,7 @@ func (msgs Messages) Use() string {
 // Connection says "Connection: {state} {error}"
 // in the language the app shows.
 func Connection(state string, error string) string {
-	return i18n.Say(func(l string) string { return In(l).Connection(state, error) })
+	return Catalog.Say("connection", map[string]any{"state": state, "error": error})
 }
 
 // Connection says "Connection: {state} {error}"
@@ -1289,7 +1241,7 @@ func (msgs Messages) Connection(state string, error string) string {
 // SettingsError says "settings: {error}"
 // in the language the app shows.
 func SettingsError(error string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsError(error) })
+	return Catalog.Say("settingsError", map[string]any{"error": error})
 }
 
 // SettingsError says "settings: {error}"
@@ -1301,7 +1253,7 @@ func (msgs Messages) SettingsError(error string) string {
 // ThisMac says "This Mac"
 // in the language the app shows.
 func ThisMac() string {
-	return i18n.Say(func(l string) string { return In(l).ThisMac() })
+	return Catalog.Say("thisMac", nil)
 }
 
 // ThisMac says "This Mac"
@@ -1313,7 +1265,7 @@ func (msgs Messages) ThisMac() string {
 // LocalHint says "To run Solax only on this Mac, run \"solax setup local\" in a terminal. It starts the server and the daemon here."
 // in the language the app shows.
 func LocalHint() string {
-	return i18n.Say(func(l string) string { return In(l).LocalHint() })
+	return Catalog.Say("localHint", nil)
 }
 
 // LocalHint says "To run Solax only on this Mac, run \"solax setup local\" in a terminal. It starts the server and the daemon here."
@@ -1325,7 +1277,7 @@ func (msgs Messages) LocalHint() string {
 // CheckAgain says "Check again"
 // in the language the app shows.
 func CheckAgain() string {
-	return i18n.Say(func(l string) string { return In(l).CheckAgain() })
+	return Catalog.Say("checkAgain", nil)
 }
 
 // CheckAgain says "Check again"
@@ -1337,7 +1289,7 @@ func (msgs Messages) CheckAgain() string {
 // LocalRemote says "The solax CLI uses {server}. To use it here, add it under Server with a client token."
 // in the language the app shows.
 func LocalRemote(server string) string {
-	return i18n.Say(func(l string) string { return In(l).LocalRemote(server) })
+	return Catalog.Say("localRemote", map[string]any{"server": server})
 }
 
 // LocalRemote says "The solax CLI uses {server}. To use it here, add it under Server with a client token."
@@ -1349,7 +1301,7 @@ func (msgs Messages) LocalRemote(server string) string {
 // LocalRuns says "The server and the daemon run on this Mac, on {server}."
 // in the language the app shows.
 func LocalRuns(server string) string {
-	return i18n.Say(func(l string) string { return In(l).LocalRuns(server) })
+	return Catalog.Say("localRuns", map[string]any{"server": server})
 }
 
 // LocalRuns says "The server and the daemon run on this Mac, on {server}."
@@ -1361,7 +1313,7 @@ func (msgs Messages) LocalRuns(server string) string {
 // UseThisServer says "Use this server"
 // in the language the app shows.
 func UseThisServer() string {
-	return i18n.Say(func(l string) string { return In(l).UseThisServer() })
+	return Catalog.Say("useThisServer", nil)
 }
 
 // UseThisServer says "Use this server"
@@ -1373,7 +1325,7 @@ func (msgs Messages) UseThisServer() string {
 // InUse says "In use"
 // in the language the app shows.
 func InUse() string {
-	return i18n.Say(func(l string) string { return In(l).InUse() })
+	return Catalog.Say("inUse", nil)
 }
 
 // InUse says "In use"
@@ -1385,7 +1337,7 @@ func (msgs Messages) InUse() string {
 // Look says "Look"
 // in the language the app shows.
 func Look() string {
-	return i18n.Say(func(l string) string { return In(l).Look() })
+	return Catalog.Say("look", nil)
 }
 
 // Look says "Look"
@@ -1397,7 +1349,7 @@ func (msgs Messages) Look() string {
 // Theme says "Theme"
 // in the language the app shows.
 func Theme() string {
-	return i18n.Say(func(l string) string { return In(l).Theme() })
+	return Catalog.Say("theme", nil)
 }
 
 // Theme says "Theme"
@@ -1406,13 +1358,13 @@ func (msgs Messages) Theme() string {
 	return Catalog.Format(msgs.locale, "theme", nil)
 }
 
-// ThemeHelp says "Graphite is the default. The others are Kero's themes."
+// ThemeHelp says "Both themes support light and dark modes."
 // in the language the app shows.
 func ThemeHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ThemeHelp() })
+	return Catalog.Say("themeHelp", nil)
 }
 
-// ThemeHelp says "Graphite is the default. The others are Kero's themes."
+// ThemeHelp says "Both themes support light and dark modes."
 // in the language of msgs.
 func (msgs Messages) ThemeHelp() string {
 	return Catalog.Format(msgs.locale, "themeHelp", nil)
@@ -1421,7 +1373,7 @@ func (msgs Messages) ThemeHelp() string {
 // Appearance says "Appearance"
 // in the language the app shows.
 func Appearance() string {
-	return i18n.Say(func(l string) string { return In(l).Appearance() })
+	return Catalog.Say("appearance", nil)
 }
 
 // Appearance says "Appearance"
@@ -1435,7 +1387,7 @@ func (msgs Messages) Appearance() string {
 //
 // Light or dark as the system is.
 func AppearanceSystem() string {
-	return i18n.Say(func(l string) string { return In(l).AppearanceSystem() })
+	return Catalog.Say("appearanceSystem", nil)
 }
 
 // AppearanceSystem says "System"
@@ -1449,7 +1401,7 @@ func (msgs Messages) AppearanceSystem() string {
 // AppearanceLight says "Light"
 // in the language the app shows.
 func AppearanceLight() string {
-	return i18n.Say(func(l string) string { return In(l).AppearanceLight() })
+	return Catalog.Say("appearanceLight", nil)
 }
 
 // AppearanceLight says "Light"
@@ -1461,7 +1413,7 @@ func (msgs Messages) AppearanceLight() string {
 // AppearanceDark says "Dark"
 // in the language the app shows.
 func AppearanceDark() string {
-	return i18n.Say(func(l string) string { return In(l).AppearanceDark() })
+	return Catalog.Say("appearanceDark", nil)
 }
 
 // AppearanceDark says "Dark"
@@ -1470,10 +1422,46 @@ func (msgs Messages) AppearanceDark() string {
 	return Catalog.Format(msgs.locale, "appearanceDark", nil)
 }
 
+// FontSize says "Font size"
+// in the language the app shows.
+func FontSize() string {
+	return Catalog.Say("fontSize", nil)
+}
+
+// FontSize says "Font size"
+// in the language of msgs.
+func (msgs Messages) FontSize() string {
+	return Catalog.Format(msgs.locale, "fontSize", nil)
+}
+
+// FontSizeHelp says "Adjust text across the app. The default is {size} pt."
+// in the language the app shows.
+func FontSizeHelp(size int) string {
+	return Catalog.Say("fontSizeHelp", map[string]any{"size": size})
+}
+
+// FontSizeHelp says "Adjust text across the app. The default is {size} pt."
+// in the language of msgs.
+func (msgs Messages) FontSizeHelp(size int) string {
+	return Catalog.Format(msgs.locale, "fontSizeHelp", map[string]any{"size": size})
+}
+
+// ResetFontSize says "Reset"
+// in the language the app shows.
+func ResetFontSize() string {
+	return Catalog.Say("resetFontSize", nil)
+}
+
+// ResetFontSize says "Reset"
+// in the language of msgs.
+func (msgs Messages) ResetFontSize() string {
+	return Catalog.Format(msgs.locale, "resetFontSize", nil)
+}
+
 // Language says "Language"
 // in the language the app shows.
 func Language() string {
-	return i18n.Say(func(l string) string { return In(l).Language() })
+	return Catalog.Say("language", nil)
 }
 
 // Language says "Language"
@@ -1487,7 +1475,7 @@ func (msgs Messages) Language() string {
 //
 // The language of the system.
 func LanguageSystem() string {
-	return i18n.Say(func(l string) string { return In(l).LanguageSystem() })
+	return Catalog.Say("languageSystem", nil)
 }
 
 // LanguageSystem says "System"
@@ -1501,7 +1489,7 @@ func (msgs Messages) LanguageSystem() string {
 // LanguageHelp says "The language of this app. The solax CLI has its own: solax set lang."
 // in the language the app shows.
 func LanguageHelp() string {
-	return i18n.Say(func(l string) string { return In(l).LanguageHelp() })
+	return Catalog.Say("languageHelp", nil)
 }
 
 // LanguageHelp says "The language of this app. The solax CLI has its own: solax set lang."
@@ -1513,7 +1501,7 @@ func (msgs Messages) LanguageHelp() string {
 // NotifyDone says "{agent} finished"
 // in the language the app shows.
 func NotifyDone(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).NotifyDone(agent) })
+	return Catalog.Say("notifyDone", map[string]any{"agent": agent})
 }
 
 // NotifyDone says "{agent} finished"
@@ -1525,7 +1513,7 @@ func (msgs Messages) NotifyDone(agent string) string {
 // NotifyFailed says "{agent} failed"
 // in the language the app shows.
 func NotifyFailed(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).NotifyFailed(agent) })
+	return Catalog.Say("notifyFailed", map[string]any{"agent": agent})
 }
 
 // NotifyFailed says "{agent} failed"
@@ -1537,7 +1525,7 @@ func (msgs Messages) NotifyFailed(agent string) string {
 // PaletteActions says "Actions"
 // in the language the app shows.
 func PaletteActions() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteActions() })
+	return Catalog.Say("paletteActions", nil)
 }
 
 // PaletteActions says "Actions"
@@ -1549,7 +1537,7 @@ func (msgs Messages) PaletteActions() string {
 // PalettePlaceholder says "Search tasks, agents and actions"
 // in the language the app shows.
 func PalettePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).PalettePlaceholder() })
+	return Catalog.Say("palettePlaceholder", nil)
 }
 
 // PalettePlaceholder says "Search tasks, agents and actions"
@@ -1561,7 +1549,7 @@ func (msgs Messages) PalettePlaceholder() string {
 // PaletteFind says "Find"
 // in the language the app shows.
 func PaletteFind() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteFind() })
+	return Catalog.Say("paletteFind", nil)
 }
 
 // PaletteFind says "Find"
@@ -1573,7 +1561,7 @@ func (msgs Messages) PaletteFind() string {
 // PaletteNoMatches says "No matches."
 // in the language the app shows.
 func PaletteNoMatches() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteNoMatches() })
+	return Catalog.Say("paletteNoMatches", nil)
 }
 
 // PaletteNoMatches says "No matches."
@@ -1585,7 +1573,7 @@ func (msgs Messages) PaletteNoMatches() string {
 // Cancel says "Cancel"
 // in the language the app shows.
 func Cancel() string {
-	return i18n.Say(func(l string) string { return In(l).Cancel() })
+	return Catalog.Say("cancel", nil)
 }
 
 // Cancel says "Cancel"
@@ -1597,7 +1585,7 @@ func (msgs Messages) Cancel() string {
 // TurnFailed says "The turn failed: {error}"
 // in the language the app shows.
 func TurnFailed(error string) string {
-	return i18n.Say(func(l string) string { return In(l).TurnFailed(error) })
+	return Catalog.Say("turnFailed", map[string]any{"error": error})
 }
 
 // TurnFailed says "The turn failed: {error}"
@@ -1609,7 +1597,7 @@ func (msgs Messages) TurnFailed(error string) string {
 // Compacted says "The context was compacted."
 // in the language the app shows.
 func Compacted() string {
-	return i18n.Say(func(l string) string { return In(l).Compacted() })
+	return Catalog.Say("compacted", nil)
 }
 
 // Compacted says "The context was compacted."
@@ -1624,7 +1612,7 @@ func (msgs Messages) Compacted() string {
 // A note in the Solax chat after /new or another command starts a new agent
 // session.
 func SessionReset() string {
-	return i18n.Say(func(l string) string { return In(l).SessionReset() })
+	return Catalog.Say("sessionReset", nil)
 }
 
 // SessionReset says "A new session started."
@@ -1639,7 +1627,7 @@ func (msgs Messages) SessionReset() string {
 // SlashCommands says "Commands"
 // in the language the app shows.
 func SlashCommands() string {
-	return i18n.Say(func(l string) string { return In(l).SlashCommands() })
+	return Catalog.Say("slashCommands", nil)
 }
 
 // SlashCommands says "Commands"
@@ -1651,7 +1639,7 @@ func (msgs Messages) SlashCommands() string {
 // CommandTerminalOnly says "Terminal only"
 // in the language the app shows.
 func CommandTerminalOnly() string {
-	return i18n.Say(func(l string) string { return In(l).CommandTerminalOnly() })
+	return Catalog.Say("commandTerminalOnly", nil)
 }
 
 // CommandTerminalOnly says "Terminal only"
@@ -1663,7 +1651,7 @@ func (msgs Messages) CommandTerminalOnly() string {
 // CommandUnsupportedHint says "/{name} requires an interactive terminal."
 // in the language the app shows.
 func CommandUnsupportedHint(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CommandUnsupportedHint(name) })
+	return Catalog.Say("commandUnsupportedHint", map[string]any{"name": name})
 }
 
 // CommandUnsupportedHint says "/{name} requires an interactive terminal."
@@ -1677,7 +1665,7 @@ func (msgs Messages) CommandUnsupportedHint(name string) string {
 //
 // A tool call that is done; the command follows.
 func ToolRan() string {
-	return i18n.Say(func(l string) string { return In(l).ToolRan() })
+	return Catalog.Say("toolRan", nil)
 }
 
 // ToolRan says "Ran"
@@ -1691,7 +1679,7 @@ func (msgs Messages) ToolRan() string {
 // ToolRead says "Read"
 // in the language the app shows.
 func ToolRead() string {
-	return i18n.Say(func(l string) string { return In(l).ToolRead() })
+	return Catalog.Say("toolRead", nil)
 }
 
 // ToolRead says "Read"
@@ -1703,7 +1691,7 @@ func (msgs Messages) ToolRead() string {
 // ToolSearched says "Searched"
 // in the language the app shows.
 func ToolSearched() string {
-	return i18n.Say(func(l string) string { return In(l).ToolSearched() })
+	return Catalog.Say("toolSearched", nil)
 }
 
 // ToolSearched says "Searched"
@@ -1715,7 +1703,7 @@ func (msgs Messages) ToolSearched() string {
 // ToolEdited says "Edited"
 // in the language the app shows.
 func ToolEdited() string {
-	return i18n.Say(func(l string) string { return In(l).ToolEdited() })
+	return Catalog.Say("toolEdited", nil)
 }
 
 // ToolEdited says "Edited"
@@ -1727,7 +1715,7 @@ func (msgs Messages) ToolEdited() string {
 // ToolFetched says "Fetched"
 // in the language the app shows.
 func ToolFetched() string {
-	return i18n.Say(func(l string) string { return In(l).ToolFetched() })
+	return Catalog.Say("toolFetched", nil)
 }
 
 // ToolFetched says "Fetched"
@@ -1739,7 +1727,7 @@ func (msgs Messages) ToolFetched() string {
 // ToolDelegated says "Delegated"
 // in the language the app shows.
 func ToolDelegated() string {
-	return i18n.Say(func(l string) string { return In(l).ToolDelegated() })
+	return Catalog.Say("toolDelegated", nil)
 }
 
 // ToolDelegated says "Delegated"
@@ -1751,7 +1739,7 @@ func (msgs Messages) ToolDelegated() string {
 // ToolRanScript says "Ran script"
 // in the language the app shows.
 func ToolRanScript() string {
-	return i18n.Say(func(l string) string { return In(l).ToolRanScript() })
+	return Catalog.Say("toolRanScript", nil)
 }
 
 // ToolRanScript says "Ran script"
@@ -1763,7 +1751,7 @@ func (msgs Messages) ToolRanScript() string {
 // ToolUsed says "Used {tool}"
 // in the language the app shows.
 func ToolUsed(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).ToolUsed(tool) })
+	return Catalog.Say("toolUsed", map[string]any{"tool": tool})
 }
 
 // ToolUsed says "Used {tool}"
@@ -1777,7 +1765,7 @@ func (msgs Messages) ToolUsed(tool string) string {
 //
 // A tool call that runs; the command follows.
 func ToolRunning() string {
-	return i18n.Say(func(l string) string { return In(l).ToolRunning() })
+	return Catalog.Say("toolRunning", nil)
 }
 
 // ToolRunning says "Running"
@@ -1791,7 +1779,7 @@ func (msgs Messages) ToolRunning() string {
 // ToolReading says "Reading"
 // in the language the app shows.
 func ToolReading() string {
-	return i18n.Say(func(l string) string { return In(l).ToolReading() })
+	return Catalog.Say("toolReading", nil)
 }
 
 // ToolReading says "Reading"
@@ -1803,7 +1791,7 @@ func (msgs Messages) ToolReading() string {
 // ToolSearching says "Searching"
 // in the language the app shows.
 func ToolSearching() string {
-	return i18n.Say(func(l string) string { return In(l).ToolSearching() })
+	return Catalog.Say("toolSearching", nil)
 }
 
 // ToolSearching says "Searching"
@@ -1815,7 +1803,7 @@ func (msgs Messages) ToolSearching() string {
 // ToolEditing says "Editing"
 // in the language the app shows.
 func ToolEditing() string {
-	return i18n.Say(func(l string) string { return In(l).ToolEditing() })
+	return Catalog.Say("toolEditing", nil)
 }
 
 // ToolEditing says "Editing"
@@ -1827,7 +1815,7 @@ func (msgs Messages) ToolEditing() string {
 // ToolFetching says "Fetching"
 // in the language the app shows.
 func ToolFetching() string {
-	return i18n.Say(func(l string) string { return In(l).ToolFetching() })
+	return Catalog.Say("toolFetching", nil)
 }
 
 // ToolFetching says "Fetching"
@@ -1839,7 +1827,7 @@ func (msgs Messages) ToolFetching() string {
 // ToolDelegating says "Delegating"
 // in the language the app shows.
 func ToolDelegating() string {
-	return i18n.Say(func(l string) string { return In(l).ToolDelegating() })
+	return Catalog.Say("toolDelegating", nil)
 }
 
 // ToolDelegating says "Delegating"
@@ -1851,7 +1839,7 @@ func (msgs Messages) ToolDelegating() string {
 // ToolUsing says "Using {tool}"
 // in the language the app shows.
 func ToolUsing(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).ToolUsing(tool) })
+	return Catalog.Say("toolUsing", map[string]any{"tool": tool})
 }
 
 // ToolUsing says "Using {tool}"
@@ -1863,7 +1851,7 @@ func (msgs Messages) ToolUsing(tool string) string {
 // Thinking says "Thinking"
 // in the language the app shows.
 func Thinking() string {
-	return i18n.Say(func(l string) string { return In(l).Thinking() })
+	return Catalog.Say("thinking", nil)
 }
 
 // Thinking says "Thinking"
@@ -1875,7 +1863,7 @@ func (msgs Messages) Thinking() string {
 // ThinkingNow says "Thinking…"
 // in the language the app shows.
 func ThinkingNow() string {
-	return i18n.Say(func(l string) string { return In(l).ThinkingNow() })
+	return Catalog.Say("thinkingNow", nil)
 }
 
 // ThinkingNow says "Thinking…"
@@ -1887,7 +1875,7 @@ func (msgs Messages) ThinkingNow() string {
 // Working says "Working"
 // in the language the app shows.
 func Working() string {
-	return i18n.Say(func(l string) string { return In(l).Working() })
+	return Catalog.Say("working", nil)
 }
 
 // Working says "Working"
@@ -1899,7 +1887,7 @@ func (msgs Messages) Working() string {
 // ToolsUsed says "{count, plural, one {# tool used} other {# tools used}}"
 // in the language the app shows.
 func ToolsUsed(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ToolsUsed(count) })
+	return Catalog.Say("toolsUsed", map[string]any{"count": count})
 }
 
 // ToolsUsed says "{count, plural, one {# tool used} other {# tools used}}"
@@ -1911,7 +1899,7 @@ func (msgs Messages) ToolsUsed(count int) string {
 // Thought says "Thought"
 // in the language the app shows.
 func Thought() string {
-	return i18n.Say(func(l string) string { return In(l).Thought() })
+	return Catalog.Say("thought", nil)
 }
 
 // Thought says "Thought"
@@ -1923,7 +1911,7 @@ func (msgs Messages) Thought() string {
 // ThoughtFor says "Thought for {duration}"
 // in the language the app shows.
 func ThoughtFor(duration string) string {
-	return i18n.Say(func(l string) string { return In(l).ThoughtFor(duration) })
+	return Catalog.Say("thoughtFor", map[string]any{"duration": duration})
 }
 
 // ThoughtFor says "Thought for {duration}"
@@ -1937,7 +1925,7 @@ func (msgs Messages) ThoughtFor(duration string) string {
 //
 // A short duration.
 func DurationSeconds(s int) string {
-	return i18n.Say(func(l string) string { return In(l).DurationSeconds(s) })
+	return Catalog.Say("durationSeconds", map[string]any{"s": s})
 }
 
 // DurationSeconds says "{s}s"
@@ -1953,7 +1941,7 @@ func (msgs Messages) DurationSeconds(s int) string {
 //
 // A short duration.
 func DurationMinutes(m int) string {
-	return i18n.Say(func(l string) string { return In(l).DurationMinutes(m) })
+	return Catalog.Say("durationMinutes", map[string]any{"m": m})
 }
 
 // DurationMinutes says "{m}m"
@@ -1969,7 +1957,7 @@ func (msgs Messages) DurationMinutes(m int) string {
 //
 // A short duration.
 func DurationMinutesSeconds(m int, s int) string {
-	return i18n.Say(func(l string) string { return In(l).DurationMinutesSeconds(m, s) })
+	return Catalog.Say("durationMinutesSeconds", map[string]any{"m": m, "s": s})
 }
 
 // DurationMinutesSeconds says "{m}m {s}s"
@@ -1983,7 +1971,7 @@ func (msgs Messages) DurationMinutesSeconds(m int, s int) string {
 // OpenTask says "Open task"
 // in the language the app shows.
 func OpenTask() string {
-	return i18n.Say(func(l string) string { return In(l).OpenTask() })
+	return Catalog.Say("openTask", nil)
 }
 
 // OpenTask says "Open task"
@@ -1995,7 +1983,7 @@ func (msgs Messages) OpenTask() string {
 // OpenWorkflow says "Open workflow"
 // in the language the app shows.
 func OpenWorkflow() string {
-	return i18n.Say(func(l string) string { return In(l).OpenWorkflow() })
+	return Catalog.Say("openWorkflow", nil)
 }
 
 // OpenWorkflow says "Open workflow"
@@ -2007,7 +1995,7 @@ func (msgs Messages) OpenWorkflow() string {
 // ScrollToEnd says "Scroll to the end"
 // in the language the app shows.
 func ScrollToEnd() string {
-	return i18n.Say(func(l string) string { return In(l).ScrollToEnd() })
+	return Catalog.Say("scrollToEnd", nil)
 }
 
 // ScrollToEnd says "Scroll to the end"
@@ -2021,7 +2009,7 @@ func (msgs Messages) ScrollToEnd() string {
 //
 // A tool call that was not allowed.
 func StepDeclined() string {
-	return i18n.Say(func(l string) string { return In(l).StepDeclined() })
+	return Catalog.Say("stepDeclined", nil)
 }
 
 // StepDeclined says "declined"
@@ -2035,7 +2023,7 @@ func (msgs Messages) StepDeclined() string {
 // StepExit says "exit {code}"
 // in the language the app shows.
 func StepExit(code int) string {
-	return i18n.Say(func(l string) string { return In(l).StepExit(code) })
+	return Catalog.Say("stepExit", map[string]any{"code": code})
 }
 
 // StepExit says "exit {code}"
@@ -2047,7 +2035,7 @@ func (msgs Messages) StepExit(code int) string {
 // ComposerHint says "Return to send, Shift+Return for a new line"
 // in the language the app shows.
 func ComposerHint() string {
-	return i18n.Say(func(l string) string { return In(l).ComposerHint() })
+	return Catalog.Say("composerHint", nil)
 }
 
 // ComposerHint says "Return to send, Shift+Return for a new line"
@@ -2059,7 +2047,7 @@ func (msgs Messages) ComposerHint() string {
 // Send says "Send"
 // in the language the app shows.
 func Send() string {
-	return i18n.Say(func(l string) string { return In(l).Send() })
+	return Catalog.Say("send", nil)
 }
 
 // Send says "Send"
@@ -2071,7 +2059,7 @@ func (msgs Messages) Send() string {
 // Stop says "Stop"
 // in the language the app shows.
 func Stop() string {
-	return i18n.Say(func(l string) string { return In(l).Stop() })
+	return Catalog.Say("stop", nil)
 }
 
 // Stop says "Stop"
@@ -2083,7 +2071,7 @@ func (msgs Messages) Stop() string {
 // StopTip says "Stop the agent\nWrite a message to steer it as it works"
 // in the language the app shows.
 func StopTip() string {
-	return i18n.Say(func(l string) string { return In(l).StopTip() })
+	return Catalog.Say("stopTip", nil)
 }
 
 // StopTip says "Stop the agent\nWrite a message to steer it as it works"
@@ -2095,7 +2083,7 @@ func (msgs Messages) StopTip() string {
 // AgentRoleHelp says "You talk to this agent. It gives tasks to the others."
 // in the language the app shows.
 func AgentRoleHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AgentRoleHelp() })
+	return Catalog.Say("agentRoleHelp", nil)
 }
 
 // AgentRoleHelp says "You talk to this agent. It gives tasks to the others."
@@ -2109,7 +2097,7 @@ func (msgs Messages) AgentRoleHelp() string {
 //
 // Shows in the page header while the app gets an item from the server.
 func Loading() string {
-	return i18n.Say(func(l string) string { return In(l).Loading() })
+	return Catalog.Say("loading", nil)
 }
 
 // Loading says "Loading…"
@@ -2123,7 +2111,7 @@ func (msgs Messages) Loading() string {
 // TaskNotFound says "Task not found"
 // in the language the app shows.
 func TaskNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).TaskNotFound() })
+	return Catalog.Say("taskNotFound", nil)
 }
 
 // TaskNotFound says "Task not found"
@@ -2135,7 +2123,7 @@ func (msgs Messages) TaskNotFound() string {
 // WorkflowNotFound says "Workflow not found"
 // in the language the app shows.
 func WorkflowNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowNotFound() })
+	return Catalog.Say("workflowNotFound", nil)
 }
 
 // WorkflowNotFound says "Workflow not found"
@@ -2147,7 +2135,7 @@ func (msgs Messages) WorkflowNotFound() string {
 // NotFoundDetail says "The server has no item “{id}”. Someone may have removed it."
 // in the language the app shows.
 func NotFoundDetail(id string) string {
-	return i18n.Say(func(l string) string { return In(l).NotFoundDetail(id) })
+	return Catalog.Say("notFoundDetail", map[string]any{"id": id})
 }
 
 // NotFoundDetail says "The server has no item “{id}”. Someone may have removed it."
@@ -2162,7 +2150,7 @@ func (msgs Messages) NotFoundDetail(id string) string {
 // Shows on a page that needs data from the server while the app is not
 // connected.
 func OfflineTitle() string {
-	return i18n.Say(func(l string) string { return In(l).OfflineTitle() })
+	return Catalog.Say("offlineTitle", nil)
 }
 
 // OfflineTitle says "Cannot reach the server"
@@ -2177,7 +2165,7 @@ func (msgs Messages) OfflineTitle() string {
 // OfflineDetail says "The app shows this page when it connects again."
 // in the language the app shows.
 func OfflineDetail() string {
-	return i18n.Say(func(l string) string { return In(l).OfflineDetail() })
+	return Catalog.Say("offlineDetail", nil)
 }
 
 // OfflineDetail says "The app shows this page when it connects again."
@@ -2189,7 +2177,7 @@ func (msgs Messages) OfflineDetail() string {
 // OpenSettings says "Open Settings"
 // in the language the app shows.
 func OpenSettings() string {
-	return i18n.Say(func(l string) string { return In(l).OpenSettings() })
+	return Catalog.Say("openSettings", nil)
 }
 
 // OpenSettings says "Open Settings"
@@ -2201,7 +2189,7 @@ func (msgs Messages) OpenSettings() string {
 // AnotherHost says "Another host"
 // in the language the app shows.
 func AnotherHost() string {
-	return i18n.Say(func(l string) string { return In(l).AnotherHost() })
+	return Catalog.Say("anotherHost", nil)
 }
 
 // AnotherHost says "Another host"
@@ -2213,7 +2201,7 @@ func (msgs Messages) AnotherHost() string {
 // AppearanceHelp says "System follows the macOS setting."
 // in the language the app shows.
 func AppearanceHelp() string {
-	return i18n.Say(func(l string) string { return In(l).AppearanceHelp() })
+	return Catalog.Say("appearanceHelp", nil)
 }
 
 // AppearanceHelp says "System follows the macOS setting."
@@ -2225,7 +2213,7 @@ func (msgs Messages) AppearanceHelp() string {
 // Close says "Close"
 // in the language the app shows.
 func Close() string {
-	return i18n.Say(func(l string) string { return In(l).Close() })
+	return Catalog.Say("close", nil)
 }
 
 // Close says "Close"
@@ -2237,7 +2225,7 @@ func (msgs Messages) Close() string {
 // DirOn says "{dir} on {machine}"
 // in the language the app shows.
 func DirOn(dir string, machine string) string {
-	return i18n.Say(func(l string) string { return In(l).DirOn(dir, machine) })
+	return Catalog.Say("dirOn", map[string]any{"dir": dir, "machine": machine})
 }
 
 // DirOn says "{dir} on {machine}"
@@ -2249,7 +2237,7 @@ func (msgs Messages) DirOn(dir string, machine string) string {
 // RuntimeNotAvailable says "Not available"
 // in the language the app shows.
 func RuntimeNotAvailable() string {
-	return i18n.Say(func(l string) string { return In(l).RuntimeNotAvailable() })
+	return Catalog.Say("runtimeNotAvailable", nil)
 }
 
 // RuntimeNotAvailable says "Not available"
@@ -2261,7 +2249,7 @@ func (msgs Messages) RuntimeNotAvailable() string {
 // RuntimeReady says "Ready"
 // in the language the app shows.
 func RuntimeReady() string {
-	return i18n.Say(func(l string) string { return In(l).RuntimeReady() })
+	return Catalog.Say("runtimeReady", nil)
 }
 
 // RuntimeReady says "Ready"
@@ -2273,7 +2261,7 @@ func (msgs Messages) RuntimeReady() string {
 // RuntimesNotReported says "The daemon has not reported yet."
 // in the language the app shows.
 func RuntimesNotReported() string {
-	return i18n.Say(func(l string) string { return In(l).RuntimesNotReported() })
+	return Catalog.Say("runtimesNotReported", nil)
 }
 
 // RuntimesNotReported says "The daemon has not reported yet."
@@ -2285,7 +2273,7 @@ func (msgs Messages) RuntimesNotReported() string {
 // FieldAgentCLIs says "Agent CLIs"
 // in the language the app shows.
 func FieldAgentCLIs() string {
-	return i18n.Say(func(l string) string { return In(l).FieldAgentCLIs() })
+	return Catalog.Say("fieldAgentCLIs", nil)
 }
 
 // FieldAgentCLIs says "Agent CLIs"
@@ -2297,7 +2285,7 @@ func (msgs Messages) FieldAgentCLIs() string {
 // FieldDescHelp says "What this agent is good at. Solax routes by it."
 // in the language the app shows.
 func FieldDescHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldDescHelp() })
+	return Catalog.Say("fieldDescHelp", nil)
 }
 
 // FieldDescHelp says "What this agent is good at. Solax routes by it."
@@ -2309,7 +2297,7 @@ func (msgs Messages) FieldDescHelp() string {
 // FieldInstructions says "Instructions"
 // in the language the app shows.
 func FieldInstructions() string {
-	return i18n.Say(func(l string) string { return In(l).FieldInstructions() })
+	return Catalog.Say("fieldInstructions", nil)
 }
 
 // FieldInstructions says "Instructions"
@@ -2321,7 +2309,7 @@ func (msgs Messages) FieldInstructions() string {
 // FieldInstructionsHelp says "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt."
 // in the language the app shows.
 func FieldInstructionsHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldInstructionsHelp() })
+	return Catalog.Say("fieldInstructionsHelp", nil)
 }
 
 // FieldInstructionsHelp says "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt."
@@ -2333,7 +2321,7 @@ func (msgs Messages) FieldInstructionsHelp() string {
 // FieldInstructionsPlaceholder says "Review Go code. Report bugs with a failing test; do not change the style."
 // in the language the app shows.
 func FieldInstructionsPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).FieldInstructionsPlaceholder() })
+	return Catalog.Say("fieldInstructionsPlaceholder", nil)
 }
 
 // FieldInstructionsPlaceholder says "Review Go code. Report bugs with a failing test; do not change the style."
@@ -2345,7 +2333,7 @@ func (msgs Messages) FieldInstructionsPlaceholder() string {
 // Save says "Save"
 // in the language the app shows.
 func Save() string {
-	return i18n.Say(func(l string) string { return In(l).Save() })
+	return Catalog.Say("save", nil)
 }
 
 // Save says "Save"
@@ -2357,7 +2345,7 @@ func (msgs Messages) Save() string {
 // FieldLastSeen says "Last seen"
 // in the language the app shows.
 func FieldLastSeen() string {
-	return i18n.Say(func(l string) string { return In(l).FieldLastSeen() })
+	return Catalog.Say("fieldLastSeen", nil)
 }
 
 // FieldLastSeen says "Last seen"
@@ -2369,7 +2357,7 @@ func (msgs Messages) FieldLastSeen() string {
 // FieldModelHelp says "Optional. Empty uses the runtime's default."
 // in the language the app shows.
 func FieldModelHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldModelHelp() })
+	return Catalog.Say("fieldModelHelp", nil)
 }
 
 // FieldModelHelp says "Optional. Empty uses the runtime's default."
@@ -2381,7 +2369,7 @@ func (msgs Messages) FieldModelHelp() string {
 // FieldEffort says "Effort"
 // in the language the app shows.
 func FieldEffort() string {
-	return i18n.Say(func(l string) string { return In(l).FieldEffort() })
+	return Catalog.Say("fieldEffort", nil)
 }
 
 // FieldEffort says "Effort"
@@ -2393,7 +2381,7 @@ func (msgs Messages) FieldEffort() string {
 // EffortDefault says "Runtime default"
 // in the language the app shows.
 func EffortDefault() string {
-	return i18n.Say(func(l string) string { return In(l).EffortDefault() })
+	return Catalog.Say("effortDefault", nil)
 }
 
 // EffortDefault says "Runtime default"
@@ -2405,7 +2393,7 @@ func (msgs Messages) EffortDefault() string {
 // FieldMaxConcurrent says "Max concurrent"
 // in the language the app shows.
 func FieldMaxConcurrent() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMaxConcurrent() })
+	return Catalog.Say("fieldMaxConcurrent", nil)
 }
 
 // FieldMaxConcurrent says "Max concurrent"
@@ -2417,7 +2405,7 @@ func (msgs Messages) FieldMaxConcurrent() string {
 // FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
 // in the language the app shows.
 func FieldMaxConcurrentHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldMaxConcurrentHelp() })
+	return Catalog.Say("fieldMaxConcurrentHelp", nil)
 }
 
 // FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
@@ -2429,7 +2417,7 @@ func (msgs Messages) FieldMaxConcurrentHelp() string {
 // FieldStatus says "Status"
 // in the language the app shows.
 func FieldStatus() string {
-	return i18n.Say(func(l string) string { return In(l).FieldStatus() })
+	return Catalog.Say("fieldStatus", nil)
 }
 
 // FieldStatus says "Status"
@@ -2441,7 +2429,7 @@ func (msgs Messages) FieldStatus() string {
 // FieldSuperHelp says "You talk to Solax. It gives tasks to the other agents."
 // in the language the app shows.
 func FieldSuperHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldSuperHelp() })
+	return Catalog.Say("fieldSuperHelp", nil)
 }
 
 // FieldSuperHelp says "You talk to Solax. It gives tasks to the other agents."
@@ -2453,7 +2441,7 @@ func (msgs Messages) FieldSuperHelp() string {
 // LocalNotSetUp says "Not set up"
 // in the language the app shows.
 func LocalNotSetUp() string {
-	return i18n.Say(func(l string) string { return In(l).LocalNotSetUp() })
+	return Catalog.Say("localNotSetUp", nil)
 }
 
 // LocalNotSetUp says "Not set up"
@@ -2465,7 +2453,7 @@ func (msgs Messages) LocalNotSetUp() string {
 // LocalServer says "Local server"
 // in the language the app shows.
 func LocalServer() string {
-	return i18n.Say(func(l string) string { return In(l).LocalServer() })
+	return Catalog.Say("localServer", nil)
 }
 
 // LocalServer says "Local server"
@@ -2477,7 +2465,7 @@ func (msgs Messages) LocalServer() string {
 // MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds."
 // in the language the app shows.
 func MachinesHelp() string {
-	return i18n.Say(func(l string) string { return In(l).MachinesHelp() })
+	return Catalog.Say("machinesHelp", nil)
 }
 
 // MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds."
@@ -2489,7 +2477,7 @@ func (msgs Messages) MachinesHelp() string {
 // ModelDefault says "Runtime default"
 // in the language the app shows.
 func ModelDefault() string {
-	return i18n.Say(func(l string) string { return In(l).ModelDefault() })
+	return Catalog.Say("modelDefault", nil)
 }
 
 // ModelDefault says "Runtime default"
@@ -2501,7 +2489,7 @@ func (msgs Messages) ModelDefault() string {
 // NeverSeen says "never seen"
 // in the language the app shows.
 func NeverSeen() string {
-	return i18n.Say(func(l string) string { return In(l).NeverSeen() })
+	return Catalog.Say("neverSeen", nil)
 }
 
 // NeverSeen says "never seen"
@@ -2513,7 +2501,7 @@ func (msgs Messages) NeverSeen() string {
 // NewAgent says "New agent"
 // in the language the app shows.
 func NewAgent() string {
-	return i18n.Say(func(l string) string { return In(l).NewAgent() })
+	return Catalog.Say("newAgent", nil)
 }
 
 // NewAgent says "New agent"
@@ -2525,7 +2513,7 @@ func (msgs Messages) NewAgent() string {
 // NewAgentHelp says "Solax reads the description to choose the agent for a task."
 // in the language the app shows.
 func NewAgentHelp() string {
-	return i18n.Say(func(l string) string { return In(l).NewAgentHelp() })
+	return Catalog.Say("newAgentHelp", nil)
 }
 
 // NewAgentHelp says "Solax reads the description to choose the agent for a task."
@@ -2537,7 +2525,7 @@ func (msgs Messages) NewAgentHelp() string {
 // NoMachinesYet says "No machines yet"
 // in the language the app shows.
 func NoMachinesYet() string {
-	return i18n.Say(func(l string) string { return In(l).NoMachinesYet() })
+	return Catalog.Say("noMachinesYet", nil)
 }
 
 // NoMachinesYet says "No machines yet"
@@ -2549,7 +2537,7 @@ func (msgs Messages) NoMachinesYet() string {
 // NotConnected says "not connected"
 // in the language the app shows.
 func NotConnected() string {
-	return i18n.Say(func(l string) string { return In(l).NotConnected() })
+	return Catalog.Say("notConnected", nil)
 }
 
 // NotConnected says "not connected"
@@ -2561,7 +2549,7 @@ func (msgs Messages) NotConnected() string {
 // OpenAgents says "Open Agents"
 // in the language the app shows.
 func OpenAgents() string {
-	return i18n.Say(func(l string) string { return In(l).OpenAgents() })
+	return Catalog.Say("openAgents", nil)
 }
 
 // OpenAgents says "Open Agents"
@@ -2573,7 +2561,7 @@ func (msgs Messages) OpenAgents() string {
 // PaletteMove says "Move"
 // in the language the app shows.
 func PaletteMove() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteMove() })
+	return Catalog.Say("paletteMove", nil)
 }
 
 // PaletteMove says "Move"
@@ -2585,7 +2573,7 @@ func (msgs Messages) PaletteMove() string {
 // PaletteOpen says "Open"
 // in the language the app shows.
 func PaletteOpen() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteOpen() })
+	return Catalog.Say("paletteOpen", nil)
 }
 
 // PaletteOpen says "Open"
@@ -2597,7 +2585,7 @@ func (msgs Messages) PaletteOpen() string {
 // PaletteSearch says "Search"
 // in the language the app shows.
 func PaletteSearch() string {
-	return i18n.Say(func(l string) string { return In(l).PaletteSearch() })
+	return Catalog.Say("paletteSearch", nil)
 }
 
 // PaletteSearch says "Search"
@@ -2609,7 +2597,7 @@ func (msgs Messages) PaletteSearch() string {
 // ProfileHelp says "A name for this server."
 // in the language the app shows.
 func ProfileHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ProfileHelp() })
+	return Catalog.Say("profileHelp", nil)
 }
 
 // ProfileHelp says "A name for this server."
@@ -2621,7 +2609,7 @@ func (msgs Messages) ProfileHelp() string {
 // RosterHelp says "Solax gives each task to the agent whose description fits it best."
 // in the language the app shows.
 func RosterHelp() string {
-	return i18n.Say(func(l string) string { return In(l).RosterHelp() })
+	return Catalog.Say("rosterHelp", nil)
 }
 
 // RosterHelp says "Solax gives each task to the agent whose description fits it best."
@@ -2633,7 +2621,7 @@ func (msgs Messages) RosterHelp() string {
 // SeenOnline says "online"
 // in the language the app shows.
 func SeenOnline() string {
-	return i18n.Say(func(l string) string { return In(l).SeenOnline() })
+	return Catalog.Say("seenOnline", nil)
 }
 
 // SeenOnline says "online"
@@ -2645,7 +2633,7 @@ func (msgs Messages) SeenOnline() string {
 // SendTip says "Send (Return)\nNew line (Shift+Return)"
 // in the language the app shows.
 func SendTip() string {
-	return i18n.Say(func(l string) string { return In(l).SendTip() })
+	return Catalog.Say("sendTip", nil)
 }
 
 // SendTip says "Send (Return)\nNew line (Shift+Return)"
@@ -2657,7 +2645,7 @@ func (msgs Messages) SendTip() string {
 // ServerHelp says "The Solax server this app talks to."
 // in the language the app shows.
 func ServerHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ServerHelp() })
+	return Catalog.Say("serverHelp", nil)
 }
 
 // ServerHelp says "The Solax server this app talks to."
@@ -2669,7 +2657,7 @@ func (msgs Messages) ServerHelp() string {
 // SinceLayout says "Jan 2"
 // in the language the app shows.
 func SinceLayout() string {
-	return i18n.Say(func(l string) string { return In(l).SinceLayout() })
+	return Catalog.Say("sinceLayout", nil)
 }
 
 // SinceLayout says "Jan 2"
@@ -2681,7 +2669,7 @@ func (msgs Messages) SinceLayout() string {
 // SinceNow says "now"
 // in the language the app shows.
 func SinceNow() string {
-	return i18n.Say(func(l string) string { return In(l).SinceNow() })
+	return Catalog.Say("sinceNow", nil)
 }
 
 // SinceNow says "now"
@@ -2693,7 +2681,7 @@ func (msgs Messages) SinceNow() string {
 // SinceDays says "{n}d"
 // in the language the app shows.
 func SinceDays(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SinceDays(n) })
+	return Catalog.Say("sinceDays", map[string]any{"n": n})
 }
 
 // SinceDays says "{n}d"
@@ -2705,7 +2693,7 @@ func (msgs Messages) SinceDays(n int) string {
 // SinceHours says "{n}h"
 // in the language the app shows.
 func SinceHours(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SinceHours(n) })
+	return Catalog.Say("sinceHours", map[string]any{"n": n})
 }
 
 // SinceHours says "{n}h"
@@ -2717,7 +2705,7 @@ func (msgs Messages) SinceHours(n int) string {
 // SinceMinutes says "{n}m"
 // in the language the app shows.
 func SinceMinutes(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SinceMinutes(n) })
+	return Catalog.Say("sinceMinutes", map[string]any{"n": n})
 }
 
 // SinceMinutes says "{n}m"
@@ -2731,7 +2719,7 @@ func (msgs Messages) SinceMinutes(n int) string {
 //
 // The page of workflow runs and saved workflow scripts.
 func NavWorkflows() string {
-	return i18n.Say(func(l string) string { return In(l).NavWorkflows() })
+	return Catalog.Say("navWorkflows", nil)
 }
 
 // NavWorkflows says "Workflows"
@@ -2745,7 +2733,7 @@ func (msgs Messages) NavWorkflows() string {
 // StateWaiting says "waiting"
 // in the language the app shows.
 func StateWaiting() string {
-	return i18n.Say(func(l string) string { return In(l).StateWaiting() })
+	return Catalog.Say("stateWaiting", nil)
 }
 
 // StateWaiting says "waiting"
@@ -2757,7 +2745,7 @@ func (msgs Messages) StateWaiting() string {
 // WorkflowsSubtitle says "Scripts that the server runs across your agents"
 // in the language the app shows.
 func WorkflowsSubtitle() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowsSubtitle() })
+	return Catalog.Say("workflowsSubtitle", nil)
 }
 
 // WorkflowsSubtitle says "Scripts that the server runs across your agents"
@@ -2769,7 +2757,7 @@ func (msgs Messages) WorkflowsSubtitle() string {
 // WorkflowsEmptyTitle says "No workflows yet"
 // in the language the app shows.
 func WorkflowsEmptyTitle() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowsEmptyTitle() })
+	return Catalog.Say("workflowsEmptyTitle", nil)
 }
 
 // WorkflowsEmptyTitle says "No workflows yet"
@@ -2781,7 +2769,7 @@ func (msgs Messages) WorkflowsEmptyTitle() string {
 // WorkflowsEmptyDetail says "Ask Solax for work that needs more than one task, such as code then review until it passes. Solax writes a workflow a…"
 // in the language the app shows.
 func WorkflowsEmptyDetail() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowsEmptyDetail() })
+	return Catalog.Say("workflowsEmptyDetail", nil)
 }
 
 // WorkflowsEmptyDetail says "Ask Solax for work that needs more than one task, such as code then review until it passes. Solax writes a workflow a…"
@@ -2793,7 +2781,7 @@ func (msgs Messages) WorkflowsEmptyDetail() string {
 // WorkflowRuns says "Runs"
 // in the language the app shows.
 func WorkflowRuns() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRuns() })
+	return Catalog.Say("workflowRuns", nil)
 }
 
 // WorkflowRuns says "Runs"
@@ -2805,7 +2793,7 @@ func (msgs Messages) WorkflowRuns() string {
 // WorkflowRunsEmpty says "No runs yet."
 // in the language the app shows.
 func WorkflowRunsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRunsEmpty() })
+	return Catalog.Say("workflowRunsEmpty", nil)
 }
 
 // WorkflowRunsEmpty says "No runs yet."
@@ -2817,7 +2805,7 @@ func (msgs Messages) WorkflowRunsEmpty() string {
 // WorkflowSaved says "Saved"
 // in the language the app shows.
 func WorkflowSaved() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSaved() })
+	return Catalog.Say("workflowSaved", nil)
 }
 
 // WorkflowSaved says "Saved"
@@ -2829,7 +2817,7 @@ func (msgs Messages) WorkflowSaved() string {
 // WorkflowSavedHelp says "Scripts kept by name. Solax looks here first."
 // in the language the app shows.
 func WorkflowSavedHelp() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSavedHelp() })
+	return Catalog.Say("workflowSavedHelp", nil)
 }
 
 // WorkflowSavedHelp says "Scripts kept by name. Solax looks here first."
@@ -2841,7 +2829,7 @@ func (msgs Messages) WorkflowSavedHelp() string {
 // WorkflowSavedEmpty says "No saved workflows. Save one with: solax workflow save <file>"
 // in the language the app shows.
 func WorkflowSavedEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSavedEmpty() })
+	return Catalog.Say("workflowSavedEmpty", nil)
 }
 
 // WorkflowSavedEmpty says "No saved workflows. Save one with: solax workflow save <file>"
@@ -2855,7 +2843,7 @@ func (msgs Messages) WorkflowSavedEmpty() string {
 //
 // A chip on a run that waits for an answer to its question.
 func WorkflowAsks() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowAsks() })
+	return Catalog.Say("workflowAsks", nil)
 }
 
 // WorkflowAsks says "asks"
@@ -2869,7 +2857,7 @@ func (msgs Messages) WorkflowAsks() string {
 // WorkflowCancel says "Cancel workflow"
 // in the language the app shows.
 func WorkflowCancel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCancel() })
+	return Catalog.Say("workflowCancel", nil)
 }
 
 // WorkflowCancel says "Cancel workflow"
@@ -2881,7 +2869,7 @@ func (msgs Messages) WorkflowCancel() string {
 // WorkflowCancelQuestion says "Cancel this workflow?"
 // in the language the app shows.
 func WorkflowCancelQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCancelQuestion() })
+	return Catalog.Say("workflowCancelQuestion", nil)
 }
 
 // WorkflowCancelQuestion says "Cancel this workflow?"
@@ -2893,7 +2881,7 @@ func (msgs Messages) WorkflowCancelQuestion() string {
 // WorkflowCancelDetail says "The script stops and its running tasks are cancelled. Its finished steps stay, so a new run can resume from it."
 // in the language the app shows.
 func WorkflowCancelDetail() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCancelDetail() })
+	return Catalog.Say("workflowCancelDetail", nil)
 }
 
 // WorkflowCancelDetail says "The script stops and its running tasks are cancelled. Its finished steps stay, so a new run can resume from it."
@@ -2905,7 +2893,7 @@ func (msgs Messages) WorkflowCancelDetail() string {
 // WorkflowKeep says "Keep running"
 // in the language the app shows.
 func WorkflowKeep() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKeep() })
+	return Catalog.Say("workflowKeep", nil)
 }
 
 // WorkflowKeep says "Keep running"
@@ -2917,7 +2905,7 @@ func (msgs Messages) WorkflowKeep() string {
 // WorkflowStartedBy says "Started by"
 // in the language the app shows.
 func WorkflowStartedBy() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStartedBy() })
+	return Catalog.Say("workflowStartedBy", nil)
 }
 
 // WorkflowStartedBy says "Started by"
@@ -2929,7 +2917,7 @@ func (msgs Messages) WorkflowStartedBy() string {
 // WorkflowByYou says "You"
 // in the language the app shows.
 func WorkflowByYou() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowByYou() })
+	return Catalog.Say("workflowByYou", nil)
 }
 
 // WorkflowByYou says "You"
@@ -2941,7 +2929,7 @@ func (msgs Messages) WorkflowByYou() string {
 // WorkflowResumes says "Resumes"
 // in the language the app shows.
 func WorkflowResumes() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowResumes() })
+	return Catalog.Say("workflowResumes", nil)
 }
 
 // WorkflowResumes says "Resumes"
@@ -2953,7 +2941,7 @@ func (msgs Messages) WorkflowResumes() string {
 // WorkflowResult says "Result"
 // in the language the app shows.
 func WorkflowResult() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowResult() })
+	return Catalog.Say("workflowResult", nil)
 }
 
 // WorkflowResult says "Result"
@@ -2965,7 +2953,7 @@ func (msgs Messages) WorkflowResult() string {
 // WorkflowLog says "Log"
 // in the language the app shows.
 func WorkflowLog() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowLog() })
+	return Catalog.Say("workflowLog", nil)
 }
 
 // WorkflowLog says "Log"
@@ -2977,7 +2965,7 @@ func (msgs Messages) WorkflowLog() string {
 // WorkflowScript says "Script"
 // in the language the app shows.
 func WorkflowScript() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowScript() })
+	return Catalog.Say("workflowScript", nil)
 }
 
 // WorkflowScript says "Script"
@@ -2989,7 +2977,7 @@ func (msgs Messages) WorkflowScript() string {
 // WorkflowCopy says "Copy"
 // in the language the app shows.
 func WorkflowCopy() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCopy() })
+	return Catalog.Say("workflowCopy", nil)
 }
 
 // WorkflowCopy says "Copy"
@@ -3001,7 +2989,7 @@ func (msgs Messages) WorkflowCopy() string {
 // WorkflowQuestion says "The workflow asks"
 // in the language the app shows.
 func WorkflowQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowQuestion() })
+	return Catalog.Say("workflowQuestion", nil)
 }
 
 // WorkflowQuestion says "The workflow asks"
@@ -3013,7 +3001,7 @@ func (msgs Messages) WorkflowQuestion() string {
 // WorkflowAnswer says "Answer"
 // in the language the app shows.
 func WorkflowAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowAnswer() })
+	return Catalog.Say("workflowAnswer", nil)
 }
 
 // WorkflowAnswer says "Answer"
@@ -3025,7 +3013,7 @@ func (msgs Messages) WorkflowAnswer() string {
 // WorkflowAnswerHelp says "Your answer"
 // in the language the app shows.
 func WorkflowAnswerHelp() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowAnswerHelp() })
+	return Catalog.Say("workflowAnswerHelp", nil)
 }
 
 // WorkflowAnswerHelp says "Your answer"
@@ -3037,7 +3025,7 @@ func (msgs Messages) WorkflowAnswerHelp() string {
 // WorkflowNoteHelp says "A note with your choice (optional)"
 // in the language the app shows.
 func WorkflowNoteHelp() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowNoteHelp() })
+	return Catalog.Say("workflowNoteHelp", nil)
 }
 
 // WorkflowNoteHelp says "A note with your choice (optional)"
@@ -3049,7 +3037,7 @@ func (msgs Messages) WorkflowNoteHelp() string {
 // WorkflowRunTitle says "Run it"
 // in the language the app shows.
 func WorkflowRunTitle() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRunTitle() })
+	return Catalog.Say("workflowRunTitle", nil)
 }
 
 // WorkflowRunTitle says "Run it"
@@ -3061,7 +3049,7 @@ func (msgs Messages) WorkflowRunTitle() string {
 // WorkflowRunHelp says "Starts a new run on the server. You can close this window: the run goes on."
 // in the language the app shows.
 func WorkflowRunHelp() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRunHelp() })
+	return Catalog.Say("workflowRunHelp", nil)
 }
 
 // WorkflowRunHelp says "Starts a new run on the server. You can close this window: the run goes on."
@@ -3073,7 +3061,7 @@ func (msgs Messages) WorkflowRunHelp() string {
 // WorkflowRun says "Run"
 // in the language the app shows.
 func WorkflowRun() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRun() })
+	return Catalog.Say("workflowRun", nil)
 }
 
 // WorkflowRun says "Run"
@@ -3085,7 +3073,7 @@ func (msgs Messages) WorkflowRun() string {
 // WorkflowWhen says "When to use"
 // in the language the app shows.
 func WorkflowWhen() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowWhen() })
+	return Catalog.Say("workflowWhen", nil)
 }
 
 // WorkflowWhen says "When to use"
@@ -3097,7 +3085,7 @@ func (msgs Messages) WorkflowWhen() string {
 // WorkflowArgs says "Arguments"
 // in the language the app shows.
 func WorkflowArgs() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgs() })
+	return Catalog.Say("workflowArgs", nil)
 }
 
 // WorkflowArgs says "Arguments"
@@ -3109,7 +3097,7 @@ func (msgs Messages) WorkflowArgs() string {
 // WorkflowArgsHelp says "Optional. A JSON value; the script gets it as args."
 // in the language the app shows.
 func WorkflowArgsHelp() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsHelp() })
+	return Catalog.Say("workflowArgsHelp", nil)
 }
 
 // WorkflowArgsHelp says "Optional. A JSON value; the script gets it as args."
@@ -3121,7 +3109,7 @@ func (msgs Messages) WorkflowArgsHelp() string {
 // WorkflowArgsInvalid says "The arguments are not valid JSON."
 // in the language the app shows.
 func WorkflowArgsInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsInvalid() })
+	return Catalog.Say("workflowArgsInvalid", nil)
 }
 
 // WorkflowArgsInvalid says "The arguments are not valid JSON."
@@ -3133,7 +3121,7 @@ func (msgs Messages) WorkflowArgsInvalid() string {
 // WorkflowPlanned says "planned"
 // in the language the app shows.
 func WorkflowPlanned() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPlanned() })
+	return Catalog.Say("workflowPlanned", nil)
 }
 
 // WorkflowPlanned says "planned"
@@ -3145,7 +3133,7 @@ func (msgs Messages) WorkflowPlanned() string {
 // WorkflowSkipped says "skipped"
 // in the language the app shows.
 func WorkflowSkipped() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSkipped() })
+	return Catalog.Say("workflowSkipped", nil)
 }
 
 // WorkflowSkipped says "skipped"
@@ -3157,7 +3145,7 @@ func (msgs Messages) WorkflowSkipped() string {
 // WorkflowNotReached says "not reached"
 // in the language the app shows.
 func WorkflowNotReached() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowNotReached() })
+	return Catalog.Say("workflowNotReached", nil)
 }
 
 // WorkflowNotReached says "not reached"
@@ -3172,7 +3160,7 @@ func (msgs Messages) WorkflowNotReached() string {
 // The name of a loop that the script did not name: its rounds are the
 // replies to one task.
 func WorkflowRounds() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRounds() })
+	return Catalog.Say("workflowRounds", nil)
 }
 
 // WorkflowRounds says "Rounds"
@@ -3187,7 +3175,7 @@ func (msgs Messages) WorkflowRounds() string {
 // WorkflowDuration says "Duration"
 // in the language the app shows.
 func WorkflowDuration() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowDuration() })
+	return Catalog.Say("workflowDuration", nil)
 }
 
 // WorkflowDuration says "Duration"
@@ -3199,7 +3187,7 @@ func (msgs Messages) WorkflowDuration() string {
 // WorkflowStepsLabel says "Steps"
 // in the language the app shows.
 func WorkflowStepsLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStepsLabel() })
+	return Catalog.Say("workflowStepsLabel", nil)
 }
 
 // WorkflowStepsLabel says "Steps"
@@ -3211,7 +3199,7 @@ func (msgs Messages) WorkflowStepsLabel() string {
 // WorkflowSince says "since {time}"
 // in the language the app shows.
 func WorkflowSince(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSince(time_) })
+	return Catalog.Say("workflowSince", map[string]any{"time": time_})
 }
 
 // WorkflowSince says "since {time}"
@@ -3223,7 +3211,7 @@ func (msgs Messages) WorkflowSince(time_ string) string {
 // WorkflowTaskCount says "{n, plural, one {# task} other {# tasks}}"
 // in the language the app shows.
 func WorkflowTaskCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowTaskCount(n) })
+	return Catalog.Say("workflowTaskCount", map[string]any{"n": n})
 }
 
 // WorkflowTaskCount says "{n, plural, one {# task} other {# tasks}}"
@@ -3235,7 +3223,7 @@ func (msgs Messages) WorkflowTaskCount(n int) string {
 // WorkflowFailedCount says "{n} failed"
 // in the language the app shows.
 func WorkflowFailedCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowFailedCount(n) })
+	return Catalog.Say("workflowFailedCount", map[string]any{"n": n})
 }
 
 // WorkflowFailedCount says "{n} failed"
@@ -3247,7 +3235,7 @@ func (msgs Messages) WorkflowFailedCount(n int) string {
 // WorkflowWorkingCount says "{n} working"
 // in the language the app shows.
 func WorkflowWorkingCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowWorkingCount(n) })
+	return Catalog.Say("workflowWorkingCount", map[string]any{"n": n})
 }
 
 // WorkflowWorkingCount says "{n} working"
@@ -3259,7 +3247,7 @@ func (msgs Messages) WorkflowWorkingCount(n int) string {
 // WorkflowPhaseCount says "{n, plural, one {# phase} other {# phases}}"
 // in the language the app shows.
 func WorkflowPhaseCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPhaseCount(n) })
+	return Catalog.Say("workflowPhaseCount", map[string]any{"n": n})
 }
 
 // WorkflowPhaseCount says "{n, plural, one {# phase} other {# phases}}"
@@ -3271,7 +3259,7 @@ func (msgs Messages) WorkflowPhaseCount(n int) string {
 // WorkflowRunFailed says "The run failed"
 // in the language the app shows.
 func WorkflowRunFailed() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRunFailed() })
+	return Catalog.Say("workflowRunFailed", nil)
 }
 
 // WorkflowRunFailed says "The run failed"
@@ -3283,7 +3271,7 @@ func (msgs Messages) WorkflowRunFailed() string {
 // WorkflowStepFailed says "“{step}” failed"
 // in the language the app shows.
 func WorkflowStepFailed(step string) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStepFailed(step) })
+	return Catalog.Say("workflowStepFailed", map[string]any{"step": step})
 }
 
 // WorkflowStepFailed says "“{step}” failed"
@@ -3295,7 +3283,7 @@ func (msgs Messages) WorkflowStepFailed(step string) string {
 // WorkflowStepFailedIn says "“{step}” failed in round {n}"
 // in the language the app shows.
 func WorkflowStepFailedIn(n int, step string) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStepFailedIn(n, step) })
+	return Catalog.Say("workflowStepFailedIn", map[string]any{"n": n, "step": step})
 }
 
 // WorkflowStepFailedIn says "“{step}” failed in round {n}"
@@ -3307,7 +3295,7 @@ func (msgs Messages) WorkflowStepFailedIn(n int, step string) string {
 // WorkflowProgress says "Progress"
 // in the language the app shows.
 func WorkflowProgress() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowProgress() })
+	return Catalog.Say("workflowProgress", nil)
 }
 
 // WorkflowProgress says "Progress"
@@ -3321,7 +3309,7 @@ func (msgs Messages) WorkflowProgress() string {
 //
 // A view of a workflow run: its steps as nodes joined by edges.
 func WorkflowGraph() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowGraph() })
+	return Catalog.Say("workflowGraph", nil)
 }
 
 // WorkflowGraph says "Graph"
@@ -3337,7 +3325,7 @@ func (msgs Messages) WorkflowGraph() string {
 //
 // A view of a workflow run: its phases and steps down a line.
 func WorkflowRail() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRail() })
+	return Catalog.Say("workflowRail", nil)
 }
 
 // WorkflowRail says "Rail"
@@ -3351,7 +3339,7 @@ func (msgs Messages) WorkflowRail() string {
 // WorkflowParallel says "In parallel · {n}"
 // in the language the app shows.
 func WorkflowParallel(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowParallel(n) })
+	return Catalog.Say("workflowParallel", map[string]any{"n": n})
 }
 
 // WorkflowParallel says "In parallel · {n}"
@@ -3363,7 +3351,7 @@ func (msgs Messages) WorkflowParallel(n int) string {
 // WorkflowWaitsForAnswer says "Waits for your answer"
 // in the language the app shows.
 func WorkflowWaitsForAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowWaitsForAnswer() })
+	return Catalog.Say("workflowWaitsForAnswer", nil)
 }
 
 // WorkflowWaitsForAnswer says "Waits for your answer"
@@ -3375,7 +3363,7 @@ func (msgs Messages) WorkflowWaitsForAnswer() string {
 // WorkflowOpenTask says "Open task"
 // in the language the app shows.
 func WorkflowOpenTask() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOpenTask() })
+	return Catalog.Say("workflowOpenTask", nil)
 }
 
 // WorkflowOpenTask says "Open task"
@@ -3387,7 +3375,7 @@ func (msgs Messages) WorkflowOpenTask() string {
 // WorkflowStepCount says "{n, plural, one {# step} other {# steps}}"
 // in the language the app shows.
 func WorkflowStepCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStepCount(n) })
+	return Catalog.Say("workflowStepCount", map[string]any{"n": n})
 }
 
 // WorkflowStepCount says "{n, plural, one {# step} other {# steps}}"
@@ -3399,7 +3387,7 @@ func (msgs Messages) WorkflowStepCount(n int) string {
 // WorkflowRoundOf says "round {n} of {most}"
 // in the language the app shows.
 func WorkflowRoundOf(n int, most int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRoundOf(n, most) })
+	return Catalog.Say("workflowRoundOf", map[string]any{"n": n, "most": most})
 }
 
 // WorkflowRoundOf says "round {n} of {most}"
@@ -3411,7 +3399,7 @@ func (msgs Messages) WorkflowRoundOf(n int, most int) string {
 // WorkflowRoundN says "round {n}"
 // in the language the app shows.
 func WorkflowRoundN(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRoundN(n) })
+	return Catalog.Say("workflowRoundN", map[string]any{"n": n})
 }
 
 // WorkflowRoundN says "round {n}"
@@ -3423,7 +3411,7 @@ func (msgs Messages) WorkflowRoundN(n int) string {
 // WorkflowRoundsDone says "{n, plural, one {# round} other {# rounds}}"
 // in the language the app shows.
 func WorkflowRoundsDone(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRoundsDone(n) })
+	return Catalog.Say("workflowRoundsDone", map[string]any{"n": n})
 }
 
 // WorkflowRoundsDone says "{n, plural, one {# round} other {# rounds}}"
@@ -3435,7 +3423,7 @@ func (msgs Messages) WorkflowRoundsDone(n int) string {
 // WorkflowRoundsOf says "{n} of {most} rounds"
 // in the language the app shows.
 func WorkflowRoundsOf(n int, most int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowRoundsOf(n, most) })
+	return Catalog.Say("workflowRoundsOf", map[string]any{"n": n, "most": most})
 }
 
 // WorkflowRoundsOf says "{n} of {most} rounds"
@@ -3447,7 +3435,7 @@ func (msgs Messages) WorkflowRoundsOf(n int, most int) string {
 // WorkflowStoppedIn says "stopped in round {n}"
 // in the language the app shows.
 func WorkflowStoppedIn(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStoppedIn(n) })
+	return Catalog.Say("workflowStoppedIn", map[string]any{"n": n})
 }
 
 // WorkflowStoppedIn says "stopped in round {n}"
@@ -3462,7 +3450,7 @@ func (msgs Messages) WorkflowStoppedIn(n int) string {
 // Starts a new run of the same script that reuses the finished steps of
 // this run.
 func WorkflowResumeRun() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowResumeRun() })
+	return Catalog.Say("workflowResumeRun", nil)
 }
 
 // WorkflowResumeRun says "Run again from here"
@@ -3477,7 +3465,7 @@ func (msgs Messages) WorkflowResumeRun() string {
 // WorkflowPhase says "Phase {n}: {title}"
 // in the language the app shows.
 func WorkflowPhase(n int, title string) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPhase(n, title) })
+	return Catalog.Say("workflowPhase", map[string]any{"n": n, "title": title})
 }
 
 // WorkflowPhase says "Phase {n}: {title}"
@@ -3489,7 +3477,7 @@ func (msgs Messages) WorkflowPhase(n int, title string) string {
 // WorkflowBlueprint says "Blueprint"
 // in the language the app shows.
 func WorkflowBlueprint() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowBlueprint() })
+	return Catalog.Say("workflowBlueprint", nil)
 }
 
 // WorkflowBlueprint says "Blueprint"
@@ -3501,7 +3489,7 @@ func (msgs Messages) WorkflowBlueprint() string {
 // WorkflowBlueprintHint says "Select a step to trace its path"
 // in the language the app shows.
 func WorkflowBlueprintHint() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowBlueprintHint() })
+	return Catalog.Say("workflowBlueprintHint", nil)
 }
 
 // WorkflowBlueprintHint says "Select a step to trace its path"
@@ -3513,7 +3501,7 @@ func (msgs Messages) WorkflowBlueprintHint() string {
 // WorkflowCrew says "Agents"
 // in the language the app shows.
 func WorkflowCrew() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCrew() })
+	return Catalog.Say("workflowCrew", nil)
 }
 
 // WorkflowCrew says "Agents"
@@ -3525,7 +3513,7 @@ func (msgs Messages) WorkflowCrew() string {
 // WorkflowCrewReady says "{n, plural, one {# agent ready} other {All # agents ready}}"
 // in the language the app shows.
 func WorkflowCrewReady(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCrewReady(n) })
+	return Catalog.Say("workflowCrewReady", map[string]any{"n": n})
 }
 
 // WorkflowCrewReady says "{n, plural, one {# agent ready} other {All # agents ready}}"
@@ -3537,7 +3525,7 @@ func (msgs Messages) WorkflowCrewReady(n int) string {
 // WorkflowCrewOffline says "{n, plural, one {# agent offline} other {# agents offline}}"
 // in the language the app shows.
 func WorkflowCrewOffline(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCrewOffline(n) })
+	return Catalog.Say("workflowCrewOffline", map[string]any{"n": n})
 }
 
 // WorkflowCrewOffline says "{n, plural, one {# agent offline} other {# agents offline}}"
@@ -3549,7 +3537,7 @@ func (msgs Messages) WorkflowCrewOffline(n int) string {
 // WorkflowCrewMissing says "{n, plural, one {# agent missing} other {# agents missing}}"
 // in the language the app shows.
 func WorkflowCrewMissing(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowCrewMissing(n) })
+	return Catalog.Say("workflowCrewMissing", map[string]any{"n": n})
 }
 
 // WorkflowCrewMissing says "{n, plural, one {# agent missing} other {# agents missing}}"
@@ -3561,7 +3549,7 @@ func (msgs Messages) WorkflowCrewMissing(n int) string {
 // WorkflowLoopCount says "{n, plural, one {# loop} other {# loops}}"
 // in the language the app shows.
 func WorkflowLoopCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowLoopCount(n) })
+	return Catalog.Say("workflowLoopCount", map[string]any{"n": n})
 }
 
 // WorkflowLoopCount says "{n, plural, one {# loop} other {# loops}}"
@@ -3573,7 +3561,7 @@ func (msgs Messages) WorkflowLoopCount(n int) string {
 // WorkflowGateCount says "{n, plural, one {# human gate} other {# human gates}}"
 // in the language the app shows.
 func WorkflowGateCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowGateCount(n) })
+	return Catalog.Say("workflowGateCount", map[string]any{"n": n})
 }
 
 // WorkflowGateCount says "{n, plural, one {# human gate} other {# human gates}}"
@@ -3585,7 +3573,7 @@ func (msgs Messages) WorkflowGateCount(n int) string {
 // WorkflowFanOutCount says "{n, plural, one {# fan-out} other {# fan-outs}}"
 // in the language the app shows.
 func WorkflowFanOutCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowFanOutCount(n) })
+	return Catalog.Say("workflowFanOutCount", map[string]any{"n": n})
 }
 
 // WorkflowFanOutCount says "{n, plural, one {# fan-out} other {# fan-outs}}"
@@ -3597,7 +3585,7 @@ func (msgs Messages) WorkflowFanOutCount(n int) string {
 // WorkflowSchemaCount says "{n, plural, one {# schema} other {# schemas}}"
 // in the language the app shows.
 func WorkflowSchemaCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSchemaCount(n) })
+	return Catalog.Say("workflowSchemaCount", map[string]any{"n": n})
 }
 
 // WorkflowSchemaCount says "{n, plural, one {# schema} other {# schemas}}"
@@ -3609,7 +3597,7 @@ func (msgs Messages) WorkflowSchemaCount(n int) string {
 // WorkflowLoopUpTo says "up to {n} rounds"
 // in the language the app shows.
 func WorkflowLoopUpTo(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowLoopUpTo(n) })
+	return Catalog.Say("workflowLoopUpTo", map[string]any{"n": n})
 }
 
 // WorkflowLoopUpTo says "up to {n} rounds"
@@ -3621,7 +3609,7 @@ func (msgs Messages) WorkflowLoopUpTo(n int) string {
 // WorkflowHumanGate says "Human gate"
 // in the language the app shows.
 func WorkflowHumanGate() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowHumanGate() })
+	return Catalog.Say("workflowHumanGate", nil)
 }
 
 // WorkflowHumanGate says "Human gate"
@@ -3633,7 +3621,7 @@ func (msgs Messages) WorkflowHumanGate() string {
 // WorkflowOptionCount says "{n, plural, one {# option} other {# options}}"
 // in the language the app shows.
 func WorkflowOptionCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOptionCount(n) })
+	return Catalog.Say("workflowOptionCount", map[string]any{"n": n})
 }
 
 // WorkflowOptionCount says "{n, plural, one {# option} other {# options}}"
@@ -3645,7 +3633,7 @@ func (msgs Messages) WorkflowOptionCount(n int) string {
 // WorkflowFanOut says "Fan-out"
 // in the language the app shows.
 func WorkflowFanOut() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowFanOut() })
+	return Catalog.Say("workflowFanOut", nil)
 }
 
 // WorkflowFanOut says "Fan-out"
@@ -3657,7 +3645,7 @@ func (msgs Messages) WorkflowFanOut() string {
 // WorkflowPipeline says "Pipeline"
 // in the language the app shows.
 func WorkflowPipeline() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPipeline() })
+	return Catalog.Say("workflowPipeline", nil)
 }
 
 // WorkflowPipeline says "Pipeline"
@@ -3669,7 +3657,7 @@ func (msgs Messages) WorkflowPipeline() string {
 // WorkflowDynamicAgent says "Dynamic"
 // in the language the app shows.
 func WorkflowDynamicAgent() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowDynamicAgent() })
+	return Catalog.Say("workflowDynamicAgent", nil)
 }
 
 // WorkflowDynamicAgent says "Dynamic"
@@ -3681,7 +3669,7 @@ func (msgs Messages) WorkflowDynamicAgent() string {
 // WorkflowAgentMissing says "Not registered"
 // in the language the app shows.
 func WorkflowAgentMissing() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowAgentMissing() })
+	return Catalog.Say("workflowAgentMissing", nil)
 }
 
 // WorkflowAgentMissing says "Not registered"
@@ -3693,7 +3681,7 @@ func (msgs Messages) WorkflowAgentMissing() string {
 // WorkflowOpenAgent says "Open agent"
 // in the language the app shows.
 func WorkflowOpenAgent() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOpenAgent() })
+	return Catalog.Say("workflowOpenAgent", nil)
 }
 
 // WorkflowOpenAgent says "Open agent"
@@ -3705,7 +3693,7 @@ func (msgs Messages) WorkflowOpenAgent() string {
 // WorkflowPromptLabel says "Prompt"
 // in the language the app shows.
 func WorkflowPromptLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPromptLabel() })
+	return Catalog.Say("workflowPromptLabel", nil)
 }
 
 // WorkflowPromptLabel says "Prompt"
@@ -3717,7 +3705,7 @@ func (msgs Messages) WorkflowPromptLabel() string {
 // WorkflowSchemaLabel says "Structured output"
 // in the language the app shows.
 func WorkflowSchemaLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowSchemaLabel() })
+	return Catalog.Say("workflowSchemaLabel", nil)
 }
 
 // WorkflowSchemaLabel says "Structured output"
@@ -3729,7 +3717,7 @@ func (msgs Messages) WorkflowSchemaLabel() string {
 // WorkflowOptionsLabel says "Options"
 // in the language the app shows.
 func WorkflowOptionsLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOptionsLabel() })
+	return Catalog.Say("workflowOptionsLabel", nil)
 }
 
 // WorkflowOptionsLabel says "Options"
@@ -3741,7 +3729,7 @@ func (msgs Messages) WorkflowOptionsLabel() string {
 // WorkflowConditionLabel says "Condition"
 // in the language the app shows.
 func WorkflowConditionLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowConditionLabel() })
+	return Catalog.Say("workflowConditionLabel", nil)
 }
 
 // WorkflowConditionLabel says "Condition"
@@ -3753,7 +3741,7 @@ func (msgs Messages) WorkflowConditionLabel() string {
 // WorkflowProjectLabel says "Project"
 // in the language the app shows.
 func WorkflowProjectLabel() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowProjectLabel() })
+	return Catalog.Say("workflowProjectLabel", nil)
 }
 
 // WorkflowProjectLabel says "Project"
@@ -3765,7 +3753,7 @@ func (msgs Messages) WorkflowProjectLabel() string {
 // WorkflowReplyTo says "Continues {step}"
 // in the language the app shows.
 func WorkflowReplyTo(step string) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowReplyTo(step) })
+	return Catalog.Say("workflowReplyTo", map[string]any{"step": step})
 }
 
 // WorkflowReplyTo says "Continues {step}"
@@ -3777,7 +3765,7 @@ func (msgs Messages) WorkflowReplyTo(step string) string {
 // WorkflowLineRef says "Line {n}"
 // in the language the app shows.
 func WorkflowLineRef(n int) string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowLineRef(n) })
+	return Catalog.Say("workflowLineRef", map[string]any{"n": n})
 }
 
 // WorkflowLineRef says "Line {n}"
@@ -3789,7 +3777,7 @@ func (msgs Messages) WorkflowLineRef(n int) string {
 // WorkflowArgsForm says "Form"
 // in the language the app shows.
 func WorkflowArgsForm() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsForm() })
+	return Catalog.Say("workflowArgsForm", nil)
 }
 
 // WorkflowArgsForm says "Form"
@@ -3801,7 +3789,7 @@ func (msgs Messages) WorkflowArgsForm() string {
 // WorkflowArgsJson says "JSON"
 // in the language the app shows.
 func WorkflowArgsJson() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsJson() })
+	return Catalog.Say("workflowArgsJson", nil)
 }
 
 // WorkflowArgsJson says "JSON"
@@ -3813,7 +3801,7 @@ func (msgs Messages) WorkflowArgsJson() string {
 // WorkflowArgsOptional says "optional"
 // in the language the app shows.
 func WorkflowArgsOptional() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsOptional() })
+	return Catalog.Say("workflowArgsOptional", nil)
 }
 
 // WorkflowArgsOptional says "optional"
@@ -3825,7 +3813,7 @@ func (msgs Messages) WorkflowArgsOptional() string {
 // WorkflowArgsListHint says "Comma-separated values"
 // in the language the app shows.
 func WorkflowArgsListHint() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowArgsListHint() })
+	return Catalog.Say("workflowArgsListHint", nil)
 }
 
 // WorkflowArgsListHint says "Comma-separated values"
@@ -3837,7 +3825,7 @@ func (msgs Messages) WorkflowArgsListHint() string {
 // WorkflowStartBeacon says "Start"
 // in the language the app shows.
 func WorkflowStartBeacon() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowStartBeacon() })
+	return Catalog.Say("workflowStartBeacon", nil)
 }
 
 // WorkflowStartBeacon says "Start"
@@ -3849,7 +3837,7 @@ func (msgs Messages) WorkflowStartBeacon() string {
 // WorkflowOutputBeacon says "Result"
 // in the language the app shows.
 func WorkflowOutputBeacon() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOutputBeacon() })
+	return Catalog.Say("workflowOutputBeacon", nil)
 }
 
 // WorkflowOutputBeacon says "Result"
@@ -3861,7 +3849,7 @@ func (msgs Messages) WorkflowOutputBeacon() string {
 // WorkflowShowScript says "Show script"
 // in the language the app shows.
 func WorkflowShowScript() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowShowScript() })
+	return Catalog.Say("workflowShowScript", nil)
 }
 
 // WorkflowShowScript says "Show script"
@@ -3873,7 +3861,7 @@ func (msgs Messages) WorkflowShowScript() string {
 // WorkflowHideScript says "Hide script"
 // in the language the app shows.
 func WorkflowHideScript() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowHideScript() })
+	return Catalog.Say("workflowHideScript", nil)
 }
 
 // WorkflowHideScript says "Hide script"
@@ -3885,7 +3873,7 @@ func (msgs Messages) WorkflowHideScript() string {
 // WorkflowClearFocus says "Clear selection"
 // in the language the app shows.
 func WorkflowClearFocus() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowClearFocus() })
+	return Catalog.Say("workflowClearFocus", nil)
 }
 
 // WorkflowClearFocus says "Clear selection"
@@ -3897,7 +3885,7 @@ func (msgs Messages) WorkflowClearFocus() string {
 // WorkflowKindTask says "Task"
 // in the language the app shows.
 func WorkflowKindTask() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindTask() })
+	return Catalog.Say("workflowKindTask", nil)
 }
 
 // WorkflowKindTask says "Task"
@@ -3909,7 +3897,7 @@ func (msgs Messages) WorkflowKindTask() string {
 // WorkflowKindReply says "Reply"
 // in the language the app shows.
 func WorkflowKindReply() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindReply() })
+	return Catalog.Say("workflowKindReply", nil)
 }
 
 // WorkflowKindReply says "Reply"
@@ -3921,7 +3909,7 @@ func (msgs Messages) WorkflowKindReply() string {
 // WorkflowKindAsk says "Ask"
 // in the language the app shows.
 func WorkflowKindAsk() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindAsk() })
+	return Catalog.Say("workflowKindAsk", nil)
 }
 
 // WorkflowKindAsk says "Ask"
@@ -3933,7 +3921,7 @@ func (msgs Messages) WorkflowKindAsk() string {
 // WorkflowKindSleep says "Wait"
 // in the language the app shows.
 func WorkflowKindSleep() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindSleep() })
+	return Catalog.Say("workflowKindSleep", nil)
 }
 
 // WorkflowKindSleep says "Wait"
@@ -3945,7 +3933,7 @@ func (msgs Messages) WorkflowKindSleep() string {
 // WorkflowKindAgents says "Agents"
 // in the language the app shows.
 func WorkflowKindAgents() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindAgents() })
+	return Catalog.Say("workflowKindAgents", nil)
 }
 
 // WorkflowKindAgents says "Agents"
@@ -3957,7 +3945,7 @@ func (msgs Messages) WorkflowKindAgents() string {
 // WorkflowKindRecall says "Recall"
 // in the language the app shows.
 func WorkflowKindRecall() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindRecall() })
+	return Catalog.Say("workflowKindRecall", nil)
 }
 
 // WorkflowKindRecall says "Recall"
@@ -3969,7 +3957,7 @@ func (msgs Messages) WorkflowKindRecall() string {
 // WorkflowKindPhase says "Phase"
 // in the language the app shows.
 func WorkflowKindPhase() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowKindPhase() })
+	return Catalog.Say("workflowKindPhase", nil)
 }
 
 // WorkflowKindPhase says "Phase"
@@ -3981,7 +3969,7 @@ func (msgs Messages) WorkflowKindPhase() string {
 // WorkflowReadyToRun says "Ready to launch"
 // in the language the app shows.
 func WorkflowReadyToRun() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowReadyToRun() })
+	return Catalog.Say("workflowReadyToRun", nil)
 }
 
 // WorkflowReadyToRun says "Ready to launch"
@@ -3993,7 +3981,7 @@ func (msgs Messages) WorkflowReadyToRun() string {
 // WorkflowOfflineWarning says "Offline agents will queue tasks until online"
 // in the language the app shows.
 func WorkflowOfflineWarning() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowOfflineWarning() })
+	return Catalog.Say("workflowOfflineWarning", nil)
 }
 
 // WorkflowOfflineWarning says "Offline agents will queue tasks until online"
@@ -4005,7 +3993,7 @@ func (msgs Messages) WorkflowOfflineWarning() string {
 // WorkflowApproveRun says "Approve & run"
 // in the language the app shows.
 func WorkflowApproveRun() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowApproveRun() })
+	return Catalog.Say("workflowApproveRun", nil)
 }
 
 // WorkflowApproveRun says "Approve & run"
@@ -4017,7 +4005,7 @@ func (msgs Messages) WorkflowApproveRun() string {
 // WorkflowReject says "Reject"
 // in the language the app shows.
 func WorkflowReject() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowReject() })
+	return Catalog.Say("workflowReject", nil)
 }
 
 // WorkflowReject says "Reject"
@@ -4029,7 +4017,7 @@ func (msgs Messages) WorkflowReject() string {
 // WorkflowReview says "Review"
 // in the language the app shows.
 func WorkflowReview() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowReview() })
+	return Catalog.Say("workflowReview", nil)
 }
 
 // WorkflowReview says "Review"
@@ -4041,7 +4029,7 @@ func (msgs Messages) WorkflowReview() string {
 // WorkflowPendingBanner says "Solax prepared this workflow. Review the blueprint and arguments before launching."
 // in the language the app shows.
 func WorkflowPendingBanner() string {
-	return i18n.Say(func(l string) string { return In(l).WorkflowPendingBanner() })
+	return Catalog.Say("workflowPendingBanner", nil)
 }
 
 // WorkflowPendingBanner says "Solax prepared this workflow. Review the blueprint and arguments before launching."
@@ -4053,7 +4041,7 @@ func (msgs Messages) WorkflowPendingBanner() string {
 // TagReview says "Review"
 // in the language the app shows.
 func TagReview() string {
-	return i18n.Say(func(l string) string { return In(l).TagReview() })
+	return Catalog.Say("tagReview", nil)
 }
 
 // TagReview says "Review"
@@ -4065,7 +4053,7 @@ func (msgs Messages) TagReview() string {
 // NotifyRunPending says "A workflow needs review"
 // in the language the app shows.
 func NotifyRunPending() string {
-	return i18n.Say(func(l string) string { return In(l).NotifyRunPending() })
+	return Catalog.Say("notifyRunPending", nil)
 }
 
 // NotifyRunPending says "A workflow needs review"
@@ -4077,7 +4065,7 @@ func (msgs Messages) NotifyRunPending() string {
 // NavProjects says "Projects"
 // in the language the app shows.
 func NavProjects() string {
-	return i18n.Say(func(l string) string { return In(l).NavProjects() })
+	return Catalog.Say("navProjects", nil)
 }
 
 // NavProjects says "Projects"
@@ -4089,7 +4077,7 @@ func (msgs Messages) NavProjects() string {
 // ProjectsHelp says "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects."
 // in the language the app shows.
 func ProjectsHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectsHelp() })
+	return Catalog.Say("projectsHelp", nil)
 }
 
 // ProjectsHelp says "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects."
@@ -4101,7 +4089,7 @@ func (msgs Messages) ProjectsHelp() string {
 // ProjectsEmpty says "No projects yet."
 // in the language the app shows.
 func ProjectsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectsEmpty() })
+	return Catalog.Say("projectsEmpty", nil)
 }
 
 // ProjectsEmpty says "No projects yet."
@@ -4113,7 +4101,7 @@ func (msgs Messages) ProjectsEmpty() string {
 // NewProject says "New project"
 // in the language the app shows.
 func NewProject() string {
-	return i18n.Say(func(l string) string { return In(l).NewProject() })
+	return Catalog.Say("newProject", nil)
 }
 
 // NewProject says "New project"
@@ -4125,7 +4113,7 @@ func (msgs Messages) NewProject() string {
 // NewProjectHelp says "A project is a folder on one machine. The agents on that machine can work in it."
 // in the language the app shows.
 func NewProjectHelp() string {
-	return i18n.Say(func(l string) string { return In(l).NewProjectHelp() })
+	return Catalog.Say("newProjectHelp", nil)
 }
 
 // NewProjectHelp says "A project is a folder on one machine. The agents on that machine can work in it."
@@ -4137,7 +4125,7 @@ func (msgs Messages) NewProjectHelp() string {
 // ProjectAdd says "Add project"
 // in the language the app shows.
 func ProjectAdd() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectAdd() })
+	return Catalog.Say("projectAdd", nil)
 }
 
 // ProjectAdd says "Add project"
@@ -4149,7 +4137,7 @@ func (msgs Messages) ProjectAdd() string {
 // ProjectRemove says "Remove"
 // in the language the app shows.
 func ProjectRemove() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectRemove() })
+	return Catalog.Say("projectRemove", nil)
 }
 
 // ProjectRemove says "Remove"
@@ -4161,7 +4149,7 @@ func (msgs Messages) ProjectRemove() string {
 // ProjectRemoveQuestion says "Remove {name}?"
 // in the language the app shows.
 func ProjectRemoveQuestion(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ProjectRemoveQuestion(name) })
+	return Catalog.Say("projectRemoveQuestion", map[string]any{"name": name})
 }
 
 // ProjectRemoveQuestion says "Remove {name}?"
@@ -4173,7 +4161,7 @@ func (msgs Messages) ProjectRemoveQuestion(name string) string {
 // ProjectRemoveDetail says "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine."
 // in the language the app shows.
 func ProjectRemoveDetail(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ProjectRemoveDetail(name) })
+	return Catalog.Say("projectRemoveDetail", map[string]any{"name": name})
 }
 
 // ProjectRemoveDetail says "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine."
@@ -4185,7 +4173,7 @@ func (msgs Messages) ProjectRemoveDetail(name string) string {
 // FieldPath says "Folder"
 // in the language the app shows.
 func FieldPath() string {
-	return i18n.Say(func(l string) string { return In(l).FieldPath() })
+	return Catalog.Say("fieldPath", nil)
 }
 
 // FieldPath says "Folder"
@@ -4197,7 +4185,7 @@ func (msgs Messages) FieldPath() string {
 // FieldPathHelp says "An absolute path or ~/…. The folder must be on the machine already."
 // in the language the app shows.
 func FieldPathHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldPathHelp() })
+	return Catalog.Say("fieldPathHelp", nil)
 }
 
 // FieldPathHelp says "An absolute path or ~/…. The folder must be on the machine already."
@@ -4209,7 +4197,7 @@ func (msgs Messages) FieldPathHelp() string {
 // FieldProjectNameHelp says "Letters, digits, dots, dashes and underscores."
 // in the language the app shows.
 func FieldProjectNameHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProjectNameHelp() })
+	return Catalog.Say("fieldProjectNameHelp", nil)
 }
 
 // FieldProjectNameHelp says "Letters, digits, dots, dashes and underscores."
@@ -4221,7 +4209,7 @@ func (msgs Messages) FieldProjectNameHelp() string {
 // FieldProjectDescHelp says "Optional. What is in the project. Solax reads it to choose the project for a task."
 // in the language the app shows.
 func FieldProjectDescHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProjectDescHelp() })
+	return Catalog.Say("fieldProjectDescHelp", nil)
 }
 
 // FieldProjectDescHelp says "Optional. What is in the project. Solax reads it to choose the project for a task."
@@ -4233,7 +4221,7 @@ func (msgs Messages) FieldProjectDescHelp() string {
 // FieldProjectMachineHelp says "The machine with the folder. Only the agents on it can work in the project."
 // in the language the app shows.
 func FieldProjectMachineHelp() string {
-	return i18n.Say(func(l string) string { return In(l).FieldProjectMachineHelp() })
+	return Catalog.Say("fieldProjectMachineHelp", nil)
 }
 
 // FieldProjectMachineHelp says "The machine with the folder. Only the agents on it can work in the project."
@@ -4245,7 +4233,7 @@ func (msgs Messages) FieldProjectMachineHelp() string {
 // ProjectManagedHelp says "Solax made this folder. It does not move."
 // in the language the app shows.
 func ProjectManagedHelp() string {
-	return i18n.Say(func(l string) string { return In(l).ProjectManagedHelp() })
+	return Catalog.Say("projectManagedHelp", nil)
 }
 
 // ProjectManagedHelp says "Solax made this folder. It does not move."
@@ -4260,7 +4248,7 @@ func (msgs Messages) ProjectManagedHelp() string {
 // Menu item that shows or hides the panel on the right, which shows a task
 // or a workflow run.
 func ActionTogglePanel() string {
-	return i18n.Say(func(l string) string { return In(l).ActionTogglePanel() })
+	return Catalog.Say("actionTogglePanel", nil)
 }
 
 // ActionTogglePanel says "Toggle Panel"
@@ -4277,7 +4265,7 @@ func (msgs Messages) ActionTogglePanel() string {
 //
 // Button that shows the panel on the right again.
 func ShowPanel() string {
-	return i18n.Say(func(l string) string { return In(l).ShowPanel() })
+	return Catalog.Say("showPanel", nil)
 }
 
 // ShowPanel says "Show Panel"
@@ -4293,7 +4281,7 @@ func (msgs Messages) ShowPanel() string {
 //
 // Button that closes the panel on the right.
 func ClosePanel() string {
-	return i18n.Say(func(l string) string { return In(l).ClosePanel() })
+	return Catalog.Say("closePanel", nil)
 }
 
 // ClosePanel says "Close Panel"
@@ -4309,7 +4297,7 @@ func (msgs Messages) ClosePanel() string {
 //
 // Button that makes the panel on the right as wide as it can be.
 func WidenPanel() string {
-	return i18n.Say(func(l string) string { return In(l).WidenPanel() })
+	return Catalog.Say("widenPanel", nil)
 }
 
 // WidenPanel says "Widen Panel"
@@ -4325,7 +4313,7 @@ func (msgs Messages) WidenPanel() string {
 //
 // Button that makes the wide panel on the right narrow again.
 func NarrowPanel() string {
-	return i18n.Say(func(l string) string { return In(l).NarrowPanel() })
+	return Catalog.Say("narrowPanel", nil)
 }
 
 // NarrowPanel says "Narrow Panel"
@@ -4342,7 +4330,7 @@ func (msgs Messages) NarrowPanel() string {
 // Notification title when a workflow run waits for an answer. The body is
 // the name of the run.
 func NotifyRunAsks() string {
-	return i18n.Say(func(l string) string { return In(l).NotifyRunAsks() })
+	return Catalog.Say("notifyRunAsks", nil)
 }
 
 // NotifyRunAsks says "A workflow asks you"
@@ -4360,7 +4348,7 @@ func (msgs Messages) NotifyRunAsks() string {
 // Notification title when a workflow run ends well. The body is the name of
 // the run.
 func NotifyRunDone() string {
-	return i18n.Say(func(l string) string { return In(l).NotifyRunDone() })
+	return Catalog.Say("notifyRunDone", nil)
 }
 
 // NotifyRunDone says "A workflow finished"
@@ -4378,7 +4366,7 @@ func (msgs Messages) NotifyRunDone() string {
 // Notification title when a workflow run fails. The body is the name of the
 // run.
 func NotifyRunFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NotifyRunFailed() })
+	return Catalog.Say("notifyRunFailed", nil)
 }
 
 // NotifyRunFailed says "A workflow failed"
@@ -4395,7 +4383,7 @@ func (msgs Messages) NotifyRunFailed() string {
 //
 // Sidebar heading over the project tiles that filter the lists below.
 func SideWorkspaces() string {
-	return i18n.Say(func(l string) string { return In(l).SideWorkspaces() })
+	return Catalog.Say("sideWorkspaces", nil)
 }
 
 // SideWorkspaces says "Workspaces"
@@ -4411,7 +4399,7 @@ func (msgs Messages) SideWorkspaces() string {
 //
 // Sidebar tile that shows the tasks of all projects.
 func SideAll() string {
-	return i18n.Say(func(l string) string { return In(l).SideAll() })
+	return Catalog.Say("sideAll", nil)
 }
 
 // SideAll says "All"
@@ -4427,7 +4415,7 @@ func (msgs Messages) SideAll() string {
 //
 // Line on a project tile: how many tasks the project has.
 func SideTasks(count int) string {
-	return i18n.Say(func(l string) string { return In(l).SideTasks(count) })
+	return Catalog.Say("sideTasks", map[string]any{"count": count})
 }
 
 // SideTasks says "{count, plural, one {# task} other {# tasks}}"
@@ -4443,7 +4431,7 @@ func (msgs Messages) SideTasks(count int) string {
 //
 // Tooltip of the spinner on a project tile.
 func SideWorkingCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).SideWorkingCount(count) })
+	return Catalog.Say("sideWorkingCount", map[string]any{"count": count})
 }
 
 // SideWorkingCount says "{count, plural, one {# task works} other {# tasks work}} now"
@@ -4460,7 +4448,7 @@ func (msgs Messages) SideWorkingCount(count int) string {
 // Sidebar heading: runs that ask a question, and failed tasks or runs that
 // you did not open yet.
 func SideNeedsYou() string {
-	return i18n.Say(func(l string) string { return In(l).SideNeedsYou() })
+	return Catalog.Say("sideNeedsYou", nil)
 }
 
 // SideNeedsYou says "Needs you"
@@ -4477,7 +4465,7 @@ func (msgs Messages) SideNeedsYou() string {
 //
 // Sidebar heading: tasks and workflow runs that run now.
 func SideWorking() string {
-	return i18n.Say(func(l string) string { return In(l).SideWorking() })
+	return Catalog.Say("sideWorking", nil)
 }
 
 // SideWorking says "Working"
@@ -4493,7 +4481,7 @@ func (msgs Messages) SideWorking() string {
 //
 // Sidebar heading: tasks and runs that ended today.
 func SideToday() string {
-	return i18n.Say(func(l string) string { return In(l).SideToday() })
+	return Catalog.Say("sideToday", nil)
 }
 
 // SideToday says "Today"
@@ -4509,7 +4497,7 @@ func (msgs Messages) SideToday() string {
 //
 // Sidebar heading: tasks and runs that ended yesterday.
 func SideYesterday() string {
-	return i18n.Say(func(l string) string { return In(l).SideYesterday() })
+	return Catalog.Say("sideYesterday", nil)
 }
 
 // SideYesterday says "Yesterday"
@@ -4525,7 +4513,7 @@ func (msgs Messages) SideYesterday() string {
 //
 // Sidebar heading: tasks and runs that ended before yesterday.
 func SideEarlier() string {
-	return i18n.Say(func(l string) string { return In(l).SideEarlier() })
+	return Catalog.Say("sideEarlier", nil)
 }
 
 // SideEarlier says "Earlier"
@@ -4541,7 +4529,7 @@ func (msgs Messages) SideEarlier() string {
 //
 // Sidebar note when the chosen project has no tasks.
 func SideEmptyIn(project string) string {
-	return i18n.Say(func(l string) string { return In(l).SideEmptyIn(project) })
+	return Catalog.Say("sideEmptyIn", map[string]any{"project": project})
 }
 
 // SideEmptyIn says "No tasks in {project} yet"
@@ -4557,7 +4545,7 @@ func (msgs Messages) SideEmptyIn(project string) string {
 //
 // Tag on a sidebar row: the workflow run waits for your answer.
 func TagAsks() string {
-	return i18n.Say(func(l string) string { return In(l).TagAsks() })
+	return Catalog.Say("tagAsks", nil)
 }
 
 // TagAsks says "Asks you"
@@ -4573,7 +4561,7 @@ func (msgs Messages) TagAsks() string {
 //
 // Tag on a sidebar row: the task or run failed.
 func TagFailed() string {
-	return i18n.Say(func(l string) string { return In(l).TagFailed() })
+	return Catalog.Say("tagFailed", nil)
 }
 
 // TagFailed says "Failed"
@@ -4589,7 +4577,7 @@ func (msgs Messages) TagFailed() string {
 //
 // Button under a sidebar list that shows the rows it hides.
 func ShowMore(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ShowMore(count) })
+	return Catalog.Say("showMore", map[string]any{"count": count})
 }
 
 // ShowMore says "{count} more"
@@ -4605,7 +4593,7 @@ func (msgs Messages) ShowMore(count int) string {
 //
 // Button under a long sidebar list that hides the rows again.
 func ShowLess() string {
-	return i18n.Say(func(l string) string { return In(l).ShowLess() })
+	return Catalog.Say("showLess", nil)
 }
 
 // ShowLess says "Show less"
@@ -4619,7 +4607,7 @@ func (msgs Messages) ShowLess() string {
 // CopyLocalPath says "Copy File Path"
 // in the language the app shows.
 func CopyLocalPath() string {
-	return i18n.Say(func(l string) string { return In(l).CopyLocalPath() })
+	return Catalog.Say("copyLocalPath", nil)
 }
 
 // CopyLocalPath says "Copy File Path"
@@ -4631,7 +4619,7 @@ func (msgs Messages) CopyLocalPath() string {
 // RevealLocalFile says "Reveal in Finder"
 // in the language the app shows.
 func RevealLocalFile() string {
-	return i18n.Say(func(l string) string { return In(l).RevealLocalFile() })
+	return Catalog.Say("revealLocalFile", nil)
 }
 
 // RevealLocalFile says "Reveal in Finder"
@@ -4643,7 +4631,7 @@ func (msgs Messages) RevealLocalFile() string {
 // CopyHeaderText says "Copy Header Text"
 // in the language the app shows.
 func CopyHeaderText() string {
-	return i18n.Say(func(l string) string { return In(l).CopyHeaderText() })
+	return Catalog.Say("copyHeaderText", nil)
 }
 
 // CopyHeaderText says "Copy Header Text"
@@ -4657,7 +4645,7 @@ func (msgs Messages) CopyHeaderText() string {
 //
 // Sidebar heading over Super Agent chat conversations.
 func SideChats() string {
-	return i18n.Say(func(l string) string { return In(l).SideChats() })
+	return Catalog.Say("sideChats", nil)
 }
 
 // SideChats says "Chats"
@@ -4671,7 +4659,7 @@ func (msgs Messages) SideChats() string {
 // ChatQueued says "Queued"
 // in the language the app shows.
 func ChatQueued() string {
-	return i18n.Say(func(l string) string { return In(l).ChatQueued() })
+	return Catalog.Say("chatQueued", nil)
 }
 
 // ChatQueued says "Queued"
@@ -4683,7 +4671,7 @@ func (msgs Messages) ChatQueued() string {
 // ChatRename says "Rename chat"
 // in the language the app shows.
 func ChatRename() string {
-	return i18n.Say(func(l string) string { return In(l).ChatRename() })
+	return Catalog.Say("chatRename", nil)
 }
 
 // ChatRename says "Rename chat"
@@ -4695,7 +4683,7 @@ func (msgs Messages) ChatRename() string {
 // ChatClose says "Close session and stop all work"
 // in the language the app shows.
 func ChatClose() string {
-	return i18n.Say(func(l string) string { return In(l).ChatClose() })
+	return Catalog.Say("chatClose", nil)
 }
 
 // ChatClose says "Close session and stop all work"
@@ -4707,7 +4695,7 @@ func (msgs Messages) ChatClose() string {
 // ChatCloseQuestion says "Close this session?"
 // in the language the app shows.
 func ChatCloseQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).ChatCloseQuestion() })
+	return Catalog.Say("chatCloseQuestion", nil)
 }
 
 // ChatCloseQuestion says "Close this session?"
@@ -4719,7 +4707,7 @@ func (msgs Messages) ChatCloseQuestion() string {
 // ChatCloseDetail says "This stops all tasks and workflows in this chat. You can open the chat again to read its history or send a new message."
 // in the language the app shows.
 func ChatCloseDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ChatCloseDetail() })
+	return Catalog.Say("chatCloseDetail", nil)
 }
 
 // ChatCloseDetail says "This stops all tasks and workflows in this chat. You can open the chat again to read its history or send a new message."
@@ -4731,7 +4719,7 @@ func (msgs Messages) ChatCloseDetail() string {
 // ChatTitle says "Chat title"
 // in the language the app shows.
 func ChatTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ChatTitle() })
+	return Catalog.Say("chatTitle", nil)
 }
 
 // ChatTitle says "Chat title"
@@ -4743,7 +4731,7 @@ func (msgs Messages) ChatTitle() string {
 // ChatNotFound says "Chat not found"
 // in the language the app shows.
 func ChatNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).ChatNotFound() })
+	return Catalog.Say("chatNotFound", nil)
 }
 
 // ChatNotFound says "Chat not found"
@@ -4757,7 +4745,7 @@ func (msgs Messages) ChatNotFound() string {
 //
 // Button label to start a new Super Agent chat conversation.
 func ChatNew() string {
-	return i18n.Say(func(l string) string { return In(l).ChatNew() })
+	return Catalog.Say("chatNew", nil)
 }
 
 // ChatNew says "New chat"
@@ -4773,7 +4761,7 @@ func (msgs Messages) ChatNew() string {
 //
 // Fallback title for a chat conversation that has no messages yet.
 func ChatUntitled() string {
-	return i18n.Say(func(l string) string { return In(l).ChatUntitled() })
+	return Catalog.Say("chatUntitled", nil)
 }
 
 // ChatUntitled says "New chat"
@@ -4787,7 +4775,7 @@ func (msgs Messages) ChatUntitled() string {
 // BackTo says "Back to {page}"
 // in the language the app shows.
 func BackTo(page string) string {
-	return i18n.Say(func(l string) string { return In(l).BackTo(page) })
+	return Catalog.Say("backTo", map[string]any{"page": page})
 }
 
 // BackTo says "Back to {page}"
@@ -4801,7 +4789,7 @@ func (msgs Messages) BackTo(page string) string {
 //
 // The tasks of an agent that run now, out of its Max concurrent.
 func RunningOf(running int, limit int) string {
-	return i18n.Say(func(l string) string { return In(l).RunningOf(running, limit) })
+	return Catalog.Say("runningOf", map[string]any{"running": running, "limit": limit})
 }
 
 // RunningOf says "{running} of {limit} running"
@@ -4815,7 +4803,7 @@ func (msgs Messages) RunningOf(running int, limit int) string {
 // QueuedTasks says "{n, plural, one {# task waits in the queue} other {# tasks wait in the queue}}"
 // in the language the app shows.
 func QueuedTasks(n int) string {
-	return i18n.Say(func(l string) string { return In(l).QueuedTasks(n) })
+	return Catalog.Say("queuedTasks", map[string]any{"n": n})
 }
 
 // QueuedTasks says "{n, plural, one {# task waits in the queue} other {# tasks wait in the queue}}"
@@ -4827,7 +4815,7 @@ func (msgs Messages) QueuedTasks(n int) string {
 // UnsavedChanges says "Unsaved changes"
 // in the language the app shows.
 func UnsavedChanges() string {
-	return i18n.Say(func(l string) string { return In(l).UnsavedChanges() })
+	return Catalog.Say("unsavedChanges", nil)
 }
 
 // UnsavedChanges says "Unsaved changes"
@@ -4839,7 +4827,7 @@ func (msgs Messages) UnsavedChanges() string {
 // StepLess says "Less"
 // in the language the app shows.
 func StepLess() string {
-	return i18n.Say(func(l string) string { return In(l).StepLess() })
+	return Catalog.Say("stepLess", nil)
 }
 
 // StepLess says "Less"
@@ -4851,7 +4839,7 @@ func (msgs Messages) StepLess() string {
 // StepMore says "More"
 // in the language the app shows.
 func StepMore() string {
-	return i18n.Say(func(l string) string { return In(l).StepMore() })
+	return Catalog.Say("stepMore", nil)
 }
 
 // StepMore says "More"
@@ -4865,7 +4853,7 @@ func (msgs Messages) StepMore() string {
 //
 // The agents that Solax gives tasks to.
 func AgentsWorkers() string {
-	return i18n.Say(func(l string) string { return In(l).AgentsWorkers() })
+	return Catalog.Say("agentsWorkers", nil)
 }
 
 // AgentsWorkers says "Workers"
@@ -4879,7 +4867,7 @@ func (msgs Messages) AgentsWorkers() string {
 // ColRunning says "Running"
 // in the language the app shows.
 func ColRunning() string {
-	return i18n.Say(func(l string) string { return In(l).ColRunning() })
+	return Catalog.Say("colRunning", nil)
 }
 
 // ColRunning says "Running"
@@ -4891,7 +4879,7 @@ func (msgs Messages) ColRunning() string {
 // AgentIdle says "idle"
 // in the language the app shows.
 func AgentIdle() string {
-	return i18n.Say(func(l string) string { return In(l).AgentIdle() })
+	return Catalog.Say("agentIdle", nil)
 }
 
 // AgentIdle says "idle"
@@ -4903,7 +4891,7 @@ func (msgs Messages) AgentIdle() string {
 // AgentBusy says "busy"
 // in the language the app shows.
 func AgentBusy() string {
-	return i18n.Say(func(l string) string { return In(l).AgentBusy() })
+	return Catalog.Say("agentBusy", nil)
 }
 
 // AgentBusy says "busy"
@@ -4915,7 +4903,7 @@ func (msgs Messages) AgentBusy() string {
 // SectionNow says "Now"
 // in the language the app shows.
 func SectionNow() string {
-	return i18n.Say(func(l string) string { return In(l).SectionNow() })
+	return Catalog.Say("sectionNow", nil)
 }
 
 // SectionNow says "Now"
@@ -4927,7 +4915,7 @@ func (msgs Messages) SectionNow() string {
 // SectionRouting says "Routing"
 // in the language the app shows.
 func SectionRouting() string {
-	return i18n.Say(func(l string) string { return In(l).SectionRouting() })
+	return Catalog.Say("sectionRouting", nil)
 }
 
 // SectionRouting says "Routing"
@@ -4939,7 +4927,7 @@ func (msgs Messages) SectionRouting() string {
 // SectionRecent says "Recent"
 // in the language the app shows.
 func SectionRecent() string {
-	return i18n.Say(func(l string) string { return In(l).SectionRecent() })
+	return Catalog.Say("sectionRecent", nil)
 }
 
 // SectionRecent says "Recent"
@@ -4951,7 +4939,7 @@ func (msgs Messages) SectionRecent() string {
 // WhereItRuns says "Where it runs"
 // in the language the app shows.
 func WhereItRuns() string {
-	return i18n.Say(func(l string) string { return In(l).WhereItRuns() })
+	return Catalog.Say("whereItRuns", nil)
 }
 
 // WhereItRuns says "Where it runs"
@@ -4963,7 +4951,7 @@ func (msgs Messages) WhereItRuns() string {
 // SectionSession says "Session defaults"
 // in the language the app shows.
 func SectionSession() string {
-	return i18n.Say(func(l string) string { return In(l).SectionSession() })
+	return Catalog.Say("sectionSession", nil)
 }
 
 // SectionSession says "Session defaults"
@@ -4975,7 +4963,7 @@ func (msgs Messages) SectionSession() string {
 // SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
 // in the language the app shows.
 func SessionNote() string {
-	return i18n.Say(func(l string) string { return In(l).SessionNote() })
+	return Catalog.Say("sessionNote", nil)
 }
 
 // SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
@@ -4987,7 +4975,7 @@ func (msgs Messages) SessionNote() string {
 // NoDescription says "No description"
 // in the language the app shows.
 func NoDescription() string {
-	return i18n.Say(func(l string) string { return In(l).NoDescription() })
+	return Catalog.Say("noDescription", nil)
 }
 
 // NoDescription says "No description"
@@ -4999,7 +4987,7 @@ func (msgs Messages) NoDescription() string {
 // MachineAsksToJoin says "{name} asks to join"
 // in the language the app shows.
 func MachineAsksToJoin(name string) string {
-	return i18n.Say(func(l string) string { return In(l).MachineAsksToJoin(name) })
+	return Catalog.Say("machineAsksToJoin", map[string]any{"name": name})
 }
 
 // MachineAsksToJoin says "{name} asks to join"
@@ -5011,7 +4999,7 @@ func (msgs Messages) MachineAsksToJoin(name string) string {
 // MachinesAskToJoin says "{n, plural, one {# machine asks to join} other {# machines ask to join}}"
 // in the language the app shows.
 func MachinesAskToJoin(n int) string {
-	return i18n.Say(func(l string) string { return In(l).MachinesAskToJoin(n) })
+	return Catalog.Say("machinesAskToJoin", map[string]any{"n": n})
 }
 
 // MachinesAskToJoin says "{n, plural, one {# machine asks to join} other {# machines ask to join}}"
@@ -5023,7 +5011,7 @@ func (msgs Messages) MachinesAskToJoin(n int) string {
 // PairCodeHelp says "Type the pairing code that \"solax daemon start\" shows on the new machine."
 // in the language the app shows.
 func PairCodeHelp() string {
-	return i18n.Say(func(l string) string { return In(l).PairCodeHelp() })
+	return Catalog.Say("pairCodeHelp", nil)
 }
 
 // PairCodeHelp says "Type the pairing code that \"solax daemon start\" shows on the new machine."
@@ -5035,7 +5023,7 @@ func (msgs Messages) PairCodeHelp() string {
 // AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
 // in the language the app shows.
 func AgentsAndProjects(agents int, projects int) string {
-	return i18n.Say(func(l string) string { return In(l).AgentsAndProjects(agents, projects) })
+	return Catalog.Say("agentsAndProjects", map[string]any{"agents": agents, "projects": projects})
 }
 
 // AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
@@ -5047,7 +5035,7 @@ func (msgs Messages) AgentsAndProjects(agents int, projects int) string {
 // MachinesApproved says "Approved"
 // in the language the app shows.
 func MachinesApproved() string {
-	return i18n.Say(func(l string) string { return In(l).MachinesApproved() })
+	return Catalog.Say("machinesApproved", nil)
 }
 
 // MachinesApproved says "Approved"
@@ -5059,7 +5047,7 @@ func (msgs Messages) MachinesApproved() string {
 // MachinesRevoked says "Revoked"
 // in the language the app shows.
 func MachinesRevoked() string {
-	return i18n.Say(func(l string) string { return In(l).MachinesRevoked() })
+	return Catalog.Say("machinesRevoked", nil)
 }
 
 // MachinesRevoked says "Revoked"
@@ -5071,7 +5059,7 @@ func (msgs Messages) MachinesRevoked() string {
 // AddMachine says "Add a machine"
 // in the language the app shows.
 func AddMachine() string {
-	return i18n.Say(func(l string) string { return In(l).AddMachine() })
+	return Catalog.Say("addMachine", nil)
 }
 
 // AddMachine says "Add a machine"
@@ -5083,7 +5071,7 @@ func (msgs Messages) AddMachine() string {
 // OnThisMac says "On this Mac"
 // in the language the app shows.
 func OnThisMac() string {
-	return i18n.Say(func(l string) string { return In(l).OnThisMac() })
+	return Catalog.Say("onThisMac", nil)
 }
 
 // OnThisMac says "On this Mac"
@@ -5095,7 +5083,7 @@ func (msgs Messages) OnThisMac() string {
 // OnAnotherMachine says "On another machine"
 // in the language the app shows.
 func OnAnotherMachine() string {
-	return i18n.Say(func(l string) string { return In(l).OnAnotherMachine() })
+	return Catalog.Say("onAnotherMachine", nil)
 }
 
 // OnAnotherMachine says "On another machine"
@@ -5107,7 +5095,7 @@ func (msgs Messages) OnAnotherMachine() string {
 // AddMachineNote says "The new machine shows here and asks to join."
 // in the language the app shows.
 func AddMachineNote() string {
-	return i18n.Say(func(l string) string { return In(l).AddMachineNote() })
+	return Catalog.Say("addMachineNote", nil)
 }
 
 // AddMachineNote says "The new machine shows here and asks to join."
@@ -5119,7 +5107,7 @@ func (msgs Messages) AddMachineNote() string {
 // Copy says "Copy"
 // in the language the app shows.
 func Copy() string {
-	return i18n.Say(func(l string) string { return In(l).Copy() })
+	return Catalog.Say("copy", nil)
 }
 
 // Copy says "Copy"
@@ -5131,7 +5119,7 @@ func (msgs Messages) Copy() string {
 // MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
 // in the language the app shows.
 func MachineCLIsNote() string {
-	return i18n.Say(func(l string) string { return In(l).MachineCLIsNote() })
+	return Catalog.Say("machineCLIsNote", nil)
 }
 
 // MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
@@ -5143,7 +5131,7 @@ func (msgs Messages) MachineCLIsNote() string {
 // NewAgentHere says "New agent here"
 // in the language the app shows.
 func NewAgentHere() string {
-	return i18n.Say(func(l string) string { return In(l).NewAgentHere() })
+	return Catalog.Say("newAgentHere", nil)
 }
 
 // NewAgentHere says "New agent here"
@@ -5155,7 +5143,7 @@ func (msgs Messages) NewAgentHere() string {
 // MachineNoAgents says "No agents on this machine yet."
 // in the language the app shows.
 func MachineNoAgents() string {
-	return i18n.Say(func(l string) string { return In(l).MachineNoAgents() })
+	return Catalog.Say("machineNoAgents", nil)
 }
 
 // MachineNoAgents says "No agents on this machine yet."
@@ -5167,7 +5155,7 @@ func (msgs Messages) MachineNoAgents() string {
 // MachineNoProjects says "No projects on this machine yet."
 // in the language the app shows.
 func MachineNoProjects() string {
-	return i18n.Say(func(l string) string { return In(l).MachineNoProjects() })
+	return Catalog.Say("machineNoProjects", nil)
 }
 
 // MachineNoProjects says "No projects on this machine yet."
@@ -5179,7 +5167,7 @@ func (msgs Messages) MachineNoProjects() string {
 // MachineProjectsNote says "Only the agents on this machine can work in its projects."
 // in the language the app shows.
 func MachineProjectsNote() string {
-	return i18n.Say(func(l string) string { return In(l).MachineProjectsNote() })
+	return Catalog.Say("machineProjectsNote", nil)
 }
 
 // MachineProjectsNote says "Only the agents on this machine can work in its projects."
@@ -5191,7 +5179,7 @@ func (msgs Messages) MachineProjectsNote() string {
 // RevokeMachineTitle says "Revoke this machine"
 // in the language the app shows.
 func RevokeMachineTitle() string {
-	return i18n.Say(func(l string) string { return In(l).RevokeMachineTitle() })
+	return Catalog.Say("revokeMachineTitle", nil)
 }
 
 // RevokeMachineTitle says "Revoke this machine"
@@ -5203,7 +5191,7 @@ func (msgs Messages) RevokeMachineTitle() string {
 // RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
 // in the language the app shows.
 func RevokeMachineDetail() string {
-	return i18n.Say(func(l string) string { return In(l).RevokeMachineDetail() })
+	return Catalog.Say("revokeMachineDetail", nil)
 }
 
 // RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
@@ -5215,7 +5203,7 @@ func (msgs Messages) RevokeMachineDetail() string {
 // RevokeMachineQuestion says "Revoke {name}?"
 // in the language the app shows.
 func RevokeMachineQuestion(name string) string {
-	return i18n.Say(func(l string) string { return In(l).RevokeMachineQuestion(name) })
+	return Catalog.Say("revokeMachineQuestion", map[string]any{"name": name})
 }
 
 // RevokeMachineQuestion says "Revoke {name}?"
@@ -5227,7 +5215,7 @@ func (msgs Messages) RevokeMachineQuestion(name string) string {
 // Revoke says "Revoke"
 // in the language the app shows.
 func Revoke() string {
-	return i18n.Say(func(l string) string { return In(l).Revoke() })
+	return Catalog.Say("revoke", nil)
 }
 
 // Revoke says "Revoke"
@@ -5239,7 +5227,7 @@ func (msgs Messages) Revoke() string {
 // SeenAgo says "seen {ago}"
 // in the language the app shows.
 func SeenAgo(ago string) string {
-	return i18n.Say(func(l string) string { return In(l).SeenAgo(ago) })
+	return Catalog.Say("seenAgo", map[string]any{"ago": ago})
 }
 
 // SeenAgo says "seen {ago}"
@@ -5251,7 +5239,7 @@ func (msgs Messages) SeenAgo(ago string) string {
 // MadeBySolax says "Made by Solax"
 // in the language the app shows.
 func MadeBySolax() string {
-	return i18n.Say(func(l string) string { return In(l).MadeBySolax() })
+	return Catalog.Say("madeBySolax", nil)
 }
 
 // MadeBySolax says "Made by Solax"
@@ -5263,7 +5251,7 @@ func (msgs Messages) MadeBySolax() string {
 // ColTasks says "Tasks"
 // in the language the app shows.
 func ColTasks() string {
-	return i18n.Say(func(l string) string { return In(l).ColTasks() })
+	return Catalog.Say("colTasks", nil)
 }
 
 // ColTasks says "Tasks"
@@ -5275,7 +5263,7 @@ func (msgs Messages) ColTasks() string {
 // TaskCount says "{n, plural, one {# task} other {# tasks}}"
 // in the language the app shows.
 func TaskCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).TaskCount(n) })
+	return Catalog.Say("taskCount", map[string]any{"n": n})
 }
 
 // TaskCount says "{n, plural, one {# task} other {# tasks}}"
@@ -5287,7 +5275,7 @@ func (msgs Messages) TaskCount(n int) string {
 // RunningCount says "{n, plural, one {# running} other {# running}}"
 // in the language the app shows.
 func RunningCount(n int) string {
-	return i18n.Say(func(l string) string { return In(l).RunningCount(n) })
+	return Catalog.Say("runningCount", map[string]any{"n": n})
 }
 
 // RunningCount says "{n, plural, one {# running} other {# running}}"
@@ -5299,7 +5287,7 @@ func (msgs Messages) RunningCount(n int) string {
 // SectionProject says "Project"
 // in the language the app shows.
 func SectionProject() string {
-	return i18n.Say(func(l string) string { return In(l).SectionProject() })
+	return Catalog.Say("sectionProject", nil)
 }
 
 // SectionProject says "Project"
@@ -5311,7 +5299,7 @@ func (msgs Messages) SectionProject() string {
 // RemoveTitle says "Remove {name}"
 // in the language the app shows.
 func RemoveTitle(name string) string {
-	return i18n.Say(func(l string) string { return In(l).RemoveTitle(name) })
+	return Catalog.Say("removeTitle", map[string]any{"name": name})
 }
 
 // RemoveTitle says "Remove {name}"
@@ -5323,7 +5311,7 @@ func (msgs Messages) RemoveTitle(name string) string {
 // SessionConfigTitle says "This session"
 // in the language the app shows.
 func SessionConfigTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigTitle() })
+	return Catalog.Say("sessionConfigTitle", nil)
 }
 
 // SessionConfigTitle says "This session"
@@ -5335,7 +5323,7 @@ func (msgs Messages) SessionConfigTitle() string {
 // SessionConfigReset says "Reset"
 // in the language the app shows.
 func SessionConfigReset() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigReset() })
+	return Catalog.Say("sessionConfigReset", nil)
 }
 
 // SessionConfigReset says "Reset"
@@ -5347,7 +5335,7 @@ func (msgs Messages) SessionConfigReset() string {
 // SessionConfigApply says "Apply"
 // in the language the app shows.
 func SessionConfigApply() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigApply() })
+	return Catalog.Say("sessionConfigApply", nil)
 }
 
 // SessionConfigApply says "Apply"
@@ -5359,7 +5347,7 @@ func (msgs Messages) SessionConfigApply() string {
 // SessionConfigDefault says "Default"
 // in the language the app shows.
 func SessionConfigDefault() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigDefault() })
+	return Catalog.Say("sessionConfigDefault", nil)
 }
 
 // SessionConfigDefault says "Default"
@@ -5371,7 +5359,7 @@ func (msgs Messages) SessionConfigDefault() string {
 // SessionConfigDefaultOf says "Default ({value})"
 // in the language the app shows.
 func SessionConfigDefaultOf(value string) string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigDefaultOf(value) })
+	return Catalog.Say("sessionConfigDefaultOf", map[string]any{"value": value})
 }
 
 // SessionConfigDefaultOf says "Default ({value})"
@@ -5383,7 +5371,7 @@ func (msgs Messages) SessionConfigDefaultOf(value string) string {
 // SessionConfigOverride says "Custom"
 // in the language the app shows.
 func SessionConfigOverride() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigOverride() })
+	return Catalog.Say("sessionConfigOverride", nil)
 }
 
 // SessionConfigOverride says "Custom"
@@ -5395,7 +5383,7 @@ func (msgs Messages) SessionConfigOverride() string {
 // SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
 // in the language the app shows.
 func SessionConfigNote() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigNote() })
+	return Catalog.Say("sessionConfigNote", nil)
 }
 
 // SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
@@ -5407,7 +5395,7 @@ func (msgs Messages) SessionConfigNote() string {
 // SessionConfigTip says "Click to change model or effort for this session"
 // in the language the app shows.
 func SessionConfigTip() string {
-	return i18n.Say(func(l string) string { return In(l).SessionConfigTip() })
+	return Catalog.Say("sessionConfigTip", nil)
 }
 
 // SessionConfigTip says "Click to change model or effort for this session"
@@ -5419,7 +5407,7 @@ func (msgs Messages) SessionConfigTip() string {
 // ModelFilterPlaceholder says "Filter or enter model…"
 // in the language the app shows.
 func ModelFilterPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ModelFilterPlaceholder() })
+	return Catalog.Say("modelFilterPlaceholder", nil)
 }
 
 // ModelFilterPlaceholder says "Filter or enter model…"
@@ -5431,7 +5419,7 @@ func (msgs Messages) ModelFilterPlaceholder() string {
 // ModelUseCustom says "Use “{value}”"
 // in the language the app shows.
 func ModelUseCustom(value string) string {
-	return i18n.Say(func(l string) string { return In(l).ModelUseCustom(value) })
+	return Catalog.Say("modelUseCustom", map[string]any{"value": value})
 }
 
 // ModelUseCustom says "Use “{value}”"
@@ -5443,7 +5431,7 @@ func (msgs Messages) ModelUseCustom(value string) string {
 // ModelNoMatch says "No matching models"
 // in the language the app shows.
 func ModelNoMatch() string {
-	return i18n.Say(func(l string) string { return In(l).ModelNoMatch() })
+	return Catalog.Say("modelNoMatch", nil)
 }
 
 // ModelNoMatch says "No matching models"
@@ -5455,7 +5443,7 @@ func (msgs Messages) ModelNoMatch() string {
 // SideEmptyFor says "No tasks for {agent} yet"
 // in the language the app shows.
 func SideEmptyFor(agent string) string {
-	return i18n.Say(func(l string) string { return In(l).SideEmptyFor(agent) })
+	return Catalog.Say("sideEmptyFor", map[string]any{"agent": agent})
 }
 
 // SideEmptyFor says "No tasks for {agent} yet"
@@ -5467,7 +5455,7 @@ func (msgs Messages) SideEmptyFor(agent string) string {
 // SideEmptyInFor says "No tasks for {agent} in {project} yet"
 // in the language the app shows.
 func SideEmptyInFor(agent string, project string) string {
-	return i18n.Say(func(l string) string { return In(l).SideEmptyInFor(agent, project) })
+	return Catalog.Say("sideEmptyInFor", map[string]any{"agent": agent, "project": project})
 }
 
 // SideEmptyInFor says "No tasks for {agent} in {project} yet"
@@ -5479,7 +5467,7 @@ func (msgs Messages) SideEmptyInFor(agent string, project string) string {
 // SideFilterWorkspaces says "Filter by workspace"
 // in the language the app shows.
 func SideFilterWorkspaces() string {
-	return i18n.Say(func(l string) string { return In(l).SideFilterWorkspaces() })
+	return Catalog.Say("sideFilterWorkspaces", nil)
 }
 
 // SideFilterWorkspaces says "Filter by workspace"
@@ -5491,7 +5479,7 @@ func (msgs Messages) SideFilterWorkspaces() string {
 // SideFilterAgents says "Filter by agent"
 // in the language the app shows.
 func SideFilterAgents() string {
-	return i18n.Say(func(l string) string { return In(l).SideFilterAgents() })
+	return Catalog.Say("sideFilterAgents", nil)
 }
 
 // SideFilterAgents says "Filter by agent"
@@ -5503,7 +5491,7 @@ func (msgs Messages) SideFilterAgents() string {
 // ClearFilter says "Clear filter"
 // in the language the app shows.
 func ClearFilter() string {
-	return i18n.Say(func(l string) string { return In(l).ClearFilter() })
+	return Catalog.Say("clearFilter", nil)
 }
 
 // ClearFilter says "Clear filter"
@@ -5517,7 +5505,7 @@ func (msgs Messages) ClearFilter() string {
 //
 // Activity Bar view for Super Agent chat threads.
 func NavChats() string {
-	return i18n.Say(func(l string) string { return In(l).NavChats() })
+	return Catalog.Say("navChats", nil)
 }
 
 // NavChats says "Chats"
@@ -5533,7 +5521,7 @@ func (msgs Messages) NavChats() string {
 //
 // Activity Bar view for coding agent subchats and workflow runs.
 func NavActivity() string {
-	return i18n.Say(func(l string) string { return In(l).NavActivity() })
+	return Catalog.Say("navActivity", nil)
 }
 
 // NavActivity says "Activity"
@@ -5547,7 +5535,7 @@ func (msgs Messages) NavActivity() string {
 // SideChatsSub says "Super Chat · {n}"
 // in the language the app shows.
 func SideChatsSub(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SideChatsSub(n) })
+	return Catalog.Say("sideChatsSub", map[string]any{"n": n})
 }
 
 // SideChatsSub says "Super Chat · {n}"
@@ -5559,7 +5547,7 @@ func (msgs Messages) SideChatsSub(n int) string {
 // SideActivitySub says "agent subchats · {n}"
 // in the language the app shows.
 func SideActivitySub(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SideActivitySub(n) })
+	return Catalog.Say("sideActivitySub", map[string]any{"n": n})
 }
 
 // SideActivitySub says "agent subchats · {n}"
@@ -5571,7 +5559,7 @@ func (msgs Messages) SideActivitySub(n int) string {
 // CommandCenterHint says "Solax — search tasks, agents, commands"
 // in the language the app shows.
 func CommandCenterHint() string {
-	return i18n.Say(func(l string) string { return In(l).CommandCenterHint() })
+	return Catalog.Say("commandCenterHint", nil)
 }
 
 // CommandCenterHint says "Solax — search tasks, agents, commands"
@@ -5583,7 +5571,7 @@ func (msgs Messages) CommandCenterHint() string {
 // StatusWorking says "{n} working"
 // in the language the app shows.
 func StatusWorking(n int) string {
-	return i18n.Say(func(l string) string { return In(l).StatusWorking(n) })
+	return Catalog.Say("statusWorking", map[string]any{"n": n})
 }
 
 // StatusWorking says "{n} working"
@@ -5595,7 +5583,7 @@ func (msgs Messages) StatusWorking(n int) string {
 // StatusNeedsYou says "{n} need you"
 // in the language the app shows.
 func StatusNeedsYou(n int) string {
-	return i18n.Say(func(l string) string { return In(l).StatusNeedsYou(n) })
+	return Catalog.Say("statusNeedsYou", map[string]any{"n": n})
 }
 
 // StatusNeedsYou says "{n} need you"
@@ -5607,7 +5595,7 @@ func (msgs Messages) StatusNeedsYou(n int) string {
 // StatusMachines says "{online}/{total} machines"
 // in the language the app shows.
 func StatusMachines(online int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).StatusMachines(online, total) })
+	return Catalog.Say("statusMachines", map[string]any{"online": online, "total": total})
 }
 
 // StatusMachines says "{online}/{total} machines"
@@ -5619,7 +5607,7 @@ func (msgs Messages) StatusMachines(online int, total int) string {
 // PromoteToTab says "Open in Editor Tab"
 // in the language the app shows.
 func PromoteToTab() string {
-	return i18n.Say(func(l string) string { return In(l).PromoteToTab() })
+	return Catalog.Say("promoteToTab", nil)
 }
 
 // PromoteToTab says "Open in Editor Tab"
@@ -5631,7 +5619,7 @@ func (msgs Messages) PromoteToTab() string {
 // CloseTab says "Close Tab"
 // in the language the app shows.
 func CloseTab() string {
-	return i18n.Say(func(l string) string { return In(l).CloseTab() })
+	return Catalog.Say("closeTab", nil)
 }
 
 // CloseTab says "Close Tab"
@@ -5643,7 +5631,7 @@ func (msgs Messages) CloseTab() string {
 // NoActivityYet says "No agent subchats yet."
 // in the language the app shows.
 func NoActivityYet() string {
-	return i18n.Say(func(l string) string { return In(l).NoActivityYet() })
+	return Catalog.Say("noActivityYet", nil)
 }
 
 // NoActivityYet says "No agent subchats yet."
@@ -5655,7 +5643,7 @@ func (msgs Messages) NoActivityYet() string {
 // NoChatsYet says "No Super Chats yet."
 // in the language the app shows.
 func NoChatsYet() string {
-	return i18n.Say(func(l string) string { return In(l).NoChatsYet() })
+	return Catalog.Say("noChatsYet", nil)
 }
 
 // NoChatsYet says "No Super Chats yet."
@@ -5667,7 +5655,7 @@ func (msgs Messages) NoChatsYet() string {
 // OpenAll says "Open page"
 // in the language the app shows.
 func OpenAll() string {
-	return i18n.Say(func(l string) string { return In(l).OpenAll() })
+	return Catalog.Say("openAll", nil)
 }
 
 // OpenAll says "Open page"
@@ -5679,7 +5667,7 @@ func (msgs Messages) OpenAll() string {
 // SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
 // in the language the app shows.
 func SubchatSteps(n int) string {
-	return i18n.Say(func(l string) string { return In(l).SubchatSteps(n) })
+	return Catalog.Say("subchatSteps", map[string]any{"n": n})
 }
 
 // SubchatSteps says "{n, plural, one {# agent subchat} other {# agent subchats}}"
@@ -5691,7 +5679,7 @@ func (msgs Messages) SubchatSteps(n int) string {
 // SideSuperChat says "Super Chat"
 // in the language the app shows.
 func SideSuperChat() string {
-	return i18n.Say(func(l string) string { return In(l).SideSuperChat() })
+	return Catalog.Say("sideSuperChat", nil)
 }
 
 // SideSuperChat says "Super Chat"
@@ -5703,7 +5691,7 @@ func (msgs Messages) SideSuperChat() string {
 // SideChatsUnifiedSub says "{super} super · {active} active"
 // in the language the app shows.
 func SideChatsUnifiedSub(super int, active int) string {
-	return i18n.Say(func(l string) string { return In(l).SideChatsUnifiedSub(super, active) })
+	return Catalog.Say("sideChatsUnifiedSub", map[string]any{"super": super, "active": active})
 }
 
 // SideChatsUnifiedSub says "{super} super · {active} active"
@@ -5715,7 +5703,7 @@ func (msgs Messages) SideChatsUnifiedSub(super int, active int) string {
 // SideSavedWorkflows says "Saved workflows"
 // in the language the app shows.
 func SideSavedWorkflows() string {
-	return i18n.Say(func(l string) string { return In(l).SideSavedWorkflows() })
+	return Catalog.Say("sideSavedWorkflows", nil)
 }
 
 // SideSavedWorkflows says "Saved workflows"
@@ -5727,7 +5715,7 @@ func (msgs Messages) SideSavedWorkflows() string {
 // PanelInfo says "Info"
 // in the language the app shows.
 func PanelInfo() string {
-	return i18n.Say(func(l string) string { return In(l).PanelInfo() })
+	return Catalog.Say("panelInfo", nil)
 }
 
 // PanelInfo says "Info"
@@ -5739,7 +5727,7 @@ func (msgs Messages) PanelInfo() string {
 // PanelRun says "Run"
 // in the language the app shows.
 func PanelRun() string {
-	return i18n.Say(func(l string) string { return In(l).PanelRun() })
+	return Catalog.Say("panelRun", nil)
 }
 
 // PanelRun says "Run"
@@ -5751,7 +5739,7 @@ func (msgs Messages) PanelRun() string {
 // TaskInfoSection says "Task"
 // in the language the app shows.
 func TaskInfoSection() string {
-	return i18n.Say(func(l string) string { return In(l).TaskInfoSection() })
+	return Catalog.Say("taskInfoSection", nil)
 }
 
 // TaskInfoSection says "Task"
@@ -5763,7 +5751,7 @@ func (msgs Messages) TaskInfoSection() string {
 // TaskDetailsSection says "Details"
 // in the language the app shows.
 func TaskDetailsSection() string {
-	return i18n.Say(func(l string) string { return In(l).TaskDetailsSection() })
+	return Catalog.Say("taskDetailsSection", nil)
 }
 
 // TaskDetailsSection says "Details"
@@ -5775,7 +5763,7 @@ func (msgs Messages) TaskDetailsSection() string {
 // TaskActionsSection says "Actions"
 // in the language the app shows.
 func TaskActionsSection() string {
-	return i18n.Say(func(l string) string { return In(l).TaskActionsSection() })
+	return Catalog.Say("taskActionsSection", nil)
 }
 
 // TaskActionsSection says "Actions"
@@ -5787,7 +5775,7 @@ func (msgs Messages) TaskActionsSection() string {
 // TaskViewTranscript says "View transcript"
 // in the language the app shows.
 func TaskViewTranscript() string {
-	return i18n.Say(func(l string) string { return In(l).TaskViewTranscript() })
+	return Catalog.Say("taskViewTranscript", nil)
 }
 
 // TaskViewTranscript says "View transcript"
@@ -5799,7 +5787,7 @@ func (msgs Messages) TaskViewTranscript() string {
 // TaskFieldAgent says "Agent"
 // in the language the app shows.
 func TaskFieldAgent() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldAgent() })
+	return Catalog.Say("taskFieldAgent", nil)
 }
 
 // TaskFieldAgent says "Agent"
@@ -5811,7 +5799,7 @@ func (msgs Messages) TaskFieldAgent() string {
 // TaskFieldModel says "Model"
 // in the language the app shows.
 func TaskFieldModel() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldModel() })
+	return Catalog.Say("taskFieldModel", nil)
 }
 
 // TaskFieldModel says "Model"
@@ -5823,7 +5811,7 @@ func (msgs Messages) TaskFieldModel() string {
 // TaskFieldProject says "Project"
 // in the language the app shows.
 func TaskFieldProject() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldProject() })
+	return Catalog.Say("taskFieldProject", nil)
 }
 
 // TaskFieldProject says "Project"
@@ -5835,7 +5823,7 @@ func (msgs Messages) TaskFieldProject() string {
 // TaskFieldMachine says "Machine"
 // in the language the app shows.
 func TaskFieldMachine() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldMachine() })
+	return Catalog.Say("taskFieldMachine", nil)
 }
 
 // TaskFieldMachine says "Machine"
@@ -5847,7 +5835,7 @@ func (msgs Messages) TaskFieldMachine() string {
 // TaskFieldStarted says "Started"
 // in the language the app shows.
 func TaskFieldStarted() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldStarted() })
+	return Catalog.Say("taskFieldStarted", nil)
 }
 
 // TaskFieldStarted says "Started"
@@ -5859,7 +5847,7 @@ func (msgs Messages) TaskFieldStarted() string {
 // TaskFieldSession says "Session"
 // in the language the app shows.
 func TaskFieldSession() string {
-	return i18n.Say(func(l string) string { return In(l).TaskFieldSession() })
+	return Catalog.Say("taskFieldSession", nil)
 }
 
 // TaskFieldSession says "Session"

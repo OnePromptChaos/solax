@@ -99,11 +99,7 @@ func (sh *Shell) topIconButton(key string, svg *ui.SVG, label, tip string, activ
 							if m == widget.MarkQuiet {
 								bg = pal.Accent
 							}
-							fg := s.Hex("#ffffff")
-							if m == widget.MarkWarn {
-								fg = s.Hex("#181818")
-							}
-							return s.Of(s.Background(bg), s.TextColor(fg))
+							return s.Of(s.Background(bg), s.TextColor(pal.OnSolid))
 						}),
 					).Children(func() {
 						ui.Text(func() string {
@@ -112,7 +108,7 @@ func (sh *Shell) topIconButton(key string, svg *ui.SVG, label, tip string, activ
 								return "99+"
 							}
 							return strconv.Itoa(n)
-						}).Style(s.FontSize(9.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
+						}).Style(theme.FontSize(9.5), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true))
 					})
 				}, func() {
 					ui.Box().Style(

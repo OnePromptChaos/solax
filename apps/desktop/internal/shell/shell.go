@@ -99,6 +99,7 @@ type Shell struct {
 	look          look
 	themeSig      *ui.Signal[string]
 	appearanceSig *ui.Signal[string]
+	fontSizeSig   *ui.Signal[int]
 	sidebarWidth  *ui.Signal[float32]
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
@@ -132,6 +133,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		look:          l,
 		themeSig:      ui.NewSignal(l.Theme),
 		appearanceSig: ui.NewSignal(l.Appearance),
+		fontSizeSig:   ui.NewSignal(l.FontSize),
 		sidebarWidth:  ui.NewSignal(l.SidebarWidth),
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
@@ -142,6 +144,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		setBadge:      func(int) {},
 	}
 	theme.Set(l.Theme)
+	theme.SetFontSize(l.FontSize)
 	sh.restore()
 	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)

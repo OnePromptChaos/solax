@@ -76,7 +76,7 @@ func (p *Page) sideRow(pr protocol.Project, total, running int, shown func(loc s
 	target := route.Project(pr.ID)
 	selected := func() bool { return shown(target) }
 	row := widget.SideRow("proj-"+pr.ID, selected).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
-		s.Height(0), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
+		s.Height(s.Auto), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(16), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
@@ -84,19 +84,19 @@ func (p *Page) sideRow(pr protocol.Project, total, running int, shown func(loc s
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(pr.Name).Style(
-				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 			ui.Text(pr.Path).Style(
-				s.Font("monospace"), s.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 		})
 		if running > 0 {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				widget.StatusIcon("running", false, 10)
-				ui.Textf("%d", running).Style(s.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
+				ui.Textf("%d", running).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"), s.SingleLine(true))
 			})
 		} else if total > 0 {
-			ui.Textf("%d", total).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+			ui.Textf("%d", total).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	row.OnClick(func() {
@@ -110,7 +110,7 @@ func sideHead(machine string, n int) {
 	ui.Row().Key("phead-"+machine).Style(
 		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
-		ui.Text(machine).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		ui.Textf("%d", n).Style(s.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
 	})
 }

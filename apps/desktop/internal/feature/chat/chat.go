@@ -145,7 +145,7 @@ func (p *Page) View(r *ui.Route) {
 			s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 14, 0, 18), s.Gap(6),
 		).Children(func() {
 			ui.Spacer()
-			ui.Text(subFunc).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
+			ui.Text(subFunc).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
 			ui.Show(func() bool {
 				ch, _ := selected()
 				return ch.ID != ""
@@ -198,7 +198,7 @@ func (p *Page) View(r *ui.Route) {
 		ui.Show(func() bool {
 			_, found := selected()
 			return found || id == ""
-		}, func() { p.empty(ready, rt, st.draft) })
+		}, func() { emptyChat(ready, rt) })
 	})
 
 	widget.PendingTray(widget.PendingSpec{
@@ -300,7 +300,7 @@ func (p *Page) renameDialog(id string, open *ui.Signal[bool], title *ui.Signal[s
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(theme.Overlay))
 		panel.Label(locales.ChatRename()).Style(s.Width(400), s.Padding(20), s.Gap(12), s.Radius(16), s.Background(theme.Popover), theme.Floating())
-		ui.Text(locales.ChatRename()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text))
+		ui.Text(locales.ChatRename()).Style(theme.FontSize(14), s.FontWeight(600), s.TextColor(theme.Text))
 		widget.TextField(title, locales.ChatTitle()).ReadOnly(saving.Get).OnSubmit(save).AutoFocus()
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			widget.Button(locales.Cancel(), widget.PlainButton, saving.Get, func() { open.Set(false) })
@@ -312,18 +312,7 @@ func (p *Page) renameDialog(id string, open *ui.Signal[bool], title *ui.Signal[s
 	})
 }
 
-type suggestion struct {
-	icon *ui.SVG
-	text func() string
-}
-
-var suggestions = []suggestion{
-	{icon.Pencil, locales.ChatSuggestionReadme},
-	{icon.Agent, locales.ChatSuggestionDoing},
-	{icon.Tasks, locales.ChatSuggestionFailed},
-}
-
-func (p *Page) empty(ready *ui.Memo[bool], rt *ui.Router, draft *ui.Signal[string]) {
+func emptyChat(ready *ui.Memo[bool], rt *ui.Router) {
 	ui.Show(func() bool { return !ready.Get() }, func() {
 		widget.EmptyState(widget.EmptySpec{
 			Icon: icon.Sparkles, Title: locales.ChatNoSolaxTitle(),
@@ -336,43 +325,15 @@ func (p *Page) empty(ready *ui.Memo[bool], rt *ui.Router, draft *ui.Signal[strin
 		})
 	}, func() {
 		ui.Column().Key("empty").Style(
-			s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, widget.Gutter, 14, widget.Gutter),
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, widget.Gutter),
+			s.Align(s.Center), s.Justify(s.Center), s.Gap(10),
 		).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
-				ui.Icon(icon.Sparkles).Style(s.Width(28), s.Height(28), s.TextColor(theme.Text), s.Margin(0, 0, 6, 0))
-				ui.Text(locales.ChatEmptyTitle()).Style(s.FontSize(26), s.FontWeight(600), s.TextColor(theme.Text), s.TextAlign(s.Center))
-				ui.Text(locales.ChatEmptyDetail()).Style(
-					s.FontSize(14), s.TextColor(theme.TextMuted), s.MaxWidth(440), s.TextAlign(s.Center), s.LineHeight(1.45),
-				)
-			})
-			ui.Row().Style(s.Justify(s.Center)).Children(func() {
-				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(10), s.Align(s.Stretch)).Children(func() {
-					for i, sg := range suggestions {
-						p.suggestionCard(i, sg, draft)
-					}
-				})
-			})
+			ui.Icon(icon.Sparkles).Style(s.Width(28), s.Height(28), s.TextColor(theme.Text), s.Margin(0, 0, 6, 0))
+			ui.Text(locales.ChatEmptyTitle()).Style(theme.FontSize(26), s.FontWeight(600), s.TextColor(theme.Text), s.TextAlign(s.Center))
+			ui.Text(locales.ChatEmptyDetail()).Style(
+				theme.FontSize(14), s.TextColor(theme.TextMuted), s.MaxWidth(440), s.TextAlign(s.Center), s.LineHeight(1.45),
+			)
 		})
-	})
-}
-
-func (p *Page) suggestionCard(i int, sg suggestion, draft *ui.Signal[string]) {
-	txt := sg.text()
-	ui.ButtonBase().Key(i).Label(txt).Style(
-		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Direction(s.Vertical),
-		s.Align(s.Start), s.Justify(s.Start), s.Padding(12, 14), s.Gap(8), s.Radius(14),
-		s.BorderWidth(1), s.BorderColor(theme.Divider),
-		s.Dynamic(func() s.Attr {
-			return s.Hover(s.Background(theme.For().RowHover))
-		}),
-	).Children(func() {
-		ui.Icon(sg.icon).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted))
-		ui.Text(txt).Style(
-			s.FontSize(13), s.LineHeight(1.4), s.TextColor(theme.Text), s.TextAlign(s.Start),
-			s.MaxLines(2), s.Ellipsis("…"),
-		)
-	}).OnClick(func() {
-		draft.Set(txt)
 	})
 }
 

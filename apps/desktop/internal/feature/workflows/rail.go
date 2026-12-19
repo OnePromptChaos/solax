@@ -161,8 +161,8 @@ func phaseStrip(tl timeline) {
 					}
 					widget.StatusIcon(iconState(stCopy), stCopy == "done", 20)
 				})
-				ui.Text(ph.title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW))
-				ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(metaInk), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW))
+				ui.Text(ph.title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW))
+				ui.Text(meta).Style(theme.FontSize(11.5), s.TextColor(metaInk), s.FontFeatures("tnum"), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(stationW))
 			})
 		}
 	})
@@ -235,7 +235,7 @@ func (p *Page) railRow(tl timeline, i int, it railItem, rt *ui.Router) {
 			case railLoop:
 				label, m := loopChip(it.loop)
 				ui.Row().Style(s.Height(44), s.Gap(8), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
-					ui.Text(loopName(it.loop)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+					ui.Text(loopName(it.loop)).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 					widget.Chip(label, m)
 				})
 			case railStage:
@@ -292,10 +292,10 @@ func (p *Page) railPhaseRow(tl timeline, it railItem) {
 		r = ui.Row().Key("phase-" + ph.title)
 	}
 	r.Style(s.Height(36), s.Gap(10), s.Align(s.Center), s.Padding(0, 10), s.Radius(8)).Children(func() {
-		ui.Text(ph.title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		ui.Text(meta).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(ph.title).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Text(meta).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		if len(ph.steps) == 0 && ph.detail != "" {
-			ui.Text(ph.detail).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(ph.detail).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		}
 		if foldable {
 			ui.Spacer()
@@ -332,7 +332,7 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 	round := func() {
 		if step.round > 0 {
 			ui.Textf("R%d", step.round).Style(
-				s.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+				theme.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 			)
 		}
 	}
@@ -350,14 +350,14 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 			round()
 			ui.Icon(kindIcon(step.Kind)).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			ui.Text(label).Style(
-				s.FontSize(13), s.TextColor(func() s.Color { return theme.For().Text.Alpha(0.85) }),
+				theme.FontSize(13), s.TextColor(func() s.Color { return theme.For().Text.Alpha(0.85) }),
 				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 			)
 			if agent != "" {
 				widget.Chip(agent, widget.MarkQuiet)
 			}
 			ui.Text(stepTime(tl, step)).Style(
-				s.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+				theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 				s.SingleLine(true), s.Width(60), s.TextAlign(s.End), s.NoShrink(true),
 			)
 		})
@@ -393,7 +393,7 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 			if step.state == "ask" {
 				title = locales.WorkflowWaitsForAnswer()
 			}
-			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(title).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			if agent != "" {
 				widget.Chip(agent, widget.MarkQuiet)
 			}
@@ -405,11 +405,11 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 				activityLine(act, stCopy)
 			}
 		case "ask":
-			ui.Text(label).Selectable().Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted))
+			ui.Text(label).Selectable().Style(theme.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.TextMuted))
 		case "failed":
 			if msg := stepError(step); msg != "" {
 				ui.Text(msg).Selectable().Style(
-					s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(theme.Danger),
+					s.Font("monospace"), theme.FontSize(11.5), s.LineHeight(1.5), s.TextColor(theme.Danger),
 					s.Padding(8, 10), s.Radius(8), s.Background(theme.DangerBg),
 				)
 			}
@@ -428,7 +428,7 @@ func (p *Page) railStepRow(tl timeline, step tlStep, rt *ui.Router) {
 }
 
 func liveTime(tl timeline, step tlStep, state string, colored bool) {
-	ui.Box().Style(s.Width(64), s.Height(16), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Style(s.Width(64), theme.TextHeight(16), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		pal := theme.Peek(p.Theme())
 		if step.waiting() {
 			p.AnimationFrameRate(2)
@@ -437,14 +437,14 @@ func liveTime(tl timeline, step tlStep, state string, colored bool) {
 		if colored {
 			col = stateColor(pal, state)
 		}
-		l := p.ShapeText(span(tl.to(step, p.Now())-step.from), s.FontSize(12), 0)
+		l := p.ShapeText(span(tl.to(step, p.Now())-step.from), theme.PaintFontSize(12), 0)
 		p.Text(l, r.X+r.W-l.Width, r.Y+(r.H-l.Height)/2, col)
 	})
 }
 
 func activityLine(act, state string) {
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Text("› "+act).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.Text("› "+act).Selectable().Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.Box().Style(s.Width(6), s.Height(13), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 			pal := theme.Peek(p.Theme())
 			p.AnimationFrameRate(2)
@@ -458,7 +458,7 @@ func activityLine(act, state string) {
 func (p *Page) railStageRow(tl timeline, stage []tlStep, rt *ui.Router) {
 	ui.Column().Style(s.Gap(4), s.Padding(0, 0, 8, 0)).Children(func() {
 		ui.Row().Style(s.Height(26), s.Gap(6), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
-			ui.Text(locales.WorkflowParallel(len(stage))).Style(s.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
+			ui.Text(locales.WorkflowParallel(len(stage))).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
 		})
 		ui.Row().Style(s.Gap(10), s.Align(s.Start), s.Padding(0, 0, 0, 10)).Children(func() {
 			for _, step := range stage {
@@ -488,9 +488,9 @@ func (p *Page) miniCard(tl timeline, step tlStep, rt *ui.Router) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			widget.StatusIcon(iconState(step.state), false, 14)
 			if step.round > 0 {
-				ui.Textf("R%d", step.round).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+				ui.Textf("R%d", step.round).Style(theme.FontSize(10.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 			}
-			ui.Text(label).Style(s.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Text(label).Style(theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, 22)).Children(func() {
 			if agent != "" {

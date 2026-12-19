@@ -21,7 +21,7 @@ func (s *Shell) Start(ready func()) {
 		s.sendNote, s.setBadge, s.badge = s.systemNote, mygo.App.SetBadgeCount, -1
 		s.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title: "Solax", Width: 1360, Height: 860, MinWidth: 960, MinHeight: 520,
-			StateKey: "main", Vibrancy: mygo.VibrancySidebar, Content: ui.View(s.View),
+			StateKey: "main", Content: ui.View(s.View),
 		}))
 		s.win.OnFocus(func() { s.Update(func() { s.setFocused(true) }) })
 		s.win.OnBlur(func() { s.Update(func() { s.setFocused(false) }) })

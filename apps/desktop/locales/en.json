@@ -90,18 +90,6 @@
   "@runtimeModelTip": {
     "description": "Tooltip of the runtime, model and reasoning effort of an agent, next to the send button."
   },
-  "chatSuggestionReadme": "Ask coder to add a README to the repo",
-  "@chatSuggestionReadme": {
-    "description": "Sent to Solax as is when clicked."
-  },
-  "chatSuggestionDoing": "What are my agents doing?",
-  "@chatSuggestionDoing": {
-    "description": "Sent to Solax as is when clicked."
-  },
-  "chatSuggestionFailed": "Which tasks failed today?",
-  "@chatSuggestionFailed": {
-    "description": "Sent to Solax as is when clicked."
-  },
   "chatNoSolaxTitle": "Solax is not set up yet",
   "chatNoSolaxDetail": "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your machines, or choose the agent that is Solax.",
   "chatEmptyTitle": "What should your agents do?",
@@ -184,7 +172,7 @@
   "inUse": "In use",
   "look": "Look",
   "theme": "Theme",
-  "themeHelp": "Graphite is the default. The others are Kero's themes.",
+  "themeHelp": "Both themes support light and dark modes.",
   "appearance": "Appearance",
   "appearanceSystem": "System",
   "@appearanceSystem": {
@@ -192,6 +180,16 @@
   },
   "appearanceLight": "Light",
   "appearanceDark": "Dark",
+  "fontSize": "Font size",
+  "fontSizeHelp": "Adjust text across the app. The default is {size} pt.",
+  "@fontSizeHelp": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "resetFontSize": "Reset",
   "language": "Language",
   "languageSystem": "System",
   "@languageSystem": {

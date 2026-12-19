@@ -478,6 +478,85 @@ func TestRunNotifications(t *testing.T) {
 	}
 }
 
+func TestThemeSwitch(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	store := profileStore()
+	store.Write(lookSection, look{Theme: "monochrome", Appearance: "dark", SidebarWidth: 310})
+	sh := newShell(store)
+	tt := ui.NewTester(sh.LookView, 640, 460)
+	if !tt.HasText("GitHub") || theme.Name() != theme.GitHub {
+		t.Fatalf("old theme did not fall back to GitHub: %v", tt.Texts())
+	}
+	for _, label := range []string{"GitHub", "VS Code Default"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	got := loadLook(store)
+	if theme.Name() != theme.VSCode || got.Theme != theme.VSCode || got.Appearance != "dark" || got.SidebarWidth != 310 {
+		t.Fatalf("look after theme change = %+v", got)
+	}
+	checkClean(t, tt)
+}
+
+func TestFontSizeSetting(t *testing.T) {
+	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
+	path := filepath.Join(t.TempDir(), "app.json")
+	noPost := func(func()) {}
+	store := local.New(path, noPost)
+	sh := newShell(store)
+	tt := ui.NewTester(sh.LookView, 640, 480)
+	if !tt.HasText("12") || sh.look.FontSize != 12 {
+		t.Fatalf("default font size = %d", sh.look.FontSize)
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click(locales.StepMore())
+	click(locales.StepMore())
+	if !tt.HasText("14") || theme.BaseFontSize() != 14 {
+		t.Fatal("the new font size was not applied")
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLook(local.New(path, noPost)).FontSize; got != 14 {
+		t.Fatalf("saved font size = %d", got)
+	}
+	click(locales.StepLess())
+	click(locales.StepLess())
+	if theme.BaseFontSize() != 12 {
+		t.Fatal("the font size did not decrease")
+	}
+	click(locales.StepLess())
+	if theme.BaseFontSize() != theme.MinFontSize {
+		t.Fatal("the minimum font size is not available")
+	}
+	for i := theme.MinFontSize; i < theme.MaxFontSize; i++ {
+		click(locales.StepMore())
+	}
+	if theme.BaseFontSize() != theme.MaxFontSize {
+		t.Fatal("the maximum font size is not available")
+	}
+	tt.Resize(280, 720)
+	tt.Frame()
+	help, hasHelp := tt.Find(locales.FontSizeHelp(theme.DefaultFontSize))
+	reset, hasReset := tt.Find(locales.ResetFontSize())
+	if !hasHelp || !hasReset || reset.Y < help.Y+help.H {
+		t.Fatalf("narrow settings layout: help = %+v, reset = %+v", help, reset)
+	}
+	click(locales.ResetFontSize())
+	if !tt.HasText("12") || theme.BaseFontSize() != 12 || loadLook(store).FontSize != 12 {
+		t.Fatal("reset did not restore the default font size")
+	}
+	checkClean(t, tt)
+}
+
 func TestLookRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.json")
 	noPost := func(func()) {}
@@ -711,6 +790,78 @@ func TestPanelWidth(t *testing.T) {
 			t.Errorf("panelWidth(%v, %v) leaves the middle %v", tc.room, tc.wanted, tc.room-got)
 		}
 	}
+}
+
+func TestTopBarAlignment(t *testing.T) {
+	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
+	sh := newShell(profileStore())
+	sh.Handle("palette.open", func() {})
+	tt := ui.NewTester(sh.View, 1360, 700)
+	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 68})
+	action, _ := actions.Find("palette.open")
+	for _, width := range []float32{1360, 960} {
+		tt.Resize(width, 700)
+		for _, size := range []int{theme.MinFontSize, theme.DefaultFontSize, theme.MaxFontSize} {
+			theme.SetFontSize(size)
+			settle(tt)
+			title, ok := tt.Find(locales.NavChat())
+			if !ok || title.X != 88 {
+				t.Fatalf("title after the window controls = %+v", title)
+			}
+			button, foundButton := tt.Find(locales.GoTo())
+			hint, foundHint := tt.Find(locales.CommandCenterHint())
+			key, foundKey := tt.Find(actions.Glyphs(action.Keys))
+			if !foundButton || !foundHint || !foundKey || hint.X+hint.W >= key.X {
+				t.Fatalf("invalid search layout: button=%+v hint=%+v key=%+v", button, hint, key)
+			}
+			if dx := button.Center().X - width/2; dx < 49.5 || dx > 50.5 {
+				t.Fatalf("width %v, font %d: search bar offset = %v, want 50", width, size, dx)
+			}
+			if dx := hint.Center().X - button.Center().X; dx < -0.5 || dx > 0.5 {
+				t.Fatalf("width %v, font %d: search text offset = %v", width, size, dx)
+			}
+		}
+	}
+	checkClean(t, tt)
+}
+
+func TestPaneGaps(t *testing.T) {
+	const winW = 1360
+	sh := newShell(profileStore())
+	tt := ui.NewTester(sh.View, winW, 700)
+	sh.Open(route.Task("tsk_1"))
+	settle(tt)
+
+	for _, scale := range []int{1, 2} {
+		tt.SetScale(float32(scale))
+		img := tt.Image()
+		for _, start := range []int{stagePad + defaultSidebar, winW - stagePad - defaultPanel - paneGap} {
+			left, right, y := start*scale, (start+paneGap)*scale, 300*scale
+			gap := img.RGBAAt(left, y)
+			for x := left + 1; x < right; x++ {
+				if img.RGBAAt(x, y) != gap {
+					t.Fatalf("scale %d: uneven gap at x=%d", scale, x)
+				}
+			}
+			for _, edge := range []struct{ x, step int }{{left - 1, -1}, {right, 1}} {
+				line := img.RGBAAt(edge.x, y)
+				fill := img.RGBAAt(edge.x+edge.step, y)
+				if line == gap || line == fill || fill != img.RGBAAt(edge.x+2*edge.step, y) {
+					t.Fatalf("scale %d: expected a one-pixel border at x=%d", scale, edge.x)
+				}
+			}
+		}
+	}
+	for _, center := range []float32{stagePad + defaultSidebar + paneGap/2, winW - stagePad - defaultPanel - paneGap/2} {
+		for _, offset := range []float32{-4, 0, 4} {
+			tt.MoveTo(ui.Point{X: center + offset, Y: 300})
+			tt.Frame()
+			if tt.Cursor() != s.CursorResizeColumn {
+				t.Fatalf("resize cursor missing at x=%v", center+offset)
+			}
+		}
+	}
+	checkClean(t, tt)
 }
 
 func TestPanelResizeDrag(t *testing.T) {

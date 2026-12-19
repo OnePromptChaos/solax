@@ -514,13 +514,13 @@ func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 				limit := p.limit.value.Get()
 				widget.Slots(limit, w.running, true)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(locales.RunningOf(w.running, limit)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"))
+					ui.Text(locales.RunningOf(w.running, limit)).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.FontFeatures("tnum"))
 					if w.queued > 0 {
-						ui.Text(locales.QueuedTasks(w.queued)).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted))
+						ui.Text(locales.QueuedTasks(w.queued)).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted))
 					}
 				})
 			})
-			ui.Text(locales.FieldMaxConcurrent()).Style(s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(locales.FieldMaxConcurrent()).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			widget.Stepper(p.limit.value, 1, max(maxLimit, p.limit.base.Peek()), p.limit.busy.Get, func(int) {
 				p.saveMaxConcurrent(agent())
 			})
@@ -775,9 +775,9 @@ func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 	).Children(func() {
 		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(k).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
+			ui.Text(k).Style(theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
 			if note != "" {
-				attrs := []s.Attr{s.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0)}
+				attrs := []s.Attr{theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0)}
 				if pr.OK {
 					attrs = append(attrs, s.Font("monospace"))
 				}

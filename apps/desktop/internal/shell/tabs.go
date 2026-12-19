@@ -101,7 +101,7 @@ func (sh *Shell) Tabs() []string { return slices.Clone(sh.tabs.Peek()) }
 func (sh *Shell) tabBar(remRev *ui.Signal[uint64]) {
 	ui.Row().Key("tabs").Style(
 		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 10, 0, 10), s.Gap(4),
-		s.Background(s.Transparent),
+		s.Background(theme.Chrome),
 		s.Overflow(s.ClipX),
 	).Children(func() {
 		sh.tabPills(remRev)
@@ -132,7 +132,7 @@ func (sh *Shell) tabPill(loc string, active, canClose bool) {
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+				return s.Of(s.Background(pal.ActiveTab), s.TextColor(pal.Text))
 			}
 			return s.Of(
 				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
@@ -170,7 +170,7 @@ func (sh *Shell) tabPill(loc string, active, canClose bool) {
 				weight = s.FontWeight(500)
 			}
 			ui.Text(info.title).Style(
-				s.FontSize(12.5), weight, s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				theme.FontSize(12.5), weight, s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 		}).OnClick(func() {
 			if sh.Location() != target {

@@ -143,7 +143,7 @@ func (p *Page) connChip(rev *ui.Signal[uint64]) {
 	}).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		widget.DotDynamic(mark)
 		ui.Text(func() string { return text.StateWord(conn.Get().State) }).Style(
-			s.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true),
+			theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true),
 		)
 	})
 }

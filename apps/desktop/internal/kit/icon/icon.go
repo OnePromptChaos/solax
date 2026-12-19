@@ -20,6 +20,12 @@ func load(name string) *ui.SVG {
 }
 
 var (
+	NavChat      = load("nav-chat")
+	NavWorkflows = load("nav-workflows")
+	NavAgents    = load("nav-agents")
+	NavProjects  = load("nav-projects")
+	NavMachines  = load("nav-machines")
+
 	Sidebar    = load("f7-sidebar-left")
 	Panel      = load("f7-sidebar-right")
 	Back       = load("f7-chevron-left")
@@ -37,14 +43,14 @@ var (
 	Bell       = load("f7-bell")
 	Play       = load("f7-play")
 	Tasks      = load("f7-list-bullet-indent")
-	Workflow = load("f7-flowchart")
-	Agent    = load("meteor-terminal")
-	Machine  = load("f7-desktopcomputer")
-	Plus     = load("f7-plus")
-	Minus    = load("f7-minus")
-	Close    = load("f7-xmark")
-	Folder   = load("f7-folder")
-	All      = load("f7-square-grid-2x2")
+	Workflow   = load("f7-flowchart")
+	Agent      = load("meteor-terminal")
+	Machine    = load("f7-desktopcomputer")
+	Plus       = load("f7-plus")
+	Minus      = load("f7-minus")
+	Close      = load("f7-xmark")
+	Folder     = load("f7-folder")
+	All        = load("f7-square-grid-2x2")
 
 	Question = load("f7-question-circle")
 	Clock    = load("f7-clock")
