@@ -24,8 +24,14 @@ paths:
   /v1/machines/{machine}: { delete: { summary: Revoke the token of a machine } }
   /v1/agents:
     get: { summary: List agents }
-    post: { summary: Create an agent (client token) }
+    post: { summary: Create an agent with a Unicode name unique on its machine }
   /v1/agents/{agent}:
+    parameters:
+      - name: agent
+        in: path
+        required: true
+        schema: { type: string }
+        description: Use the agent ID or a name that identifies one active agent across all machines.
     patch: { summary: Change an agent (client token) }
     delete: { summary: Delete an agent (client token) }
   /v1/projects:

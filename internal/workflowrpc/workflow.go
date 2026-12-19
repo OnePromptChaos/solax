@@ -120,7 +120,9 @@ type AgentsResult struct {
 }
 
 type AgentInfo struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
+	MachineID   string `json:"machineId"`
 	Machine     string `json:"machine"`
 	Runtime     string `json:"runtime"`
 	Online      bool   `json:"online"`

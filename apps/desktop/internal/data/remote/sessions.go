@@ -179,21 +179,11 @@ func (s *State) SuperCommands(ch protocol.Chat) []command.Command {
 }
 
 func (s *State) TaskCommands(j protocol.Task) []command.Command {
-	ag, ok := s.taskAgent(j)
+	ag, ok := s.TaskAgent(j)
 	if !ok {
 		return command.Filter(s.sessionCommands(s.key("task", j.ID, j.SessionID)), command.ScopeAll)
 	}
 	return command.Filter(s.commandsFor(ag, s.key("task", j.ID, j.SessionID)), command.ScopeAll)
-}
-
-func (s *State) taskAgent(j protocol.Task) (protocol.Agent, bool) {
-	i := slices.IndexFunc(s.data.agents, func(a protocol.Agent) bool {
-		return (j.AgentID != "" && a.ID == j.AgentID) || a.Name == j.Agent
-	})
-	if i < 0 {
-		return protocol.Agent{}, false
-	}
-	return s.data.agents[i], true
 }
 
 func (s *State) commandsFor(ag protocol.Agent, sessionID string) []command.Command {
@@ -225,7 +215,7 @@ func (s *State) SuperCanSteer() bool {
 }
 
 func (s *State) TaskCanSteer(j protocol.Task) bool {
-	ag, ok := s.taskAgent(j)
+	ag, ok := s.TaskAgent(j)
 	return ok && s.runtimeCaps(ag).Native[protocol.ModeSteer]
 }
 

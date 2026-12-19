@@ -43,8 +43,7 @@ CREATE TABLE agents (
   created_at     DATETIME NOT NULL DEFAULT '0001-01-01 00:00:00+00:00',
   instructions   TEXT NOT NULL DEFAULT '',
   max_concurrent INTEGER NOT NULL DEFAULT 1,
-  effort         TEXT NOT NULL DEFAULT '',
-  UNIQUE (machine_id, name)
+  effort         TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE chats (
@@ -250,7 +249,7 @@ CREATE TABLE workflows (
   chat_id      TEXT NOT NULL DEFAULT ''
 , generation INTEGER NOT NULL DEFAULT 0);
 
-CREATE UNIQUE INDEX agents_live_name ON agents(name) WHERE deleted = 0;
+CREATE UNIQUE INDEX agents_live_name ON agents(name, machine_id) WHERE deleted = 0;
 
 CREATE INDEX chats_default ON chats(owner_id, created_at, id);
 

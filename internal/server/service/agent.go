@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
@@ -39,7 +41,7 @@ type AgentPatch struct {
 	Super         *bool
 }
 
-var agentName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var runtimeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agent, error) {
 	if err := requireCaller(a); err != nil {
@@ -49,10 +51,13 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 		return model.Agent{}, fmt.Errorf("%w: only the user can set up the Super Agent", errs.ErrForbidden)
 	}
 	spec.Name = strings.TrimSpace(spec.Name)
-	if !agentName.MatchString(spec.Name) {
-		return model.Agent{}, fmt.Errorf("%w: agent name must match %s", errs.ErrInvalid, agentName)
+	if spec.Name == "" {
+		return model.Agent{}, fmt.Errorf("%w: agent name is required", errs.ErrInvalid)
 	}
-	if !agentName.MatchString(string(spec.Runtime)) {
+	if !utf8.ValidString(spec.Name) || strings.IndexFunc(spec.Name, unicode.IsControl) >= 0 {
+		return model.Agent{}, fmt.Errorf("%w: agent name must be valid UTF-8 without control characters", errs.ErrInvalid)
+	}
+	if !runtimeName.MatchString(string(spec.Runtime)) {
 		return model.Agent{}, fmt.Errorf("%w: runtime must be one of %s, or one that the machine reports", errs.ErrInvalid, kindList())
 	}
 	switch {
@@ -71,8 +76,8 @@ func CreateAgent(ctx context.Context, a model.Actor, spec AgentSpec) (model.Agen
 			return fmt.Errorf("%w: runtime %q: machine %s does not report it; the built-in runtimes are %s",
 				errs.ErrInvalid, spec.Runtime, m.Name, kindList())
 		}
-		if _, err := tx.GetAgentByName(ctx, spec.Name); err == nil {
-			return fmt.Errorf("%w: agent %q exists", errs.ErrConflict, spec.Name)
+		if _, err := tx.GetAgentByName(ctx, m.ID, spec.Name); err == nil {
+			return fmt.Errorf("%w: agent %q already exists on machine %q", errs.ErrConflict, spec.Name, m.Name)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -191,12 +196,27 @@ func resolveMachine(ctx context.Context, db *model.Queries, a model.Actor, ref s
 }
 
 func resolveAgentRef(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Agent, error) {
-	ref = strings.TrimPrefix(strings.TrimSpace(ref), "@")
-	ag, err := db.FindAgent(ctx, a.OwnerID, ref)
-	if err != nil {
-		return model.Agent{}, fmt.Errorf("agent %q: %w", ref, model.DBError(err))
+	ref = strings.TrimSpace(ref)
+	matches, err := db.FindAgents(ctx, a.OwnerID, ref)
+	if err == nil && len(matches) == 0 && strings.HasPrefix(ref, "@") {
+		ref = strings.TrimPrefix(ref, "@")
+		matches, err = db.FindAgents(ctx, a.OwnerID, ref)
 	}
-	return ag, nil
+	if err != nil {
+		return model.Agent{}, err
+	}
+	switch len(matches) {
+	case 0:
+		return model.Agent{}, fmt.Errorf("agent %q: %w", ref, errs.ErrNotFound)
+	case 1:
+		return matches[0].Agent, nil
+	}
+	choices := make([]string, 0, len(matches))
+	for _, match := range matches {
+		choices = append(choices, fmt.Sprintf("%q (%s)", match.MachineName, match.Agent.ID))
+	}
+	return model.Agent{}, fmt.Errorf("%w: agent %q exists on multiple machines. Use an agent ID from %s",
+		errs.ErrInvalid, ref, strings.Join(choices, ", "))
 }
 
 type AgentView struct {

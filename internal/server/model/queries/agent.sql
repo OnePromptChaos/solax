@@ -2,12 +2,14 @@
 SELECT * FROM agents WHERE id = ?;
 
 -- name: GetAgentByName :one
-SELECT * FROM agents WHERE name = ? AND deleted = 0;
+SELECT * FROM agents WHERE machine_id = ? AND name = ? AND deleted = 0;
 
--- name: FindAgent :one
-SELECT a.* FROM agents a JOIN machines m ON m.id = a.machine_id
+-- name: FindAgents :many
+SELECT sqlc.embed(a), m.name AS machine_name FROM agents a JOIN machines m ON m.id = a.machine_id
 WHERE m.owner_id = sqlc.arg(owner_id) AND a.deleted = 0
-  AND (a.id = sqlc.arg(ref) OR a.name = sqlc.arg(ref));
+  AND (a.id = sqlc.arg(ref) OR (a.name = sqlc.arg(ref)
+       AND NOT EXISTS (SELECT 1 FROM agents WHERE id = sqlc.arg(ref))))
+ORDER BY m.name, a.id;
 
 -- name: SuperAgent :one
 SELECT * FROM agents WHERE role = 'super' AND deleted = 0 ORDER BY name LIMIT 1;
@@ -16,7 +18,7 @@ SELECT * FROM agents WHERE role = 'super' AND deleted = 0 ORDER BY name LIMIT 1;
 UPDATE agents SET role = '' WHERE role = 'super' AND deleted = 0;
 
 -- name: ListAgents :many
-SELECT * FROM agents WHERE deleted = 0 ORDER BY name;
+SELECT * FROM agents WHERE deleted = 0 ORDER BY name, machine_id;
 
 -- name: SaveAgent :exec
 INSERT INTO agents (id, machine_id, name, runtime, role, model, description, options,

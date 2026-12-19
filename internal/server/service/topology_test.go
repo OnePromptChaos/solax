@@ -192,8 +192,9 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "linux", Name: "backend", Runtime: protocol.KindCodex})
-	is(t, err, errs.ErrConflict)
+	if _, err = service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "linux", Name: "backend", Runtime: protocol.KindCodex}); err != nil {
+		t.Fatal(err)
+	}
 	machines, _ := service.Machines(ctx, e.human)
 	if len(machines) != 2 || other.Online {
 		t.Fatalf("machines = %+v", machines)
@@ -208,6 +209,89 @@ func TestMachineConnectedStoresRuntimes(t *testing.T) {
 	if machines[0].Online {
 		t.Fatal("still online after disconnect")
 	}
+}
+
+func TestAgentNames(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	e.machine(t, "mac", 'a')
+	add := func(name string) (model.Agent, error) {
+		return service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: "mac", Name: name, Runtime: protocol.KindClaude})
+	}
+	for _, name := range []string{"", "  \t ", "bad\x00name", "bad\nname", "bad\x7fname", "\xff"} {
+		if _, err := add(name); !errors.Is(err, errs.ErrInvalid) {
+			t.Errorf("create %q: %v", name, err)
+		}
+	}
+	for _, name := range []string{"Go Reviewer", "go reviewer", "架构师 🦀", "42_Fix+Test", strings.Repeat("x", 64)} {
+		ag, err := add("  " + name + "　")
+		if err != nil || ag.Name != name {
+			t.Fatalf("create %q: got %q, %v", name, ag.Name, err)
+		}
+		task, err := dispatchTask(ctx, e.human, "@"+name, "", "review")
+		if err != nil || task.AgentID != ag.ID {
+			t.Fatalf("dispatch to %q: got %q, %v", name, task.AgentID, err)
+		}
+	}
+	literal, err := add("@Go Reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, err := dispatchTask(ctx, e.human, literal.Name, "", "review"); err != nil || task.AgentID != literal.ID {
+		t.Fatalf("literal @ name: got %q, %v", task.AgentID, err)
+	}
+	if _, err := add(literal.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.UpdateAgent(ctx, e.human, literal.ID, service.AgentPatch{}); err != nil || got.ID != literal.ID {
+		t.Fatalf("ID must take priority over a name: got %q, %v", got.ID, err)
+	}
+	if err := service.DeleteAgent(ctx, e.human, literal.ID); err != nil {
+		t.Fatal(err)
+	}
+	is(t, service.DeleteAgent(ctx, e.human, literal.ID), errs.ErrNotFound)
+}
+
+func TestAgentNamesPerMachine(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	mac := e.machine(t, "mac", 'a')
+	linux := e.machine(t, "linux", 'b')
+	const name = "Go 助手 🦀"
+	add := func(machine string) model.Agent {
+		t.Helper()
+		ag, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: machine, Name: name, Runtime: protocol.KindClaude})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ag
+	}
+	first, second := add(mac.ID), add(linux.ID)
+	_, err := service.CreateAgent(ctx, e.human, service.AgentSpec{Machine: mac.Name, Name: " " + name, Runtime: protocol.KindCodex})
+	is(t, err, errs.ErrConflict)
+	_, err = dispatchTask(ctx, e.human, name, "", "check")
+	is(t, err, errs.ErrInvalid)
+	for _, part := range []string{mac.Name, linux.Name, first.ID, second.ID} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("missing %q in %v", part, err)
+		}
+	}
+	_, err = service.UpdateAgent(ctx, e.human, name, service.AgentPatch{})
+	is(t, err, errs.ErrInvalid)
+	is(t, service.DeleteAgent(ctx, e.human, "@"+name), errs.ErrInvalid)
+	for _, ag := range []model.Agent{first, second} {
+		task, err := dispatchTask(ctx, e.human, ag.ID, "", "check")
+		if err != nil || task.AgentID != ag.ID {
+			t.Fatalf("dispatch to %s: got %q, %v", ag.ID, task.AgentID, err)
+		}
+	}
+	if err := service.DeleteAgent(ctx, e.human, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.UpdateAgent(ctx, e.human, name, service.AgentPatch{}); err != nil || got.ID != second.ID {
+		t.Fatalf("remaining agent: got %q, %v", got.ID, err)
+	}
+	add(mac.ID)
 }
 
 func TestCreateAgentRuntimes(t *testing.T) {

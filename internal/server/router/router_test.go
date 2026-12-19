@@ -94,6 +94,17 @@ func TestTopologyOverHTTP(t *testing.T) {
 			t.Fatalf("create agent %s: %v", a.Name, err)
 		}
 	}
+	const name = "/Go + 审查/🦀 ?#%2F"
+	created, err := c.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: reg.MachineID, Name: name, Runtime: protocol.KindCodex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{}); err != nil || got.ID != created.ID {
+		t.Fatalf("update %q: %+v, %v", name, got, err)
+	}
+	if err := c.DeleteAgent(ctx, name); err != nil {
+		t.Fatal(err)
+	}
 	machines, err := c.Machines(ctx)
 	if err != nil || len(machines) != 2 {
 		t.Fatalf("machines = %+v, %v", machines, err)

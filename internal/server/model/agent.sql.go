@@ -21,31 +21,55 @@ func (q *Queries) ClearSuper(ctx context.Context) error {
 	return err
 }
 
-const findAgent = `-- name: FindAgent :one
-SELECT a.id, a.machine_id, a.name, a.runtime, a.role, a.model, a.description, a.options, a.deleted, a.created_at, a.instructions, a.max_concurrent, a.effort FROM agents a JOIN machines m ON m.id = a.machine_id
+const findAgents = `-- name: FindAgents :many
+SELECT a.id, a.machine_id, a.name, a.runtime, a.role, a.model, a.description, a.options, a.deleted, a.created_at, a.instructions, a.max_concurrent, a.effort, m.name AS machine_name FROM agents a JOIN machines m ON m.id = a.machine_id
 WHERE m.owner_id = ?1 AND a.deleted = 0
-  AND (a.id = ?2 OR a.name = ?2)
+  AND (a.id = ?2 OR (a.name = ?2
+       AND NOT EXISTS (SELECT 1 FROM agents WHERE id = ?2)))
+ORDER BY m.name, a.id
 `
 
-func (q *Queries) FindAgent(ctx context.Context, ownerID string, ref string) (Agent, error) {
-	row := q.db.QueryRowContext(ctx, findAgent, ownerID, ref)
-	var i Agent
-	err := row.Scan(
-		&i.ID,
-		&i.MachineID,
-		&i.Name,
-		&i.Runtime,
-		&i.Role,
-		&i.Model,
-		&i.Description,
-		&i.Options,
-		&i.Deleted,
-		&i.CreatedAt,
-		&i.Instructions,
-		&i.MaxConcurrent,
-		&i.Effort,
-	)
-	return i, err
+type FindAgentsRow struct {
+	Agent       Agent
+	MachineName string
+}
+
+func (q *Queries) FindAgents(ctx context.Context, ownerID string, ref string) ([]FindAgentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, findAgents, ownerID, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAgentsRow
+	for rows.Next() {
+		var i FindAgentsRow
+		if err := rows.Scan(
+			&i.Agent.ID,
+			&i.Agent.MachineID,
+			&i.Agent.Name,
+			&i.Agent.Runtime,
+			&i.Agent.Role,
+			&i.Agent.Model,
+			&i.Agent.Description,
+			&i.Agent.Options,
+			&i.Agent.Deleted,
+			&i.Agent.CreatedAt,
+			&i.Agent.Instructions,
+			&i.Agent.MaxConcurrent,
+			&i.Agent.Effort,
+			&i.MachineName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAgent = `-- name: GetAgent :one
@@ -74,11 +98,11 @@ func (q *Queries) GetAgent(ctx context.Context, id string) (Agent, error) {
 }
 
 const getAgentByName = `-- name: GetAgentByName :one
-SELECT id, machine_id, name, runtime, role, model, description, options, deleted, created_at, instructions, max_concurrent, effort FROM agents WHERE name = ? AND deleted = 0
+SELECT id, machine_id, name, runtime, role, model, description, options, deleted, created_at, instructions, max_concurrent, effort FROM agents WHERE machine_id = ? AND name = ? AND deleted = 0
 `
 
-func (q *Queries) GetAgentByName(ctx context.Context, name string) (Agent, error) {
-	row := q.db.QueryRowContext(ctx, getAgentByName, name)
+func (q *Queries) GetAgentByName(ctx context.Context, machineID string, name string) (Agent, error) {
+	row := q.db.QueryRowContext(ctx, getAgentByName, machineID, name)
 	var i Agent
 	err := row.Scan(
 		&i.ID,
@@ -99,7 +123,7 @@ func (q *Queries) GetAgentByName(ctx context.Context, name string) (Agent, error
 }
 
 const listAgents = `-- name: ListAgents :many
-SELECT id, machine_id, name, runtime, role, model, description, options, deleted, created_at, instructions, max_concurrent, effort FROM agents WHERE deleted = 0 ORDER BY name
+SELECT id, machine_id, name, runtime, role, model, description, options, deleted, created_at, instructions, max_concurrent, effort FROM agents WHERE deleted = 0 ORDER BY name, machine_id
 `
 
 func (q *Queries) ListAgents(ctx context.Context) ([]Agent, error) {

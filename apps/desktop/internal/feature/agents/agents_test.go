@@ -100,7 +100,7 @@ func TestList(t *testing.T) {
 	}
 
 	h.click(t, "coder")
-	if h.rt.Location() != route.Agent("coder") || !h.tt.HasText(locales.AgentMakeSolax()) || !h.tt.HasText(locales.FieldInstructions()) {
+	if h.rt.Location() != route.Agent("a1") || !h.tt.HasText(locales.AgentMakeSolax()) || !h.tt.HasText(locales.FieldInstructions()) {
 		t.Fatalf("coder did not open at %q: %q", h.rt.Location(), h.tt.Texts())
 	}
 	h.rt.Back()
@@ -131,7 +131,7 @@ func TestEmpty(t *testing.T) {
 }
 
 func TestStaleName(t *testing.T) {
-	h := open(t, sample(), route.Agent("coder"))
+	h := open(t, sample(), route.Agent("a1"))
 	h.rt.Replace(route.Agent("ghost"))
 	h.tt.Frame()
 	h.tt.Frame()
@@ -141,7 +141,7 @@ func TestStaleName(t *testing.T) {
 }
 
 func TestNow(t *testing.T) {
-	h := open(t, sample(), route.Agent("coder"))
+	h := open(t, sample(), route.Agent("a1"))
 	for _, want := range []string{locales.RunningOf(1, 4), locales.QueuedTasks(1), "Add a README", "Update the CLI help", locales.SectionRecent(), "Fix the flaky test"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the page of coder has no %q: %q", want, h.tt.Texts())
@@ -151,13 +151,13 @@ func TestNow(t *testing.T) {
 		t.Errorf("the page of coder shows a task of reviewer: %q", h.tt.Texts())
 	}
 	h.click(t, "Add a README")
-	if !slices.Equal(h.opened, []string{route.Task("tsk_1")}) || h.rt.Location() != route.Agent("coder") {
+	if !slices.Equal(h.opened, []string{route.Task("tsk_1")}) || h.rt.Location() != route.Agent("a1") {
 		t.Fatalf("a task row opened %q, main at %q", h.opened, h.rt.Location())
 	}
 }
 
 func TestDetailEdits(t *testing.T) {
-	h := open(t, sample(), route.Agent("reviewer"))
+	h := open(t, sample(), route.Agent("a3"))
 	p, tt := h.p, h.tt
 	if p.draft.instr.Peek() != reviewerText || p.draft.model.Peek() != "claude-sonnet-4-6" || p.draft.desc.Peek() != "Reviews Go" || p.effort.value.Peek() != "high" || tt.HasText(locales.UnsavedChanges()) {
 		t.Fatalf("draft = %q/%q/%q effort = %q save bar shown = %v", p.draft.model.Peek(), p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek(), tt.HasText(locales.UnsavedChanges()))
@@ -189,7 +189,7 @@ func TestDetailEdits(t *testing.T) {
 		t.Fatalf("offline effort save: errors %v, busy %v, effort %q", errs, p.effort.busy.Peek(), p.effort.value.Peek())
 	}
 
-	h.rt.Replace(route.Agent("coder"))
+	h.rt.Replace(route.Agent("a1"))
 	tt.Frame()
 	if p.draft.agent != "a1" || p.draft.instr.Peek() != "" || p.draft.desc.Peek() != "Writes code" || p.effort.value.Peek() != "" {
 		t.Fatalf("draft of coder = %q/%q/%q effort = %q", p.draft.agent, p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek())
@@ -197,7 +197,7 @@ func TestDetailEdits(t *testing.T) {
 }
 
 func TestMaxConcurrent(t *testing.T) {
-	h := open(t, sample(), route.Agent("coder"))
+	h := open(t, sample(), route.Agent("a1"))
 	p := h.p
 	if p.limit.value.Peek() != 4 {
 		t.Fatalf("limit = %d, want 4", p.limit.value.Peek())
@@ -211,7 +211,7 @@ func TestMaxConcurrent(t *testing.T) {
 }
 
 func TestRemoveAsks(t *testing.T) {
-	h := open(t, sample(), route.Agent("coder"))
+	h := open(t, sample(), route.Agent("a1"))
 	h.click(t, locales.AgentRemove())
 	if !h.tt.HasText(locales.AgentRemoveQuestion("coder")) {
 		t.Fatalf("no question: %q", h.tt.Texts())
@@ -229,7 +229,7 @@ func TestNewForm(t *testing.T) {
 	if h.rt.Location() != route.NewAgent {
 		t.Fatalf("New agent opened %q", h.rt.Location())
 	}
-	if p.form.machine.Peek() != "mbp" || p.form.runtime.Peek() != "claude" || p.form.limit.Peek() != 4 {
+	if p.form.machine.Peek() != "mac_1" || p.form.runtime.Peek() != "claude" || p.form.limit.Peek() != 4 {
 		t.Fatalf("form = %q/%q/%d, want the approved machine, ready runtime and default limit 4", p.form.machine.Peek(), p.form.runtime.Peek(), p.form.limit.Peek())
 	}
 	h.click(t, "codex")
@@ -258,22 +258,54 @@ func TestNewForm(t *testing.T) {
 	}
 }
 
+func TestSameNameOnTwoMachines(t *testing.T) {
+	s := sample()
+	s.Agents = append(s.Agents, protocol.Agent{ID: "a4", Name: "coder", Machine: "dgx0", MachineID: "mac_3", Runtime: "codex"})
+	s.Tasks[0].AgentID = "a1"
+	s.Tasks[1].AgentID = "a4"
+	h := open(t, s, route.Agent("a4"))
+	if h.p.draft.agent != "a4" || !h.tt.HasText("coder · dgx0") {
+		t.Fatalf("wrong agent page: %q", h.tt.Texts())
+	}
+	if tasks := h.p.tasksOf("a4"); len(tasks) != 1 || tasks[0].ID != "tsk_2" {
+		t.Fatalf("tasks = %+v", tasks)
+	}
+	if load := h.p.load(); load["a4"] != (work{queued: 1}) || load["a1"] != (work{running: 1}) {
+		t.Fatalf("load = %+v", load)
+	}
+	if a, ok := h.p.rem.TaskAgent(s.Tasks[1]); !ok || a.ID != "a4" {
+		t.Fatalf("task agent = %+v", a)
+	}
+	if _, ok := h.p.rem.TaskAgent(s.Tasks[2]); ok {
+		t.Fatal("matched a task with an ambiguous name")
+	}
+	h.click(t, locales.AgentRemove())
+	if !h.tt.HasText(locales.AgentRemoveQuestion("coder · dgx0")) {
+		t.Fatalf("missing machine in confirmation: %q", h.tt.Texts())
+	}
+}
+
 func TestNewAgentOn(t *testing.T) {
-	h := open(t, sample(), route.NewAgentOn("dgx0"))
-	if f := h.p.form; f.machine.Peek() != "dgx0" || f.runtime.Peek() != "codex" {
+	s := sample()
+	s.Machines[0].Name = "dgx0"
+	h := open(t, s, route.NewAgentOn("mac_3"))
+	if label := machineLabel(s.Machines, "mac_3"); label != "dgx0 · mac_3" {
+		t.Fatalf("machine label = %q", label)
+	}
+	if f := h.p.form; f.machine.Peek() != "mac_3" || f.runtime.Peek() != "codex" {
 		t.Fatalf("form = %q/%q, want dgx0 and its ready runtime", f.machine.Peek(), f.runtime.Peek())
 	}
 }
 
 func TestRuntimes(t *testing.T) {
 	machines := sample().Machines
-	if got := readyRuntimes(probesOf(machines, "mbp")); !slices.Equal(got, []protocol.Kind{"claude"}) {
+	if got := readyRuntimes(probesOf(machines, "mac_1")); !slices.Equal(got, []protocol.Kind{"claude"}) {
 		t.Fatalf("ready runtimes of mbp = %q", got)
 	}
-	if got := readyRuntimes(probesOf(machines, "build-box")); len(got) < 2 || !slices.Contains(got, "claude") {
+	if got := readyRuntimes(probesOf(machines, "mac_2")); len(got) < 2 || !slices.Contains(got, "claude") {
 		t.Fatalf("a machine with no report gives %q, want the builtin kinds", got)
 	}
-	if got := approved(machines); !slices.Equal(got, []string{"mbp", "dgx0"}) {
+	if got := approved(machines); !slices.Equal(got, []string{"mac_1", "mac_3"}) {
 		t.Fatalf("approved = %q", got)
 	}
 }

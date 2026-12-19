@@ -63,7 +63,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 		ui.Column().Style(s.Padding(12, 16, 24, 16), s.Gap(16)).Children(func() {
 			ui.Dynamic(func() {
 				j := task()
-				ag, hasAg := agentOf(j, p.rem.Agents())
+				ag, hasAg := p.rem.TaskAgent(j)
 				proj, hasProj := projectOf(j, p.rem.Projects())
 				mac, hasMac := machineOf(ag, p.rem.Machines())
 				rm := p.rem.TaskModel(j)

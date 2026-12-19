@@ -244,8 +244,8 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 		if q.Get("new") != "" {
 			return tabInfo{title: locales.NewAgent(), svg: icon.Agent}
 		}
-		if name := q.Get("name"); name != "" {
-			return tabInfo{title: name, svg: icon.Agent}
+		if a, ok := sh.rem.AgentByID(q.Get("id")); ok {
+			return tabInfo{title: sh.rem.AgentLabel(a), svg: icon.Agent}
 		}
 		return tabInfo{title: locales.NavAgents(), svg: icon.Agent}
 	case p == route.Projects:

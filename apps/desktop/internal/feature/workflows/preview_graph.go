@@ -852,7 +852,7 @@ func bpStepSubtitle(st workflowplan.Step, as agentStatus) string {
 			if as.Online {
 				status = locales.Online()
 			}
-			return fmt.Sprintf("%s · %s · %s", st.Agent, as.Agent.Runtime, status)
+			return fmt.Sprintf("%s · %s · %s", as.Agent.Name, as.Agent.Runtime, status)
 		}
 		return st.Agent + " · " + locales.WorkflowAgentMissing()
 	case workflowplan.KindAsk:

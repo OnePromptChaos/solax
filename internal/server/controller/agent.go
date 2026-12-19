@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -33,7 +34,7 @@ func UpdateAgent(c *gin.Context) {
 	if !bind(c, &r) {
 		return
 	}
-	ag, err := service.UpdateAgent(c.Request.Context(), middleware.Actor(c), c.Param("agent"), service.AgentPatch{
+	ag, err := service.UpdateAgent(c.Request.Context(), middleware.Actor(c), strings.TrimPrefix(c.Param("agent"), "/"), service.AgentPatch{
 		Description: r.Description, Instructions: r.Instructions, Model: r.Model, Effort: r.Effort, Options: r.Options,
 		MaxConcurrent: r.MaxConcurrent, Super: r.Super,
 	})
@@ -56,5 +57,5 @@ func replyAgent(c *gin.Context, code int, ag model.Agent, err error) {
 }
 
 func DeleteAgent(c *gin.Context) {
-	reply(c, http.StatusNoContent, nil, service.DeleteAgent(c.Request.Context(), middleware.Actor(c), c.Param("agent")))
+	reply(c, http.StatusNoContent, nil, service.DeleteAgent(c.Request.Context(), middleware.Actor(c), strings.TrimPrefix(c.Param("agent"), "/")))
 }

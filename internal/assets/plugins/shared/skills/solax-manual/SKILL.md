@@ -29,7 +29,7 @@ When the user asks in natural language to create an agent on this machine or ano
 2. Select the target machine by name or ID. Always pass `--machine <machine>` explicitly so the command never falls back to the Super Agent's own machine by mistake.
 3. Verify the machine is `approved`, `online`, and reports the requested runtime (built-in `claude`, `codex`, `pi`, or a reported `claude_compatible` fork). If not, stop and tell the user what is missing; cite exact setup commands from [references/machines.md](references/machines.md).
 4. Map the user's request to flags (details in [references/agents.md](references/agents.md)):
-   - `<name>`: lowercase `[a-z][a-z0-9-]{0,31}` (must be unique across all active agents).
+   - Use a Unicode name that is unique on the target machine. Quote the name as one shell argument.
    - `--machine <name-or-id>`: target machine.
    - `--runtime <runtime>`: runtime reported on that machine.
    - `--model <model>`: optional model override.

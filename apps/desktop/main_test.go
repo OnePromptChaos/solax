@@ -172,7 +172,7 @@ func TestSidebarExplorers(t *testing.T) {
 		t.Fatalf("agents sidebar missing items: %q", tt.Texts())
 	}
 	mustClick(t, tt, "coder")
-	if cn.sh.Location() != route.Agent("coder") {
+	if cn.sh.Location() != route.Agent("a1") {
 		t.Fatalf("clicking coder in sidebar opened %q", cn.sh.Location())
 	}
 

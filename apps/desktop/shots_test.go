@@ -76,7 +76,7 @@ func TestShots(t *testing.T) {
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
 			},
 			"agents":          func(cn *connector) { cn.sh.Replace(route.Agents) },
-			"agent":           func(cn *connector) { cn.sh.Replace(route.Agent("coder")) },
+			"agent":           func(cn *connector) { cn.sh.Replace(route.Agent("a1")) },
 			"agent-new":       func(cn *connector) { cn.sh.Replace(route.Agents) },
 			"projects":        func(cn *connector) { cn.sh.Replace(route.Projects) },
 			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects) },
@@ -156,13 +156,13 @@ func TestShots(t *testing.T) {
 			},
 			"workbench-chats": func(cn *connector) {
 				cn.sh.ShowView("chats")
-				cn.sh.Open(route.Agent("coder"))
+				cn.sh.Open(route.Agent("a1"))
 				cn.sh.Open(route.Chat)
 				cn.sh.Open(route.Task("tsk_1"))
 			},
 			"workbench-agents": func(cn *connector) {
 				cn.sh.ShowView("agents")
-				cn.sh.Open(route.Agent("coder"))
+				cn.sh.Open(route.Agent("a1"))
 				cn.sh.Open(route.Task("tsk_1"))
 			},
 			"workbench-promoted": func(cn *connector) {

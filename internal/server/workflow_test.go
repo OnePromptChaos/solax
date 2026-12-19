@@ -612,7 +612,7 @@ func TestWorkflowTasksBeyondSlotLimit(t *testing.T) {
 export async function run(wf) {
   const agents = await wf.agents();
   const tasks = await wf.parallel(Array.from({length: 10}, (_, i) =>
-    () => wf.task(agents[0].name, "update item " + i)));
+    () => wf.task(agents[0].id, "update item " + i)));
   return tasks.map(task => task.sessionId);
 }`})
 	if err != nil {

@@ -30,7 +30,7 @@ func (s *State) ChatModel(ch protocol.Chat) RuntimeModel {
 // TaskModel returns the runtime, model, and effort for the given task session,
 // including whether either value overrides the task agent's default config.
 func (s *State) TaskModel(j protocol.Task) RuntimeModel {
-	ag, _ := s.taskAgent(j)
+	ag, _ := s.TaskAgent(j)
 	return s.modelFor(ag, s.key("task", j.ID, j.SessionID))
 }
 
@@ -45,7 +45,7 @@ func (s *State) ChatModels(_ protocol.Chat) []protocol.ModelInfo {
 
 // TaskModels returns the probed models for the task agent's runtime on its machine.
 func (s *State) TaskModels(j protocol.Task) []protocol.ModelInfo {
-	ag, ok := s.taskAgent(j)
+	ag, ok := s.TaskAgent(j)
 	if !ok {
 		return nil
 	}
@@ -93,7 +93,7 @@ func (s *State) CanConfigureTask(j protocol.Task) bool {
 	if j.ID == "" || j.State == protocol.TaskCancelled {
 		return false
 	}
-	ag, ok := s.taskAgent(j)
+	ag, ok := s.TaskAgent(j)
 	if !ok || !ag.Runtime.SupportsSessionConfig() {
 		return false
 	}
