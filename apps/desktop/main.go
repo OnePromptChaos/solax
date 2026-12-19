@@ -22,7 +22,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/workflows"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
@@ -95,7 +94,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		Actions: chatPage.SidebarActions,
 		View: func(shown func(loc string) bool) {
 			chatPage.SidebarSection(shown)
-			ui.Box().Style(s.Height(1), s.Margin(8, 4, 4, 4), s.Background(theme.Divider), s.NoShrink(true))
+			ui.Box().Style(s.Height(6), s.NoShrink(true))
 			side.ViewMain(shown)
 		},
 		Dock: side.Dock,

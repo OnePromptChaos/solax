@@ -116,7 +116,7 @@ var darkPalette = Palette{
 }
 
 var graphiteLight = Palette{
-	backdrop:    s.Hex("#f5f5f5"),
+	backdrop:    s.Hex("#efefef"),
 	Rail:        s.Hex("#efefef"),
 	StatusBg:    s.Hex("#efefef"),
 	Text:        s.Hex("#0d0d0d"),
@@ -127,9 +127,9 @@ var graphiteLight = Palette{
 	RowShadow:   s.RGBA(0, 0, 0, 0.06),
 
 	Card:        s.Hex("#ffffff"),
-	cardShadow:  s.RGBA(0, 0, 0, 0.06),
+	cardShadow:  s.RGBA(0, 0, 0, 0.05),
 	floatShadow: s.RGBA(0, 0, 0, 0.12),
-	Divider:     s.RGBA(0, 0, 0, 0.08),
+	Divider:     s.RGBA(0, 0, 0, 0.065),
 	Chip:        s.RGBA(0, 0, 0, 0.045),
 	Panel:       s.RGBA(0, 0, 0, 0.015),
 	Composer:    s.Hex("#ffffff"),
@@ -152,23 +152,23 @@ var graphiteLight = Palette{
 
 var graphiteDark = Palette{
 	Dark:        true,
-	backdrop:    s.Hex("#1f1f1f"),
-	Rail:        s.Hex("#171717"),
-	StatusBg:    s.Hex("#161616"),
+	backdrop:    s.Hex("#121214"),
+	Rail:        s.Hex("#121214"),
+	StatusBg:    s.Hex("#121214"),
 	Text:        s.Hex("#ececec"),
 	TextMuted:   s.Hex("#a3a3a3"),
 	TextFaint:   s.Hex("#6f6f6f"),
 	RowHover:    s.RGBA(255, 255, 255, 0.045),
-	RowSelected: s.RGBA(255, 255, 255, 0.08),
+	RowSelected: s.RGBA(255, 255, 255, 0.085),
 	RowShadow:   s.RGBA(0, 0, 0, 0.25),
 
-	Card:        s.Hex("#181818"),
-	cardShadow:  s.RGBA(0, 0, 0, 0.35),
+	Card:        s.Hex("#1a1a1d"),
+	cardShadow:  s.RGBA(0, 0, 0, 0.28),
 	floatShadow: s.RGBA(0, 0, 0, 0.5),
-	Divider:     s.RGBA(255, 255, 255, 0.075),
+	Divider:     s.RGBA(255, 255, 255, 0.06),
 	Chip:        s.RGBA(255, 255, 255, 0.065),
-	Panel:       s.RGBA(255, 255, 255, 0.02),
-	Composer:    s.Hex("#212121"),
+	Panel:       s.RGBA(255, 255, 255, 0.025),
+	Composer:    s.Hex("#222226"),
 
 	Control:      s.Hex("#2e2e2e"),
 	ControlHover: s.Hex("#373737"),
@@ -465,6 +465,19 @@ func UI(base *ui.Theme, pal *Palette) *ui.Theme {
 	t.Inverse = pal.Done
 	t.InverseText = pal.OnDone
 	return &t
+}
+
+func PaneCard() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		pal := For()
+		return s.Of(
+			s.Radius(10),
+			s.Background(pal.Card),
+			s.BorderWidth(1),
+			s.BorderColor(pal.Divider),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: pal.cardShadow}),
+		)
+	})
 }
 
 func Floating() s.Attr {

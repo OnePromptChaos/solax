@@ -15,7 +15,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const StatusBarH = 24
+const StatusBarH = 26
 
 func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 	conn := ui.NewMemo(func() remote.Conn {
@@ -53,8 +53,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 
 	ui.Row().Key("statusbar").Style(
 		s.Height(StatusBarH), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 12), s.Gap(12),
-		s.Background(theme.StatusBg),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
+		s.Background(s.Transparent),
 	).Children(func() {
 		sh.statusItem("conn", func() string {
 			cn := conn.Get()

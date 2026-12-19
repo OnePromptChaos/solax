@@ -14,6 +14,11 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
+const (
+	stagePad = 6
+	paneGap  = 6
+)
+
 var sidebarMotion = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.25, 1, 0.5, 1)}
 
 type routers struct {
@@ -39,12 +44,16 @@ func (sh *Shell) View() {
 		return sideW.Get() / w
 	})
 	full := ui.NewMemo(func() float32 {
-		winW := winSize.Get().Width
+		winW := winSize.Get().Width - 2*stagePad
 		wanted := sh.panelWidthSig.Get()
 		if sh.panel.wide.Get() {
 			wanted = winW
 		}
-		return panelWidth(winW-sideW.Get(), wanted)
+		gap := float32(paneGap)
+		if sideW.Get() > 0 {
+			gap += paneGap
+		}
+		return panelWidth(winW-sideW.Get()-gap, wanted)
 	})
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
@@ -57,7 +66,7 @@ func (sh *Shell) View() {
 			PanelHasBar:   len(sh.views) > 0,
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return winSize.Get().Width - sideW.Get() - panelW.Get() },
+			MainWidth:     func() float32 { return winSize.Get().Width - 2*stagePad - sideW.Get() - panelW.Get() },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
@@ -93,15 +102,24 @@ func (sh *Shell) View() {
 		root.Children(func() {
 			sh.topbar(tb, winSize, mainPath, remRev)
 
-			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			ui.Row().Key("workbench").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Padding(0, stagePad)).Children(func() {
 				ui.Row().Key("sidebar").Style(
 					s.Width(func() s.Length { return s.Px(sideW.Get()) }),
-					s.NoShrink(true), s.Align(s.Stretch), s.Overflow(s.ClipX),
+					s.NoShrink(true), s.Align(s.Stretch),
+					s.Dynamic(func() s.Attr {
+						shw := shown.Get()
+						m := s.Margin(0, round(paneGap*shw), 0, 0)
+						if shw < 0.999 {
+							return s.Of(m, s.Overflow(s.ClipX))
+						}
+						return m
+					}),
 				).Children(func() {
 					ui.Show(func() bool { return sideW.Get() > 0 }, func() {
 						ui.Column().Style(
 							s.Width(func() s.Length { return s.Px(sh.sidebarWidth.Get()) }),
-							s.NoShrink(true),
+							s.NoShrink(true), s.Overflow(s.Clip),
+							theme.PaneCard(),
 							s.Dynamic(func() s.Attr {
 								return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
 							}),
@@ -112,13 +130,8 @@ func (sh *Shell) View() {
 
 				ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					ui.Column().Key("pane").Style(
-						s.Grow(1), s.MinHeight(0), s.Background(theme.Card), s.Overflow(s.Clip),
-						s.Dynamic(func() s.Attr {
-							if sideW.Get() > 0 {
-								return s.Of(s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.For().Divider))
-							}
-							return s.BorderWidth(0)
-						}),
+						s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
+						theme.PaneCard(),
 					).Children(func() {
 						if len(sh.views) > 0 {
 							sh.tabBar(remRev)
@@ -137,14 +150,23 @@ func (sh *Shell) View() {
 					ui.Row().Key("panel").Style(
 						s.Width(func() s.Length { return s.Px(panelW.Get()) }),
 						s.NoShrink(true), s.Align(s.Stretch),
+						s.Dynamic(func() s.Attr {
+							return s.Margin(0, 0, 0, round(paneGap*unit(panelAnim.Get())))
+						}),
 					).Children(func() {
 						ui.Row().Style(
-							s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ClipX),
+							s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch),
+							s.Dynamic(func() s.Attr {
+								if unit(panelAnim.Get()) < 0.999 {
+									return s.Overflow(s.ClipX)
+								}
+								return s.Attr{}
+							}),
 						).Children(func() {
 							ui.Column().Style(
 								s.Width(func() s.Length { return s.Px(full.Get()) }),
-								s.NoShrink(true), s.Background(theme.Card),
-								s.BorderWidth(0, 0, 0, 1), s.BorderColor(theme.Divider), s.Overflow(s.Clip),
+								s.NoShrink(true), s.Overflow(s.Clip),
+								theme.PaneCard(),
 							).Children(func() {
 								if len(sh.views) > 0 {
 									sh.panelBar(remRev)
@@ -159,7 +181,13 @@ func (sh *Shell) View() {
 							})
 						})
 						ui.Show(func() bool { return sh.panel.shown.Get() }, func() {
-							sh.panelHandle(full, func() float32 { return winSize.Peek().Width - sideW.Peek() })
+							sh.panelHandle(full, func() float32 {
+								gap := float32(paneGap)
+								if sideW.Peek() > 0 {
+									gap += paneGap
+								}
+								return winSize.Peek().Width - 2*stagePad - sideW.Peek() - gap
+							})
 						})
 					})
 				})
@@ -289,7 +317,7 @@ func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.Pointe
 		onPointer(ev, dragging)
 	}).Children(func() {
 		ui.Box().PassThrough(true).Style(
-			s.Width(2), s.Height(s.Fill),
+			s.Width(2), s.Height(s.Fill), s.Margin(10, 0), s.Radius(1),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				switch {
@@ -307,7 +335,7 @@ func (sh *Shell) resizeBar(key string, left float32, onPointer func(ev ui.Pointe
 
 func (sh *Shell) resizeHandle() {
 	var startX, startW float32
-	sh.resizeBar("resize", -4, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("resize", -7, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {
@@ -344,7 +372,7 @@ func panelWidth(room, wanted float32) float32 {
 
 func (sh *Shell) panelHandle(full *ui.Memo[float32], room func() float32) {
 	var startX, startW float32
-	sh.resizeBar("panel-resize", -4, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+	sh.resizeBar("panel-resize", -7, func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {

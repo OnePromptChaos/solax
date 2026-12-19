@@ -724,7 +724,7 @@ func TestPanelResizeDrag(t *testing.T) {
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
 
-	seamX := float32(winW - defaultPanel)
+	seamX := float32(winW - stagePad - defaultPanel - paneGap/2)
 	for _, y := range []float32{TopBarH + 20, 300} {
 		tt.MoveTo(ui.Point{X: seamX, Y: y})
 		tt.Frame()
@@ -733,7 +733,6 @@ func TestPanelResizeDrag(t *testing.T) {
 		}
 	}
 
-	// Drag left past the old 960px ceiling.
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX - 600, Y: 300})
 	tt.Frame()
 	wantWide := float32(defaultPanel + 600)
@@ -749,19 +748,17 @@ func TestPanelResizeDrag(t *testing.T) {
 		t.Fatalf("reloaded PanelWidth = %v, want %v", got, wantWide)
 	}
 
-	// Drag right down below minPanel; clamps to minPanel.
-	seamX = winW - wantWide
+	seamX = winW - stagePad - wantWide - paneGap/2
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: winW - 50, Y: 300})
 	tt.Frame()
 	if got := sh.panelWidthSig.Peek(); got != minPanel {
 		t.Fatalf("width after shrinking drag = %v, want %v", got, minPanel)
 	}
 
-	// Dragging from wide mode starts from the current wide width without jumping.
 	sh.panel.widen()
 	tt.Frame()
-	wideW := panelWidth(winW-defaultSidebar, winW)
-	seamX = winW - wideW
+	wideW := panelWidth(winW-2*stagePad-defaultSidebar-2*paneGap, winW-2*stagePad)
+	seamX = winW - stagePad - wideW - paneGap/2
 	tt.Drag(ui.Point{X: seamX, Y: 300}, ui.Point{X: seamX + 100, Y: 300})
 	tt.Frame()
 	if sh.panel.wide.Peek() {
@@ -771,8 +768,7 @@ func TestPanelResizeDrag(t *testing.T) {
 		t.Fatalf("width after dragging from wide mode = %v, want %v", got, want)
 	}
 
-	// Double-click resets to defaultPanel.
-	seamX = winW - sh.panelWidthSig.Peek()
+	seamX = winW - stagePad - sh.panelWidthSig.Peek() - paneGap/2
 	tt.ClickCount(ui.Point{X: seamX, Y: 300}, 2)
 	tt.Frame()
 	if got := sh.panelWidthSig.Peek(); got != defaultPanel {

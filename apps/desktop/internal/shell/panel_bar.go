@@ -19,9 +19,8 @@ func (sh *Shell) panelBar(remRev *ui.Signal[uint64]) {
 		return rt != nil && rt.CanGoBack()
 	}
 	ui.Row().Key("panel-bar").Style(
-		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 8), s.Gap(4),
-		s.Background(theme.Rail),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 8, 0, 8), s.Gap(4),
+		s.Background(s.Transparent),
 	).Children(func() {
 		ui.Show(hasBack, func() {
 			widget.IconButton(icon.Back, locales.ActionBack(), func() {
@@ -145,18 +144,13 @@ func (sh *Shell) quickRunTarget(detailPath string) (string, string) {
 func (sh *Shell) modePill(key string, svg *ui.SVG, label string, active bool, maxW float32, onClick func()) {
 	ui.ButtonBase().Key("rmode-"+key).Label(label).Tooltip(label).Style(
 		s.Height(26), s.Padding(0, 9), s.Gap(6), s.Radius(6), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(maxW),
-		s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				bg := pal.Control
-				if !pal.Dark {
-					bg = pal.Card
-				}
-				return s.Of(s.Background(bg), s.BorderColor(pal.Divider), s.TextColor(pal.Text))
+				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 			}
 			return s.Of(
-				s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(pal.TextMuted),
+				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
 				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
 			)
 		}),

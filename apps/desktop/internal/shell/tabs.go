@@ -100,9 +100,8 @@ func (sh *Shell) Tabs() []string { return slices.Clone(sh.tabs.Peek()) }
 
 func (sh *Shell) tabBar(remRev *ui.Signal[uint64]) {
 	ui.Row().Key("tabs").Style(
-		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 10), s.Gap(4),
-		s.Background(theme.Rail),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 10, 0, 10), s.Gap(4),
+		s.Background(s.Transparent),
 		s.Overflow(s.ClipX),
 	).Children(func() {
 		sh.tabPills(remRev)
@@ -130,18 +129,13 @@ func (sh *Shell) tabPill(loc string, active, canClose bool) {
 	target := loc
 	ui.Row().Key("tab-"+loc).Style(
 		s.Height(26), s.MaxWidth(220), s.Radius(7), s.NoShrink(true), s.Align(s.Center),
-		s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				bg := pal.Control
-				if !pal.Dark {
-					bg = pal.Card
-				}
-				return s.Of(s.Background(bg), s.BorderColor(pal.Divider), s.TextColor(pal.Text))
+				return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 			}
 			return s.Of(
-				s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(pal.TextMuted),
+				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
 				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
 			)
 		}),

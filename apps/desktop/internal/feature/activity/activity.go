@@ -234,8 +234,7 @@ func (sb *Sidebar) Dock(shown func(loc string) bool) {
 		sOpen := sb.dockOpen.Has("saved")
 		ui.Column().Key("side-dock").Style(
 			s.NoShrink(true), s.MaxHeight(260),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
-			s.Padding(4, 8, 6, 8), s.Gap(2),
+			s.Padding(6, 8, 8, 8), s.Gap(2),
 		).Children(func() {
 			sb.dockList("yesterday", locales.SideYesterday(), yesterday, yOpen, yMore, shown)
 			sb.dockList("earlier", locales.SideEarlier(), earlier, eOpen, eMore, shown)

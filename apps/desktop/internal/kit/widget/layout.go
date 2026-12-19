@@ -234,10 +234,8 @@ func bar(panel bool, body func()) {
 			}
 			h := float32(HeaderH)
 			left := float32(Gutter)
-			var border s.Attr
 			if hasTop() {
 				h = WorkbenchBar
-				border = s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.For().Divider))
 			}
 			switch {
 			case hasBack():
@@ -245,7 +243,7 @@ func bar(panel bool, body func()) {
 			case panel:
 				left = 14
 			}
-			return s.Of(s.Height(h), s.Padding(0, 10, 0, left), border)
+			return s.Of(s.Height(h), s.Padding(0, 10, 0, left))
 		}),
 	).Children(func() {
 		ui.Show(hasBack, func() {

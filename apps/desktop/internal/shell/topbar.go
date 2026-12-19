@@ -18,8 +18,7 @@ const TopBarH = 38
 func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], mainPath func() string, remRev *ui.Signal[uint64]) {
 	ui.Row().Key("topbar").DragWindow().Style(
 		s.Height(TopBarH), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 12, 0, 0), s.Gap(8),
-		s.Background(theme.Rail),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Background(s.Transparent),
 	).Children(func() {
 		ui.Row().Key("top-left").DragWindow().Style(
 			s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Gap(6),
@@ -124,12 +123,8 @@ func (sh *Shell) commandCenterPill(winSize ui.Reader[ui.Size]) {
 		}),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
-			bg := pal.Panel
-			if !pal.Dark {
-				bg = pal.Card
-			}
 			return s.Of(
-				s.Background(bg), s.BorderColor(pal.Divider), s.TextColor(pal.TextMuted),
+				s.Background(pal.Card), s.BorderColor(pal.Divider), s.TextColor(pal.TextMuted),
 				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
 			)
 		}),

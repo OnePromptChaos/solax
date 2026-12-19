@@ -13,9 +13,8 @@ import (
 
 func (sh *Shell) sidebarIconStrip(remRev, inbRev *ui.Signal[uint64]) {
 	ui.Row().Key("side-icons").Style(
-		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 8), s.Gap(2),
-		s.Background(theme.Rail),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 8, 0, 8), s.Gap(2),
+		s.Background(s.Transparent),
 	).Children(func() {
 		hasWork, hasSetup := false, false
 		for _, v := range sh.views {
