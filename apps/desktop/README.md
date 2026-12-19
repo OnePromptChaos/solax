@@ -3,12 +3,13 @@
 Native macOS app, written entirely in Go with `github.com/egoist/mygo/ui`.
 No webview, no JavaScript.
 
-The window has three columns. The sidebar is on the left. The middle
-shows the chat with Solax, or the page you pick in the sidebar. A task
-or a workflow run opens in the panel on the right, so the page in the
-middle stays.
+Use the icons at the top of the sidebar to select Chats, Workflows,
+Agents, Projects or Machines. The center pane has tabs for open pages.
+You can inspect a task or a workflow run in the right panel and keep
+your current tab open.
 
-Under the pages, the sidebar lists your tasks and workflow runs:
+In Chats, select a workspace or an agent to filter the list of tasks
+and workflow runs.
 
 - **Workspaces**: a tile for all projects and a tile for each project,
   with its number of tasks, the tasks that run now, and a dot when one
@@ -22,9 +23,13 @@ Under the pages, the sidebar lists your tasks and workflow runs:
 - **Today**, **Yesterday** and **Earlier**: the other tasks and runs.
   The tasks of a run do not show here; open the run to see them.
 
-The panel has its own Back button: from a step of a run to the run.
-Widen makes the panel as wide as it can be, and Close hides it. Drag
-its left edge to resize it.
+Drag the left edge of the panel to change its width. Select **Info**
+to see the task details. Select **Open in Editor Tab** to move the task
+or run to the center pane. Press ⌘W to close the active tab.
+
+If the input box is too narrow, Solax hides the machine name first.
+Then it hides the project name if necessary. Select **⋯** to see the
+hidden names. Press Esc to close the list and keep your draft.
 
 Pages:
 
@@ -41,8 +46,8 @@ Pages:
 - **Task** (in the panel): one task as a transcript: its prompt, the
   steps of the agent, its replies and live text. It looks the same for
   Claude Code, Codex and pi. Send a follow-up or a slash command, stop
-  the running turn, or cancel the task. The icon before the agent name
-  shows its runtime; hover over it to see the runtime, model and effort.
+  the running turn, or cancel the task. Move the pointer over the model
+  icon to see the runtime, model and effort.
 - **Workflows**: the runs and the saved workflows. A run or a saved
   workflow opens in the panel. A run shows its
   progress first: the phases of its plan (done, running, planned,
@@ -79,15 +84,18 @@ Pages:
   and projects, New agent here, and Revoke. Each runtime (Claude Code,
   Codex, pi) shows with its icon.
 - **Settings**: server URL and client token, theme, appearance and
-  language (English or Simplified Chinese). The token is in the macOS
+  language (English or Simplified Chinese). Choose GitHub (default) or
+  VS Code Default. Both themes support light mode, dark mode and the
+  system appearance. Set the base font size from 11 to 18 pt. Select
+  Reset to restore 12 pt. The token is in the macOS
   keychain (service `dev.austiecodes.solax`). The profiles are in
   `~/Library/Application Support/solax/desktop/profiles.json`.
 
-Shortcuts: ⌘K finds a task, an agent or an action. ⌘1–⌘5 open Solax,
+Shortcuts: ⌘K finds a task, an agent or an action. ⌘1–⌘5 open Chats,
 Workflows, Agents, Projects and Machines, ⌘[ and ⌘] go back and forward
 in the middle, ⌘, opens Settings, ⌘B hides the sidebar, ⌥⌘B hides or
 shows the panel, ⇧⌘L toggles dark mode, ⌘R reloads. The app keeps its
-preferences, the page, the panel and the workspace of each profile, and
+preferences, the tabs, the panel and the workspace of each profile, and
 the unread tasks and runs in `app.json`, next to `profiles.json`.
 
 A task or a run that ends while you do not look at it is unread (bold
@@ -116,8 +124,8 @@ Rules:
 
 - The shell does not know the features, and a feature does not import
   the shell or another feature. A feature plugs in through the shell:
-  `Add` (a page in the `Main` or the `Detail` pane), `AddNav` (a sidebar
-  row and its action), `AddSection`, `AddOverlay`, `Handle` (an action)
+  `Add` (a page in the `Main` or the `Detail` pane), `AddSidebarView`
+  (a sidebar view and its action), `AddOverlay`, `Handle` (an action)
   and `OnRoute` (a route change in the middle). A feature goes to
   another page with a path from `route`.
 - To open a page, a feature calls the `open` func that `main` gives it
@@ -170,9 +178,7 @@ composer, and the settings pages.
 The code started from [Kero](https://github.com/egoist/kero) by EGOIST,
 the author of MyGo (MIT). Solax takes from Kero:
 
-- the color palettes and the themes (paper, mist, meadow, dusk, tide,
-  apricot, aurora, dune, petal, plain), with their elevation
-  (`internal/kit/theme`);
+- the original theme and shadow system (`internal/kit/theme`);
 - the task status icons;
 - the action list, the ⌘K palette and the confirm dialog;
 - the rules for unread tasks and notifications;
