@@ -179,7 +179,7 @@ func TestDefaultChatAndSuperTask(t *testing.T) {
 		t.Fatalf("child = %+v", child)
 	}
 	out, err := run(t, "task", "reply", child.Code(), "parent input")
-	if err != nil || !strings.Contains(out, "Super Agent") {
+	if err != nil || strings.Contains(out, "Super Agent") {
 		t.Fatalf("follow-up = %q, %v", out, err)
 	}
 	if _, err := run(t, "task", "reply", child.Code(), "worker follow-up", "--token", token); err != nil {

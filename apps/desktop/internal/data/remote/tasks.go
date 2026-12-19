@@ -157,7 +157,7 @@ func (s *State) TaskAccess(j protocol.Task) TaskAccess {
 		return TaskAccess{CanPrompt: true, CanStop: true, CanClose: true}
 	}
 	if root != id && (j.ChatID != "" || s.data.objects[root].Kind == "chat") {
-		return TaskAccess{ViaSuper: true, CanPrompt: true, CanStop: s.link != nil && s.link.cancel[id]}
+		return TaskAccess{CanPrompt: true, CanStop: s.link != nil && s.link.cancel[id]}
 	}
 	return TaskAccess{}
 }

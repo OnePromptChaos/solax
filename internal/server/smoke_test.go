@@ -496,7 +496,7 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 	}
 }
 
-func TestChildFollowUpsReachParentChat(t *testing.T) {
+func TestChildFollowUpsReachWorkerAndNotifyParent(t *testing.T) {
 	var mu sync.Mutex
 	var superGot []string
 	superText := func() string {
@@ -557,22 +557,23 @@ func TestChildFollowUpsReachParentChat(t *testing.T) {
 	if err != nil || steered.TurnBy != "super" {
 		t.Fatalf("steer = %+v, %v", steered, err)
 	}
-	waitFor(t, "Super receives the user's instruction and the task result", func() bool {
+	waitFor(t, "worker receives the user's instruction and the parent note", func() bool {
 		got := superText()
-		return strings.Contains(got, "[task "+task.ID+"]\nuse a 30s leeway") && strings.Contains(got, "worker did: fix auth")
+		return strings.Contains(got, "the user steered task "+task.ID) && strings.Contains(got, "use a 30s leeway") && strings.Contains(got, "worker did: fix auth")
 	})
-	if got, err := r.client.Task(ctx, task.ID); err != nil || got.Result != "worker did: fix auth" {
+	if got, err := r.client.Task(ctx, task.ID); err != nil || !strings.Contains(got.Result, "worker did: fix auth") || !strings.Contains(got.Result, "use a 30s leeway") {
 		t.Fatalf("worker input changed without the parent: %+v, %v", got, err)
 	}
 
 	followed, err := r.client.FollowUp(ctx, task.ID, "add a benchmark")
-	if err != nil || followed.TurnBy != "super" {
+	if err != nil || followed.TurnBy != "human" {
 		t.Fatalf("follow-up = %+v, %v", followed, err)
 	}
-	waitFor(t, "Super receives the result of its own follow-up", func() bool {
-		return strings.Contains(superText(), "worker did: benchmark by Super")
+	waitFor(t, "worker receives its direct follow-up", func() bool {
+		got, _ := r.client.Task(ctx, task.ID)
+		return got.Result == "worker did: add a benchmark"
 	})
-	if got, err := r.client.Task(ctx, task.ID); err != nil || got.TurnBy != "super" || got.Result != "worker did: benchmark by Super" {
+	if got, err := r.client.Task(ctx, task.ID); err != nil || got.TurnBy != "human" || got.Result != "worker did: add a benchmark" {
 		t.Fatalf("worker follow-up = %+v, %v", got, err)
 	}
 

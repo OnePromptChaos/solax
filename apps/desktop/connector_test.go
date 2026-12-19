@@ -210,7 +210,7 @@ func TestSwitchResetsPages(t *testing.T) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
 	open(route.Chat)
-	if value(ask) != "" || !tt.HasText("update-and-review") {
+	if value(ask) != "" || !tt.HasText("Add a README to the repo") {
 		t.Fatalf("after the switch: draft %q: %q", value(ask), tt.Texts())
 	}
 	open(route.Task("tsk_3"))

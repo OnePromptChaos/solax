@@ -138,8 +138,8 @@ func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
 		return
 	}
 	id := s.publicID("task", j.ID)
-	var target protocol.ACPTarget
-	if access.ViaSuper {
+	target := protocol.ACPTarget{}
+	if s.taskRoot(j) != id {
 		target.SessionID = id
 	}
 	s.prompt(id, s.draft(id, submission{root: s.taskRoot(j), body: body, target: target}), nil, done)

@@ -169,23 +169,27 @@ func (bar composerToolbar) model() {
 	}
 }
 
-func (bar composerToolbar) drawer() {
+func (bar composerToolbar) drawer(anchor ui.Element) {
 	ui.Show(func() bool { return bar.open.Get() && bar.layout.Get().more }, func() {
-		ui.Column().Key("context-drawer").Style(s.Padding(8, 14, 0, 14), s.Gap(6)).Children(func() {
-			ui.Row().Style(s.Align(s.Center)).Children(func() {
-				ui.Text(locales.TaskDetailsSection()).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text))
-				ui.Spacer()
-				IconButton(icon.Close, locales.Close(), func() { bar.open.Set(false) })
+		ui.AttachTo(anchor, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8, MatchWidth: true}, func(panel ui.Element) {
+			panel.Key("context-drawer").Style(
+				s.Padding(8, 14), s.Gap(6), s.Radius(14), s.Background(theme.Popover), s.Overflow(s.Clip), theme.Floating(),
+			).Children(func() {
+				ui.Row().Style(s.Align(s.Center)).Children(func() {
+					ui.Text(locales.TaskDetailsSection()).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text))
+					ui.Spacer()
+					IconButton(icon.Close, locales.Close(), func() { bar.open.Set(false) })
+				})
+				project := func() string { return bar.info.Get().Project }
+				machine := func() string { return bar.info.Get().Machine }
+				ui.Show(func() bool { return !bar.layout.Get().project && project() != "" }, func() {
+					contextRow(icon.Folder, locales.TaskFieldProject(), project)
+				})
+				ui.Show(func() bool { return !bar.layout.Get().machine && machine() != "" }, func() {
+					contextRow(icon.Machine, locales.TaskFieldMachine(), machine)
+				})
+				ui.Box().Style(s.Height(1), s.Margin(4, 0, 0, 0), s.Background(theme.Divider))
 			})
-			project := func() string { return bar.info.Get().Project }
-			machine := func() string { return bar.info.Get().Machine }
-			ui.Show(func() bool { return !bar.layout.Get().project && project() != "" }, func() {
-				contextRow(icon.Folder, locales.TaskFieldProject(), project)
-			})
-			ui.Show(func() bool { return !bar.layout.Get().machine && machine() != "" }, func() {
-				contextRow(icon.Machine, locales.TaskFieldMachine(), machine)
-			})
-			ui.Box().Style(s.Height(1), s.Margin(4, 0, 0, 0), s.Background(theme.Divider))
 		})
 	})
 }

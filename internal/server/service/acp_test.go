@@ -232,20 +232,15 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 	p.TargetID = ""
 	_, err = service.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrConflict)
-	got, err := model.Read.GetMessage(ctx, msg)
-	if err != nil || got.ChatID != parent.ObjectID || got.Text != p.Text || got.AuthorKind != model.AuthorHuman {
-		t.Fatalf("message = %+v, %v", got, err)
-	}
-	update, ok := got.Payload.Update.(acp.SessionUpdateUserMessage)
-	target, found, err := update.Meta.Or(nil).Get[protocol.ACPTarget](protocol.ACPTargetKey)
-	if !ok || !found || err != nil || target.SessionID != child {
-		t.Fatalf("message target = %+v, %v", target, err)
+	input, err := model.Read.GetInput(ctx, msg)
+	if err != nil || input.SessionID != j.SessionID || input.Text != p.Text || input.Author != model.AuthorHuman {
+		t.Fatalf("worker input = %+v, %v", input, err)
 	}
 	pending, err := model.Read.ListPendingInputs(ctx, parent.RuntimeID)
-	if err != nil || len(pending) != 1 || pending[0].MessageID != msg || !strings.Contains(pending[0].Text, j.ID) {
+	if err != nil || len(pending) != 1 || pending[0].Text == p.Text || !strings.Contains(pending[0].Text, j.ID) {
 		t.Fatalf("Super input = %+v, %v", pending, err)
 	}
-	if worker, err := model.Read.ListPendingInputs(ctx, j.SessionID); err != nil || len(worker) != 1 || worker[0].Text != j.Prompt {
+	if worker, err := model.Read.ListPendingInputs(ctx, j.SessionID); err != nil || len(worker) != 2 || worker[0].Text != j.Prompt || worker[1].Text != p.Text {
 		t.Fatalf("worker inputs = %+v, %v", worker, err)
 	}
 	wrong := super

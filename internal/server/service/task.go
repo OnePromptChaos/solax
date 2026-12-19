@@ -124,16 +124,14 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 		if j.ChatID == "" {
 			return model.Task{}, fmt.Errorf("%w: task %s has no recorded parent chat", errs.ErrForbidden, j.ID)
 		}
-		if a.Kind == model.AuthorHuman {
-			_, err := sendToSuperChat(ctx, tx, a, j.ChatID, text, images, mode, protocol.PublicSessionID("task", j.ID), post)
-			return j, err
-		}
-		chat, err := tx.GetOwnedChat(ctx, a.OwnerID, j.ChatID)
-		if err != nil {
-			return model.Task{}, err
-		}
-		if a.SessionID == "" || chat.SessionID != a.SessionID {
-			return model.Task{}, fmt.Errorf("%w: only the parent chat can send input to task %s", errs.ErrForbidden, j.ID)
+		if a.Kind != model.AuthorHuman {
+			chat, err := tx.GetOwnedChat(ctx, a.OwnerID, j.ChatID)
+			if err != nil {
+				return model.Task{}, err
+			}
+			if a.SessionID == "" || chat.SessionID != a.SessionID {
+				return model.Task{}, fmt.Errorf("%w: only the parent chat can send input to task %s", errs.ErrForbidden, j.ID)
+			}
 		}
 	}
 	if j.State == model.TaskCancelled {

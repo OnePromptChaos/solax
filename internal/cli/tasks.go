@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/austiecodes/solax/internal/auth"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -170,8 +169,8 @@ func taskReplyCmd(g *globals) *cobra.Command {
 For a task you started, the input starts a new turn after the current one.
 Use --steer to add the input to the current turn if the agent is busy.
 
-For a task the Super Agent started, the Super Agent receives your message
-and decides how to continue. Only a workflow can reply to its own tasks.`),
+The message is sent to the task's Agent. Only a workflow can reply to its
+own tasks.`),
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
@@ -187,10 +186,6 @@ and decides how to continue. Only a workflow can reply to its own tasks.`),
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
-				if kind, _ := auth.KindOf(c.Token); kind == auth.KindClient && j.RequestedBy == "super" {
-					fmt.Fprintf(w, T("sent your message about task %s to the Super Agent.\n"), taskLabel(j))
-					return
-				}
 				if steer && j.State == "running" {
 					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.Agent)
 					return

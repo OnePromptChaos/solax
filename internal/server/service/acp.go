@@ -284,6 +284,21 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 		return "", fmt.Errorf("%w: only a new workflow accepts run arguments", errs.ErrInvalid)
 	}
 	if root.Kind == "chat" {
+		if p.TargetID != "" {
+			target, err := tx.GetPublicSession(ctx, a.OwnerID, p.TargetID)
+			if err != nil {
+				return "", err
+			}
+			if target.ReadOnly || target.Kind != "task" || target.ParentID != root.ID {
+				return "", fmt.Errorf("%w: only this chat's own tasks can receive a direct follow-up", errs.ErrForbidden)
+			}
+			id := model.NewID(model.PrefixInput)
+			_, err = followUp(ctx, tx, a, target.ObjectID, p.Text, p.Images, p.Mode, id, post)
+			if err != nil {
+				return "", err
+			}
+			return id, nil
+		}
 		m, err := sendToSuperChat(ctx, tx, a, root.ObjectID, p.Text, p.Images, p.Mode, p.TargetID, post)
 		return m.ID, err
 	}

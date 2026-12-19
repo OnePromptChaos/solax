@@ -41,7 +41,7 @@ func TestChildFollowsSuper(t *testing.T) {
 		t.Fatalf("chat list lost the current state: %+v", ch)
 	}
 	l.until("child history", func() bool { return len(s.TaskSession(j).Events) == 1 })
-	if access := s.TaskAccess(j); !access.ViaSuper || !access.CanStop || access.CanClose {
+	if access := s.TaskAccess(j); access.ViaSuper || !access.CanPrompt || !access.CanStop || access.CanClose {
 		t.Fatalf("unexpected child access %+v", access)
 	}
 	var replies []error

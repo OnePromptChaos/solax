@@ -72,7 +72,6 @@ var zhHans = map[string]string{
 	"CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE":                                    "编号\tID\tAgent\t项目\t状态\t时长\t标题",
 	"Show the state and result of a task":                                            "显示任务的状态和结果",
 	"Send more input for a task":                                                     "补充任务输入",
-	"sent your message about task %s to the Super Agent.\n":                          "已将你对任务 %s 的补充信息发送给超级 Agent。\n",
 	"sent to task %s (%s). The new result comes back when the agent is done.\n":      "已发送到任务 %s（%s）。Agent 完成后会返回新的结果。\n",
 	"Run TypeScript workflows that start and combine tasks on the server":            "运行 TypeScript 工作流：在服务器上启动并组合多个任务",
 	"Start a workflow script; it runs on the server and the result comes back later": "启动工作流脚本；它在服务器上运行，结果稍后返回",
@@ -86,12 +85,12 @@ var zhHans = map[string]string{
 	"Approve and launch a pending workflow":                                                                                 "批准并启动待确认的工作流",
 	"workflow %s started (%s).\n":                                                                                           "工作流 %s 已启动（%s）。\n",
 	"optional JSON args to override the pending run arguments":                                                              "可选的 JSON 参数，用于覆盖待确认运行的原始参数",
-	"run the saved workflow with this name":                                               "运行这个名称的已保存工作流",
-	"the args of run(wf, args), as JSON":                                                  "run(wf, args) 的 args，JSON 格式",
-	"reuse successful task and reply results from this workflow ID":                       "指定工作流 ID，复用其中成功的任务和回复结果",
-	"Keep a workflow script under its meta.name, to run again with --name":                "以 meta.name 保存工作流脚本，之后可以用 --name 再次运行",
-	"saved workflow %s.\n":                                                                "已保存工作流 %s。\n",
-	"List saved workflows and recent runs, or show one of them":                           "列出已保存的工作流和最近的运行，或显示其中一个",
+	"run the saved workflow with this name":                                                                                 "运行这个名称的已保存工作流",
+	"the args of run(wf, args), as JSON":                                                                                    "run(wf, args) 的 args，JSON 格式",
+	"reuse successful task and reply results from this workflow ID":                                                         "指定工作流 ID，复用其中成功的任务和回复结果",
+	"Keep a workflow script under its meta.name, to run again with --name":                                                  "以 meta.name 保存工作流脚本，之后可以用 --name 再次运行",
+	"saved workflow %s.\n":                                                                                                  "已保存工作流 %s。\n",
+	"List saved workflows and recent runs, or show one of them":                                                             "列出已保存的工作流和最近的运行，或显示其中一个",
 	"With no argument, list the saved workflows and the recent runs. With a\nworkflow ID (wfl_...), show that run: its state, steps, log and result.\nWith a name, show that saved workflow: its description, source and runs.": "不带参数时，列出已保存的工作流和最近的运行。给出工作流 ID（wfl_...）时，\n显示这次运行：状态、步骤、日志和结果。\n给出名称时，显示这个已保存的工作流：描述、源代码和运行记录。",
 	"Stop a workflow and its active tasks":             "停止工作流及其正在进行的任务",
 	"workflow %s is %s.\n":                             "工作流 %s 现在是%s。\n",
@@ -121,13 +120,13 @@ var zhHans = map[string]string{
 For a task you started, the input starts a new turn after the current one.
 Use --steer to add the input to the current turn if the agent is busy.
 
-For a task the Super Agent started, the Super Agent receives your message
-and decides how to continue. Only a workflow can reply to its own tasks.`: `补充任务输入。
+The message is sent to the task's Agent. Only a workflow can reply to its
+own tasks.`: `补充任务输入。
 
 如果任务由你发起，输入会在当前这一轮结束后开始新的一轮。
 如果 Agent 正在工作，使用 --steer 可以把输入加入当前这一轮。
 
-如果任务由超级 Agent 发起，超级 Agent 会收到你的消息并决定如何继续。
+消息会直接发送给任务的 Agent。
 如果任务由工作流发起，只有该工作流能回复任务。`,
 	"Stop a task":   "停止一个任务",
 	"task %s: %s\n": "任务 %s：%s\n",

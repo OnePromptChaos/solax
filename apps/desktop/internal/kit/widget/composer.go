@@ -179,7 +179,6 @@ func (cm Composer) View() {
 		size := box.Size()
 		bar := cm.toolbar(size, details, unsupName)
 		box.Children(func() {
-			bar.drawer()
 			ph := cm.placeholder()
 			in = ui.TextAreaBase(cm.Draft).Lines(1, 9).Placeholder(ph).
 				OnTextKey(func(k ui.TextKey) bool {
@@ -211,6 +210,7 @@ func (cm Composer) View() {
 				})
 			})
 		})
+		bar.drawer(box)
 
 		showPopup := ui.NewMemo(func() bool {
 			return in.Focused() && len(matches.Get()) > 0 && cm.Draft.Get() != dismissed.Get()
