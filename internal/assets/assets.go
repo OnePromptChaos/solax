@@ -77,7 +77,7 @@ func Plugin(dir string, kind protocol.Kind) string {
 
 func Prompt(dir string, role protocol.SessionRole) (string, error) {
 	name := string(protocol.RoleWorker)
-	if role == protocol.RoleSuper {
+	if role == protocol.RoleInteractive {
 		name = string(role)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, PromptsDir, name+".md"))

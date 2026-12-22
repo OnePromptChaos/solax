@@ -17,15 +17,13 @@ sql:
           object_id: Object
           business_id: ObjectID
         overrides:
-          - column: agents.runtime
+          - column: bots.runtime
             go_type: github.com/austiecodes/solax/pkg/protocol.Kind
-          - column: agents.role
-            go_type: {type: AgentRole}
-          - column: agents.options
+          - column: bots.options
             go_type: {type: Options}
-          - column: agents.max_concurrent
+          - column: bots.max_concurrent
             go_type: {type: int}
-          - column: agents.deleted
+          - column: bots.deleted
             go_type: {type: bool}
           - column: client_tokens.revoked
             go_type: {type: bool}
@@ -59,12 +57,26 @@ sql:
             go_type: {type: MessagePayload}
           - column: session_events.payload
             go_type: {type: EventPayload}
+          - column: sessions.target_kind
+            go_type: github.com/austiecodes/solax/pkg/protocol.TargetKind
+          - column: sessions.bot_id
+            go_type: {type: OptionalID}
+          - column: sessions.runtime
+            go_type: github.com/austiecodes/solax/pkg/protocol.Kind
           - column: sessions.state
             go_type: github.com/austiecodes/solax/pkg/protocol.SessionState
           - column: sessions.ref
             go_type: {type: SessionRef}
           - column: sessions.live
             go_type: {type: bool}
+          - column: sessions.closed
+            go_type: {type: bool}
+          - column: tasks.target_kind
+            go_type: github.com/austiecodes/solax/pkg/protocol.TargetKind
+          - column: tasks.bot_id
+            go_type: {type: OptionalID}
+          - column: tasks.runtime
+            go_type: github.com/austiecodes/solax/pkg/protocol.Kind
           - column: tasks.state
             go_type: {type: TaskState}
           - column: tasks.number
@@ -101,6 +113,10 @@ sql:
             go_type: {type: bool}
           - column: acp_drafts.actor_kind
             go_type: {type: AuthorKind}
+          - column: acp_drafts.target_kind
+            go_type: github.com/austiecodes/solax/pkg/protocol.TargetKind
+          - column: acp_drafts.runtime
+            go_type: github.com/austiecodes/solax/pkg/protocol.Kind
           - column: public_events.payload
             go_type: {type: EventPayload}
           - column: acp_prompts.content_json

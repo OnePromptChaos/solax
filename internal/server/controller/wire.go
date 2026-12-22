@@ -22,11 +22,11 @@ func wireEnrolled(m model.Machine) protocol.MachineEnrolled {
 		PairCode: m.PairCode, PairUntil: m.PairUntil}
 }
 
-func wireAgent(v service.AgentView) protocol.Agent {
-	return protocol.Agent{
+func wireBot(v service.BotView) protocol.Bot {
+	return protocol.Bot{
 		ID: v.ID, Name: v.Name, Description: v.Description, Instructions: v.Instructions, MachineID: v.MachineID, Machine: v.MachineName,
-		Online: v.Online, Runtime: v.Runtime, Role: string(v.Role), Model: v.Model, Effort: v.Effort, Options: v.Options,
-		MaxConcurrent: v.MaxConcurrent, SessionID: v.SessionID,
+		Online: v.Online, Runtime: v.Runtime, Model: v.Model, Effort: v.Effort, Options: v.Options,
+		MaxConcurrent: v.MaxConcurrent,
 	}
 }
 

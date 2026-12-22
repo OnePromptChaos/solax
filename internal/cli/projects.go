@@ -11,7 +11,7 @@ import (
 )
 
 func projectCmd(g *globals) *cobra.Command {
-	cmd := &cobra.Command{Use: "project", Short: T("Projects where agents work: set up, list, change")}
+	cmd := &cobra.Command{Use: "project", Short: T("Manage project folders on your machines")}
 	cmd.AddCommand(projectListCmd(g), projectAddCmd(g), projectEditCmd(g), &cobra.Command{
 		Use:   "rm <project>",
 		Short: T("Remove a project (its tasks and files stay)"),
@@ -80,7 +80,7 @@ func projectAddCmd(g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&r.Machine, "machine", "", T("machine ID or name (default: this machine)"))
-	f.StringVar(&r.Description, "desc", "", T("what the project is; the Super Agent chooses projects by it"))
+	f.StringVar(&r.Description, "desc", "", T("what this project is for"))
 	return cmd
 }
 

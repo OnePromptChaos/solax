@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 
 	"github.com/austiecodes/solax/internal/auth"
+	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
@@ -24,6 +26,23 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func useTestServer(t *testing.T, handler http.Handler, token string) *client.Client {
+	t.Helper()
+	srv := httptest.NewTestServer(t, handler)
+	transport := srv.Client().Transport.(*http.Transport)
+	prevHTTP, prevWS := http.DefaultTransport, websocket.DefaultDialer
+	dialer := *prevWS
+	dialer.Proxy = nil
+	dialer.NetDialContext = transport.DialContext
+	http.DefaultTransport, websocket.DefaultDialer = transport, &dialer
+	t.Cleanup(func() {
+		http.DefaultTransport, websocket.DefaultDialer = prevHTTP, prevWS
+	})
+	t.Setenv(EnvServer, srv.URL)
+	t.Setenv(EnvToken, token)
+	return client.New(srv.URL, token)
+}
 
 func cliServer(t *testing.T) *client.Client {
 	t.Helper()
@@ -35,15 +54,15 @@ func cliServer(t *testing.T) *client.Client {
 	t.Cleanup(func() { model.Close() })
 	app := server.New([]byte("test-secret"), slog.New(slog.DiscardHandler))
 	t.Cleanup(app.Close)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.URL.Path != "/v1/machines" && r.URL.Path != "/v1/agents" {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		botChange := (r.Method == http.MethodPatch || r.Method == http.MethodDelete) && strings.HasPrefix(r.URL.Path, "/v1/bots/")
+		if r.Method != http.MethodGet && r.URL.Path != "/v1/machines" && r.URL.Path != "/v1/bots" && !botChange {
 			t.Errorf("unexpected HTTP mutation %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
 		app.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
+	})
 	owner, err := service.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -52,15 +71,13 @@ func cliServer(t *testing.T) *client.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(EnvToken, token)
-	t.Setenv(EnvServer, srv.URL)
-	c := client.New(srv.URL, token)
+	c := useTestServer(t, handler, token)
 	if _, err := c.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "mac", TokenHash: auth.Hash("test")}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"coder", "router"} {
-		_, err := c.CreateAgent(ctx, protocol.CreateAgentRequest{
-			Machine: "mac", Name: name, Runtime: protocol.KindClaude, Super: name == "router",
+	for _, name := range []string{"coder", "planner"} {
+		_, err := c.CreateBot(ctx, protocol.CreateBotRequest{
+			Machine: "mac", Name: name, Runtime: protocol.KindClaude,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -82,26 +99,26 @@ func runJSON[T any](t *testing.T, args ...string) T {
 	return result
 }
 
-func TestTaskAgentOnTwoMachines(t *testing.T) {
+func TestTaskBotOnTwoMachines(t *testing.T) {
 	c := cliServer(t)
 	if _, err := c.RegisterMachine(t.Context(), protocol.MachineEnrollment{Name: "linux", TokenHash: auth.Hash("linux")}); err != nil {
 		t.Fatal(err)
 	}
 	const name = "Go 助手 🦀"
-	add := func(machine string) protocol.Agent {
-		return runJSON[protocol.Agent](t, "agent", "add", name, "--machine", machine, "--runtime", "codex")
+	add := func(machine string) protocol.Bot {
+		return runJSON[protocol.Bot](t, "bot", "add", name, "--machine", machine, "--runtime", "codex")
 	}
 	mac, linux := add("mac"), add("linux")
-	list, err := run(t, "agent", "list")
+	list, err := run(t, "bot", "list")
 	if err != nil || !strings.Contains(list, mac.ID) || !strings.Contains(list, linux.ID) {
-		t.Fatalf("agent list = %q, %v", list, err)
+		t.Fatalf("bot list = %q, %v", list, err)
 	}
 	if _, err := run(t, "task", "send", name, "review"); err == nil || !strings.Contains(err.Error(), mac.ID) || !strings.Contains(err.Error(), linux.ID) {
-		t.Fatalf("ambiguous agent error = %v", err)
+		t.Fatalf("ambiguous bot error = %v", err)
 	}
 	task := runJSON[protocol.Task](t, "task", "send", linux.ID, "review")
-	if task.AgentID != linux.ID || task.Agent != name {
-		t.Fatalf("wrong agent: %+v", task)
+	if task.TargetKind != protocol.TargetBot || task.BotID != linux.ID || task.Bot != name {
+		t.Fatalf("wrong bot: %+v", task)
 	}
 }
 
@@ -137,59 +154,143 @@ func TestTaskCommands(t *testing.T) {
 	}
 }
 
-func TestDefaultChatAndSuperTask(t *testing.T) {
+func TestTaskSendRuntime(t *testing.T) {
+	c := cliServer(t)
+	local, err := c.RegisterMachine(t.Context(), protocol.MachineEnrollment{Name: "linux", TokenHash: auth.Hash("linux")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := localconfig.Paths{Dir: t.TempDir()}
+	t.Setenv(localconfig.EnvHome, p.Dir)
+	if err := p.SaveCredentials(localconfig.Credentials{MachineID: local.MachineID}); err != nil {
+		t.Fatal(err)
+	}
+	task := runJSON[protocol.Task](t, "task", "send", "--runtime", "claude", "local task")
+	if task.TargetKind != protocol.TargetDirect || task.Runtime != "claude" || task.MachineID != local.MachineID || task.BotID != "" {
+		t.Fatalf("local task = %+v", task)
+	}
+	remote := runJSON[protocol.Task](t, "task", "send", "--machine", "mac", "--runtime", "codex", "remote task")
+	if remote.MachineID == local.MachineID || remote.MachineID == "" || remote.ProjectID == "" {
+		t.Fatalf("remote task = %+v", remote)
+	}
+	inProject := runJSON[protocol.Task](t, "task", "send", "--runtime", "pi", "--project", remote.ProjectID, "project task")
+	if inProject.MachineID != remote.MachineID || inProject.ProjectID != remote.ProjectID || inProject.TargetLabel() != "pi" {
+		t.Fatalf("project task = %+v", inProject)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"task", "list"}, "TARGET"},
+		{[]string{"task", "show", remote.Code()}, "target:  codex"},
+		{[]string{"task", "reply", task.Code(), "continue"}, "(claude)"},
+	} {
+		if out, err := run(t, tc.args...); err != nil || !strings.Contains(out, tc.want) {
+			t.Errorf("%v = %q, %v, want %q", tc.args, out, err, tc.want)
+		}
+	}
+}
+
+func TestTaskSendRequiresOneTarget(t *testing.T) {
+	for _, args := range [][]string{
+		{"--runtime", "pi", "coder", "review"},
+		{"--runtime", "pi"},
+		{"--runtime", " ", "review"},
+		{"--machine", "mac", "coder", "review"},
+		{"review"},
+	} {
+		if _, err := run(t, append([]string{"task", "send"}, args...)...); err == nil || !strings.Contains(err.Error(), "--runtime") {
+			t.Errorf("task send %v: %v", args, err)
+		}
+	}
+}
+
+func TestProjectSessionDelegateTask(t *testing.T) {
 	c := cliServer(t)
 	ctx := t.Context()
-	wire, err := c.DialACP(ctx, client.ACPHandlers{Name: "solax-cli"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer wire.Close()
-	chat, err := wire.DefaultChat(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	parent := runJSON[protocol.Task](t, "task", "send", "planner", "plan")
 	owner, err := model.Read.GetDefaultOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Add(time.Second)
-	for i := range 201 {
-		err := model.Write.CreateChat(ctx, model.CreateChatParams{
-			ID: fmt.Sprintf("cht_%d", i), OwnerID: owner, CreatedAt: now, UpdatedAt: now,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	var view chatView
-	if id, err := view.open(ctx, wire, false); err != nil || string(id) != protocol.PublicSessionID("chat", chat.ID) {
-		t.Fatalf("default chat %s, %v", id, err)
-	}
-	super, err := model.Read.OwnerSuperAgent(ctx, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := auth.IssueToken(ctx, model.TokenRequest{AgentID: super.ID, OwnerID: owner, SessionID: chat.SessionID, Super: true})
+	token, err := auth.IssueToken(ctx, model.TokenRequest{
+		Subject: model.SessionSubject(parent.TargetKind, parent.BotID, parent.MachineID, parent.Runtime),
+		OwnerID: owner, SessionID: parent.SessionID, Task: parent.ID, Delegate: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	child := runJSON[protocol.Task](t, "task", "send", "coder", "worker input", "--token", token)
-	if child.ChatID != chat.ID || child.RequestedBy != "super" {
+	if child.ParentSessionID != protocol.PublicSessionID("task", parent.ID) || child.RequestedBy != "delegate" ||
+		child.ProjectID != parent.ProjectID || child.ChatID != "" {
 		t.Fatalf("child = %+v", child)
 	}
-	out, err := run(t, "task", "reply", child.Code(), "parent input")
-	if err != nil || strings.Contains(out, "Super Agent") {
-		t.Fatalf("follow-up = %q, %v", out, err)
+	if _, err := run(t, "chat", "--session", child.Code()); err == nil || !strings.Contains(err.Error(), "project session") {
+		t.Fatalf("resumed a child session: %v", err)
+	}
+	if got := runJSON[protocol.Task](t, "task", "reply", child.Code(), "parent input"); got.ID != child.ID {
+		t.Fatalf("follow-up returned task %s, want %s", got.ID, child.ID)
 	}
 	if _, err := run(t, "task", "reply", child.Code(), "worker follow-up", "--token", token); err != nil {
 		t.Fatal(err)
 	}
 	for _, tok := range []string{c.Token, token} {
 		out, err := run(t, "task", "events", child.Code(), "--token", tok)
-		if err != nil || !strings.Contains(out, "worker input") || !strings.Contains(out, "worker follow-up") || strings.Contains(out, "parent input") {
+		if err != nil || !strings.Contains(out, "worker input") || !strings.Contains(out, "worker follow-up") || strings.Count(out, "parent input") != 1 {
 			t.Fatalf("child events = %q, %v", out, err)
 		}
+	}
+}
+
+func TestResumeProjectSession(t *testing.T) {
+	cliServer(t)
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	parent := runJSON[protocol.Task](t, "task", "send", "coder", "first")
+	owner, err := model.Read.GetDefaultOwner(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(time.Second)
+	if err := model.Atomic(ctx, func(tx *model.Queries) error {
+		for i := range 201 {
+			if err := tx.SaveTask(ctx, model.SaveTaskParams{
+				ID: fmt.Sprintf("tsk_%d", i), OwnerID: owner, TargetKind: parent.TargetKind,
+				BotID: model.OptionalID(parent.BotID), MachineID: parent.MachineID, Runtime: parent.Runtime,
+				RequestedBy: model.AuthorHuman, State: model.TaskDone, CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id := protocol.PublicSessionID("task", parent.ID)
+	for i, ref := range []string{id, parent.ID, parent.Code()} {
+		stream, cancel := context.WithCancel(ctx)
+		out := startStream(t, stream, "", "chat", "--session", ref, "--json", fmt.Sprintf("next-%d", i))
+		for n := range i + 2 {
+			select {
+			case line := <-out:
+				var e protocol.Event
+				if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
+					t.Fatal(err)
+				}
+				u, ok := e.Update.(acp.SessionUpdateUserMessage)
+				want := "first"
+				if n > 0 {
+					want = fmt.Sprintf("next-%d", n-1)
+				}
+				if string(e.SessionID) != id || !ok || protocol.Text(u.Content.Or(nil)) != want {
+					t.Fatalf("%s message %d = %s", ref, n, line)
+				}
+			case <-ctx.Done():
+				cancel()
+				t.Fatalf("%s did not receive message %d", ref, n)
+			}
+		}
+		cancel()
 	}
 }
 
@@ -243,7 +344,7 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 	if _, err := run(t, "task", "reply", task.Code(), "after watch"); err != nil {
 		t.Fatal(err)
 	}
-	chat := startStream(t, ctx, "\nsecond\n", "chat", "--json", "first")
+	chat := startStream(t, ctx, "\nsecond\n", "chat", "--bot", "planner", "--project", task.ProjectID, "--json", "first")
 	var prompts []string
 	for len(prompts) < 3 {
 		select {
@@ -269,17 +370,17 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 	if strings.Join(prompts, ",") != "after watch,first,second" {
 		t.Fatalf("prompts = %q", prompts)
 	}
-	main, err := model.Read.DefaultChat(ctx, owner)
-	if err != nil {
-		t.Fatal(err)
+	main, err := model.Read.GetTaskByNumber(ctx, owner, 2)
+	if err != nil || main.ProjectID != task.ProjectID || main.RequestedBy != model.AuthorHuman || main.ParentSessionID != "" {
+		t.Fatalf("new session = %+v, %v", main, err)
 	}
-	super, err := model.Read.OwnerSuperAgent(ctx, owner)
-	if err != nil {
-		t.Fatal(err)
+	planner, err := model.Read.GetBot(ctx, string(main.BotID))
+	if err != nil || planner.Name != "planner" {
+		t.Fatalf("session bot = %+v, %v", planner, err)
 	}
 	reply := protocol.NewEvent("", protocol.AgentMessage("msg_reply", "received"))
 	reply.SessionID, reply.At, reply.Seq = acp.SessionID(main.SessionID), time.Now().UTC(), 1
-	if err := service.SessionEvent(ctx, super.MachineID, reply); err != nil {
+	if err := service.SessionEvent(ctx, planner.MachineID, reply); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"user_message", "user_message", "agent_message"} {
@@ -289,7 +390,7 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 			if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
 				t.Fatal(err)
 			}
-			if e.Update.Tag() != want || string(e.SessionID) != protocol.PublicSessionID("chat", main.ID) {
+			if e.Update.Tag() != want || string(e.SessionID) != protocol.PublicSessionID("task", main.ID) {
 				t.Fatalf("chat update = %s, want %s", line, want)
 			}
 			if m, ok := e.Update.(acp.SessionUpdateAgentMessage); ok && protocol.Text(m.Content.Or(nil)) != "received" {

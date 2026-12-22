@@ -25,14 +25,14 @@ var (
 )
 
 func requireManager(a model.Actor) error {
-	if a.Kind != model.AuthorHuman && a.Kind != model.AuthorSuper && a.Kind != model.AuthorWorkflow {
+	if a.Kind != model.AuthorHuman && !a.Kind.CanDelegate() && a.Kind != model.AuthorWorkflow {
 		return errs.ErrForbidden
 	}
 	return nil
 }
 
 func requireCaller(a model.Actor) error {
-	if a.Kind != model.AuthorHuman && a.Kind != model.AuthorSuper {
+	if a.Kind != model.AuthorHuman && !a.Kind.CanDelegate() {
 		return errs.ErrForbidden
 	}
 	return nil
@@ -55,14 +55,13 @@ func owned(a model.Actor, owner string) error {
 func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
 
 const (
-	PushAgents          = "agents.changed"
+	PushBots            = "bots.changed"
 	PushProjects        = "projects.changed"
 	PushMachines        = "machines.changed"
 	PushTask            = "task"
 	RuntimeUpdate       = "runtime.update"
 	SessionConfigUpdate = "session.config"
 	PushSessionInputs   = "session.inputs"
-	PushChat            = "super.chat"
 	PushWorkflow        = "workflow"
 )
 
@@ -86,4 +85,14 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+type afterCommit []func()
+
+func (p *afterCommit) add(fn func()) { *p = append(*p, fn) }
+
+func (p *afterCommit) run() {
+	for _, fn := range *p {
+		fn()
+	}
 }

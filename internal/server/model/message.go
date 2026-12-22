@@ -12,9 +12,14 @@ const (
 	AuthorHuman    AuthorKind = "human"
 	AuthorAgent    AuthorKind = "agent"
 	AuthorSuper    AuthorKind = "super"
+	AuthorDelegate AuthorKind = "delegate"
 	AuthorSystem   AuthorKind = "system"
 	AuthorWorkflow AuthorKind = "workflow"
 )
+
+func (k AuthorKind) CanDelegate() bool {
+	return k == AuthorDelegate
+}
 
 type MessageKind string
 

@@ -88,10 +88,13 @@ func (rn *run) operation(ctx context.Context, m acprpc.Message) (any, error) {
 		if err := decode(&p); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(p.Agent) == "" || strings.TrimSpace(p.Prompt) == "" {
-			return nil, fmt.Errorf("%w: expected agent and prompt", errs.ErrInvalid)
+		if strings.TrimSpace(p.Prompt) == "" {
+			return nil, fmt.Errorf("%w: expected a prompt", errs.ErrInvalid)
 		}
-		return rn.startTask(ctx, p.Step, "task", service.TaskCall{Agent: p.Agent, Project: p.Project, Text: p.Prompt, Schema: p.Schema})
+		return rn.startTask(ctx, p.Step, "task", service.TaskCall{
+			Target:  service.TaskTarget{Bot: p.Bot, Machine: p.Machine, Runtime: p.Runtime},
+			Project: p.Project, Text: p.Prompt, Schema: p.Schema,
+		})
 	case workflowrpc.Reply:
 		var p workflowrpc.ReplyRequest
 		if err := decode(&p); err != nil {
@@ -107,27 +110,25 @@ func (rn *run) operation(ctx context.Context, m acprpc.Message) (any, error) {
 			return nil, err
 		}
 		return rn.awaitTask(ctx, p.StepKey)
-	case workflowrpc.Agents:
-		var p workflowrpc.AgentsRequest
+	case workflowrpc.Bots:
+		var p workflowrpc.BotsRequest
 		if err := decode(&p); err != nil {
 			return nil, err
 		}
-		var result workflowrpc.AgentsResult
-		err := rn.readStep(ctx, p.Step, "agents", nil, &result.Agents, func() (any, error) {
-			views, err := service.Agents(ctx, service.WorkflowActor(rn.w))
+		var result workflowrpc.BotsResult
+		err := rn.readStep(ctx, p.Step, "bots", nil, &result.Bots, func() (any, error) {
+			views, err := service.Bots(ctx, service.WorkflowActor(rn.w))
 			if err != nil {
 				return nil, err
 			}
-			agents := []workflowrpc.AgentInfo{}
+			bots := []workflowrpc.BotInfo{}
 			for _, v := range views {
-				if v.Role != model.RoleSuper {
-					agents = append(agents, workflowrpc.AgentInfo{
-						ID: v.ID, Name: v.Name, MachineID: v.MachineID, Machine: v.MachineName,
-						Runtime: string(v.Runtime), Online: v.Online, Description: v.Description,
-					})
-				}
+				bots = append(bots, workflowrpc.BotInfo{
+					ID: v.ID, Name: v.Name, MachineID: v.MachineID, Machine: v.MachineName,
+					Runtime: string(v.Runtime), Online: v.Online, Description: v.Description,
+				})
 			}
-			return agents, nil
+			return bots, nil
 		})
 		if err == nil {
 			result.Order, err = rn.release(ctx, p.Key)

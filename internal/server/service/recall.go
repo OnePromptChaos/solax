@@ -23,6 +23,9 @@ func recall(ctx context.Context, db *model.Queries, a model.Actor, kind, id stri
 	obj := protocol.Object{ID: id, Type: kind}
 	switch kind {
 	case "message":
+		if a.Kind == model.AuthorDelegate {
+			return obj, errs.ErrNotFound
+		}
 		m, err := db.GetMessage(ctx, id)
 		if err != nil {
 			return obj, err
@@ -37,19 +40,19 @@ func recall(ctx context.Context, db *model.Queries, a model.Actor, kind, id stri
 		if m.AuthorID != "" {
 			obj.Links = map[string]string{"author": m.AuthorID}
 		}
-	case "agent":
-		ag, err := db.GetAgent(ctx, id)
+	case "bot":
+		bot, err := db.GetBot(ctx, id)
 		if err != nil {
 			return obj, err
 		}
-		m, err := db.GetMachine(ctx, ag.MachineID)
+		m, err := db.GetMachine(ctx, bot.MachineID)
 		if err != nil {
 			return obj, err
 		}
 		if err := owned(a, m.OwnerID); err != nil {
 			return obj, err
 		}
-		obj.Summary = fmt.Sprintf("Agent %s@%s (%s, %s).", ag.Name, m.Name, ag.Runtime, onlineWord(m.Online))
+		obj.Summary = fmt.Sprintf("Bot %s@%s (%s, %s).", bot.Name, m.Name, bot.Runtime, onlineWord(m.Online))
 		obj.Links = map[string]string{"machine": m.ID}
 	case "machine":
 		m, err := db.GetMachine(ctx, id)

@@ -188,7 +188,7 @@ func TestCheckOnly(t *testing.T) {
 	}
 	req := sessionRequest(t, workflowrpc.Program{Source: `
 export const meta = {name: "verify", description: "Check", phases: [{title: "Build"}]};
-export async function run(wf) { return await wf.agents(); }`})
+export async function run(wf) { return await wf.bots(); }`})
 	var res acp.NewSessionResponse
 	c.call(acp.AgentMethodsSessionNew, req, &res)
 	meta, ok, err := res.Meta.Get[protocol.WorkflowMeta](workflowrpc.WorkflowKey)
@@ -263,7 +263,7 @@ func TestCancelBlockedWait(t *testing.T) {
 				}
 			})
 			c.open(`export async function run(wf) {
-  try { return await wf.task("agent", "work"); } finally { wf.log("late"); }
+  try { return await wf.task("bot", "work"); } finally { wf.log("late"); }
 }`)
 			c.prompt()
 			select {

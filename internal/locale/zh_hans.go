@@ -1,33 +1,43 @@
 package locale
 
 var zhHans = map[string]string{
-	"Coding agents on your machines: set up, list, change":    "你机器上的编码 Agent：添加、列出、修改",
-	"Remove an agent (its tasks stay)":                        "删除一个 Agent（它的任务会保留）",
-	"List agents with their machine, runtime and description": "列出 Agent 及其机器、运行时和描述",
-	"NAME\tMACHINE\tID\tRUNTIME\tONLINE\tMAX\tDESCRIPTION":    "名称\t机器\tID\t运行时\t在线\t并发上限\t描述",
-	" (super)":                     "（超级 Agent）",
-	"Set up an agent on a machine": "在一台机器上添加 Agent",
-	"agent %s on %s (%s)\n":        "Agent %s 位于 %s（%s）\n",
-	"note: the machine is offline or has no working %s CLI yet\n":               "注意：该机器离线，或还没有可用的 %s CLI\n",
-	"machine ID or name (default: this machine)":                                "机器 ID 或名称（默认：本机）",
-	"claude, codex, pi, agy, or a fork of Claude Code that the machine reports": "claude、codex、pi、agy，或机器上报的 Claude Code 分支",
-	"what this agent is good at; the Super Agent routes by it":                  "这个 Agent 擅长什么；超级 Agent 据此分配任务",
-	"model (default: the CLI default)":                                          "模型（默认：CLI 的默认模型）",
-	"reasoning effort (default: the CLI default)":                               "推理强度（默认：CLI 的默认设置）",
-	"maximum concurrent sessions of this agent":                                 "这个 Agent 同时运行的会话上限",
-	"--max-concurrent: want a positive number":                                  "--max-concurrent：需要正数",
-	"make this agent the Super Agent (the router)":                              "把这个 Agent 设为超级 Agent（负责分配任务）",
-	"super": "超级 Agent",
-	"Change the description, instructions, model or role of an agent":           "修改 Agent 的描述、指令、模型或角色",
-	"instructions of the agent: its system prompt, after the Solax role prompt": "Agent 的指令：它的系统提示词，位于 Solax 角色提示词之后",
-	"read the instructions from a file (\"-\": stdin)":                          "从文件读取指令（\"-\"：标准输入）",
+	"project %q matches more than one project. Use a unique name or ID": "有多个项目与 %q 匹配。请使用唯一的名称或 ID",
+	"== task %s (%s): %s %s\n":          "== 任务 %s（%s）：%s %s\n",
+	"choose either --bot or --runtime":  "--bot 和 --runtime 只能选一个",
+	"--bot requires a bot name or ID":   "请用 --bot 指定 Bot 名称或 ID",
+	"--runtime requires a runtime name": "请用 --runtime 指定运行时名称",
+	"coding runtime on the project machine (claude, codex, pi, agy, or a custom fork). Defaults to the first ready runtime": "项目所在机器上的编程运行时（claude、codex、pi、agy 或自定义分支）。默认选择第一个可用的运行时",
+	"project %q was not found":               "找不到项目 %q",
+	"cannot find the machine for project %q": "找不到项目 %q 所在的机器",
+	"no runtime is ready for project %q. Install a coding CLI on its machine or specify --runtime or --bot": "项目 %q 没有可用的运行时。请在项目所在机器上安装编程命令行工具，或指定 --runtime 或 --bot",
+	"with --runtime, supply one prompt and omit the bot name":                                               "指定 --runtime 时，请只提供一条提示词，省略 Bot 名称",
+	"--machine requires --runtime":                                                    "--machine 必须与 --runtime 一起使用",
+	"supply a bot and a prompt or use --runtime with a prompt":                        "请指定 Bot 和提示词，或使用 --runtime 指定运行时并提供提示词",
+	"machine name or ID for --runtime (default: the project machine or this machine)": "运行时所在机器的名称或 ID（默认使用项目所在机器，未指定项目时使用本机）",
+
+	"Manage bots on your machines":                                "管理各台机器上的 Bot",
+	"Remove a bot and keep its tasks":                             "移除 Bot 并保留其任务",
+	"List bots with their machine, runtime and description":       "列出 Bot 及其所在机器、运行时和描述",
+	"NAME\tMACHINE\tID\tRUNTIME\tONLINE\tMAX\tDESCRIPTION":        "名称\t机器\tID\t运行时\t在线\t并发上限\t描述",
+	"Set up a bot on a machine":                                   "在指定机器上添加 Bot",
+	"bot %s on %s (%s)\n":                                         "Bot %s 位于 %s（%s）\n",
+	"note: the machine is offline or has no working %s CLI yet\n": "注意：该机器离线，或还没有可用的 %s CLI\n",
+	"machine ID or name (default: this machine)":                  "机器 ID 或名称（默认：本机）",
+	"coding runtime (claude, codex, pi, agy, or a custom fork)":   "编程运行时（claude、codex、pi、agy 或自定义分支）",
+	"what this bot does":                                          "这个 Bot 的用途",
+	"model (default: the CLI default)":                            "模型（默认：CLI 的默认模型）",
+	"reasoning effort (default: the CLI default)":                 "推理强度（默认：CLI 的默认设置）",
+	"maximum concurrent sessions for this bot":                    "这个 Bot 的并发会话上限",
+	"--max-concurrent must be a positive number":                  "--max-concurrent 必须为正数",
+	"Change the settings of a bot":                                "修改 Bot 的设置",
+	"bot instructions to append to the Solax role prompt":         "追加到 Solax 角色提示词后的 Bot 指令",
+	"read the instructions from a file (\"-\": stdin)":            "从文件读取指令（\"-\"：标准输入）",
 	"updated %s\n":    "已更新 %s\n",
 	"new description": "新的描述",
 	"new model":       "新的模型",
-	"new reasoning effort (empty resets to default)":  "新的推理强度（留空则恢复默认）",
-	"new maximum concurrent sessions":                 "新的同时运行会话上限",
-	"make it the Super Agent (--super=false to undo)": "设为超级 Agent（--super=false 取消）",
-	"option of the agent runtime, KEY=VALUE (repeatable), for example sandbox=danger-full-access; on edit it replaces all the options": "Agent 运行时的选项，KEY=VALUE（可重复），例如 sandbox=danger-full-access；edit 时替换全部选项",
+	"new reasoning effort (empty resets to default)": "新的推理强度（留空则恢复默认）",
+	"new maximum concurrent sessions":                "新的同时运行会话上限",
+	"runtime option in KEY=VALUE format (repeatable). On edit, these options replace all previous options": "运行时选项，格式为 KEY=VALUE（可多次指定）。编辑时会替换原有的全部选项",
 	"--option wants KEY=VALUE, got %q": "--option 需要 KEY=VALUE，得到 %q",
 	"--option %s: %w":                  "--option %s：%w",
 	"Help about any command":           "查看任意命令的帮助",
@@ -64,15 +74,31 @@ var zhHans = map[string]string{
 	"Show the daemon log":                                "显示守护进程日志",
 	"follow the log":                                     "持续输出新日志",
 	"daemon is not running: run \"solax daemon start\"":  "守护进程未运行：请运行 \"solax daemon start\"",
-	"Give work to an agent; the result comes back later": "给 Agent 派任务；结果稍后返回",
-	"Give a task to an agent and return at once":         "给 Agent 派一个任务，并立即返回",
-	"Send gives a task to an agent and returns the task ID at once. It does not\nwait. When the agent finishes, the task is done and has a result. If the\nSuper Agent sent the task, the result comes back to it as a new message.\n\nThe task works in the folder of --project. Without --project, Solax\nlaunches a new project for the task in ~/.solax/projects on the machine of\nthe agent. The output names the project; give it to later tasks with\n--project.": "send 给 Agent 派一个任务，并立即返回任务 ID，不会等待。Agent 完成后，\n任务变为完成并带有结果。如果任务是超级 Agent 派的，结果会作为一条新消息\n回到它那里。\n\n任务在 --project 的目录中工作。不带 --project 时，Solax 会在 Agent 所在\n机器的 ~/.solax/projects 中为任务新建一个项目。输出会给出项目名；之后的任务\n可以用 --project 指定它。",
-	"task %s queued for agent %s in project %s. Do not wait for it: the result comes back when the task is done.\n": "任务 %s 已排队，交给 Agent %s，在项目 %s 中工作。不要等待它：任务完成后结果会返回。\n",
+	"Send and manage tasks for bots and coding runtimes": "向 Bot 或编程运行时发送任务并管理这些任务",
+	"Send a task to a bot or a coding runtime":           "向 Bot 或编程运行时发送任务",
+	`Send a task to a bot or a coding runtime. Solax returns the task ID
+immediately. A delegated task reports its result to the parent session.
+
+Use a bot name or ID followed by the prompt. For a direct task, use
+--runtime and supply only the prompt. The project selects the machine.
+Without --project, a direct task uses --machine or this machine.
+
+A delegated task uses the parent project by default. If you start a task
+without a project, Solax creates one under ~/.solax/projects.`: `向 Bot 或编程运行时发送任务。Solax 会立即返回任务 ID。
+委派的任务会将结果返回给父会话。
+
+先指定 Bot 名称或 ID，再提供提示词。如需直接使用运行时，请指定
+--runtime，并只提供提示词。任务在项目所在的机器上运行。
+未指定 --project 时，直接任务会使用 --machine 指定的机器或本机。
+
+委派的任务默认沿用父会话的项目。如果你自己发起任务时没有指定项目，
+Solax 会在 ~/.solax/projects 下新建项目。`,
+	"task %s queued for %s in project %s. Solax will report the result when the task ends.\n": "任务 %[1]s 已排队，将由 %[2]s 在项目 %[3]s 中执行。任务结束后，Solax 会返回结果。\n",
 	"List recent tasks":                                                              "列出最近的任务",
-	"CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE":                                    "编号\tID\tAgent\t项目\t状态\t时长\t标题",
+	"CODE\tID\tTARGET\tPROJECT\tSTATE\tAGE\tTITLE":                                   "编号\tID\t目标\t项目\t状态\t时长\t标题",
 	"Show the state and result of a task":                                            "显示任务的状态和结果",
 	"Send more input for a task":                                                     "补充任务输入",
-	"sent to task %s (%s). The new result comes back when the agent is done.\n":      "已发送到任务 %s（%s）。Agent 完成后会返回新的结果。\n",
+	"sent to task %s (%s). The result will follow when the turn ends.\n":             "已发送到任务 %s（%s）。本轮结束后会返回结果。\n",
 	"Run TypeScript workflows that start and combine tasks on the server":            "运行 TypeScript 工作流：在服务器上启动并组合多个任务",
 	"Start a workflow script; it runs on the server and the result comes back later": "启动工作流脚本；它在服务器上运行，结果稍后返回",
 	"Start a workflow: a TypeScript file that exports\n\"async function run(wf, args)\". \"-\" reads the script from stdin. The\ncommand prints the workflow ID and returns at once; the server runs the\nscript and reports when it ends.\n\n--name runs a saved workflow instead of a file. --resume starts a new run\nthat reuses matching successful task and reply results. It asks questions\nagain. Without a file or --name, it runs the script of the earlier\nrun again; without --args, it uses the args of the earlier run.": "启动工作流：一个导出\n\"async function run(wf, args)\" 的 TypeScript 文件。\"-\" 表示从标准输入读取脚本。\n命令会打印工作流 ID 并立即返回；服务器运行脚本，并在结束时报告。\n\n--name 运行已保存的工作流，而不是文件。--resume 启动一次新的运行，\n复用匹配的任务和回复的成功结果，并重新提问。不给出文件或 --name 时，\n再次运行之前那次运行的脚本；不给出 --args 时，使用之前那次运行的 args。",
@@ -117,56 +143,55 @@ var zhHans = map[string]string{
 	"add the input to the running turn": "把输入加入正在运行的这一轮",
 	`Send more input for a task.
 
-For a task you started, the input starts a new turn after the current one.
-Use --steer to add the input to the current turn if the agent is busy.
+The input starts a new turn after the current turn ends. Use --steer
+to add input to the current turn. Only a workflow can reply to its own
+tasks.`: `补充任务输入。
 
-The message is sent to the task's Agent. Only a workflow can reply to its
-own tasks.`: `补充任务输入。
-
-如果任务由你发起，输入会在当前这一轮结束后开始新的一轮。
-如果 Agent 正在工作，使用 --steer 可以把输入加入当前这一轮。
-
-消息会直接发送给任务的 Agent。
-如果任务由工作流发起，只有该工作流能回复任务。`,
-	"Stop a task":   "停止一个任务",
-	"task %s: %s\n": "任务 %s：%s\n",
-	"Print the stored agent events of a task":               "打印任务已保存的 Agent 事件",
-	"the server did not identify the task session":          "服务器未提供任务会话信息",
-	"the server did not finish the task history":            "服务器未完整返回任务历史记录",
-	"task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n": "任务：    %s\nAgent：   %s\n状态：    %s\n创建时间：%s\n",
-	"error:   %s\n": "错误：    %s\n",
-	"prompt:\n%s\n": "提示词：\n%s\n",
-	"result:\n%s\n": "结果：\n%s\n",
-	"Follow all agent events, tasks and Super Agent messages live":  "实时查看所有 Agent 事件、任务和超级 Agent 消息",
-	"also print streamed deltas":                                    "同时打印流式增量",
-	"stream: %v; reconnecting\n":                                    "事件流：%v；正在重连\n",
-	"system":                                                        "系统",
-	"Talk to the Super Agent (each input line is one message)":      "与超级 Agent 对话（每行输入是一条消息）",
-	"chat ID to talk in (default: main chat)":                       "指定对话 ID（默认：主对话）",
-	"start a new chat conversation":                                 "新建一个对话",
-	"could not create a chat: %v":                                   "无法新建对话：%v",
-	"the server did not identify the chat":                          "服务器未提供对话信息",
-	"send:":                                                         "发送：",
-	"Machines that run a daemon":                                    "运行守护进程的机器",
+当前轮次结束后，输入会开启新的一轮。使用 --steer 可将输入加入当前轮次。
+工作流发起的任务只能由该工作流回复。`,
+	"Stop a task":                                              "停止一个任务",
+	"task %s: %s\n":                                            "任务 %s：%s\n",
+	"Print the stored events of a task":                        "输出任务已保存的事件",
+	"the server did not identify the task session":             "服务器未提供任务会话信息",
+	"the server did not finish the task history":               "服务器未完整返回任务历史记录",
+	"task:    %s\ntarget:  %s\nstate:   %s\ncreated: %s\n":     "任务：    %s\n目标：    %s\n状态：    %s\n创建时间：%s\n",
+	"error:   %s\n":                                            "错误：    %s\n",
+	"prompt:\n%s\n":                                            "提示词：\n%s\n",
+	"result:\n%s\n":                                            "结果：\n%s\n",
+	"Follow runtime events, tasks and session messages live":   "实时查看运行时事件、任务和会话消息",
+	"also print streamed deltas":                               "同时打印流式增量",
+	"stream: %v; reconnecting\n":                               "事件流：%v；正在重连\n",
+	"system":                                                   "系统",
+	"Start or resume a project session (one message per line)": "新建或继续项目会话（每行一条消息）",
+	"use --session with a task ID or number and omit --project, --runtime and --bot": "请用 --session 指定任务 ID 或编号，并省略 --project、--runtime 和 --bot",
+	"use --project to start a session or --session to resume one":                    "请用 --project 新建会话，或用 --session 继续已有会话",
+	"only a project session that you started can be resumed":                         "只能继续由你发起的项目会话",
+	"Session %s\n": "会话 %s\n",
+	"bot name or ID for a new session. Omit --runtime to use a bot": "新会话使用的 Bot 名称或 ID。指定 Bot 时请省略 --runtime",
+	"project name or ID for a new session":                          "新会话使用的项目名称或 ID",
+	"resume by public task session ID, task ID or task number":      "通过公开任务会话 ID、任务 ID 或任务编号继续会话",
+	"you":                        "你",
+	"send:":                      "发送：",
+	"Machines that run a daemon": "运行守护进程的机器",
 	"Approve a pending machine by the code that its daemon printed": "用守护进程打印的配对码审批一台待审批的机器",
-	"approved %s (%s)\n":                                            "已审批 %s（%s）\n",
-	"Make the token of a machine invalid":                           "吊销一台机器的令牌",
-	"List machines":                                                 "列出机器",
-	"ID\tNAME\tSTATE\tONLINE\tAGENT CLIS":                           "ID\t名称\t状态\t在线\tAgent CLI",
-	"Show an object and related IDs. Select one object type.":       "查看对象及关联对象的 ID。请选择一种对象类型。",
-	"an object ID is required":                                      "请指定对象 ID",
-	"agent ID":                                                      "Agent ID",
-	"machine ID":                                                    "机器 ID",
-	"project ID":                                                    "项目 ID",
-	"message ID":                                                    "消息 ID",
-	"Solax: one Super Agent over coding agents on many machines":    "Solax：一个超级 Agent，调度多台机器上的编码 Agent",
-	"server URL (default $%s, then backend.url)":                    "服务器 URL（默认取 $%s，其次 backend.url）",
-	"token (default $%s, then the client token)":                    "令牌（默认取 $%s，其次客户端令牌）",
-	"print JSON":                                                    "输出 JSON",
-	"Configuration:":                                                "配置：",
-	"Local daemon:":                                                 "本机守护进程：",
-	"Server:":                                                       "服务器：",
-	"Server commands:":                                              "服务器命令：",
+	"approved %s (%s)\n":                                      "已审批 %s（%s）\n",
+	"Make the token of a machine invalid":                     "吊销一台机器的令牌",
+	"List machines":                                           "列出机器",
+	"ID\tNAME\tSTATE\tONLINE\tRUNTIMES":                       "ID\t名称\t状态\t在线\t运行时",
+	"Show an object and related IDs. Select one object type.": "查看对象及关联对象的 ID。请选择一种对象类型。",
+	"an object ID is required":                                "请指定对象 ID",
+	"bot ID":                                                  "Bot ID",
+	"machine ID":                                              "机器 ID",
+	"project ID":                                              "项目 ID",
+	"message ID":                                              "消息 ID",
+	"Run coding tasks and project sessions across machines": "在多台机器上运行编程任务和项目会话",
+	"server URL (default $%s, then backend.url)":            "服务器 URL（默认取 $%s，其次 backend.url）",
+	"token (default $%s, then the client token)":            "令牌（默认取 $%s，其次客户端令牌）",
+	"print JSON":       "输出 JSON",
+	"Configuration:":   "配置：",
+	"Local daemon:":    "本机守护进程：",
+	"Server:":          "服务器：",
+	"Server commands:": "服务器命令：",
 	"no backend or token: run \"solax set backend --url URL --token-stdin\"": "没有服务器或令牌：请运行 \"solax set backend --url URL --token-stdin\"",
 	"--addr %q: %w":                 "--addr %q：%w",
 	"Run and manage a Solax server": "运行和管理 Solax 服务器",
@@ -215,7 +240,35 @@ own tasks.`: `补充任务输入。
 	"Set up Solax with no other host: the server and the daemon both run on\nthis machine, as two background processes.\n\n  1. Create the server database, if there is none (~/.solax/server/).\n  2. Start the server, if it does not run.\n  3. Use it from this CLI: save its URL and a client token.\n  4. Start the daemon, if it does not run. The machine is approved at once.\n\nYou can run it again at any time. It changes only what is missing.": "不需要其他主机即可设置 Solax：服务器和守护进程都在本机运行，\n作为两个后台进程。\n\n  1. 如果没有服务器数据库，就创建一个（~/.solax/server/）。\n  2. 如果服务器没有运行，就启动它。\n  3. 让这个 CLI 使用它：保存它的 URL 和一个客户端令牌。\n  4. 如果守护进程没有运行，就启动它。本机会立即通过审批。\n\n可以随时再次运行，它只补上缺少的部分。",
 	"listen address of the server": "服务器的监听地址",
 	"the server runs (pid %d), but not on %s: run \"solax server stop\", or set --addr": "服务器在运行（pid %d），但不在 %s 上：请运行 \"solax server stop\"，或设置 --addr",
-	"\nSolax runs on this machine. Add agents next. \"solax machine list\" shows\nthe agent CLIs that the daemon found. For example:\n\n  solax agent add reviewer --runtime claude --dir ~/src/app --desc \"Reviews code\"\n\nStop it with \"solax daemon stop\" and \"solax server stop\".\n": "\nSolax 已在本机运行。下一步添加 Agent。\"solax machine list\" 列出守护进程\n发现的 Agent CLI。例如：\n\n  solax agent add reviewer --runtime claude --dir ~/src/app --desc \"审查代码\"\n\n用 \"solax daemon stop\" 和 \"solax server stop\" 停止。\n",
+	`
+Solax runs on this machine. Check the coding runtimes that the daemon
+found. Add a project and start a session with the first ready runtime.
+
+  solax machine list
+  solax project add demo ~/src/demo
+  solax chat --project demo
+
+To reuse settings, you can also add a bot.
+
+  solax bot add reviewer --runtime claude --desc "Reviews code"
+  solax chat --project demo --bot reviewer
+
+Stop Solax with "solax daemon stop" and "solax server stop".
+`: `
+Solax 已在本机运行。请查看守护进程发现的编程运行时，
+添加项目，然后使用第一个可用的运行时开始会话。
+
+  solax machine list
+  solax project add demo ~/src/demo
+  solax chat --project demo
+
+如需复用设置，还可以添加 Bot。
+
+  solax bot add reviewer --runtime claude --desc "审查代码"
+  solax chat --project demo --bot reviewer
+
+使用 "solax daemon stop" 和 "solax server stop" 停止 Solax。
+`,
 	"check the saved client token: %w":                               "检查已保存的客户端令牌：%w",
 	"Tasks in workspaces":                                            "工作区中的事项",
 	"Create a task. This wakes the leader":                           "创建事项，会唤醒负责人",
@@ -223,25 +276,20 @@ own tasks.`: `补充任务输入。
 	"Cancel a task":                                                  "取消事项",
 	"Ask the leader for a summary":                                   "请负责人写总结",
 	"List the tasks of a workspace":                                  "列出工作区的事项",
-	"Run one local agent session and print its unified events":       "运行一次本地 Agent 会话，并打印统一格式的事件",
+	"Run a local coding runtime and print its session events":        "启动本地编程运行时并输出会话事件",
 	"interrupt: stopping the session":                                "已中断：正在停止会话",
-	"working folder of the agent (default: current folder)":          "Agent 的工作目录（默认：当前目录）",
-	"model of the agent":                                             "Agent 的模型",
+	"working folder of the runtime (default: current folder)":        "运行时的工作目录（默认：当前目录）",
+	"model for the runtime":                                          "运行时使用的模型",
 	"text appended to the system prompt":                             "追加到系统提示词的文本",
 	"another prompt, sent after the previous turn ends (repeatable)": "另一条提示词，在上一轮结束后发送（可重复）",
 	"Workspaces and their messages":                                  "工作区及其消息",
 	"Create a workspace":                                             "创建工作区",
-	"leader agent (agent@machine)":                                   "负责人 Agent（agent@machine）",
 	"List workspaces":                                                "列出工作区",
 	"Show a workspace and its members":                               "显示工作区及其成员",
-	"Remove an agent from a workspace":                               "从工作区移除一个 Agent",
-	"Add an agent to a workspace":                                    "把一个 Agent 加入工作区",
-	"make the agent the leader":                                      "设为负责人",
 	"Post a message to a workspace task":                             "向工作区事项发消息",
 	"Post a message. The author comes from the token. Use - to read the text from stdin.": "发一条消息。作者取自令牌。用 - 从标准输入读取文本。",
 	"workspace (default $%s)":                           "工作区（默认取 $%s）",
 	"task (default $%s, else the general task)":         "事项（默认取 $%s，否则为通用事项）",
-	"agents to mention, for example @backend,@infra":    "要提及的 Agent，例如 @backend,@infra",
 	"chat | report | summary":                           "chat | report | summary",
 	"report status: progress | done | blocked | failed": "报告状态：progress | done | blocked | failed",
 	"summary only: keep the task running":               "仅用于总结：让事项继续运行",
@@ -293,15 +341,15 @@ own tasks.`: `补充任务输入。
 	"flag needs an argument: %s": "选项需要参数：%s",
 	"invalid argument %s":        "无效参数 %s",
 
-	"Projects where agents work: set up, list, change":            "Agent 工作的项目：添加、列出、修改",
-	"Remove a project (its tasks and files stay)":                 "删除一个项目（它的任务和文件会保留）",
-	"List projects with their machine, folder and description":    "列出项目及其机器、目录和描述",
-	"NAME\tMACHINE\tFOLDER\tONLINE\tDESCRIPTION":                  "名称\t机器\t目录\t在线\t描述",
-	"Set up a project: a folder on a machine":                     "添加项目：一台机器上的目录",
-	"project %s: %s on %s\n":                                      "项目 %s：%s，位于 %s\n",
-	"what the project is; the Super Agent chooses projects by it": "项目是什么；超级 Agent 据此选择项目",
-	"Change the name, description or folder of a project":         "修改项目的名称、描述或目录",
+	"Manage project folders on your machines":                  "管理各台机器上的项目目录",
+	"Remove a project (its tasks and files stay)":              "删除一个项目（它的任务和文件会保留）",
+	"List projects with their machine, folder and description": "列出项目及其机器、目录和描述",
+	"NAME\tMACHINE\tFOLDER\tONLINE\tDESCRIPTION":               "名称\t机器\t目录\t在线\t描述",
+	"Set up a project: a folder on a machine":                  "添加项目：一台机器上的目录",
+	"project %s: %s on %s\n":                                   "项目 %s：%s，位于 %s\n",
+	"what this project is for":                                 "项目用途",
+	"Change the name, description or folder of a project":      "修改项目的名称、描述或目录",
 	"new name":                       "新的名称",
 	"new folder on the same machine": "同一台机器上的新目录",
-	"project to work in, by name or ID (default: a new project)": "工作所在的项目，名称或 ID（默认：新建一个项目）",
+	"project name or ID (default: the parent project or a new project)": "项目名称或 ID（默认：沿用父会话的项目或新建项目）",
 }

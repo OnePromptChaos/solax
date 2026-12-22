@@ -112,12 +112,6 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	}
 	var result any = resume
 	if fresh {
-		if nodes[0].Kind == "chat" {
-			if chat, err := model.Read.GetOwnedChat(ctx, c.actor.OwnerID, nodes[0].ObjectID); err == nil {
-				out := model.WireChat(chat)
-				_ = meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &out})
-			}
-		}
 		result = acp.NewSessionResponse{SessionID: acp.SessionID(id), ConfigOptions: resume.ConfigOptions, Meta: meta}
 	}
 	return acprpc.AfterReply{Result: result, After: func() {
@@ -142,7 +136,11 @@ func (c *connection) draft(ctx context.Context, id string) (sessionNode, error) 
 	if d.ActorKind != c.actor.Kind || d.ActorSessionID != c.actor.SessionID {
 		return sessionNode{}, errs.ErrNotFound
 	}
-	return project(model.PublicSession{ID: id, RootID: id, OwnerID: d.OwnerID, Kind: d.Kind, ObjectID: d.Object, ProjectID: d.ProjectID, Cwd: "/", CreatedAt: d.CreatedAt, UpdatedAt: d.CreatedAt, State: "idle"}, nil)
+	obj := protocol.ACPObject{TargetKind: d.TargetKind, BotID: d.BotID, MachineID: d.MachineID, Runtime: d.Runtime, RequestedBy: string(d.ActorKind)}
+	return project(ctx, model.Read, model.PublicSession{
+		ID: id, RootID: id, OwnerID: d.OwnerID, Kind: d.Kind, ObjectID: d.Object,
+		ProjectID: d.ProjectID, Cwd: "/", CreatedAt: d.CreatedAt, UpdatedAt: d.CreatedAt, State: "idle",
+	}, nil, obj)
 }
 
 func (c *connection) update(id string, update acp.SessionUpdate) error {
@@ -352,7 +350,7 @@ func (c *connection) refresh(t *tree) error {
 	for id, n := range t.nodes {
 		after[id] = n.High
 	}
-	nodes, err := readSessionTree(c.ctx, c.actor.OwnerID, c.parent, t.id, after)
+	nodes, err := loadSessionTree(c.ctx, c.actor.OwnerID, c.parent, t.id, after, t.nodes)
 	if err != nil {
 		return err
 	}
@@ -391,8 +389,6 @@ func (c *connection) publish(ch change) error {
 	}
 	var id string
 	switch v := ch.value.(type) {
-	case protocol.Chat:
-		id = protocol.PublicSessionID("chat", v.ID)
 	case protocol.Task:
 		id = protocol.PublicSessionID("task", v.ID)
 	case protocol.Workflow:
@@ -404,15 +400,7 @@ func (c *connection) publish(ch change) error {
 		if r.root != nil {
 			return c.forward(r.root, r.id, ch)
 		}
-		if v.Super {
-			chat, err := model.Read.GetChatBySession(c.ctx, v.SessionID)
-			if err != nil || chat.OwnerID != c.actor.OwnerID {
-				return nil
-			}
-			id = protocol.PublicSessionID("chat", chat.ID)
-		} else {
-			id = protocol.PublicSessionID("task", v.TaskID)
-		}
+		id = protocol.PublicSessionID("task", v.TaskID)
 	default:
 		return nil
 	}

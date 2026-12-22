@@ -44,7 +44,7 @@ func newRecoveryTest(t *testing.T, source string, age time.Duration) recoveryTes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateAgent(ctx, actor, service.AgentSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	created := time.Now().UTC().Add(-age).Truncate(time.Millisecond)
@@ -247,7 +247,7 @@ func TestResumePendingWorkflow(t *testing.T) {
 export async function run(wf) {
   const review = wf.task("coder", "Review", {stepKey: "review", schema: {type: "object"}, failOnError: false});
   const answer = wf.ask("Ship?", ["yes", "no"]);
-  const workers = await wf.agents();
+  const workers = await wf.bots();
   await wf.sleep(1000);
   wf.log("awake");
   return [(await review).state, (await answer).choice, workers.length];
@@ -271,7 +271,7 @@ export async function run(wf) {
 	if err := model.Open(ctx, f.path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateAgent(ctx, f.actor, service.AgentSpec{Machine: f.machine, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := service.CreateBot(ctx, f.actor, service.BotSpec{Machine: f.machine, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	if err := recoveryRunner(t).Resume(ctx); err != nil {
@@ -388,7 +388,7 @@ func TestLegacyRunWithUnknownOrderStopsBeforeExecution(t *testing.T) {
 	f := newRecoveryTest(t, `export async function run(wf) { return await wf.task("coder","unexpected"); }`, 0)
 	ctx := t.Context()
 	if _, err := model.Write.ClaimStep(ctx, model.ClaimStepParams{
-		WorkflowID: f.run.ID, Key: "prior", Seq: 1, State: model.StepDone, Kind: "agents", OutputJSON: "[]", ReleaseOrder: -1,
+		WorkflowID: f.run.ID, Key: "prior", Seq: 1, State: model.StepDone, Kind: "bots", OutputJSON: "[]", ReleaseOrder: -1,
 	}); err != nil {
 		t.Fatal(err)
 	}

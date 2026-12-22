@@ -11,11 +11,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/client/clienttest"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func acpServerURL(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	srv := httptest.NewTestServer(t, handler)
+	previous := websocket.DefaultDialer
+	dialer := *previous
+	dialer.Proxy = nil
+	dialer.NetDialContext = srv.Client().Transport.(*http.Transport).DialContext
+	websocket.DefaultDialer = &dialer
+	t.Cleanup(func() { websocket.DefaultDialer = previous })
+	return srv.URL
+}
 
 func TestACPTransport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -40,6 +54,14 @@ func TestACPTransport(t *testing.T) {
 				}
 				return acp.InitializeResponse{ProtocolVersion: 2}, nil
 			case acp.AgentMethodsSessionNew:
+				var req acp.NewSessionRequest
+				if err := json.Unmarshal(raw, &req); err != nil {
+					return nil, err
+				}
+				setup, ok, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
+				if req.Cwd != "/" || err != nil || !ok || setup != (protocol.ACPSetup{Kind: "task", Bot: "coder", Project: "app"}) {
+					return nil, fmt.Errorf("invalid task session request %s", raw)
+				}
 				return acp.NewSessionResponse{SessionID: "s"}, nil
 			case acp.AgentMethodsSessionList:
 				return acp.ListSessionsResponse{Sessions: []acp.SessionInfo{{SessionID: "s", Cwd: "/"}}}, nil
@@ -93,16 +115,15 @@ func TestACPTransport(t *testing.T) {
 		}
 		agent.ServeHTTP(w, r)
 	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	if _, err := client.New(srv.URL, "bad").DialACP(ctx, client.ACPHandlers{}); err == nil {
+	url := acpServerURL(t, mux)
+	if _, err := client.New(url, "bad").DialACP(ctx, client.ACPHandlers{}); err == nil {
 		t.Fatal("connection accepted with a bad token")
 	}
 	events := make(chan protocol.Event, 1)
 	pushes := make(chan protocol.Push, 1)
 	forms := make(chan acp.SessionID, 1)
 	cancelled := make(chan struct{})
-	a, err := client.New(srv.URL+"/", "token").DialACP(ctx, client.ACPHandlers{
+	a, err := client.New(url+"/", "token").DialACP(ctx, client.ACPHandlers{
 		Version: "1.2.3",
 		Update:  func(e protocol.Event) { events <- e },
 		Push:    func(p protocol.Push) { pushes <- p },
@@ -118,7 +139,7 @@ func TestACPTransport(t *testing.T) {
 	}
 	defer a.Close()
 	conn := <-conns
-	s, err := a.New(ctx, acp.NewSessionRequest{Cwd: "/"})
+	s, err := a.CreateSession(ctx, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: "app"})
 	if err != nil || s.SessionID != "s" {
 		t.Fatalf("new session %v, %v", s, err)
 	}
@@ -176,11 +197,10 @@ func TestACPTransport(t *testing.T) {
 }
 
 func TestACPRejectsAnotherVersion(t *testing.T) {
-	srv := httptest.NewServer(clienttest.Agent{Call: func(context.Context, *clienttest.Connection, string, jsontext.Value) (any, error) {
+	url := acpServerURL(t, clienttest.Agent{Call: func(context.Context, *clienttest.Connection, string, jsontext.Value) (any, error) {
 		return acp.InitializeResponse{ProtocolVersion: 1}, nil
 	}})
-	defer srv.Close()
-	if _, err := client.New(srv.URL, "").DialACP(t.Context(), client.ACPHandlers{}); err == nil {
+	if _, err := client.New(url, "").DialACP(t.Context(), client.ACPHandlers{}); err == nil {
 		t.Fatal("accepted version 1")
 	}
 }

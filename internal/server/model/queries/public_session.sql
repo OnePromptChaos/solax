@@ -10,12 +10,23 @@ ORDER BY CASE WHEN parent_id = '' THEN 0 WHEN parent_id = root_id THEN 1 ELSE 2 
          created_at, id;
 
 -- name: ListPublicRoots :many
-SELECT * FROM public_sessions
-WHERE owner_id = sqlc.arg(owner_id) AND parent_id = sqlc.arg(parent_id)
-  AND (cwd = sqlc.arg(cwd) OR CAST(sqlc.arg(cwd) AS TEXT) = '')
-  AND (id < sqlc.arg(last_id) AND updated_at = sqlc.arg(last_at)
-    OR updated_at < sqlc.arg(last_at) OR CAST(sqlc.arg(last_id) AS TEXT) = '')
-ORDER BY updated_at DESC, id DESC LIMIT sqlc.arg(page_size);
+SELECT sqlc.embed(s),
+       CAST(coalesce(t.target_kind, '') AS TEXT) AS target_kind,
+       CAST(coalesce(b.id, '') AS TEXT) AS bot_id,
+       CAST(coalesce(b.name, '') AS TEXT) AS bot_name,
+       CAST(coalesce(t.machine_id, '') AS TEXT) AS machine_id,
+       CAST(coalesce(m.name, '') AS TEXT) AS machine_name,
+       CAST(coalesce(t.runtime, '') AS TEXT) AS runtime,
+       CAST(coalesce(t.requested_by, '') AS TEXT) AS requested_by
+FROM public_sessions s
+LEFT JOIN tasks t ON s.kind = 'task' AND t.id = s.business_id AND t.owner_id = s.owner_id
+LEFT JOIN machines m ON m.id = t.machine_id AND m.owner_id = s.owner_id
+LEFT JOIN bots b ON b.id = t.bot_id AND b.machine_id = t.machine_id
+WHERE s.owner_id = sqlc.arg(owner_id) AND s.parent_id = sqlc.arg(parent_id)
+  AND (s.cwd = sqlc.arg(cwd) OR CAST(sqlc.arg(cwd) AS TEXT) = '')
+  AND (s.id < sqlc.arg(last_id) AND s.updated_at = sqlc.arg(last_at)
+    OR s.updated_at < sqlc.arg(last_at) OR CAST(sqlc.arg(last_id) AS TEXT) = '')
+ORDER BY s.updated_at DESC, s.id DESC LIMIT sqlc.arg(page_size);
 
 -- name: ListPublicEvents :many
 SELECT seq, payload FROM public_events

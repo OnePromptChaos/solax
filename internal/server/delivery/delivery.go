@@ -80,19 +80,19 @@ func (l *Loop) pass(ctx context.Context) {
 		l.log.Warn("delivery: plan failed", "err", err)
 		return
 	}
-	var agents []string
+	var slots []string
 	starts := map[string][]service.Delivery{}
 	for _, d := range ds {
 		if d.Ensure == nil {
 			l.send(ctx, d)
 			continue
 		}
-		if _, ok := starts[d.AgentID]; !ok {
-			agents = append(agents, d.AgentID)
+		if _, ok := starts[d.SlotKey]; !ok {
+			slots = append(slots, d.SlotKey)
 		}
-		starts[d.AgentID] = append(starts[d.AgentID], d)
+		starts[d.SlotKey] = append(starts[d.SlotKey], d)
 	}
-	for _, id := range agents {
+	for _, id := range slots {
 		l.start(ctx, id, starts[id])
 	}
 }
@@ -109,10 +109,10 @@ func (l *Loop) send(ctx context.Context, d service.Delivery) {
 	}()
 }
 
-func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery) {
+func (l *Loop) start(ctx context.Context, slot string, ds []service.Delivery) {
 	l.mu.Lock()
-	if l.starting[agentID] {
-		l.restart[agentID] = true
+	if l.starting[slot] {
+		l.restart[slot] = true
 		l.mu.Unlock()
 		return
 	}
@@ -129,7 +129,7 @@ func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery)
 		l.mu.Unlock()
 		return
 	}
-	l.starting[agentID] = true
+	l.starting[slot] = true
 	l.mu.Unlock()
 	go func() {
 		kick := false
@@ -145,9 +145,9 @@ func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery)
 			kick = l.finish(d.SessionID) || kick
 		}
 		l.mu.Lock()
-		kick = kick || l.restart[agentID]
-		delete(l.restart, agentID)
-		delete(l.starting, agentID)
+		kick = kick || l.restart[slot]
+		delete(l.restart, slot)
+		delete(l.starting, slot)
 		l.mu.Unlock()
 		if kick {
 			l.Kick()

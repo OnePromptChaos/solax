@@ -79,22 +79,20 @@ func TestPermit(t *testing.T) {
 		{Name: "compact"},
 	}
 	cases := []struct {
-		name  string
-		super bool
-		in    protocol.Input
-		ok    bool
+		name string
+		in   protocol.Input
+		ok   bool
 	}{
-		{"worker runs a shared command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact keep tests", "")}, true},
-		{"worker cannot run a super command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, false},
-		{"worker cannot run a super command by alias", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/NEW", "")}, false},
-		{"worker cannot send a super command as text", false, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("  /reset now", "")}, false},
-		{"worker sends text", false, protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("clear the cache", "")}, true},
-		{"worker runs an unknown command", false, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/deploy", "")}, true},
-		{"super runs a super command", true, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, true},
+		{"worker runs a shared command", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/compact keep tests", "")}, true},
+		{"worker cannot run a super command", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "")}, false},
+		{"worker cannot run a super command by alias", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/NEW", "")}, false},
+		{"worker cannot send a super command as text", protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("  /reset now", "")}, false},
+		{"worker sends text", protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("clear the cache", "")}, true},
+		{"worker runs an unknown command", protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/deploy", "")}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := &running{super: c.super, cmds: cmds}
+			r := &running{cmds: cmds}
 			if err := r.permit(c.in); (err == nil) != c.ok {
 				t.Fatalf("permit(%q) = %v, want ok=%v", c.in.Text(), err, c.ok)
 			}

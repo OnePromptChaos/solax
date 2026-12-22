@@ -72,6 +72,8 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() protocol.Kind { return d.cfg.Kind }
 
+func (*Runtime) PluginKind() protocol.Kind { return protocol.KindClaude }
+
 func (d *Runtime) Fingerprint() string {
 	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.claude/settings.json")
 }

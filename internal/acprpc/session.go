@@ -11,18 +11,23 @@ import (
 
 const startKey = "solax.dev/session"
 
+func MachinePath(machine protocol.MachineInfo, path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		if !filepath.IsAbs(machine.Home) {
+			return ""
+		}
+		return filepath.Join(machine.Home, path[1:])
+	}
+	return path
+}
+
 func StartRequest(machine protocol.MachineInfo, start protocol.SessionStart) (string, any, error) {
 	var dir string
 	switch start.Workspace.Kind {
-	case protocol.WorkspaceSuper:
-		dir = filepath.Join(machine.DataDir, "super")
 	case protocol.WorkspaceManaged:
 		dir = filepath.Join(machine.DataDir, "projects", start.Workspace.Name)
 	case protocol.WorkspaceLocal:
-		dir = start.Workspace.Path
-		if dir == "~" || strings.HasPrefix(dir, "~/") {
-			dir = filepath.Join(machine.Home, strings.TrimPrefix(dir[1:], "/"))
-		}
+		dir = MachinePath(machine, start.Workspace.Path)
 	}
 	if !filepath.IsAbs(dir) {
 		return "", nil, fmt.Errorf("missing absolute working directory for session %s", start.SessionID)
@@ -55,8 +60,27 @@ func StartRequest(machine protocol.MachineInfo, start protocol.SessionStart) (st
 
 func ParseStart(req acp.NewSessionRequest, id acp.SessionID) (protocol.SessionStart, error) {
 	start, ok, err := req.Meta.Get[protocol.SessionStart](startKey)
-	if err != nil || !ok || start.Runtime == "" || start.Agent == "" || !filepath.IsAbs(string(req.Cwd)) {
+	if err != nil || !ok || start.Runtime == "" || !filepath.IsAbs(string(req.Cwd)) {
 		return start, fmt.Errorf("missing session configuration or absolute cwd")
+	}
+	hasBot := start.Bot != "" || start.BotID != ""
+	if start.TargetKind == "" {
+		start.TargetKind = protocol.TargetDirect
+		if hasBot {
+			start.TargetKind = protocol.TargetBot
+		}
+	}
+	switch start.TargetKind {
+	case protocol.TargetBot:
+		if !hasBot {
+			return start, fmt.Errorf("a bot name or ID is required")
+		}
+	case protocol.TargetDirect:
+		if hasBot {
+			return start, fmt.Errorf("a direct session cannot specify a bot")
+		}
+	default:
+		return start, fmt.Errorf("unknown target kind %q", start.TargetKind)
 	}
 	if len(req.MCPServers) > 0 || len(req.AdditionalDirectories) > 0 {
 		return start, fmt.Errorf("unsupported session resources")

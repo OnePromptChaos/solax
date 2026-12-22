@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,80 +87,92 @@ func TestTopologyOverHTTP(t *testing.T) {
 		{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range []protocol.CreateAgentRequest{
+	previousDirectories := service.ListDirectories
+	previousReadFile := service.ReadFile
+	service.ListDirectories = func(context.Context, string, protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+		return protocol.DirectoryList{Names: []string{"solax", "orca"}}, nil
+	}
+	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
+		return protocol.FileReadResult{AbsolutePath: "/home/user/README.md", Kind: "text", Content: "hello", NextOffset: 0}, nil
+	}
+	defer func() {
+		service.ListDirectories = previousDirectories
+		service.ReadFile = previousReadFile
+	}()
+	if dirs, err := c.MachineDirectories(ctx, reg.MachineID, protocol.DirectoryRequest{Path: "~/codes"}); err != nil || !slices.Equal(dirs.Names, []string{"solax", "orca"}) {
+		t.Fatalf("machine directories = %+v, %v", dirs, err)
+	}
+	if file, err := c.MachineFile(ctx, reg.MachineID, protocol.FileReadRequest{Path: "~/README.md", Length: 512}); err != nil || file.Content != "hello" || file.Kind != "text" {
+		t.Fatalf("machine file = %+v, %v", file, err)
+	}
+	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
+		return protocol.FileReadResult{}, errs.ErrForbidden
+	}
+	if _, err := c.MachineFile(ctx, reg.MachineID, protocol.FileReadRequest{Path: "~/secret"}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("permission error = %v", err)
+	}
+	for _, a := range []protocol.CreateBotRequest{
 		{Machine: "mac", Name: "backend", Runtime: protocol.KindClaude, Description: "Go backend"},
 		{Machine: reg.MachineID, Name: "infra", Runtime: protocol.KindCodex},
 	} {
-		if _, err := c.CreateAgent(ctx, a); err != nil {
-			t.Fatalf("create agent %s: %v", a.Name, err)
+		if _, err := c.CreateBot(ctx, a); err != nil {
+			t.Fatalf("create bot %s: %v", a.Name, err)
 		}
 	}
 	const name = "/Go + 审查/🦀 ?#%2F"
-	created, err := c.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: reg.MachineID, Name: name, Runtime: protocol.KindCodex})
+	created, err := c.CreateBot(ctx, protocol.CreateBotRequest{Machine: reg.MachineID, Name: name, Runtime: protocol.KindCodex})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.UpdateAgent(ctx, name, protocol.UpdateAgentRequest{}); err != nil || got.ID != created.ID {
+	if got, err := c.UpdateBot(ctx, name, protocol.UpdateBotRequest{}); err != nil || got.ID != created.ID {
 		t.Fatalf("update %q: %+v, %v", name, got, err)
 	}
-	if err := c.DeleteAgent(ctx, name); err != nil {
+	if err := c.DeleteBot(ctx, name); err != nil {
 		t.Fatal(err)
 	}
 	machines, err := c.Machines(ctx)
 	if err != nil || len(machines) != 2 {
 		t.Fatalf("machines = %+v, %v", machines, err)
 	}
-	agents, err := c.Agents(ctx)
-	if err != nil || len(agents) != 2 || !agents[0].Online || agents[0].Machine != "mac" {
-		t.Fatalf("agents = %+v, %v", agents, err)
+	bots, err := c.Bots(ctx)
+	if err != nil || len(bots) != 2 || !bots[0].Online || bots[0].Machine != "mac" {
+		t.Fatalf("bots = %+v, %v", bots, err)
 	}
 
-	obj, err := c.Recall(ctx, "agent", agents[0].ID)
-	if err != nil || obj.Type != "agent" || obj.Links["machine"] != reg.MachineID {
+	obj, err := c.Recall(ctx, "bot", bots[0].ID)
+	if err != nil || obj.Type != "bot" || obj.Links["machine"] != reg.MachineID {
 		t.Fatalf("recall = %+v, %v", obj, err)
 	}
-	if _, err := c.Recall(ctx, "machine", agents[0].ID); status(t, err) != http.StatusNotFound {
+	if _, err := c.Recall(ctx, "machine", bots[0].ID); status(t, err) != http.StatusNotFound {
 		t.Fatalf("wrong object type: %v", err)
 	}
-	if _, err := c.Recall(ctx, "unknown", agents[0].ID); status(t, err) != http.StatusBadRequest {
+	if _, err := c.Recall(ctx, "unknown", bots[0].ID); status(t, err) != http.StatusBadRequest {
 		t.Fatalf("unsupported object type: %v", err)
 	}
 
-	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Task: "tsk_1"})
+	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, Subject: bots[0].ID, Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	worker := client.New(srv.URL, agentToken)
-	if ags, err := worker.Agents(ctx); err != nil || len(ags) != 2 {
-		t.Fatalf("worker agents = %+v, %v", ags, err)
+	if ags, err := worker.Bots(ctx); err != nil || len(ags) != 2 {
+		t.Fatalf("worker bots = %+v, %v", ags, err)
 	}
-	if _, err := worker.Dispatch(ctx, protocol.DispatchRequest{Agent: "infra", Prompt: "x"}); status(t, err) != http.StatusForbidden {
+	if _, err := worker.Dispatch(ctx, protocol.DispatchRequest{Bot: "infra", Prompt: "x"}); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker dispatch: %v", err)
 	}
 	if _, err := worker.Tasks(ctx, 0); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker tasks: %v", err)
 	}
-	if _, err := worker.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "w2", Runtime: protocol.KindClaude}); status(t, err) != http.StatusForbidden {
-		t.Fatalf("worker creates an agent: %v", err)
+	if _, err := worker.CreateBot(ctx, protocol.CreateBotRequest{Machine: "mac", Name: "w2", Runtime: protocol.KindClaude}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("worker creates a bot: %v", err)
 	}
 
-	superToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, AgentID: agents[0].ID, Super: true})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := worker.UpdateBot(ctx, "backend", protocol.UpdateBotRequest{Description: new("changed")}); status(t, err) != http.StatusForbidden {
+		t.Fatalf("worker edits a bot: %v", err)
 	}
-	super := client.New(srv.URL, superToken)
-	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "tester", Runtime: protocol.KindClaude, Description: "Go tests"}); err != nil {
-		t.Fatalf("super creates a worker agent: %v", err)
-	}
-	if _, err := super.CreateAgent(ctx, protocol.CreateAgentRequest{Machine: "mac", Name: "router", Runtime: protocol.KindClaude, Super: true}); status(t, err) != http.StatusForbidden {
-		t.Fatalf("super creates a Super Agent: %v", err)
-	}
-	desc := "x"
-	if _, err := super.UpdateAgent(ctx, "tester", protocol.UpdateAgentRequest{Description: &desc}); status(t, err) != http.StatusForbidden {
-		t.Fatalf("super edits an agent: %v", err)
-	}
-	if err := super.DeleteAgent(ctx, "tester"); status(t, err) != http.StatusForbidden {
-		t.Fatalf("super removes an agent: %v", err)
+	if err := worker.DeleteBot(ctx, "backend"); status(t, err) != http.StatusForbidden {
+		t.Fatalf("worker removes a bot: %v", err)
 	}
 
 	res, err := http.Post(srv.URL+"/v1/machines/enroll", "application/json", strings.NewReader("{"))

@@ -40,38 +40,42 @@ const (
 	KindReply  StepKind = "reply"
 	KindAsk    StepKind = "ask"
 	KindSleep  StepKind = "sleep"
-	KindAgents StepKind = "agents"
+	KindBots   StepKind = "bots"
 	KindRecall StepKind = "recall"
 	KindPhase  StepKind = "phase" // placeholder when only meta.phases is known
 )
 
 // Step is one node in the pre-trigger workflow blueprint.
 type Step struct {
-	ID           string
-	Kind         StepKind
-	Label        string
-	Phase        string
-	Agent        string
-	DynamicAgent bool
-	Project      string
-	Prompt       string
-	Options      []string
-	Duration     string
-	DurationMs   int64
-	VarName      string
-	ReplyTo      string
-	SchemaName   string
-	SchemaFields []string
-	FailOnError  *bool
-	Conditional  bool
-	CondLabel    string
-	ParallelID   string
-	ParallelKind string // "parallel" | "pipeline" | ""
-	FanOut       bool
-	FanOutOver   string
-	StageIndex   int
-	LoopID       string
-	Line         int
+	ID             string
+	Kind           StepKind
+	Label          string
+	Phase          string
+	Bot            string
+	DynamicBot     bool
+	Runtime        string
+	Machine        string
+	DynamicRuntime bool
+	DynamicMachine bool
+	Project        string
+	Prompt         string
+	Options        []string
+	Duration       string
+	DurationMs     int64
+	VarName        string
+	ReplyTo        string
+	SchemaName     string
+	SchemaFields   []string
+	FailOnError    *bool
+	Conditional    bool
+	CondLabel      string
+	ParallelID     string
+	ParallelKind   string // "parallel" | "pipeline" | ""
+	FanOut         bool
+	FanOutOver     string
+	StageIndex     int
+	LoopID         string
+	Line           int
 }
 
 // EdgeKind distinguishes normal flow, conditional branches, loop arcs, and replies.
@@ -104,9 +108,10 @@ type LoopGroup struct {
 	ReentryID string // first step executed on repeat rounds (often first reply)
 }
 
-// CrewMember summarizes one agent referenced by the workflow.
 type CrewMember struct {
-	Agent     string
+	Runtime   string
+	Machine   string
+	Bot       string
 	Dynamic   bool
 	TaskCount int
 	Replies   int

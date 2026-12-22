@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
@@ -30,17 +31,26 @@ type ACPDesktop struct {
 }
 
 type ACPObject struct {
-	Kind      string `json:"kind"`
-	ID        string `json:"id"`
-	ParentID  string `json:"parentId,omitzero"`
-	RootID    string `json:"rootId"`
-	RuntimeID string `json:"runtimeId,omitzero"`
-	Code      string `json:"code,omitzero"`
-	ProjectID string `json:"projectId,omitzero"`
-	Default   bool   `json:"default,omitzero"`
-	Busy      bool   `json:"busy,omitzero"`
-	Queued    bool   `json:"queued,omitzero"`
-	ReadOnly  bool   `json:"readOnly,omitzero"`
+	Kind        string     `json:"kind"`
+	ID          string     `json:"id"`
+	ParentID    string     `json:"parentId,omitzero"`
+	RootID      string     `json:"rootId"`
+	RuntimeID   string     `json:"runtimeId,omitzero"`
+	Code        string     `json:"code,omitzero"`
+	ProjectID   string     `json:"projectId,omitzero"`
+	TargetKind  TargetKind `json:"targetKind,omitzero"`
+	BotID       string     `json:"botId,omitzero"`
+	Bot         string     `json:"bot,omitzero"`
+	MachineID   string     `json:"machineId,omitzero"`
+	Machine     string     `json:"machine,omitzero"`
+	Runtime     Kind       `json:"runtime,omitzero"`
+	RequestedBy string     `json:"requestedBy,omitzero"`
+	State       string     `json:"state,omitzero"`
+	CreatedAt   time.Time  `json:"createdAt,omitzero"`
+	Default     bool       `json:"default,omitzero"`
+	Busy        bool       `json:"busy,omitzero"`
+	Queued      bool       `json:"queued,omitzero"`
+	ReadOnly    bool       `json:"readOnly,omitzero"`
 }
 
 type ACPRuntime struct {
@@ -52,7 +62,9 @@ type ACPSetup struct {
 	Default      bool   `json:"default,omitzero"`
 	Kind         string `json:"kind"`
 	Title        string `json:"title,omitzero"`
-	Agent        string `json:"agent,omitzero"`
+	Bot          string `json:"bot,omitzero"`
+	Machine      string `json:"machine,omitzero"`
+	Runtime      Kind   `json:"runtime,omitzero"`
 	Project      string `json:"project,omitzero"`
 	WorkflowName string `json:"workflowName,omitzero"`
 	Source       string `json:"source,omitzero"`
@@ -83,7 +95,7 @@ type ACPAnswerResult struct {
 	Error      string `json:"error,omitzero"`
 }
 
-// ACPConfig describes whether a session config option overrides the agent
+// ACPConfig describes whether a session config option overrides the target
 // default, and records that default value.
 type ACPConfig struct {
 	Override bool   `json:"override,omitzero"`

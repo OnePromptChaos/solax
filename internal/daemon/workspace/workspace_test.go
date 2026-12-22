@@ -33,7 +33,6 @@ func TestPrepare(t *testing.T) {
 	ws := Sources{
 		protocol.WorkspaceLocal:   Local{Expand: expand},
 		protocol.WorkspaceManaged: Managed{Root: filepath.Join(root, "projects")},
-		protocol.WorkspaceSuper:   Fixed{Dir: filepath.Join(root, "super")},
 	}
 
 	if dir, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "~/app"}); err != nil || dir != proj {
@@ -54,9 +53,6 @@ func TestPrepare(t *testing.T) {
 		if _, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceManaged, Name: n}); !errors.Is(err, errs.ErrInvalid) {
 			t.Errorf("managed %q: err = %v, want ErrInvalid", n, err)
 		}
-	}
-	if dir, err := ws.Prepare(ctx, protocol.Workspace{Kind: protocol.WorkspaceSuper}); err != nil || dir != filepath.Join(root, "super") {
-		t.Fatalf("super = %q, %v", dir, err)
 	}
 	if _, err := ws.Prepare(ctx, protocol.Workspace{Kind: "github"}); !errors.Is(err, errs.ErrInvalid) {
 		t.Errorf("unknown kind: err = %v", err)

@@ -322,6 +322,65 @@ func (c *conn) call(ctx context.Context, method string, params, result any) erro
 	return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
 }
 
+func (h *Hub) ListDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	var list protocol.DirectoryList
+	c, err := h.connection(machineID)
+	if err != nil {
+		return list, err
+	}
+	req.Path = acprpc.MachinePath(c.machine, req.Path)
+	if req.Path == "" {
+		return list, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.ListDirectories, req, &list)
+	if err == nil {
+		return list, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeInvalidParams:
+			return list, errs.ErrInvalid
+		case acp.ErrorCodeResourceNotFound:
+			return list, errs.ErrNotFound
+		case acprpc.ReadFilePermissionDenied:
+			return list, errs.ErrForbidden
+		}
+	}
+	return list, errs.ErrUnavailable
+}
+
+func (h *Hub) ReadFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	var file protocol.FileReadResult
+	c, err := h.connection(machineID)
+	if err != nil {
+		return file, err
+	}
+	req.Machine = machineID
+	req.Path = acprpc.MachinePath(c.machine, req.Path)
+	if req.Path == "" {
+		return file, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.ReadFile, req, &file)
+	if err == nil {
+		return file, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
+			return file, errs.ErrInvalid
+		case acp.ErrorCodeResourceNotFound:
+			return file, errs.ErrNotFound
+		case acprpc.ReadFilePermissionDenied:
+			return file, errs.ErrForbidden
+		}
+	}
+	return file, errs.ErrUnavailable
+}
+
 func (h *Hub) Start(ctx context.Context, machineID string, start protocol.SessionStart) error {
 	c, err := h.connection(machineID)
 	if err != nil {

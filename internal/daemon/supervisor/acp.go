@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -21,6 +23,34 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected a request ID except for session/cancel"}
 	}
 	switch msg.Method {
+	case acprpc.ListDirectories:
+		var req protocol.DirectoryRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, invalid
+		}
+		list, err := workspace.ListDirectories(ctx, req)
+		switch {
+		case err == nil:
+			return list, nil
+		case errors.Is(err, errs.ErrInvalid):
+			return nil, invalid
+		case errors.Is(err, context.Canceled):
+			return nil, &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "Directory request cancelled"}
+		case errors.Is(err, os.ErrPermission):
+			return nil, &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+		default:
+			return nil, &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "Cannot read the directory"}
+		}
+	case acprpc.ReadFile:
+		var req protocol.FileReadRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, invalid
+		}
+		file, err := workspace.ReadFile(ctx, req)
+		if err == nil {
+			return file, nil
+		}
+		return nil, readFileError(err)
 	case acp.AgentMethodsSessionNew:
 		var req acp.NewSessionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
@@ -208,6 +238,23 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	default:
 		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+	}
+}
+
+func readFileError(err error) *acprpc.Error {
+	switch {
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		return &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "File request cancelled"}
+	case errors.Is(err, errs.ErrInvalid):
+		return &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "Invalid file request"}
+	case errors.Is(err, errs.ErrNotFound):
+		return &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "File not found"}
+	case errors.Is(err, workspace.ErrFilePermission):
+		return &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+	case errors.Is(err, workspace.ErrFileDirectory):
+		return &acprpc.Error{Code: acprpc.ReadFileDirectory, Message: "Path is a directory"}
+	default:
+		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "Cannot read the file"}
 	}
 }
 

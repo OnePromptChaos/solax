@@ -25,20 +25,21 @@ func serveWithClaims(t *testing.T, mw gin.HandlerFunc, cl auth.Claims) int {
 	return w.Code
 }
 
-func TestRequireClientOrSuper(t *testing.T) {
+func TestRequireCaller(t *testing.T) {
 	cases := []struct {
 		name string
 		cl   auth.Claims
 		want int
 	}{
 		{"client", auth.Claims{Kind: auth.KindClient}, http.StatusNoContent},
-		{"super agent", auth.Claims{Kind: auth.KindAgent, Super: true}, http.StatusNoContent},
+		{"bot delegate", auth.Claims{Kind: auth.KindAgent, Subject: "bot_1", Delegate: true}, http.StatusNoContent},
+		{"direct delegate", auth.Claims{Kind: auth.KindAgent, Subject: "direct:mch_1:claude", Delegate: true}, http.StatusNoContent},
 		{"worker agent", auth.Claims{Kind: auth.KindAgent}, http.StatusForbidden},
 		{"machine token", auth.Claims{Kind: auth.KindMachine}, http.StatusForbidden},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := serveWithClaims(t, RequireClientOrSuper(), c.cl); got != c.want {
+			if got := serveWithClaims(t, RequireCaller(), c.cl); got != c.want {
 				t.Fatalf("status = %d, want %d", got, c.want)
 			}
 		})

@@ -1,7 +1,8 @@
 -- name: SaveWorkflow :exec
 INSERT INTO workflows (id, owner_id, requested_by, name, title, source, args_json, resume_from,
-                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation,
+                       parent_session_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, result = excluded.result, error = excluded.error,
   logs = excluded.logs, log_seq = excluded.log_seq, updated_at = excluded.updated_at;
@@ -21,12 +22,24 @@ SELECT * FROM workflows WHERE id = ?;
 -- name: ListWorkflows :many
 SELECT * FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
+-- name: ListChildWorkflows :many
+SELECT * FROM workflows WHERE owner_id = ? AND parent_session_id = ?
+  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+ORDER BY created_at DESC, id DESC LIMIT ?;
+
 -- name: RecentWorkflowRuns :many
 SELECT * FROM workflows WHERE owner_id = ? AND name = ?
 ORDER BY created_at DESC, id DESC LIMIT 20;
 
+-- name: RecentChildWorkflowRuns :many
+SELECT * FROM workflows WHERE owner_id = ? AND parent_session_id = ? AND name = ?
+  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+ORDER BY created_at DESC, id DESC LIMIT 20;
+
 -- name: ListActiveWorkflows :many
-SELECT * FROM workflows WHERE state IN ('running', 'waiting') ORDER BY created_at, id;
+SELECT * FROM workflows WHERE state IN ('running', 'waiting')
+  AND id IN (SELECT business_id FROM public_sessions WHERE kind = 'workflow' AND NOT read_only)
+ORDER BY created_at, id;
 
 -- name: ClaimStep :execrows
 INSERT INTO workflow_steps (workflow_id, step_key, seq, kind, fingerprint, target_id, phase,

@@ -15,45 +15,41 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func agentCmd(g *globals) *cobra.Command {
-	cmd := &cobra.Command{Use: "agent", Short: T("Coding agents on your machines: set up, list, change")}
-	cmd.AddCommand(agentListCmd(g), agentAddCmd(g), agentEditCmd(g), &cobra.Command{
-		Use:   "rm <agent>",
-		Short: T("Remove an agent (its tasks stay)"),
+func botCmd(g *globals) *cobra.Command {
+	cmd := &cobra.Command{Use: "bot", Short: T("Manage bots on your machines")}
+	cmd.AddCommand(botListCmd(g), botAddCmd(g), botEditCmd(g), &cobra.Command{
+		Use:   "rm <bot>",
+		Short: T("Remove a bot and keep its tasks"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			return c.DeleteAgent(cmd.Context(), args[0])
+			return c.DeleteBot(cmd.Context(), args[0])
 		},
 	})
 	return cmd
 }
 
-func agentListCmd(g *globals) *cobra.Command {
+func botListCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: T("List agents with their machine, runtime and description"),
+		Short: T("List bots with their machine, runtime and description"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			as, err := c.Agents(cmd.Context())
+			bots, err := c.Bots(cmd.Context())
 			if err != nil {
 				return err
 			}
-			return g.print(cmd.OutOrStdout(), as, func(w io.Writer) {
+			return g.print(cmd.OutOrStdout(), bots, func(w io.Writer) {
 				tw := table(w)
 				fmt.Fprintln(tw, T("NAME\tMACHINE\tID\tRUNTIME\tONLINE\tMAX\tDESCRIPTION"))
-				for _, a := range as {
-					name := a.Name
-					if a.Role == "super" {
-						name += T(" (super)")
-					}
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", name, a.Machine, a.ID, a.Runtime, locale.Bool(a.Online), a.MaxConcurrent, a.Description)
+				for _, bot := range bots {
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", bot.Name, bot.Machine, bot.ID, bot.Runtime, locale.Bool(bot.Online), bot.MaxConcurrent, bot.Description)
 				}
 				tw.Flush()
 			})
@@ -61,29 +57,32 @@ func agentListCmd(g *globals) *cobra.Command {
 	}
 }
 
-func agentAddCmd(g *globals) *cobra.Command {
-	var r protocol.CreateAgentRequest
+func botAddCmd(g *globals) *cobra.Command {
+	var r protocol.CreateBotRequest
 	var runtime string
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
 		Use:     "add <name>",
 		Aliases: []string{"create"},
-		Short:   T("Set up an agent on a machine"),
-		Example: `  solax agent add reviewer --machine mac --runtime claude \
+		Short:   T("Set up a bot on a machine"),
+		Example: `  solax bot add reviewer --machine mac --runtime claude \
       --desc "Reviews Go code and finds bugs" --instructions-file review.md
-  solax agent add router --machine mac --runtime pi --super
-  solax agent add coder --machine dev --runtime codex --option sandbox=danger-full-access`,
+  solax bot add planner --machine mac --runtime pi
+  solax bot add coder --machine dev --runtime codex --option sandbox=workspace-write`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if r.MaxConcurrent <= 0 {
-				return errors.New(T("--max-concurrent: want a positive number"))
+				return errors.New(T("--max-concurrent must be a positive number"))
+			}
+			r.Name, r.Runtime = args[0], normalizeRuntime(runtime)
+			if r.Runtime == "" {
+				return errors.New(T("--runtime requires a runtime name"))
 			}
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			r.Name, r.Runtime = args[0], normalizeRuntime(runtime)
 			if r.Instructions, _, err = instr.read(cmd); err != nil {
 				return err
 			}
@@ -91,51 +90,49 @@ func agentAddCmd(g *globals) *cobra.Command {
 			if r.Machine == "" {
 				r.Machine = localMachine()
 			}
-			a, err := c.CreateAgent(cmd.Context(), r)
+			bot, err := c.CreateBot(cmd.Context(), r)
 			if err != nil {
 				return err
 			}
-			return g.print(cmd.OutOrStdout(), a, func(w io.Writer) {
-				fmt.Fprintf(w, T("agent %s on %s (%s)\n"), a.Name, a.Machine, a.Runtime)
-				if !a.Online {
-					fmt.Fprintf(w, T("note: the machine is offline or has no working %s CLI yet\n"), a.Runtime)
+			return g.print(cmd.OutOrStdout(), bot, func(w io.Writer) {
+				fmt.Fprintf(w, T("bot %s on %s (%s)\n"), bot.Name, bot.Machine, bot.Runtime)
+				if !bot.Online {
+					fmt.Fprintf(w, T("note: the machine is offline or has no working %s CLI yet\n"), bot.Runtime)
 				}
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&r.Machine, "machine", "", T("machine ID or name (default: this machine)"))
-	f.StringVar(&runtime, "runtime", "", T("claude, codex, pi, agy, or a fork of Claude Code that the machine reports"))
-	f.StringVar(&r.Description, "desc", "", T("what this agent is good at; the Super Agent routes by it"))
+	f.StringVar(&runtime, "runtime", "", T("coding runtime (claude, codex, pi, agy, or a custom fork)"))
+	f.StringVar(&r.Description, "desc", "", T("what this bot does"))
 	f.StringVar(&r.Model, "model", "", T("model (default: the CLI default)"))
 	f.StringVar(&r.Effort, "effort", "", T("reasoning effort (default: the CLI default)"))
-	f.IntVar(&r.MaxConcurrent, "max-concurrent", 4, T("maximum concurrent sessions of this agent"))
-	f.BoolVar(&r.Super, "super", false, T("make this agent the Super Agent (the router)"))
+	f.IntVar(&r.MaxConcurrent, "max-concurrent", 4, T("maximum concurrent sessions for this bot"))
 	instr.add(cmd)
 	opts.add(cmd)
 	_ = cmd.MarkFlagRequired("runtime")
 	return cmd
 }
 
-func agentEditCmd(g *globals) *cobra.Command {
+func botEditCmd(g *globals) *cobra.Command {
 	var desc, model, effort string
 	var maxConcurrent int
-	var super bool
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
-		Use:     "edit <agent>",
+		Use:     "edit <bot>",
 		Aliases: []string{"update"},
-		Short:   T("Change the description, instructions, model or role of an agent"),
-		Example: `  solax agent edit reviewer --instructions-file review.md
-  solax agent edit reviewer --instructions ""   # remove the instructions`,
+		Short:   T("Change the settings of a bot"),
+		Example: `  solax bot edit reviewer --instructions-file review.md
+  solax bot edit reviewer --instructions ""   # remove the instructions`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			var r protocol.UpdateAgentRequest
+			var r protocol.UpdateBotRequest
 			f := cmd.Flags()
 			if f.Changed("desc") {
 				r.Description = &desc
@@ -156,18 +153,15 @@ func agentEditCmd(g *globals) *cobra.Command {
 			}
 			if f.Changed("max-concurrent") {
 				if maxConcurrent <= 0 {
-					return errors.New(T("--max-concurrent: want a positive number"))
+					return errors.New(T("--max-concurrent must be a positive number"))
 				}
 				r.MaxConcurrent = &maxConcurrent
 			}
-			if f.Changed("super") {
-				r.Super = &super
-			}
-			a, err := c.UpdateAgent(cmd.Context(), args[0], r)
+			bot, err := c.UpdateBot(cmd.Context(), args[0], r)
 			if err != nil {
 				return err
 			}
-			return g.print(cmd.OutOrStdout(), a, func(w io.Writer) { fmt.Fprintf(w, T("updated %s\n"), a.Name) })
+			return g.print(cmd.OutOrStdout(), bot, func(w io.Writer) { fmt.Fprintf(w, T("updated %s\n"), bot.Name) })
 		},
 	}
 	f := cmd.Flags()
@@ -175,7 +169,6 @@ func agentEditCmd(g *globals) *cobra.Command {
 	f.StringVar(&model, "model", "", T("new model"))
 	f.StringVar(&effort, "effort", "", T("new reasoning effort (empty resets to default)"))
 	f.IntVar(&maxConcurrent, "max-concurrent", 0, T("new maximum concurrent sessions"))
-	f.BoolVar(&super, "super", false, T("make it the Super Agent (--super=false to undo)"))
 	instr.add(cmd)
 	opts.add(cmd)
 	return cmd
@@ -184,7 +177,7 @@ func agentEditCmd(g *globals) *cobra.Command {
 type optionsFlags struct{ m map[string]any }
 
 func (fl *optionsFlags) add(cmd *cobra.Command) {
-	cmd.Flags().Var(fl, "option", T("option of the agent runtime, KEY=VALUE (repeatable), for example sandbox=danger-full-access; on edit it replaces all the options"))
+	cmd.Flags().Var(fl, "option", T("runtime option in KEY=VALUE format (repeatable). On edit, these options replace all previous options"))
 }
 
 func (fl *optionsFlags) get() map[string]any {
@@ -228,7 +221,7 @@ type instructionsFlags struct{ text, file string }
 
 func (fl *instructionsFlags) add(cmd *cobra.Command) {
 	f := cmd.Flags()
-	f.StringVar(&fl.text, "instructions", "", T("instructions of the agent: its system prompt, after the Solax role prompt"))
+	f.StringVar(&fl.text, "instructions", "", T("bot instructions to append to the Solax role prompt"))
 	f.StringVar(&fl.file, "instructions-file", "", T(`read the instructions from a file ("-": stdin)`))
 	cmd.MarkFlagsMutuallyExclusive("instructions", "instructions-file")
 }

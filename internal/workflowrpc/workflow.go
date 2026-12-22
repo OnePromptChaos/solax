@@ -22,13 +22,13 @@ const (
 
 	Dispatch = "_solax/dispatch"
 	Reply    = "_solax/reply"
-	Agents   = "_solax/agents"
+	Bots     = "_solax/bots"
 	Recall   = "_solax/recall"
 	Await    = "_solax/await"
 	Sleep    = "_solax/sleep"
 )
 
-var Methods = []string{Dispatch, Reply, Agents, Recall, Await, Sleep}
+var Methods = []string{Dispatch, Reply, Bots, Recall, Await, Sleep}
 
 type Capabilities struct {
 	Version int      `json:"version"`
@@ -69,7 +69,9 @@ func Fingerprint(kind, ident string) string {
 type DispatchRequest struct {
 	Step
 	SessionID string          `json:"sessionId"`
-	Agent     string          `json:"agent"`
+	Bot       string          `json:"bot,omitzero"`
+	Machine   string          `json:"machine,omitzero"`
+	Runtime   protocol.Kind   `json:"runtime,omitzero"`
 	Project   string          `json:"project,omitzero"`
 	Prompt    string          `json:"prompt"`
 	Schema    json.RawMessage `json:"schema,omitzero"`
@@ -99,27 +101,29 @@ type AwaitResult struct {
 }
 
 type TaskOutcome struct {
-	ID        string             `json:"id"`
-	SessionID string             `json:"sessionId"`
-	Agent     string             `json:"agent"`
-	Project   string             `json:"project"`
-	State     protocol.TaskState `json:"state"`
-	Result    string             `json:"result"`
-	Data      json.RawMessage    `json:"data,omitzero"`
-	Error     string             `json:"error,omitempty"`
+	ID         string              `json:"id"`
+	SessionID  string              `json:"sessionId"`
+	TargetKind protocol.TargetKind `json:"targetKind"`
+	Bot        string              `json:"bot"`
+	Runtime    protocol.Kind       `json:"runtime"`
+	Project    string              `json:"project"`
+	State      protocol.TaskState  `json:"state"`
+	Result     string              `json:"result"`
+	Data       json.RawMessage     `json:"data,omitzero"`
+	Error      string              `json:"error,omitempty"`
 }
 
-type AgentsRequest struct {
+type BotsRequest struct {
 	Step
 	SessionID string `json:"sessionId"`
 }
 
-type AgentsResult struct {
-	Agents []AgentInfo `json:"agents"`
-	Order  int64       `json:"order"`
+type BotsResult struct {
+	Bots  []BotInfo `json:"bots"`
+	Order int64     `json:"order"`
 }
 
-type AgentInfo struct {
+type BotInfo struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	MachineID   string `json:"machineId"`

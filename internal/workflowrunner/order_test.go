@@ -21,8 +21,8 @@ func TestReplayTaskRace(t *testing.T) {
 		want  string
 	}{
 		{protocol.TaskDone, "B"},
-		{protocol.TaskFailed, "task B (agent worker) failed: failed"},
-		{protocol.TaskCancelled, "task B (agent worker) cancelled: cancelled"},
+		{protocol.TaskFailed, "task B (worker) failed: failed"},
+		{protocol.TaskCancelled, "task B (worker) cancelled: cancelled"},
 	} {
 		for _, first := range []string{"B", "A"} {
 			t.Run(string(tc.state)+"/"+first+"-first", func(t *testing.T) {
@@ -67,7 +67,7 @@ func runTaskRace(t *testing.T, bState protocol.TaskState, first, want string) {
 			order := map[string]int64{"A": 2, "B": 1, "C": 3}
 			return workflowrpc.AwaitResult{
 				Order:   order[req.StepKey],
-				Outcome: workflowrpc.TaskOutcome{ID: req.StepKey, Agent: "worker", State: state},
+				Outcome: workflowrpc.TaskOutcome{ID: req.StepKey, Bot: "worker", State: state},
 			}, nil
 		default:
 			t.Errorf("unexpected method %s", m.Method)
@@ -115,15 +115,15 @@ func TestRecordedErrorAndUnrecordedValidation(t *testing.T) {
 		c := connect(t, func(ctx context.Context, m acprpc.Message) (any, *acprpc.Error) {
 			switch m.Method {
 			case workflowrpc.Dispatch:
-				return nil, &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "missing agent", Data: data}
+				return nil, &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "missing bot", Data: data}
 			case workflowrpc.Reply:
 				return workflowrpc.Receipt{TaskID: "t", TaskSessionID: "task/t"}, nil
 			case workflowrpc.Await:
 				return workflowrpc.AwaitResult{Order: 3, Outcome: workflowrpc.TaskOutcome{ID: "t", State: protocol.TaskCancelled}}, nil
 			case workflowrpc.Recall:
 				return workflowrpc.RecallResult{Order: 4, Object: protocol.Object{ID: "m", Type: "machine"}}, nil
-			case workflowrpc.Agents:
-				return workflowrpc.AgentsResult{Order: 5, Agents: []workflowrpc.AgentInfo{{Name: "worker"}}}, nil
+			case workflowrpc.Bots:
+				return workflowrpc.BotsResult{Order: 5, Bots: []workflowrpc.BotInfo{{Name: "worker"}}}, nil
 			case workflowrpc.Sleep:
 				var req workflowrpc.SleepRequest
 				if err := json.Unmarshal(m.Params, &req); err != nil {
@@ -146,7 +146,7 @@ func TestRecordedErrorAndUnrecordedValidation(t *testing.T) {
 		c.open(`export async function run(wf) {
   const seen = [];
   await Promise.all([
-    wf.agents().then(agents => seen.push(agents[0].name)),
+    wf.bots().then(bots => seen.push(bots[0].name)),
     wf.recall("machine", "m").then(obj => seen.push(obj.id)),
     wf.reply("t", "again", {failOnError: false}).then(out => seen.push(out.state)),
     wf.task("missing", "run").catch(e => seen.push(e.message)),
@@ -161,7 +161,7 @@ func TestRecordedErrorAndUnrecordedValidation(t *testing.T) {
 		c.prompt()
 		synctest.Wait()
 		close(gate)
-		c.result(`["invalid input","ready","missing agent","cancelled","m","worker"]`)
+		c.result(`["invalid input","ready","missing bot","cancelled","m","worker"]`)
 	})
 }
 
@@ -174,10 +174,10 @@ func TestCancelWithBufferedResult(t *testing.T) {
 				close(cancelled)
 				return nil, nil
 			}
-			return workflowrpc.AgentsResult{Order: 2}, nil
+			return workflowrpc.BotsResult{Order: 2}, nil
 		})
 		c.open(`export async function run(wf) {
-  await Promise.race([wf.agents(), wf.sleep(10)]);
+  await Promise.race([wf.bots(), wf.sleep(10)]);
   wf.log("unexpected settlement");
 }`)
 		c.prompt()

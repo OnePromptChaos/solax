@@ -12,40 +12,8 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const addFact = `-- name: AddFact :exec
-INSERT INTO session_facts (session_id, pos, object_id, label, state) VALUES (?, ?, ?, ?, ?)
-`
-
-type AddFactParams struct {
-	SessionID string
-	Pos       int64
-	Object    string
-	Label     string
-	State     string
-}
-
-func (q *Queries) AddFact(ctx context.Context, arg AddFactParams) error {
-	_, err := q.db.ExecContext(ctx, addFact,
-		arg.SessionID,
-		arg.Pos,
-		arg.Object,
-		arg.Label,
-		arg.State,
-	)
-	return err
-}
-
-const clearFacts = `-- name: ClearFacts :exec
-DELETE FROM session_facts WHERE session_id = ?
-`
-
-func (q *Queries) ClearFacts(ctx context.Context, sessionID string) error {
-	_, err := q.db.ExecContext(ctx, clearFacts, sessionID)
-	return err
-}
-
 const getSession = `-- name: GetSession :one
-SELECT id, agent_id, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq FROM sessions WHERE id = ?
+SELECT id, target_kind, bot_id, machine_id, runtime, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq, closed, token_epoch FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -53,7 +21,10 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 	var i Session
 	err := row.Scan(
 		&i.ID,
-		&i.AgentID,
+		&i.TargetKind,
+		&i.BotID,
+		&i.MachineID,
+		&i.Runtime,
 		&i.TaskID,
 		&i.State,
 		&i.Ref,
@@ -64,6 +35,8 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.Effort,
 		&i.ModelSeq,
 		&i.EffortSeq,
+		&i.Closed,
+		&i.TokenEpoch,
 	)
 	return i, err
 }
@@ -113,39 +86,6 @@ func (q *Queries) LastSessionEventWithSeq(ctx context.Context, sessionID string,
 	return i, err
 }
 
-const listFacts = `-- name: ListFacts :many
-SELECT object_id, label, state FROM session_facts WHERE session_id = ? ORDER BY pos
-`
-
-type ListFactsRow struct {
-	Object string
-	Label  string
-	State  string
-}
-
-func (q *Queries) ListFacts(ctx context.Context, sessionID string) ([]ListFactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listFacts, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListFactsRow
-	for rows.Next() {
-		var i ListFactsRow
-		if err := rows.Scan(&i.Object, &i.Label, &i.State); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSessionEvents = `-- name: ListSessionEvents :many
 SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?
 `
@@ -174,8 +114,7 @@ func (q *Queries) ListSessionEvents(ctx context.Context, sessionID string, seq i
 }
 
 const listSessionsOnMachine = `-- name: ListSessionsOnMachine :many
-SELECT s.id, s.agent_id, s.task_id, s.state, s.ref, s.live, s.last_seq, s.updated_at, s.model, s.effort, s.model_seq, s.effort_seq FROM sessions s JOIN agents a ON a.id = s.agent_id
-WHERE a.machine_id = ? ORDER BY s.id
+SELECT id, target_kind, bot_id, machine_id, runtime, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq, closed, token_epoch FROM sessions WHERE machine_id = ? ORDER BY id
 `
 
 func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) ([]Session, error) {
@@ -189,7 +128,10 @@ func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) (
 		var i Session
 		if err := rows.Scan(
 			&i.ID,
-			&i.AgentID,
+			&i.TargetKind,
+			&i.BotID,
+			&i.MachineID,
+			&i.Runtime,
 			&i.TaskID,
 			&i.State,
 			&i.Ref,
@@ -200,6 +142,8 @@ func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) (
 			&i.Effort,
 			&i.ModelSeq,
 			&i.EffortSeq,
+			&i.Closed,
+			&i.TokenEpoch,
 		); err != nil {
 			return nil, err
 		}
@@ -215,34 +159,44 @@ func (q *Queries) ListSessionsOnMachine(ctx context.Context, machineID string) (
 }
 
 const saveSession = `-- name: SaveSession :exec
-INSERT INTO sessions (id, agent_id, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, target_kind, bot_id, machine_id, runtime, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq,
+                      closed, token_epoch)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, ref = excluded.ref, live = excluded.live,
   last_seq = excluded.last_seq, updated_at = excluded.updated_at,
   model = excluded.model, effort = excluded.effort,
-  model_seq = excluded.model_seq, effort_seq = excluded.effort_seq
+  model_seq = excluded.model_seq, effort_seq = excluded.effort_seq,
+  closed = excluded.closed, token_epoch = excluded.token_epoch
 `
 
 type SaveSessionParams struct {
-	ID        string
-	AgentID   string
-	TaskID    string
-	State     protocol.SessionState
-	Ref       SessionRef
-	Live      bool
-	LastSeq   int64
-	UpdatedAt time.Time
-	Model     string
-	Effort    string
-	ModelSeq  int64
-	EffortSeq int64
+	ID         string
+	TargetKind protocol.TargetKind
+	BotID      OptionalID
+	MachineID  string
+	Runtime    protocol.Kind
+	TaskID     string
+	State      protocol.SessionState
+	Ref        SessionRef
+	Live       bool
+	LastSeq    int64
+	UpdatedAt  time.Time
+	Model      string
+	Effort     string
+	ModelSeq   int64
+	EffortSeq  int64
+	Closed     bool
+	TokenEpoch int64
 }
 
 func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error {
 	_, err := q.db.ExecContext(ctx, saveSession,
 		arg.ID,
-		arg.AgentID,
+		arg.TargetKind,
+		arg.BotID,
+		arg.MachineID,
+		arg.Runtime,
 		arg.TaskID,
 		arg.State,
 		arg.Ref,
@@ -253,6 +207,8 @@ func (q *Queries) SaveSession(ctx context.Context, arg SaveSessionParams) error 
 		arg.Effort,
 		arg.ModelSeq,
 		arg.EffortSeq,
+		arg.Closed,
+		arg.TokenEpoch,
 	)
 	return err
 }

@@ -21,7 +21,7 @@ func watchCmd(g *globals) *cobra.Command {
 	var deltas bool
 	cmd := &cobra.Command{
 		Use:   "watch",
-		Short: T("Follow all agent events, tasks and Super Agent messages live"),
+		Short: T("Follow runtime events, tasks and session messages live"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
@@ -85,7 +85,7 @@ func printPush(w io.Writer, p protocol.Push, asJSON bool) {
 	case "task":
 		var j protocol.Task
 		if json.Unmarshal(p.Payload, &j) == nil {
-			fmt.Fprintf(w, "== task %s (%s): %s %s\n", taskLabel(j), j.Agent, j.State, j.Error)
+			fmt.Fprintf(w, T("== task %s (%s): %s %s\n"), taskLabel(j), j.TargetLabel(), T(string(j.State)), j.Error)
 		}
 	default:
 		fmt.Fprintf(w, "== %s\n", p.Event)

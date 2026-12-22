@@ -68,11 +68,11 @@ func (s *Server) Publish(_ context.Context, owner, event string, value any) {
 
 func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor) {
 	var parent string
-	if actor.Kind == model.AuthorSuper {
+	if actor.Kind.CanDelegate() {
 		var err error
-		parent, err = service.SuperParent(r.Context(), model.Read, actor)
+		parent, err = service.DelegationParent(r.Context(), model.Read, actor)
 		if err != nil {
-			http.Error(w, "Invalid Super session", http.StatusForbidden)
+			http.Error(w, "Invalid parent session", http.StatusForbidden)
 			return
 		}
 	}
@@ -126,6 +126,11 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 			case <-ctx.Done():
 				return
 			case ch := <-c.updates:
+				if c.actor.Kind == model.AuthorDelegate {
+					if _, err := service.DelegationParent(ctx, model.Read, c.actor); err != nil {
+						return
+					}
+				}
 				if err := c.publish(ch); err != nil {
 					return
 				}

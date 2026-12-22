@@ -163,12 +163,8 @@ func normPairCode(code string) string {
 }
 
 func MachineConnected(ctx context.Context, machineID string, h protocol.MachineInfo) error {
-	var (
-		owner string
-		post  afterCommit
-	)
+	var owner string
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		post = nil
 		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
@@ -195,18 +191,15 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.MachineI
 				ses.State = state
 			} else {
 				ses.State = model.SessionStopped
+				ses.TokenEpoch++
 			}
 			if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
-				return err
-			}
-			if err := queueChatUpdate(ctx, tx, ses, &post); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	if err == nil {
-		post.run()
 		Publish(ctx, owner, PushMachines, nil)
 		Wake()
 	}
@@ -249,4 +242,69 @@ func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
 		return nil, err
 	}
 	return model.Read.ListMachines(ctx, a.OwnerID)
+}
+
+var ListDirectories = func(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	return protocol.DirectoryList{}, errs.ErrUnavailable
+}
+
+var ReadFile = func(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	return protocol.FileReadResult{}, errs.ErrUnavailable
+}
+
+func MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	var empty protocol.DirectoryList
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	if len(req.Path) > 4096 || len(req.Filter) > 1024 || strings.Contains(req.Filter, "/") || req.Limit < 0 || req.Offset < 0 {
+		return empty, errs.ErrInvalid
+	}
+	req.Path, err = folderPath(req.Path)
+	if err != nil {
+		return empty, err
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	return ListDirectories(ctx, m.ID, req)
+}
+
+func MachineFile(ctx context.Context, a model.Actor, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	var empty protocol.FileReadResult
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	if len(req.Path) > 4096 || req.Offset < 0 || req.Length < 0 {
+		return empty, errs.ErrInvalid
+	}
+	req.Machine = m.ID
+	req.Path, err = folderPath(req.Path)
+	if err != nil {
+		return empty, err
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	return ReadFile(ctx, m.ID, req)
 }

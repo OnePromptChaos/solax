@@ -21,7 +21,7 @@ func TestHelpInChinese(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"用法：", "配置：", "服务器命令：", "输出 JSON", "查看任意命令的帮助", `运行 "solax [命令] --help"`, "agent"} {
+	for _, want := range []string{"用法：", "配置：", "服务器命令：", "输出 JSON", "查看任意命令的帮助", `运行 "solax [命令] --help"`, "bot"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help has no %q:\n%s", want, out)
 		}
@@ -29,13 +29,13 @@ func TestHelpInChinese(t *testing.T) {
 	if strings.Contains(out, "Usage:") || strings.Contains(out, "Help about any command") {
 		t.Errorf("help has English left:\n%s", out)
 	}
-	out, err = run(t, "agent", "add", "--help")
+	out, err = run(t, "bot", "add", "--help")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"示例：", "全局选项：", "--super", "把这个 Agent 设为超级 Agent（负责分配任务）", "add 的帮助"} {
+	for _, want := range []string{"示例：", "全局选项：", "--desc", "这个 Bot 的用途", "add 的帮助"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("agent add help has no %q:\n%s", want, out)
+			t.Errorf("bot add help has no %q:\n%s", want, out)
 		}
 	}
 	out, err = run(t, "server", "init", "--help")

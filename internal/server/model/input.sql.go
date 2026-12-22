@@ -45,25 +45,6 @@ func (q *Queries) AddInput(ctx context.Context, arg AddInputParams) error {
 	return err
 }
 
-const chatInputActivity = `-- name: ChatInputActivity :one
-SELECT EXISTS (SELECT 1 FROM inputs a WHERE a.session_id = ?1
-               AND consumed = 0 AND sent = 1 AND mode != 'note') AS sent,
-       EXISTS (SELECT 1 FROM inputs b WHERE b.session_id = ?1
-               AND consumed = 0 AND sent = 0 AND mode != 'note') AS queued
-`
-
-type ChatInputActivityRow struct {
-	Sent   bool
-	Queued bool
-}
-
-func (q *Queries) ChatInputActivity(ctx context.Context, sessionID string) (ChatInputActivityRow, error) {
-	row := q.db.QueryRowContext(ctx, chatInputActivity, sessionID)
-	var i ChatInputActivityRow
-	err := row.Scan(&i.Sent, &i.Queued)
-	return i, err
-}
-
 const claimInputs = `-- name: ClaimInputs :execrows
 UPDATE inputs SET batch = ?1
 WHERE sent = 0 AND batch IN ('', ?1) AND id IN (/*SLICE:ids*/?)
@@ -146,34 +127,6 @@ func (q *Queries) DeletePendingInput(ctx context.Context, iD string, sessionID s
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const deletePendingUserInputs = `-- name: DeletePendingUserInputs :many
-DELETE FROM inputs WHERE session_id = ? AND sent = 0 AND system = 0 AND mode != 'note'
-RETURNING message_id
-`
-
-func (q *Queries) DeletePendingUserInputs(ctx context.Context, sessionID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, deletePendingUserInputs, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var message_id string
-		if err := rows.Scan(&message_id); err != nil {
-			return nil, err
-		}
-		items = append(items, message_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const getInput = `-- name: GetInput :one
@@ -435,14 +388,4 @@ func (q *Queries) PromotePendingInput(ctx context.Context, mode protocol.InputMo
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const releasePendingInputs = `-- name: ReleasePendingInputs :exec
-UPDATE inputs SET batch = '', mode = CASE WHEN system = 1 THEN 'note' ELSE mode END
-WHERE session_id = ? AND sent = 0
-`
-
-func (q *Queries) ReleasePendingInputs(ctx context.Context, sessionID string) error {
-	_, err := q.db.ExecContext(ctx, releasePendingInputs, sessionID)
-	return err
 }

@@ -16,6 +16,28 @@ func ListMachines(c *gin.Context) {
 	reply(c, http.StatusOK, mapAll(ms, wireMachine), err)
 }
 
+func MachineDirectories(c *gin.Context) {
+	var req protocol.DirectoryRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	if !bind(c, &req) {
+		return
+	}
+	list, err := service.MachineDirectories(c.Request.Context(), middleware.Actor(c), c.Param("machine"), req)
+	c.Header("Cache-Control", "no-store")
+	reply(c, http.StatusOK, list, err)
+}
+
+func MachineFile(c *gin.Context) {
+	var req protocol.FileReadRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	if !bind(c, &req) {
+		return
+	}
+	file, err := service.MachineFile(c.Request.Context(), middleware.Actor(c), c.Param("machine"), req)
+	c.Header("Cache-Control", "no-store")
+	reply(c, http.StatusOK, file, err)
+}
+
 func EnrollMachine(c *gin.Context) {
 	var r protocol.MachineEnrollment
 	if !bind(c, &r) {

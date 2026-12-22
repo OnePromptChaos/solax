@@ -2,9 +2,9 @@
 
 [English](README.md) | 简体中文 | [繁體中文](README.zh-Hant.md)
 
-Solax 是一个用于超级 Agent 工作流的应用。
+Solax 可以在你的机器上运行编码运行时和 Bot。
 
-你与一个 Agent 对话，即**超级 Agent**。它把任务派给运行在你机器上的编码 Agent（Claude Code、Codex 和 pi）。任务完成后，结果会回到超级 Agent，再由它回复你。
+打开项目，直接使用同一台机器上的编码运行时（`claude`、`codex`、`pi`、`agy` 或兼容分支）启动会话，或选择带有自定义指令和默认配置的可选命名 Bot。会话可以直接在项目中工作、向其他运行时或 Bot 委派任务，也可以提出工作流。结果会返回发起委派的会话。
 
 Solax 借鉴了 [Multica](https://multica.ai)、[Alma](https://alma.now)、[Kero](https://kero.sh) 等优秀应用的设计。
 
@@ -19,8 +19,8 @@ Solax 有四个部分。一个可执行文件 `solax` 运行服务器、守护�
 | 部分 | 命令 | 作用 |
 | --- | --- | --- |
 | 服务器 | `solax server run` | 保存所有状态并路由消息。不含 LLM 逻辑。 |
-| 守护进程 | `solax daemon run` | 在每台机器上运行。启动 Agent CLI，并把它们的输出转换成统一的事件格式。你的代码和凭据留在机器上。 |
-| CLI | `solax` | 给人和 Agent 用的客户端命令。 |
+| 守护进程 | `solax daemon run` | 在每台机器上运行。启动编码运行时，并把它们的输出转换成统一的事件格式。你的代码和凭据留在机器上。 |
+| CLI | `solax` | 给人和会话用的客户端命令。 |
 | 桌面应用 | [`apps/desktop`](apps/desktop/README.md) | 原生 macOS 应用，用 Go 编写。 |
 
 ```text
@@ -48,69 +48,86 @@ solax setup local
 
 你可以随时再次运行这个命令，它只会补上缺少的部分。
 
-守护进程会在它所在的机器上自行查找 Agent CLI（claude、codex、pi），并每 30 秒重新查找一次已安装、更新或移除的 CLI。`solax machine list` 会显示它们。
+守护进程会在它所在的机器上自行查找编码运行时（`claude`、`codex`、`pi`、`agy`），并每 30 秒重新查找一次已安装、更新或移除的 CLI。`solax machine list` 会显示它们。
 
-设置一个超级 Agent 和一个工作 Agent：
-
-```sh
-solax agent add router --runtime pi --super
-solax agent add reviewer --runtime claude \
-    --desc "Reviews Go code and finds bugs" \
-    --instructions-file review.md
-```
-
-Agent 名称可以包含中文、空格和表情符号，区分大小写。同一台机器上的 Agent 不能重名。命令行中请用引号括起含空格的名称，例如 `solax agent add 'Go Reviewer' --runtime codex`。如果多台机器上有同名 Agent，请用 `solax agent list` 查找目标机器上的 Agent ID，再用该 ID 派发任务、编辑或删除 Agent。
-
-超级 Agent 根据 `--desc` 为任务选择 Agent，所以要写清楚。指令（`--instructions` 或 `--instructions-file`）是 Agent 的系统提示词：Agent 的会话会在 Solax 角色提示词之后收到它。指令是可选的。用 `solax agent edit reviewer --instructions-file review.md` 修改；修改后启动的会话会使用新的文本。其他选项：`--machine`（默认：本机）、`--model`、`--effort`、`--option KEY=VALUE`（运行时的选项，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（见[并行运行任务](#并行运行任务)）。
-
-设置一个项目，即 Agent 工作的目录：
+将机器上的目录添加为项目：
 
 ```sh
 solax project add app ~/src/app --desc "The web app: Go API and React UI"
 ```
 
-超级 Agent 也根据 `--desc` 选择项目。超级 Agent 本身在 `~/.solax/super` 中工作。
+无需先创建 Bot，你可以直接使用项目所在机器上已就绪的编码运行时启动会话。
 
-与超级 Agent 对话：
+在桌面应用中，点击主页的**新建会话**（或按 ⌘N），选择 **app** 和编码运行时（或可选 Bot），输入消息后点击**启动会话**。每个会话都有独立的历史记录。同一项目的会话共享文件，请让并行任务分别编辑不同的文件。
+
+使用 CLI 启动会话时，传入 `--project` 即可自动使用项目所在机器上的第一个就绪运行时，也可以用 `--runtime` 或 `--bot` 显式指定。CLI 将会话 ID 写入标准错误输出。每行输入一条消息，按 Ctrl+C 断开连接。要继续工作，请将 `T-1` 换成公开会话 ID，或 `solax task list` 显示的任务 ID 或编号。
 
 ```sh
-solax chat "Review the auth package of the app project"
+solax chat --project app "Fix the login bug"
+solax chat --project app --runtime claude "Add a regression test"
+solax chat --session T-1 "Check edge cases"
 ```
 
-或者自己给 Agent 派一个任务：
+如果需要可复用的自定义指令、模型、推理强度或并发上限，可以创建可选的命名 **Bot**：
 
 ```sh
-solax task send reviewer --project app "Find bugs in internal/auth"
+solax bot add coder --runtime pi
+solax bot add reviewer --runtime claude \
+    --desc "Reviews Go code and finds bugs"
+```
+
+Bot 名称可以包含中文、空格和表情符号，区分大小写。同一台机器上的 Bot 不能重名。命令行中请用引号括起含空格的名称，例如 `solax bot add 'Go Reviewer' --runtime codex`。如果多台机器上有同名 Bot，请用 `solax bot list` 查找目标机器上的 Bot ID，再用该 ID 启动会话、派发任务、编辑或删除 Bot。
+
+用 `--desc` 说明 Bot 的专长，方便人和会话选择协作者。指令（`--instructions` 或 `--instructions-file`）是 Bot 的系统提示词，位于 Solax 角色提示词之后，属于可选项。用 `solax bot edit reviewer --instructions-file review.md` 修改；修改后启动的会话会使用新的文本。其他选项：`--machine`（默认：本机）、`--model`、`--effort`、`--option KEY=VALUE`（运行时的选项，例如 `sandbox=danger-full-access`）和 `--max-concurrent`（见[并行运行任务](#并行运行任务)）。
+
+也可以在后台派发任务，既可以直接指定 `--runtime`，也可以指定命名 Bot：
+
+```sh
+solax task send --runtime claude --project app "Find bugs in internal/auth"
+solax task send reviewer --project app "Review the auth patch"
 solax task list
 solax task show <task-id>
 solax task reply <task-id> "Fix the first bug"
 solax task cancel <task-id>
 ```
 
-不带 `--project` 时，Solax 会在 Agent 所在机器的 `~/.solax/projects` 中为任务新建一个项目。`task reply --steer` 会把文本加入正在运行的这一轮。`solax task events <task-id>` 会打印任务已保存的 Agent 事件。
+运行 `task send` 时，若省略 `--project`，Solax 会在目标机器的 `~/.solax/projects` 中为任务新建一个项目。委派的任务默认沿用父会话的项目。要委派给另一台机器上的运行时或 Bot，请指定该机器上的项目。`task reply --steer` 会把文本加入正在运行的这一轮。`solax task events <task-id>` 会打印任务已保存的会话事件。
 
-要实时跟踪所有动态，运行 `solax watch`。要查看 Agent 及其所在机器的 ID，运行 `solax recall --agent <id>`。请从 `--agent`、`--machine`、`--project` 和 `--message` 中选择一项，并传入完整 ID。
+要实时跟踪所有动态，运行 `solax watch`。要查看 Bot 及其所在机器的 ID，运行 `solax recall --bot <id>`。请从 `--bot`、`--machine`、`--project` 和 `--message` 中选择一项，并传入完整 ID。
+
+### 任务委派
+
+守护进程会自动为 Claude Code、兼容分支、Codex、pi 和 Antigravity 加载内置的 Solax 插件或技能。服务器按会话授权。
+
+- 你启动的会话可以委派任务、提出工作流，并管理自己创建的子任务和工作流。子任务看不到父会话的对话，请提供完整的任务说明。
+- 子任务和工作流步骤可以在项目中工作，不能继续委派。只有工作流能回复它自己的步骤任务。
+- 机器、Bot、项目和已保存的工作流由你管理。会话提出的工作流需经你批准后才能运行。
+
+### 升级到数据库第 36 版
+
+先完成正在运行的任务和工作流，停止服务器并备份 SQLite 数据库。请一起升级服务器、所有守护进程、CLI 和桌面应用。要退回旧版，请恢复备份。
+
+第 36 版迁移将 `agents` 表重命名为 `bots`，为会话、任务和草稿增加 `target_kind`（`direct` 或 `bot`）以及显式的 `machine_id` 和 `runtime` 字段，并移除已退役的全局路由角色。已有 Bot 仍可在项目中使用，也支持无需创建 Bot 直接按编码运行时启动会话。旧对话保留在**设置 › 已归档对话**的只读历史中。
 
 ### 并行运行任务
 
-每个 Agent 默认最多同时运行 4 个任务。该 Agent 的更多任务会保持 `queued`，并在它有空闲会话时按顺序开始。其他 Agent 的任务不用等待。要修改一个 Agent 同时运行的任务上限：
+每个 Bot 以及每台机器上的每个直连运行时，默认最多同时运行 4 个任务。同一并发槽的更多任务会保持 `queued`，有空闲会话时按顺序开始。其他 Bot 或运行时的任务不用等待。要修改一个 Bot 的并发上限：
 
 ```sh
-solax agent edit reviewer --max-concurrent 2
+solax bot edit reviewer --max-concurrent 2
 ```
 
-`solax agent list` 在 `MAX` 列显示这个上限。上限是按 Agent 设置的；一台机器没有总上限。任务结束后，该任务的 Agent 进程会保留。当 Agent 已达到上限又有新任务开始时，守护进程会关闭该 Agent 空闲时间最长的会话。之后再回复该任务时，会恢复它的会话。
+`solax bot list` 在 `MAX` 列显示这个上限。上限按 Bot（或每台机器的每个直连运行时）独立计算；一台机器没有总上限。任务结束后，运行时进程会保留。达到上限又有新任务开始时，守护进程会关闭该并发槽中空闲时间最长的会话，之后再回复该任务时会自动恢复。
 
 ### 斜杠命令
 
 以 `/` 开头的文本，如果 Agent 的运行时上报了这条命令，它就会被当作一条命令：
 
 ```sh
-solax chat /new                       # 超级 Agent 开始一个新会话
-solax task reply <task-id> /compact   # 压缩任务的上下文
+solax task reply T-1 /compact
 ```
 
-`/new`（以及 `/clear` 和 `/reset`）只用于超级 Agent。`/compact` 对所有 Agent 都有效。运行时上报的技能和命令也可以用。需要交互式终端的命令会报错。
+如需独立的对话历史，请新建项目会话。需要交互式终端的命令会报错。
 
 ## 工作流
 
@@ -131,7 +148,9 @@ solax workflow answer <wfl-id> --step <key> --text "<answer>"
 solax workflow cancel <wfl-id>
 ```
 
-`solax workflow save review.ts` 以脚本的 `meta.name` 保存它。`solax workflow run --name <name>` 会再次运行它。`--resume <wfl-id>` 会启动一次新的运行，只复用匹配且成功的任务和回复结果。问题会重新提出，计时器会重新开始。只有本次运行创建的任务可以接收新回复。超级 Agent 会自己用 `solax-workflow` 技能编写并运行工作流。
+`solax workflow save review.ts` 以脚本的 `meta.name` 保存它。`solax workflow run --name <name>` 会再次运行它。`--resume <wfl-id>` 会启动一次新的运行，只复用匹配且成功的任务和回复结果。问题会重新提出，计时器会重新开始。只有本次运行创建的任务可以接收新回复。
+
+项目中的 Agent 会通过 `solax-workflow` 技能提出工作流。请在桌面应用中检查脚本和参数，再从桌面批准或执行 `solax workflow approve <wfl-id>`。如需预览你自己发起的工作流，在 `solax workflow run` 后加上 `--preview`。
 
 `meta.phases` 是脚本的计划，`wf.phase(title)` 开始其中的每个阶段。每次运行都会保存自己的计划：`solax workflow list <wfl-id>` 会打印它，桌面应用会把每个阶段显示为已完成、运行中、计划中、已跳过或未到达。
 
@@ -142,9 +161,9 @@ solax workflow cancel <wfl-id>
 ```yaml
 runtimes:
   claude_compatible:
-    - mycc                  # 在 PATH 中
-    - /opt/tools/other-cc   # 一个路径：运行时为 other-cc
-    - ~/bin/claude          # claude 运行时使用这个可执行文件
+    - mycc                  # on the PATH
+    - /opt/tools/other-cc   # a path: the runtime is other-cc
+    - ~/bin/claude          # the claude runtime uses this binary
 ```
 
 ## 语言
@@ -172,7 +191,7 @@ solax machine approve <code>
 
 ## 桌面应用
 
-桌面应用显示与超级 Agent 的聊天、所有任务的实时对话记录、你的 Agent 和你的机器。见 [`apps/desktop/README.md`](apps/desktop/README.md)。
+桌面应用提供简洁的工作台界面，聚焦项目与会话。机器、Bot、项目、工作流与已归档对话等管理功能收纳在 VS Code 风格的**设置**编辑器标签页（⌘,）中。见 [`apps/desktop/README.md`](apps/desktop/README.md)。
 
 ```sh
 cd apps/desktop

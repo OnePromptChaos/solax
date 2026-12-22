@@ -42,8 +42,6 @@ func (p Paths) State() string       { return filepath.Join(p.Dir, "state") }
 
 func (p Paths) Projects() string { return filepath.Join(p.Dir, "projects") }
 
-func (p Paths) Super() string { return filepath.Join(p.Dir, "super") }
-
 func (p Paths) ServerDir() string { return filepath.Join(p.Dir, "server") }
 func (p Paths) ServerDB() string  { return filepath.Join(p.ServerDir(), "solax.db") }
 

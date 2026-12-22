@@ -231,7 +231,7 @@ func taskWorkspace(ctx context.Context, db *model.Queries, j model.Task) (protoc
 	return projectWorkspace(p)
 }
 
-func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, ag model.Agent, title string) (model.Project, error) {
+func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, machineID, title string) (model.Project, error) {
 	all, err := tx.ListAllProjects(ctx, a.OwnerID)
 	if err != nil {
 		return model.Project{}, err
@@ -253,7 +253,7 @@ func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, ag mod
 	}
 	now := clock()
 	p := model.Project{ID: model.NewIDAt(model.PrefixProject, now), OwnerID: a.OwnerID, Name: name, Description: title,
-		Kind: model.SourceManaged, MachineID: ag.MachineID, Path: name, CreatedAt: now}
+		Kind: model.SourceManaged, MachineID: machineID, Path: name, CreatedAt: now}
 	return p, tx.SaveProject(ctx, model.SaveProjectParams(p))
 }
 

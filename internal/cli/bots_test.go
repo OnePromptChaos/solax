@@ -8,7 +8,29 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+func TestBotSettings(t *testing.T) {
+	cliServer(t)
+	bot := runJSON[protocol.Bot](t, "bot", "add", "Go reviewer", "--machine", "mac", "--runtime", "claude", "--instructions", "Review Go code.")
+	if bot.ID == "" || bot.MaxConcurrent != 4 || bot.Instructions != "Review Go code." {
+		t.Fatalf("added bot = %+v", bot)
+	}
+	edited := runJSON[protocol.Bot](t, "bot", "edit", bot.Name, "--instructions", "", "--max-concurrent", "2")
+	if edited.ID != bot.ID || edited.Runtime != bot.Runtime || edited.Instructions != "" || edited.MaxConcurrent != 2 {
+		t.Fatalf("edited bot = %+v", edited)
+	}
+	if _, err := run(t, "bot", "rm", bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, listed := range runJSON[[]protocol.Bot](t, "bot", "list") {
+		if listed.ID == bot.ID {
+			t.Fatalf("removed bot still listed: %+v", listed)
+		}
+	}
+}
 
 func readInstructions(t *testing.T, stdin string, args ...string) (string, bool, error) {
 	t.Helper()

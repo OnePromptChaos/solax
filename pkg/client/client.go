@@ -88,6 +88,17 @@ func (c *Client) Machines(ctx context.Context) ([]protocol.Machine, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/machines", nil, nil, &out)
 }
 
+func (c *Client) MachineDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	var out protocol.DirectoryList
+	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/directories", nil, req, &out)
+}
+
+func (c *Client) MachineFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	var out protocol.FileReadResult
+	req.Machine = machineID
+	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/file", nil, req, &out)
+}
+
 func (c *Client) EnrollMachine(ctx context.Context, r protocol.MachineEnrollment) (protocol.MachineEnrolled, error) {
 	var out protocol.MachineEnrolled
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/enroll", nil, r, &out)
@@ -107,9 +118,9 @@ func (c *Client) RevokeMachine(ctx context.Context, machineID string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/machines/"+esc(machineID), nil, nil, nil)
 }
 
-func (c *Client) Agents(ctx context.Context) ([]protocol.Agent, error) {
-	var out []protocol.Agent
-	return out, c.do(ctx, http.MethodGet, "/v1/agents", nil, nil, &out)
+func (c *Client) Bots(ctx context.Context) ([]protocol.Bot, error) {
+	var out []protocol.Bot
+	return out, c.do(ctx, http.MethodGet, "/v1/bots", nil, nil, &out)
 }
 
 func (c *Client) Ping(ctx context.Context) error {
@@ -119,7 +130,7 @@ func (c *Client) Ping(ctx context.Context) error {
 	if c.Token == "" {
 		return nil
 	}
-	return c.do(ctx, http.MethodGet, "/v1/agents", nil, nil, nil)
+	return c.do(ctx, http.MethodGet, "/v1/bots", nil, nil, nil)
 }
 
 func (c *Client) Recall(ctx context.Context, kind, id string) (protocol.Object, error) {

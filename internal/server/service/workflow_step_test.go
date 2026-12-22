@@ -33,10 +33,10 @@ func (e *env) workflow(t *testing.T, id string) int64 {
 func TestWorkflowTaskClaimAndTurn(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
-	m := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	generation := e.workflow(t, "run")
 	step := model.WorkflowStep{WorkflowID: "run", Key: "first", Kind: "task", Seq: 1}
-	in := service.TaskCall{Agent: "coder", Text: "first turn"}
+	in := service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "first turn"}
 	create := func() error { return service.StartTaskStep(ctx, generation, step, in) }
 	res := make(chan error, 2)
 	for range 2 {
@@ -142,10 +142,10 @@ func TestWorkflowTaskClaimAndTurn(t *testing.T) {
 func TestWorkflowStepRollbackAndAuthorization(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
-	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	generation := e.workflow(t, "run")
 	step := model.WorkflowStep{WorkflowID: "run", Seq: 1, Kind: "task", Key: "setup", Fingerprint: "setup"}
-	is(t, service.StartTaskStep(ctx, generation, step, service.TaskCall{Agent: "missing", Text: "first"}), errs.ErrNotFound)
+	is(t, service.StartTaskStep(ctx, generation, step, service.TaskCall{Target: service.TaskTarget{Bot: "missing"}, Text: "first"}), errs.ErrNotFound)
 	_, err := model.Read.GetStep(ctx, "run", "setup")
 	is(t, err, sql.ErrNoRows)
 	if tasks, err := model.Read.ListWorkflowTasks(ctx, "run"); err != nil || len(tasks) != 0 {

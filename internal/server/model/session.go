@@ -14,6 +14,10 @@ import (
 
 const SessionStopped protocol.SessionState = "stopped"
 
+func (s Session) Subject() string {
+	return SessionSubject(s.TargetKind, string(s.BotID), s.MachineID, s.Runtime)
+}
+
 func (q *Queries) AddSessionEvent(ctx context.Context, e protocol.Event) (bool, error) {
 	if e.Update == nil || e.Seq > math.MaxInt64 {
 		return false, errs.ErrInvalid
@@ -32,16 +36,4 @@ func (q *Queries) LastSessionCommands(ctx context.Context, sessionID string) ([]
 	}
 	u, _ := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	return command.FromACP(u.AvailableCommands), nil
-}
-
-func (q *Queries) SaveFacts(ctx context.Context, sessionID string, facts []ListFactsRow) error {
-	if err := q.ClearFacts(ctx, sessionID); err != nil {
-		return err
-	}
-	for i, f := range facts {
-		if err := q.AddFact(ctx, AddFactParams{SessionID: sessionID, Pos: int64(i), Object: f.Object, Label: f.Label, State: f.State}); err != nil {
-			return err
-		}
-	}
-	return nil
 }

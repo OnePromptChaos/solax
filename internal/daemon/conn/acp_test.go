@@ -97,7 +97,7 @@ func TestACPSession(t *testing.T) {
 	if err != nil || resp.ProtocolVersion != 2 || resp.Capabilities == nil || resp.Capabilities.Session == nil || resp.Capabilities.Session.Status == nil {
 		t.Fatalf("initialize = %+v, %v", resp, err)
 	}
-	sendRPC(t, ws, `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/src","_meta":{"solax.dev/session":{"requestedId":"ses_chat","agent":"coder","runtime":"pi","role":"worker","workspace":{"kind":"local"},"last_seq":45}}}}`)
+	sendRPC(t, ws, `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/src","_meta":{"solax.dev/session":{"requestedId":"ses_chat","target_kind":"bot","bot":"coder","bot_id":"bot_1","slot_key":"bot:bot_1","runtime":"pi","role":"worker","workspace":{"kind":"local"},"last_seq":45}}}}`)
 	var seq uint64 = 45
 	var echoes int
 	var ended bool

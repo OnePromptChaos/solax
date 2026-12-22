@@ -31,7 +31,7 @@ type taskOpts struct {
 
 func (s *session) host(ctx context.Context) js.Host {
 	h := js.Host{"log": js.Func(func(c js.Call) (any, error) { return s.log(ctx, c) })}
-	for _, kind := range []string{"agents", "recall", "task", "reply", "ask", "sleep"} {
+	for _, kind := range []string{"bots", "recall", "task", "reply", "ask", "sleep"} {
 		h[kind] = js.AsyncFunc(func(ctx context.Context, c js.Call) (any, error) {
 			v, err := s.step(ctx, kind, c)
 			if e, ok := errors.AsType[*acprpc.Error](err); ok && !e.Data.IsZero() {
@@ -102,7 +102,8 @@ func (s *session) step(ctx context.Context, kind string, c js.Call) (any, error)
 	input := c.Args[:offset]
 	switch kind {
 	case "task", "reply":
-		var target, text string
+		var target json.RawMessage
+		var text string
 		if err := args(input, &target, &text); err != nil {
 			return nil, err
 		}
@@ -114,16 +115,16 @@ func (s *session) step(ctx context.Context, kind string, c js.Call) (any, error)
 			return nil, err
 		}
 		return s.ask(ctx, st, prompt, choices)
-	case "agents":
-		req := workflowrpc.AgentsRequest{Step: st, SessionID: id}
-		var res workflowrpc.AgentsResult
-		if err := s.call(ctx, workflowrpc.Agents, req, &res); err != nil {
+	case "bots":
+		req := workflowrpc.BotsRequest{Step: st, SessionID: id}
+		var res workflowrpc.BotsResult
+		if err := s.call(ctx, workflowrpc.Bots, req, &res); err != nil {
 			return nil, err
 		}
-		if res.Agents == nil {
-			return nil, errors.New("missing agents")
+		if res.Bots == nil {
+			return nil, errors.New("missing bots")
 		}
-		return ordered(res.Order, res.Agents, nil)
+		return ordered(res.Order, res.Bots, nil)
 	case "recall":
 		req := workflowrpc.RecallRequest{Step: st, SessionID: id}
 		if err := args(input, &req.Type, &req.ID); err != nil {
@@ -153,22 +154,39 @@ func (s *session) step(ctx context.Context, kind string, c js.Call) (any, error)
 	}
 }
 
-func (s *session) task(ctx context.Context, st workflowrpc.Step, kind, target, text string, opts taskOpts) (any, error) {
+func (s *session) task(ctx context.Context, st workflowrpc.Step, kind string, target json.RawMessage, text string, opts taskOpts) (any, error) {
 	var receipt workflowrpc.Receipt
+	var taskID string
 	var err error
 	if kind == "reply" {
-		req := workflowrpc.ReplyRequest{Step: st, SessionID: string(s.id), TaskID: target, Text: text, Schema: opts.Schema}
+		if err := jsonv2.Unmarshal(target, &taskID); err != nil {
+			return nil, err
+		}
+		req := workflowrpc.ReplyRequest{Step: st, SessionID: string(s.id), TaskID: taskID, Text: text, Schema: opts.Schema}
 		err = s.call(ctx, workflowrpc.Reply, req, &receipt)
 	} else {
+		var t struct {
+			Bot     string        `json:"bot"`
+			Machine string        `json:"machine"`
+			Runtime protocol.Kind `json:"runtime"`
+		}
+		if jsontext.Value(target).Kind() == '"' {
+			err = jsonv2.Unmarshal(target, &t.Bot)
+		} else {
+			err = jsonv2.Unmarshal(target, &t, jsonv2.RejectUnknownMembers(true))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("invalid task target: %w", err)
+		}
 		req := workflowrpc.DispatchRequest{
-			Step: st, SessionID: string(s.id), Agent: target, Prompt: text, Project: opts.Project, Schema: opts.Schema,
+			Step: st, SessionID: string(s.id), Bot: t.Bot, Machine: t.Machine, Runtime: t.Runtime, Prompt: text, Project: opts.Project, Schema: opts.Schema,
 		}
 		err = s.call(ctx, workflowrpc.Dispatch, req, &receipt)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if receipt.TaskID == "" || receipt.TaskSessionID == "" || kind == "reply" && receipt.TaskID != target {
+	if receipt.TaskID == "" || receipt.TaskSessionID == "" || kind == "reply" && receipt.TaskID != taskID {
 		return nil, fmt.Errorf("step %q: invalid task receipt", st.Key)
 	}
 
@@ -186,7 +204,11 @@ func (s *session) task(ctx context.Context, st workflowrpc.Step, kind, target, t
 		if msg == "" {
 			msg = string(out.State)
 		}
-		return ordered(res.Order, nil, fmt.Errorf("task %s (agent %s) %s: %s", out.ID, out.Agent, out.State, msg))
+		label := out.Bot
+		if label == "" {
+			label = string(out.Runtime)
+		}
+		return ordered(res.Order, nil, fmt.Errorf("task %s (%s) %s: %s", out.ID, label, out.State, msg))
 	}
 	return ordered(res.Order, out, nil)
 }

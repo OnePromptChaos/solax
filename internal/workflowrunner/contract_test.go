@@ -100,7 +100,7 @@ func TestDTSMatchesGoTypes(t *testing.T) {
 	for name, v := range map[string]any{
 		"TaskOutcome":    workflowrpc.TaskOutcome{},
 		"TaskOpts":       taskOpts{},
-		"AgentInfo":      workflowrpc.AgentInfo{},
+		"BotInfo":        workflowrpc.BotInfo{},
 		"RecalledObject": protocol.Object{},
 		"WorkflowMeta":   protocol.WorkflowMeta{},
 	} {

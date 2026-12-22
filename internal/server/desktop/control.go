@@ -80,7 +80,7 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 		return nil, rpcError(id, err)
 	}
 	if n.ReadOnly || n.Kind == "workflow" {
-		return nil, invalid("Only writable chats and tasks support configuration options")
+		return nil, invalid("Only writable tasks support configuration options")
 	}
 	opts, err := service.SetACPSessionConfig(ctx, c.actor, id, configID, value)
 	if err != nil {
@@ -90,23 +90,6 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 		opts = []acp.SessionConfigOption{}
 	}
 	return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
-}
-
-func (c *connection) rename(ctx context.Context, id, title string) (any, *acprpc.Error) {
-	n, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, id)
-	if err != nil {
-		return nil, rpcError(id, err)
-	}
-	if n.Kind != "chat" {
-		return nil, invalid("Only chats have editable titles")
-	}
-	chat, err := service.RenameChat(ctx, c.actor, n.ObjectID, title)
-	if err != nil {
-		return nil, rpcError(id, err)
-	}
-	res := acp.SetSessionTitleResponse{Title: chat.Title}
-	_ = res.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &chat})
-	return res, nil
 }
 
 func (c *connection) prompt(ctx context.Context, in service.ACPPrompt) (any, *acprpc.Error) {
@@ -126,7 +109,15 @@ func (c *connection) prompt(ctx context.Context, in service.ACPPrompt) (any, *ac
 		return nil, rpcError(in.SessionID, err)
 	}
 	res := acp.PromptResponse{MessageID: acp.MessageID(id)}
-	if c.extensions && n.Kind != "chat" {
+	if c.extensions {
+		if in.TargetID != "" {
+			target, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, in.TargetID)
+			if err != nil || target.ParentID != n.ID {
+				t.mu.Unlock()
+				return nil, rpcError(in.SessionID, errs.ErrNotFound)
+			}
+			n = target
+		}
 		out := c.accepted(ctx, n)
 		_ = res.Meta.Set(protocol.ACPResultKey, out)
 	}
@@ -185,8 +176,6 @@ func (c *connection) notify(m acprpc.Message) error {
 		}
 	}
 	switch n.Kind {
-	case "chat":
-		_ = service.InterruptSuperChat(c.ctx, c.actor, n.ObjectID)
 	case "task":
 		if closeTask, _, _ := req.Meta.Get[bool](protocol.ACPStopTaskKey); closeTask {
 			_ = service.CloseACPRuntime(c.ctx, c.actor, n.ID)
@@ -229,6 +218,22 @@ func (c *connection) closeRoot(ctx context.Context, id string) (any, *acprpc.Err
 }
 
 func (c *connection) stopTree(ctx context.Context, t *tree) error {
+	closeParent := false
+	if c.parent == "" {
+		root, err := model.Read.GetPublicSession(ctx, c.actor.OwnerID, t.id)
+		if errors.Is(model.DBError(err), errs.ErrNotFound) {
+			return service.DiscardACPDraft(ctx, c.actor, t.id)
+		}
+		if err != nil {
+			return err
+		}
+		if root.Kind == "task" && root.ParentID == "" && !root.ReadOnly {
+			if err := service.CloseACPRuntime(ctx, c.actor, t.id); err != nil {
+				return err
+			}
+			closeParent = true
+		}
+	}
 	nodes, err := readSessionTree(ctx, c.actor.OwnerID, c.parent, t.id, nil)
 	if errors.Is(err, errs.ErrNotFound) {
 		return service.DiscardACPDraft(ctx, c.actor, t.id)
@@ -249,7 +254,7 @@ func (c *connection) stopTree(ctx context.Context, t *tree) error {
 		if n.ReadOnly {
 			continue
 		}
-		if n.Kind == "task" || n.Kind == "chat" {
+		if n.Kind == "task" && !(closeParent && n.ID == t.id) {
 			err = service.CloseACPRuntime(ctx, c.actor, n.ID)
 		}
 		if err != nil {

@@ -41,7 +41,56 @@ type ApproveMachineRequest struct {
 	Code string `json:"code"`
 }
 
-type Agent struct {
+type DirectoryRequest struct {
+	Path         string `json:"path"`
+	Filter       string `json:"filter,omitempty"`
+	IncludeFiles bool   `json:"include_files,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Offset       int    `json:"offset,omitempty"`
+}
+
+type DirectoryEntry struct {
+	Name             string    `json:"name"`
+	IsDirectory      bool      `json:"is_directory"`
+	Size             int64     `json:"size"`
+	ModificationTime time.Time `json:"modification_time"`
+}
+
+type DirectoryList struct {
+	Names     []string         `json:"names"`
+	Entries   []DirectoryEntry `json:"entries"`
+	HasMore   bool             `json:"has_more"`
+	Truncated bool             `json:"truncated"`
+}
+
+type FileReadRequest struct {
+	Machine string `json:"machine"`
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset,omitempty"`
+	Length  int64  `json:"length,omitempty"`
+}
+
+type FileReadResult struct {
+	AbsolutePath     string    `json:"absolute_path"`
+	Size             int64     `json:"size"`
+	ModificationTime time.Time `json:"modification_time"`
+	Permissions      string    `json:"permissions"`
+	Kind             string    `json:"kind"`
+	MimeType         string    `json:"mime_type"`
+	Content          string    `json:"content,omitempty"`
+	NextOffset       int64     `json:"next_offset"`
+	Truncated        bool      `json:"truncated"`
+	TooLarge         bool      `json:"too_large"`
+}
+
+type TargetKind string
+
+const (
+	TargetDirect TargetKind = "direct"
+	TargetBot    TargetKind = "bot"
+)
+
+type Bot struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
@@ -50,7 +99,6 @@ type Agent struct {
 	Machine       string         `json:"machine"`
 	Online        bool           `json:"online"`
 	Runtime       Kind           `json:"runtime"`
-	Role          string         `json:"role,omitempty"`
 	Model         string         `json:"model,omitempty"`
 	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
@@ -58,7 +106,7 @@ type Agent struct {
 	SessionID     string         `json:"session_id,omitempty"`
 }
 
-type CreateAgentRequest struct {
+type CreateBotRequest struct {
 	Machine       string         `json:"machine"`
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
@@ -68,17 +116,15 @@ type CreateAgentRequest struct {
 	Effort        string         `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	MaxConcurrent int            `json:"max_concurrent,omitempty"`
-	Super         bool           `json:"super,omitempty"`
 }
 
-type UpdateAgentRequest struct {
+type UpdateBotRequest struct {
 	Description   *string        `json:"description,omitempty"`
 	Instructions  *string        `json:"instructions,omitempty"`
 	Model         *string        `json:"model,omitempty"`
 	Effort        *string        `json:"effort,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
 	MaxConcurrent *int           `json:"max_concurrent,omitempty"`
-	Super         *bool          `json:"super,omitempty"`
 }
 
 type TaskState string
@@ -95,24 +141,41 @@ func (s TaskState) Active() bool   { return s == TaskQueued || s == TaskRunning 
 func (s TaskState) Terminal() bool { return s == TaskDone || s == TaskFailed || s == TaskCancelled }
 
 type Task struct {
-	ID          string    `json:"id"`
-	Number      int       `json:"number,omitempty"`
-	Agent       string    `json:"agent"`
-	AgentID     string    `json:"agent_id"`
-	Project     string    `json:"project,omitempty"`
-	ProjectID   string    `json:"project_id,omitempty"`
-	SessionID   string    `json:"session_id"`
-	RequestedBy string    `json:"requested_by"`
-	TurnBy      string    `json:"turn_by"`
-	WorkflowID  string    `json:"workflow_id,omitempty"`
-	ChatID      string    `json:"chat_id,omitempty"`
-	Title       string    `json:"title"`
-	Prompt      string    `json:"prompt"`
-	State       TaskState `json:"state"`
-	Result      string    `json:"result,omitempty"`
-	Error       string    `json:"error,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID              string     `json:"id"`
+	Number          int        `json:"number,omitempty"`
+	TargetKind      TargetKind `json:"target_kind"`
+	Bot             string     `json:"bot,omitempty"`
+	BotID           string     `json:"bot_id,omitempty"`
+	MachineID       string     `json:"machine_id"`
+	Machine         string     `json:"machine,omitempty"`
+	Runtime         Kind       `json:"runtime"`
+	Project         string     `json:"project,omitempty"`
+	ProjectID       string     `json:"project_id,omitempty"`
+	SessionID       string     `json:"session_id"`
+	RequestedBy     string     `json:"requested_by"`
+	TurnBy          string     `json:"turn_by"`
+	WorkflowID      string     `json:"workflow_id,omitempty"`
+	ChatID          string     `json:"chat_id,omitempty"`
+	ParentSessionID string     `json:"parent_session_id,omitempty"`
+	Title           string     `json:"title"`
+	Prompt          string     `json:"prompt"`
+	State           TaskState  `json:"state"`
+	Result          string     `json:"result,omitempty"`
+	Error           string     `json:"error,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// TargetLabel returns the display name of the task target: the bot name for
+// bot tasks, or the runtime kind for direct runtime tasks.
+func (j Task) TargetLabel() string {
+	if j.TargetKind == TargetBot && j.Bot != "" {
+		return j.Bot
+	}
+	if j.Runtime != "" {
+		return string(j.Runtime)
+	}
+	return j.Bot
 }
 
 func TaskCode(number int, fallback string) string {
@@ -162,7 +225,9 @@ func ParseTaskNumber(ref string) (int, bool) {
 }
 
 type DispatchRequest struct {
-	Agent   string `json:"agent"`
+	Bot     string `json:"bot,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	Runtime Kind   `json:"runtime,omitempty"`
 	Project string `json:"project,omitempty"`
 	Prompt  string `json:"prompt"`
 }
@@ -272,22 +337,23 @@ func (s WorkflowState) Terminal() bool {
 }
 
 type Workflow struct {
-	ID          string          `json:"id"`
-	ChatID      string          `json:"chat_id,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	Title       string          `json:"title"`
-	RequestedBy string          `json:"requested_by"`
-	ResumeFrom  string          `json:"resume_from,omitempty"`
-	State       WorkflowState   `json:"state"`
-	Result      json.RawMessage `json:"result,omitempty"`
-	Error       string          `json:"error,omitempty"`
-	Logs        string          `json:"logs,omitempty"`
-	Source      string          `json:"source,omitempty"`
-	Args        json.RawMessage `json:"args,omitempty"`
-	Meta        WorkflowMeta    `json:"meta,omitzero"`
-	Steps       []WorkflowStep  `json:"steps,omitempty"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	ID              string          `json:"id"`
+	ChatID          string          `json:"chat_id,omitempty"`
+	ParentSessionID string          `json:"parent_session_id,omitempty"`
+	Name            string          `json:"name,omitempty"`
+	Title           string          `json:"title"`
+	RequestedBy     string          `json:"requested_by"`
+	ResumeFrom      string          `json:"resume_from,omitempty"`
+	State           WorkflowState   `json:"state"`
+	Result          json.RawMessage `json:"result,omitempty"`
+	Error           string          `json:"error,omitempty"`
+	Logs            string          `json:"logs,omitempty"`
+	Source          string          `json:"source,omitempty"`
+	Args            json.RawMessage `json:"args,omitempty"`
+	Meta            WorkflowMeta    `json:"meta,omitzero"`
+	Steps           []WorkflowStep  `json:"steps,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
 type StepState string

@@ -57,12 +57,6 @@ func (m Managed) Prepare(_ context.Context, w protocol.Workspace) (string, error
 	return makeDir(filepath.Join(m.Root, w.Name))
 }
 
-type Fixed struct {
-	Dir string
-}
-
-func (f Fixed) Prepare(context.Context, protocol.Workspace) (string, error) { return makeDir(f.Dir) }
-
 func makeDir(dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("work folder: %w", err)

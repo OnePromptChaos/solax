@@ -25,6 +25,7 @@ func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 		typeFields:  map[string][]ArgField{},
 		varSteps:    map[string]string{},
 		objProjects: map[string]string{},
+		objTargets:  map[string]int{},
 		argsByName:  map[string]int{},
 		loopsByName: map[string]int{},
 		wfName:      "wf",
@@ -98,6 +99,7 @@ type analyzer struct {
 	typeFields  map[string][]ArgField
 	varSteps    map[string]string
 	objProjects map[string]string
+	objTargets  map[string]int
 
 	args       []ArgField
 	argsByName map[string]int
@@ -248,6 +250,7 @@ func (a *analyzer) captureVarDecl(declIdx int) int {
 	// Object literal: check for JSON schema or `{ project: ... }` helper.
 	if a.tok(valStart).val == "{" {
 		closeIdx := a.matchClose(valStart)
+		a.objTargets[nameTok.val] = valStart
 		if fields := a.extractSchemaFields(valStart+1, closeIdx); len(fields) > 0 {
 			a.schemas[nameTok.val] = fields
 		}
@@ -759,6 +762,7 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 					// Record simple const / project helper first.
 					if a.tok(eq+1).val == "{" {
 						closeObj := a.matchClose(eq + 1)
+						a.objTargets[nameTok.val] = eq + 1
 						if fields := a.extractSchemaFields(eq+2, closeObj); len(fields) > 0 {
 							a.schemas[nameTok.val] = fields
 						}
@@ -1008,12 +1012,7 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 	case "task":
 		st := a.newStep(KindTask, line, *ctx, assignVar)
 		if len(args) >= 1 {
-			if ag, ok := a.stringLiteral(args[0][0], args[0][1]); ok {
-				st.Agent = ag
-			} else {
-				st.Agent = a.renderExpr(args[0][0], args[0][1])
-				st.DynamicAgent = true
-			}
+			a.applyTaskTarget(&st, args[0][0], args[0][1])
 		}
 		if len(args) >= 2 {
 			st.Prompt = a.renderPrompt(args[1][0], args[1][1])
@@ -1033,8 +1032,10 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 				if prevID, ok := a.varSteps[targetVar]; ok {
 					st.ReplyTo = prevID
 					if prev, ok := a.stepByID(prevID); ok {
-						st.Agent = prev.Agent
-						st.DynamicAgent = prev.DynamicAgent
+						st.Bot = prev.Bot
+						st.DynamicBot = prev.DynamicBot
+						st.Runtime, st.DynamicRuntime = prev.Runtime, prev.DynamicRuntime
+						st.Machine, st.DynamicMachine = prev.Machine, prev.DynamicMachine
 						if st.Project == "" {
 							st.Project = prev.Project
 						}
@@ -1077,9 +1078,9 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 		st.Label = deriveLabel(st)
 		a.recordStep(st, assignVar)
 
-	case "agents":
-		st := a.newStep(KindAgents, line, *ctx, assignVar)
-		st.Label = "List agents"
+	case "bots":
+		st := a.newStep(KindBots, line, *ctx, assignVar)
+		st.Label = "List bots"
 		a.recordStep(st, assignVar)
 
 	case "recall":
@@ -1171,6 +1172,48 @@ func (a *analyzer) walkCallbackBody(start, end int, ctx walkCtx) {
 		return
 	}
 	a.walkExpr(cur, end, &ctx, "")
+}
+
+func (a *analyzer) applyTaskTarget(st *Step, start, end int) {
+	if start >= end {
+		return
+	}
+	value := func(lo, hi int) (string, bool) {
+		if v, ok := a.stringLiteral(lo, hi); ok {
+			return v, false
+		}
+		return a.renderExpr(lo, hi), true
+	}
+	if end == start+1 && a.tok(start).kind == tokIdent {
+		if idx, ok := a.objTargets[a.tok(start).val]; ok {
+			start = idx
+		}
+	}
+	if a.tok(start).val != "{" {
+		st.Bot, st.DynamicBot = value(start, end)
+		return
+	}
+	for _, field := range a.splitArgs(start+1, a.matchClose(start)) {
+		lo, hi := field[0], field[1]
+		if lo >= hi {
+			continue
+		}
+		key := a.tok(lo).val
+		if lo+1 < hi && a.tok(lo+1).val == ":" {
+			lo += 2
+		}
+		if lo >= hi {
+			continue
+		}
+		switch key {
+		case "bot":
+			st.Bot, st.DynamicBot = value(lo, hi)
+		case "runtime":
+			st.Runtime, st.DynamicRuntime = value(lo, hi)
+		case "machine":
+			st.Machine, st.DynamicMachine = value(lo, hi)
+		}
+	}
 }
 
 func (a *analyzer) applyTaskOpts(st *Step, start, end int, ctx *walkCtx) {
@@ -1592,22 +1635,32 @@ func leadingIdent(ts []token) string {
 	return ""
 }
 
+func (st Step) TargetLabel() string {
+	if st.Bot != "" {
+		return st.Bot
+	}
+	if st.Machine != "" && st.Runtime != "" {
+		return st.Runtime + "@" + st.Machine
+	}
+	return st.Runtime
+}
+
 func deriveLabel(st Step) string {
 	switch st.Kind {
 	case KindTask:
 		if st.Prompt != "" {
 			return clipLine(st.Prompt, 44)
 		}
-		if st.Agent != "" {
-			return st.Agent
+		if st.TargetLabel() != "" {
+			return st.TargetLabel()
 		}
 		return "Task"
 	case KindReply:
 		if st.Prompt != "" {
 			return clipLine(st.Prompt, 44)
 		}
-		if st.Agent != "" {
-			return "Reply to " + st.Agent
+		if st.TargetLabel() != "" {
+			return "Reply to " + st.TargetLabel()
 		}
 		return "Reply"
 	case KindAsk:
@@ -1809,16 +1862,17 @@ func buildPhases(steps *[]Step, metaPhases []protocol.WorkflowPhase) []Phase {
 
 func buildCrew(steps []Step) []CrewMember {
 	var out []CrewMember
-	at := map[string]int{}
+	at := map[[3]string]int{}
 	for _, st := range steps {
-		if st.Agent == "" {
+		if st.Bot == "" && st.Runtime == "" {
 			continue
 		}
-		idx, ok := at[st.Agent]
+		key := [3]string{st.Bot, st.Runtime, st.Machine}
+		idx, ok := at[key]
 		if !ok {
 			idx = len(out)
-			at[st.Agent] = idx
-			out = append(out, CrewMember{Agent: st.Agent, Dynamic: st.DynamicAgent})
+			at[key] = idx
+			out = append(out, CrewMember{Bot: st.Bot, Runtime: st.Runtime, Machine: st.Machine, Dynamic: st.DynamicBot || st.DynamicRuntime || st.DynamicMachine})
 		}
 		switch st.Kind {
 		case KindTask:

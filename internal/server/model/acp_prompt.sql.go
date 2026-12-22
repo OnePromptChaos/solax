@@ -8,10 +8,12 @@ package model
 import (
 	"context"
 	"time"
+
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const consumeACPDraft = `-- name: ConsumeACPDraft :one
-DELETE FROM acp_drafts WHERE owner_id = ? AND session_id = ? RETURNING owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort
+DELETE FROM acp_drafts WHERE owner_id = ? AND session_id = ? RETURNING owner_id, session_id, kind, object_id, target_kind, bot_id, machine_id, runtime, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort
 `
 
 func (q *Queries) ConsumeACPDraft(ctx context.Context, ownerID string, sessionID string) (AcpDraft, error) {
@@ -22,7 +24,10 @@ func (q *Queries) ConsumeACPDraft(ctx context.Context, ownerID string, sessionID
 		&i.SessionID,
 		&i.Kind,
 		&i.Object,
-		&i.AgentID,
+		&i.TargetKind,
+		&i.BotID,
+		&i.MachineID,
+		&i.Runtime,
 		&i.ProjectID,
 		&i.WorkflowName,
 		&i.Source,
@@ -38,10 +43,10 @@ func (q *Queries) ConsumeACPDraft(ctx context.Context, ownerID string, sessionID
 }
 
 const createACPDraft = `-- name: CreateACPDraft :exec
-INSERT INTO acp_drafts (owner_id, session_id, kind, object_id, agent_id, project_id,
+INSERT INTO acp_drafts (owner_id, session_id, kind, object_id, target_kind, bot_id, machine_id, runtime, project_id,
                         workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id,
                         model, effort)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateACPDraftParams struct {
@@ -49,7 +54,10 @@ type CreateACPDraftParams struct {
 	SessionID      string
 	Kind           string
 	Object         string
-	AgentID        string
+	TargetKind     protocol.TargetKind
+	BotID          string
+	MachineID      string
+	Runtime        protocol.Kind
 	ProjectID      string
 	WorkflowName   string
 	Source         string
@@ -68,7 +76,10 @@ func (q *Queries) CreateACPDraft(ctx context.Context, arg CreateACPDraftParams) 
 		arg.SessionID,
 		arg.Kind,
 		arg.Object,
-		arg.AgentID,
+		arg.TargetKind,
+		arg.BotID,
+		arg.MachineID,
+		arg.Runtime,
 		arg.ProjectID,
 		arg.WorkflowName,
 		arg.Source,
@@ -93,7 +104,7 @@ func (q *Queries) DeleteACPDraft(ctx context.Context, ownerID string, sessionID 
 }
 
 const getACPDraft = `-- name: GetACPDraft :one
-SELECT owner_id, session_id, kind, object_id, agent_id, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort FROM acp_drafts WHERE owner_id = ? AND session_id = ?
+SELECT owner_id, session_id, kind, object_id, target_kind, bot_id, machine_id, runtime, project_id, workflow_name, source, resume_from, args_json, created_at, actor_kind, actor_session_id, model, effort FROM acp_drafts WHERE owner_id = ? AND session_id = ?
 `
 
 func (q *Queries) GetACPDraft(ctx context.Context, ownerID string, sessionID string) (AcpDraft, error) {
@@ -104,7 +115,10 @@ func (q *Queries) GetACPDraft(ctx context.Context, ownerID string, sessionID str
 		&i.SessionID,
 		&i.Kind,
 		&i.Object,
-		&i.AgentID,
+		&i.TargetKind,
+		&i.BotID,
+		&i.MachineID,
+		&i.Runtime,
 		&i.ProjectID,
 		&i.WorkflowName,
 		&i.Source,
@@ -136,51 +150,6 @@ func (q *Queries) GetACPPrompt(ctx context.Context, ownerID string, sessionID st
 		&i.TargetID,
 		&i.CreatedAt,
 		&i.ContentJSON,
-	)
-	return i, err
-}
-
-const getOwnedChat = `-- name: GetOwnedChat :one
-SELECT id, owner_id, session_id, title, created_at, updated_at FROM chats WHERE owner_id = ? AND id = ?
-`
-
-func (q *Queries) GetOwnedChat(ctx context.Context, ownerID string, iD string) (Chat, error) {
-	row := q.db.QueryRowContext(ctx, getOwnedChat, ownerID, iD)
-	var i Chat
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerID,
-		&i.SessionID,
-		&i.Title,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const ownerSuperAgent = `-- name: OwnerSuperAgent :one
-SELECT a.id, a.machine_id, a.name, a.runtime, a.role, a.model, a.description, a.options, a.deleted, a.created_at, a.instructions, a.max_concurrent, a.effort FROM agents a JOIN machines m ON m.id = a.machine_id
-WHERE m.owner_id = ? AND a.role = 'super' AND a.deleted = 0
-ORDER BY a.name LIMIT 1
-`
-
-func (q *Queries) OwnerSuperAgent(ctx context.Context, ownerID string) (Agent, error) {
-	row := q.db.QueryRowContext(ctx, ownerSuperAgent, ownerID)
-	var i Agent
-	err := row.Scan(
-		&i.ID,
-		&i.MachineID,
-		&i.Name,
-		&i.Runtime,
-		&i.Role,
-		&i.Model,
-		&i.Description,
-		&i.Options,
-		&i.Deleted,
-		&i.CreatedAt,
-		&i.Instructions,
-		&i.MaxConcurrent,
-		&i.Effort,
 	)
 	return i, err
 }

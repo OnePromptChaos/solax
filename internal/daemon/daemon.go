@@ -98,7 +98,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Workspace: workspace.Sources{
 			protocol.WorkspaceLocal:   workspace.Local{Expand: localconfig.ExpandHome},
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},
-			protocol.WorkspaceSuper:   workspace.Fixed{Dir: d.paths.Super()},
 		}.Prepare,
 		Send: d.conn.Send,
 		Log:  d.log,
@@ -121,9 +120,12 @@ func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {
 	env := map[string]string{
 		"SOLAX_SERVER":  d.config().Backend.URL,
 		"SOLAX_TOKEN":   e.AgentToken,
-		"SOLAX_AGENT":   e.Agent,
+		"SOLAX_RUNTIME": string(e.Runtime),
 		"SOLAX_SESSION": e.SessionID,
 		locale.EnvLang:  locale.English,
+	}
+	if e.Bot != "" {
+		env["SOLAX_BOT"] = e.Bot
 	}
 	if e.Task != "" {
 		env["SOLAX_TASK"] = e.Task
@@ -189,7 +191,7 @@ func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {
 				dp.OK, dp.Problem = false, err.Error()
 			}
 			if !dp.OK {
-				d.log.Info("agent CLI not available", "runtime", drv.Kind(), "problem", dp.Problem)
+				d.log.Info("runtime CLI not available", "runtime", drv.Kind(), "problem", dp.Problem)
 			}
 			h.Runtimes[i] = dp
 		}(i, drv)
@@ -213,7 +215,7 @@ func (d *Daemon) watchRuntimes(ctx context.Context, every time.Duration) {
 		if !d.conn.Connected() || d.fingerprints() == last {
 			continue
 		}
-		d.log.Info("agent CLIs changed: probing again")
+		d.log.Info("runtime CLIs changed: probing again")
 		if err := d.conn.Refresh(ctx); err != nil {
 			d.log.Warn("report runtimes", "err", err)
 		}

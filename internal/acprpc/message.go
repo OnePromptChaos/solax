@@ -11,10 +11,14 @@ import (
 )
 
 const (
-	Version                       = "2.0"
-	AgentBusy       acp.ErrorCode = -32050
-	RuntimesChanged               = "_solax/runtimes"
-	MachineKey                    = "solax.dev/machine"
+	Version                                = "2.0"
+	AgentBusy                acp.ErrorCode = -32050
+	RuntimesChanged                        = "_solax/runtimes"
+	ListDirectories                        = "_solax/list_directories"
+	ReadFile                               = "_solax/read_file"
+	ReadFilePermissionDenied acp.ErrorCode = -32051
+	ReadFileDirectory        acp.ErrorCode = -32052
+	MachineKey                             = "solax.dev/machine"
 )
 
 type Error acp.Error

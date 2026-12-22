@@ -39,18 +39,33 @@ func TestMigrateDatetime(t *testing.T) {
 	if err != nil || !m.LastSeen.IsZero() || m.PairUntil != time.UnixMilli(123).UTC() {
 		t.Fatalf("machine = %+v, %v", m, err)
 	}
-	a, err := Read.GetAgent(ctx, "a")
+	a, err := Read.GetBot(ctx, "a")
 	if err != nil || !a.CreatedAt.IsZero() {
-		t.Fatalf("agent = %+v, %v", a, err)
+		t.Fatalf("bot = %+v, %v", a, err)
 	}
 	ses, err := Read.GetSession(ctx, "s")
 	if err != nil || ses.UpdatedAt != time.UnixMilli(-1).UTC() {
 		t.Fatalf("session = %+v, %v", ses, err)
 	}
-	inputs, err := Read.ListPendingInputs(ctx, "s")
-	if err != nil || len(inputs) != 2 || inputs[0].ID != "z" || inputs[1].ID != "a" || inputs[0].CreatedAt != stamp {
-		t.Fatalf("inputs = %+v, %v", inputs, err)
+	rows, err := readDB.QueryContext(ctx, "SELECT id, created_at, consumed FROM inputs WHERE session_id='s' ORDER BY created_at, rowid")
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, want := range []string{"z", "a"} {
+		var id string
+		var at time.Time
+		var consumed bool
+		if !rows.Next() {
+			t.Fatal("missing archived input")
+		}
+		if err := rows.Scan(&id, &at, &consumed); err != nil || id != want || at != stamp || !consumed {
+			t.Fatalf("archived input = %s %v %t, %v", id, at, consumed, err)
+		}
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("unexpected archived inputs: %v", rows.Err())
+	}
+	rows.Close()
 	var broken int
 	if err := readDB.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&broken); err != nil || broken != 0 {
 		t.Fatalf("broken foreign keys = %d, %v", broken, err)
@@ -65,7 +80,7 @@ func TestMigrateDatetime(t *testing.T) {
 		t.Fatalf("default chat = %+v, %v", first, err)
 	}
 	list, err := Read.ListPublicRoots(ctx, ListPublicRootsParams{OwnerID: "o", PageSize: 2})
-	if err != nil || len(list) != 2 || list[0].ObjectID != "c" || list[0].UpdatedAt != stamp {
+	if err != nil || len(list) != 2 || list[0].PublicSession.ObjectID != "c" || list[0].PublicSession.UpdatedAt != stamp {
 		t.Fatalf("recent chats = %+v, %v", list, err)
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
+	"github.com/austiecodes/solax/internal/agent/runtime/claude"
+	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
@@ -68,7 +70,7 @@ func TestDeliverModes(t *testing.T) {
 	ctx := context.Background()
 	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 
-	ens := protocol.SessionStart{SessionID: "ses_1", Agent: "a", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
+	ens := protocol.SessionStart{SessionID: "ses_1", Bot: "a", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
 	if err := s.ensure(ctx, ens); err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +117,12 @@ func TestEvictIdle(t *testing.T) {
 	ctx := context.Background()
 	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
-	ensure := func(id, ag string, role protocol.SessionRole, maxConc int) error {
+	ensure := func(id, bot string, role protocol.SessionRole, maxConc int) error {
 		return s.ensure(ctx, protocol.SessionStart{
-			SessionID: id, Agent: ag, Role: role, Runtime: protocol.KindClaude, MaxConcurrent: maxConc,
+			SessionID: id, Bot: bot, Role: role, Runtime: protocol.KindClaude, MaxConcurrent: maxConc,
 		})
 	}
-	if ensure("super", "router", protocol.RoleSuper, 1) != nil || ensure("w1", "coder", protocol.RoleWorker, 1) != nil || ensure("r1", "reviewer", protocol.RoleWorker, 1) != nil {
+	if ensure("super", "router", protocol.RoleInteractive, 1) != nil || ensure("w1", "coder", protocol.RoleWorker, 1) != nil || ensure("r1", "reviewer", protocol.RoleWorker, 1) != nil {
 		t.Fatal("start failed")
 	}
 	wait(t, func() bool {
@@ -135,18 +137,18 @@ func TestEvictIdle(t *testing.T) {
 		t.Fatalf("idle worker w1 was not evicted: %v", st)
 	}
 	if _, ok := st["r1"]; !ok {
-		t.Fatalf("other agent r1 was evicted: %v", st)
+		t.Fatalf("other bot r1 was evicted: %v", st)
 	}
 	if _, ok := st["super"]; !ok {
-		t.Fatal("the Super Agent session was evicted")
+		t.Fatal("another bot session was evicted")
 	}
 	_ = s.deliver(ctx, testInput("w2", protocol.ModeFollowUp, "x", ""))
 	err := ensure("w3", "coder", protocol.RoleWorker, 1)
 	if !errors.Is(err, ErrAgentBusy) {
-		t.Fatalf("w3 err = %+v, want agent_busy", err)
+		t.Fatalf("w3 err = %+v, want ErrAgentBusy", err)
 	}
 	if err := ensure("r2", "reviewer", protocol.RoleWorker, 1); err != nil {
-		t.Fatalf("other agent r2 blocked by busy coder: %s", err)
+		t.Fatalf("other bot r2 blocked by busy coder: %s", err)
 	}
 }
 
@@ -157,7 +159,7 @@ func TestEvictMultipleIdleOnLimitDrop(t *testing.T) {
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
 	ensure := func(id string, maxConc int) error {
 		return s.ensure(ctx, protocol.SessionStart{
-			SessionID: id, Agent: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: maxConc,
+			SessionID: id, Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: maxConc,
 		})
 	}
 	for _, id := range []string{"w1", "w2", "w3"} {
@@ -183,7 +185,7 @@ func TestEventSeqContinues(t *testing.T) {
 	ctx := context.Background()
 	run := func(s *Supervisor, sk *sink, lastSeq uint64, text string) {
 		t.Helper()
-		ens := protocol.SessionStart{SessionID: "ses_1", Agent: "a", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}, LastSeq: lastSeq}
+		ens := protocol.SessionStart{SessionID: "ses_1", Bot: "a", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}, LastSeq: lastSeq}
 		if err := s.ensure(ctx, ens); err != nil {
 			t.Fatal(err)
 		}
@@ -239,27 +241,54 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
-func TestPluginOnlyForSuper(t *testing.T) {
-	fake := &agenttest.FakeRuntime{KindV: protocol.KindClaude}
-	ctx := context.Background()
-	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send,
-		Plugin: func(k protocol.Kind) string { return "/assets/plugins/" + string(k) }})
-	for _, e := range []protocol.SessionStart{
-		{SessionID: "ses_s", Agent: "router", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}, Role: protocol.RoleSuper},
-		{SessionID: "ses_w", Agent: "coder", Runtime: protocol.KindClaude, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}, Role: protocol.RoleWorker},
-	} {
-		if err := s.ensure(ctx, e); err != nil {
-			t.Fatal(err)
-		}
+type claudeFork struct {
+	*claude.Runtime
+	fake *agenttest.FakeRuntime
+}
+
+func (d claudeFork) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
+	return d.fake.Start(ctx, spec)
+}
+
+func TestSessionPlugins(t *testing.T) {
+	dir := t.TempDir()
+	if err := assets.Release(dir); err != nil {
+		t.Fatal(err)
 	}
-	got := map[string]string{}
-	for _, spec := range fake.Starts() {
-		got[spec.SessionID] = spec.Plugin
+	for _, kind := range append(slices.Clone(protocol.BuiltinKinds), "mycc") {
+		t.Run(string(kind), func(t *testing.T) {
+			fake := &agenttest.FakeRuntime{KindV: kind}
+			var driver agent.Runtime = fake
+			bundle := kind
+			if kind == "mycc" {
+				driver = claudeFork{claude.New(claude.Config{Kind: kind, InlinePrompt: true}), fake}
+				bundle = protocol.KindClaude
+			}
+			s := New(t.Context(), Config{
+				Runtimes: []agent.Runtime{driver}, Send: (&sink{}).Send,
+				Plugin: func(k protocol.Kind) string { return assets.Plugin(dir, k) },
+				Prompt: func(role protocol.SessionRole) (string, error) { return assets.Prompt(dir, role) },
+			})
+			defer s.Shutdown(t.Context())
+			for i, role := range []protocol.SessionRole{protocol.RoleWorker, protocol.RoleInteractive} {
+				e := protocol.SessionStart{
+					SessionID: "ses_" + string(role), Bot: "coder", Runtime: kind, Role: role, MaxConcurrent: 3,
+					Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"},
+				}
+				if err := s.ensure(t.Context(), e); err != nil {
+					t.Fatal(err)
+				}
+				spec := fake.Starts()[i]
+				if spec.Plugin == "" || spec.Plugin != assets.Plugin(dir, bundle) {
+					t.Errorf("%s plugin = %q, want bundle %s", role, spec.Plugin, bundle)
+				}
+				want, err := assets.Prompt(dir, role)
+				if err != nil || spec.Instructions != strings.TrimSpace(want) {
+					t.Errorf("unexpected prompt for %s, err = %v", role, err)
+				}
+			}
+		})
 	}
-	if got["ses_s"] != "/assets/plugins/claude" || got["ses_w"] != "" {
-		t.Fatalf("plugins = %v", got)
-	}
-	_ = s.Shutdown(ctx)
 }
 
 func TestQueuedCommandNotMergedAndFlushesNext(t *testing.T) {
@@ -271,7 +300,7 @@ func TestQueuedCommandNotMergedAndFlushesNext(t *testing.T) {
 	sk := &sink{}
 	ctx := context.Background()
 	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
-	ens := protocol.SessionStart{SessionID: "ses_1", Agent: "a", Runtime: protocol.KindPi, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
+	ens := protocol.SessionStart{SessionID: "ses_1", Bot: "a", Runtime: protocol.KindPi, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
 	if err := s.ensure(ctx, ens); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +347,7 @@ func startFakeWith(t *testing.T, fake *agenttest.FakeRuntime, role protocol.Sess
 	cfg.Runtimes, cfg.Send = []agent.Runtime{fake}, sk.Send
 	s := New(ctx, cfg)
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
-	ens := protocol.SessionStart{SessionID: "ses_1", Agent: "a", Role: role, Runtime: fake.KindV, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
+	ens := protocol.SessionStart{SessionID: "ses_1", Bot: "a", Role: role, Runtime: fake.KindV, Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/x"}}
 	if err := s.ensure(ctx, ens); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +376,7 @@ func waitSent(t *testing.T, fake *agenttest.FakeRuntime, want ...string) {
 
 func TestQueuedCommandKeepsItsPlace(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindClaude, FollowUp: true, TurnDelay: 100 * time.Millisecond}
-	_, _, deliver := startFake(t, fake, protocol.RoleSuper)
+	_, _, deliver := startFake(t, fake, protocol.RoleInteractive)
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_1", "p1")
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_2", "/clear")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_3", "after clear")
@@ -365,7 +394,7 @@ func TestRunningCommandHoldsInput(t *testing.T) {
 
 func TestHandledCommandDoesNotEndPromptWait(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindPi, FollowUp: true, StartDelay: 300 * time.Millisecond, TurnDelay: 50 * time.Millisecond}
-	_, _, deliver := startFake(t, fake, protocol.RoleSuper)
+	_, _, deliver := startFake(t, fake, protocol.RoleInteractive)
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_1", "/new")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "p1")
 	time.Sleep(100 * time.Millisecond)
@@ -381,7 +410,7 @@ func TestFlushContinuesAfterFailure(t *testing.T) {
 			}
 			return nil
 		}}
-	_, sk, deliver := startFake(t, fake, protocol.RoleSuper)
+	_, sk, deliver := startFake(t, fake, protocol.RoleInteractive)
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_1", "p1")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "bad")
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_3", "/new")
@@ -442,7 +471,7 @@ func TestKnownSlashTextRunsAsCommand(t *testing.T) {
 
 func TestSuperOnlyCommands(t *testing.T) {
 	cmds := []command.Command{{Name: "new", Scope: command.ScopeSuper}, {Name: "compact"}}
-	for _, role := range []protocol.SessionRole{protocol.RoleWorker, protocol.RoleSuper} {
+	for _, role := range []protocol.SessionRole{protocol.RoleWorker, protocol.RoleInteractive} {
 		t.Run(string(role), func(t *testing.T) {
 			fake := &agenttest.FakeRuntime{KindV: protocol.KindCodex, Commands: cmds}
 			_, _, deliver := startFake(t, fake, role)
@@ -450,12 +479,6 @@ func TestSuperOnlyCommands(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			err := deliver(protocol.ModeCommand, "in_1", "/new")
 			text := deliver(protocol.ModeFollowUp, "in_2", "/new please")
-			if role == protocol.RoleSuper {
-				if err != nil || text != nil {
-					t.Fatalf("super results = %+v, %+v", err, text)
-				}
-				return
-			}
 			if !errors.Is(err, errs.ErrForbidden) || !errors.Is(text, errs.ErrForbidden) {
 				t.Fatalf("worker results = %+v, %+v; want forbidden", err, text)
 			}
@@ -481,7 +504,7 @@ func (s *sink) count(match func(protocol.Event) bool) int {
 func TestSilentCommandStopsWaiting(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindClaude, FollowUp: true, TurnDelay: 20 * time.Millisecond,
 		Silent: func(in protocol.Input) bool { return in.Text() == "/mute" }}
-	_, sk, deliver := startFakeWith(t, fake, protocol.RoleSuper, Config{AwaitLimit: 200 * time.Millisecond})
+	_, sk, deliver := startFakeWith(t, fake, protocol.RoleInteractive, Config{AwaitLimit: 200 * time.Millisecond})
 	mustDeliver(t, deliver, protocol.ModeCommand, "in_1", "/mute")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "after")
 	time.Sleep(100 * time.Millisecond)
@@ -498,7 +521,7 @@ func TestSilentCommandStopsWaiting(t *testing.T) {
 func TestActiveTurnKeepsWaiting(t *testing.T) {
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindCodex, TurnDelay: 300 * time.Millisecond,
 		Reply: func(_ agent.SessionSpec, text string) string { return "re: " + text }}
-	_, sk, deliver := startFakeWith(t, fake, protocol.RoleSuper, Config{AwaitLimit: 100 * time.Millisecond})
+	_, sk, deliver := startFakeWith(t, fake, protocol.RoleInteractive, Config{AwaitLimit: 100 * time.Millisecond})
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_1", "slow")
 	mustDeliver(t, deliver, protocol.ModeFollowUp, "in_2", "next")
 	waitSent(t, fake, "prompt:slow", "prompt:next")
@@ -565,13 +588,13 @@ func TestBlockedSendDoesNotStopOtherSessions(t *testing.T) {
 	s := New(ctx, Config{Runtimes: []agent.Runtime{fake}, Send: sk.Send})
 	t.Cleanup(func() { _ = s.Shutdown(ctx) })
 	t.Cleanup(unblock)
-	ensure := func(id, ag string, role protocol.SessionRole) error {
-		return s.ensure(ctx, protocol.SessionStart{SessionID: id, Agent: ag, Role: role, Runtime: protocol.KindCodex})
+	ensure := func(id, bot string, role protocol.SessionRole) error {
+		return s.ensure(ctx, protocol.SessionStart{SessionID: id, Bot: bot, Role: role, Runtime: protocol.KindCodex})
 	}
 	deliver := func(id, ref, text string) error {
 		return s.deliver(ctx, testInput(id, protocol.ModeFollowUp, text, ref))
 	}
-	if ensure("super", "router", protocol.RoleSuper) != nil || ensure("w1", "coder", protocol.RoleWorker) != nil {
+	if ensure("super", "router", protocol.RoleInteractive) != nil || ensure("w1", "coder", protocol.RoleWorker) != nil {
 		t.Fatal("start failed")
 	}
 	wait(t, func() bool {
@@ -644,7 +667,7 @@ func startIdle(t *testing.T, s *Supervisor, id string) {
 	t.Helper()
 	ctx := context.Background()
 	err := s.ensure(ctx, protocol.SessionStart{
-		SessionID: id, Agent: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: 1,
+		SessionID: id, Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: 1,
 	})
 	if err != nil {
 		t.Fatalf("%s: %s", id, err)
@@ -689,10 +712,10 @@ func TestEvictStillClosingIsBusy(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	err := s.ensure(ctx, protocol.SessionStart{
-		SessionID: "w2", Agent: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: 1,
+		SessionID: "w2", Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindClaude, MaxConcurrent: 1,
 	})
 	if !errors.Is(err, ErrAgentBusy) {
-		t.Fatalf("w2 err = %+v, want agent_busy", err)
+		t.Fatalf("w2 err = %+v, want ErrAgentBusy", err)
 	}
 }
 
@@ -714,7 +737,7 @@ func TestHandleSetConfigOption(t *testing.T) {
 	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
 	ctx := context.Background()
 	if err := s.ensure(ctx, protocol.SessionStart{
-		SessionID: "ses_cfg", Agent: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindPi,
+		SessionID: "ses_cfg", Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindPi,
 		Model: "m1", Effort: "medium", MaxConcurrent: 1,
 	}); err != nil {
 		t.Fatal(err)
@@ -751,5 +774,40 @@ func TestHandleSetConfigOption(t *testing.T) {
 	}
 	if want := []string{"ses_cfg:model=m2", "ses_cfg:model=bad"}; !slices.Equal(calls, want) {
 		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+}
+
+func TestDirectRuntimeSlots(t *testing.T) {
+	ctx := t.Context()
+	s := New(ctx, Config{Runtimes: []agent.Runtime{
+		&agenttest.FakeRuntime{KindV: protocol.KindClaude, TurnDelay: time.Second},
+		&agenttest.FakeRuntime{KindV: protocol.KindPi},
+	}, Send: (&sink{}).Send})
+	defer s.Shutdown(ctx)
+	start := func(id string, runtime protocol.Kind) error {
+		return s.ensure(ctx, protocol.SessionStart{SessionID: id, TargetKind: protocol.TargetDirect, Runtime: runtime, Role: protocol.RoleWorker, MaxConcurrent: 1})
+	}
+	if err := start("one", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, func() bool { return s.States()["one"] == protocol.SessionIdle })
+	if err := start("two", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if s.get("one") != nil {
+		t.Fatal("the idle Claude session was not evicted")
+	}
+	wait(t, func() bool { return s.States()["two"] == protocol.SessionIdle })
+	if err := s.deliver(ctx, testInput("two", protocol.ModePrompt, "work", "in_1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := start("three", "claude"); !errors.Is(err, ErrAgentBusy) {
+		t.Fatalf("busy Claude slot: %v", err)
+	}
+	if err := start("other", "pi"); err != nil {
+		t.Fatal(err)
+	}
+	if s.get("two") == nil || s.get("other") == nil {
+		t.Fatalf("sessions = %v", s.States())
 	}
 }

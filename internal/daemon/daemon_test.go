@@ -37,3 +37,17 @@ func TestHelloInstalledRuntime(t *testing.T) {
 		t.Fatal("hello did not keep the fingerprints it probed")
 	}
 }
+
+func TestSessionTargetEnvironment(t *testing.T) {
+	d := &Daemon{}
+	for _, bot := range []string{"", "coder"} {
+		env := d.sessionEnv(protocol.SessionStart{Bot: bot, Runtime: "custom-fork"})
+		name, hasBot := env["SOLAX_BOT"]
+		if env["SOLAX_RUNTIME"] != "custom-fork" || hasBot != (bot != "") || name != bot {
+			t.Errorf("target environment = %v", env)
+		}
+		if _, ok := env["SOLAX_AGENT"]; ok {
+			t.Error("the session has a retired variable")
+		}
+	}
+}

@@ -2,11 +2,14 @@
 
 English | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-Solax is an app for super-agent workflows.
+Solax runs coding runtimes and bots on your machines.
 
-You talk to one agent, the **Super Agent**. It gives tasks to coding agents
-(Claude Code, Codex and pi) that run on your machines. When a task is done,
-the result comes back to the Super Agent, and it replies to you.
+Open a project and start a session directly with any coding runtime
+(`claude`, `codex`, `pi`, `agy`, or a Claude-compatible fork) on the
+same machine, or pick an optional named bot with custom instructions and
+defaults. The session can work directly in the project, delegate tasks
+to runtimes or bots, and propose workflows. Results return to the
+session that requested the work.
 
 Solax takes ideas from [Multica](https://multica.ai), [Alma](https://alma.now),
 [Kero](https://kero.sh), and other great apps.
@@ -25,8 +28,8 @@ and the CLI. The desktop app is a separate binary.
 | Part    | Command                                  | What it does                                                                                                                             |
 | ------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Server  | `solax server run`                       | Keeps all state and routes messages. Has no LLM logic.                                                                                   |
-| Daemon  | `solax daemon run`                       | Runs on each machine. Starts the agent CLIs and turns their output into one event format. Your code and credentials stay on the machine. |
-| CLI     | `solax`                                  | Client commands for humans and for agents.                                                                                               |
+| Daemon  | `solax daemon run`                       | Runs on each machine. Starts the coding runtimes and turns their output into one event format. Your code and credentials stay on the machine. |
+| CLI     | `solax`                                  | Client commands for humans and for sessions.                                                                                             |
 | Desktop | [`apps/desktop`](apps/desktop/README.md) | Native macOS app, written in Go.                                                                                                         |
 
 ```text
@@ -56,76 +59,117 @@ solax setup local
 
 You can run this command again at any time. It changes only what is missing.
 
-The daemon finds the agent CLIs (claude, codex, pi) on its machine by
-itself, and looks again every 30 seconds for CLIs that were installed,
-updated or removed. `solax machine list` shows them.
+The daemon finds the coding runtimes (`claude`, `codex`, `pi`, `agy`) on
+its machine by itself, and looks again every 30 seconds for CLIs that
+were installed, updated or removed. `solax machine list` shows them.
 
-Set up a Super Agent and one worker agent:
-
-```sh
-solax agent add router --runtime pi --super
-solax agent add reviewer --runtime claude \
-    --desc "Reviews Go code and finds bugs" \
-    --instructions-file review.md
-```
-
-Agent names can contain Unicode text, spaces, and emoji. Quote names in shell
-commands, for example `solax agent add 'Go Reviewer' --runtime codex`.
-Names are case-sensitive and must be unique on each machine. If several
-machines have an agent with the same name, find its ID in `solax agent list`.
-Use that ID for `solax task send`, `solax agent edit`, and `solax agent rm`.
-
-The Super Agent uses `--desc` to choose an agent for a task, so write it
-clearly. The instructions (`--instructions` or `--instructions-file`)
-are the system prompt of the agent: its sessions get them after the
-Solax role prompt. They are optional. Change them with
-`solax agent edit reviewer --instructions-file review.md`; a session that
-starts after the change gets the new text. Other flags: `--machine`
-(default: this machine), `--model`, `--effort`, `--option KEY=VALUE`
-(an option of the runtime, for example `sandbox=danger-full-access`) and
-`--max-concurrent` (see [Run tasks in parallel](#run-tasks-in-parallel)).
-
-The Super Agent can set up worker agents, too: ask it for an agent, or
-let it set one up when no agent fits a task. It runs `solax agent add`
-with the same flags. Only you can edit or remove an agent, or set up the
-Super Agent.
-
-Set up a project, the folder where agents work:
+Add a folder on the machine as a project:
 
 ```sh
 solax project add app ~/src/app --desc "The web app: Go API and React UI"
 ```
 
-The Super Agent uses `--desc` to choose a project, too. The Super Agent
-itself works in `~/.solax/super`.
+You can start a session directly with any ready runtime on the project's
+machine—no bot configuration is required first.
 
-Talk to the Super Agent:
+In the desktop app, click **New session** on Home (or press ⌘N), choose
+**app**, select a coding runtime (or an optional bot), enter a message
+and select **Start session**. Each session has its own history. Sessions
+in the same project share files. Give concurrent tasks separate files to
+edit.
+
+In the CLI, pass `--project` to start a session directly with the first
+ready runtime on that project's machine, or pick one with `--runtime` or
+`--bot`. The CLI prints the session ID to standard error. Enter one
+message per line. Press Ctrl+C to disconnect. To resume, use the public
+session ID, task ID or task number from `solax task list` in place of
+`T-1`.
 
 ```sh
-solax chat "Review the auth package of the app project"
+solax chat --project app "Fix the login bug"
+solax chat --project app --runtime claude "Add a regression test"
+solax chat --session T-1 "Check edge cases"
 ```
 
-Or give a task to an agent yourself:
+To create an optional named **bot** with reusable instructions, model,
+effort, or concurrency limits:
 
 ```sh
-solax task send reviewer --project app "Find bugs in internal/auth"
+solax bot add coder --runtime pi
+solax bot add reviewer --runtime claude \
+    --desc "Reviews Go code and finds bugs"
+```
+
+Bot names can contain Unicode text, spaces, and emoji. Quote names in
+shell commands, for example `solax bot add 'Go Reviewer' --runtime codex`.
+Names are case-sensitive and must be unique on each machine. If several
+machines have a bot with the same name, find its ID in `solax bot list`.
+Use that ID for `solax chat --bot`, `solax task send`, `solax bot edit`
+and `solax bot rm`.
+
+Use `--desc` to help people and sessions select the right bot for a task.
+Optional instructions (`--instructions` or `--instructions-file`) follow
+the Solax role prompt. Change them with
+`solax bot edit reviewer --instructions-file review.md`. New sessions
+get the updated text. You can also set `--machine`
+(default: this machine), `--model`, `--effort`, `--option KEY=VALUE`
+(an option of the runtime, for example `sandbox=danger-full-access`) and
+`--max-concurrent` (see [Run tasks in parallel](#run-tasks-in-parallel)).
+
+To start work in the background, use `task send` with either a bot name
+or `--runtime` (plus `--project` or `--machine`). Replace `T-1` below
+with the number that the command returns.
+
+```sh
+solax task send --runtime claude --project app "Find bugs in internal/auth"
+solax task send reviewer --project app "Review the auth patch"
 solax task list
 solax task show T-1
 solax task reply T-1 "Fix the first bug"
 solax task cancel T-1
 ```
 
-Without `--project`, Solax launches a new project for the task in
-`~/.solax/projects` on the machine of the agent. `task reply --steer`
+When you run `task send` without `--project`, Solax creates a project in
+`~/.solax/projects` on the target machine. A delegated task uses the
+parent project by default. To delegate to another machine, specify a
+project and a runtime or bot on that machine. `task reply --steer`
 adds the text to the turn that runs now. `solax task events <task-id>`
-prints the stored agent events of a task.
+prints the stored session events of a task.
 
-To follow everything live, run `solax watch`. To see an agent and its
-machine ID, run `solax recall --agent <id>`. Use one of `--agent`,
+To follow everything live, run `solax watch`. To see a bot and its
+machine ID, run `solax recall --bot <id>`. Use one of `--bot`,
 `--machine`, `--project`, or `--message` with the full ID.
 
 Use the task number from `solax task list`. The full task ID still works.
 The number is unique for each owner.
+
+### Delegation
+
+The daemon loads the bundled Solax plugin or skills for Claude Code,
+compatible forks, Codex, pi and Antigravity. No manual installation is
+necessary. The server grants permissions per session.
+
+- A session you start can delegate tasks, propose workflows and manage
+  its own child tasks and runs. Give each child a complete prompt. It
+  does not receive the parent conversation.
+- Child sessions and workflow steps can work in their project. They
+  cannot delegate further. Only the workflow can reply to its own steps.
+- You manage machines, bots, projects and saved workflows. A session
+  needs your approval before its proposed workflow can run.
+
+### Upgrade to schema 36
+
+Finish active tasks and workflows. Stop the server and back up the SQLite
+database before the first start of the new version. Upgrade the server,
+all daemons, the CLI and the desktop app together. To return to the old
+version, restore the backup.
+
+Migration 36 renames `agents` to `bots`, adds `target_kind` (`direct` or
+`bot`) with explicit `machine_id` and `runtime` columns on sessions,
+tasks and drafts, and drops the retired global router role. Existing
+bots remain available in projects, and direct runtime sessions can run
+without creating a bot first. Previous chats remain read-only under
+**Settings › Archived chats**.
 
 **Database upgrade for early forks**
 
@@ -137,20 +181,21 @@ Keep the old server until you verify the upgrade on a copy.
 
 ### Run tasks in parallel
 
-Each agent runs up to 4 tasks at a time by default. More tasks for the
-agent stay `queued`, and they start in order when the agent has a free
-session. Tasks of other agents do not wait. To change how many tasks an
-agent can run at the same time:
+Each bot—and each direct runtime on a machine—runs up to 4 tasks at a
+time by default. More tasks for that slot stay `queued`, and they start
+in order when a session is free. Tasks for other bots or runtimes do not
+wait. To change how many tasks a bot can run at the same time:
 
 ```sh
-solax agent edit reviewer --max-concurrent 2
+solax bot edit reviewer --max-concurrent 2
 ```
 
-`solax agent list` shows the limit in the `MAX` column. The limit is per
-agent; a machine has no total limit. The agent process of a task stays
-after the task ends. When the agent is at its limit and a new task
-starts, the daemon closes the session of that agent that has been idle
-the longest. A later reply to that task resumes its session.
+`solax bot list` shows the limit in the `MAX` column. The limit is per
+bot (or per direct runtime per machine); a machine has no total limit.
+The runtime process of a task stays after the task ends. When a slot is
+at its limit and a new task starts, the daemon closes the session in
+that slot that has been idle the longest. A later reply to that task
+resumes its session.
 
 ### Slash commands
 
@@ -158,14 +203,11 @@ Text that starts with `/` is a command when the runtime of the agent
 reports it:
 
 ```sh
-solax chat /new                       # the Super Agent starts a new session
-solax task reply <task-id> /compact   # compact the context of a task
+solax task reply T-1 /compact
 ```
 
-`/new` (also `/clear` and `/reset`) is only for the Super Agent.
-`/compact` works for all agents. The skills and commands that a runtime
-reports work, too. Commands that need an interactive terminal give an
-error.
+To start with a separate history, create another project session.
+Commands that need an interactive terminal give an error.
 
 ## Workflows
 
@@ -206,8 +248,11 @@ Only tasks from the current run can receive new replies. Use a fresh
 `--args` of the earlier run. Give a file to run a fixed script, or
 `--args` to change the args.
 
-The Super Agent writes and runs workflows itself with the
-`solax-workflow` skill.
+Project agents use the `solax-workflow` skill to propose runs. Each
+proposal stays pending until you approve it. Inspect the script and its
+arguments in the desktop app. Approve there or run
+`solax workflow approve <wfl-id>`. To preview a run of your own, add
+`--preview` to `solax workflow run`.
 
 ### Forks of Claude Code
 
@@ -226,7 +271,7 @@ runtimes:
 
 ### Codex profiles
 
-Use `--option profile=NAME` when you add a Codex agent. Solax reads
+Use `--option profile=NAME` when you add a Codex bot. Solax reads
 `NAME.config.toml` from the base `CODEX_HOME` and applies its settings
 over `config.toml`. The profile can replace a base setting and keep the
 other settings in the same table.
@@ -238,9 +283,10 @@ files exist. Session history stays in the separate home. Running
 
 ### Antigravity CLI
 
-Install `agy` on the daemon machine. Add an agent with
-`solax agent add worker --runtime agy --dir /path/to/project`.
-The runtime supports text prompts and interrupts. It rejects image input.
+Install `agy` on the daemon machine. Start a session directly with
+`solax chat --project app --runtime agy` or add a named bot with
+`solax bot add worker --runtime agy`. The runtime supports text prompts
+and interrupts. It rejects image input.
 
 ## Docker
 
@@ -283,8 +329,9 @@ solax machine approve <code>
 
 ## Desktop app
 
-The desktop app shows the chat with the Super Agent, all tasks as live
-transcripts, your agents and your machines. See
+The desktop app provides a clean workbench for project sessions, live
+transcripts, workflows, machines, bots and archived chats. Management
+views live inside the VS Code-style **Settings** editor tab (⌘,). See
 [`apps/desktop/README.md`](apps/desktop/README.md).
 
 ```sh

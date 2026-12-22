@@ -6,7 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/http/httptest"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +18,7 @@ import (
 )
 
 func TestChatReconnect(t *testing.T) {
-	const root = "chat/cht_test"
+	const root = "task/tsk_test"
 	send := func(conn *clienttest.Connection, seq uint64, text string) error {
 		e := protocol.NewEvent("", protocol.AgentMessage(text, text))
 		e.SessionID, e.Seq = root, seq
@@ -32,6 +32,14 @@ func TestChatReconnect(t *testing.T) {
 			case acp.AgentMethodsInitialize:
 				return acp.InitializeResponse{ProtocolVersion: 2}, nil
 			case acp.AgentMethodsSessionNew:
+				var req acp.NewSessionRequest
+				if err := json.Unmarshal(raw, &req); err != nil {
+					return nil, err
+				}
+				setup, ok, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
+				if err != nil || !ok || setup != (protocol.ACPSetup{Kind: "task", Bot: "coder", Project: "app"}) {
+					return nil, fmt.Errorf("invalid session setup %s", raw)
+				}
 				opened.Add(1)
 				return acp.NewSessionResponse{SessionID: root}, nil
 			case acp.AgentMethodsSessionResume:
@@ -65,14 +73,11 @@ func TestChatReconnect(t *testing.T) {
 			return nil, errors.New("unexpected method")
 		},
 	}
-	srv := httptest.NewServer(agent)
-	t.Cleanup(srv.Close)
-	t.Setenv(EnvServer, srv.URL)
-	t.Setenv(EnvToken, "test")
+	useTestServer(t, agent, "test")
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()
-	out := startStream(t, ctx, "", "chat", "--new", "test")
-	for _, want := range []string{"[super] first", "[super] second"} {
+	out := startStream(t, ctx, "", "chat", "--bot", "coder", "--project", "app", "test")
+	for _, want := range []string{"[coder] first", "[coder] second"} {
 		select {
 		case line := <-out:
 			if strings.TrimSpace(line) != want {
@@ -90,5 +95,117 @@ func TestChatReconnect(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("missing prompt retry")
+	}
+}
+
+func TestChatRequiresProjectOrSession(t *testing.T) {
+	if _, err := run(t, "chat", "--project", "app", "--bot", "coder", "--runtime", "pi"); err == nil || !strings.Contains(err.Error(), "--runtime") || !strings.Contains(err.Error(), "--bot") {
+		t.Errorf("conflicting targets: %v", err)
+	}
+	for _, args := range [][]string{
+		{"chat"}, {"chat", "--bot", "coder"}, {"chat", "--runtime", "pi"}, {"chat", "--project", " "},
+		{"chat", "--session", ""}, {"chat", "--session", "T-1", "--project", "app"},
+		{"chat", "--session", "T-1", "--bot", "coder"}, {"chat", "--session", "T-1", "--runtime", "pi"},
+	} {
+		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "--session") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"chat", "--new"}, {"chat", "--chat", "old"},
+		{"bot", "add", "router", "--runtime", "pi", "--super"}, {"bot", "edit", "coder", "--super"},
+	} {
+		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+func TestChatRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name, project, runtime string
+		want                   protocol.Kind
+	}{
+		{"project name", "app", "", "codex"},
+		{"project ID", "prj_1", "", "codex"},
+		{"explicit fork", "app", "mycc", "mycc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			args := []string{"chat", "--project", tc.project, "test"}
+			if tc.runtime != "" {
+				args = append(args, "--runtime", tc.runtime)
+			} else {
+				mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprint(w, `[{"id":"prj_1","name":"app","machine_id":"remote"}]`)
+				})
+				mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprint(w, `[
+						{"id":"local","runtimes":[{"kind":"pi","ok":true}]},
+						{"id":"remote","runtimes":[{"kind":"claude","ok":false},{"kind":"codex","ok":true},{"kind":"agy","ok":true}]}
+					]`)
+				})
+			}
+			mux.Handle("GET /v1/acp", clienttest.Agent{
+				Call: func(ctx context.Context, conn *clienttest.Connection, method string, raw jsontext.Value) (any, error) {
+					switch method {
+					case acp.AgentMethodsInitialize:
+						return acp.InitializeResponse{ProtocolVersion: 2}, nil
+					case acp.AgentMethodsSessionNew:
+						var req acp.NewSessionRequest
+						if err := json.Unmarshal(raw, &req); err != nil {
+							return nil, err
+						}
+						setup, ok, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
+						want := protocol.ACPSetup{Kind: "task", Project: tc.project, Runtime: tc.want}
+						if err != nil || !ok || setup != want {
+							return nil, fmt.Errorf("setup = %+v, want %+v", setup, want)
+						}
+						return acp.NewSessionResponse{SessionID: "task/tsk_test"}, nil
+					case acp.AgentMethodsSessionPrompt:
+						e := protocol.NewEvent("", protocol.AgentMessage("msg", "ready"))
+						e.SessionID, e.Seq = "task/tsk_test", 1
+						return acp.PromptResponse{MessageID: "m"}, conn.Notify(acp.ClientMethodsSessionUpdate, e)
+					}
+					return nil, fmt.Errorf("unexpected call %s", method)
+				},
+			})
+			useTestServer(t, mux, "test")
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			out := startStream(t, ctx, "", args...)
+			select {
+			case line := <-out:
+				if want := "[" + string(tc.want) + "] ready\n"; line != want {
+					t.Fatalf("reply = %q, want %q", line, want)
+				}
+			case <-ctx.Done():
+				t.Fatal("missing runtime reply")
+			}
+		})
+	}
+}
+
+func TestChatRuntimeErrors(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"id":"prj_1","name":"app","machine_id":"mac"},{"name":"other","machine_id":"missing"},{"name":"prj_1","machine_id":"mac"}]`)
+	})
+	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"id":"mac","runtimes":[{"kind":"pi","ok":false}]}]`)
+	})
+	useTestServer(t, mux, "test")
+	for project, wants := range map[string][]string{
+		"prj_1":   {"unique name or id"},
+		"missing": {"project", "missing"},
+		"other":   {"machine", "other"},
+		"app":     {"install a coding cli", "--runtime", "--bot"},
+	} {
+		_, err := run(t, "chat", "--project", project)
+		for _, want := range wants {
+			if err == nil || !strings.Contains(strings.ToLower(err.Error()), want) {
+				t.Errorf("project %q: want %q in error, got %v", project, want, err)
+			}
+		}
 	}
 }

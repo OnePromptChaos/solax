@@ -38,7 +38,7 @@ var savedName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func resolveWorkflow(ctx context.Context, db *model.Queries, a model.Actor, r *protocol.StartWorkflowRequest) error {
 	if r.Resume != "" {
-		prev, err := ownedWorkflow(ctx, db, a, r.Resume)
+		prev, err := writableWorkflow(ctx, db, a, r.Resume)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func prepareWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflo
 	}
 	now := clock()
 	state := model.WorkflowRunning
-	if a.Kind == model.AuthorSuper || r.Preview {
+	if a.Kind.CanDelegate() || r.Preview {
 		state = model.WorkflowPending
 	}
 	w := model.Workflow{
@@ -98,11 +98,11 @@ func prepareWorkflow(ctx context.Context, a model.Actor, r protocol.StartWorkflo
 }
 
 func startWorkflow(ctx context.Context, tx *model.Queries, a model.Actor, w *model.Workflow, post *afterCommit) error {
-	chatID, err := parentChatID(ctx, tx, a)
+	parent, err := parentForDispatch(ctx, tx, a)
 	if err != nil {
 		return err
 	}
-	w.ChatID = chatID
+	w.ParentSessionID = parent
 	if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(*w)); err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func ApproveWorkflow(ctx context.Context, a model.Actor, id string, r protocol.A
 	var w model.Workflow
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
-		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil {
+		if w, err = writableWorkflow(ctx, tx, a, id); err != nil {
 			return err
 		}
 		if w.State != model.WorkflowPending {
@@ -162,7 +162,7 @@ func ApproveWorkflow(ctx context.Context, a model.Actor, id string, r protocol.A
 }
 
 func SaveWorkflowScript(ctx context.Context, a model.Actor, source string) (model.SavedWorkflow, error) {
-	if err := requireCaller(a); err != nil {
+	if err := requireHuman(a); err != nil {
 		return model.SavedWorkflow{}, err
 	}
 	meta, err := CheckWorkflow(ctx, source)
@@ -192,7 +192,18 @@ func Workflows(ctx context.Context, a model.Actor, limit int) ([]model.Workflow,
 	if err := requireCaller(a); err != nil {
 		return nil, nil, err
 	}
-	runs, err := model.Read.ListWorkflows(ctx, a.OwnerID, model.Limit(limit))
+	var runs []model.Workflow
+	var err error
+	if a.Kind == model.AuthorDelegate {
+		var parent string
+		parent, err = DelegationParent(ctx, model.Read, a)
+		if err != nil {
+			return nil, nil, err
+		}
+		runs, err = model.Read.ListChildWorkflows(ctx, a.OwnerID, parent, model.Limit(limit))
+	} else {
+		runs, err = model.Read.ListWorkflows(ctx, a.OwnerID, model.Limit(limit))
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -225,6 +236,14 @@ func SavedWorkflow(ctx context.Context, a model.Actor, name string) (model.Saved
 	if err != nil {
 		return sw, nil, fmt.Errorf("saved workflow %q: %w", name, model.DBError(err))
 	}
+	if a.Kind == model.AuthorDelegate {
+		parent, err := DelegationParent(ctx, model.Read, a)
+		if err != nil {
+			return sw, nil, err
+		}
+		runs, err := model.Read.RecentChildWorkflowRuns(ctx, a.OwnerID, parent, name)
+		return sw, runs, model.DBError(err)
+	}
 	runs, err := model.Read.RecentWorkflowRuns(ctx, a.OwnerID, name)
 	return sw, runs, model.DBError(err)
 }
@@ -240,7 +259,7 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		var err error
-		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil || w.State.Terminal() {
+		if w, err = writableWorkflow(ctx, tx, a, id); err != nil || w.State.Terminal() {
 			return err
 		}
 		wasPending := w.State == model.WorkflowPending
@@ -262,7 +281,7 @@ func CancelWorkflow(ctx context.Context, a model.Actor, id string) (model.Workfl
 		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 			return err
 		}
-		if a.Kind != model.AuthorSuper && w.RequestedBy == model.AuthorSuper {
+		if !a.Kind.CanDelegate() && w.RequestedBy.CanDelegate() {
 			msg, what := "Cancelled by the user", "cancelled by the user"
 			if wasPending {
 				msg, what = "Rejected by the user", "rejected by the user"
@@ -397,15 +416,33 @@ func FinishWorkflow(ctx context.Context, generation int64, id string, result jso
 }
 
 func workflowReport(ctx context.Context, tx *model.Queries, w model.Workflow, content, question, reminder string, mode protocol.InputMode, post *afterCommit) error {
-	if w.RequestedBy != model.AuthorSuper {
+	if !w.RequestedBy.CanDelegate() {
 		return nil
 	}
 	child := protocol.Child{Kind: protocol.ChildWorkflow, State: string(w.State), Question: question}
-	return report(ctx, tx, model.Message{OwnerID: w.OwnerID, ChatID: w.ChatID, Text: content}, w.ID, child, reminder, mode, post)
+	return childReport{
+		owner: w.OwnerID, parent: w.ParentSessionID, sender: protocol.PublicSessionID("workflow", w.ID),
+		child: child, content: content, reminder: reminder, mode: mode,
+	}.deliver(ctx, tx, post)
 }
 
 func workflowHead(w model.Workflow, what string) string {
 	return fmt.Sprintf("[workflow %s] %s: %s", w.ID, w.Title, what)
+}
+
+func writableWorkflow(ctx context.Context, db *model.Queries, a model.Actor, id string) (model.Workflow, error) {
+	w, err := ownedWorkflow(ctx, db, a, id)
+	if err != nil {
+		return w, err
+	}
+	session, err := db.GetPublicSession(ctx, a.OwnerID, protocol.PublicSessionID("workflow", w.ID))
+	if err != nil {
+		return model.Workflow{}, err
+	}
+	if session.ReadOnly {
+		return model.Workflow{}, errs.ErrForbidden
+	}
+	return w, nil
 }
 
 func ownedWorkflow(ctx context.Context, db *model.Queries, a model.Actor, id string) (model.Workflow, error) {
@@ -415,6 +452,15 @@ func ownedWorkflow(ctx context.Context, db *model.Queries, a model.Actor, id str
 	}
 	if err := owned(a, w.OwnerID); err != nil {
 		return w, fmt.Errorf("workflow %s: %w", id, err)
+	}
+	if a.Kind == model.AuthorDelegate {
+		parent, err := DelegationParent(ctx, db, a)
+		if err != nil {
+			return model.Workflow{}, err
+		}
+		if w.ParentSessionID != parent {
+			return model.Workflow{}, errs.ErrNotFound
+		}
 	}
 	return w, nil
 }

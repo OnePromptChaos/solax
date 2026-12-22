@@ -36,10 +36,17 @@ const (
 	MachineRevoked  = protocol.MachineRevoked
 )
 
-func WireTask(j Task, agentName, projectName string) protocol.Task {
+func WireTask(j Task, botName, machineName, projectName string) protocol.Task {
+	parent := j.ParentSessionID
+	if j.WorkflowID != "" {
+		parent = protocol.PublicSessionID("workflow", j.WorkflowID)
+	}
 	return protocol.Task{
-		ID: j.ID, Number: j.Number, Agent: agentName, AgentID: j.AgentID, Project: projectName, ProjectID: j.ProjectID, SessionID: j.SessionID,
-		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: j.WorkflowID, ChatID: j.ChatID, Title: j.Title, Prompt: j.Prompt, State: j.State,
+		ID: j.ID, Number: j.Number, TargetKind: j.TargetKind,
+		Bot: botName, BotID: string(j.BotID), MachineID: j.MachineID, Machine: machineName, Runtime: j.Runtime,
+		Project: projectName, ProjectID: j.ProjectID, SessionID: j.SessionID,
+		RequestedBy: string(j.RequestedBy), TurnBy: string(j.TurnBy), WorkflowID: j.WorkflowID, ChatID: j.ChatID, ParentSessionID: parent,
+		Title: j.Title, Prompt: j.Prompt, State: j.State,
 		Result: j.Result, Error: j.Error, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
 	}
 }
@@ -64,7 +71,8 @@ func WirePendingInput(in Input) protocol.PendingInput {
 
 func WireWorkflow(w Workflow, steps []WorkflowStep, full bool) protocol.Workflow {
 	out := protocol.Workflow{
-		ID: w.ID, ChatID: w.ChatID, Name: w.Name, Title: w.Title, RequestedBy: string(w.RequestedBy), ResumeFrom: w.ResumeFrom,
+		ID: w.ID, ChatID: w.ChatID, ParentSessionID: w.ParentSessionID, Name: w.Name, Title: w.Title,
+		RequestedBy: string(w.RequestedBy), ResumeFrom: w.ResumeFrom,
 		State: w.State, Error: w.Error, Logs: w.Logs, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Result != "" {

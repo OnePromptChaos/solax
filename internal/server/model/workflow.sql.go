@@ -27,7 +27,7 @@ func (q *Queries) ApproveWorkflow(ctx context.Context, argsJSON string, updatedA
 const beginExecution = `-- name: BeginExecution :one
 UPDATE workflows SET generation = generation + 1
 WHERE id = ? AND generation = ? AND state IN ('running', 'waiting')
-RETURNING id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation
+RETURNING id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id
 `
 
 func (q *Queries) BeginExecution(ctx context.Context, iD string, generation int64) (Workflow, error) {
@@ -52,6 +52,7 @@ func (q *Queries) BeginExecution(ctx context.Context, iD string, generation int6
 		&i.MetaJSON,
 		&i.ChatID,
 		&i.Generation,
+		&i.ParentSessionID,
 	)
 	return i, err
 }
@@ -225,7 +226,7 @@ func (q *Queries) GetStep(ctx context.Context, workflowID string, key string) (W
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE id = ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE id = ?
 `
 
 func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) {
@@ -250,6 +251,7 @@ func (q *Queries) GetWorkflow(ctx context.Context, id string) (Workflow, error) 
 		&i.MetaJSON,
 		&i.ChatID,
 		&i.Generation,
+		&i.ParentSessionID,
 	)
 	return i, err
 }
@@ -290,7 +292,9 @@ func (q *Queries) HasUnknownReleaseOrder(ctx context.Context, workflowID string)
 }
 
 const listActiveWorkflows = `-- name: ListActiveWorkflows :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE state IN ('running', 'waiting') ORDER BY created_at, id
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE state IN ('running', 'waiting')
+  AND id IN (SELECT business_id FROM public_sessions WHERE kind = 'workflow' AND NOT read_only)
+ORDER BY created_at, id
 `
 
 func (q *Queries) ListActiveWorkflows(ctx context.Context) ([]Workflow, error) {
@@ -321,6 +325,56 @@ func (q *Queries) ListActiveWorkflows(ctx context.Context) ([]Workflow, error) {
 			&i.MetaJSON,
 			&i.ChatID,
 			&i.Generation,
+			&i.ParentSessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChildWorkflows = `-- name: ListChildWorkflows :many
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE owner_id = ? AND parent_session_id = ?
+  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+ORDER BY created_at DESC, id DESC LIMIT ?
+`
+
+func (q *Queries) ListChildWorkflows(ctx context.Context, ownerID string, parentSessionID string, limit int64) ([]Workflow, error) {
+	rows, err := q.db.QueryContext(ctx, listChildWorkflows, ownerID, parentSessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Workflow
+	for rows.Next() {
+		var i Workflow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.RequestedBy,
+			&i.Name,
+			&i.Title,
+			&i.Source,
+			&i.ArgsJSON,
+			&i.ResumeFrom,
+			&i.State,
+			&i.Result,
+			&i.Error,
+			&i.Logs,
+			&i.LogSeq,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MetaJSON,
+			&i.ChatID,
+			&i.Generation,
+			&i.ParentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -421,7 +475,7 @@ func (q *Queries) ListSteps(ctx context.Context, workflowID string) ([]WorkflowS
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListWorkflows(ctx context.Context, ownerID string, limit int64) ([]Workflow, error) {
@@ -452,6 +506,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, ownerID string, limit int64
 			&i.MetaJSON,
 			&i.ChatID,
 			&i.Generation,
+			&i.ParentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -511,8 +566,57 @@ func (q *Queries) PendingTurnID(ctx context.Context, targetID string) (string, e
 	return turn_id, err
 }
 
+const recentChildWorkflowRuns = `-- name: RecentChildWorkflowRuns :many
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE owner_id = ? AND parent_session_id = ? AND name = ?
+  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+ORDER BY created_at DESC, id DESC LIMIT 20
+`
+
+func (q *Queries) RecentChildWorkflowRuns(ctx context.Context, ownerID string, parentSessionID string, name string) ([]Workflow, error) {
+	rows, err := q.db.QueryContext(ctx, recentChildWorkflowRuns, ownerID, parentSessionID, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Workflow
+	for rows.Next() {
+		var i Workflow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.RequestedBy,
+			&i.Name,
+			&i.Title,
+			&i.Source,
+			&i.ArgsJSON,
+			&i.ResumeFrom,
+			&i.State,
+			&i.Result,
+			&i.Error,
+			&i.Logs,
+			&i.LogSeq,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MetaJSON,
+			&i.ChatID,
+			&i.Generation,
+			&i.ParentSessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recentWorkflowRuns = `-- name: RecentWorkflowRuns :many
-SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation FROM workflows WHERE owner_id = ? AND name = ?
+SELECT id, owner_id, requested_by, name, title, source, args_json, resume_from, state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation, parent_session_id FROM workflows WHERE owner_id = ? AND name = ?
 ORDER BY created_at DESC, id DESC LIMIT 20
 `
 
@@ -544,6 +648,7 @@ func (q *Queries) RecentWorkflowRuns(ctx context.Context, ownerID string, name s
 			&i.MetaJSON,
 			&i.ChatID,
 			&i.Generation,
+			&i.ParentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -637,32 +742,34 @@ func (q *Queries) SaveSavedWorkflow(ctx context.Context, arg SaveSavedWorkflowPa
 
 const saveWorkflow = `-- name: SaveWorkflow :exec
 INSERT INTO workflows (id, owner_id, requested_by, name, title, source, args_json, resume_from,
-                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation,
+                       parent_session_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, result = excluded.result, error = excluded.error,
   logs = excluded.logs, log_seq = excluded.log_seq, updated_at = excluded.updated_at
 `
 
 type SaveWorkflowParams struct {
-	ID          string
-	OwnerID     string
-	RequestedBy AuthorKind
-	Name        string
-	Title       string
-	Source      string
-	ArgsJSON    string
-	ResumeFrom  string
-	State       WorkflowState
-	Result      string
-	Error       string
-	Logs        string
-	LogSeq      int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	MetaJSON    string
-	ChatID      string
-	Generation  int64
+	ID              string
+	OwnerID         string
+	RequestedBy     AuthorKind
+	Name            string
+	Title           string
+	Source          string
+	ArgsJSON        string
+	ResumeFrom      string
+	State           WorkflowState
+	Result          string
+	Error           string
+	Logs            string
+	LogSeq          int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	MetaJSON        string
+	ChatID          string
+	Generation      int64
+	ParentSessionID string
 }
 
 func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) error {
@@ -685,6 +792,7 @@ func (q *Queries) SaveWorkflow(ctx context.Context, arg SaveWorkflowParams) erro
 		arg.MetaJSON,
 		arg.ChatID,
 		arg.Generation,
+		arg.ParentSessionID,
 	)
 	return err
 }

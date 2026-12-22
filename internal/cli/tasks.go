@@ -16,7 +16,7 @@ import (
 )
 
 func taskCmd(g *globals) *cobra.Command {
-	cmd := &cobra.Command{Use: "task", Short: T("Give work to an agent; the result comes back later")}
+	cmd := &cobra.Command{Use: "task", Short: T("Send and manage tasks for bots and coding runtimes")}
 	cmd.AddCommand(
 		taskSendCmd(g),
 		&cobra.Command{
@@ -33,9 +33,9 @@ func taskCmd(g *globals) *cobra.Command {
 				}
 				return g.print(cmd.OutOrStdout(), js, func(w io.Writer) {
 					tw := table(w)
-					fmt.Fprintln(tw, T("CODE\tID\tAGENT\tPROJECT\tSTATE\tAGE\tTITLE"))
+					fmt.Fprintln(tw, T("CODE\tID\tTARGET\tPROJECT\tSTATE\tAGE\tTITLE"))
 					for _, j := range js {
-						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", j.Code(), j.ID, j.Agent, orDash(j.Project), T(string(j.State)), age(j.CreatedAt), j.Title)
+						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", j.Code(), j.ID, j.TargetLabel(), orDash(j.Project), T(string(j.State)), age(j.CreatedAt), j.Title)
 					}
 					tw.Flush()
 				})
@@ -82,7 +82,7 @@ func taskCmd(g *globals) *cobra.Command {
 func taskEventsCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "events <task>",
-		Short: T("Print the stored agent events of a task"),
+		Short: T("Print the stored events of a task"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
@@ -136,7 +136,7 @@ func taskEventsCmd(g *globals) *cobra.Command {
 }
 
 func printTask(w io.Writer, j protocol.Task) {
-	fmt.Fprintf(w, T("task:     %s\nagent:   %s\nstate:   %s\ncreated: %s\n"), taskLabel(j), j.Agent, T(string(j.State)), j.CreatedAt.Local().Format(time.DateTime))
+	fmt.Fprintf(w, T("task:    %s\ntarget:  %s\nstate:   %s\ncreated: %s\n"), taskLabel(j), j.TargetLabel(), T(string(j.State)), j.CreatedAt.Local().Format(time.DateTime))
 	if j.Error != "" {
 		fmt.Fprintf(w, T("error:   %s\n"), j.Error)
 	}
@@ -166,11 +166,9 @@ func taskReplyCmd(g *globals) *cobra.Command {
 		Short: T("Send more input for a task"),
 		Long: T(`Send more input for a task.
 
-For a task you started, the input starts a new turn after the current one.
-Use --steer to add the input to the current turn if the agent is busy.
-
-The message is sent to the task's Agent. Only a workflow can reply to its
-own tasks.`),
+The input starts a new turn after the current turn ends. Use --steer
+to add input to the current turn. Only a workflow can reply to its own
+tasks.`),
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
@@ -187,10 +185,10 @@ own tasks.`),
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
 				if steer && j.State == "running" {
-					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.Agent)
+					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.TargetLabel())
 					return
 				}
-				fmt.Fprintf(w, T("sent to task %s (%s). The new result comes back when the agent is done.\n"), taskLabel(j), j.Agent)
+				fmt.Fprintf(w, T("sent to task %s (%s). The result will follow when the turn ends.\n"), taskLabel(j), j.TargetLabel())
 			})
 		},
 	}
@@ -199,36 +197,66 @@ own tasks.`),
 }
 
 func taskSendCmd(g *globals) *cobra.Command {
-	var project string
+	var project, runtime, machine string
 	cmd := &cobra.Command{
-		Use:   "send <agent> <prompt>",
-		Short: T("Give a task to an agent and return at once"),
-		Long: T(`Send gives a task to an agent and returns the task ID at once. It does not
-wait. When the agent finishes, the task is done and has a result. If the
-Super Agent sent the task, the result comes back to it as a new message.
+		Use:   "send [<bot>] <prompt>",
+		Short: T("Send a task to a bot or a coding runtime"),
+		Long: T(`Send a task to a bot or a coding runtime. Solax returns the task ID
+immediately. A delegated task reports its result to the parent session.
 
-The task works in the folder of --project. Without --project, Solax
-launches a new project for the task in ~/.solax/projects on the machine of
-the agent. The output names the project; give it to later tasks with
---project.`),
-		Example: `  solax task send coder --project app "fix the failing test in ./auth"
-  solax task send writer "draft a release note for v2"`,
-		Args: cobra.ExactArgs(2),
+Use a bot name or ID followed by the prompt. For a direct task, use
+--runtime and supply only the prompt. The project selects the machine.
+Without --project, a direct task uses --machine or this machine.
+
+A delegated task uses the parent project by default. If you start a task
+without a project, Solax creates one under ~/.solax/projects.`),
+		Example: `  solax task send reviewer "Review the login flow" --project app
+  solax task send --runtime codex --project app "Fix the failing test"
+  solax task send --runtime pi --machine dev "Draft a release note"`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("runtime") {
+				if normalizeRuntime(runtime) == "" {
+					return errors.New(T("--runtime requires a runtime name"))
+				}
+				if len(args) != 1 {
+					return errors.New(T("with --runtime, supply one prompt and omit the bot name"))
+				}
+				return nil
+			}
+			if cmd.Flags().Changed("machine") {
+				return errors.New(T("--machine requires --runtime"))
+			}
+			if len(args) != 2 || strings.TrimSpace(args[0]) == "" {
+				return errors.New(T("supply a bot and a prompt or use --runtime with a prompt"))
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			j, err := c.Dispatch(cmd.Context(), protocol.DispatchRequest{Agent: args[0], Project: project, Prompt: args[1]})
+			req := protocol.DispatchRequest{Project: strings.TrimSpace(project)}
+			if cmd.Flags().Changed("runtime") {
+				req.Runtime, req.Machine, req.Prompt = normalizeRuntime(runtime), strings.TrimSpace(machine), args[0]
+				if req.Machine == "" && req.Project == "" {
+					req.Machine = localMachine()
+				}
+			} else {
+				req.Bot, req.Prompt = strings.TrimSpace(args[0]), args[1]
+			}
+			j, err := c.Dispatch(cmd.Context(), req)
 			if err != nil {
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
-				fmt.Fprintf(w, T("task %s queued for agent %s in project %s. Do not wait for it: the result comes back when the task is done.\n"), taskLabel(j), j.Agent, j.Project)
+				fmt.Fprintf(w, T("task %s queued for %s in project %s. Solax will report the result when the task ends.\n"), taskLabel(j), j.TargetLabel(), j.Project)
 			})
 		},
 	}
-	cmd.Flags().StringVar(&project, "project", "", T("project to work in, by name or ID (default: a new project)"))
+	cmd.Flags().StringVar(&runtime, "runtime", "", T("coding runtime (claude, codex, pi, agy, or a custom fork)"))
+	cmd.Flags().StringVar(&machine, "machine", "", T("machine name or ID for --runtime (default: the project machine or this machine)"))
+	cmd.Flags().StringVar(&project, "project", "", T("project name or ID (default: the parent project or a new project)"))
 	return cmd
 }
 
