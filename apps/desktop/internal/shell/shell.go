@@ -147,6 +147,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	theme.SetFontSize(l.FontSize)
 	sh.restore()
 	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
+	sh.Handle("nav.home", func() { sh.Open(route.Home) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
 	sh.Handle("panel.toggle", sh.togglePanel)
 	sh.Handle("tab.close", func() { sh.CloseTab(sh.Location()) })
@@ -301,22 +302,23 @@ func (sh *Shell) paneOf(loc string) Pane {
 func (sh *Shell) restore() {
 	var p place
 	sh.store.ReadProfile(placeSection, &p)
-	if p.Location == "" {
-		p.Location = route.Chat
+	if p.Location == "" || pathOf(p.Location) == route.Chat {
+		p.Location = route.Home
 	}
 	clear(sh.promoted)
-	tabs := slices.Clone(p.Tabs)
-	if len(tabs) == 0 {
-		tabs = []string{p.Location}
-	} else if !slices.Contains(tabs, p.Location) {
+	tabs := slices.DeleteFunc(slices.Clone(p.Tabs), func(loc string) bool {
+		path := pathOf(loc)
+		return path == "" || path == route.Chat || path == route.Home
+	})
+	if pathOf(p.Location) != route.Home && !slices.Contains(tabs, p.Location) {
 		tabs = append(tabs, p.Location)
 	}
 	for _, loc := range tabs {
-		p := pathOf(loc)
-		if _, ok := route.TaskID(p); ok {
-			sh.promoted[p] = true
-		} else if _, ok := route.WorkflowRef(p); ok {
-			sh.promoted[p] = true
+		path := pathOf(loc)
+		if _, ok := route.TaskID(path); ok {
+			sh.promoted[path] = true
+		} else if _, ok := route.WorkflowRef(path); ok {
+			sh.promoted[path] = true
 		}
 	}
 	sh.tabs.Set(tabs)

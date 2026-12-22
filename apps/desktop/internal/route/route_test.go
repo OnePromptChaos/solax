@@ -12,8 +12,11 @@ func TestPaths(t *testing.T) {
 		{Workflow("wfl_1"), "/workflows/wfl_1"},
 		{Workflow("fix-until-pass"), "/workflows/fix-until-pass"},
 		{Workflow("../settings"), "/workflows/..%2Fsettings"},
-		{Agent("coder"), "/agents?id=coder"},
-		{Agent("a&b=c d"), "/agents?id=a%26b%3Dc+d"},
+		{Bot("coder"), "/bots?id=coder"},
+		{Bot("a&b=c d"), "/bots?id=a%26b%3Dc+d"},
+		{SettingsSection(SettingsMachines), "/settings?section=machines"},
+		{NewSessionIn(""), "/sessions/new"},
+		{NewSessionIn("prj_1"), "/sessions/new?project=prj_1"},
 		{Project("prj_1"), "/projects?id=prj_1"},
 		{Machine("mac_1"), "/machines?id=mac_1"},
 	} {
@@ -31,7 +34,8 @@ func TestValuesRoundTrip(t *testing.T) {
 	}{
 		{Task(odd), func(u *url.URL) string { return u.Path[len("/tasks/"):] }},
 		{Workflow(odd), func(u *url.URL) string { return u.Path[len("/workflows/"):] }},
-		{Agent(odd), func(u *url.URL) string { return u.Query().Get("id") }},
+		{NewSessionIn(odd), func(u *url.URL) string { return u.Query().Get("project") }},
+		{Bot(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 		{Project(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 		{Machine(odd), func(u *url.URL) string { return u.Query().Get("id") }},
 	} {

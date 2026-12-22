@@ -1,8 +1,6 @@
 package chat
 
 import (
-	"slices"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -15,74 +13,25 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const superChatsShown = 4
-
-func (p *Page) SidebarSubtitle() string {
-	n := len(p.rem.Chats())
-	if n == 0 {
-		return ""
-	}
-	return locales.SideChatsSub(n)
-}
-
-func (p *Page) SidebarBusy() bool {
-	return slices.ContainsFunc(p.rem.Chats(), func(c protocol.Chat) bool { return c.Busy })
-}
-
-func (p *Page) SidebarActions() {
-	rev := widget.Track(p.rem)
-	ui.Show(func() bool {
-		_ = rev.Get()
-		_, ok := p.rem.SuperAgent()
-		return ok
-	}, func() {
-		widget.IconButton(icon.Plus, locales.ChatNew(), p.NewChat)
-	})
-}
-
-func (p *Page) NewChat() {
-	p.rem.CreateChat(func(ch protocol.Chat) {
-		if p.open != nil {
-			p.open(route.ChatPath(ch.ID))
-		}
-	})
-}
-
-func (p *Page) Sidebar(shown func(loc string) bool) {
-	p.SidebarSection(shown)
-}
+const chatsShown = 4
 
 func (p *Page) SidebarSection(shown func(loc string) bool) {
 	rev := widget.Track(p.rem)
 	ui.Dynamic(func() {
 		_ = rev.Get()
-		sa, hasSuper := p.rem.SuperAgent()
 		chats := p.rem.Chats()
-		open := p.superOpen.Get()
-		var extra func()
-		if hasSuper {
-			meta := sa.Name
-			if sa.Machine != "" {
-				meta += " · " + sa.Machine
-			}
-			extra = func() {
-				ui.Text(meta).Style(
-					theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
-				)
-			}
-		}
-		widget.AccordionHead("super", locales.SideSuperChat(), len(chats), open, extra, func() {
-			p.superOpen.Set(!p.superOpen.Peek())
-		})
-		if !open {
+		if len(chats) == 0 {
 			return
 		}
-		if len(chats) == 0 {
-			widget.Note(locales.NoChatsYet())
+		expanded := p.expanded.Get()
+		widget.AccordionHead("archive", locales.ArchivedChats(), len(chats), expanded, nil, func() {
+			p.expanded.Set(!p.expanded.Peek())
+		})
+		if !expanded {
 			return
 		}
 		more := p.moreOpen.Get()
-		limit := superChatsShown
+		limit := chatsShown
 		for i, ch := range chats {
 			if i == limit && !more {
 				break
@@ -94,7 +43,7 @@ func (p *Page) SidebarSection(shown func(loc string) bool) {
 			if more {
 				label = locales.ShowLess()
 			}
-			ui.ButtonBase().Key("more-super").Label(label).Style(
+			ui.ButtonBase().Key("more-archive").Label(label).Style(
 				s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
@@ -113,29 +62,13 @@ func (p *Page) sidebarRow(ch protocol.Chat, shown func(loc string) bool) {
 		title = locales.ChatUntitled()
 	}
 	target := route.ChatPath(ch.ID)
-	selected := func() bool {
-		if shown(target) {
-			return true
-		}
-		if def, ok := p.rem.DefaultChat(); ok && def.ID == ch.ID && shown(route.Chat) {
-			return true
-		}
-		return false
-	}
+	selected := func() bool { return shown(target) }
 	row := widget.SideRow("chat-"+ch.ID, selected).Label(title).Tooltip(title).Style(
 		s.Height(30), s.Padding(0, 8), s.Align(s.Center),
 	)
 	row.Children(func() {
 		ui.Row().Style(s.Width(15), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-			if ch.Busy {
-				widget.StatusIcon("running", false, 12)
-				return
-			}
-			sym := icon.Chat
-			if ch.Queued {
-				sym = icon.Clock
-			}
-			ui.Icon(sym).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
+			ui.Icon(icon.Chat).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint))
 		})
 		ui.Text(title).Style(
 			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),

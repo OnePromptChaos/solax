@@ -42,9 +42,10 @@ type fold struct {
 }
 
 type Viewer struct {
-	Task func(id string) (protocol.Task, bool)
-	Run  func(id string) (protocol.Workflow, bool)
-	Open func(loc string)
+	Task     func(id string) (protocol.Task, bool)
+	Run      func(id string) (protocol.Workflow, bool)
+	Open     func(loc string)
+	ReadOnly bool
 
 	folds map[string]*fold
 }
@@ -200,8 +201,8 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
-					if j.Agent != "" {
-						out.name = j.Agent
+					if label := j.TargetLabel(); label != "" {
+						out.name = label
 					}
 					if ev.detail != "" {
 						out.detail = ev.detail
@@ -235,12 +236,12 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 			case ev.detail != "":
 				out.detail = ev.detail
 			case ev.state == "pending":
-				if !known || w.State == protocol.WorkflowPending {
+				if !v.ReadOnly && (!known || w.State == protocol.WorkflowPending) {
 					out.action = locales.WorkflowReview()
 				}
 			case ev.question != "":
 				out.svg, out.detail, out.question = icon.Question, ev.question, true
-				if !known || w.State == protocol.WorkflowWaiting {
+				if !v.ReadOnly && (!known || w.State == protocol.WorkflowWaiting) {
 					out.action = locales.WorkflowAnswer()
 				} else {
 					out.state = ""

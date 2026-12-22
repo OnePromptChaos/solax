@@ -24,19 +24,22 @@ type tabInfo struct {
 	state string
 }
 
+func isSingletonTab(p string) bool {
+	return p == route.Settings || p == route.NewSession
+}
+
 func (sh *Shell) syncTab(loc string) {
-	if loc == "" {
+	p := pathOf(loc)
+	if loc == "" || p == route.Chat || p == route.Home {
 		return
 	}
 	tabs := slices.Clone(sh.tabs.Peek())
-	if strings.HasPrefix(loc, "/chat/") {
-		if i := slices.Index(tabs, route.Chat); i >= 0 {
-			if slices.Contains(tabs, loc) {
-				tabs = slices.Delete(tabs, i, i+1)
-			} else {
-				tabs[i] = loc
+	if isSingletonTab(p) {
+		if idx := slices.IndexFunc(tabs, func(t string) bool { return pathOf(t) == p }); idx >= 0 {
+			if tabs[idx] != loc {
+				tabs[idx] = loc
+				sh.tabs.Set(tabs)
 			}
-			sh.tabs.Set(tabs)
 			return
 		}
 	}
@@ -53,20 +56,25 @@ func (sh *Shell) syncTab(loc string) {
 func (sh *Shell) CloseTab(loc string) {
 	tabs := slices.Clone(sh.tabs.Peek())
 	i := slices.Index(tabs, loc)
+	if i < 0 && isSingletonTab(pathOf(loc)) {
+		p := pathOf(loc)
+		i = slices.IndexFunc(tabs, func(t string) bool { return pathOf(t) == p })
+	}
 	if i < 0 {
 		return
 	}
-	delete(sh.promoted, pathOf(loc))
+	closed := tabs[i]
+	delete(sh.promoted, pathOf(closed))
 	tabs = slices.Delete(tabs, i, i+1)
 	if len(tabs) == 0 {
-		tabs = []string{route.Chat}
-		sh.tabs.Set(tabs)
-		sh.main.Peek().Replace(route.Chat)
+		sh.tabs.Set(nil)
+		sh.main.Peek().Replace(route.Home)
 		sh.persistPlace()
 		return
 	}
 	sh.tabs.Set(tabs)
-	if sh.Location() == loc {
+	closedPath := pathOf(closed)
+	if sh.Location() == closed || (isSingletonTab(closedPath) && pathOf(sh.Location()) == closedPath) {
 		next := tabs[min(i, len(tabs)-1)]
 		sh.main.Peek().Replace(next)
 	}
@@ -85,6 +93,31 @@ func (sh *Shell) PromotePanel() {
 	sh.panel.close()
 }
 
+func (sh *Shell) OpenSession(taskID string) {
+	loc := route.Task(taskID)
+	if current, shown := sh.Panel(); shown && pathOf(current) == loc {
+		sh.panel.close()
+	}
+	if pathOf(sh.Location()) == route.NewSession {
+		sh.promoted[pathOf(loc)] = true
+		tabs := slices.Clone(sh.tabs.Peek())
+		if idx := slices.IndexFunc(tabs, func(t string) bool { return pathOf(t) == route.NewSession }); idx >= 0 {
+			if existing := slices.Index(tabs, loc); existing >= 0 {
+				tabs = slices.Delete(tabs, idx, idx+1)
+			} else {
+				tabs[idx] = loc
+			}
+			sh.tabs.Set(tabs)
+		} else {
+			sh.syncTab(loc)
+		}
+		sh.main.Peek().Replace(loc)
+		sh.persistPlace()
+		return
+	}
+	sh.OpenInTab(loc)
+}
+
 func (sh *Shell) OpenInTab(loc string) {
 	if loc == "" {
 		return
@@ -99,13 +132,15 @@ func (sh *Shell) OpenInTab(loc string) {
 func (sh *Shell) Tabs() []string { return slices.Clone(sh.tabs.Peek()) }
 
 func (sh *Shell) tabBar(remRev *ui.Signal[uint64]) {
-	ui.Row().Key("tabs").Style(
-		s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 10, 0, 10), s.Gap(4),
-		s.Background(theme.Chrome),
-		s.Overflow(s.ClipX),
-	).Children(func() {
-		sh.tabPills(remRev)
-		ui.Spacer()
+	ui.Show(func() bool { return len(sh.tabs.Get()) > 0 }, func() {
+		ui.Row().Key("tabs").Style(
+			s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 10, 0, 10), s.Gap(4),
+			s.Background(theme.Chrome),
+			s.Overflow(s.ClipX),
+		).Children(func() {
+			sh.tabPills(remRev)
+			ui.Spacer()
+		})
 	})
 }
 
@@ -114,12 +149,13 @@ func (sh *Shell) tabPills(remRev *ui.Signal[uint64]) {
 		_ = remRev.Get()
 		cur := sh.main.Get().Location()
 		tabs := sh.tabs.Get()
-		canClose := len(tabs) > 1
 		for _, loc := range tabs {
-			sh.tabPill(loc, cur == loc, canClose)
+			p := pathOf(loc)
+			active := cur == loc || (isSingletonTab(p) && pathOf(cur) == p)
+			sh.tabPill(loc, active, true)
 		}
 		if sh.onNewTab != nil {
-			widget.IconButton(icon.Plus, locales.ChatNew(), sh.onNewTab)
+			widget.IconButton(icon.Plus, locales.ProjectNewSession(), sh.onNewTab)
 		}
 	})
 }
@@ -200,17 +236,12 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 		q = u.Query()
 	}
 	switch {
-	case p == route.Chat:
-		if ch, ok := sh.rem.DefaultChat(); ok {
-			return chatTabInfo(ch)
-		}
-		return tabInfo{title: locales.NavChat(), svg: icon.Chat}
 	case strings.HasPrefix(p, "/chat/"):
 		id, _ := url.PathUnescape(strings.TrimPrefix(p, "/chat/"))
 		if ch, ok := sh.rem.Chat(id); ok {
 			return chatTabInfo(ch)
 		}
-		return tabInfo{title: locales.NavChat(), svg: icon.Chat}
+		return tabInfo{title: locales.ArchivedChats(), svg: icon.Chat}
 	case strings.HasPrefix(p, "/tasks/"):
 		if id, ok := route.TaskID(p); ok {
 			if j, ok := sh.rem.Task(id); ok {
@@ -218,9 +249,9 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 				if j.State.Active() || j.State == protocol.TaskFailed {
 					state = string(j.State)
 				}
-				return tabInfo{title: j.Label(j.Title), svg: icon.Agent, state: state}
+				return tabInfo{title: j.Label(j.Title), svg: icon.Runtime(sh.rem.TaskRuntime(j)), state: state}
 			}
-			return tabInfo{title: id, svg: icon.Agent}
+			return tabInfo{title: id, svg: icon.Bot}
 		}
 	case strings.HasPrefix(p, "/workflows/"):
 		if ref, ok := route.WorkflowRef(p); ok {
@@ -238,16 +269,22 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 			}
 			return tabInfo{title: ref, svg: icon.Workflow}
 		}
+	case p == route.Home:
+		return tabInfo{title: locales.NavHome(), svg: icon.Brand}
+	case p == route.NewSession:
+		return tabInfo{title: locales.ProjectNewSession(), svg: icon.Plus}
+	case p == route.Sessions:
+		return tabInfo{title: locales.NavChats(), svg: icon.NavChat}
 	case p == route.Workflows:
 		return tabInfo{title: locales.NavWorkflows(), svg: icon.Workflow}
-	case p == route.Agents:
+	case p == route.Bots:
 		if q.Get("new") != "" {
-			return tabInfo{title: locales.NewAgent(), svg: icon.Agent}
+			return tabInfo{title: locales.NewBot(), svg: icon.Bot}
 		}
-		if a, ok := sh.rem.AgentByID(q.Get("id")); ok {
-			return tabInfo{title: sh.rem.AgentLabel(a), svg: icon.Agent}
+		if b, ok := sh.rem.BotByID(q.Get("id")); ok {
+			return tabInfo{title: sh.rem.BotLabel(b), svg: icon.Bot}
 		}
-		return tabInfo{title: locales.NavAgents(), svg: icon.Agent}
+		return tabInfo{title: locales.NavBots(), svg: icon.Bot}
 	case p == route.Projects:
 		if q.Get("new") != "" {
 			return tabInfo{title: locales.NewProject(), svg: icon.Folder}
@@ -278,11 +315,7 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 func chatTabInfo(ch protocol.Chat) tabInfo {
 	title := ch.Title
 	if title == "" {
-		title = locales.NavChat()
+		title = locales.ChatUntitled()
 	}
-	state := ""
-	if ch.Busy {
-		state = "running"
-	}
-	return tabInfo{title: title, svg: icon.Chat, state: state}
+	return tabInfo{title: title, svg: icon.Chat}
 }

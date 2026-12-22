@@ -62,8 +62,11 @@ func newShell(store *local.Store) *Shell {
 	rem := remote.New(func(fn func()) { fn() })
 	s := New(rem, inbox.New(store), store)
 	rem.OnTaskEnded, rem.OnRunStopped, rem.OnSynced, rem.OnChanged = s.TaskEnded, s.RunStopped, s.TasksSynced, s.DataChanged
-	s.Add(Main, "/chat", sample("Chat"))
-	s.AddNav(NavItem{Path: route.Chat, Action: "nav.chat", Icon: icon.Sparkles})
+	s.Add(Main, route.Home, sample("Home"))
+	s.Add(Main, route.NewSession, sample("New session"))
+	s.Add(Main, "/projects", sample("Projects"))
+	s.Add(Main, "/chat/{id}", sample("Archived chat"))
+	s.AddNav(NavItem{Path: route.Projects, Action: "nav.projects", Icon: icon.Folder})
 	s.Add(Main, "/workflows", sample("Workflows"))
 	s.AddNav(NavItem{Path: route.Workflows, Action: "nav.workflows", Icon: icon.Workflow})
 	s.Add(Detail, "/workflows/{ref}", sample("Run"))
@@ -92,20 +95,20 @@ func TestRouteEdge(t *testing.T) {
 	tt.Frame()
 	s.Open(route.Task("tsk_1"))
 	settle(tt)
-	if !tt.HasText("page /tasks/tsk_1") || !tt.HasText("page /chat") || s.Location() != route.Chat {
-		t.Fatalf("the task did not open beside the chat: %q", tt.Texts())
+	if !tt.HasText("page /tasks/tsk_1") || !tt.HasText("page /home") || s.Location() != route.Home {
+		t.Fatalf("the task did not open beside home: %q", tt.Texts())
 	}
-	if want := []string{route.Chat}; !slices.Equal(edges, want) {
+	if want := []string{route.Home}; !slices.Equal(edges, want) {
 		t.Fatalf("edges = %q, want %q", edges, want)
 	}
 	again := newShell(store)
-	if loc, shown := again.Panel(); again.Location() != route.Chat || loc != route.Task("tsk_1") || !shown {
+	if loc, shown := again.Panel(); again.Location() != route.Home || loc != route.Task("tsk_1") || !shown {
 		t.Fatalf("a new shell opens %q and %q (%v)", again.Location(), loc, shown)
 	}
 
 	s.Open(route.Workflows)
 	tt.Frame()
-	if want := []string{route.Chat, route.Workflows}; !slices.Equal(edges, want) || !tt.HasText("page /tasks/tsk_1") {
+	if want := []string{route.Home, route.Workflows}; !slices.Equal(edges, want) || !tt.HasText("page /tasks/tsk_1") {
 		t.Fatalf("edges = %q: %q", edges, tt.Texts())
 	}
 
@@ -121,7 +124,7 @@ func TestRouteEdge(t *testing.T) {
 		t.Fatal("the banner stays after the route moved")
 	}
 
-	s.Replace(route.Chat)
+	s.Replace(route.Projects)
 	s.ReportError("locked")
 	tt.Frame()
 	if !tt.HasText("locked") {
@@ -166,7 +169,7 @@ func TestPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := sh.Panel(); loc != "/probe/7" || sh.Location() != route.Chat {
+	if loc, _ := sh.Panel(); loc != "/probe/7" || sh.Location() != route.Home {
 		t.Fatalf("the step opened %q, the middle shows %q", loc, sh.Location())
 	}
 	back := locales.ActionBack()
@@ -231,7 +234,7 @@ func TestSwitchProfile(t *testing.T) {
 	store.SetProfile("work", "http://work")
 	s.SwitchProfile()
 	tt.Frame()
-	if loc, shown := s.Panel(); tt.HasText("boom") || shown || loc != "" || s.Location() != route.Chat {
+	if loc, shown := s.Panel(); tt.HasText("boom") || shown || loc != "" || s.Location() != route.Home {
 		t.Fatalf("work opened %q and %q: %q", s.Location(), loc, tt.Texts())
 	}
 	store.SetProfile("home", "http://home")
@@ -253,13 +256,13 @@ func TestUnmatchedPath(t *testing.T) {
 	sh.main.Peek().Replace("/nowhere")
 	tt := ui.NewTester(sh.View, 1300, 700)
 	tt.Frame()
-	if sh.Location() != route.Chat || !tt.HasText("page /chat") {
+	if sh.Location() != route.Home || !tt.HasText("page /home") {
 		t.Fatalf("an unknown path opened %q: %q", sh.Location(), tt.Texts())
 	}
 
 	sh.main.Peek().Push(route.Task("tsk_1"))
 	settle(tt)
-	if loc, shown := sh.Panel(); sh.Location() != route.Chat || loc != route.Task("tsk_1") || !shown {
+	if loc, shown := sh.Panel(); sh.Location() != route.Home || loc != route.Task("tsk_1") || !shown {
 		t.Fatalf("a panel path in the middle: %q and %q (%v)", sh.Location(), loc, shown)
 	}
 
@@ -269,6 +272,59 @@ func TestUnmatchedPath(t *testing.T) {
 		t.Fatalf("a middle path in the panel: %q and %q (%v)", sh.Location(), loc, shown)
 	}
 	checkClean(t, tt)
+}
+
+func TestRestoreHomeAndArchive(t *testing.T) {
+	store := profileStore()
+	archive := route.ChatPath("cht_old")
+	store.WriteProfile(placeSection, place{Location: route.Chat, Tabs: []string{route.Chat, archive, route.Projects}})
+	sh := newShell(store)
+	if sh.Location() != route.Home || !slices.Equal(sh.Tabs(), []string{archive, route.Projects}) {
+		t.Fatalf("restored location %q and tabs %q", sh.Location(), sh.Tabs())
+	}
+	sh.CloseTab(route.Projects)
+	if !slices.Equal(sh.Tabs(), []string{archive}) {
+		t.Fatalf("archive was not kept: %q", sh.Tabs())
+	}
+	sh.Open(archive)
+	sh.CloseTab(archive)
+	if sh.Location() != route.Home || len(sh.Tabs()) != 0 {
+		t.Fatalf("closing the last tab opened %q with tabs %q", sh.Location(), sh.Tabs())
+	}
+}
+
+func TestSingleDeduplicatedSettingsTab(t *testing.T) {
+	sh := newShell(profileStore())
+	tt := ui.NewTester(sh.View, 1300, 700)
+	sh.Open(route.SettingsSection(route.SettingsAppearance))
+	tt.Frame()
+	sh.Open(route.SettingsSection(route.SettingsMachines))
+	tt.Frame()
+	if tabs := sh.Tabs(); len(tabs) != 1 || tabs[0] != route.SettingsSection(route.SettingsMachines) {
+		t.Fatalf("settings tabs were duplicated: %q", tabs)
+	}
+	sh.CloseTab(route.Settings)
+	tt.Frame()
+	if sh.Location() != route.Home || len(sh.Tabs()) != 0 {
+		t.Fatalf("closing settings tab left loc=%q tabs=%q", sh.Location(), sh.Tabs())
+	}
+}
+
+func TestNewSessionTabReplacesInPlace(t *testing.T) {
+	sh := newShell(profileStore())
+	tt := ui.NewTester(sh.View, 1300, 700)
+	sh.Open(route.NewSessionIn("prj_1"))
+	tt.Frame()
+	sh.Open(route.NewSessionIn("prj_2"))
+	tt.Frame()
+	if tabs := sh.Tabs(); len(tabs) != 1 || tabs[0] != route.NewSessionIn("prj_2") {
+		t.Fatalf("new-session tabs were duplicated: %q", tabs)
+	}
+	sh.OpenSession("tsk_42")
+	tt.Frame()
+	if sh.Location() != route.Task("tsk_42") || !slices.Equal(sh.Tabs(), []string{route.Task("tsk_42")}) {
+		t.Fatalf("OpenSession did not replace draft tab in place: loc=%q tabs=%q", sh.Location(), sh.Tabs())
+	}
 }
 
 func TestMatch(t *testing.T) {
@@ -301,7 +357,7 @@ func TestSections(t *testing.T) {
 	sh := newShell(profileStore())
 	sh.AddSection(func(shown func(string) bool) {
 		ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
-		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Chat)) })
+		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Home)) })
 	})
 	sh.AddSection(func(_ func(string) bool) { ui.Text("two") })
 	tt := ui.NewTester(sh.View, 1300, 700)
@@ -325,7 +381,7 @@ func TestMenuGroups(t *testing.T) {
 	s := newShell(profileStore())
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
-		actions.MenuGo:   {"palette.open", "nav.chat", "nav.workflows", "nav.agents", "nav.projects", "nav.machines", "", "nav.back", "nav.forward"},
+		actions.MenuGo:   {"palette.open", "session.new", "nav.home", "", "nav.back", "nav.forward"},
 		actions.MenuView: {"sidebar.toggle", "panel.toggle", "tab.close", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
@@ -356,7 +412,7 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click(locales.NavChats()); err != nil {
+	if err := tt.Click(locales.NavProjects()); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -364,9 +420,9 @@ func TestBackForward(t *testing.T) {
 		want string
 	}{
 		{func() { s.Run("nav.back") }, route.Workflows},
-		{func() { s.Run("nav.back") }, route.Chat},
+		{func() { s.Run("nav.back") }, route.Home},
 		{func() { s.Run("nav.forward") }, route.Workflows},
-		{func() { tt.Key(0, ui.KeyForward) }, route.Chat},
+		{func() { tt.Key(0, ui.KeyForward) }, route.Projects},
 		{func() { tt.Key(0, ui.KeyBack) }, route.Workflows},
 	} {
 		step.do()
@@ -386,9 +442,9 @@ func TestNotifications(t *testing.T) {
 	s.setBadge = func(n int) { badge = n }
 	now := time.Now()
 	tasks := []protocol.Task{
-		{ID: "j1", Agent: "coder", State: "running", Title: "One", CreatedAt: now},
-		{ID: "j2", Agent: "tester", State: "running", Title: "Two", CreatedAt: now},
-		{ID: "j3", Agent: "coder", State: "running", Title: "Three", CreatedAt: now},
+		{ID: "j1", TargetKind: protocol.TargetBot, Bot: "coder", State: "running", Title: "One", CreatedAt: now},
+		{ID: "j2", TargetKind: protocol.TargetBot, Bot: "tester", State: "running", Title: "Two", CreatedAt: now},
+		{ID: "j3", TargetKind: protocol.TargetBot, Bot: "coder", State: "running", Title: "Three", CreatedAt: now},
 	}
 	s.rem.Seed(remote.Snapshot{Tasks: slices.Clone(tasks)})
 
@@ -425,8 +481,8 @@ func TestNotifications(t *testing.T) {
 	tasks[2].State = "failed"
 	s.rem.UpsertTask(tasks[2])
 	s.setFocused(false)
-	s.rem.UpsertTask(protocol.Task{ID: "j4", Agent: "coder", State: "running", WorkflowID: "w1", CreatedAt: now})
-	s.rem.UpsertTask(protocol.Task{ID: "j4", Agent: "coder", State: "failed", WorkflowID: "w1", CreatedAt: now, UpdatedAt: now.Add(time.Second)})
+	s.rem.UpsertTask(protocol.Task{ID: "j4", TargetKind: protocol.TargetBot, Bot: "coder", State: "running", WorkflowID: "w1", CreatedAt: now})
+	s.rem.UpsertTask(protocol.Task{ID: "j4", TargetKind: protocol.TargetBot, Bot: "coder", State: "failed", WorkflowID: "w1", CreatedAt: now, UpdatedAt: now.Add(time.Second)})
 	if len(shown) != 1 || locs[0] != route.Task("j2") || s.inb.Unread("j4") {
 		t.Fatalf("a focused window notified: %q at %q", shown, locs)
 	}
@@ -593,7 +649,7 @@ func TestActivityBarViews(t *testing.T) {
 		ID:     "chats",
 		Group:  RailWork,
 		Action: "nav.chat",
-		Path:   route.Chat,
+		Path:   route.Projects,
 		Icon:   icon.Chat,
 		Badge:  func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
 		View:   func(func(string) bool) { ui.Text("chats body") },
@@ -608,12 +664,12 @@ func TestActivityBarViews(t *testing.T) {
 		View:     func(func(string) bool) { ui.Text("workflows body") },
 	})
 	sh.AddSidebarView(SidebarView{
-		ID:     "agents",
+		ID:     "bots",
 		Group:  RailSetup,
-		Action: "nav.agents",
-		Path:   route.Agents,
-		Icon:   icon.Agent,
-		View:   func(func(string) bool) { ui.Text("agents body") },
+		Action: "nav.bots",
+		Path:   route.Bots,
+		Icon:   icon.Bot,
+		View:   func(func(string) bool) { ui.Text("bots body") },
 	})
 	sh.SetDefaultView("chats")
 
@@ -656,7 +712,7 @@ func TestEditorTabsAndPromote(t *testing.T) {
 
 	sh.Open(route.Workflows)
 	tt.Frame()
-	if want := []string{route.Chat, route.Workflows}; !slices.Equal(sh.Tabs(), want) {
+	if want := []string{route.Workflows}; !slices.Equal(sh.Tabs(), want) {
 		t.Fatalf("tabs = %q, want %q", sh.Tabs(), want)
 	}
 
@@ -692,8 +748,7 @@ func TestRightSidebarTaskInfoAndToggle(t *testing.T) {
 		View: func(func(string) bool) { ui.Text("chats") },
 	})
 	sh.rem.Seed(remote.Snapshot{
-		Agents: []protocol.Agent{{Name: "solax", Role: "super", Runtime: "claude", Machine: "mac", Online: true}},
-		Tasks:  []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", Agent: "coder", State: "running"}},
+		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", TargetKind: protocol.TargetBot, Bot: "coder", State: "running"}},
 	})
 	tt := ui.NewTester(sh.View, 1360, 860)
 	tt.Frame()
@@ -757,9 +812,9 @@ func TestLanguage(t *testing.T) {
 func TestEscapedIDRead(t *testing.T) {
 	s := newShell(profileStore())
 	now := time.Now()
-	s.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{{ID: "a b/c", Agent: "coder", State: "running", CreatedAt: now}}})
+	s.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{{ID: "a b/c", TargetKind: protocol.TargetBot, Bot: "coder", State: "running", CreatedAt: now}}})
 	s.setFocused(false)
-	s.rem.UpsertTask(protocol.Task{ID: "a b/c", Agent: "coder", State: "done", CreatedAt: now, UpdatedAt: now.Add(time.Second)})
+	s.rem.UpsertTask(protocol.Task{ID: "a b/c", TargetKind: protocol.TargetBot, Bot: "coder", State: "done", CreatedAt: now, UpdatedAt: now.Add(time.Second)})
 	if !s.inb.Unread("a b/c") {
 		t.Fatalf("unread = %v", s.inb.IDs())
 	}

@@ -20,8 +20,8 @@ func TestPrefsRoundTrip(t *testing.T) {
 	st := testProfiles(t, profile.Profile{Name: "home", Server: "http://home"})
 	path := t.TempDir() + "/app.json"
 	cn := build(st, local.New(path, noPost), noLocal)
-	if cn.sh.Location() != route.Chat {
-		t.Fatalf("default location %q", cn.sh.Location())
+	if cn.sh.Location() != route.Home {
+		t.Fatalf("default location %q, want %q", cn.sh.Location(), route.Home)
 	}
 	seedSample(cn, nil)
 	tt := ui.NewTester(cn.sh.View, 1360, 860)
@@ -33,14 +33,13 @@ func TestPrefsRoundTrip(t *testing.T) {
 	mustClick(t, tt, locales.WorkflowRail())
 	cn.sh.Replace(route.Task("tsk_7"))
 	settle(tt)
-	mustClick(t, tt, "app")
 	cn.quit()
 
 	cn2 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn2, nil)
 	tt = ui.NewTester(cn2.sh.View, 1360, 860)
-	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.ChatPath("cht_main") || loc != route.Task("tsk_7") || !shown || !tt.HasText("Review the auth change") || tt.HasText("Add a README to the repo") {
-		t.Fatalf("restored %q beside %q: %q", loc, cn2.sh.Location(), tt.Texts())
+	if loc, shown := cn2.sh.Panel(); cn2.sh.Location() != route.Home || loc != route.Task("tsk_7") || !shown {
+		t.Fatalf("restored %q beside %q (shown=%v)", loc, cn2.sh.Location(), shown)
 	}
 	cn2.sh.Open(route.Workflow("wfl_1"))
 	settle(tt)
@@ -54,8 +53,8 @@ func TestPrefsRoundTrip(t *testing.T) {
 	cn3 := build(st, local.New(path, noPost), noLocal)
 	seedSample(cn3, nil)
 	tt = ui.NewTester(cn3.sh.View, 1360, 860)
-	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.ChatPath("cht_main") || shown || !tt.HasText("Review the auth change") || !tt.HasText("Add a README to the repo") {
-		t.Fatalf("after the server moved: location %q: %q", cn3.sh.Location(), tt.Texts())
+	if _, shown := cn3.sh.Panel(); cn3.sh.Location() != route.Home || shown {
+		t.Fatalf("after the server moved: location %q shown=%v", cn3.sh.Location(), shown)
 	}
 }
 
@@ -63,8 +62,8 @@ func TestProfileSwitch(t *testing.T) {
 	home, work := profile.Profile{Name: "home", Server: "http://home"}, profile.Profile{Name: "work", Server: "http://work"}
 	cn := build(testProfiles(t, home, work), local.New("", nil), noLocal)
 	cn.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{
-		{ID: "tsk_1", Agent: "coder", State: "done", Title: "One"},
-		{ID: "tsk_2", Agent: "coder", State: "failed", Title: "Two"},
+		{ID: "tsk_1", TargetKind: protocol.TargetBot, Bot: "coder", State: "done", Title: "One"},
+		{ID: "tsk_2", TargetKind: protocol.TargetBot, Bot: "coder", State: "failed", Title: "Two"},
 	}})
 	cn.sh.Replace(route.Workflows)
 	tt := ui.NewTester(cn.sh.View, 1360, 860)
@@ -74,7 +73,7 @@ func TestProfileSwitch(t *testing.T) {
 
 	cn.switchProfile(work.Name, work.Server)
 	tt.Frame()
-	if loc, _ := cn.sh.Panel(); cn.sh.Location() != route.Chat || loc != "" || cn.inb.Unread("tsk_2") {
+	if loc, _ := cn.sh.Panel(); cn.sh.Location() != route.Home || loc != "" || cn.inb.Unread("tsk_2") {
 		t.Fatalf("work: %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 
@@ -139,31 +138,24 @@ func TestSwitchResetsPages(t *testing.T) {
 		}
 		return a
 	}
-	const agentName, projectName = "coder", "my-app"
+	const botName, projectName = "reviewer", "my-app"
 	const code, url, args = "K7QM-2XRP", "http://127.0.0.1:8740", "goal"
 
-	ask, more := locales.ChatPlaceholder(), locales.TaskFollowUp("coder")
-	open(route.Chat)
-	click(ask)
-	tt.Type("hello")
-	if value(ask) != "hello" {
-		t.Fatalf("chat draft = %q before the switch", value(ask))
-	}
+	more := locales.TaskFollowUp("coder")
 	open(route.Task("tsk_3"))
 	click(more)
 	tt.Type("more")
-	click("solax")
 	tt.Frame()
-	if value(more) != "more" || tt.HasText("update-and-review") {
-		t.Fatalf("follow-up draft %q before the switch: %q", value(more), tt.Texts())
+	if value(more) != "more" {
+		t.Fatalf("follow-up draft %q before the switch", value(more))
 	}
 	open(route.Workflow("fix-until-pass"))
 	tt.Scroll(ui.Point{X: 1100, Y: 200}, 0, 600)
 	tt.Frame()
 	tt.ClickAt(textField(args).Bounds.Center())
 	tt.Type("add tests")
-	open(route.NewAgent)
-	tt.ClickAt(textField(agentName).Bounds.Center())
+	open(route.NewBot)
+	tt.ClickAt(textField(botName).Bounds.Center())
 	tt.Type("writer")
 	open(route.NewProject)
 	tt.ClickAt(textField(projectName).Bounds.Center())
@@ -171,15 +163,15 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.Machines)
 	click(code)
 	tt.Type("ABCD")
-	open(route.Settings)
+	open(route.SettingsSection(route.SettingsServer))
 	if value("local") != home.Name || value(url) != home.Server {
 		t.Fatalf("settings show %q at %q, want the active profile", value("local"), value(url))
 	}
 	click(url)
 	tt.Type("/x")
-	open(route.NewAgent)
-	if got := textField(agentName).Value; got != "writer" {
-		t.Fatalf("new agent name = %q before the switch", got)
+	open(route.NewBot)
+	if got := textField(botName).Value; got != "writer" {
+		t.Fatalf("new bot name = %q before the switch", got)
 	}
 	open(route.NewProject)
 	if got := textField(projectName).Value; got != "api" {
@@ -209,17 +201,13 @@ func TestSwitchResetsPages(t *testing.T) {
 	if tt.HasText(locales.WorkflowCancelQuestion()) || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("a dialog stays open after the switch: %q", tt.Texts())
 	}
-	open(route.Chat)
-	if value(ask) != "" || !tt.HasText("Add a README to the repo") {
-		t.Fatalf("after the switch: draft %q: %q", value(ask), tt.Texts())
-	}
 	open(route.Task("tsk_3"))
 	if value(more) != "" {
 		t.Fatalf("follow-up draft = %q after the switch", value(more))
 	}
-	open(route.NewAgent)
-	if got := textField(agentName).Value; got != "" {
-		t.Fatalf("new agent name = %q after the switch", got)
+	open(route.NewBot)
+	if got := textField(botName).Value; got != "" {
+		t.Fatalf("new bot name = %q after the switch", got)
 	}
 	open(route.NewProject)
 	if got := textField(projectName).Value; got != "" {
@@ -235,7 +223,7 @@ func TestSwitchResetsPages(t *testing.T) {
 	if got := textField(args).Value; got != "" {
 		t.Fatalf("workflow arguments = %q after the switch", got)
 	}
-	open(route.Settings)
+	open(route.SettingsSection(route.SettingsServer))
 	if value("local") != work.Name || value(url) != work.Server {
 		t.Fatalf("settings show %q at %q after the switch", value("local"), value(url))
 	}
@@ -277,7 +265,6 @@ func TestUnreadAcrossRestart(t *testing.T) {
 
 func TestAutoOpenPendingWorkflow(t *testing.T) {
 	cn := sampleConnector(t)
-	cn.sh.Replace(route.Chat)
 	tt := ui.NewTester(cn.sh.View, 1360, 860)
 	tt.Frame()
 
@@ -287,7 +274,7 @@ func TestAutoOpenPendingWorkflow(t *testing.T) {
 		ID:          "wfl_auto",
 		Name:        saved.Name,
 		Title:       saved.Name,
-		RequestedBy: "super",
+		RequestedBy: "delegate",
 		State:       protocol.WorkflowPending,
 		Source:      saved.Source,
 		Meta:        saved.Meta,

@@ -22,8 +22,6 @@ const (
 	argsModeJSON = "json"
 )
 
-// previewSpec configures the pre-trigger blueprint page for both saved
-// workflows and Super Agent pending-approval runs.
 type previewSpec struct {
 	Key            string
 	Meta           protocol.WorkflowMeta
@@ -37,11 +35,14 @@ type previewSpec struct {
 	Runs           []protocol.Workflow
 }
 
-type agentStatus struct {
+type botStatus struct {
 	Found   bool
 	Online  bool
 	Dynamic bool
-	Agent   protocol.Agent
+	Direct  bool
+	Runtime protocol.Kind
+	Machine string
+	Bot     protocol.Bot
 }
 
 type crewSummary struct {
@@ -52,22 +53,58 @@ type crewSummary struct {
 	Dynamic int
 }
 
-func (p *Page) resolveAgent(ref string, dynamic bool) agentStatus {
+func (p *Page) resolveTarget(botRef, rtRef, machineRef string, dynamic bool) botStatus {
 	if dynamic {
-		return agentStatus{Dynamic: true}
+		return botStatus{Dynamic: true}
 	}
-	ag, ok := p.rem.AgentByID(ref)
+	if rtRef != "" {
+		rt := protocol.Kind(rtRef)
+		online := false
+		for _, m := range p.rem.Machines() {
+			if m.State != protocol.MachineApproved {
+				continue
+			}
+			if machineRef != "" && m.ID != machineRef && m.Name != machineRef {
+				continue
+			}
+			if !m.Online {
+				continue
+			}
+			for _, pr := range m.Runtimes {
+				if pr.Kind == rt && pr.OK {
+					online = true
+					break
+				}
+			}
+		}
+		return botStatus{Found: true, Online: online, Direct: true, Runtime: rt, Machine: machineRef}
+	}
+	b, ok := p.rem.BotByID(botRef)
 	if !ok {
-		ag, ok = p.rem.AgentByName(ref)
+		b, ok = p.rem.BotByName(botRef)
 	}
-	return agentStatus{Found: ok, Online: ag.Online, Agent: ag}
+	return botStatus{Found: ok, Online: b.Online, Bot: b, Runtime: b.Runtime, Machine: b.Machine}
+}
+
+func stepTargetLabel(st workflowplan.Step) string {
+	if st.Bot != "" {
+		return st.Bot
+	}
+	return st.Runtime
+}
+
+func crewLabel(c workflowplan.CrewMember) string {
+	if c.Bot != "" {
+		return c.Bot
+	}
+	return c.Runtime
 }
 
 func (p *Page) summarizeCrew(crew []workflowplan.CrewMember) crewSummary {
 	var out crewSummary
 	for _, c := range crew {
 		out.Total++
-		st := p.resolveAgent(c.Agent, c.Dynamic)
+		st := p.resolveTarget(c.Bot, c.Runtime, c.Machine, c.Dynamic)
 		switch {
 		case st.Dynamic:
 			out.Dynamic++
@@ -264,7 +301,7 @@ func crewStatusPill(crew crewSummary) {
 		label = locales.WorkflowCrewOffline(crew.Offline)
 	case crew.Online == 0 && crew.Dynamic > 0:
 		mark = widget.MarkAccent
-		label = locales.WorkflowDynamicAgent()
+		label = locales.WorkflowDynamicBot()
 	}
 	ui.Row().Style(
 		s.Gap(6), s.Align(s.Center), s.Padding(3, 9), s.Radius(10), s.NoShrink(true),
@@ -383,11 +420,11 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			})
 		})
 
-		// Metadata chips: agent live status, project, loop, condition, fan-out, reply link.
+		// Metadata chips: target live status, project, loop, condition, fan-out, reply link.
 		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			if st.Agent != "" {
-				as := p.resolveAgent(st.Agent, st.DynamicAgent)
-				p.agentBadge(st.Agent, as, true)
+			if target := stepTargetLabel(st); target != "" {
+				as := p.resolveTarget(st.Bot, st.Runtime, st.Machine, st.DynamicBot || st.DynamicRuntime)
+				p.targetBadge(target, as, true)
 			}
 			if st.Project != "" {
 				metaPill(icon.Folder, locales.WorkflowProjectLabel()+": "+st.Project, widget.MarkQuiet)
@@ -474,27 +511,38 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 	})
 }
 
-func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
-	if as.Found {
-		name = as.Agent.Name
+func (p *Page) targetBadge(name string, as botStatus, withAction bool) {
+	if as.Found && !as.Direct {
+		name = as.Bot.Name
 	}
 	mark := widget.MarkWarn
-	sub := locales.WorkflowAgentMissing()
-	svg := icon.Agent
+	sub := locales.WorkflowBotMissing()
+	svg := icon.Bot
 	switch {
 	case as.Dynamic:
 		mark = widget.MarkAccent
-		sub = locales.WorkflowDynamicAgent()
+		sub = locales.WorkflowDynamicBot()
+	case as.Direct && as.Online:
+		mark = widget.MarkGood
+		svg = icon.Runtime(as.Runtime)
+		sub = locales.SessionDirectTag()
+		if as.Machine != "" {
+			sub += " · " + as.Machine
+		}
+	case as.Direct:
+		mark = widget.MarkWarn
+		svg = icon.Runtime(as.Runtime)
+		sub = locales.Offline()
 	case as.Found && as.Online:
 		mark = widget.MarkGood
-		svg = icon.Runtime(as.Agent.Runtime)
+		svg = icon.Runtime(as.Bot.Runtime)
 		sub = locales.Online()
-		if as.Agent.Machine != "" {
-			sub = string(as.Agent.Runtime) + " · " + as.Agent.Machine
+		if as.Bot.Machine != "" {
+			sub = string(as.Bot.Runtime) + " · " + as.Bot.Machine
 		}
 	case as.Found:
 		mark = widget.MarkWarn
-		svg = icon.Runtime(as.Agent.Runtime)
+		svg = icon.Runtime(as.Bot.Runtime)
 		sub = locales.Offline()
 	}
 	ui.Row().Style(
@@ -505,16 +553,16 @@ func (p *Page) agentBadge(name string, as agentStatus, withAction bool) {
 		ui.Icon(svg).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
 		ui.Text(name).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
 		ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.SingleLine(true))
-		if withAction && as.Found && p.open != nil {
-			target := route.Agent(as.Agent.ID)
-			ui.ButtonBase().Key("open-agent-"+as.Agent.ID).Label(locales.WorkflowOpenAgent()).Style(
+		if withAction && as.Found && !as.Direct && p.open != nil {
+			target := route.Bot(as.Bot.ID)
+			ui.ButtonBase().Key("open-bot-"+as.Bot.ID).Label(locales.WorkflowOpenBot()).Style(
 				s.Padding(2, 7), s.Radius(5),
 				s.Dynamic(func() s.Attr {
 					pal := theme.For()
 					return s.Of(s.TextColor(pal.Accent), s.Hover(s.Background(pal.Accent.Alpha(0.12))))
 				}),
 			).Children(func() {
-				ui.Text(locales.WorkflowOpenAgent()).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true))
+				ui.Text(locales.WorkflowOpenBot()).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true))
 			}).OnClick(func() { p.open(target) })
 		}
 	})
@@ -551,39 +599,48 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 		ui.Row().Style(s.Padding(12, 14), s.Gap(8), s.Wrap(true)).Children(func() {
 			for _, member := range crew {
 				m := member
-				as := p.resolveAgent(m.Agent, m.Dynamic)
-				label := m.Agent
-				if as.Found {
-					label = p.rem.AgentLabel(as.Agent)
+				as := p.resolveTarget(m.Bot, m.Runtime, m.Machine, m.Dynamic)
+				name := crewLabel(m)
+				label := name
+				if as.Found && !as.Direct {
+					label = p.rem.BotLabel(as.Bot)
 				}
 				mark := widget.MarkWarn
-				statusText := locales.WorkflowAgentMissing()
-				svg := icon.Agent
+				statusText := locales.WorkflowBotMissing()
+				svg := icon.Bot
 				switch {
 				case as.Dynamic:
 					mark = widget.MarkAccent
-					statusText = locales.WorkflowDynamicAgent()
+					statusText = locales.WorkflowDynamicBot()
+				case as.Direct && as.Online:
+					mark = widget.MarkGood
+					svg = icon.Runtime(as.Runtime)
+					statusText = locales.SessionDirectTag() + " · " + locales.Online()
+				case as.Direct:
+					mark = widget.MarkWarn
+					svg = icon.Runtime(as.Runtime)
+					statusText = locales.SessionDirectTag() + " · " + locales.Offline()
 				case as.Found && as.Online:
 					mark = widget.MarkGood
-					svg = icon.Runtime(as.Agent.Runtime)
-					statusText = string(as.Agent.Runtime) + " · " + locales.Online()
+					svg = icon.Runtime(as.Bot.Runtime)
+					statusText = string(as.Bot.Runtime) + " · " + locales.Online()
 				case as.Found:
 					mark = widget.MarkWarn
-					svg = icon.Runtime(as.Agent.Runtime)
-					statusText = string(as.Agent.Runtime) + " · " + locales.Offline()
+					svg = icon.Runtime(as.Bot.Runtime)
+					statusText = string(as.Bot.Runtime) + " · " + locales.Offline()
 				}
 				totalSteps := m.TaskCount + m.Replies
 				var card ui.Element
-				if as.Found && p.open != nil {
-					target := route.Agent(as.Agent.ID)
-					card = ui.ButtonBase().Key("crew-" + m.Agent).Label(label).Style(
+				if as.Found && !as.Direct && p.open != nil {
+					target := route.Bot(as.Bot.ID)
+					card = ui.ButtonBase().Key("crew-" + name).Label(label).Style(
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
 							return s.Hover(s.BorderColor(pal.Text.Alpha(0.24)), s.Background(pal.RowHover))
 						}),
 					).OnClick(func() { p.open(target) })
 				} else {
-					card = ui.Row().Key("crew-" + m.Agent)
+					card = ui.Row().Key("crew-" + name)
 				}
 				card.Style(
 					s.Gap(9), s.Align(s.Center), s.Padding(8, 12), s.Radius(10),
@@ -846,17 +903,17 @@ func (p *Page) formSig(name string) *ui.Signal[string] {
 func (p *Page) stepIcon(st workflowplan.Step) *ui.SVG {
 	switch st.Kind {
 	case workflowplan.KindTask:
-		if as := p.resolveAgent(st.Agent, st.DynamicAgent); as.Found {
-			return icon.Runtime(as.Agent.Runtime)
+		if as := p.resolveTarget(st.Bot, st.Runtime, st.Machine, st.DynamicBot || st.DynamicRuntime); as.Found {
+			return icon.Runtime(as.Runtime)
 		}
-		return icon.Agent
+		return icon.Bot
 	case workflowplan.KindReply:
 		return icon.Reply
 	case workflowplan.KindAsk:
 		return icon.Question
 	case workflowplan.KindSleep:
 		return icon.Clock
-	case workflowplan.KindAgents:
+	case workflowplan.KindBots:
 		return icon.People
 	case workflowplan.KindRecall:
 		return icon.Book
@@ -870,13 +927,13 @@ func (p *Page) stepAccentMark(st workflowplan.Step) widget.Mark {
 	case workflowplan.KindAsk:
 		return widget.MarkWarn
 	case workflowplan.KindTask:
-		as := p.resolveAgent(st.Agent, st.DynamicAgent)
+		as := p.resolveTarget(st.Bot, st.Runtime, st.Machine, st.DynamicBot || st.DynamicRuntime)
 		switch {
 		case as.Dynamic:
 			return widget.MarkAccent
 		case as.Found && as.Online:
 			return widget.MarkGood
-		case st.Agent != "":
+		case stepTargetLabel(st) != "":
 			return widget.MarkWarn
 		}
 		return widget.MarkAccent
@@ -897,8 +954,8 @@ func stepKindLabel(k workflowplan.StepKind) string {
 		return locales.WorkflowKindAsk()
 	case workflowplan.KindSleep:
 		return locales.WorkflowKindSleep()
-	case workflowplan.KindAgents:
-		return locales.WorkflowKindAgents()
+	case workflowplan.KindBots:
+		return locales.WorkflowKindBots()
 	case workflowplan.KindRecall:
 		return locales.WorkflowKindRecall()
 	default:

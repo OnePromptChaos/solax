@@ -19,7 +19,8 @@ func sample() remote.Snapshot {
 	now := time.Now()
 	return remote.Snapshot{
 		Machines: []protocol.Machine{
-			{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved},
+			{ID: "mac_1", Name: "mbp", State: protocol.MachineApproved, Online: true,
+				Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, Version: "2.1.0", OK: true}}},
 			{ID: "mac_2", Name: "dgx0", State: protocol.MachineApproved},
 		},
 		Projects: []protocol.Project{
@@ -28,9 +29,9 @@ func sample() remote.Snapshot {
 			{ID: "prj_3", Name: "notes", Kind: "managed", Machine: "mbp", MachineID: "mac_1", Path: "~/.solax/projects/notes"},
 		},
 		Tasks: []protocol.Task{
-			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: protocol.TaskRunning, Title: "Add a README", CreatedAt: now.Add(-time.Minute)},
-			{ID: "tsk_2", Agent: "reviewer", Project: "solax", ProjectID: "prj_1", State: protocol.TaskDone, Title: "Review the README", CreatedAt: now.Add(-time.Hour)},
-			{ID: "tsk_3", Agent: "coder", Project: "app", ProjectID: "prj_2", State: protocol.TaskDone, Title: "Fix the app", CreatedAt: now.Add(-time.Hour)},
+			{ID: "tsk_1", TargetKind: protocol.TargetBot, Bot: "coder", Project: "solax", ProjectID: "prj_1", State: protocol.TaskRunning, Title: "Add a README", CreatedAt: now.Add(-time.Minute)},
+			{ID: "tsk_2", TargetKind: protocol.TargetBot, Bot: "reviewer", Project: "solax", ProjectID: "prj_1", State: protocol.TaskDone, Title: "Review the README", CreatedAt: now.Add(-time.Hour)},
+			{ID: "tsk_3", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, Project: "app", ProjectID: "prj_2", State: protocol.TaskDone, Title: "Fix the app", CreatedAt: now.Add(-time.Hour)},
 		},
 	}
 }
@@ -63,8 +64,12 @@ func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	h.tt = ui.NewTester(func() {
 		h.rt.View(func(r *ui.Route) {
-			if r.Match(route.Projects) {
+			switch {
+			case r.Match(route.Projects):
 				h.p.View(r)
+				return
+			case r.Match(route.NewSession):
+				h.p.NewSessionView(r)
 				return
 			}
 			ui.Text("page " + r.Path())
@@ -84,7 +89,7 @@ func (h *harness) click(t *testing.T, label string) {
 
 func TestList(t *testing.T) {
 	h := open(t, sample(), route.Projects)
-	for _, want := range []string{"mbp", "dgx0", "solax", "The server", "~/codes/solax", locales.MadeBySolax(), locales.RunningCount(1), locales.TaskCount(1), locales.NoDescription()} {
+	for _, want := range []string{"mbp", "dgx0", "solax", "The server", "~/codes/solax", locales.MadeBySolax(), locales.RunningCount(1), locales.SessionCount(1), locales.NoDescription()} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the list has no %q: %q", want, h.tt.Texts())
 		}
@@ -105,7 +110,7 @@ func TestList(t *testing.T) {
 
 func TestPage(t *testing.T) {
 	h := open(t, sample(), route.Project("prj_1"))
-	for _, want := range []string{locales.SectionNow(), "Add a README", locales.SectionRecent(), "Review the README", locales.TaskCount(2), "mbp"} {
+	for _, want := range []string{locales.NavChats(), "Add a README", "Review the README", locales.SessionCount(2), "mbp"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the page of solax has no %q: %q", want, h.tt.Texts())
 		}
@@ -126,6 +131,33 @@ func TestPage(t *testing.T) {
 	h.click(t, locales.BackTo(locales.NavProjects()))
 	if h.rt.Location() != route.Projects {
 		t.Fatalf("the back link opened %q", h.rt.Location())
+	}
+}
+
+func TestFilesSection(t *testing.T) {
+	h := open(t, sample(), route.Project("prj_1"))
+	if h.tt.HasText("Choose a file") {
+		t.Fatal("file preview is visible before selecting Files")
+	}
+	h.click(t, "Files")
+	if !h.tt.HasText("Read-only files in the saved project folder.") || !h.tt.HasText("Choose a file") {
+		t.Fatalf("files section is not shown: %q", h.tt.Texts())
+	}
+	h.click(t, "Overview")
+	if h.tt.HasText("Choose a file") {
+		t.Fatal("overview left the file preview visible")
+	}
+}
+
+func TestBrowseDialog(t *testing.T) {
+	h := open(t, sample(), route.NewProject)
+	h.click(t, "Browse…")
+	if !h.tt.HasText("Choose project folder") || !h.tt.HasText("Places") || !h.tt.HasText("Home") {
+		t.Fatalf("browse dialog is not shown: %q", h.tt.Texts())
+	}
+	h.click(t, locales.Cancel())
+	if h.tt.HasText("Choose project folder") {
+		t.Fatal("cancel left the browse dialog open")
 	}
 }
 

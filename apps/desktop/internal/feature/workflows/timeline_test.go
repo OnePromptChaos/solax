@@ -76,7 +76,7 @@ func TestRepliesAsRounds(t *testing.T) {
 		return tlStep{WorkflowStep: protocol.WorkflowStep{Kind: kind, Target: target}}
 	}
 	steps := []tlStep{
-		st("agents", ""), st("task", "a"), st("task", "b"), st("reply", "a"), st("recall", "x"),
+		st("bots", ""), st("task", "a"), st("task", "b"), st("reply", "a"), st("recall", "x"),
 		st("reply", "b"), st("reply", "a"), st("task", "c"),
 	}
 	repliesAsRounds(steps)

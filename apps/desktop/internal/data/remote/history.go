@@ -1,7 +1,9 @@
 package remote
 
 import (
+	"cmp"
 	"maps"
+	"slices"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
@@ -11,6 +13,7 @@ import (
 
 type history struct {
 	events         []protocol.Event
+	replay         []protocol.Event
 	messages       map[messageKey]int
 	live           map[messageKey]string
 	children       map[acp.SessionID]int
@@ -29,6 +32,46 @@ type history struct {
 	loaded         bool
 	upTo           uint64
 	liveFrom       uint64
+}
+
+func (h *history) stageReplay(e protocol.Event) bool {
+	if h.loaded {
+		return h.add(e)
+	}
+	if _, ok := e.Update.(acp.SessionUpdateReplayComplete); !ok {
+		h.replay = append(h.replay, e)
+		return true
+	}
+	orderReplay(h.replay)
+	for _, event := range h.replay {
+		h.add(event)
+	}
+	h.replay = nil
+	return h.add(e)
+}
+
+func orderReplay(events []protocol.Event) {
+	sequenced := func(e protocol.Event) bool {
+		return e.Seq != 0 && protocol.ChannelOf(e.Update) == protocol.ChannelReliable
+	}
+	var previous uint64
+	for _, e := range events {
+		if !sequenced(e) {
+			continue
+		}
+		if e.Seq >= previous {
+			previous = e.Seq
+			continue
+		}
+		ordered := slices.DeleteFunc(slices.Clone(events), func(e protocol.Event) bool { return !sequenced(e) })
+		slices.SortStableFunc(ordered, func(a, b protocol.Event) int { return cmp.Compare(a.Seq, b.Seq) })
+		for i, item := range events {
+			if sequenced(item) {
+				events[i], ordered = ordered[0], ordered[1:]
+			}
+		}
+		return
+	}
 }
 
 type messageKey struct {

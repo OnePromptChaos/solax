@@ -125,7 +125,7 @@ func (cn *connector) changeProfile(edit func() error) {
 				cn.sh.ReportError(locales.SettingsError(shell.ErrorText(err)))
 				return
 			}
-			cn.sh.Open(route.Chat)
+			cn.sh.Open(route.Projects)
 		})
 		if err == nil {
 			cn.connect()

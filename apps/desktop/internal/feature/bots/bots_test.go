@@ -1,4 +1,4 @@
-package agents
+package bots
 
 import (
 	"errors"
@@ -27,16 +27,16 @@ func sample() remote.Snapshot {
 			{ID: "mac_3", Name: "dgx0", State: protocol.MachineApproved, Online: true,
 				Runtimes: []protocol.RuntimeProbe{{Kind: "codex", OK: true, Version: "0.48.0"}}},
 		},
-		Agents: []protocol.Agent{
-			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "mbp", MachineID: "mac_1", Description: "Writes code", MaxConcurrent: 4},
-			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "mbp", MachineID: "mac_1"},
-			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", MachineID: "mac_2", Model: "claude-sonnet-4-6", Effort: "high", Description: "Reviews Go", Instructions: reviewerText, MaxConcurrent: 4},
+		Bots: []protocol.Bot{
+			{ID: "b1", Name: "coder", Runtime: "pi", Online: true, Machine: "mbp", MachineID: "mac_1", Description: "Writes code", MaxConcurrent: 4},
+			{ID: "b2", Name: "planner", Runtime: "pi", Online: true, Machine: "mbp", MachineID: "mac_1"},
+			{ID: "b3", Name: "reviewer", Runtime: "claude", Machine: "build-box", MachineID: "mac_2", Model: "claude-sonnet-4-6", Effort: "high", Description: "Reviews Go", Instructions: reviewerText, MaxConcurrent: 4},
 		},
 		Tasks: []protocol.Task{
-			{ID: "tsk_1", Number: 1, Agent: "coder", Project: "solax", State: protocol.TaskRunning, Title: "Add a README", CreatedAt: now.Add(-2 * time.Minute)},
-			{ID: "tsk_2", Number: 2, Agent: "coder", Project: "solax", State: protocol.TaskQueued, Title: "Update the CLI help", CreatedAt: now.Add(-time.Minute)},
-			{ID: "tsk_3", Number: 3, Agent: "coder", Project: "app", State: protocol.TaskDone, Title: "Fix the flaky test", CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-50 * time.Minute)},
-			{ID: "tsk_4", Number: 4, Agent: "reviewer", Project: "app", State: protocol.TaskFailed, Title: "Review the auth change", CreatedAt: now.Add(-time.Hour)},
+			{ID: "tsk_1", Number: 1, TargetKind: protocol.TargetBot, BotID: "b1", Bot: "coder", Project: "solax", State: protocol.TaskRunning, Title: "Add a README", CreatedAt: now.Add(-2 * time.Minute)},
+			{ID: "tsk_2", Number: 2, TargetKind: protocol.TargetBot, BotID: "b1", Bot: "coder", Project: "solax", State: protocol.TaskQueued, Title: "Update the CLI help", CreatedAt: now.Add(-time.Minute)},
+			{ID: "tsk_3", Number: 3, TargetKind: protocol.TargetBot, BotID: "b1", Bot: "coder", Project: "app", State: protocol.TaskDone, Title: "Fix the flaky test", CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-50 * time.Minute)},
+			{ID: "tsk_4", Number: 4, TargetKind: protocol.TargetBot, BotID: "b3", Bot: "reviewer", Project: "app", State: protocol.TaskFailed, Title: "Review the auth change", CreatedAt: now.Add(-time.Hour)},
 		},
 	}
 }
@@ -48,8 +48,6 @@ type harness struct {
 	opened []string
 }
 
-// open shows the page at loc. A task opens in the panel, which the harness
-// records; other locations open in the main router.
 func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Helper()
 	h := &harness{}
@@ -69,7 +67,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	h.tt = ui.NewTester(func() {
 		h.rt.View(func(r *ui.Route) {
-			if r.Match(route.Agents) {
+			if r.Match(route.Bots) {
 				h.p.View(r)
 				return
 			}
@@ -89,59 +87,94 @@ func (h *harness) click(t *testing.T, label string) {
 }
 
 func TestList(t *testing.T) {
-	h := open(t, sample(), route.Agents)
-	for _, want := range []string{"coder", "Writes code", "reviewer", locales.AgentsWorkers(), locales.ColRunning(), "1/4"} {
+	h := open(t, sample(), route.Bots)
+	for _, want := range []string{"coder", "Writes code", "reviewer", "planner", locales.ColRunning(), "1/4"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the list has no %q: %q", want, h.tt.Texts())
 		}
 	}
-	if h.tt.HasText(locales.AgentMakeSolax()) || h.tt.HasText(locales.FieldInstructions()) {
-		t.Fatalf("the list shows the page of an agent: %q", h.tt.Texts())
+	if h.tt.HasText(locales.FieldInstructions()) {
+		t.Fatalf("the list shows the page of a bot: %q", h.tt.Texts())
 	}
 
 	h.click(t, "coder")
-	if h.rt.Location() != route.Agent("a1") || !h.tt.HasText(locales.AgentMakeSolax()) || !h.tt.HasText(locales.FieldInstructions()) {
+	if h.rt.Location() != route.Bot("b1") || !h.tt.HasText(locales.FieldInstructions()) {
 		t.Fatalf("coder did not open at %q: %q", h.rt.Location(), h.tt.Texts())
 	}
 	h.rt.Back()
 	h.tt.Frame()
-	if h.rt.Location() != route.Agents {
+	if h.rt.Location() != route.Bots {
 		t.Fatalf("a row click did not push: back opened %q", h.rt.Location())
 	}
 
-	h.click(t, "solax")
-	if h.tt.HasText(locales.AgentMakeSolax()) || h.tt.HasText(locales.FieldMaxConcurrent()) {
-		t.Fatalf("the page of Solax offers Make it Solax or a limit: %q", h.tt.Texts())
+	h.click(t, "planner")
+	if !h.tt.HasText(locales.FieldMaxConcurrent()) || !h.tt.HasText(locales.FieldDescHelp()) {
+		t.Fatalf("planner page missing settings: %q", h.tt.Texts())
 	}
-	h.click(t, locales.BackTo(locales.NavAgents()))
-	if h.rt.Location() != route.Agents {
+	h.click(t, locales.BackTo(locales.NavBots()))
+	if h.rt.Location() != route.Bots {
 		t.Fatalf("the back link opened %q", h.rt.Location())
 	}
 }
 
+func TestEmbeddedView(t *testing.T) {
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(sample())
+	confirm := &widget.Confirm{}
+	p := New(rem, confirm, func(string) {})
+	tt := ui.NewTester(func() {
+		p.EmbeddedView()
+		confirm.View()
+	}, 960, 1400)
+	if !tt.HasText("coder") || !tt.HasText("reviewer") {
+		t.Fatalf("embedded list missing bots: %q", tt.Texts())
+	}
+	if err := tt.Click("coder"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.FieldInstructions()) {
+		t.Fatalf("embedded detail did not open: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.BackTo(locales.NavBots())); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Writes code") {
+		t.Fatalf("embedded back did not return to list: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.NewBot()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.BotAdd()) {
+		t.Fatalf("embedded new form did not open: %q", tt.Texts())
+	}
+}
+
 func TestEmpty(t *testing.T) {
-	h := open(t, remote.Snapshot{}, route.Agents)
-	if !h.tt.HasText(locales.AgentsEmpty()) {
+	h := open(t, remote.Snapshot{}, route.Bots)
+	if !h.tt.HasText(locales.BotsEmpty()) {
 		t.Fatalf("no empty note: %q", h.tt.Texts())
 	}
-	h.click(t, locales.NewAgent())
-	if h.rt.Location() != route.NewAgent || !h.tt.HasText(locales.AgentAdd()) {
-		t.Fatalf("New agent opened %q: %q", h.rt.Location(), h.tt.Texts())
+	h.click(t, locales.NewBot())
+	if h.rt.Location() != route.NewBot || !h.tt.HasText(locales.BotAdd()) {
+		t.Fatalf("New bot opened %q: %q", h.rt.Location(), h.tt.Texts())
 	}
 }
 
 func TestStaleName(t *testing.T) {
-	h := open(t, sample(), route.Agent("a1"))
-	h.rt.Replace(route.Agent("ghost"))
+	h := open(t, sample(), route.Bot("b1"))
+	h.rt.Replace(route.Bot("ghost"))
 	h.tt.Frame()
 	h.tt.Frame()
-	if h.rt.Location() != route.Agents || !h.tt.HasText("Writes code") {
-		t.Fatalf("a stale name stays at %q: %q", h.rt.Location(), h.tt.Texts())
+	if h.rt.Location() != route.Bots || !h.tt.HasText("Writes code") {
+		t.Fatalf("a stale id stays at %q: %q", h.rt.Location(), h.tt.Texts())
 	}
 }
 
 func TestNow(t *testing.T) {
-	h := open(t, sample(), route.Agent("a1"))
+	h := open(t, sample(), route.Bot("b1"))
 	for _, want := range []string{locales.RunningOf(1, 4), locales.QueuedTasks(1), "Add a README", "Update the CLI help", locales.SectionRecent(), "Fix the flaky test"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the page of coder has no %q: %q", want, h.tt.Texts())
@@ -151,13 +184,13 @@ func TestNow(t *testing.T) {
 		t.Errorf("the page of coder shows a task of reviewer: %q", h.tt.Texts())
 	}
 	h.click(t, "Add a README")
-	if !slices.Equal(h.opened, []string{route.Task("tsk_1")}) || h.rt.Location() != route.Agent("a1") {
+	if !slices.Equal(h.opened, []string{route.Task("tsk_1")}) || h.rt.Location() != route.Bot("b1") {
 		t.Fatalf("a task row opened %q, main at %q", h.opened, h.rt.Location())
 	}
 }
 
 func TestDetailEdits(t *testing.T) {
-	h := open(t, sample(), route.Agent("a3"))
+	h := open(t, sample(), route.Bot("b3"))
 	p, tt := h.p, h.tt
 	if p.draft.instr.Peek() != reviewerText || p.draft.model.Peek() != "claude-sonnet-4-6" || p.draft.desc.Peek() != "Reviews Go" || p.effort.value.Peek() != "high" || tt.HasText(locales.UnsavedChanges()) {
 		t.Fatalf("draft = %q/%q/%q effort = %q save bar shown = %v", p.draft.model.Peek(), p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek(), tt.HasText(locales.UnsavedChanges()))
@@ -189,15 +222,15 @@ func TestDetailEdits(t *testing.T) {
 		t.Fatalf("offline effort save: errors %v, busy %v, effort %q", errs, p.effort.busy.Peek(), p.effort.value.Peek())
 	}
 
-	h.rt.Replace(route.Agent("a1"))
+	h.rt.Replace(route.Bot("b1"))
 	tt.Frame()
-	if p.draft.agent != "a1" || p.draft.instr.Peek() != "" || p.draft.desc.Peek() != "Writes code" || p.effort.value.Peek() != "" {
-		t.Fatalf("draft of coder = %q/%q/%q effort = %q", p.draft.agent, p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek())
+	if p.draft.bot != "b1" || p.draft.instr.Peek() != "" || p.draft.desc.Peek() != "Writes code" || p.effort.value.Peek() != "" {
+		t.Fatalf("draft of coder = %q/%q/%q effort = %q", p.draft.bot, p.draft.desc.Peek(), p.draft.instr.Peek(), p.effort.value.Peek())
 	}
 }
 
 func TestMaxConcurrent(t *testing.T) {
-	h := open(t, sample(), route.Agent("a1"))
+	h := open(t, sample(), route.Bot("b1"))
 	p := h.p
 	if p.limit.value.Peek() != 4 {
 		t.Fatalf("limit = %d, want 4", p.limit.value.Peek())
@@ -211,23 +244,23 @@ func TestMaxConcurrent(t *testing.T) {
 }
 
 func TestRemoveAsks(t *testing.T) {
-	h := open(t, sample(), route.Agent("a1"))
-	h.click(t, locales.AgentRemove())
-	if !h.tt.HasText(locales.AgentRemoveQuestion("coder")) {
+	h := open(t, sample(), route.Bot("b1"))
+	h.click(t, locales.BotRemove())
+	if !h.tt.HasText(locales.BotRemoveQuestion("coder")) {
 		t.Fatalf("no question: %q", h.tt.Texts())
 	}
 	h.click(t, locales.Cancel())
-	if h.tt.HasText(locales.AgentRemoveQuestion("coder")) {
+	if h.tt.HasText(locales.BotRemoveQuestion("coder")) {
 		t.Fatal("Cancel left the question open")
 	}
 }
 
 func TestNewForm(t *testing.T) {
-	h := open(t, sample(), route.Agents)
+	h := open(t, sample(), route.Bots)
 	p := h.p
-	h.click(t, locales.NewAgent())
-	if h.rt.Location() != route.NewAgent {
-		t.Fatalf("New agent opened %q", h.rt.Location())
+	h.click(t, locales.NewBot())
+	if h.rt.Location() != route.NewBot {
+		t.Fatalf("New bot opened %q", h.rt.Location())
 	}
 	if p.form.machine.Peek() != "mac_1" || p.form.runtime.Peek() != "claude" || p.form.limit.Peek() != 4 {
 		t.Fatalf("form = %q/%q/%d, want the approved machine, ready runtime and default limit 4", p.form.machine.Peek(), p.form.runtime.Peek(), p.form.limit.Peek())
@@ -241,54 +274,55 @@ func TestNewForm(t *testing.T) {
 	p.rem.OnError = func(err error) { errs = append(errs, err) }
 	p.form.name.Set("writer")
 	h.tt.Frame()
-	h.click(t, locales.AgentAdd())
-	if len(errs) != 1 || p.form.busy.Peek() || h.rt.Location() != route.NewAgent || p.form.name.Peek() != "writer" {
+	h.click(t, locales.BotAdd())
+	if len(errs) != 1 || p.form.busy.Peek() || h.rt.Location() != route.NewBot || p.form.name.Peek() != "writer" {
 		t.Fatalf("offline add: errors %v, at %q, busy %v, name %q", errs, h.rt.Location(), p.form.busy.Peek(), p.form.name.Peek())
 	}
 
 	h.click(t, locales.Cancel())
-	if h.rt.Location() != route.Agents || p.form.name.Peek() != "" {
+	if h.rt.Location() != route.Bots || p.form.name.Peek() != "" {
 		t.Fatalf("Cancel went to %q and kept name %q", h.rt.Location(), p.form.name.Peek())
 	}
 
 	p.form.name.Set("writer")
 	p.Reset()
-	if p.form.name.Peek() != "" || p.draft.agent != "" {
-		t.Fatalf("after Reset: name %q, draft agent %q", p.form.name.Peek(), p.draft.agent)
+	if p.form.name.Peek() != "" || p.draft.bot != "" {
+		t.Fatalf("after Reset: name %q, draft bot %q", p.form.name.Peek(), p.draft.bot)
 	}
 }
 
 func TestSameNameOnTwoMachines(t *testing.T) {
 	s := sample()
-	s.Agents = append(s.Agents, protocol.Agent{ID: "a4", Name: "coder", Machine: "dgx0", MachineID: "mac_3", Runtime: "codex"})
-	s.Tasks[0].AgentID = "a1"
-	s.Tasks[1].AgentID = "a4"
-	h := open(t, s, route.Agent("a4"))
-	if h.p.draft.agent != "a4" || !h.tt.HasText("coder · dgx0") {
-		t.Fatalf("wrong agent page: %q", h.tt.Texts())
+	s.Bots = append(s.Bots, protocol.Bot{ID: "b4", Name: "coder", Machine: "dgx0", MachineID: "mac_3", Runtime: "codex"})
+	s.Tasks[0].BotID = "b1"
+	s.Tasks[1].BotID = "b4"
+	s.Tasks[2].BotID = ""
+	h := open(t, s, route.Bot("b4"))
+	if h.p.draft.bot != "b4" || !h.tt.HasText("coder · dgx0") {
+		t.Fatalf("wrong bot page: %q", h.tt.Texts())
 	}
-	if tasks := h.p.tasksOf("a4"); len(tasks) != 1 || tasks[0].ID != "tsk_2" {
+	if tasks := h.p.tasksOf("b4"); len(tasks) != 1 || tasks[0].ID != "tsk_2" {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	if load := h.p.load(); load["a4"] != (work{queued: 1}) || load["a1"] != (work{running: 1}) {
+	if load := h.p.load(); load["b4"] != (work{queued: 1}) || load["b1"] != (work{running: 1}) {
 		t.Fatalf("load = %+v", load)
 	}
-	if a, ok := h.p.rem.TaskAgent(s.Tasks[1]); !ok || a.ID != "a4" {
-		t.Fatalf("task agent = %+v", a)
+	if b, ok := h.p.rem.TaskBot(s.Tasks[1]); !ok || b.ID != "b4" {
+		t.Fatalf("task bot = %+v", b)
 	}
-	if _, ok := h.p.rem.TaskAgent(s.Tasks[2]); ok {
+	if _, ok := h.p.rem.TaskBot(s.Tasks[2]); ok {
 		t.Fatal("matched a task with an ambiguous name")
 	}
-	h.click(t, locales.AgentRemove())
-	if !h.tt.HasText(locales.AgentRemoveQuestion("coder · dgx0")) {
+	h.click(t, locales.BotRemove())
+	if !h.tt.HasText(locales.BotRemoveQuestion("coder · dgx0")) {
 		t.Fatalf("missing machine in confirmation: %q", h.tt.Texts())
 	}
 }
 
-func TestNewAgentOn(t *testing.T) {
+func TestNewBotOn(t *testing.T) {
 	s := sample()
 	s.Machines[0].Name = "dgx0"
-	h := open(t, s, route.NewAgentOn("mac_3"))
+	h := open(t, s, route.NewBotOn("mac_3"))
 	if label := machineLabel(s.Machines, "mac_3"); label != "dgx0 · mac_3" {
 		t.Fatalf("machine label = %q", label)
 	}

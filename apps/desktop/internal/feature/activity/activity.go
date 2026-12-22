@@ -129,11 +129,6 @@ func (sb *Sidebar) NeedsCount() int {
 	return len(work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread).Needs)
 }
 
-func (sb *Sidebar) ActiveCount() int {
-	l := work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread)
-	return len(l.Needs) + len(l.Working)
-}
-
 func (sb *Sidebar) Subtitle() string {
 	l := work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread)
 	n := len(l.Needs) + len(l.Working)
@@ -162,8 +157,8 @@ func (sb *Sidebar) ViewMain(shown func(loc string) bool) {
 		if p, ok := sb.project(sb.space.Get()); ok {
 			sp = p.ID
 		}
-		agID, agName := sb.resolveAgent(sb.agent.Get())
-		return len(all.In(sp).ByAgent(agID, agName).Working) > 0
+		agID, agName := sb.resolveTarget(sb.agent.Get())
+		return len(all.In(sp).ByTarget(agID, agName).Working) > 0
 	})
 
 	tick := widget.Ticking(hasWorking.Get)
@@ -182,10 +177,10 @@ func (sb *Sidebar) ViewMain(shown func(loc string) bool) {
 		if hasProj {
 			sp = proj.ID
 		}
-		agID, agName := sb.resolveAgent(sb.agent.Get())
+		agID, agName := sb.resolveTarget(sb.agent.Get())
 		hasAg := agName != ""
 		sb.filters(all, proj, hasProj, agID, agName)
-		l := all.In(sp).ByAgent(agID, agName)
+		l := all.In(sp).ByTarget(agID, agName)
 		sb.collapsibleList("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
 		sb.collapsibleList("working", locales.SideWorking(), l.Working, workingShown, shown, func(it work.Item, shown func(string) bool) {
 			sb.workingRow(it, shown, tick)
@@ -222,8 +217,8 @@ func (sb *Sidebar) Dock(shown func(loc string) bool) {
 		if p, ok := sb.project(sb.space.Get()); ok {
 			sp = p.ID
 		}
-		agID, agName := sb.resolveAgent(sb.agent.Get())
-		l := all.In(sp).ByAgent(agID, agName)
+		agID, agName := sb.resolveTarget(sb.agent.Get())
+		l := all.In(sp).ByTarget(agID, agName)
 		_, yesterday, earlier := days(l.Ended, sb.now())
 		saved := wfs.Saved
 		if len(yesterday) == 0 && len(earlier) == 0 && len(saved) == 0 {
@@ -383,8 +378,25 @@ func tip(it work.Item) string {
 	return taskTip(*it.Task)
 }
 
+// NeedsYouStrip renders a quiet triage section at the top of the Explorer
+// sidebar ONLY when workflows or failed tasks need user attention.
+func (sb *Sidebar) NeedsYouStrip(shown func(loc string) bool) {
+	remRev := widget.Track(sb.rem)
+	inbRev := widget.Track(sb.inb)
+	ui.Dynamic(func() {
+		_ = remRev.Get()
+		_ = inbRev.Get()
+		all := work.Split(sb.rem.Tasks(), sb.rem.Workflows().Runs, sb.inb.Unread)
+		if len(all.Needs) == 0 {
+			return
+		}
+		sb.collapsibleList("needs", locales.SideNeedsYou(), all.Needs, needsShown, shown, sb.needsRow)
+		ui.Box().Style(s.Height(1), s.Margin(8, 6, 4, 6), s.Background(theme.Divider), s.NoShrink(true))
+	})
+}
+
 func taskTip(j protocol.Task) string {
-	return j.Label(j.Agent) + "\n" + text.Clip(j.Prompt, 300)
+	return j.Label(j.TargetLabel()) + "\n" + text.Clip(j.Prompt, 300)
 }
 
 func (sb *Sidebar) subline(it work.Item) string {
@@ -393,8 +405,8 @@ func (sb *Sidebar) subline(it work.Item) string {
 		if it.Task.Number > 0 {
 			parts = append(parts, it.Task.Code())
 		}
-		if it.Task.Agent != "" {
-			parts = append(parts, it.Task.Agent)
+		if label := sb.rem.TaskTargetLabel(*it.Task); label != "" {
+			parts = append(parts, label)
 		}
 		if p, ok := sb.project(it.Task.ProjectID); ok {
 			parts = append(parts, p.Name)
@@ -481,7 +493,7 @@ func (sb *Sidebar) step(j protocol.Task, shown func(string) bool) {
 		widget.StatusIcon(string(j.State), false, 11)
 		taskNumber(j)
 		ui.Text(j.Title).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		ui.Text(j.Agent).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(sb.rem.TaskTargetLabel(j)).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 	})
 	row.OnClick(func() {
 		if !ui.Untrack(selected) {

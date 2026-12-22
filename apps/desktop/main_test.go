@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -79,11 +80,8 @@ func TestActionsHaveHandlers(t *testing.T) {
 func TestActions(t *testing.T) {
 	cn := testConnector(t)
 	for _, tc := range []struct{ id, loc string }{
-		{"nav.workflows", route.Workflows},
-		{"nav.agents", route.Agents},
 		{"nav.projects", route.Projects},
-		{"nav.machines", route.Machines},
-		{"nav.chat", route.Chat},
+		{"nav.home", route.Home},
 		{"settings.open", route.Settings},
 	} {
 		if !cn.sh.Run(tc.id) || cn.sh.Location() != tc.loc {
@@ -93,15 +91,13 @@ func TestActions(t *testing.T) {
 	cn.sh.Run("sidebar.toggle")
 	tt := ui.NewTester(cn.sh.View, 1240, 820)
 	tt.Advance(time.Second)
-	if !tt.HasText(locales.FieldServerURL()) {
-		t.Fatalf("settings page not shown: %q", tt.Texts())
-	}
-	if tt.HasText(locales.NoChatsYet()) {
-		t.Fatal("sidebar content still shows after it hid")
+	if !tt.HasText(locales.SettingsSearchPlaceholder()) || !tt.HasText(locales.Look()) {
+		t.Fatalf("settings editor tab not shown: %q", tt.Texts())
 	}
 	cn.sh.Run("nav.back")
 	tt.Frame()
-	if cn.sh.Location() != route.Chat || !tt.HasText(locales.ChatNoSolaxTitle()) {
+	settle(tt)
+	if cn.sh.Location() != route.Home || !tt.HasText(locales.HomeOfflineTitle()) {
 		t.Fatalf("nav.back opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 	checkClean(t, tt)
@@ -110,8 +106,8 @@ func TestActions(t *testing.T) {
 func TestUnreadTasks(t *testing.T) {
 	cn := testConnector(t)
 	now := time.Now()
-	a := protocol.Task{ID: "tsk_a", Agent: "coder", State: "running", Title: "Task A", CreatedAt: now}
-	b := protocol.Task{ID: "tsk_b", Agent: "coder", State: "running", Title: "Task B", CreatedAt: now}
+	a := protocol.Task{ID: "tsk_a", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, State: "running", Title: "Task A", CreatedAt: now}
+	b := protocol.Task{ID: "tsk_b", TargetKind: protocol.TargetBot, Bot: "coder", State: "running", Title: "Task B", CreatedAt: now}
 	cn.rem.Seed(remote.Snapshot{Tasks: []protocol.Task{a, b}})
 	cn.sh.Open(route.Task("tsk_a"))
 
@@ -129,7 +125,7 @@ func TestUnreadTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if loc, _ := cn.sh.Panel(); loc != route.Task("tsk_b") || cn.inb.Unread("tsk_b") || cn.sh.Location() != route.Chat {
+	if loc, _ := cn.sh.Panel(); loc != route.Task("tsk_b") || cn.inb.Unread("tsk_b") || cn.sh.Location() != route.Home {
 		t.Fatalf("chip opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 }
@@ -142,7 +138,7 @@ func TestLauncher(t *testing.T) {
 	tt.Type("machines")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if cn.sh.Location() != route.Machines || tt.HasText(locales.PaletteActions()) {
+	if cn.sh.Location() != route.SettingsSection(route.SettingsMachines) || tt.HasText(locales.PaletteActions()) {
 		t.Fatalf("the launcher opened %q: %q", cn.sh.Location(), tt.Texts())
 	}
 	cn.sh.Run("palette.open")
@@ -150,42 +146,45 @@ func TestLauncher(t *testing.T) {
 	tt.Type("review auth")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.Machines {
+	if loc, shown := cn.sh.Panel(); loc != route.Task("tsk_2") || !shown || cn.inb.Unread("tsk_2") || cn.sh.Location() != route.SettingsSection(route.SettingsMachines) {
 		t.Fatalf("the launcher opened %q beside %q, unread %v", loc, cn.sh.Location(), cn.inb.IDs())
 	}
 	checkClean(t, tt)
 }
 
-func TestSidebarExplorers(t *testing.T) {
+func TestSettingsEditorTabSections(t *testing.T) {
 	cn := sampleConnector(t)
 	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	cn.sh.Open(route.Settings)
+	settle(tt)
 
-	cn.sh.ShowView("workflows")
-	tt.Frame()
-	if !tt.HasText("fix-until-pass") || !tt.HasText(locales.WorkflowSaved()) {
-		t.Fatalf("workflows sidebar missing items: %q", tt.Texts())
-	}
-
-	cn.sh.ShowView("agents")
-	tt.Frame()
-	if !tt.HasText("coder") || !tt.HasText(locales.AgentsWorkers()) {
-		t.Fatalf("agents sidebar missing items: %q", tt.Texts())
-	}
-	mustClick(t, tt, "coder")
-	if cn.sh.Location() != route.Agent("a1") {
-		t.Fatalf("clicking coder in sidebar opened %q", cn.sh.Location())
-	}
-
-	cn.sh.ShowView("projects")
-	tt.Frame()
+	// Left Explorer sidebar remains visible alongside Settings editor tab.
 	if !tt.HasText("solax") || !tt.HasText("app") {
-		t.Fatalf("projects sidebar missing items: %q", tt.Texts())
+		t.Fatalf("left explorer sidebar missing beside settings: %q", tt.Texts())
 	}
 
-	cn.sh.ShowView("machines")
-	tt.Frame()
+	mustClick(t, tt, locales.NavMachines())
+	settle(tt)
 	if !tt.HasText("build-box") || !tt.HasText(locales.MachinesApproved()) {
-		t.Fatalf("machines sidebar missing items: %q", tt.Texts())
+		t.Fatalf("machines panel missing items: %q", tt.Texts())
+	}
+
+	mustClick(t, tt, locales.NavBots())
+	settle(tt)
+	if !tt.HasText("coder") || !tt.HasText("reviewer") {
+		t.Fatalf("bots panel missing items: %q", tt.Texts())
+	}
+
+	mustClick(t, tt, locales.NavWorkflows())
+	settle(tt)
+	if !tt.HasText("fix-until-pass") || !tt.HasText(locales.WorkflowSaved()) {
+		t.Fatalf("workflows panel missing items: %q", tt.Texts())
+	}
+
+	mustClick(t, tt, locales.ArchivedChats())
+	settle(tt)
+	if !tt.HasText(locales.ChatUntitled()) {
+		t.Fatalf("archived chats panel missing items: %q", tt.Texts())
 	}
 	checkClean(t, tt)
 }
@@ -206,4 +205,67 @@ func checkClean(t *testing.T, tt *ui.Tester) {
 func settle(tt *ui.Tester) {
 	tt.Frame()
 	tt.Advance(time.Second)
+}
+
+func TestProjectSessionTabs(t *testing.T) {
+	cn := sampleConnector(t)
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	cn.sh.Open(route.Sessions)
+	settle(tt)
+	mustClick(t, tt, locales.SessionSearch())
+	tt.Type("no-match")
+	settle(tt)
+	if !tt.HasText(locales.SessionNoMatches()) {
+		t.Fatalf("session search: %q", tt.Texts())
+	}
+	cn.sh.Open(route.Project("prj_1"))
+	settle(tt)
+	cn.sh.OpenSession("tsk_1")
+	settle(tt)
+	if cn.sh.Location() != route.Task("tsk_1") || !tt.HasText(locales.TaskQueue("claude")) {
+		t.Fatalf("session tab: %s %q", cn.sh.Location(), tt.Texts())
+	}
+	cn.sh.OpenSession("tsk_1")
+	settle(tt)
+	n := 0
+	for _, loc := range cn.sh.Tabs() {
+		if loc == route.Task("tsk_1") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("duplicate session tabs: %q", cn.sh.Tabs())
+	}
+	cn.sh.Run("session.new")
+	settle(tt)
+	if cn.sh.Location() != route.NewSessionIn("prj_1") || !tt.HasText(locales.ProjectSessionPrompt()) || !tt.HasText("claude") {
+		t.Fatalf("new session did not open direct conversation tab: loc=%q texts=%q", cn.sh.Location(), tt.Texts())
+	}
+}
+
+func TestSessionHistoryPagination(t *testing.T) {
+	cn := testConnector(t)
+	snap := remote.Snapshot{Projects: []protocol.Project{{ID: "project", Name: "app"}}}
+	for i := 1; i <= 64; i++ {
+		id := fmt.Sprintf("tsk_%02d", i)
+		snap.Tasks = append(snap.Tasks, protocol.Task{ID: id, Title: "Session " + id, TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, ProjectID: "project", RequestedBy: "human", State: protocol.TaskDone, UpdatedAt: time.Unix(int64(i), 0)})
+	}
+	cn.rem.Seed(snap)
+	cn.sh.Open(route.Sessions)
+	tt := ui.NewTester(cn.sh.View, 1360, 1024)
+	settle(tt)
+	if !tt.HasText(locales.ShowMore(30)) || tt.HasText("Session tsk_01") {
+		t.Fatalf("wrong first page: %q", tt.Texts())
+	}
+	mustClick(t, tt, locales.SessionSearch())
+	tt.Type("tsk_01")
+	settle(tt)
+	if !tt.HasText("Session tsk_01") || tt.HasText(locales.ShowMore(30)) {
+		t.Fatal("search did not reach last session")
+	}
+	mustClick(t, tt, "Session tsk_01")
+	settle(tt)
+	if cn.sh.Location() != route.Task("tsk_01") {
+		t.Fatalf("wrong session %s", cn.sh.Location())
+	}
 }

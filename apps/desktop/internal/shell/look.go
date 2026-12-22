@@ -51,7 +51,7 @@ func loadLook(store *local.Store) look {
 		l.Theme = theme.Default
 	}
 	if l.ActiveView == "activity" {
-		l.ActiveView = "chats"
+		l.ActiveView = "projects"
 	}
 	return l
 }

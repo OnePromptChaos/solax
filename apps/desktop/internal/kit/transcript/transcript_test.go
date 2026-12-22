@@ -621,6 +621,41 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 	}
 }
 
+func TestTaskBlocksShowsChildReports(t *testing.T) {
+	const root, task, flow = "task/parent", "task/child", "workflow/review"
+	now := time.Unix(1000, 0)
+	child := association(task, protocol.ACPObject{Kind: "task", ID: "child", ParentID: root, RootID: root}, protocol.ChildState(protocol.TaskRunning, ""))
+	workflow := association(flow, protocol.ACPObject{Kind: "workflow", ID: "review", ParentID: root, RootID: root}, protocol.ChildState(protocol.WorkflowDone, ""))
+	incoming := func(seq uint64, msg, sender, text string, info protocol.Child) protocol.Event {
+		var meta acp.Meta
+		_ = meta.Set(protocol.ACPChildKey, info)
+		m := report(msg, text, acp.SessionID(sender))
+		m.RecipientSessionID = optional.Of(acp.SessionID(root))
+		m.Meta = optional.Of(meta)
+		e := event(seq, now, m)
+		e.SessionID = root
+		return e
+	}
+	evs := []protocol.Event{
+		event(0, now, child),
+		event(0, now, workflow),
+		event(1, now, protocol.UserMessage("u", "review")),
+		incoming(2, "one", task, "All tests pass", protocol.Child{Kind: protocol.ChildTask, State: "done", Code: "T-8"}),
+		incoming(3, "two", flow, "Ship?", protocol.Child{Kind: protocol.ChildWorkflow, State: "waiting", Question: "Ship?"}),
+		event(4, now, protocol.AgentMessage("reply", "Done.")),
+	}
+	bs := TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockEvent, blockEvent, blockReply}) {
+		t.Fatalf("unexpected transcript %+v", bs)
+	}
+	if e := bs[1].ev; e.id != "child" || e.state != "done" || e.code != "T-8" || e.kind != protocol.ChildTask {
+		t.Errorf("task report = %+v", e)
+	}
+	if e := bs[2].ev; e.id != "review" || e.state != "waiting" || e.question != "Ship?" || e.kind != protocol.ChildWorkflow {
+		t.Errorf("workflow report = %+v", e)
+	}
+}
+
 func TestTaskBlocksHidesOutgoingMirroredReport(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	out := event(3, t0, acp.SessionUpdateSessionMessage{

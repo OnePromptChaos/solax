@@ -1,4 +1,4 @@
-package agents
+package bots
 
 import (
 	"context"
@@ -26,6 +26,8 @@ type Page struct {
 	confirm  *widget.Confirm
 	open     func(loc string)
 	resetSeq *ui.Signal[int]
+	embID    *ui.Signal[string]
+	embNew   *ui.Signal[bool]
 	form     form
 	draft    draft
 	effort   choice[string]
@@ -35,7 +37,6 @@ type Page struct {
 type form struct {
 	name, machine, runtime, model, effort, desc, instructions *ui.Signal[string]
 	limit                                                     *ui.Signal[int]
-	super                                                     *ui.Signal[bool]
 	busy                                                      *ui.Signal[bool]
 }
 
@@ -49,7 +50,6 @@ func newForm() form {
 		desc:         ui.NewSignal(""),
 		instructions: ui.NewSignal(""),
 		limit:        ui.NewSignal(defaultLimit),
-		super:        ui.NewSignal(false),
 		busy:         ui.NewSignal(false),
 	}
 }
@@ -63,14 +63,11 @@ func (f *form) clear(keepMachine string) {
 	f.desc.Set("")
 	f.instructions.Set("")
 	f.limit.Set(defaultLimit)
-	f.super.Set(false)
 	f.busy.Set(false)
 }
 
-// choice is a setting of an agent that saves as soon as it changes: base is
-// the value on the server, and value the one on the screen.
 type choice[T comparable] struct {
-	agent string
+	bot   string
 	base  *ui.Signal[T]
 	value *ui.Signal[T]
 	busy  *ui.Signal[bool]
@@ -87,22 +84,22 @@ func newChoice[T comparable]() choice[T] {
 
 func (ch *choice[T]) reset() {
 	var zero T
-	ch.agent = ""
+	ch.bot = ""
 	ch.base.Set(zero)
 	ch.value.Set(zero)
 	ch.busy.Set(false)
 }
 
-func (ch *choice[T]) sync(agentID string, cur T) {
-	if ch.agent != agentID || (ch.value.Peek() == ch.base.Peek() && ch.base.Peek() != cur && !ch.busy.Peek()) {
-		ch.agent = agentID
+func (ch *choice[T]) sync(botID string, cur T) {
+	if ch.bot != botID || (ch.value.Peek() == ch.base.Peek() && ch.base.Peek() != cur && !ch.busy.Peek()) {
+		ch.bot = botID
 		ch.base.Set(cur)
 		ch.value.Set(cur)
 	}
 }
 
 type draft struct {
-	agent     string
+	bot       string
 	baseModel *ui.Signal[string]
 	model     *ui.Signal[string]
 	baseDesc  *ui.Signal[string]
@@ -125,7 +122,7 @@ func newDraft() draft {
 }
 
 func (d *draft) reset() {
-	d.agent = ""
+	d.bot = ""
 	d.baseModel.Set("")
 	d.model.Set("")
 	d.baseDesc.Set("")
@@ -135,32 +132,32 @@ func (d *draft) reset() {
 	d.busy.Set(false)
 }
 
-func (d *draft) sync(a protocol.Agent) {
-	if d.agent != a.ID {
-		d.agent = a.ID
-		d.baseModel.Set(a.Model)
-		d.model.Set(a.Model)
-		d.baseDesc.Set(a.Description)
-		d.desc.Set(a.Description)
-		d.baseInstr.Set(a.Instructions)
-		d.instr.Set(a.Instructions)
+func (d *draft) sync(b protocol.Bot) {
+	if d.bot != b.ID {
+		d.bot = b.ID
+		d.baseModel.Set(b.Model)
+		d.model.Set(b.Model)
+		d.baseDesc.Set(b.Description)
+		d.desc.Set(b.Description)
+		d.baseInstr.Set(b.Instructions)
+		d.instr.Set(b.Instructions)
 		d.busy.Set(false)
 		return
 	}
 	if d.busy.Peek() {
 		return
 	}
-	if d.model.Peek() == d.baseModel.Peek() && d.baseModel.Peek() != a.Model {
-		d.baseModel.Set(a.Model)
-		d.model.Set(a.Model)
+	if d.model.Peek() == d.baseModel.Peek() && d.baseModel.Peek() != b.Model {
+		d.baseModel.Set(b.Model)
+		d.model.Set(b.Model)
 	}
-	if d.desc.Peek() == d.baseDesc.Peek() && d.baseDesc.Peek() != a.Description {
-		d.baseDesc.Set(a.Description)
-		d.desc.Set(a.Description)
+	if d.desc.Peek() == d.baseDesc.Peek() && d.baseDesc.Peek() != b.Description {
+		d.baseDesc.Set(b.Description)
+		d.desc.Set(b.Description)
 	}
-	if d.instr.Peek() == d.baseInstr.Peek() && d.baseInstr.Peek() != a.Instructions {
-		d.baseInstr.Set(a.Instructions)
-		d.instr.Set(a.Instructions)
+	if d.instr.Peek() == d.baseInstr.Peek() && d.baseInstr.Peek() != b.Instructions {
+		d.baseInstr.Set(b.Instructions)
+		d.instr.Set(b.Instructions)
 	}
 }
 
@@ -176,14 +173,14 @@ func (d *draft) revert() {
 	d.instr.Set(d.baseInstr.Peek())
 }
 
-// New makes the page. open opens a location: a task in the panel, or a page
-// in the middle.
 func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
 	return &Page{
 		rem:      rem,
 		confirm:  confirm,
 		open:     open,
 		resetSeq: ui.NewSignal(0),
+		embID:    ui.NewSignal(""),
+		embNew:   ui.NewSignal(false),
 		form:     newForm(),
 		draft:    newDraft(),
 		effort:   newChoice[string](),
@@ -196,13 +193,15 @@ func (p *Page) Reset() {
 	p.draft.reset()
 	p.effort.reset()
 	p.limit.reset()
+	p.embID.Set("")
+	p.embNew.Set(false)
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
 type syncKey struct {
-	rev            uint64
-	reset          int
-	id, legacyName string
+	rev   uint64
+	reset int
+	id    string
 }
 
 type viewKey struct {
@@ -211,64 +210,149 @@ type viewKey struct {
 }
 
 func (p *Page) View(r *ui.Route) {
-	r.Title(locales.NavAgents())
+	r.Title(locales.NavBots())
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 	query := func(key string) string {
-		if rt != nil && rt.Path() == route.Agents {
+		if rt != nil && rt.Path() == route.Bots {
 			return rt.Query(key)
 		}
 		return r.Query(key)
 	}
-
-	ui.Watch(func() syncKey {
-		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), id: query("id"), legacyName: query("name")}
-	}, func(sk, _ syncKey) {
-		if sk.id == "" {
-			if sk.legacyName != "" && p.rem.Loaded() && rt != nil {
-				if a, ok := p.rem.AgentByName(sk.legacyName); ok {
-					rt.Replace(route.Agent(a.ID))
-				} else {
-					rt.Replace(route.Agents)
-				}
-			}
-			return
+	p.watchSync(rev, func() string { return query("id") }, func() {
+		if rt != nil {
+			rt.Replace(route.Bots)
 		}
-		a, ok := p.rem.AgentByID(sk.id)
-		if !ok {
-			if p.rem.Loaded() && rt != nil {
-				rt.Replace(route.Agents)
-			}
-			return
-		}
-		p.draft.sync(a)
-		p.effort.sync(a.ID, remote.Effort(a))
-		p.limit.sync(a.ID, limitOf(a))
 	})
-
 	ui.Watch(func() string { return query("machine") }, func(machine, _ string) {
 		if machine != "" {
 			p.form.machine.Set(machine)
 		}
 	})
 
+	nav := botNav{
+		embedded: false,
+		toList:   func() { p.open(route.Bots) },
+		toNew:    func() { p.open(route.NewBot) },
+		toBot:    func(id string) { p.open(route.Bot(id)) },
+		afterAdd: func(id string) {
+			if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
+				rt.Replace(route.Bot(id))
+			}
+		},
+		afterRemove: func(id string) {
+			if rt != nil && ui.Untrack(func() string { return rt.Query("id") }) == id {
+				rt.Replace(route.Bots)
+			}
+		},
+		leaveNew: func() {
+			if rt != nil && rt.CanGoBack() {
+				rt.Back()
+				return
+			}
+			p.open(route.Bots)
+		},
+	}
+
 	ui.DynamicOn(func() viewKey {
 		return viewKey{id: query("id"), create: query("new") != ""}
 	}, func(k viewKey) {
 		switch {
 		case k.create:
-			p.newView(rt, rev)
+			p.newView(rev, nav)
 		case k.id != "":
-			p.agentView(rt, rev, k.id)
+			p.botView(rev, k.id, nav)
 		default:
-			p.listView(rev)
+			p.listView(rev, nav)
 		}
 	})
 }
 
-// limitOf is the number of tasks that the daemon runs at the same time for the
-// agent: its Max concurrent, and at least one.
-func limitOf(a protocol.Agent) int { return max(a.MaxConcurrent, 1) }
+// EmbeddedView renders Bots management inside the VS Code Settings Editor Tab.
+func (p *Page) EmbeddedView() {
+	rev := widget.Track(p.rem)
+	p.watchSync(rev, p.embID.Get, func() { p.embID.Set("") })
+	nav := botNav{
+		embedded: true,
+		toList: func() {
+			p.embNew.Set(false)
+			p.embID.Set("")
+		},
+		toNew: func() {
+			p.embID.Set("")
+			p.embNew.Set(true)
+		},
+		toBot: func(id string) {
+			p.embNew.Set(false)
+			p.embID.Set(id)
+		},
+		afterAdd: func(id string) {
+			p.embNew.Set(false)
+			p.embID.Set(id)
+		},
+		afterRemove: func(id string) {
+			if p.embID.Peek() == id {
+				p.embID.Set("")
+			}
+		},
+		leaveNew: func() {
+			p.embNew.Set(false)
+		},
+	}
+
+	ui.DynamicOn(func() viewKey {
+		return viewKey{id: p.embID.Get(), create: p.embNew.Get()}
+	}, func(k viewKey) {
+		switch {
+		case k.create:
+			p.newView(rev, nav)
+		case k.id != "":
+			p.botView(rev, k.id, nav)
+		default:
+			p.listView(rev, nav)
+		}
+	})
+}
+
+func (p *Page) watchSync(rev *ui.Signal[uint64], getID func() string, onMissing func()) {
+	ui.Watch(func() syncKey {
+		return syncKey{rev: rev.Get(), reset: p.resetSeq.Get(), id: getID()}
+	}, func(sk, _ syncKey) {
+		if sk.id == "" {
+			return
+		}
+		b, ok := p.rem.BotByID(sk.id)
+		if !ok {
+			if p.rem.Loaded() && onMissing != nil {
+				onMissing()
+			}
+			return
+		}
+		p.draft.sync(b)
+		p.effort.sync(b.ID, remote.Effort(b))
+		p.limit.sync(b.ID, limitOf(b))
+	})
+}
+
+type botNav struct {
+	embedded    bool
+	toList      func()
+	toNew       func()
+	toBot       func(id string)
+	afterAdd    func(id string)
+	afterRemove func(id string)
+	leaveNew    func()
+}
+
+func renderPage(embedded bool, spec widget.PageSpec, body func()) {
+	if embedded {
+		widget.EmbeddedPage(spec, body)
+		return
+	}
+	widget.ShowPage(spec, body)
+}
+
+func limitOf(b protocol.Bot) int { return max(b.MaxConcurrent, 1) }
 
 const (
 	modelW   = 140
@@ -276,21 +360,21 @@ const (
 	loadW    = 72
 )
 
-func (p *Page) listView(rev *ui.Signal[uint64]) {
+func (p *Page) listView(rev *ui.Signal[uint64], nav botNav) {
 	narrow := ui.NewMemo(widget.Narrow)
-	widget.ShowPage(widget.PageSpec{
-		Icon: icon.Agent, Title: locales.NavAgents(), Sub: locales.RosterHelp(),
-		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Agents())) },
+	renderPage(nav.embedded, widget.PageSpec{
+		Icon: icon.Bot, Title: locales.NavBots(), Sub: locales.RosterHelp(),
+		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Bots())) },
 		Actions: func() {
 			widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
-			widget.Button(locales.NewAgent(), widget.PrimaryButton, false, func() { p.open(route.NewAgent) })
+			widget.Button(locales.NewBot(), widget.PrimaryButton, false, nav.toNew)
 		},
 	}, func() {
 		ui.Dynamic(func() {
 			_ = rev.Get()
-			agents := p.rem.Agents()
-			if len(agents) == 0 {
-				widget.Card(func() { widget.Note(locales.AgentsEmpty()) })
+			bots := p.rem.Bots()
+			if len(bots) == 0 {
+				widget.Card(func() { widget.Note(locales.BotsEmpty()) })
 				return
 			}
 			load := p.load()
@@ -301,34 +385,24 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 			}
 			cols = append(cols, widget.Caption{Text: locales.ColRunning(), W: loadW, End: true})
 
-			super := slices.DeleteFunc(slices.Clone(agents), func(a protocol.Agent) bool { return a.Role != "super" })
-			workers := slices.DeleteFunc(slices.Clone(agents), func(a protocol.Agent) bool { return a.Role == "super" })
-			if len(super) > 0 {
-				widget.Group("solax", widget.GroupSpec{Title: locales.NavChat(), Cols: cols}, func() {
-					for _, a := range super {
-						p.item(a, load, wide)
-					}
-				})
-				cols = nil
-			}
-			if len(workers) > 0 {
-				widget.Group("workers", widget.GroupSpec{Title: locales.AgentsWorkers(), Count: text.Count(len(workers)), Cols: cols}, func() {
-					for _, a := range workers {
-						p.item(a, load, wide)
-					}
-				})
-			}
+			widget.Group("bots", widget.GroupSpec{Title: locales.FieldName(), Cols: cols}, func() {
+				for _, b := range bots {
+					p.item(b, load, wide, nav)
+				}
+			})
 		})
 	})
 }
 
-// work counts the tasks of an agent that run now and that wait in its queue.
 type work struct{ running, queued int }
 
 func (p *Page) load() map[string]work {
 	out := map[string]work{}
 	for _, j := range p.rem.Tasks() {
-		id := p.taskAgentID(j)
+		id := p.taskBotID(j)
+		if id == "" {
+			continue
+		}
 		w := out[id]
 		switch j.State {
 		case protocol.TaskRunning:
@@ -343,47 +417,29 @@ func (p *Page) load() map[string]work {
 	return out
 }
 
-func (p *Page) solaxBusy() bool {
-	return slices.ContainsFunc(p.rem.Chats(), func(ch protocol.Chat) bool { return ch.Busy })
-}
-
-func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
-	label := p.rem.AgentLabel(a)
-	widget.Item(a.ID, label, func() { p.open(route.Agent(a.ID)) }, func() {
-		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
-		empty := locales.NoDescription()
-		if a.Role == "super" {
-			empty = locales.AgentRoleHelp()
-		}
-		name := a.Name
+func (p *Page) item(b protocol.Bot, load map[string]work, wide bool, nav botNav) {
+	label := p.rem.BotLabel(b)
+	widget.Item(b.ID, label, func() { nav.toBot(b.ID) }, func() {
+		widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemRow)
+		name := b.Name
 		if !wide {
 			name = label
 		}
-		widget.Lines(name, func() {
-			if a.Role == "super" {
-				widget.Chip(locales.NavChat(), widget.MarkAccent)
-			}
-		}, a.Description, empty)
+		widget.Lines(name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: a.Runtime, Model: a.Model, Effort: remote.Effort(a)})
+			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
 		})
 		if wide {
 			widget.Cell(machineW, false, func() {
 				ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
-				widget.CellText(strings.TrimSuffix(machineLabel(p.rem.Machines(), a.MachineID), ".local"), true)
+				widget.CellText(strings.TrimSuffix(machineLabel(p.rem.Machines(), b.MachineID), ".local"), true)
 			})
 		}
 		widget.Cell(loadW, true, func() {
-			switch {
-			case !a.Online:
+			if !b.Online {
 				widget.CellText(locales.Offline(), true)
-			case a.Role == "super" && p.solaxBusy():
-				widget.StatusIcon(string(protocol.TaskRunning), false, 11)
-				widget.CellText(locales.AgentBusy(), false)
-			case a.Role == "super":
-				widget.CellText(locales.AgentIdle(), true)
-			default:
-				w, limit := load[a.ID], limitOf(a)
+			} else {
+				w, limit := load[b.ID], limitOf(b)
 				widget.Slots(limit, w.running, false)
 				widget.CellText(fmt.Sprintf("%d/%d", w.running, limit), false).Style(s.FontFeatures("tnum"))
 			}
@@ -391,54 +447,42 @@ func (p *Page) item(a protocol.Agent, load map[string]work, wide bool) {
 	})
 }
 
-func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
-	agent := func() protocol.Agent {
+func (p *Page) botView(rev *ui.Signal[uint64], id string, nav botNav) {
+	bot := func() protocol.Bot {
 		_ = rev.Get()
-		a, _ := p.rem.AgentByID(id)
-		return a
+		b, _ := p.rem.BotByID(id)
+		return b
 	}
-	label := func() string { return p.rem.AgentLabel(agent()) }
-	super := ui.NewMemo(func() bool { return agent().Role == "super" })
-	toList := func() { p.open(route.Agents) }
+	label := func() string { return p.rem.BotLabel(bot()) }
 
-	widget.ShowPage(widget.PageSpec{
-		Icon: icon.Agent, TitleFunc: label, Parent: locales.NavAgents(), ToParent: toList,
+	renderPage(nav.embedded, widget.PageSpec{
+		Icon: icon.Bot, TitleFunc: label, Parent: locales.NavBots(), ToParent: nav.toList,
 		Lead: func() {
 			ui.Dynamic(func() {
-				a := agent()
-				widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemPage)
+				b := bot()
+				widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemPage)
 			})
 		},
 		Facts: func() {
 			ui.Dynamic(func() {
-				a := agent()
+				b := bot()
 				facts := []func(){
-					func() { widget.Fact(icon.Runtime(a.Runtime), string(a.Runtime), false) },
-					func() { widget.FactLink(icon.Machine, a.Machine, func() { p.open(route.Machine(a.MachineID)) }) },
+					func() { widget.Fact(icon.Runtime(b.Runtime), string(b.Runtime), false) },
+					func() { widget.FactLink(icon.Machine, b.Machine, func() { p.open(route.Machine(b.MachineID)) }) },
 				}
-				if a.Role == "super" {
-					facts = append([]func(){func() { widget.Chip(locales.NavChat(), widget.MarkAccent) }}, facts...)
-				}
-				widget.Facts(a.Online, facts...)
-			})
-		},
-		Actions: func() {
-			ui.Show(func() bool { return !super.Get() }, func() {
-				widget.Button(locales.AgentMakeSolax(), widget.PlainButton, false, func() { p.makeSuper(id) })
+				widget.Facts(b.Online, facts...)
 			})
 		},
 		Float: func() {
 			ui.Show(p.draft.dirty, func() {
-				widget.SaveBar(p.draft.busy.Get, p.draft.revert, func() { p.saveDraft(agent()) })
+				widget.SaveBar(p.draft.busy.Get, p.draft.revert, func() { p.saveDraft(bot()) })
 			})
 		},
 	}, func() {
-		ui.Show(func() bool { return !super.Get() }, func() {
-			p.nowView(rev, agent)
-			widget.Section("routing", widget.SectionSpec{Title: locales.SectionRouting()}, func() {
-				widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
-					widget.TextArea(p.draft.desc, locales.FieldDescPlaceholder(), 52)
-				})
+		p.nowView(rev, bot)
+		widget.Section("routing", widget.SectionSpec{Title: locales.SectionRouting()}, func() {
+			widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
+				widget.TextArea(p.draft.desc, locales.FieldDescPlaceholder(), 52)
 			})
 		})
 
@@ -446,21 +490,21 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 			widget.Row("model", locales.FieldModel(), "", func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
 					ui.Dynamic(func() {
-						a := agent()
-						models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+						b := bot()
+						models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
 						widget.ModelField(p.draft.model, models, locales.ModelDefault())
 					})
 				})
 			})
 			widget.Row("effort", locales.FieldEffort(), "", func() {
 				ui.Dynamic(func() {
-					a := agent()
-					models := p.rem.RuntimeModels(a.MachineID, a.Machine, a.Runtime)
+					b := bot()
+					models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
 					curModel := strings.TrimSpace(p.draft.model.Get())
 					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(p.effort.value, effortChoices(a.Runtime, models, curModel, p.effort.base.Peek()), effortLabel, func(next string) {
+						widget.Choose(p.effort.value, effortChoices(b.Runtime, models, curModel, p.effort.base.Peek()), effortLabel, func(next string) {
 							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
-								p.saveEffort(agent())
+								p.saveEffort(bot())
 							}
 						})
 					})
@@ -480,34 +524,38 @@ func (p *Page) agentView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 		widget.Section("remove", widget.SectionSpec{}, func() {
 			ui.Dynamic(func() {
 				name := label()
-				widget.Row("remove", locales.RemoveTitle(name), locales.AgentRemoveDetail(name), func() {
-					widget.Button(locales.AgentRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
+				widget.Row("remove", locales.RemoveTitle(name), locales.BotRemoveDetail(name), func() {
+					widget.Button(locales.BotRemove(), widget.RemoveButton, false, func() { p.askRemove(id, name, nav) })
 				})
 			})
 		})
 	})
 }
 
-func (p *Page) taskAgentID(j protocol.Task) string {
-	if j.AgentID != "" {
-		return j.AgentID
+func (p *Page) taskBotID(j protocol.Task) string {
+	if j.TargetKind == protocol.TargetDirect && j.BotID == "" && j.Bot == "" {
+		return ""
 	}
-	a, _ := p.rem.AgentByName(j.Agent)
-	return a.ID
+	if j.BotID != "" {
+		return j.BotID
+	}
+	if j.Bot != "" {
+		b, _ := p.rem.BotByName(j.Bot)
+		return b.ID
+	}
+	return ""
 }
 
 func (p *Page) tasksOf(id string) []protocol.Task {
-	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool { return p.taskAgentID(j) != id })
+	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool { return p.taskBotID(j) != id })
 }
 
 func projectTag(j protocol.Task) (string, *ui.SVG) { return j.Project, icon.Folder }
 
-// nowView shows how many tasks the agent runs out of its Max concurrent, sets
-// the limit, and lists the tasks that run or wait.
-func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
+func (p *Page) nowView(rev *ui.Signal[uint64], bot func() protocol.Bot) {
 	active := func() []protocol.Task {
 		_ = rev.Get()
-		list, _ := tasklist.Split(p.tasksOf(agent().ID))
+		list, _ := tasklist.Split(p.tasksOf(bot().ID))
 		return list
 	}
 	running := ui.NewMemo(func() bool { return tasklist.Running(active()) })
@@ -535,53 +583,45 @@ func (p *Page) nowView(rev *ui.Signal[uint64], agent func() protocol.Agent) {
 			})
 			ui.Text(locales.FieldMaxConcurrent()).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			widget.Stepper(p.limit.value, 1, max(maxLimit, p.limit.base.Peek()), p.limit.busy.Get, func(int) {
-				p.saveMaxConcurrent(agent())
+				p.saveMaxConcurrent(bot())
 			})
 		})
 		ui.Dynamic(func() { tasklist.Rows(active(), projectTag, tick, p.open) })
 	})
 }
 
-func (p *Page) makeSuper(id string) {
-	yes := true
-	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		_, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{Super: &yes})
-		return p.rem.ReloadSetup, err
-	}, nil)
-}
-
-func (p *Page) askRemove(rt *ui.Router, id, name string) {
+func (p *Page) askRemove(id, name string, nav botNav) {
 	p.confirm.Ask(widget.Question{
-		Title: locales.AgentRemoveQuestion(name), Detail: locales.AgentRemoveDetail(name),
-		Action: locales.AgentRemove(), Destroy: true,
+		Title: locales.BotRemoveQuestion(name), Detail: locales.BotRemoveDetail(name),
+		Action: locales.BotRemove(), Destroy: true,
 		Run: func() {
 			p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
 				return func() {
-					if rt != nil && ui.Untrack(func() string { return rt.Query("id") }) == id {
-						rt.Replace(route.Agents)
+					if nav.afterRemove != nil {
+						nav.afterRemove(id)
 					}
 					p.rem.ReloadSetup()
-				}, c.DeleteAgent(ctx, id)
+				}, c.DeleteBot(ctx, id)
 			}, nil)
 		},
 	})
 }
 
-func (p *Page) saveEffort(a protocol.Agent) {
+func (p *Page) saveEffort(b protocol.Bot) {
 	ef := &p.effort
-	id, value := a.ID, ef.value.Peek()
+	id, value := b.ID, ef.value.Peek()
 	ef.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{Effort: &value})
+		updated, err := c.UpdateBot(ctx, id, protocol.UpdateBotRequest{Effort: &value})
 		return func() {
-			p.rem.UpsertAgent(updated)
-			if p.effort.agent == id {
+			p.rem.UpsertBot(updated)
+			if p.effort.bot == id {
 				p.effort.base.Set(value)
 				p.effort.value.Set(value)
 			}
 		}, err
 	}, func(err error) {
-		if p.effort.agent != id {
+		if p.effort.bot != id {
 			return
 		}
 		p.effort.busy.Set(false)
@@ -591,24 +631,24 @@ func (p *Page) saveEffort(a protocol.Agent) {
 	})
 }
 
-func (p *Page) saveMaxConcurrent(a protocol.Agent) {
+func (p *Page) saveMaxConcurrent(b protocol.Bot) {
 	lim := &p.limit
-	id, n := a.ID, lim.value.Peek()
+	id, n := b.ID, lim.value.Peek()
 	if n == lim.base.Peek() || lim.busy.Peek() {
 		return
 	}
 	lim.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, id, protocol.UpdateAgentRequest{MaxConcurrent: &n})
+		updated, err := c.UpdateBot(ctx, id, protocol.UpdateBotRequest{MaxConcurrent: &n})
 		return func() {
-			p.rem.UpsertAgent(updated)
-			if p.limit.agent == id {
+			p.rem.UpsertBot(updated)
+			if p.limit.bot == id {
 				p.limit.base.Set(n)
 				p.limit.value.Set(n)
 			}
 		}, err
 	}, func(err error) {
-		if p.limit.agent != id {
+		if p.limit.bot != id {
 			return
 		}
 		p.limit.busy.Set(false)
@@ -618,13 +658,13 @@ func (p *Page) saveMaxConcurrent(a protocol.Agent) {
 	})
 }
 
-func (p *Page) saveDraft(a protocol.Agent) {
+func (p *Page) saveDraft(b protocol.Bot) {
 	ed := &p.draft
-	id := a.ID
+	id := b.ID
 	model := strings.TrimSpace(ed.model.Peek())
 	desc := strings.TrimSpace(ed.desc.Peek())
 	instr := strings.TrimSpace(ed.instr.Peek())
-	var req protocol.UpdateAgentRequest
+	var req protocol.UpdateBotRequest
 	if ed.model.Peek() != ed.baseModel.Peek() {
 		req.Model = &model
 	}
@@ -636,10 +676,10 @@ func (p *Page) saveDraft(a protocol.Agent) {
 	}
 	ed.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		updated, err := c.UpdateAgent(ctx, id, req)
+		updated, err := c.UpdateBot(ctx, id, req)
 		return func() {
-			p.rem.UpsertAgent(updated)
-			if p.draft.agent == id {
+			p.rem.UpsertBot(updated)
+			if p.draft.bot == id {
 				p.draft.baseModel.Set(updated.Model)
 				p.draft.model.Set(updated.Model)
 				p.draft.baseDesc.Set(updated.Description)
@@ -657,7 +697,7 @@ type formKey struct {
 	machine, runtime string
 }
 
-func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
+func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 	f := &p.form
 	ui.Watch(func() formKey {
 		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get()}
@@ -682,26 +722,21 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	}
 	leave := func() {
 		f.clear(f.machine.Peek())
-		if rt != nil && rt.CanGoBack() {
-			rt.Back()
-			return
+		if nav.leaveNew != nil {
+			nav.leaveNew()
 		}
-		p.open(route.Agents)
 	}
 
-	widget.ShowPage(widget.PageSpec{
-		Icon: icon.Agent, Title: locales.NewAgent(), Sub: locales.NewAgentHelp(),
-		Parent: locales.NavAgents(), ToParent: func() { p.open(route.Agents) },
+	renderPage(nav.embedded, widget.PageSpec{
+		Icon: icon.Bot, Title: locales.NewBot(), Sub: locales.NewBotHelp(),
+		Parent: locales.NavBots(), ToParent: nav.toList,
 	}, func() {
-		widget.Section("agent", widget.SectionSpec{}, func() {
+		widget.Section("bot", widget.SectionSpec{}, func() {
 			widget.Row("name", locales.FieldName(), locales.FieldNameHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "coder") })
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "reviewer") })
 			})
 			widget.StackRow("desc", locales.FieldDesc(), locales.FieldDescHelp(), func() {
 				widget.TextArea(f.desc, locales.FieldDescPlaceholder(), 52)
-			})
-			widget.Row("super", locales.AgentMakeSolax(), locales.FieldSuperHelp(), func() {
-				ui.Switch(f.super, "").Label(locales.AgentMakeSolax())
 			})
 		})
 
@@ -731,16 +766,14 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 					})
 				})
 			})
-			ui.Show(func() bool { return !f.super.Get() }, func() {
-				widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
-					widget.Stepper(f.limit, 1, maxLimit, nil, nil)
-				})
+			widget.Row("max-concurrent", locales.FieldMaxConcurrent(), locales.FieldMaxConcurrentHelp(), func() {
+				widget.Stepper(f.limit, 1, maxLimit, nil, nil)
 			})
 		})
 
 		widget.Section("session", widget.SectionSpec{Title: locales.SectionSession(), Footer: func() {
 			widget.Button(locales.Cancel(), widget.PlainButton, false, leave)
-			widget.Button(locales.AgentAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt) })
+			widget.Button(locales.BotAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(nav) })
 		}}, func() {
 			widget.Row("model", locales.FieldModel(), locales.FieldModelHelp(), func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
@@ -769,8 +802,6 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	})
 }
 
-// runtimeTile is one runtime that the machine reported. A runtime that the
-// machine cannot run shows its problem and cannot be picked.
 func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 	k := string(pr.Kind)
 	note := pr.Version
@@ -807,25 +838,22 @@ func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 	}
 }
 
-func (p *Page) add(rt *ui.Router) {
+func (p *Page) add(nav botNav) {
 	f := &p.form
-	req := protocol.CreateAgentRequest{
+	req := protocol.CreateBotRequest{
 		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: protocol.Kind(f.runtime.Peek()),
 		Model: strings.TrimSpace(f.model.Peek()), Effort: strings.TrimSpace(f.effort.Peek()),
-		Description: strings.TrimSpace(f.desc.Peek()), Super: f.super.Peek(),
+		Description: strings.TrimSpace(f.desc.Peek()), MaxConcurrent: f.limit.Peek(),
 		Instructions: strings.TrimSpace(f.instructions.Peek()),
-	}
-	if !f.super.Peek() {
-		req.MaxConcurrent = f.limit.Peek()
 	}
 	f.busy.Set(true)
 	p.rem.Do(func(ctx context.Context, c *client.Client) (func(), error) {
-		a, err := c.CreateAgent(ctx, req)
+		b, err := c.CreateBot(ctx, req)
 		return func() {
 			f.clear(req.Machine)
-			p.rem.UpsertAgent(a)
-			if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
-				rt.Replace(route.Agent(a.ID))
+			p.rem.UpsertBot(b)
+			if nav.afterAdd != nil {
+				nav.afterAdd(b.ID)
 			}
 			p.rem.ReloadSetup()
 		}, err

@@ -20,10 +20,11 @@ func (s *Shell) TaskEnded(j protocol.Task, notify bool) {
 	if !s.mark(j.ID, j.UpdatedAt, notify) || !notify || s.focused || j.State == protocol.TaskCancelled {
 		return
 	}
-	title, body := locales.NotifyDone(j.Agent), j.Title
+	label := j.TargetLabel()
+	title, body := locales.NotifyDone(label), j.Title
 	body = j.Label(body)
 	if j.State == protocol.TaskFailed {
-		title = locales.NotifyFailed(j.Agent)
+		title = locales.NotifyFailed(label)
 		if j.Error != "" {
 			body += ": " + text.Clip(j.Error, 140)
 		}

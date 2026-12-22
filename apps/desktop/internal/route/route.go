@@ -6,15 +6,43 @@ import (
 )
 
 const (
+	Home       = "/home"
 	Chat       = "/chat"
+	Sessions   = "/sessions"
+	NewSession = "/sessions/new"
 	Workflows  = "/workflows"
-	Agents     = "/agents"
-	NewAgent   = "/agents?new=1"
+	Bots       = "/bots"
+	NewBot     = "/bots?new=1"
 	Projects   = "/projects"
 	NewProject = "/projects?new=1"
 	Machines   = "/machines"
 	Settings   = "/settings"
 )
+
+const (
+	SettingsAppearance = "appearance"
+	SettingsServer     = "server"
+	SettingsMachines   = "machines"
+	SettingsBots       = "bots"
+	SettingsProjects   = "projects"
+	SettingsWorkflows  = "workflows"
+	SettingsArchive    = "archive"
+)
+
+func SettingsSection(section string) string {
+	if section == "" {
+		return Settings
+	}
+	return Settings + "?section=" + url.QueryEscape(section)
+}
+
+func SettingsSectionOf(loc string) string {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != Settings {
+		return ""
+	}
+	return u.Query().Get("section")
+}
 
 const chatPrefix = "/chat/"
 
@@ -60,10 +88,33 @@ func lastPart(path, prefix string) (string, bool) {
 	return v, true
 }
 
-func Agent(id string) string { return "/agents?id=" + url.QueryEscape(id) }
+func Bot(id string) string { return "/bots?id=" + url.QueryEscape(id) }
 
-// NewAgentOn is the form for a new agent, with machine picked.
-func NewAgentOn(machine string) string { return NewAgent + "&machine=" + url.QueryEscape(machine) }
+// NewBotOn is the form for a new bot, with machine picked.
+func NewBotOn(machine string) string { return NewBot + "&machine=" + url.QueryEscape(machine) }
+
+func NewSessionIn(projectID string) string {
+	if projectID == "" {
+		return NewSession
+	}
+	return NewSession + "?project=" + url.QueryEscape(projectID)
+}
+
+func NewSessionProject(loc string) string {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != NewSession {
+		return ""
+	}
+	return u.Query().Get("project")
+}
+
+func ProjectID(loc string) string {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != Projects {
+		return ""
+	}
+	return u.Query().Get("id")
+}
 
 func Project(id string) string { return "/projects?id=" + url.QueryEscape(id) }
 

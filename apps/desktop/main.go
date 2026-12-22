@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/activity"
-	"github.com/austiecodes/solax/apps/desktop/internal/feature/agents"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/bots"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/chat"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/home"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/launcher"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/machines"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
@@ -68,107 +68,85 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	}
 	confirm := &widget.Confirm{}
 
+	projectsPage := projects.New(rem, confirm, sh.Open, store)
+	projectsPage.SetOpenSession(sh.OpenSession)
+	newSession := func() {
+		loc := sh.Location()
+		projectID := route.ProjectID(loc)
+		if projectID == "" {
+			projectID = route.NewSessionProject(loc)
+		}
+		if projectID == "" {
+			if taskID, ok := route.TaskID(loc); ok {
+				if task, ok := rem.Task(taskID); ok {
+					projectID = task.ProjectID
+				}
+			}
+		}
+		projectsPage.NewSession(projectID)
+	}
+	addProject := func() {
+		sh.Open(route.NewProject)
+	}
+
+	homePage := home.New(rem, home.Actions{
+		NewSession: newSession,
+		AddProject: addProject,
+		Open:       sh.Open,
+		Run:        sh.Run,
+	})
+	sh.Add(shell.Main, route.Home, homePage.View)
+
 	chatPage := chat.New(rem, sh.Open)
 	side := activity.New(rem, inb, store, sh.Open)
 	sh.Add(shell.Main, "/chat", chatPage.View)
 	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
-	sh.AddSidebarView(shell.SidebarView{
-		ID:     "chats",
-		Group:  shell.RailWork,
-		Action: "nav.chat",
-		Path:   route.Chat,
-		Icon:   icon.NavChat,
-		Badge: func() shell.Badge {
-			if n := side.NeedsCount(); n > 0 {
-				return shell.Badge{Count: n, Mark: widget.MarkWarn}
-			}
-			return shell.Badge{Dot: chatPage.SidebarBusy(), Mark: widget.MarkAccent}
-		},
-		Subtitle: func() string {
-			sc, ac := len(rem.Chats()), side.ActiveCount()
-			if sc == 0 && ac == 0 {
-				return ""
-			}
-			return locales.SideChatsUnifiedSub(sc, ac)
-		},
-		Actions: chatPage.SidebarActions,
-		View: func(shown func(loc string) bool) {
-			chatPage.SidebarSection(shown)
-			ui.Box().Style(s.Height(6), s.NoShrink(true))
-			side.ViewMain(shown)
-		},
-		Dock: side.Dock,
-	})
 	cn.onSwitch(chatPage.Reset)
 	cn.onSwitch(side.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
+	sh.Add(shell.Main, route.Sessions, func(r *ui.Route) {
+		tasks.History(r, rem, sh.OpenSession, newSession)
+	})
 	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
 
 	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
 	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
-	sh.AddSidebarView(shell.SidebarView{
-		ID:       "workflows",
-		Group:    shell.RailWork,
-		Action:   "nav.workflows",
-		Path:     route.Workflows,
-		Icon:     icon.NavWorkflows,
-		Badge:    func() shell.Badge { return shell.Badge{Dot: workflowsPage.SidebarWaiting(), Mark: widget.MarkWarn} },
-		Subtitle: workflowsPage.SidebarSubtitle,
-		Actions:  workflowsPage.SidebarActions,
-		OnSelect: rem.ReloadWorkflows,
-		View:     workflowsPage.Sidebar,
-	})
 	sh.OnRoute(workflowsPage.Entered)
 	cn.onSwitch(workflowsPage.Reset)
 
-	agentsPage := agents.New(rem, confirm, sh.Open)
-	sh.Add(shell.Main, "/agents", agentsPage.View)
-	sh.AddSidebarView(shell.SidebarView{
-		ID:       "agents",
-		Group:    shell.RailSetup,
-		Action:   "nav.agents",
-		Path:     route.Agents,
-		Icon:     icon.NavAgents,
-		Subtitle: agentsPage.SidebarSubtitle,
-		Actions:  agentsPage.SidebarActions,
-		View:     agentsPage.Sidebar,
-	})
-	cn.onSwitch(agentsPage.Reset)
+	botsPage := bots.New(rem, confirm, sh.Open)
+	sh.Add(shell.Main, route.Bots, botsPage.View)
+	cn.onSwitch(botsPage.Reset)
 
-	projectsPage := projects.New(rem, confirm, sh.Open)
-	sh.Add(shell.Main, "/projects", projectsPage.View)
+	sh.Add(shell.Main, route.Projects, projectsPage.View)
+	cn.onSwitch(projectsPage.Reset)
+
+	machinesPage := machines.New(rem, confirm, sh.Open)
+	sh.Add(shell.Main, route.Machines, machinesPage.View)
+	cn.onSwitch(machinesPage.Reset)
+
+	// Single clean Explorer sidebar: quiet Needs-you strip (hidden when empty)
+	// above machine-grouped Projects and their Sessions.
 	sh.AddSidebarView(shell.SidebarView{
 		ID:       "projects",
-		Group:    shell.RailSetup,
+		Group:    shell.RailWork,
 		Action:   "nav.projects",
 		Path:     route.Projects,
 		Icon:     icon.NavProjects,
 		Subtitle: projectsPage.SidebarSubtitle,
 		Actions:  projectsPage.SidebarActions,
-		View:     projectsPage.Sidebar,
+		View: func(shown func(loc string) bool) {
+			side.NeedsYouStrip(shown)
+			projectsPage.Sidebar(shown)
+		},
 	})
-	cn.onSwitch(projectsPage.Reset)
-
-	machinesPage := machines.New(rem, confirm, sh.Open)
-	sh.Add(shell.Main, "/machines", machinesPage.View)
-	sh.AddSidebarView(shell.SidebarView{
-		ID:       "machines",
-		Group:    shell.RailSetup,
-		Action:   "nav.machines",
-		Path:     route.Machines,
-		Icon:     icon.NavMachines,
-		Badge:    func() shell.Badge { return shell.Badge{Count: machinesPage.SidebarPending(), Mark: widget.MarkWarn} },
-		Subtitle: machinesPage.SidebarSubtitle,
-		Actions:  machinesPage.SidebarActions,
-		View:     machinesPage.Sidebar,
-	})
-	cn.onSwitch(machinesPage.Reset)
-
-	sh.SetDefaultView("chats")
-	sh.OnNewTab(chatPage.NewChat)
+	sh.SetDefaultView("projects")
+	sh.Handle("session.new", newSession)
+	sh.OnNewTab(newSession)
 
 	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
 		ChangeProfile: cn.changeProfile,
@@ -176,7 +154,49 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		CheckLocal:    func() { go cn.checkLocal() },
 	})
 	cn.settings.AddSection("look", locales.Look, sh.LookView)
-	sh.Add(shell.Main, "/settings", cn.settings.View)
+	cn.settings.AddPanel(settings.Panel{
+		ID:       route.SettingsMachines,
+		Group:    settings.GroupWorkspace,
+		Icon:     icon.Machine,
+		Title:    locales.NavMachines,
+		Keywords: func() string { return "machines daemon pairing approve runtime cli " + locales.NavMachines() },
+		Badge:    rem.PendingMachines,
+		View:     machinesPage.EmbeddedView,
+	})
+	cn.settings.AddPanel(settings.Panel{
+		ID:       route.SettingsBots,
+		Group:    settings.GroupWorkspace,
+		Icon:     icon.Bot,
+		Title:    locales.NavBots,
+		Keywords: func() string { return "bots persona instructions model effort concurrency " + locales.NavBots() },
+		View:     botsPage.EmbeddedView,
+	})
+	cn.settings.AddPanel(settings.Panel{
+		ID:       route.SettingsProjects,
+		Group:    settings.GroupWorkspace,
+		Icon:     icon.Folder,
+		Title:    locales.NavProjects,
+		Keywords: func() string { return "projects folder workspace path " + locales.NavProjects() },
+		View:     projectsPage.EmbeddedView,
+	})
+	cn.settings.AddPanel(settings.Panel{
+		ID:       route.SettingsWorkflows,
+		Group:    settings.GroupWorkspace,
+		Icon:     icon.Workflow,
+		Title:    locales.NavWorkflows,
+		Keywords: func() string { return "workflows scripts runs saved " + locales.NavWorkflows() },
+		OnSelect: rem.ReloadWorkflows,
+		View:     workflowsPage.EmbeddedView,
+	})
+	cn.settings.AddPanel(settings.Panel{
+		ID:       route.SettingsArchive,
+		Group:    settings.GroupHistory,
+		Icon:     icon.Chat,
+		Title:    locales.ArchivedChats,
+		Keywords: func() string { return "archived chats history read only " + locales.ArchivedChats() },
+		View:     chatPage.ArchivedListView,
+	})
+	sh.Add(shell.Main, route.Settings, cn.settings.View)
 	cn.onSwitch(cn.settings.Reset)
 
 	launch := launcher.New(rem, inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles, Open: sh.Open})

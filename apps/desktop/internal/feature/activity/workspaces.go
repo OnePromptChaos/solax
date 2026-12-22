@@ -31,30 +31,30 @@ type tile struct {
 	flag           widget.Mark
 }
 
-type filterAgent struct {
+type filterTarget struct {
 	id, name, machine string
 	runtime           protocol.Kind
 }
 
-func (sb *Sidebar) filterAgents() []filterAgent {
-	var out []filterAgent
+func (sb *Sidebar) filterTargets() []filterTarget {
+	var out []filterTarget
 	seenID := map[string]bool{}
 	names := map[string]int{}
-	for _, a := range sb.rem.Agents() {
-		if a.Role == "super" {
-			continue
-		}
-		seenID[a.ID] = true
-		names[a.Name]++
-		out = append(out, filterAgent{id: a.ID, name: a.Name, machine: a.Machine, runtime: a.Runtime})
+	for _, b := range sb.rem.Bots() {
+		seenID[b.ID] = true
+		names[b.Name]++
+		out = append(out, filterTarget{id: b.ID, name: b.Name, machine: b.Machine, runtime: b.Runtime})
 	}
 	for _, j := range sb.rem.Tasks() {
-		if j.Agent == "" || (j.AgentID != "" && seenID[j.AgentID]) || (j.AgentID == "" && names[j.Agent] != 0) {
+		label := j.TargetLabel()
+		if label == "" || (j.BotID != "" && seenID[j.BotID]) || (j.BotID == "" && names[label] != 0) {
 			continue
 		}
-		seenID[j.AgentID] = true
-		names[j.Agent]++
-		out = append(out, filterAgent{id: j.AgentID, name: j.Agent})
+		if j.BotID != "" {
+			seenID[j.BotID] = true
+		}
+		names[label]++
+		out = append(out, filterTarget{id: j.BotID, name: label, runtime: j.Runtime})
 	}
 	for i := range out {
 		a := &out[i]
@@ -65,11 +65,11 @@ func (sb *Sidebar) filterAgents() []filterAgent {
 	return out
 }
 
-func (sb *Sidebar) resolveAgent(key string) (id, name string) {
+func (sb *Sidebar) resolveTarget(key string) (id, name string) {
 	if key == "" {
 		return "", ""
 	}
-	for _, a := range sb.filterAgents() {
+	for _, a := range sb.filterTargets() {
 		if a.id == key {
 			return a.id, a.name
 		}
@@ -84,7 +84,7 @@ func (sb *Sidebar) tiles(l work.Lists) []tile {
 	return sb.workspaceTiles(l, "", "")
 }
 
-func (sb *Sidebar) workspaceTiles(l work.Lists, agentID, agentName string) []tile {
+func (sb *Sidebar) workspaceTiles(l work.Lists, botID, targetName string) []tile {
 	all := tile{name: locales.SideAll()}
 	at := map[string]int{}
 	var out []tile
@@ -93,7 +93,7 @@ func (sb *Sidebar) workspaceTiles(l work.Lists, agentID, agentName string) []til
 		out = append(out, tile{id: p.ID, name: p.Name, tip: locales.DirOn(p.Path, p.Machine)})
 	}
 	for _, j := range sb.rem.Tasks() {
-		if !work.TaskMatchesAgent(j, agentID, agentName) {
+		if !work.TaskMatchesTarget(j, botID, targetName) {
 			continue
 		}
 		all.tasks++
@@ -109,7 +109,7 @@ func (sb *Sidebar) workspaceTiles(l work.Lists, agentID, agentName string) []til
 			out[i].working++
 		}
 	}
-	scoped := l.ByAgent(agentID, agentName)
+	scoped := l.ByTarget(botID, targetName)
 	items := slices.Concat(scoped.Needs, scoped.Working, scoped.Ended)
 	for i := range out {
 		t := &out[i]
@@ -133,13 +133,13 @@ func (sb *Sidebar) workspaceTiles(l work.Lists, agentID, agentName string) []til
 	return append([]tile{all}, out...)
 }
 
-func (sb *Sidebar) agentTiles(l work.Lists, projectID string) []tile {
+func (sb *Sidebar) targetTiles(l work.Lists, projectID string) []tile {
 	all := tile{name: locales.SideAll(), isAgent: true}
-	agents := sb.filterAgents()
-	atName := make(map[string]int, len(agents))
-	atID := make(map[string]int, len(agents))
-	out := make([]tile, 0, len(agents))
-	for _, a := range agents {
+	targets := sb.filterTargets()
+	atName := make(map[string]int, len(targets))
+	atID := make(map[string]int, len(targets))
+	out := make([]tile, 0, len(targets))
+	for _, a := range targets {
 		tip := ""
 		switch {
 		case a.runtime != "" && a.machine != "":
@@ -168,10 +168,10 @@ func (sb *Sidebar) agentTiles(l work.Lists, projectID string) []tile {
 			all.working++
 		}
 		idx, ok := -1, false
-		if j.AgentID != "" {
-			idx, ok = atID[j.AgentID]
+		if j.BotID != "" {
+			idx, ok = atID[j.BotID]
 		} else {
-			idx, ok = atName[j.Agent]
+			idx, ok = atName[j.TargetLabel()]
 		}
 		if !ok {
 			continue
@@ -186,7 +186,7 @@ func (sb *Sidebar) agentTiles(l work.Lists, projectID string) []tile {
 	for i := range out {
 		t := &out[i]
 		for _, it := range items {
-			if !it.ByAgent(t.agentID, t.name) {
+			if !it.ByTarget(t.agentID, t.name) {
 				continue
 			}
 			if at := it.At(); at.After(t.at) {
@@ -207,22 +207,22 @@ func (sb *Sidebar) agentTiles(l work.Lists, projectID string) []tile {
 
 func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, agID, agName string) {
 	hasProjects := len(sb.rem.Projects()) > 0
-	hasAgents := len(sb.filterAgents()) > 0
-	if !hasProjects && !hasAgents {
+	hasTargets := len(sb.filterTargets()) > 0
+	if !hasProjects && !hasTargets {
 		return
 	}
 	tab := sb.tab.Get()
-	if tab == tabAgents && !hasAgents {
+	if tab == tabAgents && !hasTargets {
 		tab = tabWorkspaces
 	} else if tab != tabAgents && !hasProjects {
 		tab = tabAgents
 	}
 	hasAg := agName != ""
 
-	if hasProjects && hasAgents {
+	if hasProjects && hasTargets {
 		sb.filterHeader(tab, hasProj, hasAg)
 	} else if tab == tabAgents {
-		heading("agents-filter", locales.NavAgents(), 0)
+		heading("agents-filter", locales.NavBots(), 0)
 	} else {
 		heading("spaces", locales.SideWorkspaces(), 0)
 	}
@@ -233,7 +233,7 @@ func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, 
 	var keyPrefix string
 	var onPick func(string)
 	if tab == tabAgents {
-		tiles = sb.agentTiles(all, proj.ID)
+		tiles = sb.targetTiles(all, proj.ID)
 		selected = cmp.Or(agID, agName)
 		openSig = sb.agentsOpen
 		keyPrefix = "agents"
@@ -278,8 +278,8 @@ func (sb *Sidebar) filters(all work.Lists, proj protocol.Project, hasProj bool, 
 	})
 
 	if tab == tabWorkspaces && hasAg {
-		ag, _ := sb.rem.AgentByID(agID)
-		activeFilterChip("active-agent", icon.Runtime(ag.Runtime), agName, func() { sb.setAgent("") })
+		b, _ := sb.rem.BotByID(agID)
+		activeFilterChip("active-agent", icon.Runtime(b.Runtime), agName, func() { sb.setAgent("") })
 	} else if tab == tabAgents && hasProj {
 		activeFilterChip("active-space", icon.Folder, proj.Name, func() { sb.setSpace("") })
 	}
@@ -290,7 +290,7 @@ func (sb *Sidebar) filterHeader(tab string, hasProj, hasAg bool) {
 		s.Height(26), s.Margin(4, 0, 2, 0), s.Padding(0, 2, 0, 2), s.Gap(2), s.Align(s.Center),
 	).Children(func() {
 		filterTabButton("tab-spaces", locales.SideWorkspaces(), locales.SideFilterWorkspaces(), tab == tabWorkspaces, hasProj, func() { sb.setTab(tabWorkspaces) })
-		filterTabButton("tab-agents", locales.NavAgents(), locales.SideFilterAgents(), tab == tabAgents, hasAg, func() { sb.setTab(tabAgents) })
+		filterTabButton("tab-agents", locales.NavBots(), locales.SideFilterBots(), tab == tabAgents, hasAg, func() { sb.setTab(tabAgents) })
 	})
 }
 

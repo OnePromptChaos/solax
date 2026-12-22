@@ -100,7 +100,7 @@ func TestLists(t *testing.T) {
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
 	f.has(t, locales.SideNeedsYou(), "fix-until-pass", locales.TagAsks(), "Review the auth change", locales.TagFailed(),
-		locales.SideWorking(), "Add a README to the repo", "2:00", "coder · solax",
+		locales.SideWorking(), "Add a README to the repo", "2:00", "claude · solax",
 		locales.SideToday(), "You are doing a README pass", "update-and-review")
 
 	f.click(t, "Review the auth change")
@@ -123,9 +123,9 @@ func TestRunTasks(t *testing.T) {
 	now := midday()
 	snap := remote.Snapshot{
 		Tasks: []protocol.Task{
-			{ID: "k1", Agent: "coder", Title: "Update the CLI help", State: "running", WorkflowID: "w1", CreatedAt: now.Add(-3 * time.Minute)},
-			{ID: "k2", Agent: "reviewer", Title: "Review the help text", State: "queued", WorkflowID: "w1", CreatedAt: now.Add(-time.Minute)},
-			{ID: "k3", Agent: "coder", Title: "Old step", State: "done", WorkflowID: "w2", CreatedAt: now.Add(-time.Hour)},
+			{ID: "k1", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Update the CLI help", State: "running", WorkflowID: "w1", CreatedAt: now.Add(-3 * time.Minute)},
+			{ID: "k2", TargetKind: protocol.TargetBot, Bot: "reviewer", Title: "Review the help text", State: "queued", WorkflowID: "w1", CreatedAt: now.Add(-time.Minute)},
+			{ID: "k3", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Old step", State: "done", WorkflowID: "w2", CreatedAt: now.Add(-time.Hour)},
 		},
 		Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
 			{ID: "w1", Title: "update-and-review", State: "running", CreatedAt: now.Add(-4 * time.Minute)},
@@ -149,7 +149,7 @@ func TestRunTasks(t *testing.T) {
 func TestWorkspaces(t *testing.T) {
 	now := midday()
 	snap := remotetest.Snapshot(now)
-	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", Agent: "coder", Title: "Fix the build", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute)})
+	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Fix the build", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute)})
 	f := open(t, snap)
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
@@ -187,22 +187,22 @@ func TestWorkspaces(t *testing.T) {
 	f.has(t, locales.SideEmptyIn("solax"), "Review the auth change")
 }
 
-func TestAgentFilterAndCombination(t *testing.T) {
+func TestBotFilterAndCombination(t *testing.T) {
 	now := midday()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks = append(snap.Tasks, protocol.Task{
-		ID: "tsk_4", AgentID: "a3", Agent: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
+		ID: "tsk_4", TargetKind: protocol.TargetBot, BotID: "b3", Bot: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
 	})
 	f := open(t, snap)
 	f.tt.Frame()
 
-	f.click(t, locales.SideFilterAgents())
+	f.click(t, locales.SideFilterBots())
 	f.has(t, "coder", "reviewer")
 	f.click(t, "reviewer")
 	f.has(t, "Check docs")
 	f.lacks(t, "Add a README to the repo", "You are doing a README pass")
-	if f.s.agent.Peek() != "a3" {
-		t.Fatalf("agent = %q, want a3", f.s.agent.Peek())
+	if f.s.agent.Peek() != "b3" {
+		t.Fatalf("bot = %q, want b3", f.s.agent.Peek())
 	}
 
 	f.click(t, locales.SideFilterWorkspaces())
@@ -216,30 +216,30 @@ func TestAgentFilterAndCombination(t *testing.T) {
 
 	f.click(t, locales.ClearFilter())
 	if f.s.agent.Peek() != "" {
-		t.Fatalf("agent after clear = %q, want empty", f.s.agent.Peek())
+		t.Fatalf("bot after clear = %q, want empty", f.s.agent.Peek())
 	}
 }
 
-func TestSameAgentNameOnTwoMachines(t *testing.T) {
+func TestSameBotNameOnTwoMachines(t *testing.T) {
 	now := midday()
 	snap := remotetest.Snapshot(now)
-	snap.Agents = []protocol.Agent{
-		{ID: "a1", Name: "coder", Machine: "mac"},
-		{ID: "a2", Name: "coder", Machine: "linux"},
+	snap.Bots = []protocol.Bot{
+		{ID: "b1", Name: "coder", Machine: "mac"},
+		{ID: "b2", Name: "coder", Machine: "linux"},
 	}
 	snap.Tasks = []protocol.Task{
-		{ID: "t1", AgentID: "a1", Agent: "coder", Title: "Build on mac", State: "running", CreatedAt: now},
-		{ID: "t2", AgentID: "a2", Agent: "coder", Title: "Build on linux", State: "running", CreatedAt: now},
+		{ID: "t1", TargetKind: protocol.TargetBot, BotID: "b1", Bot: "coder", Title: "Build on mac", State: "running", CreatedAt: now},
+		{ID: "t2", TargetKind: protocol.TargetBot, BotID: "b2", Bot: "coder", Title: "Build on linux", State: "running", CreatedAt: now},
 	}
 	f := open(t, snap)
 	f.tt.Frame()
-	f.click(t, locales.SideFilterAgents())
+	f.click(t, locales.SideFilterBots())
 	f.has(t, "coder · mac", "coder · linux")
 	f.click(t, "coder · linux")
 	f.has(t, "Build on linux")
 	f.lacks(t, "Build on mac")
-	if f.s.agent.Peek() != "a2" {
-		t.Fatalf("selected agent = %q", f.s.agent.Peek())
+	if f.s.agent.Peek() != "b2" {
+		t.Fatalf("selected bot = %q", f.s.agent.Peek())
 	}
 }
 
@@ -269,7 +269,7 @@ func TestShowMore(t *testing.T) {
 	now := midday()
 	var tasks []protocol.Task
 	for i := range endedShown + 2 {
-		tasks = append(tasks, protocol.Task{ID: fmt.Sprintf("t%02d", i), Agent: "coder", Title: fmt.Sprintf("Task %02d", i), State: "done",
+		tasks = append(tasks, protocol.Task{ID: fmt.Sprintf("t%02d", i), TargetKind: protocol.TargetBot, Bot: "coder", Title: fmt.Sprintf("Task %02d", i), State: "done",
 			CreatedAt: now.Add(-time.Duration(i+1) * time.Second)})
 	}
 	f := open(t, remote.Snapshot{Tasks: tasks})
@@ -313,7 +313,7 @@ func TestCollapsibleSectionsAndDock(t *testing.T) {
 	now := midday()
 	snap := remotetest.Snapshot(now)
 	snap.Tasks = append(snap.Tasks, protocol.Task{
-		ID: "tsk_y", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "done",
+		ID: "tsk_y", TargetKind: protocol.TargetBot, Bot: "coder", Project: "solax", ProjectID: "prj_1", State: "done",
 		Title: "Yesterday task", CreatedAt: now.AddDate(0, 0, -1), UpdatedAt: now.AddDate(0, 0, -1),
 	})
 	f := open(t, snap)

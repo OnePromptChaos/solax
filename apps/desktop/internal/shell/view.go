@@ -215,7 +215,7 @@ func (sh *Shell) mainPage(r *ui.Route) {
 		if sh.paneOf(loc) == Detail {
 			sh.panel.open(loc)
 		}
-		sh.main.Peek().Replace(route.Chat)
+		sh.main.Peek().Replace(route.Home)
 	})
 }
 

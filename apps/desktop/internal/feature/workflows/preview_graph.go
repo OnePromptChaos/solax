@@ -703,7 +703,7 @@ func paintCurvePulse(pt *ui.Painter, path *ui.Path, col s.Color, seq int, period
 func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highlighted bool) {
 	step := st
 	mark := p.stepAccentMark(step)
-	as := p.resolveAgent(step.Agent, step.DynamicAgent)
+	as := p.resolveTarget(step.Bot, step.Runtime, step.Machine, step.DynamicBot || step.DynamicRuntime)
 	svg := p.stepIcon(step)
 
 	sub := bpStepSubtitle(step, as)
@@ -838,23 +838,31 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 	})
 }
 
-func bpStepSubtitle(st workflowplan.Step, as agentStatus) string {
+func bpStepSubtitle(st workflowplan.Step, as botStatus) string {
 	switch st.Kind {
 	case workflowplan.KindTask, workflowplan.KindReply:
-		if st.Agent == "" {
+		target := stepTargetLabel(st)
+		if target == "" {
 			return stepKindLabel(st.Kind)
 		}
 		if as.Dynamic {
-			return st.Agent + " · " + locales.WorkflowDynamicAgent()
+			return target + " · " + locales.WorkflowDynamicBot()
+		}
+		if as.Direct {
+			status := locales.Offline()
+			if as.Online {
+				status = locales.Online()
+			}
+			return fmt.Sprintf("%s · %s · %s", as.Runtime, locales.SessionDirectTag(), status)
 		}
 		if as.Found {
 			status := locales.Offline()
 			if as.Online {
 				status = locales.Online()
 			}
-			return fmt.Sprintf("%s · %s · %s", as.Agent.Name, as.Agent.Runtime, status)
+			return fmt.Sprintf("%s · %s · %s", as.Bot.Name, as.Bot.Runtime, status)
 		}
-		return st.Agent + " · " + locales.WorkflowAgentMissing()
+		return target + " · " + locales.WorkflowBotMissing()
 	case workflowplan.KindAsk:
 		if len(st.Options) > 0 {
 			return locales.WorkflowHumanGate() + " · " + locales.WorkflowOptionCount(len(st.Options))
@@ -870,7 +878,7 @@ func bpStepSubtitle(st workflowplan.Step, as agentStatus) string {
 	}
 }
 
-func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
+func bpNodeCornerBadge(st workflowplan.Step, as botStatus) {
 	switch {
 	case st.FanOut:
 		ui.Text("×N").Style(
@@ -882,7 +890,7 @@ func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
 			}),
 		)
 	case st.Kind == workflowplan.KindTask || st.Kind == workflowplan.KindReply:
-		if st.Agent == "" || as.Dynamic {
+		if stepTargetLabel(st) == "" || as.Dynamic {
 			return
 		}
 		online := as.Found && as.Online

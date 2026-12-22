@@ -8,9 +8,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/tasklist"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -23,12 +23,18 @@ import (
 // Page shows the projects: a list at /projects, the page of one project at
 // /projects?id=, and the form for a new project at /projects?new=1.
 type Page struct {
-	rem      *remote.State
-	confirm  *widget.Confirm
-	open     func(loc string)
-	resetSeq *ui.Signal[int]
-	form     form
-	draft    draft
+	rem            *remote.State
+	store          *local.Store
+	confirm        *widget.Confirm
+	open           func(loc string)
+	openSession    func(taskID string)
+	embNew         *ui.Signal[bool]
+	sideLimits     map[string]*ui.Signal[int]
+	resetSeq       *ui.Signal[int]
+	form           form
+	draft          draft
+	browser        *folderBrowser
+	viewers        map[string]*fileViewer
 }
 
 type form struct {
@@ -118,15 +124,38 @@ func (d *draft) revert() {
 	}
 }
 
-// New makes the page. open opens a location: a task in the panel, or a page
-// in the middle.
-func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
-	return &Page{rem: rem, confirm: confirm, open: open, resetSeq: ui.NewSignal(0), form: newForm(), draft: newDraft()}
+func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stores ...*local.Store) *Page {
+	var store *local.Store
+	if len(stores) > 0 {
+		store = stores[0]
+	}
+	return &Page{
+		rem: rem, store: store, confirm: confirm, open: open, resetSeq: ui.NewSignal(0), form: newForm(), draft: newDraft(),
+		openSession: func(id string) { open(route.Task(id)) },
+		embNew:      ui.NewSignal(false),
+		sideLimits:  map[string]*ui.Signal[int]{},
+		browser:     newFolderBrowser(rem, store), viewers: map[string]*fileViewer{},
+	}
+}
+
+func (p *Page) SetOpenSession(open func(taskID string)) {
+	p.openSession = open
+}
+
+func (p *Page) NewSession(projectID string) {
+	if len(p.rem.Projects()) == 0 {
+		p.open(route.NewProject)
+		return
+	}
+	p.open(route.NewSessionIn(projectID))
 }
 
 func (p *Page) Reset() {
 	p.form.clear()
 	p.draft.reset()
+	p.browser.close()
+	p.embNew.Set(false)
+	clear(p.sideLimits)
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
@@ -173,13 +202,27 @@ func (p *Page) View(r *ui.Route) {
 	}, func(k viewKey) {
 		switch {
 		case k.create:
-			p.newView(rt, rev)
+			p.newView(rt, rev, false)
 		case k.id != "":
 			p.projectView(rt, rev, k.id)
 		default:
-			p.listView(rev)
+			p.listView(rev, false)
 		}
 	})
+	p.browser.View()
+}
+
+// EmbeddedView renders Projects management inside the VS Code Settings Editor Tab.
+func (p *Page) EmbeddedView() {
+	rev := widget.Track(p.rem)
+	ui.DynamicOn(p.embNew.Get, func(create bool) {
+		if create {
+			p.newView(nil, rev, true)
+			return
+		}
+		p.listView(rev, true)
+	})
+	p.browser.View()
 }
 
 func find(projects []protocol.Project, id string) (protocol.Project, bool) {
@@ -190,8 +233,11 @@ func find(projects []protocol.Project, id string) (protocol.Project, bool) {
 	return projects[i], true
 }
 
-func (p *Page) tasksIn(pr protocol.Project) []protocol.Task {
+func (p *Page) delegatedTasks(pr protocol.Project) []protocol.Task {
 	return slices.DeleteFunc(slices.Clone(p.rem.Tasks()), func(j protocol.Task) bool {
+		if !p.rem.IsProjectChild(j) {
+			return true
+		}
 		if j.ProjectID != "" {
 			return j.ProjectID != pr.ID
 		}
@@ -204,14 +250,28 @@ const (
 	tasksW = 96
 )
 
-func (p *Page) listView(rev *ui.Signal[uint64]) {
+func renderPage(embedded bool, spec widget.PageSpec, body func()) {
+	if embedded {
+		widget.EmbeddedPage(spec, body)
+		return
+	}
+	widget.ShowPage(spec, body)
+}
+
+func (p *Page) listView(rev *ui.Signal[uint64], embedded bool) {
 	narrow := ui.NewMemo(widget.Narrow)
-	widget.ShowPage(widget.PageSpec{
+	renderPage(embedded, widget.PageSpec{
 		Icon: icon.Folder, Title: locales.NavProjects(), Sub: locales.ProjectsHelp(),
 		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Projects())) },
 		Actions: func() {
 			widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadSetup)
-			widget.Button(locales.NewProject(), widget.PrimaryButton, false, func() { p.open(route.NewProject) })
+			widget.Button(locales.NewProject(), widget.PrimaryButton, false, func() {
+				if embedded {
+					p.embNew.Set(true)
+					return
+				}
+				p.open(route.NewProject)
+			})
 		},
 	}, func() {
 		ui.Dynamic(func() {
@@ -226,7 +286,8 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 			if wide {
 				cols = append(cols, widget.Caption{Text: locales.FieldPath(), W: pathW})
 			}
-			cols = append(cols, widget.Caption{Text: locales.ColTasks(), W: tasksW, End: true})
+			cols = append(cols, widget.Caption{Text: locales.NavChats(), W: tasksW, End: true})
+			sessions := sessionsByProject(p.rem.ProjectSessions(""))
 
 			var order []string
 			byMachine := map[string][]protocol.Project{}
@@ -240,7 +301,7 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 				list := byMachine[machine]
 				widget.Group("machine-"+machine, widget.GroupSpec{Icon: icon.Machine, Title: machine, Count: text.Count(len(list)), Cols: cols}, func() {
 					for _, pr := range list {
-						p.item(pr, wide)
+						p.item(pr, sessions[pr.ID], wide)
 					}
 				})
 				cols = nil
@@ -249,10 +310,13 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 	})
 }
 
-func (p *Page) item(pr protocol.Project, wide bool) {
-	tasks := p.tasksIn(pr)
-	active, _ := tasklist.Split(tasks)
-	running := len(slices.DeleteFunc(active, func(j protocol.Task) bool { return j.State != protocol.TaskRunning }))
+func (p *Page) item(pr protocol.Project, sessions []protocol.Task, wide bool) {
+	running := 0
+	for _, j := range sessions {
+		if j.State == protocol.TaskRunning {
+			running++
+		}
+	}
 	widget.Item(pr.ID, pr.Name, func() { p.open(route.Project(pr.ID)) }, func() {
 		widget.Emblem(icon.Folder, pr.Online, widget.EmblemRow)
 		widget.Lines(pr.Name, func() {
@@ -271,12 +335,17 @@ func (p *Page) item(pr protocol.Project, wide bool) {
 				widget.CellText(locales.RunningCount(running), false)
 				return
 			}
-			widget.CellText(locales.TaskCount(len(tasks)), true)
+			widget.CellText(locales.SessionCount(len(sessions)), true)
 		})
 	})
 }
 
-func agentTag(j protocol.Task) (string, *ui.SVG) { return j.Agent, icon.Agent }
+func targetTag(j protocol.Task) (string, *ui.SVG) {
+	if j.Runtime != "" {
+		return j.TargetLabel(), icon.Runtime(j.Runtime)
+	}
+	return j.TargetLabel(), icon.Bot
+}
 
 func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 	project := func() protocol.Project {
@@ -285,17 +354,41 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 		return pr
 	}
 	managed := ui.NewMemo(func() bool { return project().Kind == "managed" })
-	active := func() []protocol.Task {
-		list, _ := tasklist.Split(p.tasksIn(project()))
-		return list
-	}
-	running := ui.NewMemo(func() bool { return tasklist.Running(active()) })
-	tick := widget.Ticking(running.Get)
+	sessions := ui.NewMemoFunc(func() []protocol.Task {
+		_ = rev.Get()
+		return p.rem.ProjectSessions(id)
+	}, slices.Equal)
+	children := ui.NewMemoFunc(func() []protocol.Task { return p.delegatedTasks(project()) }, slices.Equal)
 	d := &p.draft
+	pathField := newPathPicker(p.rem, d.path.value, func() string {
+		_ = rev.Get()
+		return project().MachineID
+	})
+	newSession := func() { p.NewSession(id) }
+	filesOpen := ui.NewSignal("overview")
+	viewer := p.viewers[id]
+	if viewer == nil {
+		viewer = newFileViewer(p.rem)
+		p.viewers[id] = viewer
+	}
+	ui.Effect(func() {
+		if filesOpen.Get() == "files" {
+			pr := project()
+			viewer.reset(pr.MachineID, pr.Path)
+		}
+	})
 
 	widget.ShowPage(widget.PageSpec{
 		Icon: icon.Folder, TitleFunc: func() string { return project().Name },
 		Parent: locales.NavProjects(), ToParent: func() { p.open(route.Projects) },
+		Actions: func() {
+			widget.Segmented(filesOpen, []widget.Segment{{Value: "overview", Label: locales.ProjectOverview()}, {Value: "files", Label: locales.ProjectFiles()}})
+			ui.Show(widget.Narrow, func() {
+				widget.IconButton(icon.Plus, locales.ProjectNewSession(), newSession)
+			}, func() {
+				widget.Button(locales.ProjectNewSession(), widget.PrimaryButton, false, newSession)
+			})
+		},
 		Lead: func() {
 			ui.Dynamic(func() { widget.Emblem(icon.Folder, project().Online, widget.EmblemPage) })
 		},
@@ -304,7 +397,7 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 				pr := project()
 				facts := []func(){
 					func() { widget.FactLink(icon.Machine, pr.Machine, func() { p.open(route.Machine(pr.MachineID)) }) },
-					func() { widget.Fact(nil, locales.TaskCount(len(p.tasksIn(pr))), false) },
+					func() { widget.Fact(nil, locales.SessionCount(len(sessions.Get())), false) },
 				}
 				if pr.Kind == "managed" {
 					facts = append(facts, func() { widget.Chip(locales.MadeBySolax(), widget.MarkQuiet) })
@@ -318,44 +411,39 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 			})
 		},
 	}, func() {
-		ui.Dynamic(func() {
-			list := active()
-			if len(list) == 0 {
-				return
-			}
-			widget.Section("now", widget.SectionSpec{Title: locales.SectionNow()}, func() {
-				tasklist.Rows(list, agentTag, tick, p.open)
-			})
-		})
+		ui.Show(func() bool { return filesOpen.Get() == "files" }, func() {
+			viewer.View()
+		}, func() {
+			p.sessionHistory(sessions.Get, children.Get)
 
-		widget.Section("project", widget.SectionSpec{Title: locales.SectionProject()}, func() {
-			widget.Row("name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(d.name.value, "my-app") })
-			})
-			ui.Show(managed.Get, func() {
-				widget.Row("path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { widget.ValueText(d.path.value, true) })
-			}, func() {
-				widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
-					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.TextField(d.path.value, "~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
+			widget.Section("project", widget.SectionSpec{Title: locales.SectionProject()}, func() {
+				widget.Row("name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
+					ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(d.name.value, "my-app") })
+				})
+				ui.Show(managed.Get, func() {
+					widget.Row("path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { widget.ValueText(d.path.value, true) })
+				}, func() {
+					widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
+						ui.Row().Style(s.Width(widget.FieldW), s.Gap(8)).Children(func() {
+							pathField.View("~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
+							widget.Button(locales.ProjectBrowse(), widget.PlainButton, false, func() {
+								pr := project()
+								p.browser.Open(pr.MachineID, d.path.value.Peek(), func(path string) { d.path.value.Set(path) })
+							})
+						})
 					})
 				})
+				widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
+					widget.TextArea(d.desc.value, "", 52)
+				})
 			})
-			widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
-				widget.TextArea(d.desc.value, "", 52)
-			})
-		})
 
-		ui.Dynamic(func() {
-			_, ended := tasklist.Split(p.tasksIn(project()))
-			tasklist.Recent(ended, agentTag, p.open)
-		})
-
-		ui.Dynamic(func() {
-			name := project().Name
-			widget.Section("remove", widget.SectionSpec{}, func() {
-				widget.Row("remove", locales.RemoveTitle(name), locales.ProjectRemoveDetail(name), func() {
-					widget.Button(locales.ProjectRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
+			ui.Dynamic(func() {
+				name := project().Name
+				widget.Section("remove", widget.SectionSpec{}, func() {
+					widget.Row("remove", locales.RemoveTitle(name), locales.ProjectRemoveDetail(name), func() {
+						widget.Button(locales.ProjectRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
+					})
 				})
 			})
 		})
@@ -404,8 +492,12 @@ type formKey struct {
 	machine string
 }
 
-func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
+func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64], embedded bool) {
 	f := &p.form
+	pathField := newPathPicker(p.rem, f.path, func() string {
+		_ = rev.Get()
+		return machineIDByName(p.rem.Machines(), f.machine.Get())
+	})
 	ui.Watch(func() formKey { return formKey{rev: rev.Get(), machine: f.machine.Get()} }, func(fk, _ formKey) {
 		machines := approved(p.rem.Machines())
 		if !slices.Contains(machines, fk.machine) && len(machines) > 0 {
@@ -417,6 +509,10 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	}
 	leave := func() {
 		f.clear()
+		if embedded {
+			p.embNew.Set(false)
+			return
+		}
 		if rt != nil && rt.CanGoBack() {
 			rt.Back()
 			return
@@ -424,13 +520,13 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 		p.open(route.Projects)
 	}
 
-	widget.ShowPage(widget.PageSpec{
+	renderPage(embedded, widget.PageSpec{
 		Icon: icon.Folder, Title: locales.NewProject(), Sub: locales.NewProjectHelp(),
-		Parent: locales.NavProjects(), ToParent: func() { p.open(route.Projects) },
+		Parent: locales.NavProjects(), ToParent: leave,
 	}, func() {
 		widget.Section("project", widget.SectionSpec{Footer: func() {
 			widget.Button(locales.Cancel(), widget.PlainButton, false, leave)
-			widget.Button(locales.ProjectAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt) })
+			widget.Button(locales.ProjectAdd(), widget.PrimaryButton, func() bool { return !ready() }, func() { p.add(rt, embedded) })
 		}}, func() {
 			widget.Row("name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
 				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(f.name, "my-app") })
@@ -447,8 +543,11 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 				})
 			})
 			widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
-				ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-					widget.TextField(f.path, "~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
+				ui.Row().Style(s.Width(widget.FieldW), s.Gap(8)).Children(func() {
+					pathField.View("~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
+					widget.Button(locales.ProjectBrowse(), widget.PlainButton, false, func() {
+						p.browser.Open(machineIDByName(p.rem.Machines(), f.machine.Peek()), f.path.Peek(), func(path string) { f.path.Set(path) })
+					})
 				})
 			})
 			widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
@@ -458,7 +557,7 @@ func (p *Page) newView(rt *ui.Router, rev *ui.Signal[uint64]) {
 	})
 }
 
-func (p *Page) add(rt *ui.Router) {
+func (p *Page) add(rt *ui.Router, embedded bool) {
 	f := &p.form
 	req := protocol.CreateProjectRequest{
 		Name: strings.TrimSpace(f.name.Peek()), Description: strings.TrimSpace(f.desc.Peek()),
@@ -470,7 +569,9 @@ func (p *Page) add(rt *ui.Router) {
 		return func() {
 			f.clear()
 			p.rem.UpsertProject(pr)
-			if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
+			if embedded {
+				p.embNew.Set(false)
+			} else if rt != nil && ui.Untrack(func() string { return rt.Query("new") }) != "" {
 				rt.Replace(route.Project(pr.ID))
 			}
 			p.rem.ReloadSetup()
@@ -500,4 +601,13 @@ func approved(machines []protocol.Machine) []string {
 		}
 	}
 	return out
+}
+
+func machineIDByName(machines []protocol.Machine, name string) string {
+	for _, m := range machines {
+		if m.Name == name && m.State == protocol.MachineApproved {
+			return m.ID
+		}
+	}
+	return ""
 }

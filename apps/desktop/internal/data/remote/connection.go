@@ -189,13 +189,11 @@ func (s *State) update(e protocol.Event) {
 	if a == nil || a.failed {
 		return
 	}
-	var h *history
 	if a.replay != nil {
-		h = s.stage(a, id)
-	} else if ses := d.sessions[id]; ses != nil {
-		h = &ses.history
-	}
-	if h != nil && !h.add(e) {
+		if !s.stage(a, id).stageReplay(e) {
+			return
+		}
+	} else if ses := d.sessions[id]; ses != nil && !ses.add(e) {
 		return
 	}
 	switch u := e.Update.(type) {
@@ -215,10 +213,17 @@ func (s *State) update(e protocol.Event) {
 			s.link.cancel[childID] = caps.Cancel != nil
 		}
 	case acp.SessionUpdateSessionInfoUpdate:
-		if obj, ok, err := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey); ok && err == nil && obj.ID != "" {
+		obj, ok, err := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
+		if ok && err == nil && obj.ID != "" {
 			d.bind(id, obj)
+		} else {
+			old := d.objects[id]
+			obj = protocol.ACPObject{Kind: old.Kind, ID: old.ID}
 		}
-		if obj := d.objects[id]; obj.Kind == "chat" {
+		if obj.Kind == "task" {
+			d.updateProjectTask(obj, u)
+		}
+		if obj.Kind == "chat" {
 			for i := range d.chats {
 				ch := &d.chats[i]
 				if ch.ID != obj.ID {
@@ -230,34 +235,12 @@ func (s *State) update(e protocol.Event) {
 				if !u.UpdatedAt.IsZero() {
 					ch.UpdatedAt, _ = time.Parse(time.RFC3339Nano, u.UpdatedAt.Or(""))
 				}
-				if _, ok := u.Meta.Or(nil)[protocol.ACPObjectKey]; ok {
-					ch.SessionID, ch.Busy, ch.Queued = obj.RuntimeID, obj.Busy, obj.Queued
-				}
 				s.normalizeChats()
 				break
-			}
-		}
-	case acp.SessionUpdateStateUpdate:
-		if obj := d.objects[id]; obj.Kind == "chat" {
-			if busy, ok := busyAfter(u); ok {
-				s.setChatBusy(obj.ID, busy)
 			}
 		}
 	}
 	if a.replay == nil {
 		s.notify()
-	}
-}
-
-func (s *State) setChatBusy(id string, busy bool) {
-	for i := range s.data.chats {
-		ch := &s.data.chats[i]
-		if ch.ID == id {
-			if !busy {
-				ch.Queued = false
-			}
-			ch.Busy = busy && (ch.Busy || !ch.Queued)
-			return
-		}
 	}
 }

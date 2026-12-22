@@ -100,18 +100,31 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 				}))
 			})
 
-			setBtn := widget.IconButton(
-				icon.Gear,
-				text.Tip(locales.Settings(), "settings.open"),
-				func() { sh.Run("settings.open") },
-			)
-			setBtn.Style(s.Dynamic(func() s.Attr {
-				pal := theme.For()
-				if mainPath() == route.Settings {
-					return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
-				}
-				return s.TextColor(pal.TextMuted)
-			}))
+			pendingMachines := ui.NewMemo(func() int {
+				_ = remRev.Get()
+				return sh.rem.PendingMachines()
+			})
+			ui.Box().Key("settings-btn-wrap").Style(s.NoShrink(true)).Children(func() {
+				setBtn := widget.IconButton(
+					icon.Gear,
+					text.Tip(locales.Settings(), "settings.open"),
+					func() { sh.Run("settings.open") },
+				)
+				setBtn.Style(s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if mainPath() == route.Settings {
+						return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+					}
+					return s.TextColor(pal.TextMuted)
+				}))
+				ui.Show(func() bool { return pendingMachines.Get() > 0 }, func() {
+					ui.Box().Key("settings-pending-dot").PassThrough(true).Style(
+						s.Position(s.Absolute), s.Top(4), s.Right(4),
+						s.Width(6), s.Height(6), s.Radius(3),
+						s.Background(theme.Attention),
+					)
+				})
+			})
 		})
 	})
 }

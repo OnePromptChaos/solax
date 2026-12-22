@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -68,13 +69,23 @@ func (d *data) bind(id string, obj protocol.ACPObject) {
 	}
 	d.objects[id] = obj
 	d.ids[key] = id
-	if obj.Kind == "chat" && obj.Default {
-		d.firstChat = obj.ID
-	}
+
 }
 
 func (s *State) publicID(kind, id string) string {
 	return cmp.Or(s.data.ids[objectKey{kind, id}], protocol.PublicSessionID(kind, id))
+}
+
+func (s *State) parentSession(parent, chatID string) string {
+	if parent == "" && chatID != "" {
+		return s.publicID("chat", chatID)
+	}
+	return parent
+}
+
+func (s *State) readOnlySession(id string) bool {
+	obj := s.data.objects[id]
+	return obj.ReadOnly || obj.Kind == "chat" || strings.HasPrefix(id, "chat/")
 }
 
 func (s *State) key(kind, id, runtime string) string {
@@ -84,14 +95,10 @@ func (s *State) key(kind, id, runtime string) string {
 	return s.publicID(kind, id)
 }
 
-func (s *State) CachedChatMessageCount(ch protocol.Chat) int {
-	return s.Session(s.key("chat", ch.ID, ch.SessionID)).MessageCount()
-}
-
 func (s *State) ChatSession(ch protocol.Chat) Session {
 	id := s.key("chat", ch.ID, ch.SessionID)
 	if ch.ID != "" {
-		s.selectSession("chat", ch.ID, id, ch.SessionID)
+		s.selectSession("chat", ch.ID, id, "")
 	}
 	return s.Session(id)
 }
@@ -124,7 +131,9 @@ func (s *State) selectSession(kind, objectID, root, runtime string) {
 		ses.requested = true
 		s.resume(root, !ses.loaded, nil)
 	}
-	s.watchQueue(ses, runtime)
+	if !s.readOnlySession(root) && !s.readOnlySession(id) {
+		s.watchQueue(ses, runtime)
+	}
 }
 
 func (s *State) watchQueue(ses *session, runtime string) {
@@ -170,32 +179,16 @@ func (s *State) sessionInputs(n protocol.SessionInputsNote) {
 	}
 }
 
-func (s *State) SuperCommands(ch protocol.Chat) []command.Command {
-	ag, ok := s.SuperAgent()
-	if !ok {
-		return nil
-	}
-	return command.Filter(s.commandsFor(ag, s.key("chat", ch.ID, ch.SessionID)), command.ScopeSuper)
-}
-
 func (s *State) TaskCommands(j protocol.Task) []command.Command {
-	ag, ok := s.TaskAgent(j)
-	if !ok {
-		return command.Filter(s.sessionCommands(s.key("task", j.ID, j.SessionID)), command.ScopeAll)
+	sid := s.key("task", j.ID, j.SessionID)
+	if cmds := s.sessionCommands(sid); len(cmds) > 0 {
+		return command.Filter(cmds, command.ScopeAll)
 	}
-	return command.Filter(s.commandsFor(ag, s.key("task", j.ID, j.SessionID)), command.ScopeAll)
-}
-
-func (s *State) commandsFor(ag protocol.Agent, sessionID string) []command.Command {
-	if cmds := s.sessionCommands(sessionID); len(cmds) > 0 {
-		return cmds
-	}
-	for _, m := range s.data.machines {
-		if (ag.MachineID != "" && m.ID == ag.MachineID) || (ag.MachineID == "" && m.Name == ag.Machine) {
-			for _, rt := range m.Runtimes {
-				if rt.Kind == ag.Runtime {
-					return rt.Commands
-				}
+	rt := s.TaskRuntime(j)
+	if m, ok := s.TaskMachine(j); ok && rt != "" {
+		for _, pr := range m.Runtimes {
+			if pr.Kind == rt {
+				return command.Filter(pr.Commands, command.ScopeAll)
 			}
 		}
 	}
@@ -209,29 +202,18 @@ func (s *State) sessionCommands(id string) []command.Command {
 	return nil
 }
 
-func (s *State) SuperCanSteer() bool {
-	ag, ok := s.SuperAgent()
-	return ok && s.runtimeCaps(ag).Native[protocol.ModeSteer]
-}
-
 func (s *State) TaskCanSteer(j protocol.Task) bool {
-	ag, ok := s.TaskAgent(j)
-	return ok && s.runtimeCaps(ag).Native[protocol.ModeSteer]
-}
-
-// runtimeCaps returns the caps that the machine of ag reports for the runtime
-// of ag.
-func (s *State) runtimeCaps(ag protocol.Agent) protocol.Caps {
-	for _, m := range s.data.machines {
-		if (ag.MachineID != "" && m.ID == ag.MachineID) || (ag.MachineID == "" && m.Name == ag.Machine) {
-			for _, rt := range m.Runtimes {
-				if rt.Kind == ag.Runtime {
-					return rt.Caps
-				}
-			}
+	rt := s.TaskRuntime(j)
+	m, ok := s.TaskMachine(j)
+	if !ok || rt == "" {
+		return false
+	}
+	for _, pr := range m.Runtimes {
+		if pr.Kind == rt {
+			return pr.Caps.Native[protocol.ModeSteer]
 		}
 	}
-	return protocol.Caps{}
+	return false
 }
 
 func (s *State) addSession(id string) *session {
@@ -249,11 +231,6 @@ func (s *State) evict(keep string) {
 	d := &s.data
 	spare := s.activeSessions()
 	spare[keep] = true
-	for i, c := range d.chats {
-		if i == 0 || c.Busy || c.Queued {
-			spare[s.key("chat", c.ID, c.SessionID)] = true
-		}
-	}
 	victim, oldest := "", uint64(0)
 	for id, ses := range d.sessions {
 		if spare[id] || ses.queue.loading {

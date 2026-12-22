@@ -69,7 +69,7 @@ func (msgs Messages) ActionGoTo() string {
 // NavChat says "Solax"
 // in the language the app shows.
 //
-// The page of the chat with Solax, the Super Agent. A name.
+// The app name in the title bar.
 func NavChat() string {
 	return Catalog.Say("navChat", nil)
 }
@@ -77,9 +77,21 @@ func NavChat() string {
 // NavChat says "Solax"
 // in the language of msgs.
 //
-// The page of the chat with Solax, the Super Agent. A name.
+// The app name in the title bar.
 func (msgs Messages) NavChat() string {
 	return Catalog.Format(msgs.locale, "navChat", nil)
+}
+
+// NavHome says "Home"
+// in the language the app shows.
+func NavHome() string {
+	return Catalog.Say("navHome", nil)
+}
+
+// NavHome says "Home"
+// in the language of msgs.
+func (msgs Messages) NavHome() string {
+	return Catalog.Format(msgs.locale, "navHome", nil)
 }
 
 // NavTasks says "Tasks"
@@ -94,16 +106,16 @@ func (msgs Messages) NavTasks() string {
 	return Catalog.Format(msgs.locale, "navTasks", nil)
 }
 
-// NavAgents says "Agents"
+// NavBots says "Bots"
 // in the language the app shows.
-func NavAgents() string {
-	return Catalog.Say("navAgents", nil)
+func NavBots() string {
+	return Catalog.Say("navBots", nil)
 }
 
-// NavAgents says "Agents"
+// NavBots says "Bots"
 // in the language of msgs.
-func (msgs Messages) NavAgents() string {
-	return Catalog.Format(msgs.locale, "navAgents", nil)
+func (msgs Messages) NavBots() string {
+	return Catalog.Format(msgs.locale, "navBots", nil)
 }
 
 // NavMachines says "Machines"
@@ -494,18 +506,6 @@ func (msgs Messages) Offline() string {
 	return Catalog.Format(msgs.locale, "offline", nil)
 }
 
-// ChatNotSetUp says "Not set up yet"
-// in the language the app shows.
-func ChatNotSetUp() string {
-	return Catalog.Say("chatNotSetUp", nil)
-}
-
-// ChatNotSetUp says "Not set up yet"
-// in the language of msgs.
-func (msgs Messages) ChatNotSetUp() string {
-	return Catalog.Format(msgs.locale, "chatNotSetUp", nil)
-}
-
 // ChatWorking says "Working…"
 // in the language the app shows.
 func ChatWorking() string {
@@ -516,42 +516,6 @@ func ChatWorking() string {
 // in the language of msgs.
 func (msgs Messages) ChatWorking() string {
 	return Catalog.Format(msgs.locale, "chatWorking", nil)
-}
-
-// ChatMessages says "{count, plural, one {# message} other {# messages}}"
-// in the language the app shows.
-func ChatMessages(count int) string {
-	return Catalog.Say("chatMessages", map[string]any{"count": count})
-}
-
-// ChatMessages says "{count, plural, one {# message} other {# messages}}"
-// in the language of msgs.
-func (msgs Messages) ChatMessages(count int) string {
-	return Catalog.Format(msgs.locale, "chatMessages", map[string]any{"count": count})
-}
-
-// ChatPlaceholder says "Message Solax"
-// in the language the app shows.
-func ChatPlaceholder() string {
-	return Catalog.Say("chatPlaceholder", nil)
-}
-
-// ChatPlaceholder says "Message Solax"
-// in the language of msgs.
-func (msgs Messages) ChatPlaceholder() string {
-	return Catalog.Format(msgs.locale, "chatPlaceholder", nil)
-}
-
-// ChatAgentOn says "{agent} on {machine}"
-// in the language the app shows.
-func ChatAgentOn(agent string, machine string) string {
-	return Catalog.Say("chatAgentOn", map[string]any{"agent": agent, "machine": machine})
-}
-
-// ChatAgentOn says "{agent} on {machine}"
-// in the language of msgs.
-func (msgs Messages) ChatAgentOn(agent string, machine string) string {
-	return Catalog.Format(msgs.locale, "chatAgentOn", map[string]any{"agent": agent, "machine": machine})
 }
 
 // RuntimeModelTip says "Runtime: {runtime}\nModel: {model}\nEffort: {effort}"
@@ -570,54 +534,6 @@ func RuntimeModelTip(runtime string, model string, effort string) string {
 // the send button.
 func (msgs Messages) RuntimeModelTip(runtime string, model string, effort string) string {
 	return Catalog.Format(msgs.locale, "runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
-}
-
-// ChatNoSolaxTitle says "Solax is not set up yet"
-// in the language the app shows.
-func ChatNoSolaxTitle() string {
-	return Catalog.Say("chatNoSolaxTitle", nil)
-}
-
-// ChatNoSolaxTitle says "Solax is not set up yet"
-// in the language of msgs.
-func (msgs Messages) ChatNoSolaxTitle() string {
-	return Catalog.Format(msgs.locale, "chatNoSolaxTitle", nil)
-}
-
-// ChatNoSolaxDetail says "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your…"
-// in the language the app shows.
-func ChatNoSolaxDetail() string {
-	return Catalog.Say("chatNoSolaxDetail", nil)
-}
-
-// ChatNoSolaxDetail says "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your…"
-// in the language of msgs.
-func (msgs Messages) ChatNoSolaxDetail() string {
-	return Catalog.Format(msgs.locale, "chatNoSolaxDetail", nil)
-}
-
-// ChatEmptyTitle says "What should your agents do?"
-// in the language the app shows.
-func ChatEmptyTitle() string {
-	return Catalog.Say("chatEmptyTitle", nil)
-}
-
-// ChatEmptyTitle says "What should your agents do?"
-// in the language of msgs.
-func (msgs Messages) ChatEmptyTitle() string {
-	return Catalog.Format(msgs.locale, "chatEmptyTitle", nil)
-}
-
-// ChatEmptyDetail says "Solax gives tasks to your agents and tells you when they are done."
-// in the language the app shows.
-func ChatEmptyDetail() string {
-	return Catalog.Say("chatEmptyDetail", nil)
-}
-
-// ChatEmptyDetail says "Solax gives tasks to your agents and tells you when they are done."
-// in the language of msgs.
-func (msgs Messages) ChatEmptyDetail() string {
-	return Catalog.Format(msgs.locale, "chatEmptyDetail", nil)
 }
 
 // TaskCancel says "Cancel task"
@@ -678,18 +594,6 @@ func TaskFollowUp(agent string) string {
 // in the language of msgs.
 func (msgs Messages) TaskFollowUp(agent string) string {
 	return Catalog.Format(msgs.locale, "taskFollowUp", map[string]any{"agent": agent})
-}
-
-// TaskViaSuper says "Send via Super"
-// in the language the app shows.
-func TaskViaSuper() string {
-	return Catalog.Say("taskViaSuper", nil)
-}
-
-// TaskViaSuper says "Send via Super"
-// in the language of msgs.
-func (msgs Messages) TaskViaSuper() string {
-	return Catalog.Format(msgs.locale, "taskViaSuper", nil)
 }
 
 // TaskQueue says "Queue a follow-up for {agent}"
@@ -842,88 +746,76 @@ func (msgs Messages) Refresh() string {
 	return Catalog.Format(msgs.locale, "refresh", nil)
 }
 
-// AgentsEmpty says "No agents yet."
+// BotsEmpty says "No bots yet."
 // in the language the app shows.
-func AgentsEmpty() string {
-	return Catalog.Say("agentsEmpty", nil)
+func BotsEmpty() string {
+	return Catalog.Say("botsEmpty", nil)
 }
 
-// AgentsEmpty says "No agents yet."
+// BotsEmpty says "No bots yet."
 // in the language of msgs.
-func (msgs Messages) AgentsEmpty() string {
-	return Catalog.Format(msgs.locale, "agentsEmpty", nil)
+func (msgs Messages) BotsEmpty() string {
+	return Catalog.Format(msgs.locale, "botsEmpty", nil)
 }
 
-// AgentsAddTitle says "Add an agent"
+// BotsAddTitle says "Add a bot"
 // in the language the app shows.
-func AgentsAddTitle() string {
-	return Catalog.Say("agentsAddTitle", nil)
+func BotsAddTitle() string {
+	return Catalog.Say("botsAddTitle", nil)
 }
 
-// AgentsAddTitle says "Add an agent"
+// BotsAddTitle says "Add a bot"
 // in the language of msgs.
-func (msgs Messages) AgentsAddTitle() string {
-	return Catalog.Format(msgs.locale, "agentsAddTitle", nil)
+func (msgs Messages) BotsAddTitle() string {
+	return Catalog.Format(msgs.locale, "botsAddTitle", nil)
 }
 
-// AgentMakeSolax says "Make it Solax"
+// BotRemove says "Remove"
 // in the language the app shows.
-func AgentMakeSolax() string {
-	return Catalog.Say("agentMakeSolax", nil)
+func BotRemove() string {
+	return Catalog.Say("botRemove", nil)
 }
 
-// AgentMakeSolax says "Make it Solax"
+// BotRemove says "Remove"
 // in the language of msgs.
-func (msgs Messages) AgentMakeSolax() string {
-	return Catalog.Format(msgs.locale, "agentMakeSolax", nil)
+func (msgs Messages) BotRemove() string {
+	return Catalog.Format(msgs.locale, "botRemove", nil)
 }
 
-// AgentRemove says "Remove"
+// BotRemoveQuestion says "Remove {name}?"
 // in the language the app shows.
-func AgentRemove() string {
-	return Catalog.Say("agentRemove", nil)
+func BotRemoveQuestion(name string) string {
+	return Catalog.Say("botRemoveQuestion", map[string]any{"name": name})
 }
 
-// AgentRemove says "Remove"
+// BotRemoveQuestion says "Remove {name}?"
 // in the language of msgs.
-func (msgs Messages) AgentRemove() string {
-	return Catalog.Format(msgs.locale, "agentRemove", nil)
+func (msgs Messages) BotRemoveQuestion(name string) string {
+	return Catalog.Format(msgs.locale, "botRemoveQuestion", map[string]any{"name": name})
 }
 
-// AgentRemoveQuestion says "Remove {name}?"
+// BotRemoveDetail says "Remove {name} from the list of bots. Past sessions stay available."
 // in the language the app shows.
-func AgentRemoveQuestion(name string) string {
-	return Catalog.Say("agentRemoveQuestion", map[string]any{"name": name})
+func BotRemoveDetail(name string) string {
+	return Catalog.Say("botRemoveDetail", map[string]any{"name": name})
 }
 
-// AgentRemoveQuestion says "Remove {name}?"
+// BotRemoveDetail says "Remove {name} from the list of bots. Past sessions stay available."
 // in the language of msgs.
-func (msgs Messages) AgentRemoveQuestion(name string) string {
-	return Catalog.Format(msgs.locale, "agentRemoveQuestion", map[string]any{"name": name})
+func (msgs Messages) BotRemoveDetail(name string) string {
+	return Catalog.Format(msgs.locale, "botRemoveDetail", map[string]any{"name": name})
 }
 
-// AgentRemoveDetail says "Solax can no longer give tasks to {name}. Its past tasks stay."
+// BotModel says "model {model}"
 // in the language the app shows.
-func AgentRemoveDetail(name string) string {
-	return Catalog.Say("agentRemoveDetail", map[string]any{"name": name})
+func BotModel(model string) string {
+	return Catalog.Say("botModel", map[string]any{"model": model})
 }
 
-// AgentRemoveDetail says "Solax can no longer give tasks to {name}. Its past tasks stay."
+// BotModel says "model {model}"
 // in the language of msgs.
-func (msgs Messages) AgentRemoveDetail(name string) string {
-	return Catalog.Format(msgs.locale, "agentRemoveDetail", map[string]any{"name": name})
-}
-
-// AgentModel says "model {model}"
-// in the language the app shows.
-func AgentModel(model string) string {
-	return Catalog.Say("agentModel", map[string]any{"model": model})
-}
-
-// AgentModel says "model {model}"
-// in the language of msgs.
-func (msgs Messages) AgentModel(model string) string {
-	return Catalog.Format(msgs.locale, "agentModel", map[string]any{"model": model})
+func (msgs Messages) BotModel(model string) string {
+	return Catalog.Format(msgs.locale, "botModel", map[string]any{"model": model})
 }
 
 // FieldName says "Name"
@@ -974,13 +866,13 @@ func (msgs Messages) FieldRuntime() string {
 	return Catalog.Format(msgs.locale, "fieldRuntime", nil)
 }
 
-// FieldRuntimeHelp says "The agent CLIs that the daemon found on this machine."
+// FieldRuntimeHelp says "The coding CLIs that the daemon found on this machine."
 // in the language the app shows.
 func FieldRuntimeHelp() string {
 	return Catalog.Say("fieldRuntimeHelp", nil)
 }
 
-// FieldRuntimeHelp says "The agent CLIs that the daemon found on this machine."
+// FieldRuntimeHelp says "The coding CLIs that the daemon found on this machine."
 // in the language of msgs.
 func (msgs Messages) FieldRuntimeHelp() string {
 	return Catalog.Format(msgs.locale, "fieldRuntimeHelp", nil)
@@ -1034,28 +926,16 @@ func (msgs Messages) FieldDescPlaceholder() string {
 	return Catalog.Format(msgs.locale, "fieldDescPlaceholder", nil)
 }
 
-// FieldRoleSolax says "This is Solax (the agent you talk to)"
+// BotAdd says "Add bot"
 // in the language the app shows.
-func FieldRoleSolax() string {
-	return Catalog.Say("fieldRoleSolax", nil)
+func BotAdd() string {
+	return Catalog.Say("botAdd", nil)
 }
 
-// FieldRoleSolax says "This is Solax (the agent you talk to)"
+// BotAdd says "Add bot"
 // in the language of msgs.
-func (msgs Messages) FieldRoleSolax() string {
-	return Catalog.Format(msgs.locale, "fieldRoleSolax", nil)
-}
-
-// AgentAdd says "Add agent"
-// in the language the app shows.
-func AgentAdd() string {
-	return Catalog.Say("agentAdd", nil)
-}
-
-// AgentAdd says "Add agent"
-// in the language of msgs.
-func (msgs Messages) AgentAdd() string {
-	return Catalog.Format(msgs.locale, "agentAdd", nil)
+func (msgs Messages) BotAdd() string {
+	return Catalog.Format(msgs.locale, "botAdd", nil)
 }
 
 // RuntimeMissing says "not available: {problem}"
@@ -1106,13 +986,13 @@ func (msgs Messages) Approve() string {
 	return Catalog.Format(msgs.locale, "approve", nil)
 }
 
-// SettingsSubtitle says "How the app looks, and the server it talks to"
+// SettingsSubtitle says "Appearance, server connection, machines, bots, projects, and workflows"
 // in the language the app shows.
 func SettingsSubtitle() string {
 	return Catalog.Say("settingsSubtitle", nil)
 }
 
-// SettingsSubtitle says "How the app looks, and the server it talks to"
+// SettingsSubtitle says "Appearance, server connection, machines, bots, projects, and workflows"
 // in the language of msgs.
 func (msgs Messages) SettingsSubtitle() string {
 	return Catalog.Format(msgs.locale, "settingsSubtitle", nil)
@@ -1128,6 +1008,78 @@ func SettingsServer() string {
 // in the language of msgs.
 func (msgs Messages) SettingsServer() string {
 	return Catalog.Format(msgs.locale, "settingsServer", nil)
+}
+
+// SettingsServerProfiles says "Server & profiles"
+// in the language the app shows.
+func SettingsServerProfiles() string {
+	return Catalog.Say("settingsServerProfiles", nil)
+}
+
+// SettingsServerProfiles says "Server & profiles"
+// in the language of msgs.
+func (msgs Messages) SettingsServerProfiles() string {
+	return Catalog.Format(msgs.locale, "settingsServerProfiles", nil)
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language the app shows.
+func SettingsSearchPlaceholder() string {
+	return Catalog.Say("settingsSearchPlaceholder", nil)
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsSearchPlaceholder", nil)
+}
+
+// SettingsSearchEmpty says "No matching settings."
+// in the language the app shows.
+func SettingsSearchEmpty() string {
+	return Catalog.Say("settingsSearchEmpty", nil)
+}
+
+// SettingsSearchEmpty says "No matching settings."
+// in the language of msgs.
+func (msgs Messages) SettingsSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSearchEmpty", nil)
+}
+
+// SettingsGroupGeneral says "General"
+// in the language the app shows.
+func SettingsGroupGeneral() string {
+	return Catalog.Say("settingsGroupGeneral", nil)
+}
+
+// SettingsGroupGeneral says "General"
+// in the language of msgs.
+func (msgs Messages) SettingsGroupGeneral() string {
+	return Catalog.Format(msgs.locale, "settingsGroupGeneral", nil)
+}
+
+// SettingsGroupWorkspace says "Workspace"
+// in the language the app shows.
+func SettingsGroupWorkspace() string {
+	return Catalog.Say("settingsGroupWorkspace", nil)
+}
+
+// SettingsGroupWorkspace says "Workspace"
+// in the language of msgs.
+func (msgs Messages) SettingsGroupWorkspace() string {
+	return Catalog.Format(msgs.locale, "settingsGroupWorkspace", nil)
+}
+
+// SettingsGroupHistory says "History"
+// in the language the app shows.
+func SettingsGroupHistory() string {
+	return Catalog.Say("settingsGroupHistory", nil)
+}
+
+// SettingsGroupHistory says "History"
+// in the language of msgs.
+func (msgs Messages) SettingsGroupHistory() string {
+	return Catalog.Format(msgs.locale, "settingsGroupHistory", nil)
 }
 
 // FieldProfile says "Profile"
@@ -1534,13 +1486,13 @@ func (msgs Messages) PaletteActions() string {
 	return Catalog.Format(msgs.locale, "paletteActions", nil)
 }
 
-// PalettePlaceholder says "Search tasks, agents and actions"
+// PalettePlaceholder says "Search sessions, projects, bots and actions"
 // in the language the app shows.
 func PalettePlaceholder() string {
 	return Catalog.Say("palettePlaceholder", nil)
 }
 
-// PalettePlaceholder says "Search tasks, agents and actions"
+// PalettePlaceholder says "Search sessions, projects, bots and actions"
 // in the language of msgs.
 func (msgs Messages) PalettePlaceholder() string {
 	return Catalog.Format(msgs.locale, "palettePlaceholder", nil)
@@ -2080,18 +2032,6 @@ func (msgs Messages) StopTip() string {
 	return Catalog.Format(msgs.locale, "stopTip", nil)
 }
 
-// AgentRoleHelp says "You talk to this agent. It gives tasks to the others."
-// in the language the app shows.
-func AgentRoleHelp() string {
-	return Catalog.Say("agentRoleHelp", nil)
-}
-
-// AgentRoleHelp says "You talk to this agent. It gives tasks to the others."
-// in the language of msgs.
-func (msgs Messages) AgentRoleHelp() string {
-	return Catalog.Format(msgs.locale, "agentRoleHelp", nil)
-}
-
 // Loading says "Loading…"
 // in the language the app shows.
 //
@@ -2270,25 +2210,25 @@ func (msgs Messages) RuntimesNotReported() string {
 	return Catalog.Format(msgs.locale, "runtimesNotReported", nil)
 }
 
-// FieldAgentCLIs says "Agent CLIs"
+// FieldAgentCLIs says "Coding runtimes"
 // in the language the app shows.
 func FieldAgentCLIs() string {
 	return Catalog.Say("fieldAgentCLIs", nil)
 }
 
-// FieldAgentCLIs says "Agent CLIs"
+// FieldAgentCLIs says "Coding runtimes"
 // in the language of msgs.
 func (msgs Messages) FieldAgentCLIs() string {
 	return Catalog.Format(msgs.locale, "fieldAgentCLIs", nil)
 }
 
-// FieldDescHelp says "What this agent is good at. Solax routes by it."
+// FieldDescHelp says "Describe this bot’s specialty so you and sessions can choose it for a task."
 // in the language the app shows.
 func FieldDescHelp() string {
 	return Catalog.Say("fieldDescHelp", nil)
 }
 
-// FieldDescHelp says "What this agent is good at. Solax routes by it."
+// FieldDescHelp says "Describe this bot’s specialty so you and sessions can choose it for a task."
 // in the language of msgs.
 func (msgs Messages) FieldDescHelp() string {
 	return Catalog.Format(msgs.locale, "fieldDescHelp", nil)
@@ -2306,13 +2246,13 @@ func (msgs Messages) FieldInstructions() string {
 	return Catalog.Format(msgs.locale, "fieldInstructions", nil)
 }
 
-// FieldInstructionsHelp says "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt."
+// FieldInstructionsHelp says "Optional. The system prompt of the bot. Its sessions get it after the Solax role prompt."
 // in the language the app shows.
 func FieldInstructionsHelp() string {
 	return Catalog.Say("fieldInstructionsHelp", nil)
 }
 
-// FieldInstructionsHelp says "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt."
+// FieldInstructionsHelp says "Optional. The system prompt of the bot. Its sessions get it after the Solax role prompt."
 // in the language of msgs.
 func (msgs Messages) FieldInstructionsHelp() string {
 	return Catalog.Format(msgs.locale, "fieldInstructionsHelp", nil)
@@ -2402,13 +2342,13 @@ func (msgs Messages) FieldMaxConcurrent() string {
 	return Catalog.Format(msgs.locale, "fieldMaxConcurrent", nil)
 }
 
-// FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
+// FieldMaxConcurrentHelp says "How many sessions this bot can run at once. More tasks wait in queue."
 // in the language the app shows.
 func FieldMaxConcurrentHelp() string {
 	return Catalog.Say("fieldMaxConcurrentHelp", nil)
 }
 
-// FieldMaxConcurrentHelp says "How many tasks this agent can run at once. More tasks wait in queue."
+// FieldMaxConcurrentHelp says "How many sessions this bot can run at once. More tasks wait in queue."
 // in the language of msgs.
 func (msgs Messages) FieldMaxConcurrentHelp() string {
 	return Catalog.Format(msgs.locale, "fieldMaxConcurrentHelp", nil)
@@ -2424,18 +2364,6 @@ func FieldStatus() string {
 // in the language of msgs.
 func (msgs Messages) FieldStatus() string {
 	return Catalog.Format(msgs.locale, "fieldStatus", nil)
-}
-
-// FieldSuperHelp says "You talk to Solax. It gives tasks to the other agents."
-// in the language the app shows.
-func FieldSuperHelp() string {
-	return Catalog.Say("fieldSuperHelp", nil)
-}
-
-// FieldSuperHelp says "You talk to Solax. It gives tasks to the other agents."
-// in the language of msgs.
-func (msgs Messages) FieldSuperHelp() string {
-	return Catalog.Format(msgs.locale, "fieldSuperHelp", nil)
 }
 
 // LocalNotSetUp says "Not set up"
@@ -2462,13 +2390,13 @@ func (msgs Messages) LocalServer() string {
 	return Catalog.Format(msgs.locale, "localServer", nil)
 }
 
-// MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds."
+// MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the coding runtimes that it finds."
 // in the language the app shows.
 func MachinesHelp() string {
 	return Catalog.Say("machinesHelp", nil)
 }
 
-// MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds."
+// MachinesHelp says "Each machine runs \"solax daemon start\". The daemon reports the coding runtimes that it finds."
 // in the language of msgs.
 func (msgs Messages) MachinesHelp() string {
 	return Catalog.Format(msgs.locale, "machinesHelp", nil)
@@ -2498,28 +2426,28 @@ func (msgs Messages) NeverSeen() string {
 	return Catalog.Format(msgs.locale, "neverSeen", nil)
 }
 
-// NewAgent says "New agent"
+// NewBot says "New bot"
 // in the language the app shows.
-func NewAgent() string {
-	return Catalog.Say("newAgent", nil)
+func NewBot() string {
+	return Catalog.Say("newBot", nil)
 }
 
-// NewAgent says "New agent"
+// NewBot says "New bot"
 // in the language of msgs.
-func (msgs Messages) NewAgent() string {
-	return Catalog.Format(msgs.locale, "newAgent", nil)
+func (msgs Messages) NewBot() string {
+	return Catalog.Format(msgs.locale, "newBot", nil)
 }
 
-// NewAgentHelp says "Solax reads the description to choose the agent for a task."
+// NewBotHelp says "Create an optional named bot with custom instructions and defaults on this machine."
 // in the language the app shows.
-func NewAgentHelp() string {
-	return Catalog.Say("newAgentHelp", nil)
+func NewBotHelp() string {
+	return Catalog.Say("newBotHelp", nil)
 }
 
-// NewAgentHelp says "Solax reads the description to choose the agent for a task."
+// NewBotHelp says "Create an optional named bot with custom instructions and defaults on this machine."
 // in the language of msgs.
-func (msgs Messages) NewAgentHelp() string {
-	return Catalog.Format(msgs.locale, "newAgentHelp", nil)
+func (msgs Messages) NewBotHelp() string {
+	return Catalog.Format(msgs.locale, "newBotHelp", nil)
 }
 
 // NoMachinesYet says "No machines yet"
@@ -2546,16 +2474,16 @@ func (msgs Messages) NotConnected() string {
 	return Catalog.Format(msgs.locale, "notConnected", nil)
 }
 
-// OpenAgents says "Open Agents"
+// OpenBots says "Open Bots"
 // in the language the app shows.
-func OpenAgents() string {
-	return Catalog.Say("openAgents", nil)
+func OpenBots() string {
+	return Catalog.Say("openBots", nil)
 }
 
-// OpenAgents says "Open Agents"
+// OpenBots says "Open Bots"
 // in the language of msgs.
-func (msgs Messages) OpenAgents() string {
-	return Catalog.Format(msgs.locale, "openAgents", nil)
+func (msgs Messages) OpenBots() string {
+	return Catalog.Format(msgs.locale, "openBots", nil)
 }
 
 // PaletteMove says "Move"
@@ -2606,13 +2534,13 @@ func (msgs Messages) ProfileHelp() string {
 	return Catalog.Format(msgs.locale, "profileHelp", nil)
 }
 
-// RosterHelp says "Solax gives each task to the agent whose description fits it best."
+// RosterHelp says "Optional persistent personas with custom instructions and defaults. You can also start project sessions directly with…"
 // in the language the app shows.
 func RosterHelp() string {
 	return Catalog.Say("rosterHelp", nil)
 }
 
-// RosterHelp says "Solax gives each task to the agent whose description fits it best."
+// RosterHelp says "Optional persistent personas with custom instructions and defaults. You can also start project sessions directly with…"
 // in the language of msgs.
 func (msgs Messages) RosterHelp() string {
 	return Catalog.Format(msgs.locale, "rosterHelp", nil)
@@ -2742,13 +2670,13 @@ func (msgs Messages) StateWaiting() string {
 	return Catalog.Format(msgs.locale, "stateWaiting", nil)
 }
 
-// WorkflowsSubtitle says "Scripts that the server runs across your agents"
+// WorkflowsSubtitle says "Scripts that the server runs across your runtimes and bots"
 // in the language the app shows.
 func WorkflowsSubtitle() string {
 	return Catalog.Say("workflowsSubtitle", nil)
 }
 
-// WorkflowsSubtitle says "Scripts that the server runs across your agents"
+// WorkflowsSubtitle says "Scripts that the server runs across your runtimes and bots"
 // in the language of msgs.
 func (msgs Messages) WorkflowsSubtitle() string {
 	return Catalog.Format(msgs.locale, "workflowsSubtitle", nil)
@@ -2766,13 +2694,13 @@ func (msgs Messages) WorkflowsEmptyTitle() string {
 	return Catalog.Format(msgs.locale, "workflowsEmptyTitle", nil)
 }
 
-// WorkflowsEmptyDetail says "Ask Solax for work that needs more than one task, such as code then review until it passes. Solax writes a workflow a…"
+// WorkflowsEmptyDetail says "Ask a session in a project to propose a workflow. Review the steps before you approve the run."
 // in the language the app shows.
 func WorkflowsEmptyDetail() string {
 	return Catalog.Say("workflowsEmptyDetail", nil)
 }
 
-// WorkflowsEmptyDetail says "Ask Solax for work that needs more than one task, such as code then review until it passes. Solax writes a workflow a…"
+// WorkflowsEmptyDetail says "Ask a session in a project to propose a workflow. Review the steps before you approve the run."
 // in the language of msgs.
 func (msgs Messages) WorkflowsEmptyDetail() string {
 	return Catalog.Format(msgs.locale, "workflowsEmptyDetail", nil)
@@ -2814,13 +2742,13 @@ func (msgs Messages) WorkflowSaved() string {
 	return Catalog.Format(msgs.locale, "workflowSaved", nil)
 }
 
-// WorkflowSavedHelp says "Scripts kept by name. Solax looks here first."
+// WorkflowSavedHelp says "Start a new run from a saved script."
 // in the language the app shows.
 func WorkflowSavedHelp() string {
 	return Catalog.Say("workflowSavedHelp", nil)
 }
 
-// WorkflowSavedHelp says "Scripts kept by name. Solax looks here first."
+// WorkflowSavedHelp says "Start a new run from a saved script."
 // in the language of msgs.
 func (msgs Messages) WorkflowSavedHelp() string {
 	return Catalog.Format(msgs.locale, "workflowSavedHelp", nil)
@@ -3498,49 +3426,49 @@ func (msgs Messages) WorkflowBlueprintHint() string {
 	return Catalog.Format(msgs.locale, "workflowBlueprintHint", nil)
 }
 
-// WorkflowCrew says "Agents"
+// WorkflowCrew says "Bots"
 // in the language the app shows.
 func WorkflowCrew() string {
 	return Catalog.Say("workflowCrew", nil)
 }
 
-// WorkflowCrew says "Agents"
+// WorkflowCrew says "Bots"
 // in the language of msgs.
 func (msgs Messages) WorkflowCrew() string {
 	return Catalog.Format(msgs.locale, "workflowCrew", nil)
 }
 
-// WorkflowCrewReady says "{n, plural, one {# agent ready} other {All # agents ready}}"
+// WorkflowCrewReady says "{n, plural, one {# bot ready} other {All # bots ready}}"
 // in the language the app shows.
 func WorkflowCrewReady(n int) string {
 	return Catalog.Say("workflowCrewReady", map[string]any{"n": n})
 }
 
-// WorkflowCrewReady says "{n, plural, one {# agent ready} other {All # agents ready}}"
+// WorkflowCrewReady says "{n, plural, one {# bot ready} other {All # bots ready}}"
 // in the language of msgs.
 func (msgs Messages) WorkflowCrewReady(n int) string {
 	return Catalog.Format(msgs.locale, "workflowCrewReady", map[string]any{"n": n})
 }
 
-// WorkflowCrewOffline says "{n, plural, one {# agent offline} other {# agents offline}}"
+// WorkflowCrewOffline says "{n, plural, one {# bot offline} other {# bots offline}}"
 // in the language the app shows.
 func WorkflowCrewOffline(n int) string {
 	return Catalog.Say("workflowCrewOffline", map[string]any{"n": n})
 }
 
-// WorkflowCrewOffline says "{n, plural, one {# agent offline} other {# agents offline}}"
+// WorkflowCrewOffline says "{n, plural, one {# bot offline} other {# bots offline}}"
 // in the language of msgs.
 func (msgs Messages) WorkflowCrewOffline(n int) string {
 	return Catalog.Format(msgs.locale, "workflowCrewOffline", map[string]any{"n": n})
 }
 
-// WorkflowCrewMissing says "{n, plural, one {# agent missing} other {# agents missing}}"
+// WorkflowCrewMissing says "{n, plural, one {# bot missing} other {# bots missing}}"
 // in the language the app shows.
 func WorkflowCrewMissing(n int) string {
 	return Catalog.Say("workflowCrewMissing", map[string]any{"n": n})
 }
 
-// WorkflowCrewMissing says "{n, plural, one {# agent missing} other {# agents missing}}"
+// WorkflowCrewMissing says "{n, plural, one {# bot missing} other {# bots missing}}"
 // in the language of msgs.
 func (msgs Messages) WorkflowCrewMissing(n int) string {
 	return Catalog.Format(msgs.locale, "workflowCrewMissing", map[string]any{"n": n})
@@ -3654,40 +3582,40 @@ func (msgs Messages) WorkflowPipeline() string {
 	return Catalog.Format(msgs.locale, "workflowPipeline", nil)
 }
 
-// WorkflowDynamicAgent says "Dynamic"
+// WorkflowDynamicBot says "Dynamic"
 // in the language the app shows.
-func WorkflowDynamicAgent() string {
-	return Catalog.Say("workflowDynamicAgent", nil)
+func WorkflowDynamicBot() string {
+	return Catalog.Say("workflowDynamicBot", nil)
 }
 
-// WorkflowDynamicAgent says "Dynamic"
+// WorkflowDynamicBot says "Dynamic"
 // in the language of msgs.
-func (msgs Messages) WorkflowDynamicAgent() string {
-	return Catalog.Format(msgs.locale, "workflowDynamicAgent", nil)
+func (msgs Messages) WorkflowDynamicBot() string {
+	return Catalog.Format(msgs.locale, "workflowDynamicBot", nil)
 }
 
-// WorkflowAgentMissing says "Not registered"
+// WorkflowBotMissing says "Not registered"
 // in the language the app shows.
-func WorkflowAgentMissing() string {
-	return Catalog.Say("workflowAgentMissing", nil)
+func WorkflowBotMissing() string {
+	return Catalog.Say("workflowBotMissing", nil)
 }
 
-// WorkflowAgentMissing says "Not registered"
+// WorkflowBotMissing says "Not registered"
 // in the language of msgs.
-func (msgs Messages) WorkflowAgentMissing() string {
-	return Catalog.Format(msgs.locale, "workflowAgentMissing", nil)
+func (msgs Messages) WorkflowBotMissing() string {
+	return Catalog.Format(msgs.locale, "workflowBotMissing", nil)
 }
 
-// WorkflowOpenAgent says "Open agent"
+// WorkflowOpenBot says "Open bot"
 // in the language the app shows.
-func WorkflowOpenAgent() string {
-	return Catalog.Say("workflowOpenAgent", nil)
+func WorkflowOpenBot() string {
+	return Catalog.Say("workflowOpenBot", nil)
 }
 
-// WorkflowOpenAgent says "Open agent"
+// WorkflowOpenBot says "Open bot"
 // in the language of msgs.
-func (msgs Messages) WorkflowOpenAgent() string {
-	return Catalog.Format(msgs.locale, "workflowOpenAgent", nil)
+func (msgs Messages) WorkflowOpenBot() string {
+	return Catalog.Format(msgs.locale, "workflowOpenBot", nil)
 }
 
 // WorkflowPromptLabel says "Prompt"
@@ -3930,16 +3858,16 @@ func (msgs Messages) WorkflowKindSleep() string {
 	return Catalog.Format(msgs.locale, "workflowKindSleep", nil)
 }
 
-// WorkflowKindAgents says "Agents"
+// WorkflowKindBots says "Bots"
 // in the language the app shows.
-func WorkflowKindAgents() string {
-	return Catalog.Say("workflowKindAgents", nil)
+func WorkflowKindBots() string {
+	return Catalog.Say("workflowKindBots", nil)
 }
 
-// WorkflowKindAgents says "Agents"
+// WorkflowKindBots says "Bots"
 // in the language of msgs.
-func (msgs Messages) WorkflowKindAgents() string {
-	return Catalog.Format(msgs.locale, "workflowKindAgents", nil)
+func (msgs Messages) WorkflowKindBots() string {
+	return Catalog.Format(msgs.locale, "workflowKindBots", nil)
 }
 
 // WorkflowKindRecall says "Recall"
@@ -3978,13 +3906,13 @@ func (msgs Messages) WorkflowReadyToRun() string {
 	return Catalog.Format(msgs.locale, "workflowReadyToRun", nil)
 }
 
-// WorkflowOfflineWarning says "Offline agents will queue tasks until online"
+// WorkflowOfflineWarning says "Offline bots will queue tasks until online"
 // in the language the app shows.
 func WorkflowOfflineWarning() string {
 	return Catalog.Say("workflowOfflineWarning", nil)
 }
 
-// WorkflowOfflineWarning says "Offline agents will queue tasks until online"
+// WorkflowOfflineWarning says "Offline bots will queue tasks until online"
 // in the language of msgs.
 func (msgs Messages) WorkflowOfflineWarning() string {
 	return Catalog.Format(msgs.locale, "workflowOfflineWarning", nil)
@@ -4026,13 +3954,13 @@ func (msgs Messages) WorkflowReview() string {
 	return Catalog.Format(msgs.locale, "workflowReview", nil)
 }
 
-// WorkflowPendingBanner says "Solax prepared this workflow. Review the blueprint and arguments before launching."
+// WorkflowPendingBanner says "Review the workflow and its arguments before you approve the run."
 // in the language the app shows.
 func WorkflowPendingBanner() string {
 	return Catalog.Say("workflowPendingBanner", nil)
 }
 
-// WorkflowPendingBanner says "Solax prepared this workflow. Review the blueprint and arguments before launching."
+// WorkflowPendingBanner says "Review the workflow and its arguments before you approve the run."
 // in the language of msgs.
 func (msgs Messages) WorkflowPendingBanner() string {
 	return Catalog.Format(msgs.locale, "workflowPendingBanner", nil)
@@ -4074,13 +4002,13 @@ func (msgs Messages) NavProjects() string {
 	return Catalog.Format(msgs.locale, "navProjects", nil)
 }
 
-// ProjectsHelp says "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects."
+// ProjectsHelp says "Open a project to start a session with any coding runtime or bot on the same machine."
 // in the language the app shows.
 func ProjectsHelp() string {
 	return Catalog.Say("projectsHelp", nil)
 }
 
-// ProjectsHelp says "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects."
+// ProjectsHelp says "Open a project to start a session with any coding runtime or bot on the same machine."
 // in the language of msgs.
 func (msgs Messages) ProjectsHelp() string {
 	return Catalog.Format(msgs.locale, "projectsHelp", nil)
@@ -4110,13 +4038,13 @@ func (msgs Messages) NewProject() string {
 	return Catalog.Format(msgs.locale, "newProject", nil)
 }
 
-// NewProjectHelp says "A project is a folder on one machine. The agents on that machine can work in it."
+// NewProjectHelp says "A project is a folder on one machine. Any coding runtime or bot on that machine can work in it."
 // in the language the app shows.
 func NewProjectHelp() string {
 	return Catalog.Say("newProjectHelp", nil)
 }
 
-// NewProjectHelp says "A project is a folder on one machine. The agents on that machine can work in it."
+// NewProjectHelp says "A project is a folder on one machine. Any coding runtime or bot on that machine can work in it."
 // in the language of msgs.
 func (msgs Messages) NewProjectHelp() string {
 	return Catalog.Format(msgs.locale, "newProjectHelp", nil)
@@ -4158,13 +4086,13 @@ func (msgs Messages) ProjectRemoveQuestion(name string) string {
 	return Catalog.Format(msgs.locale, "projectRemoveQuestion", map[string]any{"name": name})
 }
 
-// ProjectRemoveDetail says "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine."
+// ProjectRemoveDetail says "Solax can no longer start tasks in {name}. Its past sessions stay. The folder stays on the machine."
 // in the language the app shows.
 func ProjectRemoveDetail(name string) string {
 	return Catalog.Say("projectRemoveDetail", map[string]any{"name": name})
 }
 
-// ProjectRemoveDetail says "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine."
+// ProjectRemoveDetail says "Solax can no longer start tasks in {name}. Its past sessions stay. The folder stays on the machine."
 // in the language of msgs.
 func (msgs Messages) ProjectRemoveDetail(name string) string {
 	return Catalog.Format(msgs.locale, "projectRemoveDetail", map[string]any{"name": name})
@@ -4206,25 +4134,25 @@ func (msgs Messages) FieldProjectNameHelp() string {
 	return Catalog.Format(msgs.locale, "fieldProjectNameHelp", nil)
 }
 
-// FieldProjectDescHelp says "Optional. What is in the project. Solax reads it to choose the project for a task."
+// FieldProjectDescHelp says "Optional. Describe the work in this folder."
 // in the language the app shows.
 func FieldProjectDescHelp() string {
 	return Catalog.Say("fieldProjectDescHelp", nil)
 }
 
-// FieldProjectDescHelp says "Optional. What is in the project. Solax reads it to choose the project for a task."
+// FieldProjectDescHelp says "Optional. Describe the work in this folder."
 // in the language of msgs.
 func (msgs Messages) FieldProjectDescHelp() string {
 	return Catalog.Format(msgs.locale, "fieldProjectDescHelp", nil)
 }
 
-// FieldProjectMachineHelp says "The machine with the folder. Only the agents on it can work in the project."
+// FieldProjectMachineHelp says "The machine with the folder. Runtimes and bots on it can work in the project."
 // in the language the app shows.
 func FieldProjectMachineHelp() string {
 	return Catalog.Say("fieldProjectMachineHelp", nil)
 }
 
-// FieldProjectMachineHelp says "The machine with the folder. Only the agents on it can work in the project."
+// FieldProjectMachineHelp says "The machine with the folder. Runtimes and bots on it can work in the project."
 // in the language of msgs.
 func (msgs Messages) FieldProjectMachineHelp() string {
 	return Catalog.Format(msgs.locale, "fieldProjectMachineHelp", nil)
@@ -4640,94 +4568,6 @@ func (msgs Messages) CopyHeaderText() string {
 	return Catalog.Format(msgs.locale, "copyHeaderText", nil)
 }
 
-// SideChats says "Chats"
-// in the language the app shows.
-//
-// Sidebar heading over Super Agent chat conversations.
-func SideChats() string {
-	return Catalog.Say("sideChats", nil)
-}
-
-// SideChats says "Chats"
-// in the language of msgs.
-//
-// Sidebar heading over Super Agent chat conversations.
-func (msgs Messages) SideChats() string {
-	return Catalog.Format(msgs.locale, "sideChats", nil)
-}
-
-// ChatQueued says "Queued"
-// in the language the app shows.
-func ChatQueued() string {
-	return Catalog.Say("chatQueued", nil)
-}
-
-// ChatQueued says "Queued"
-// in the language of msgs.
-func (msgs Messages) ChatQueued() string {
-	return Catalog.Format(msgs.locale, "chatQueued", nil)
-}
-
-// ChatRename says "Rename chat"
-// in the language the app shows.
-func ChatRename() string {
-	return Catalog.Say("chatRename", nil)
-}
-
-// ChatRename says "Rename chat"
-// in the language of msgs.
-func (msgs Messages) ChatRename() string {
-	return Catalog.Format(msgs.locale, "chatRename", nil)
-}
-
-// ChatClose says "Close session and stop all work"
-// in the language the app shows.
-func ChatClose() string {
-	return Catalog.Say("chatClose", nil)
-}
-
-// ChatClose says "Close session and stop all work"
-// in the language of msgs.
-func (msgs Messages) ChatClose() string {
-	return Catalog.Format(msgs.locale, "chatClose", nil)
-}
-
-// ChatCloseQuestion says "Close this session?"
-// in the language the app shows.
-func ChatCloseQuestion() string {
-	return Catalog.Say("chatCloseQuestion", nil)
-}
-
-// ChatCloseQuestion says "Close this session?"
-// in the language of msgs.
-func (msgs Messages) ChatCloseQuestion() string {
-	return Catalog.Format(msgs.locale, "chatCloseQuestion", nil)
-}
-
-// ChatCloseDetail says "This stops all tasks and workflows in this chat. You can open the chat again to read its history or send a new message."
-// in the language the app shows.
-func ChatCloseDetail() string {
-	return Catalog.Say("chatCloseDetail", nil)
-}
-
-// ChatCloseDetail says "This stops all tasks and workflows in this chat. You can open the chat again to read its history or send a new message."
-// in the language of msgs.
-func (msgs Messages) ChatCloseDetail() string {
-	return Catalog.Format(msgs.locale, "chatCloseDetail", nil)
-}
-
-// ChatTitle says "Chat title"
-// in the language the app shows.
-func ChatTitle() string {
-	return Catalog.Say("chatTitle", nil)
-}
-
-// ChatTitle says "Chat title"
-// in the language of msgs.
-func (msgs Messages) ChatTitle() string {
-	return Catalog.Format(msgs.locale, "chatTitle", nil)
-}
-
 // ChatNotFound says "Chat not found"
 // in the language the app shows.
 func ChatNotFound() string {
@@ -4740,34 +4580,18 @@ func (msgs Messages) ChatNotFound() string {
 	return Catalog.Format(msgs.locale, "chatNotFound", nil)
 }
 
-// ChatNew says "New chat"
+// ChatUntitled says "Untitled chat"
 // in the language the app shows.
 //
-// Button label to start a new Super Agent chat conversation.
-func ChatNew() string {
-	return Catalog.Say("chatNew", nil)
-}
-
-// ChatNew says "New chat"
-// in the language of msgs.
-//
-// Button label to start a new Super Agent chat conversation.
-func (msgs Messages) ChatNew() string {
-	return Catalog.Format(msgs.locale, "chatNew", nil)
-}
-
-// ChatUntitled says "New chat"
-// in the language the app shows.
-//
-// Fallback title for a chat conversation that has no messages yet.
+// Fallback title for an archived chat.
 func ChatUntitled() string {
 	return Catalog.Say("chatUntitled", nil)
 }
 
-// ChatUntitled says "New chat"
+// ChatUntitled says "Untitled chat"
 // in the language of msgs.
 //
-// Fallback title for a chat conversation that has no messages yet.
+// Fallback title for an archived chat.
 func (msgs Messages) ChatUntitled() string {
 	return Catalog.Format(msgs.locale, "chatUntitled", nil)
 }
@@ -4848,22 +4672,6 @@ func (msgs Messages) StepMore() string {
 	return Catalog.Format(msgs.locale, "stepMore", nil)
 }
 
-// AgentsWorkers says "Workers"
-// in the language the app shows.
-//
-// The agents that Solax gives tasks to.
-func AgentsWorkers() string {
-	return Catalog.Say("agentsWorkers", nil)
-}
-
-// AgentsWorkers says "Workers"
-// in the language of msgs.
-//
-// The agents that Solax gives tasks to.
-func (msgs Messages) AgentsWorkers() string {
-	return Catalog.Format(msgs.locale, "agentsWorkers", nil)
-}
-
 // ColRunning says "Running"
 // in the language the app shows.
 func ColRunning() string {
@@ -4874,30 +4682,6 @@ func ColRunning() string {
 // in the language of msgs.
 func (msgs Messages) ColRunning() string {
 	return Catalog.Format(msgs.locale, "colRunning", nil)
-}
-
-// AgentIdle says "idle"
-// in the language the app shows.
-func AgentIdle() string {
-	return Catalog.Say("agentIdle", nil)
-}
-
-// AgentIdle says "idle"
-// in the language of msgs.
-func (msgs Messages) AgentIdle() string {
-	return Catalog.Format(msgs.locale, "agentIdle", nil)
-}
-
-// AgentBusy says "busy"
-// in the language the app shows.
-func AgentBusy() string {
-	return Catalog.Say("agentBusy", nil)
-}
-
-// AgentBusy says "busy"
-// in the language of msgs.
-func (msgs Messages) AgentBusy() string {
-	return Catalog.Format(msgs.locale, "agentBusy", nil)
 }
 
 // SectionNow says "Now"
@@ -4960,13 +4744,13 @@ func (msgs Messages) SectionSession() string {
 	return Catalog.Format(msgs.locale, "sectionSession", nil)
 }
 
-// SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
+// SessionNote says "These defaults apply to new sessions. You can change the model and effort for an individual session."
 // in the language the app shows.
 func SessionNote() string {
 	return Catalog.Say("sessionNote", nil)
 }
 
-// SessionNote says "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without cha…"
+// SessionNote says "These defaults apply to new sessions. You can change the model and effort for an individual session."
 // in the language of msgs.
 func (msgs Messages) SessionNote() string {
 	return Catalog.Format(msgs.locale, "sessionNote", nil)
@@ -5020,16 +4804,16 @@ func (msgs Messages) PairCodeHelp() string {
 	return Catalog.Format(msgs.locale, "pairCodeHelp", nil)
 }
 
-// AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
+// BotsAndProjects says "{bots, plural, one {# bot} other {# bots}} · {projects, plural, one {# project} other {# projects}}"
 // in the language the app shows.
-func AgentsAndProjects(agents int, projects int) string {
-	return Catalog.Say("agentsAndProjects", map[string]any{"agents": agents, "projects": projects})
+func BotsAndProjects(bots int, projects int) string {
+	return Catalog.Say("botsAndProjects", map[string]any{"bots": bots, "projects": projects})
 }
 
-// AgentsAndProjects says "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}"
+// BotsAndProjects says "{bots, plural, one {# bot} other {# bots}} · {projects, plural, one {# project} other {# projects}}"
 // in the language of msgs.
-func (msgs Messages) AgentsAndProjects(agents int, projects int) string {
-	return Catalog.Format(msgs.locale, "agentsAndProjects", map[string]any{"agents": agents, "projects": projects})
+func (msgs Messages) BotsAndProjects(bots int, projects int) string {
+	return Catalog.Format(msgs.locale, "botsAndProjects", map[string]any{"bots": bots, "projects": projects})
 }
 
 // MachinesApproved says "Approved"
@@ -5116,40 +4900,40 @@ func (msgs Messages) Copy() string {
 	return Catalog.Format(msgs.locale, "copy", nil)
 }
 
-// MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
+// MachineCLIsNote says "The daemon reports the coding runtimes that it finds on this machine. Start project sessions directly with any ready …"
 // in the language the app shows.
 func MachineCLIsNote() string {
 	return Catalog.Say("machineCLIsNote", nil)
 }
 
-// MachineCLIsNote says "The daemon reports the agent CLIs that it finds on this machine."
+// MachineCLIsNote says "The daemon reports the coding runtimes that it finds on this machine. Start project sessions directly with any ready …"
 // in the language of msgs.
 func (msgs Messages) MachineCLIsNote() string {
 	return Catalog.Format(msgs.locale, "machineCLIsNote", nil)
 }
 
-// NewAgentHere says "New agent here"
+// NewBotHere says "New bot here"
 // in the language the app shows.
-func NewAgentHere() string {
-	return Catalog.Say("newAgentHere", nil)
+func NewBotHere() string {
+	return Catalog.Say("newBotHere", nil)
 }
 
-// NewAgentHere says "New agent here"
+// NewBotHere says "New bot here"
 // in the language of msgs.
-func (msgs Messages) NewAgentHere() string {
-	return Catalog.Format(msgs.locale, "newAgentHere", nil)
+func (msgs Messages) NewBotHere() string {
+	return Catalog.Format(msgs.locale, "newBotHere", nil)
 }
 
-// MachineNoAgents says "No agents on this machine yet."
+// MachineNoBots says "No bots on this machine yet."
 // in the language the app shows.
-func MachineNoAgents() string {
-	return Catalog.Say("machineNoAgents", nil)
+func MachineNoBots() string {
+	return Catalog.Say("machineNoBots", nil)
 }
 
-// MachineNoAgents says "No agents on this machine yet."
+// MachineNoBots says "No bots on this machine yet."
 // in the language of msgs.
-func (msgs Messages) MachineNoAgents() string {
-	return Catalog.Format(msgs.locale, "machineNoAgents", nil)
+func (msgs Messages) MachineNoBots() string {
+	return Catalog.Format(msgs.locale, "machineNoBots", nil)
 }
 
 // MachineNoProjects says "No projects on this machine yet."
@@ -5164,13 +4948,13 @@ func (msgs Messages) MachineNoProjects() string {
 	return Catalog.Format(msgs.locale, "machineNoProjects", nil)
 }
 
-// MachineProjectsNote says "Only the agents on this machine can work in its projects."
+// MachineProjectsNote says "Runtimes and bots on this machine can work in its projects."
 // in the language the app shows.
 func MachineProjectsNote() string {
 	return Catalog.Say("machineProjectsNote", nil)
 }
 
-// MachineProjectsNote says "Only the agents on this machine can work in its projects."
+// MachineProjectsNote says "Runtimes and bots on this machine can work in its projects."
 // in the language of msgs.
 func (msgs Messages) MachineProjectsNote() string {
 	return Catalog.Format(msgs.locale, "machineProjectsNote", nil)
@@ -5188,13 +4972,13 @@ func (msgs Messages) RevokeMachineTitle() string {
 	return Catalog.Format(msgs.locale, "revokeMachineTitle", nil)
 }
 
-// RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
+// RevokeMachineDetail says "Its daemon can no longer connect. Its bots and projects go offline."
 // in the language the app shows.
 func RevokeMachineDetail() string {
 	return Catalog.Say("revokeMachineDetail", nil)
 }
 
-// RevokeMachineDetail says "Its daemon can no longer connect. Its agents and projects go offline."
+// RevokeMachineDetail says "Its daemon can no longer connect. Its bots and projects go offline."
 // in the language of msgs.
 func (msgs Messages) RevokeMachineDetail() string {
 	return Catalog.Format(msgs.locale, "revokeMachineDetail", nil)
@@ -5380,13 +5164,13 @@ func (msgs Messages) SessionConfigOverride() string {
 	return Catalog.Format(msgs.locale, "sessionConfigOverride", nil)
 }
 
-// SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
+// SessionConfigNote says "Only affects this session. Target defaults stay unchanged."
 // in the language the app shows.
 func SessionConfigNote() string {
 	return Catalog.Say("sessionConfigNote", nil)
 }
 
-// SessionConfigNote says "Only affects this session. Agent defaults stay unchanged."
+// SessionConfigNote says "Only affects this session. Target defaults stay unchanged."
 // in the language of msgs.
 func (msgs Messages) SessionConfigNote() string {
 	return Catalog.Format(msgs.locale, "sessionConfigNote", nil)
@@ -5476,16 +5260,16 @@ func (msgs Messages) SideFilterWorkspaces() string {
 	return Catalog.Format(msgs.locale, "sideFilterWorkspaces", nil)
 }
 
-// SideFilterAgents says "Filter by agent"
+// SideFilterBots says "Filter by bot"
 // in the language the app shows.
-func SideFilterAgents() string {
-	return Catalog.Say("sideFilterAgents", nil)
+func SideFilterBots() string {
+	return Catalog.Say("sideFilterBots", nil)
 }
 
-// SideFilterAgents says "Filter by agent"
+// SideFilterBots says "Filter by bot"
 // in the language of msgs.
-func (msgs Messages) SideFilterAgents() string {
-	return Catalog.Format(msgs.locale, "sideFilterAgents", nil)
+func (msgs Messages) SideFilterBots() string {
+	return Catalog.Format(msgs.locale, "sideFilterBots", nil)
 }
 
 // ClearFilter says "Clear filter"
@@ -5500,18 +5284,18 @@ func (msgs Messages) ClearFilter() string {
 	return Catalog.Format(msgs.locale, "clearFilter", nil)
 }
 
-// NavChats says "Chats"
+// NavChats says "Sessions"
 // in the language the app shows.
 //
-// Activity Bar view for Super Agent chat threads.
+// Session history and recent work in the activity bar.
 func NavChats() string {
 	return Catalog.Say("navChats", nil)
 }
 
-// NavChats says "Chats"
+// NavChats says "Sessions"
 // in the language of msgs.
 //
-// Activity Bar view for Super Agent chat threads.
+// Session history and recent work in the activity bar.
 func (msgs Messages) NavChats() string {
 	return Catalog.Format(msgs.locale, "navChats", nil)
 }
@@ -5532,18 +5316,6 @@ func (msgs Messages) NavActivity() string {
 	return Catalog.Format(msgs.locale, "navActivity", nil)
 }
 
-// SideChatsSub says "Super Chat · {n}"
-// in the language the app shows.
-func SideChatsSub(n int) string {
-	return Catalog.Say("sideChatsSub", map[string]any{"n": n})
-}
-
-// SideChatsSub says "Super Chat · {n}"
-// in the language of msgs.
-func (msgs Messages) SideChatsSub(n int) string {
-	return Catalog.Format(msgs.locale, "sideChatsSub", map[string]any{"n": n})
-}
-
 // SideActivitySub says "agent subchats · {n}"
 // in the language the app shows.
 func SideActivitySub(n int) string {
@@ -5556,13 +5328,13 @@ func (msgs Messages) SideActivitySub(n int) string {
 	return Catalog.Format(msgs.locale, "sideActivitySub", map[string]any{"n": n})
 }
 
-// CommandCenterHint says "Solax — search tasks, agents, commands"
+// CommandCenterHint says "Solax — search sessions, projects, commands"
 // in the language the app shows.
 func CommandCenterHint() string {
 	return Catalog.Say("commandCenterHint", nil)
 }
 
-// CommandCenterHint says "Solax — search tasks, agents, commands"
+// CommandCenterHint says "Solax — search sessions, projects, commands"
 // in the language of msgs.
 func (msgs Messages) CommandCenterHint() string {
 	return Catalog.Format(msgs.locale, "commandCenterHint", nil)
@@ -5640,18 +5412,6 @@ func (msgs Messages) NoActivityYet() string {
 	return Catalog.Format(msgs.locale, "noActivityYet", nil)
 }
 
-// NoChatsYet says "No Super Chats yet."
-// in the language the app shows.
-func NoChatsYet() string {
-	return Catalog.Say("noChatsYet", nil)
-}
-
-// NoChatsYet says "No Super Chats yet."
-// in the language of msgs.
-func (msgs Messages) NoChatsYet() string {
-	return Catalog.Format(msgs.locale, "noChatsYet", nil)
-}
-
 // OpenAll says "Open page"
 // in the language the app shows.
 func OpenAll() string {
@@ -5676,28 +5436,16 @@ func (msgs Messages) SubchatSteps(n int) string {
 	return Catalog.Format(msgs.locale, "subchatSteps", map[string]any{"n": n})
 }
 
-// SideSuperChat says "Super Chat"
+// SideChatsUnifiedSub says "{total} total · {active} active"
 // in the language the app shows.
-func SideSuperChat() string {
-	return Catalog.Say("sideSuperChat", nil)
+func SideChatsUnifiedSub(total int, active int) string {
+	return Catalog.Say("sideChatsUnifiedSub", map[string]any{"total": total, "active": active})
 }
 
-// SideSuperChat says "Super Chat"
+// SideChatsUnifiedSub says "{total} total · {active} active"
 // in the language of msgs.
-func (msgs Messages) SideSuperChat() string {
-	return Catalog.Format(msgs.locale, "sideSuperChat", nil)
-}
-
-// SideChatsUnifiedSub says "{super} super · {active} active"
-// in the language the app shows.
-func SideChatsUnifiedSub(super int, active int) string {
-	return Catalog.Say("sideChatsUnifiedSub", map[string]any{"super": super, "active": active})
-}
-
-// SideChatsUnifiedSub says "{super} super · {active} active"
-// in the language of msgs.
-func (msgs Messages) SideChatsUnifiedSub(super int, active int) string {
-	return Catalog.Format(msgs.locale, "sideChatsUnifiedSub", map[string]any{"super": super, "active": active})
+func (msgs Messages) SideChatsUnifiedSub(total int, active int) string {
+	return Catalog.Format(msgs.locale, "sideChatsUnifiedSub", map[string]any{"total": total, "active": active})
 }
 
 // SideSavedWorkflows says "Saved workflows"
@@ -5784,16 +5532,28 @@ func (msgs Messages) TaskViewTranscript() string {
 	return Catalog.Format(msgs.locale, "taskViewTranscript", nil)
 }
 
-// TaskFieldAgent says "Agent"
+// TaskFieldTarget says "Target"
 // in the language the app shows.
-func TaskFieldAgent() string {
-	return Catalog.Say("taskFieldAgent", nil)
+func TaskFieldTarget() string {
+	return Catalog.Say("taskFieldTarget", nil)
 }
 
-// TaskFieldAgent says "Agent"
+// TaskFieldTarget says "Target"
 // in the language of msgs.
-func (msgs Messages) TaskFieldAgent() string {
-	return Catalog.Format(msgs.locale, "taskFieldAgent", nil)
+func (msgs Messages) TaskFieldTarget() string {
+	return Catalog.Format(msgs.locale, "taskFieldTarget", nil)
+}
+
+// TaskFieldBot says "Bot"
+// in the language the app shows.
+func TaskFieldBot() string {
+	return Catalog.Say("taskFieldBot", nil)
+}
+
+// TaskFieldBot says "Bot"
+// in the language of msgs.
+func (msgs Messages) TaskFieldBot() string {
+	return Catalog.Format(msgs.locale, "taskFieldBot", nil)
 }
 
 // TaskFieldModel says "Model"
@@ -5854,4 +5614,1132 @@ func TaskFieldSession() string {
 // in the language of msgs.
 func (msgs Messages) TaskFieldSession() string {
 	return Catalog.Format(msgs.locale, "taskFieldSession", nil)
+}
+
+// ProjectOverview says "Overview"
+// in the language the app shows.
+func ProjectOverview() string {
+	return Catalog.Say("projectOverview", nil)
+}
+
+// ProjectOverview says "Overview"
+// in the language of msgs.
+func (msgs Messages) ProjectOverview() string {
+	return Catalog.Format(msgs.locale, "projectOverview", nil)
+}
+
+// ProjectFiles says "Files"
+// in the language the app shows.
+func ProjectFiles() string {
+	return Catalog.Say("projectFiles", nil)
+}
+
+// ProjectFiles says "Files"
+// in the language of msgs.
+func (msgs Messages) ProjectFiles() string {
+	return Catalog.Format(msgs.locale, "projectFiles", nil)
+}
+
+// ProjectNewSession says "New session"
+// in the language the app shows.
+func ProjectNewSession() string {
+	return Catalog.Say("projectNewSession", nil)
+}
+
+// ProjectNewSession says "New session"
+// in the language of msgs.
+func (msgs Messages) ProjectNewSession() string {
+	return Catalog.Format(msgs.locale, "projectNewSession", nil)
+}
+
+// ProjectSelectPlaceholder says "Choose a project"
+// in the language the app shows.
+func ProjectSelectPlaceholder() string {
+	return Catalog.Say("projectSelectPlaceholder", nil)
+}
+
+// ProjectSelectPlaceholder says "Choose a project"
+// in the language of msgs.
+func (msgs Messages) ProjectSelectPlaceholder() string {
+	return Catalog.Format(msgs.locale, "projectSelectPlaceholder", nil)
+}
+
+// ProjectSessionTarget says "Choose a runtime or bot"
+// in the language the app shows.
+func ProjectSessionTarget() string {
+	return Catalog.Say("projectSessionTarget", nil)
+}
+
+// ProjectSessionTarget says "Choose a runtime or bot"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionTarget() string {
+	return Catalog.Format(msgs.locale, "projectSessionTarget", nil)
+}
+
+// ProjectSessionPrompt says "What should we work on?"
+// in the language the app shows.
+func ProjectSessionPrompt() string {
+	return Catalog.Say("projectSessionPrompt", nil)
+}
+
+// ProjectSessionPrompt says "What should we work on?"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionPrompt() string {
+	return Catalog.Format(msgs.locale, "projectSessionPrompt", nil)
+}
+
+// ProjectSessionStart says "Start session"
+// in the language the app shows.
+func ProjectSessionStart() string {
+	return Catalog.Say("projectSessionStart", nil)
+}
+
+// ProjectSessionStart says "Start session"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionStart() string {
+	return Catalog.Format(msgs.locale, "projectSessionStart", nil)
+}
+
+// ProjectSessionFailed says "Could not start the session. Try again."
+// in the language the app shows.
+func ProjectSessionFailed() string {
+	return Catalog.Say("projectSessionFailed", nil)
+}
+
+// ProjectSessionFailed says "Could not start the session. Try again."
+// in the language of msgs.
+func (msgs Messages) ProjectSessionFailed() string {
+	return Catalog.Format(msgs.locale, "projectSessionFailed", nil)
+}
+
+// SessionDirectTag says "Direct runtime"
+// in the language the app shows.
+func SessionDirectTag() string {
+	return Catalog.Say("sessionDirectTag", nil)
+}
+
+// SessionDirectTag says "Direct runtime"
+// in the language of msgs.
+func (msgs Messages) SessionDirectTag() string {
+	return Catalog.Format(msgs.locale, "sessionDirectTag", nil)
+}
+
+// SessionBotTag says "Bot"
+// in the language the app shows.
+func SessionBotTag() string {
+	return Catalog.Say("sessionBotTag", nil)
+}
+
+// SessionBotTag says "Bot"
+// in the language of msgs.
+func (msgs Messages) SessionBotTag() string {
+	return Catalog.Format(msgs.locale, "sessionBotTag", nil)
+}
+
+// SessionNoRuntimes says "No ready coding runtimes or bots on this machine."
+// in the language the app shows.
+func SessionNoRuntimes() string {
+	return Catalog.Say("sessionNoRuntimes", nil)
+}
+
+// SessionNoRuntimes says "No ready coding runtimes or bots on this machine."
+// in the language of msgs.
+func (msgs Messages) SessionNoRuntimes() string {
+	return Catalog.Format(msgs.locale, "sessionNoRuntimes", nil)
+}
+
+// OpenMachinesInSettings says "Check Machines"
+// in the language the app shows.
+func OpenMachinesInSettings() string {
+	return Catalog.Say("openMachinesInSettings", nil)
+}
+
+// OpenMachinesInSettings says "Check Machines"
+// in the language of msgs.
+func (msgs Messages) OpenMachinesInSettings() string {
+	return Catalog.Format(msgs.locale, "openMachinesInSettings", nil)
+}
+
+// ManageBots says "Manage bots"
+// in the language the app shows.
+func ManageBots() string {
+	return Catalog.Say("manageBots", nil)
+}
+
+// ManageBots says "Manage bots"
+// in the language of msgs.
+func (msgs Messages) ManageBots() string {
+	return Catalog.Format(msgs.locale, "manageBots", nil)
+}
+
+// ProjectBrowse says "Browse…"
+// in the language the app shows.
+func ProjectBrowse() string {
+	return Catalog.Say("projectBrowse", nil)
+}
+
+// ProjectBrowse says "Browse…"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowse() string {
+	return Catalog.Format(msgs.locale, "projectBrowse", nil)
+}
+
+// ProjectBrowseTitle says "Choose project folder"
+// in the language the app shows.
+func ProjectBrowseTitle() string {
+	return Catalog.Say("projectBrowseTitle", nil)
+}
+
+// ProjectBrowseTitle says "Choose project folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseTitle() string {
+	return Catalog.Format(msgs.locale, "projectBrowseTitle", nil)
+}
+
+// ProjectBrowseMachine says "Machine"
+// in the language the app shows.
+func ProjectBrowseMachine() string {
+	return Catalog.Say("projectBrowseMachine", nil)
+}
+
+// ProjectBrowseMachine says "Machine"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseMachine() string {
+	return Catalog.Format(msgs.locale, "projectBrowseMachine", nil)
+}
+
+// ProjectBrowsePlaces says "Places"
+// in the language the app shows.
+func ProjectBrowsePlaces() string {
+	return Catalog.Say("projectBrowsePlaces", nil)
+}
+
+// ProjectBrowsePlaces says "Places"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowsePlaces() string {
+	return Catalog.Format(msgs.locale, "projectBrowsePlaces", nil)
+}
+
+// ProjectBrowseHome says "Home"
+// in the language the app shows.
+func ProjectBrowseHome() string {
+	return Catalog.Say("projectBrowseHome", nil)
+}
+
+// ProjectBrowseHome says "Home"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseHome() string {
+	return Catalog.Format(msgs.locale, "projectBrowseHome", nil)
+}
+
+// ProjectBrowseFileSystem says "File system"
+// in the language the app shows.
+func ProjectBrowseFileSystem() string {
+	return Catalog.Say("projectBrowseFileSystem", nil)
+}
+
+// ProjectBrowseFileSystem says "File system"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseFileSystem() string {
+	return Catalog.Format(msgs.locale, "projectBrowseFileSystem", nil)
+}
+
+// ProjectBrowseRecent says "Recent · {path}"
+// in the language the app shows.
+func ProjectBrowseRecent(path string) string {
+	return Catalog.Say("projectBrowseRecent", map[string]any{"path": path})
+}
+
+// ProjectBrowseRecent says "Recent · {path}"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseRecent(path string) string {
+	return Catalog.Format(msgs.locale, "projectBrowseRecent", map[string]any{"path": path})
+}
+
+// ProjectBrowseOnline says "online"
+// in the language the app shows.
+func ProjectBrowseOnline() string {
+	return Catalog.Say("projectBrowseOnline", nil)
+}
+
+// ProjectBrowseOnline says "online"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseOnline() string {
+	return Catalog.Format(msgs.locale, "projectBrowseOnline", nil)
+}
+
+// ProjectBrowseOffline says "offline"
+// in the language the app shows.
+func ProjectBrowseOffline() string {
+	return Catalog.Say("projectBrowseOffline", nil)
+}
+
+// ProjectBrowseOffline says "offline"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseOffline() string {
+	return Catalog.Format(msgs.locale, "projectBrowseOffline", nil)
+}
+
+// ProjectBrowsePending says "pending"
+// in the language the app shows.
+func ProjectBrowsePending() string {
+	return Catalog.Say("projectBrowsePending", nil)
+}
+
+// ProjectBrowsePending says "pending"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowsePending() string {
+	return Catalog.Format(msgs.locale, "projectBrowsePending", nil)
+}
+
+// ProjectBrowseApprovalRequired says "Approval required"
+// in the language the app shows.
+func ProjectBrowseApprovalRequired() string {
+	return Catalog.Say("projectBrowseApprovalRequired", nil)
+}
+
+// ProjectBrowseApprovalRequired says "Approval required"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseApprovalRequired() string {
+	return Catalog.Format(msgs.locale, "projectBrowseApprovalRequired", nil)
+}
+
+// ProjectBrowseNoMachines says "No machines are available."
+// in the language the app shows.
+func ProjectBrowseNoMachines() string {
+	return Catalog.Say("projectBrowseNoMachines", nil)
+}
+
+// ProjectBrowseNoMachines says "No machines are available."
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseNoMachines() string {
+	return Catalog.Format(msgs.locale, "projectBrowseNoMachines", nil)
+}
+
+// ProjectBrowseBack says "Back"
+// in the language the app shows.
+func ProjectBrowseBack() string {
+	return Catalog.Say("projectBrowseBack", nil)
+}
+
+// ProjectBrowseBack says "Back"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseBack() string {
+	return Catalog.Format(msgs.locale, "projectBrowseBack", nil)
+}
+
+// ProjectBrowseForward says "Forward"
+// in the language the app shows.
+func ProjectBrowseForward() string {
+	return Catalog.Say("projectBrowseForward", nil)
+}
+
+// ProjectBrowseForward says "Forward"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseForward() string {
+	return Catalog.Format(msgs.locale, "projectBrowseForward", nil)
+}
+
+// ProjectBrowseUp says "Up one folder"
+// in the language the app shows.
+func ProjectBrowseUp() string {
+	return Catalog.Say("projectBrowseUp", nil)
+}
+
+// ProjectBrowseUp says "Up one folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseUp() string {
+	return Catalog.Format(msgs.locale, "projectBrowseUp", nil)
+}
+
+// ProjectBrowseShowHidden says "Show hidden folders"
+// in the language the app shows.
+func ProjectBrowseShowHidden() string {
+	return Catalog.Say("projectBrowseShowHidden", nil)
+}
+
+// ProjectBrowseShowHidden says "Show hidden folders"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseShowHidden() string {
+	return Catalog.Format(msgs.locale, "projectBrowseShowHidden", nil)
+}
+
+// ProjectBrowseHideHidden says "Hide hidden folders"
+// in the language the app shows.
+func ProjectBrowseHideHidden() string {
+	return Catalog.Say("projectBrowseHideHidden", nil)
+}
+
+// ProjectBrowseHideHidden says "Hide hidden folders"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseHideHidden() string {
+	return Catalog.Format(msgs.locale, "projectBrowseHideHidden", nil)
+}
+
+// ProjectBrowseStillLoading says "Still loading…"
+// in the language the app shows.
+func ProjectBrowseStillLoading() string {
+	return Catalog.Say("projectBrowseStillLoading", nil)
+}
+
+// ProjectBrowseStillLoading says "Still loading…"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseStillLoading() string {
+	return Catalog.Format(msgs.locale, "projectBrowseStillLoading", nil)
+}
+
+// ProjectBrowseOfflineCache says "Machine is offline. Showing the last cached folder."
+// in the language the app shows.
+func ProjectBrowseOfflineCache() string {
+	return Catalog.Say("projectBrowseOfflineCache", nil)
+}
+
+// ProjectBrowseOfflineCache says "Machine is offline. Showing the last cached folder."
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseOfflineCache() string {
+	return Catalog.Format(msgs.locale, "projectBrowseOfflineCache", nil)
+}
+
+// ProjectBrowseApprovalDetail says "Approval required. Approve this machine in Machines to browse its folders."
+// in the language the app shows.
+func ProjectBrowseApprovalDetail() string {
+	return Catalog.Say("projectBrowseApprovalDetail", nil)
+}
+
+// ProjectBrowseApprovalDetail says "Approval required. Approve this machine in Machines to browse its folders."
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseApprovalDetail() string {
+	return Catalog.Format(msgs.locale, "projectBrowseApprovalDetail", nil)
+}
+
+// ProjectBrowseDenied says "Permission denied. The daemon cannot open this folder."
+// in the language the app shows.
+func ProjectBrowseDenied() string {
+	return Catalog.Say("projectBrowseDenied", nil)
+}
+
+// ProjectBrowseDenied says "Permission denied. The daemon cannot open this folder."
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseDenied() string {
+	return Catalog.Format(msgs.locale, "projectBrowseDenied", nil)
+}
+
+// ProjectBrowseNotFound says "Folder not found. Go back and choose another folder."
+// in the language the app shows.
+func ProjectBrowseNotFound() string {
+	return Catalog.Say("projectBrowseNotFound", nil)
+}
+
+// ProjectBrowseNotFound says "Folder not found. Go back and choose another folder."
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseNotFound() string {
+	return Catalog.Format(msgs.locale, "projectBrowseNotFound", nil)
+}
+
+// ProjectBrowseLoading says "Loading folders…"
+// in the language the app shows.
+func ProjectBrowseLoading() string {
+	return Catalog.Say("projectBrowseLoading", nil)
+}
+
+// ProjectBrowseLoading says "Loading folders…"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseLoading() string {
+	return Catalog.Format(msgs.locale, "projectBrowseLoading", nil)
+}
+
+// ProjectBrowseEmpty says "No subfolders"
+// in the language the app shows.
+func ProjectBrowseEmpty() string {
+	return Catalog.Say("projectBrowseEmpty", nil)
+}
+
+// ProjectBrowseEmpty says "No subfolders"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseEmpty() string {
+	return Catalog.Format(msgs.locale, "projectBrowseEmpty", nil)
+}
+
+// ProjectBrowseLoadMore says "Load more"
+// in the language the app shows.
+func ProjectBrowseLoadMore() string {
+	return Catalog.Say("projectBrowseLoadMore", nil)
+}
+
+// ProjectBrowseLoadMore says "Load more"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseLoadMore() string {
+	return Catalog.Format(msgs.locale, "projectBrowseLoadMore", nil)
+}
+
+// ProjectBrowseSelected says "Selected folder"
+// in the language the app shows.
+func ProjectBrowseSelected() string {
+	return Catalog.Say("projectBrowseSelected", nil)
+}
+
+// ProjectBrowseSelected says "Selected folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseSelected() string {
+	return Catalog.Format(msgs.locale, "projectBrowseSelected", nil)
+}
+
+// ProjectBrowseCurrent says "Current folder"
+// in the language the app shows.
+func ProjectBrowseCurrent() string {
+	return Catalog.Say("projectBrowseCurrent", nil)
+}
+
+// ProjectBrowseCurrent says "Current folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseCurrent() string {
+	return Catalog.Format(msgs.locale, "projectBrowseCurrent", nil)
+}
+
+// ProjectBrowseUse says "Use this folder"
+// in the language the app shows.
+func ProjectBrowseUse() string {
+	return Catalog.Say("projectBrowseUse", nil)
+}
+
+// ProjectBrowseUse says "Use this folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseUse() string {
+	return Catalog.Format(msgs.locale, "projectBrowseUse", nil)
+}
+
+// ProjectFilesDescription says "Read-only files in the saved project folder."
+// in the language the app shows.
+func ProjectFilesDescription() string {
+	return Catalog.Say("projectFilesDescription", nil)
+}
+
+// ProjectFilesDescription says "Read-only files in the saved project folder."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesDescription() string {
+	return Catalog.Format(msgs.locale, "projectFilesDescription", nil)
+}
+
+// ProjectFilesShowHidden says "Show hidden"
+// in the language the app shows.
+func ProjectFilesShowHidden() string {
+	return Catalog.Say("projectFilesShowHidden", nil)
+}
+
+// ProjectFilesShowHidden says "Show hidden"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesShowHidden() string {
+	return Catalog.Format(msgs.locale, "projectFilesShowHidden", nil)
+}
+
+// ProjectFilesHideHidden says "Hide hidden"
+// in the language the app shows.
+func ProjectFilesHideHidden() string {
+	return Catalog.Say("projectFilesHideHidden", nil)
+}
+
+// ProjectFilesHideHidden says "Hide hidden"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesHideHidden() string {
+	return Catalog.Format(msgs.locale, "projectFilesHideHidden", nil)
+}
+
+// ProjectFilesLoading says "Loading files…"
+// in the language the app shows.
+func ProjectFilesLoading() string {
+	return Catalog.Say("projectFilesLoading", nil)
+}
+
+// ProjectFilesLoading says "Loading files…"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesLoading() string {
+	return Catalog.Format(msgs.locale, "projectFilesLoading", nil)
+}
+
+// ProjectFilesEmpty says "No files in this folder"
+// in the language the app shows.
+func ProjectFilesEmpty() string {
+	return Catalog.Say("projectFilesEmpty", nil)
+}
+
+// ProjectFilesEmpty says "No files in this folder"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesEmpty() string {
+	return Catalog.Format(msgs.locale, "projectFilesEmpty", nil)
+}
+
+// ProjectFilesChoose says "Choose a file"
+// in the language the app shows.
+func ProjectFilesChoose() string {
+	return Catalog.Say("projectFilesChoose", nil)
+}
+
+// ProjectFilesChoose says "Choose a file"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesChoose() string {
+	return Catalog.Format(msgs.locale, "projectFilesChoose", nil)
+}
+
+// ProjectFilesChooseDetail says "Select a file to see its read-only preview."
+// in the language the app shows.
+func ProjectFilesChooseDetail() string {
+	return Catalog.Say("projectFilesChooseDetail", nil)
+}
+
+// ProjectFilesChooseDetail says "Select a file to see its read-only preview."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesChooseDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesChooseDetail", nil)
+}
+
+// ProjectFilesReadOnly says "Read-only"
+// in the language the app shows.
+func ProjectFilesReadOnly() string {
+	return Catalog.Say("projectFilesReadOnly", nil)
+}
+
+// ProjectFilesReadOnly says "Read-only"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesReadOnly() string {
+	return Catalog.Format(msgs.locale, "projectFilesReadOnly", nil)
+}
+
+// ProjectFilesOfflineCache says "Machine is offline. Showing the last cached location."
+// in the language the app shows.
+func ProjectFilesOfflineCache() string {
+	return Catalog.Say("projectFilesOfflineCache", nil)
+}
+
+// ProjectFilesOfflineCache says "Machine is offline. Showing the last cached location."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesOfflineCache() string {
+	return Catalog.Format(msgs.locale, "projectFilesOfflineCache", nil)
+}
+
+// ProjectFilesPermission says "Permission denied. The daemon cannot open this location."
+// in the language the app shows.
+func ProjectFilesPermission() string {
+	return Catalog.Say("projectFilesPermission", nil)
+}
+
+// ProjectFilesPermission says "Permission denied. The daemon cannot open this location."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesPermission() string {
+	return Catalog.Format(msgs.locale, "projectFilesPermission", nil)
+}
+
+// ProjectFilesNotFound says "File not found. Refresh the folder after the file was moved or deleted."
+// in the language the app shows.
+func ProjectFilesNotFound() string {
+	return Catalog.Say("projectFilesNotFound", nil)
+}
+
+// ProjectFilesNotFound says "File not found. Refresh the folder after the file was moved or deleted."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesNotFound() string {
+	return Catalog.Format(msgs.locale, "projectFilesNotFound", nil)
+}
+
+// ProjectFilesLoadingTitle says "Loading file…"
+// in the language the app shows.
+func ProjectFilesLoadingTitle() string {
+	return Catalog.Say("projectFilesLoadingTitle", nil)
+}
+
+// ProjectFilesLoadingTitle says "Loading file…"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesLoadingTitle() string {
+	return Catalog.Format(msgs.locale, "projectFilesLoadingTitle", nil)
+}
+
+// ProjectFilesLoadingDetail says "Reading the selected range."
+// in the language the app shows.
+func ProjectFilesLoadingDetail() string {
+	return Catalog.Say("projectFilesLoadingDetail", nil)
+}
+
+// ProjectFilesLoadingDetail says "Reading the selected range."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesLoadingDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesLoadingDetail", nil)
+}
+
+// ProjectFilesSlowTitle says "Still loading…"
+// in the language the app shows.
+func ProjectFilesSlowTitle() string {
+	return Catalog.Say("projectFilesSlowTitle", nil)
+}
+
+// ProjectFilesSlowTitle says "Still loading…"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesSlowTitle() string {
+	return Catalog.Format(msgs.locale, "projectFilesSlowTitle", nil)
+}
+
+// ProjectFilesSlowDetail says "The machine has not responded yet."
+// in the language the app shows.
+func ProjectFilesSlowDetail() string {
+	return Catalog.Say("projectFilesSlowDetail", nil)
+}
+
+// ProjectFilesSlowDetail says "The machine has not responded yet."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesSlowDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesSlowDetail", nil)
+}
+
+// ProjectFilesOfflineTitle says "Machine is offline"
+// in the language the app shows.
+func ProjectFilesOfflineTitle() string {
+	return Catalog.Say("projectFilesOfflineTitle", nil)
+}
+
+// ProjectFilesOfflineTitle says "Machine is offline"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesOfflineTitle() string {
+	return Catalog.Format(msgs.locale, "projectFilesOfflineTitle", nil)
+}
+
+// ProjectFilesOfflineDetail says "Reconnect the machine and try again."
+// in the language the app shows.
+func ProjectFilesOfflineDetail() string {
+	return Catalog.Say("projectFilesOfflineDetail", nil)
+}
+
+// ProjectFilesOfflineDetail says "Reconnect the machine and try again."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesOfflineDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesOfflineDetail", nil)
+}
+
+// ProjectFilesPermissionTitle says "Permission denied"
+// in the language the app shows.
+func ProjectFilesPermissionTitle() string {
+	return Catalog.Say("projectFilesPermissionTitle", nil)
+}
+
+// ProjectFilesPermissionTitle says "Permission denied"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesPermissionTitle() string {
+	return Catalog.Format(msgs.locale, "projectFilesPermissionTitle", nil)
+}
+
+// ProjectFilesPermissionDetail says "The daemon cannot open this file."
+// in the language the app shows.
+func ProjectFilesPermissionDetail() string {
+	return Catalog.Say("projectFilesPermissionDetail", nil)
+}
+
+// ProjectFilesPermissionDetail says "The daemon cannot open this file."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesPermissionDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesPermissionDetail", nil)
+}
+
+// ProjectFilesNotFoundTitle says "File not found"
+// in the language the app shows.
+func ProjectFilesNotFoundTitle() string {
+	return Catalog.Say("projectFilesNotFoundTitle", nil)
+}
+
+// ProjectFilesNotFoundTitle says "File not found"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesNotFoundTitle() string {
+	return Catalog.Format(msgs.locale, "projectFilesNotFoundTitle", nil)
+}
+
+// ProjectFilesNotFoundDetail says "Refresh the folder after the file was moved or deleted."
+// in the language the app shows.
+func ProjectFilesNotFoundDetail() string {
+	return Catalog.Say("projectFilesNotFoundDetail", nil)
+}
+
+// ProjectFilesNotFoundDetail says "Refresh the folder after the file was moved or deleted."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesNotFoundDetail() string {
+	return Catalog.Format(msgs.locale, "projectFilesNotFoundDetail", nil)
+}
+
+// ProjectFilesBinary says "Binary file"
+// in the language the app shows.
+func ProjectFilesBinary() string {
+	return Catalog.Say("projectFilesBinary", nil)
+}
+
+// ProjectFilesBinary says "Binary file"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesBinary() string {
+	return Catalog.Format(msgs.locale, "projectFilesBinary", nil)
+}
+
+// ProjectFilesTooLarge says "File exceeds 50 MiB"
+// in the language the app shows.
+func ProjectFilesTooLarge() string {
+	return Catalog.Say("projectFilesTooLarge", nil)
+}
+
+// ProjectFilesTooLarge says "File exceeds 50 MiB"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesTooLarge() string {
+	return Catalog.Format(msgs.locale, "projectFilesTooLarge", nil)
+}
+
+// ProjectFilesMetadataOnly says "Only file details are available."
+// in the language the app shows.
+func ProjectFilesMetadataOnly() string {
+	return Catalog.Say("projectFilesMetadataOnly", nil)
+}
+
+// ProjectFilesMetadataOnly says "Only file details are available."
+// in the language of msgs.
+func (msgs Messages) ProjectFilesMetadataOnly() string {
+	return Catalog.Format(msgs.locale, "projectFilesMetadataOnly", nil)
+}
+
+// ProjectFilesPath says "Path"
+// in the language the app shows.
+func ProjectFilesPath() string {
+	return Catalog.Say("projectFilesPath", nil)
+}
+
+// ProjectFilesPath says "Path"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesPath() string {
+	return Catalog.Format(msgs.locale, "projectFilesPath", nil)
+}
+
+// ProjectFilesSize says "Size"
+// in the language the app shows.
+func ProjectFilesSize() string {
+	return Catalog.Say("projectFilesSize", nil)
+}
+
+// ProjectFilesSize says "Size"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesSize() string {
+	return Catalog.Format(msgs.locale, "projectFilesSize", nil)
+}
+
+// ProjectFilesType says "Type"
+// in the language the app shows.
+func ProjectFilesType() string {
+	return Catalog.Say("projectFilesType", nil)
+}
+
+// ProjectFilesType says "Type"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesType() string {
+	return Catalog.Format(msgs.locale, "projectFilesType", nil)
+}
+
+// ProjectFilesPermissions says "Permissions"
+// in the language the app shows.
+func ProjectFilesPermissions() string {
+	return Catalog.Say("projectFilesPermissions", nil)
+}
+
+// ProjectFilesPermissions says "Permissions"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesPermissions() string {
+	return Catalog.Format(msgs.locale, "projectFilesPermissions", nil)
+}
+
+// ProjectFilesLoaded says "{size} loaded"
+// in the language the app shows.
+func ProjectFilesLoaded(size string) string {
+	return Catalog.Say("projectFilesLoaded", map[string]any{"size": size})
+}
+
+// ProjectFilesLoaded says "{size} loaded"
+// in the language of msgs.
+func (msgs Messages) ProjectFilesLoaded(size string) string {
+	return Catalog.Format(msgs.locale, "projectFilesLoaded", map[string]any{"size": size})
+}
+
+// ArchivedChats says "Archived chats"
+// in the language the app shows.
+func ArchivedChats() string {
+	return Catalog.Say("archivedChats", nil)
+}
+
+// ArchivedChats says "Archived chats"
+// in the language of msgs.
+func (msgs Messages) ArchivedChats() string {
+	return Catalog.Format(msgs.locale, "archivedChats", nil)
+}
+
+// ArchiveReadOnly says "Archived · Read-only"
+// in the language the app shows.
+func ArchiveReadOnly() string {
+	return Catalog.Say("archiveReadOnly", nil)
+}
+
+// ArchiveReadOnly says "Archived · Read-only"
+// in the language of msgs.
+func (msgs Messages) ArchiveReadOnly() string {
+	return Catalog.Format(msgs.locale, "archiveReadOnly", nil)
+}
+
+// ArchiveEmpty says "No messages in this chat"
+// in the language the app shows.
+func ArchiveEmpty() string {
+	return Catalog.Say("archiveEmpty", nil)
+}
+
+// ArchiveEmpty says "No messages in this chat"
+// in the language of msgs.
+func (msgs Messages) ArchiveEmpty() string {
+	return Catalog.Format(msgs.locale, "archiveEmpty", nil)
+}
+
+// ArchiveEmptyList says "No archived chats."
+// in the language the app shows.
+func ArchiveEmptyList() string {
+	return Catalog.Say("archiveEmptyList", nil)
+}
+
+// ArchiveEmptyList says "No archived chats."
+// in the language of msgs.
+func (msgs Messages) ArchiveEmptyList() string {
+	return Catalog.Format(msgs.locale, "archiveEmptyList", nil)
+}
+
+// ArchiveHelp says "Read-only history from earlier chat sessions."
+// in the language the app shows.
+func ArchiveHelp() string {
+	return Catalog.Say("archiveHelp", nil)
+}
+
+// ArchiveHelp says "Read-only history from earlier chat sessions."
+// in the language of msgs.
+func (msgs Messages) ArchiveHelp() string {
+	return Catalog.Format(msgs.locale, "archiveHelp", nil)
+}
+
+// ParentSession says "Parent session"
+// in the language the app shows.
+func ParentSession() string {
+	return Catalog.Say("parentSession", nil)
+}
+
+// ParentSession says "Parent session"
+// in the language of msgs.
+func (msgs Messages) ParentSession() string {
+	return Catalog.Format(msgs.locale, "parentSession", nil)
+}
+
+// SessionSearch says "Search sessions, targets, or projects"
+// in the language the app shows.
+func SessionSearch() string {
+	return Catalog.Say("sessionSearch", nil)
+}
+
+// SessionSearch says "Search sessions, targets, or projects"
+// in the language of msgs.
+func (msgs Messages) SessionSearch() string {
+	return Catalog.Format(msgs.locale, "sessionSearch", nil)
+}
+
+// SessionNoMatches says "No matching sessions."
+// in the language the app shows.
+func SessionNoMatches() string {
+	return Catalog.Say("sessionNoMatches", nil)
+}
+
+// SessionNoMatches says "No matching sessions."
+// in the language of msgs.
+func (msgs Messages) SessionNoMatches() string {
+	return Catalog.Format(msgs.locale, "sessionNoMatches", nil)
+}
+
+// NoSessionsYet says "No sessions yet."
+// in the language the app shows.
+func NoSessionsYet() string {
+	return Catalog.Say("noSessionsYet", nil)
+}
+
+// NoSessionsYet says "No sessions yet."
+// in the language of msgs.
+func (msgs Messages) NoSessionsYet() string {
+	return Catalog.Format(msgs.locale, "noSessionsYet", nil)
+}
+
+// SessionCount says "{n, plural, one {# session} other {# sessions}}"
+// in the language the app shows.
+func SessionCount(n int) string {
+	return Catalog.Say("sessionCount", map[string]any{"n": n})
+}
+
+// SessionCount says "{n, plural, one {# session} other {# sessions}}"
+// in the language of msgs.
+func (msgs Messages) SessionCount(n int) string {
+	return Catalog.Format(msgs.locale, "sessionCount", map[string]any{"n": n})
+}
+
+// SessionUntitled says "Untitled session"
+// in the language the app shows.
+func SessionUntitled() string {
+	return Catalog.Say("sessionUntitled", nil)
+}
+
+// SessionUntitled says "Untitled session"
+// in the language of msgs.
+func (msgs Messages) SessionUntitled() string {
+	return Catalog.Format(msgs.locale, "sessionUntitled", nil)
+}
+
+// ProjectSessionHere says "New session in {name}"
+// in the language the app shows.
+func ProjectSessionHere(name string) string {
+	return Catalog.Say("projectSessionHere", map[string]any{"name": name})
+}
+
+// ProjectSessionHere says "New session in {name}"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionHere(name string) string {
+	return Catalog.Format(msgs.locale, "projectSessionHere", map[string]any{"name": name})
+}
+
+// ProjectSessionsExpand says "Show sessions in {name}"
+// in the language the app shows.
+func ProjectSessionsExpand(name string) string {
+	return Catalog.Say("projectSessionsExpand", map[string]any{"name": name})
+}
+
+// ProjectSessionsExpand says "Show sessions in {name}"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionsExpand(name string) string {
+	return Catalog.Format(msgs.locale, "projectSessionsExpand", map[string]any{"name": name})
+}
+
+// ProjectSessionsCollapse says "Hide sessions in {name}"
+// in the language the app shows.
+func ProjectSessionsCollapse(name string) string {
+	return Catalog.Say("projectSessionsCollapse", map[string]any{"name": name})
+}
+
+// ProjectSessionsCollapse says "Hide sessions in {name}"
+// in the language of msgs.
+func (msgs Messages) ProjectSessionsCollapse(name string) string {
+	return Catalog.Format(msgs.locale, "projectSessionsCollapse", map[string]any{"name": name})
+}
+
+// ProjectDelegatedTasks says "Delegated tasks"
+// in the language the app shows.
+func ProjectDelegatedTasks() string {
+	return Catalog.Say("projectDelegatedTasks", nil)
+}
+
+// ProjectDelegatedTasks says "Delegated tasks"
+// in the language of msgs.
+func (msgs Messages) ProjectDelegatedTasks() string {
+	return Catalog.Format(msgs.locale, "projectDelegatedTasks", nil)
+}
+
+// ProjectNoSessions says "Start a session with a coding runtime or bot on this machine."
+// in the language the app shows.
+func ProjectNoSessions() string {
+	return Catalog.Say("projectNoSessions", nil)
+}
+
+// ProjectNoSessions says "Start a session with a coding runtime or bot on this machine."
+// in the language of msgs.
+func (msgs Messages) ProjectNoSessions() string {
+	return Catalog.Format(msgs.locale, "projectNoSessions", nil)
+}
+
+// HomeTitle says "Start a session"
+// in the language the app shows.
+func HomeTitle() string {
+	return Catalog.Say("homeTitle", nil)
+}
+
+// HomeTitle says "Start a session"
+// in the language of msgs.
+func (msgs Messages) HomeTitle() string {
+	return Catalog.Format(msgs.locale, "homeTitle", nil)
+}
+
+// HomeSubtitle says "Pick a project and run any coding runtime on its machine."
+// in the language the app shows.
+func HomeSubtitle() string {
+	return Catalog.Say("homeSubtitle", nil)
+}
+
+// HomeSubtitle says "Pick a project and run any coding runtime on its machine."
+// in the language of msgs.
+func (msgs Messages) HomeSubtitle() string {
+	return Catalog.Format(msgs.locale, "homeSubtitle", nil)
+}
+
+// HomeEmptyTitle says "Add your first project"
+// in the language the app shows.
+func HomeEmptyTitle() string {
+	return Catalog.Say("homeEmptyTitle", nil)
+}
+
+// HomeEmptyTitle says "Add your first project"
+// in the language of msgs.
+func (msgs Messages) HomeEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "homeEmptyTitle", nil)
+}
+
+// HomeEmptySubtitle says "Connect a folder on one of your machines to start coding with Solax."
+// in the language the app shows.
+func HomeEmptySubtitle() string {
+	return Catalog.Say("homeEmptySubtitle", nil)
+}
+
+// HomeEmptySubtitle says "Connect a folder on one of your machines to start coding with Solax."
+// in the language of msgs.
+func (msgs Messages) HomeEmptySubtitle() string {
+	return Catalog.Format(msgs.locale, "homeEmptySubtitle", nil)
+}
+
+// HomeOfflineTitle says "Connect to a Solax server"
+// in the language the app shows.
+func HomeOfflineTitle() string {
+	return Catalog.Say("homeOfflineTitle", nil)
+}
+
+// HomeOfflineTitle says "Connect to a Solax server"
+// in the language of msgs.
+func (msgs Messages) HomeOfflineTitle() string {
+	return Catalog.Format(msgs.locale, "homeOfflineTitle", nil)
+}
+
+// HomeOfflineSubtitle says "Choose a server profile or start a local server in Settings."
+// in the language the app shows.
+func HomeOfflineSubtitle() string {
+	return Catalog.Say("homeOfflineSubtitle", nil)
+}
+
+// HomeOfflineSubtitle says "Choose a server profile or start a local server in Settings."
+// in the language of msgs.
+func (msgs Messages) HomeOfflineSubtitle() string {
+	return Catalog.Format(msgs.locale, "homeOfflineSubtitle", nil)
+}
+
+// HomePendingMachines says "{n, plural, one {# machine waiting for approval} other {# machines waiting for approval}}"
+// in the language the app shows.
+func HomePendingMachines(n int) string {
+	return Catalog.Say("homePendingMachines", map[string]any{"n": n})
+}
+
+// HomePendingMachines says "{n, plural, one {# machine waiting for approval} other {# machines waiting for approval}}"
+// in the language of msgs.
+func (msgs Messages) HomePendingMachines(n int) string {
+	return Catalog.Format(msgs.locale, "homePendingMachines", map[string]any{"n": n})
+}
+
+// HomeReviewInSettings says "Review in Settings"
+// in the language the app shows.
+func HomeReviewInSettings() string {
+	return Catalog.Say("homeReviewInSettings", nil)
+}
+
+// HomeReviewInSettings says "Review in Settings"
+// in the language of msgs.
+func (msgs Messages) HomeReviewInSettings() string {
+	return Catalog.Format(msgs.locale, "homeReviewInSettings", nil)
 }

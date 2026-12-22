@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"strings"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -12,11 +13,12 @@ import (
 )
 
 type submission struct {
-	key    acp.IdempotencyKey
-	root   string
-	body   string
-	target protocol.ACPTarget
-	setup  protocol.ACPSetup
+	key     acp.IdempotencyKey
+	root    string
+	body    string
+	target  protocol.ACPTarget
+	setup   protocol.ACPSetup
+	sending bool
 }
 
 func (s *State) withRoot(root string, done func(error), run func()) {
@@ -27,18 +29,6 @@ func (s *State) withRoot(root string, done func(error), run func()) {
 			done(err)
 		}
 	})
-}
-
-func newSession(ctx context.Context, wire *client.ACP, setup protocol.ACPSetup) (acp.NewSessionResponse, error) {
-	req := acp.NewSessionRequest{Cwd: "/"}
-	if err := req.Meta.Set(protocol.ACPSetupKey, setup); err != nil {
-		return acp.NewSessionResponse{}, err
-	}
-	out, err := wire.New(ctx, req)
-	if err == nil && out.SessionID == "" {
-		err = errors.New("missing ACP session ID")
-	}
-	return out, err
 }
 
 func (s *State) register(out acp.NewSessionResponse) {
@@ -66,8 +56,9 @@ func (s *State) draft(id string, next submission) *submission {
 	return &next
 }
 
-func (s *State) prompt(id string, d *submission, created func(protocol.Workflow), done func(error)) {
+func (s *State) prompt(id string, d *submission, created func(protocol.ACPResult), done func(error)) {
 	s.withRoot(d.root, done, func() {
+		obj := s.data.objects[d.root]
 		req := acp.PromptRequest{
 			SessionID:      acp.SessionID(d.root),
 			IdempotencyKey: &d.key,
@@ -88,8 +79,19 @@ func (s *State) prompt(id string, d *submission, created func(protocol.Workflow)
 			if err != nil {
 				return nil, err
 			}
-			if created != nil && result.Workflow == nil {
+			if d.setup.Kind == "workflow" && result.Workflow == nil {
 				return nil, errors.New("missing workflow in ACP prompt result")
+			}
+			if d.setup.Kind == "task" {
+				j := result.Task
+				if j == nil || j.ID == "" || j.SessionID == "" {
+					return nil, errors.New("missing task in ACP prompt result")
+				}
+				targetMatch := (d.setup.Bot != "" && j.BotID == d.setup.Bot) ||
+					(d.setup.Runtime != "" && j.TargetKind == protocol.TargetDirect && j.Runtime == d.setup.Runtime)
+				if j.ID != obj.ID || !targetMatch || j.ProjectID != d.setup.Project || !userTaskRoot(*j) {
+					return nil, errors.New("the task does not match the project session")
+				}
 			}
 			return func() {
 				if s.data.drafts[id] == d {
@@ -98,35 +100,15 @@ func (s *State) prompt(id string, d *submission, created func(protocol.Workflow)
 				if result.Task != nil {
 					s.UpsertTask(*result.Task)
 				}
-				if result.Workflow != nil && created != nil {
+				if result.Workflow != nil && d.setup.Kind == "workflow" {
 					s.UpsertWorkflow(*result.Workflow)
-					created(*result.Workflow)
+				}
+				if created != nil {
+					created(result)
 				}
 			}, nil
 		}, done)
 	})
-}
-
-func (s *State) SendChat(ch protocol.Chat, body string, done func(error)) {
-	if ch.ID == "" && s.client != nil {
-		s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
-			chat, err := wire.DefaultChat(ctx)
-			if err == nil && chat.ID == "" {
-				err = errors.New("missing default chat")
-			}
-			return func() {
-				s.UpsertChat(chat)
-				s.SendChat(chat, body, done)
-			}, err
-		}, func(err error) {
-			if err != nil {
-				done(err)
-			}
-		})
-		return
-	}
-	id := s.publicID("chat", ch.ID)
-	s.prompt(id, s.draft(id, submission{root: id, body: body}), nil, done)
 }
 
 func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
@@ -139,22 +121,75 @@ func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
 	}
 	id := s.publicID("task", j.ID)
 	target := protocol.ACPTarget{}
-	if s.taskRoot(j) != id {
+	root := s.taskRoot(j)
+	if root != id {
 		target.SessionID = id
 	}
-	s.prompt(id, s.draft(id, submission{root: s.taskRoot(j), body: body, target: target}), nil, done)
+	s.prompt(id, s.draft(id, submission{root: root, body: body, target: target}), nil, done)
+}
+
+type SessionTarget struct {
+	BotID   string
+	Runtime protocol.Kind
+}
+
+func (s *State) StartProjectSession(projectID string, target SessionTarget, body string, done func(protocol.Task, error)) {
+	projectID = strings.TrimSpace(projectID)
+	target.BotID = strings.TrimSpace(target.BotID)
+	target.Runtime = protocol.Kind(strings.TrimSpace(string(target.Runtime)))
+	hasBot, hasRuntime := target.BotID != "", target.Runtime != ""
+	if projectID == "" || hasBot == hasRuntime || strings.TrimSpace(body) == "" {
+		err := errors.New("select a project and a runtime or bot and enter a message")
+		s.fail(err)
+		done(protocol.Task{}, err)
+		return
+	}
+	targetKey := "runtime:" + string(target.Runtime)
+	if hasBot {
+		targetKey = "bot:" + target.BotID
+	}
+	id := "project:" + projectID + ":" + targetKey
+	if pending := s.data.drafts[id]; pending != nil && pending.sending {
+		done(protocol.Task{}, errors.New("this project session is already starting"))
+		return
+	}
+	setup := protocol.ACPSetup{Kind: "task", Project: projectID, Bot: target.BotID, Runtime: target.Runtime}
+	d := s.draft(id, submission{body: body, setup: setup})
+	d.sending = true
+	var task protocol.Task
+	s.start(id, d, func(result protocol.ACPResult) {
+		task = *result.Task
+	}, func(err error) {
+		d.sending = false
+		done(task, err)
+	})
 }
 
 func (s *State) StartWorkflow(r protocol.StartWorkflowRequest, created func(protocol.Workflow), done func(error)) {
 	id := "workflow:" + r.Name + ":" + r.Resume
 	setup := protocol.ACPSetup{Kind: "workflow", WorkflowName: r.Name, Resume: r.Resume, Source: r.Source}
 	d := s.draft(id, submission{body: "Run workflow", target: protocol.ACPTarget{Args: r.Args}, setup: setup})
+	s.start(id, d, func(result protocol.ACPResult) {
+		if created != nil {
+			created(*result.Workflow)
+		}
+	}, done)
+}
+
+func (s *State) start(id string, d *submission, created func(protocol.ACPResult), done func(error)) {
 	if d.root != "" {
 		s.prompt(id, d, created, done)
 		return
 	}
 	s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
-		out, err := newSession(ctx, wire, setup)
+		out, err := wire.CreateSession(ctx, d.setup)
+		if err == nil && d.setup.Kind == "task" {
+			obj, ok, parseErr := out.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+			if parseErr != nil || !ok || obj.Kind != "task" || obj.ID == "" || obj.RootID != string(out.SessionID) ||
+				obj.ParentID != "" || obj.ReadOnly || obj.ProjectID != d.setup.Project {
+				return nil, errors.New("invalid project session in ACP session result")
+			}
+		}
 		return func() {
 			d.root = string(out.SessionID)
 			s.register(out)
@@ -169,7 +204,7 @@ func (s *State) StartWorkflow(r protocol.StartWorkflowRequest, created func(prot
 
 func (s *State) interrupt(id, root string, done func(error)) {
 	s.withRoot(root, done, func() {
-		if id != root && !s.link.cancel[id] {
+		if s.readOnlySession(id) || s.readOnlySession(root) || id != root && !s.link.cancel[id] {
 			err := errors.New("the parent does not allow cancellation of this session")
 			s.fail(err)
 			if done != nil {
@@ -183,45 +218,12 @@ func (s *State) interrupt(id, root string, done func(error)) {
 	})
 }
 
-func (s *State) InterruptChat(ch protocol.Chat, done func(error)) {
-	id := s.publicID("chat", ch.ID)
-	s.interrupt(id, id, done)
-}
-
 func (s *State) InterruptTask(j protocol.Task, done func(error)) {
 	s.interrupt(s.publicID("task", j.ID), s.taskRoot(j), done)
 }
 
 func (s *State) CancelWorkflow(w protocol.Workflow) {
 	s.interrupt(s.publicID("workflow", w.ID), s.workflowRoot(w), nil)
-}
-
-func (s *State) SetChatConfig(ch protocol.Chat, configID acp.SessionConfigID, value string, done func(error)) {
-	if ch.ID == "" && s.client != nil {
-		s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
-			chat, err := wire.DefaultChat(ctx)
-			if err == nil && chat.ID == "" {
-				err = errors.New("missing default chat")
-			}
-			return func() {
-				s.UpsertChat(chat)
-				s.SetChatConfig(chat, configID, value, done)
-			}, err
-		}, func(err error) {
-			if err != nil && done != nil {
-				done(err)
-			}
-		})
-		return
-	}
-	if !s.CanConfigureChat(ch) {
-		err := errors.New("this chat does not support per-session configuration")
-		if done != nil {
-			done(err)
-		}
-		return
-	}
-	s.setSessionConfig(s.publicID("chat", ch.ID), configID, value, done)
 }
 
 func (s *State) SetTaskConfig(j protocol.Task, configID acp.SessionConfigID, value string, done func(error)) {
@@ -258,7 +260,7 @@ func (s *State) setSessionConfig(id string, configID acp.SessionConfigID, value 
 
 func (s *State) CloseSession(kind, objectID string) {
 	id := s.publicID(kind, objectID)
-	if obj := s.data.objects[id]; obj.ReadOnly || obj.ParentID != "" {
+	if obj := s.data.objects[id]; s.readOnlySession(id) || obj.ParentID != "" {
 		s.fail(errors.New("only a writable root session can be closed"))
 		return
 	}
@@ -267,9 +269,6 @@ func (s *State) CloseSession(kind, objectID string) {
 			err := wire.CloseSession(ctx, acp.SessionID(id))
 			return func() {
 				delete(s.link.roots, id)
-				if kind == "chat" {
-					s.setChatBusy(objectID, false)
-				}
 				for sub, obj := range s.data.objects {
 					if obj.RootID == id {
 						delete(s.link.cancel, sub)

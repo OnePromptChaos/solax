@@ -211,7 +211,7 @@ func (p *Page) bpRailMarker(it bpRailItem) {
 
 func (p *Page) bpRailStepCard(st workflowplan.Step, selected, compact bool) {
 	step := st
-	as := p.resolveAgent(step.Agent, step.DynamicAgent)
+	as := p.resolveTarget(step.Bot, step.Runtime, step.Machine, step.DynamicBot || step.DynamicRuntime)
 	sub := bpStepSubtitle(step, as)
 	attrs := []s.Attr{
 		s.Margin(3, 0, 5, 0), s.Padding(9, 12), s.Gap(4), s.Radius(10), s.BorderWidth(1),

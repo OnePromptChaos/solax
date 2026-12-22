@@ -22,9 +22,10 @@ func load(name string) *ui.SVG {
 var (
 	NavChat      = load("nav-chat")
 	NavWorkflows = load("nav-workflows")
-	NavAgents    = load("nav-agents")
+	NavBots      = load("nav-agents")
 	NavProjects  = load("nav-projects")
 	NavMachines  = load("nav-machines")
+	Brand        = load("solax-mark")
 
 	Sidebar    = load("f7-sidebar-left")
 	Panel      = load("f7-sidebar-right")
@@ -44,7 +45,8 @@ var (
 	Play       = load("f7-play")
 	Tasks      = load("f7-list-bullet-indent")
 	Workflow   = load("f7-flowchart")
-	Agent      = load("meteor-terminal")
+	Bot        = load("meteor-terminal")
+	Agent      = Bot
 	Machine    = load("f7-desktopcomputer")
 	Plus       = load("f7-plus")
 	Minus      = load("f7-minus")
@@ -74,9 +76,12 @@ var (
 )
 
 var byAction = map[string]*ui.SVG{
+	"settings.open": Gear,
+	"session.new":   Plus,
+	"nav.home":      Brand,
 	"nav.chat":      Chat,
 	"nav.workflows": Workflow,
-	"nav.agents":    Agent,
+	"nav.bots":      Bot,
 	"nav.projects":  Folder,
 	"nav.machines":  Machine,
 }

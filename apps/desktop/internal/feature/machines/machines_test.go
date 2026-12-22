@@ -24,8 +24,8 @@ func sample() remote.Snapshot {
 			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending, LastSeen: time.Now().Add(-3 * time.Hour)},
 			{ID: "mac_3", Name: "old-box", State: protocol.MachineRevoked, LastSeen: time.Now().Add(-48 * time.Hour)},
 		},
-		Agents: []protocol.Agent{
-			{ID: "a1", Name: "coder", Runtime: "claude", Online: true, Machine: "mbp", MachineID: "mac_1", Description: "Writes code", MaxConcurrent: 4},
+		Bots: []protocol.Bot{
+			{ID: "b1", Name: "coder", Runtime: "claude", Online: true, Machine: "mbp", MachineID: "mac_1", Description: "Writes code", MaxConcurrent: 4},
 		},
 		Projects: []protocol.Project{
 			{ID: "prj_1", Name: "solax", Machine: "mbp", MachineID: "mac_1", Path: "~/codes/solax", Online: true},
@@ -75,7 +75,7 @@ func (h *harness) click(t *testing.T, label string) {
 
 func TestList(t *testing.T) {
 	h := open(t, sample(), route.Machines)
-	for _, want := range []string{"mbp", locales.AgentsAndProjects(1, 1), locales.MachineAsksToJoin("build-box"), locales.MachinesRevoked(), "old-box", "solax setup local", "solax daemon start"} {
+	for _, want := range []string{"mbp", locales.BotsAndProjects(1, 1), locales.MachineAsksToJoin("build-box"), locales.MachinesRevoked(), "old-box", "solax setup local", "solax daemon start"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("the list has no %q: %q", want, h.tt.Texts())
 		}
@@ -102,15 +102,15 @@ func TestList(t *testing.T) {
 
 func TestLinks(t *testing.T) {
 	h := open(t, sample(), route.Machine("mac_1"))
-	h.click(t, locales.NewAgentHere())
-	if h.rt.Location() != route.NewAgentOn("mac_1") {
-		t.Fatalf("New agent here opened %q", h.rt.Location())
+	h.click(t, locales.NewBotHere())
+	if h.rt.Location() != route.NewBotOn("mac_1") {
+		t.Fatalf("New bot here opened %q", h.rt.Location())
 	}
 	h.rt.Back()
 	h.tt.Frame()
 	h.click(t, "coder")
-	if h.rt.Location() != route.Agent("a1") {
-		t.Fatalf("the agent row opened %q", h.rt.Location())
+	if h.rt.Location() != route.Bot("b1") {
+		t.Fatalf("the bot row opened %q", h.rt.Location())
 	}
 	h.rt.Back()
 	h.tt.Frame()
@@ -128,7 +128,7 @@ func TestLinks(t *testing.T) {
 
 func TestRevoked(t *testing.T) {
 	h := open(t, sample(), route.Machine("mac_3"))
-	if !h.tt.HasText(locales.RuntimesNotReported()) || !h.tt.HasText(locales.MachineNoAgents()) || h.tt.HasText(locales.RevokeMachineTitle()) || h.tt.HasText(locales.NewAgentHere()) {
+	if !h.tt.HasText(locales.RuntimesNotReported()) || !h.tt.HasText(locales.MachineNoBots()) || h.tt.HasText(locales.RevokeMachineTitle()) || h.tt.HasText(locales.NewBotHere()) {
 		t.Fatalf("the page of a revoked machine: %q", h.tt.Texts())
 	}
 }

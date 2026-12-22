@@ -362,7 +362,7 @@ func TestPendingTray(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { PendingTray(spec) })
 	}, 800, 300)
-	for _, want := range []string{"focus BiuBot", "check callback", locales.StagedQueued(), locales.StagedSteering(), locales.NavChat(), locales.StagedSteerNow()} {
+	for _, want := range []string{"focus BiuBot", "check callback", locales.StagedQueued(), locales.StagedSteering(), locales.ParentSession(), locales.StagedSteerNow()} {
 		if !tt.HasText(want) {
 			t.Fatalf("staging tray missing %q: %q", want, tt.Texts())
 		}

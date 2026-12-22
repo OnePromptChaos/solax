@@ -52,7 +52,7 @@ func (p *Page) runDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
 		},
 		Wide: true,
 		Actions: func() {
-			ui.Show(func() bool { return run().State == protocol.WorkflowCancelled }, func() {
+			ui.Show(func() bool { return run().State == protocol.WorkflowCancelled && !p.rem.WorkflowReadOnly(run()) }, func() {
 				widget.Button(locales.WorkflowResumeRun(), widget.PlainButton, p.busy, func() {
 					p.resume(peekRun())
 				})
@@ -73,7 +73,7 @@ func (p *Page) runDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
 			if len(tl.phases) > 0 {
 				p.progress(tl, rt, scroll, &lastFocus)
 			}
-			if w.State.Active() {
+			if w.State.Active() && !p.rem.WorkflowReadOnly(w) {
 				for _, step := range w.Steps {
 					if step.Kind != "ask" || step.State != protocol.StepPending {
 						continue
@@ -276,12 +276,12 @@ func (p *Page) questionView(id, key string, q protocol.WorkflowQuestion, answer 
 	})
 }
 
-func (p *Page) stepText(st protocol.WorkflowStep) (label, agent string) {
+func (p *Page) stepText(st protocol.WorkflowStep) (label, target string) {
 	label = st.Label
 	switch st.Kind {
 	case "task", "reply":
 		if j, ok := p.rem.Task(st.Target); ok {
-			agent = j.Agent
+			target = p.rem.TaskTargetLabel(j)
 			if label == "" {
 				label = j.Title
 			}
@@ -298,7 +298,7 @@ func (p *Page) stepText(st protocol.WorkflowStep) (label, agent string) {
 	if label == "" {
 		label = st.Kind
 	}
-	return label, agent
+	return label, target
 }
 
 func (p *Page) activity(taskID string) string {

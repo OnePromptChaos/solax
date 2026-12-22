@@ -56,8 +56,8 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 			})
 
 			by := locales.WorkflowByYou()
-			if w.RequestedBy == "super" {
-				by = locales.NavChat()
+			if w.RequestedBy == "super" || w.RequestedBy == "delegate" || w.ParentSessionID != "" {
+				by = locales.ParentSession()
 			}
 			summaryCell(locales.WorkflowStartedBy(), text.Ago(w.CreatedAt), func() {
 				ui.Text(by).Style(theme.FontSize(16), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
@@ -188,9 +188,11 @@ func (p *Page) failureCallout(w protocol.Workflow, tl timeline, rt *ui.Router) {
 					}
 				})
 			}
-			widget.Button(locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy, func() {
-				p.resume(w)
-			})
+			if !p.rem.WorkflowReadOnly(w) {
+				widget.Button(locales.WorkflowResumeRun(), widget.PrimaryButton, p.busy, func() {
+					p.resume(w)
+				})
+			}
 		})
 	})
 }

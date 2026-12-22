@@ -106,6 +106,23 @@ func ShowPage(p PageSpec, body func()) {
 	}
 }
 
+// EmbeddedPage renders a page's breadcrumb, header, sections, and optional
+// inline save bar inside an outer scroll container such as the Settings tab.
+func EmbeddedPage(p PageSpec, body func()) {
+	ui.Column().Key("embedded-page").Style(s.Grow(1), s.MinWidth(0), s.Gap(24)).Children(func() {
+		if p.Parent != "" {
+			ui.Row().Style(s.Align(s.Center)).Children(func() {
+				crumb(p.Parent, p.ToParent)
+			})
+		}
+		pageTitle(p)
+		body()
+		if p.Float != nil {
+			ui.Row().Key("embedded-float").Style(s.Justify(s.Center), s.Padding(4, 0, 8, 0)).Children(p.Float)
+		}
+	})
+}
+
 func pageTitle(p PageSpec) {
 	actions := func() {
 		if p.Actions != nil {

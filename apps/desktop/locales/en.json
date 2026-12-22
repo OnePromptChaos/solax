@@ -10,10 +10,11 @@
   },
   "navChat": "Solax",
   "@navChat": {
-    "description": "The page of the chat with Solax, the Super Agent. A name."
+    "description": "The app name in the title bar."
   },
+  "navHome": "Home",
   "navTasks": "Tasks",
-  "navAgents": "Agents",
+  "navBots": "Bots",
   "navMachines": "Machines",
   "actionToggleSidebar": "Toggle Sidebar",
   "actionToggleDark": "Toggle Dark Mode",
@@ -81,25 +82,16 @@
   },
   "online": "online",
   "offline": "offline",
-  "chatNotSetUp": "Not set up yet",
   "chatWorking": "Working…",
-  "chatMessages": "{count, plural, one {# message} other {# messages}}",
-  "chatPlaceholder": "Message Solax",
-  "chatAgentOn": "{agent} on {machine}",
   "runtimeModelTip": "Runtime: {runtime}\nModel: {model}\nEffort: {effort}",
   "@runtimeModelTip": {
     "description": "Tooltip of the runtime, model and reasoning effort of an agent, next to the send button."
   },
-  "chatNoSolaxTitle": "Solax is not set up yet",
-  "chatNoSolaxDetail": "Solax is the agent you talk to. It gives tasks to your other agents. On the Agents page, add the agents found on your machines, or choose the agent that is Solax.",
-  "chatEmptyTitle": "What should your agents do?",
-  "chatEmptyDetail": "Solax gives tasks to your agents and tells you when they are done.",
   "taskCancel": "Cancel task",
   "taskCancelQuestion": "Cancel this task?",
   "taskCancelDetail": "{agent} stops work on \"{title}\". You cannot resume it.",
   "taskKeep": "Keep task",
   "taskFollowUp": "Send more input to {agent}",
-  "taskViaSuper": "Send via Super",
   "taskQueue": "Queue a follow-up for {agent}",
   "taskSteer": "Steer the running turn of {agent}",
   "stagedSteering": "Steering",
@@ -129,30 +121,34 @@
     "description": "A Go time layout (package time) for a day before today: Jan is the month, 2 the day, 15:04 the time."
   },
   "refresh": "Refresh",
-  "agentsEmpty": "No agents yet.",
-  "agentsAddTitle": "Add an agent",
-  "agentMakeSolax": "Make it Solax",
-  "agentRemove": "Remove",
-  "agentRemoveQuestion": "Remove {name}?",
-  "agentRemoveDetail": "Solax can no longer give tasks to {name}. Its past tasks stay.",
-  "agentModel": "model {model}",
+  "botsEmpty": "No bots yet.",
+  "botsAddTitle": "Add a bot",
+  "botRemove": "Remove",
+  "botRemoveQuestion": "Remove {name}?",
+  "botRemoveDetail": "Remove {name} from the list of bots. Past sessions stay available.",
+  "botModel": "model {model}",
   "fieldName": "Name",
   "fieldNameHelp": "Use a unique name on this machine. Spaces and emoji are allowed.",
   "fieldMachine": "Machine",
   "fieldRuntime": "Runtime",
-  "fieldRuntimeHelp": "The agent CLIs that the daemon found on this machine.",
+  "fieldRuntimeHelp": "The coding CLIs that the daemon found on this machine.",
   "fieldModel": "Model",
   "fieldModelPlaceholder": "optional, for example haiku",
   "fieldDesc": "Description",
   "fieldDescPlaceholder": "Implements features, refactors and fixes code",
-  "fieldRoleSolax": "This is Solax (the agent you talk to)",
-  "agentAdd": "Add agent",
+  "botAdd": "Add bot",
   "runtimeMissing": "not available: {problem}",
   "lastSeen": "last seen {ago} · {id}",
   "pairPlaceholder": "Pairing code, for example K7QM-2XRP",
   "approve": "Approve",
-  "settingsSubtitle": "How the app looks, and the server it talks to",
+  "settingsSubtitle": "Appearance, server connection, machines, bots, projects, and workflows",
   "settingsServer": "Server",
+  "settingsServerProfiles": "Server & profiles",
+  "settingsSearchPlaceholder": "Search settings",
+  "settingsSearchEmpty": "No matching settings.",
+  "settingsGroupGeneral": "General",
+  "settingsGroupWorkspace": "Workspace",
+  "settingsGroupHistory": "History",
   "fieldProfile": "Profile",
   "fieldServerURL": "Server URL",
   "fieldToken": "Client token",
@@ -199,7 +195,7 @@
   "notifyDone": "{agent} finished",
   "notifyFailed": "{agent} failed",
   "paletteActions": "Actions",
-  "palettePlaceholder": "Search tasks, agents and actions",
+  "palettePlaceholder": "Search sessions, projects, bots and actions",
   "paletteFind": "Find",
   "paletteNoMatches": "No matches.",
   "cancel": "Cancel",
@@ -288,7 +284,6 @@
   "send": "Send",
   "stop": "Stop",
   "stopTip": "Stop the agent\nWrite a message to steer it as it works",
-  "agentRoleHelp": "You talk to this agent. It gives tasks to the others.",
   "loading": "Loading…",
   "@loading": {
     "description": "Shows in the page header while the app gets an item from the server."
@@ -309,10 +304,10 @@
   "runtimeNotAvailable": "Not available",
   "runtimeReady": "Ready",
   "runtimesNotReported": "The daemon has not reported yet.",
-  "fieldAgentCLIs": "Agent CLIs",
-  "fieldDescHelp": "What this agent is good at. Solax routes by it.",
+  "fieldAgentCLIs": "Coding runtimes",
+  "fieldDescHelp": "Describe this bot’s specialty so you and sessions can choose it for a task.",
   "fieldInstructions": "Instructions",
-  "fieldInstructionsHelp": "Optional. The system prompt of the agent. Its sessions get it after the Solax role prompt.",
+  "fieldInstructionsHelp": "Optional. The system prompt of the bot. Its sessions get it after the Solax role prompt.",
   "fieldInstructionsPlaceholder": "Review Go code. Report bugs with a failing test; do not change the style.",
   "save": "Save",
   "fieldLastSeen": "Last seen",
@@ -320,24 +315,23 @@
   "fieldEffort": "Effort",
   "effortDefault": "Runtime default",
   "fieldMaxConcurrent": "Max concurrent",
-  "fieldMaxConcurrentHelp": "How many tasks this agent can run at once. More tasks wait in queue.",
+  "fieldMaxConcurrentHelp": "How many sessions this bot can run at once. More tasks wait in queue.",
   "fieldStatus": "Status",
-  "fieldSuperHelp": "You talk to Solax. It gives tasks to the other agents.",
   "localNotSetUp": "Not set up",
   "localServer": "Local server",
-  "machinesHelp": "Each machine runs \"solax daemon start\". The daemon reports the agent CLIs that it finds.",
+  "machinesHelp": "Each machine runs \"solax daemon start\". The daemon reports the coding runtimes that it finds.",
   "modelDefault": "Runtime default",
   "neverSeen": "never seen",
-  "newAgent": "New agent",
-  "newAgentHelp": "Solax reads the description to choose the agent for a task.",
+  "newBot": "New bot",
+  "newBotHelp": "Create an optional named bot with custom instructions and defaults on this machine.",
   "noMachinesYet": "No machines yet",
   "notConnected": "not connected",
-  "openAgents": "Open Agents",
+  "openBots": "Open Bots",
   "paletteMove": "Move",
   "paletteOpen": "Open",
   "paletteSearch": "Search",
   "profileHelp": "A name for this server.",
-  "rosterHelp": "Solax gives each task to the agent whose description fits it best.",
+  "rosterHelp": "Optional persistent personas with custom instructions and defaults. You can also start project sessions directly with any coding runtime on a machine.",
   "seenOnline": "online",
   "sendTip": "Send (Return)\nNew line (Shift+Return)",
   "serverHelp": "The Solax server this app talks to.",
@@ -369,13 +363,13 @@
   },
   "navWorkflows": "Workflows",
   "stateWaiting": "waiting",
-  "workflowsSubtitle": "Scripts that the server runs across your agents",
+  "workflowsSubtitle": "Scripts that the server runs across your runtimes and bots",
   "workflowsEmptyTitle": "No workflows yet",
-  "workflowsEmptyDetail": "Ask Solax for work that needs more than one task, such as code then review until it passes. Solax writes a workflow and the server runs it. You can also start one from the CLI.",
+  "workflowsEmptyDetail": "Ask a session in a project to propose a workflow. Review the steps before you approve the run.",
   "workflowRuns": "Runs",
   "workflowRunsEmpty": "No runs yet.",
   "workflowSaved": "Saved",
-  "workflowSavedHelp": "Scripts kept by name. Solax looks here first.",
+  "workflowSavedHelp": "Start a new run from a saved script.",
   "workflowSavedEmpty": "No saved workflows. Save one with: solax workflow save <file>",
   "workflowAsks": "asks",
   "workflowCancel": "Cancel workflow",
@@ -437,8 +431,8 @@
   },
   "workflowBlueprint": "Blueprint",
   "workflowBlueprintHint": "Select a step to trace its path",
-  "workflowCrew": "Agents",
-  "workflowCrewReady": "{n, plural, one {# agent ready} other {All # agents ready}}",
+  "workflowCrew": "Bots",
+  "workflowCrewReady": "{n, plural, one {# bot ready} other {All # bots ready}}",
   "@workflowCrewReady": {
     "placeholders": {
       "n": {
@@ -446,7 +440,7 @@
       }
     }
   },
-  "workflowCrewOffline": "{n, plural, one {# agent offline} other {# agents offline}}",
+  "workflowCrewOffline": "{n, plural, one {# bot offline} other {# bots offline}}",
   "@workflowCrewOffline": {
     "placeholders": {
       "n": {
@@ -454,7 +448,7 @@
       }
     }
   },
-  "workflowCrewMissing": "{n, plural, one {# agent missing} other {# agents missing}}",
+  "workflowCrewMissing": "{n, plural, one {# bot missing} other {# bots missing}}",
   "@workflowCrewMissing": {
     "placeholders": {
       "n": {
@@ -513,9 +507,9 @@
   },
   "workflowFanOut": "Fan-out",
   "workflowPipeline": "Pipeline",
-  "workflowDynamicAgent": "Dynamic",
-  "workflowAgentMissing": "Not registered",
-  "workflowOpenAgent": "Open agent",
+  "workflowDynamicBot": "Dynamic",
+  "workflowBotMissing": "Not registered",
+  "workflowOpenBot": "Open bot",
   "workflowPromptLabel": "Prompt",
   "workflowSchemaLabel": "Structured output",
   "workflowOptionsLabel": "Options",
@@ -543,15 +537,15 @@
   "workflowKindReply": "Reply",
   "workflowKindAsk": "Ask",
   "workflowKindSleep": "Wait",
-  "workflowKindAgents": "Agents",
+  "workflowKindBots": "Bots",
   "workflowKindRecall": "Recall",
   "workflowKindPhase": "Phase",
   "workflowReadyToRun": "Ready to launch",
-  "workflowOfflineWarning": "Offline agents will queue tasks until online",
+  "workflowOfflineWarning": "Offline bots will queue tasks until online",
   "workflowApproveRun": "Approve & run",
   "workflowReject": "Reject",
   "workflowReview": "Review",
-  "workflowPendingBanner": "Solax prepared this workflow. Review the blueprint and arguments before launching.",
+  "workflowPendingBanner": "Review the workflow and its arguments before you approve the run.",
   "tagReview": "Review",
   "notifyRunPending": "A workflow needs review",
   "@navWorkflows": {
@@ -663,19 +657,19 @@
     }
   },
   "navProjects": "Projects",
-  "projectsHelp": "Several agents can work in one project. When no project fits a task, Solax makes a new one for it in ~/.solax/projects.",
+  "projectsHelp": "Open a project to start a session with any coding runtime or bot on the same machine.",
   "projectsEmpty": "No projects yet.",
   "newProject": "New project",
-  "newProjectHelp": "A project is a folder on one machine. The agents on that machine can work in it.",
+  "newProjectHelp": "A project is a folder on one machine. Any coding runtime or bot on that machine can work in it.",
   "projectAdd": "Add project",
   "projectRemove": "Remove",
   "projectRemoveQuestion": "Remove {name}?",
-  "projectRemoveDetail": "Solax can no longer give tasks in {name}. Its past tasks stay. The folder stays on the machine.",
+  "projectRemoveDetail": "Solax can no longer start tasks in {name}. Its past sessions stay. The folder stays on the machine.",
   "fieldPath": "Folder",
   "fieldPathHelp": "An absolute path or ~/…. The folder must be on the machine already.",
   "fieldProjectNameHelp": "Letters, digits, dots, dashes and underscores.",
-  "fieldProjectDescHelp": "Optional. What is in the project. Solax reads it to choose the project for a task.",
-  "fieldProjectMachineHelp": "The machine with the folder. Only the agents on it can work in the project.",
+  "fieldProjectDescHelp": "Optional. Describe the work in this folder.",
+  "fieldProjectMachineHelp": "The machine with the folder. Runtimes and bots on it can work in the project.",
   "projectManagedHelp": "Solax made this folder. It does not move.",
   "actionTogglePanel": "Toggle Panel",
   "@actionTogglePanel": {
@@ -783,24 +777,10 @@
   "copyLocalPath": "Copy File Path",
   "revealLocalFile": "Reveal in Finder",
   "copyHeaderText": "Copy Header Text",
-  "sideChats": "Chats",
-  "@sideChats": {
-    "description": "Sidebar heading over Super Agent chat conversations."
-  },
-  "chatQueued": "Queued",
-  "chatRename": "Rename chat",
-  "chatClose": "Close session and stop all work",
-  "chatCloseQuestion": "Close this session?",
-  "chatCloseDetail": "This stops all tasks and workflows in this chat. You can open the chat again to read its history or send a new message.",
-  "chatTitle": "Chat title",
   "chatNotFound": "Chat not found",
-  "chatNew": "New chat",
-  "@chatNew": {
-    "description": "Button label to start a new Super Agent chat conversation."
-  },
-  "chatUntitled": "New chat",
+  "chatUntitled": "Untitled chat",
   "@chatUntitled": {
-    "description": "Fallback title for a chat conversation that has no messages yet."
+    "description": "Fallback title for an archived chat."
   },
   "backTo": "Back to {page}",
   "runningOf": "{running} of {limit} running",
@@ -826,19 +806,13 @@
   "unsavedChanges": "Unsaved changes",
   "stepLess": "Less",
   "stepMore": "More",
-  "agentsWorkers": "Workers",
-  "@agentsWorkers": {
-    "description": "The agents that Solax gives tasks to."
-  },
   "colRunning": "Running",
-  "agentIdle": "idle",
-  "agentBusy": "busy",
   "sectionNow": "Now",
   "sectionRouting": "Routing",
   "sectionRecent": "Recent",
   "whereItRuns": "Where it runs",
   "sectionSession": "Session defaults",
-  "sessionNote": "Default model, effort, and instructions for new sessions. Each chat or task can override model and effort without changing these defaults.",
+  "sessionNote": "These defaults apply to new sessions. You can change the model and effort for an individual session.",
   "noDescription": "No description",
   "machineAsksToJoin": "{name} asks to join",
   "machinesAskToJoin": "{n, plural, one {# machine asks to join} other {# machines ask to join}}",
@@ -850,10 +824,10 @@
     }
   },
   "pairCodeHelp": "Type the pairing code that \"solax daemon start\" shows on the new machine.",
-  "agentsAndProjects": "{agents, plural, one {# agent} other {# agents}} · {projects, plural, one {# project} other {# projects}}",
-  "@agentsAndProjects": {
+  "botsAndProjects": "{bots, plural, one {# bot} other {# bots}} · {projects, plural, one {# project} other {# projects}}",
+  "@botsAndProjects": {
     "placeholders": {
-      "agents": {
+      "bots": {
         "type": "int"
       },
       "projects": {
@@ -868,13 +842,13 @@
   "onAnotherMachine": "On another machine",
   "addMachineNote": "The new machine shows here and asks to join.",
   "copy": "Copy",
-  "machineCLIsNote": "The daemon reports the agent CLIs that it finds on this machine.",
-  "newAgentHere": "New agent here",
-  "machineNoAgents": "No agents on this machine yet.",
+  "machineCLIsNote": "The daemon reports the coding runtimes that it finds on this machine. Start project sessions directly with any ready runtime.",
+  "newBotHere": "New bot here",
+  "machineNoBots": "No bots on this machine yet.",
   "machineNoProjects": "No projects on this machine yet.",
-  "machineProjectsNote": "Only the agents on this machine can work in its projects.",
+  "machineProjectsNote": "Runtimes and bots on this machine can work in its projects.",
   "revokeMachineTitle": "Revoke this machine",
-  "revokeMachineDetail": "Its daemon can no longer connect. Its agents and projects go offline.",
+  "revokeMachineDetail": "Its daemon can no longer connect. Its bots and projects go offline.",
   "revokeMachineQuestion": "Revoke {name}?",
   "revoke": "Revoke",
   "seenAgo": "seen {ago}",
@@ -904,7 +878,7 @@
   "sessionConfigDefault": "Default",
   "sessionConfigDefaultOf": "Default ({value})",
   "sessionConfigOverride": "Custom",
-  "sessionConfigNote": "Only affects this session. Agent defaults stay unchanged.",
+  "sessionConfigNote": "Only affects this session. Target defaults stay unchanged.",
   "sessionConfigTip": "Click to change model or effort for this session",
   "modelFilterPlaceholder": "Filter or enter model…",
   "modelUseCustom": "Use “{value}”",
@@ -912,23 +886,15 @@
   "sideEmptyFor": "No tasks for {agent} yet",
   "sideEmptyInFor": "No tasks for {agent} in {project} yet",
   "sideFilterWorkspaces": "Filter by workspace",
-  "sideFilterAgents": "Filter by agent",
+  "sideFilterBots": "Filter by bot",
   "clearFilter": "Clear filter",
-  "navChats": "Chats",
+  "navChats": "Sessions",
   "@navChats": {
-    "description": "Activity Bar view for Super Agent chat threads."
+    "description": "Session history and recent work in the activity bar."
   },
   "navActivity": "Activity",
   "@navActivity": {
     "description": "Activity Bar view for coding agent subchats and workflow runs."
-  },
-  "sideChatsSub": "Super Chat · {n}",
-  "@sideChatsSub": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
   },
   "sideActivitySub": "agent subchats · {n}",
   "@sideActivitySub": {
@@ -938,7 +904,7 @@
       }
     }
   },
-  "commandCenterHint": "Solax — search tasks, agents, commands",
+  "commandCenterHint": "Solax — search sessions, projects, commands",
   "statusWorking": "{n} working",
   "@statusWorking": {
     "placeholders": {
@@ -969,7 +935,6 @@
   "promoteToTab": "Open in Editor Tab",
   "closeTab": "Close Tab",
   "noActivityYet": "No agent subchats yet.",
-  "noChatsYet": "No Super Chats yet.",
   "openAll": "Open page",
   "subchatSteps": "{n, plural, one {# agent subchat} other {# agent subchats}}",
   "@subchatSteps": {
@@ -979,11 +944,10 @@
       }
     }
   },
-  "sideSuperChat": "Super Chat",
-  "sideChatsUnifiedSub": "{super} super · {active} active",
+  "sideChatsUnifiedSub": "{total} total · {active} active",
   "@sideChatsUnifiedSub": {
     "placeholders": {
-      "super": {
+      "total": {
         "type": "int"
       },
       "active": {
@@ -998,10 +962,119 @@
   "taskDetailsSection": "Details",
   "taskActionsSection": "Actions",
   "taskViewTranscript": "View transcript",
-  "taskFieldAgent": "Agent",
+  "taskFieldTarget": "Target",
+  "taskFieldBot": "Bot",
   "taskFieldModel": "Model",
   "taskFieldProject": "Project",
   "taskFieldMachine": "Machine",
   "taskFieldStarted": "Started",
-  "taskFieldSession": "Session"
+  "taskFieldSession": "Session",
+  "projectOverview": "Overview",
+  "projectFiles": "Files",
+  "projectNewSession": "New session",
+  "projectSelectPlaceholder": "Choose a project",
+  "projectSessionTarget": "Choose a runtime or bot",
+  "projectSessionPrompt": "What should we work on?",
+  "projectSessionStart": "Start session",
+  "projectSessionFailed": "Could not start the session. Try again.",
+  "sessionDirectTag": "Direct runtime",
+  "sessionBotTag": "Bot",
+  "sessionNoRuntimes": "No ready coding runtimes or bots on this machine.",
+  "openMachinesInSettings": "Check Machines",
+  "manageBots": "Manage bots",
+  "projectBrowse": "Browse…",
+  "projectBrowseTitle": "Choose project folder",
+  "projectBrowseMachine": "Machine",
+  "projectBrowsePlaces": "Places",
+  "projectBrowseHome": "Home",
+  "projectBrowseFileSystem": "File system",
+  "projectBrowseRecent": "Recent · {path}",
+  "projectBrowseOnline": "online",
+  "projectBrowseOffline": "offline",
+  "projectBrowsePending": "pending",
+  "projectBrowseApprovalRequired": "Approval required",
+  "projectBrowseNoMachines": "No machines are available.",
+  "projectBrowseBack": "Back",
+  "projectBrowseForward": "Forward",
+  "projectBrowseUp": "Up one folder",
+  "projectBrowseShowHidden": "Show hidden folders",
+  "projectBrowseHideHidden": "Hide hidden folders",
+  "projectBrowseStillLoading": "Still loading…",
+  "projectBrowseOfflineCache": "Machine is offline. Showing the last cached folder.",
+  "projectBrowseApprovalDetail": "Approval required. Approve this machine in Machines to browse its folders.",
+  "projectBrowseDenied": "Permission denied. The daemon cannot open this folder.",
+  "projectBrowseNotFound": "Folder not found. Go back and choose another folder.",
+  "projectBrowseLoading": "Loading folders…",
+  "projectBrowseEmpty": "No subfolders",
+  "projectBrowseLoadMore": "Load more",
+  "projectBrowseSelected": "Selected folder",
+  "projectBrowseCurrent": "Current folder",
+  "projectBrowseUse": "Use this folder",
+  "projectFilesDescription": "Read-only files in the saved project folder.",
+  "projectFilesShowHidden": "Show hidden",
+  "projectFilesHideHidden": "Hide hidden",
+  "projectFilesLoading": "Loading files…",
+  "projectFilesEmpty": "No files in this folder",
+  "projectFilesChoose": "Choose a file",
+  "projectFilesChooseDetail": "Select a file to see its read-only preview.",
+  "projectFilesReadOnly": "Read-only",
+  "projectFilesOfflineCache": "Machine is offline. Showing the last cached location.",
+  "projectFilesPermission": "Permission denied. The daemon cannot open this location.",
+  "projectFilesNotFound": "File not found. Refresh the folder after the file was moved or deleted.",
+  "projectFilesLoadingTitle": "Loading file…",
+  "projectFilesLoadingDetail": "Reading the selected range.",
+  "projectFilesSlowTitle": "Still loading…",
+  "projectFilesSlowDetail": "The machine has not responded yet.",
+  "projectFilesOfflineTitle": "Machine is offline",
+  "projectFilesOfflineDetail": "Reconnect the machine and try again.",
+  "projectFilesPermissionTitle": "Permission denied",
+  "projectFilesPermissionDetail": "The daemon cannot open this file.",
+  "projectFilesNotFoundTitle": "File not found",
+  "projectFilesNotFoundDetail": "Refresh the folder after the file was moved or deleted.",
+  "projectFilesBinary": "Binary file",
+  "projectFilesTooLarge": "File exceeds 50 MiB",
+  "projectFilesMetadataOnly": "Only file details are available.",
+  "projectFilesPath": "Path",
+  "projectFilesSize": "Size",
+  "projectFilesType": "Type",
+  "projectFilesPermissions": "Permissions",
+  "projectFilesLoaded": "{size} loaded",
+  "archivedChats": "Archived chats",
+  "archiveReadOnly": "Archived · Read-only",
+  "archiveEmpty": "No messages in this chat",
+  "archiveEmptyList": "No archived chats.",
+  "archiveHelp": "Read-only history from earlier chat sessions.",
+  "parentSession": "Parent session",
+  "sessionSearch": "Search sessions, targets, or projects",
+  "sessionNoMatches": "No matching sessions.",
+  "noSessionsYet": "No sessions yet.",
+  "sessionCount": "{n, plural, one {# session} other {# sessions}}",
+  "sessionUntitled": "Untitled session",
+  "projectSessionHere": "New session in {name}",
+  "projectSessionsExpand": "Show sessions in {name}",
+  "projectSessionsCollapse": "Hide sessions in {name}",
+  "projectDelegatedTasks": "Delegated tasks",
+  "projectNoSessions": "Start a session with a coding runtime or bot on this machine.",
+  "homeTitle": "Start a session",
+  "homeSubtitle": "Pick a project and run any coding runtime on its machine.",
+  "homeEmptyTitle": "Add your first project",
+  "homeEmptySubtitle": "Connect a folder on one of your machines to start coding with Solax.",
+  "homeOfflineTitle": "Connect to a Solax server",
+  "homeOfflineSubtitle": "Choose a server profile or start a local server in Settings.",
+  "homePendingMachines": "{n, plural, one {# machine waiting for approval} other {# machines waiting for approval}}",
+  "@homePendingMachines": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "homeReviewInSettings": "Review in Settings",
+  "@sessionCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }
