@@ -71,6 +71,84 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 			return diff, nil
 		}
 		return nil, readFileError(err)
+	case acprpc.LSPDefinition:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPPosition(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPLocationsResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.Definition(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
+	case acprpc.LSPReferences:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPPosition(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPLocationsResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.References(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
+	case acprpc.LSPImplementation:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPPosition(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPLocationsResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.Implementation(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
+	case acprpc.LSPHover:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPPosition(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPHoverResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.Hover(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
+	case acprpc.LSPDocumentSymbols:
+		var req protocol.LSPDocumentRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPDocument(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPSymbolsResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.DocumentSymbols(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
+	case acprpc.LSPDiagnostics:
+		var req protocol.LSPDocumentRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || !validLSPDocument(req) {
+			return nil, invalid
+		}
+		if s.cfg.LSP == nil {
+			return protocol.LSPDiagnosticsResult{Available: false}, nil
+		}
+		res, err := s.cfg.LSP.Diagnostics(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, lspError(err)
 	case acp.AgentMethodsSessionNew:
 		var req acp.NewSessionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
@@ -275,6 +353,31 @@ func readFileError(err error) *acprpc.Error {
 		return &acprpc.Error{Code: acprpc.ReadFileDirectory, Message: "Path is a directory"}
 	default:
 		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "Cannot read the file"}
+	}
+}
+
+func validLSPPosition(req protocol.LSPPositionRequest) bool {
+	return strings.TrimSpace(req.Path) != "" && len(req.Path) <= 4096 && req.Line >= 0 && req.Character >= 0
+}
+
+func validLSPDocument(req protocol.LSPDocumentRequest) bool {
+	return strings.TrimSpace(req.Path) != "" && len(req.Path) <= 4096
+}
+
+func lspError(err error) *acprpc.Error {
+	switch {
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		return &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "LSP request cancelled"}
+	case errors.Is(err, errs.ErrInvalid):
+		return &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "Invalid LSP request"}
+	case errors.Is(err, errs.ErrNotFound) || errors.Is(err, os.ErrNotExist):
+		return &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "File not found"}
+	case errors.Is(err, errs.ErrForbidden) || errors.Is(err, os.ErrPermission) || errors.Is(err, workspace.ErrFilePermission):
+		return &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+	case errors.Is(err, workspace.ErrFileDirectory):
+		return &acprpc.Error{Code: acprpc.ReadFileDirectory, Message: "Path is a directory"}
+	default:
+		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "LSP request failed"}
 	}
 }
 

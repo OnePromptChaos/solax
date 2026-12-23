@@ -30,6 +30,7 @@ const (
 	writeTimeout      = 15 * time.Second
 	readTimeout       = 60 * time.Second
 	pingInterval      = 15 * time.Second
+	lspTimeout        = 15 * time.Second
 	maxEarly          = 20000
 )
 
@@ -457,6 +458,86 @@ func (h *Hub) GitDiff(ctx context.Context, machineID string, req protocol.GitDif
 		}
 	}
 	return diff, errs.ErrUnavailable
+}
+
+func mapLSPError(err error) error {
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
+			return errs.ErrInvalid
+		case acp.ErrorCodeResourceNotFound:
+			return errs.ErrNotFound
+		case acprpc.ReadFilePermissionDenied:
+			return errs.ErrForbidden
+		}
+	}
+	return errs.ErrUnavailable
+}
+
+func callLSP[T any](ctx context.Context, h *Hub, machineID, method, rawPath string, build func(path string) any) (T, error) {
+	var out T
+	c, err := h.connection(machineID)
+	if err != nil {
+		return out, err
+	}
+	expanded := acprpc.MachinePath(c.machine, rawPath)
+	if expanded == "" {
+		return out, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, lspTimeout)
+	defer cancel()
+	if err := c.call(ctx, method, build(expanded), &out); err != nil {
+		return out, mapLSPError(err)
+	}
+	return out, nil
+}
+
+// LSPDefinition queries go-to-definition results from a connected machine.
+func (h *Hub) LSPDefinition(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPDefinition, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+// LSPReferences queries symbol references from a connected machine.
+func (h *Hub) LSPReferences(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPReferences, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+// LSPImplementation queries symbol implementations from a connected machine.
+func (h *Hub) LSPImplementation(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPImplementation, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+// LSPHover queries hover documentation from a connected machine.
+func (h *Hub) LSPHover(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
+	return callLSP[protocol.LSPHoverResult](ctx, h, machineID, acprpc.LSPHover, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+// LSPSymbols queries document symbols from a connected machine.
+func (h *Hub) LSPSymbols(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
+	return callLSP[protocol.LSPSymbolsResult](ctx, h, machineID, acprpc.LSPDocumentSymbols, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+// LSPDiagnostics queries file diagnostics from a connected machine.
+func (h *Hub) LSPDiagnostics(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
+	return callLSP[protocol.LSPDiagnosticsResult](ctx, h, machineID, acprpc.LSPDiagnostics, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
 }
 
 func (h *Hub) Start(ctx context.Context, machineID string, start protocol.SessionStart) error {

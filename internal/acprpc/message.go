@@ -18,6 +18,12 @@ const (
 	ReadFile                               = "_solax/read_file"
 	GitStatus                              = "_solax/git_status"
 	GitDiff                                = "_solax/git_diff"
+	LSPDefinition                          = "_solax/lsp_definition"
+	LSPReferences                          = "_solax/lsp_references"
+	LSPImplementation                      = "_solax/lsp_implementation"
+	LSPHover                               = "_solax/lsp_hover"
+	LSPDocumentSymbols                     = "_solax/lsp_document_symbols"
+	LSPDiagnostics                         = "_solax/lsp_diagnostics"
 	ReadFilePermissionDenied acp.ErrorCode = -32051
 	ReadFileDirectory        acp.ErrorCode = -32052
 	MachineKey                             = "solax.dev/machine"

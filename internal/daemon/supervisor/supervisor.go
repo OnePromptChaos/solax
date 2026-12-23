@@ -29,12 +29,23 @@ const (
 	defaultAwaitLimit  = 5 * time.Minute
 )
 
+// LSPProvider handles remote language server queries on the daemon machine.
+type LSPProvider interface {
+	Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	Implementation(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	Hover(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error)
+	DocumentSymbols(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error)
+	Diagnostics(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error)
+}
+
 type Config struct {
 	Runtimes    []agent.Runtime
 	Prompt      func(role protocol.SessionRole) (string, error)
 	Plugin      func(kind protocol.Kind) string
 	Env         func(e protocol.SessionStart) map[string]string
 	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
+	LSP         LSPProvider
 	SendTimeout time.Duration
 	AwaitLimit  time.Duration
 	Send        func(ctx context.Context, event protocol.Event) error

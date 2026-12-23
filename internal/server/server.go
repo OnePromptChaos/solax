@@ -72,6 +72,12 @@ func New(secret []byte, log *slog.Logger) *App {
 	service.ReadFile = h.ReadFile
 	service.GitStatus = h.GitStatus
 	service.GitDiff = h.GitDiff
+	service.LSPDefinition = h.LSPDefinition
+	service.LSPReferences = h.LSPReferences
+	service.LSPImplementation = h.LSPImplementation
+	service.LSPHover = h.LSPHover
+	service.LSPSymbols = h.LSPSymbols
+	service.LSPDiagnostics = h.LSPDiagnostics
 	service.Online, service.Disconnect = h.Online, h.Disconnect
 	service.Publish = d.Publish
 	service.IssueToken = auth.IssueToken

@@ -16,6 +16,7 @@ import (
 	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/daemon/conn"
+	"github.com/austiecodes/solax/internal/daemon/lsp"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/localconfig"
@@ -90,6 +91,10 @@ func (d *Daemon) config() localconfig.Config {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, d.stop = context.WithCancel(ctx)
 	defer d.stop()
+	lspMgr := lsp.NewManager(lsp.Options{
+		ConfigPath: filepath.Join(d.paths.Dir, "lsp.json"),
+		Log:        d.log,
+	})
 	d.sup = supervisor.New(ctx, supervisor.Config{
 		Runtimes: d.runtimes,
 		Prompt:   func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
@@ -99,6 +104,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			protocol.WorkspaceLocal:   workspace.Local{Expand: localconfig.ExpandHome},
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},
 		}.Prepare,
+		LSP:  lspMgr,
 		Send: d.conn.Send,
 		Log:  d.log,
 	})
@@ -113,7 +119,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
-	return errors.Join(err, d.sup.Shutdown(context.WithoutCancel(ctx)))
+	return errors.Join(err, d.sup.Shutdown(context.WithoutCancel(ctx)), lspMgr.Close())
 }
 
 func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {

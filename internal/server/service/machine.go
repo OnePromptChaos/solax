@@ -260,6 +260,30 @@ var GitDiff = func(ctx context.Context, machineID string, req protocol.GitDiffRe
 	return protocol.GitDiffResult{}, errs.ErrUnavailable
 }
 
+var LSPDefinition = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
+}
+
+var LSPReferences = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
+}
+
+var LSPImplementation = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
+}
+
+var LSPHover = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
+	return protocol.LSPHoverResult{}, errs.ErrUnavailable
+}
+
+var LSPSymbols = func(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
+	return protocol.LSPSymbolsResult{}, errs.ErrUnavailable
+}
+
+var LSPDiagnostics = func(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
+	return protocol.LSPDiagnosticsResult{}, errs.ErrUnavailable
+}
+
 func MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 	var empty protocol.DirectoryList
 	if err := requireHuman(a); err != nil {
@@ -371,4 +395,97 @@ func MachineGitDiff(ctx context.Context, a model.Actor, machineID string, req pr
 		return empty, errs.ErrUnavailable
 	}
 	return GitDiff(ctx, m.ID, req)
+}
+
+func prepareLSPMachine(ctx context.Context, a model.Actor, machineID, rawPath string, line, character int) (string, string, error) {
+	if err := requireHuman(a); err != nil {
+		return "", "", err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return "", "", err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return "", "", err
+	}
+	if m.State != model.MachineApproved {
+		return "", "", errs.ErrForbidden
+	}
+	if len(rawPath) > 4096 || line < 0 || character < 0 {
+		return "", "", errs.ErrInvalid
+	}
+	path, err := folderPath(rawPath)
+	if err != nil {
+		return "", "", err
+	}
+	if !m.Online {
+		return "", "", errs.ErrUnavailable
+	}
+	return m.ID, path, nil
+}
+
+// MachineLSPDefinition validates access and queries go-to-definition on a machine.
+func MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	var empty protocol.LSPLocationsResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPDefinition(ctx, id, req)
+}
+
+// MachineLSPReferences validates access and queries symbol references on a machine.
+func MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	var empty protocol.LSPLocationsResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPReferences(ctx, id, req)
+}
+
+// MachineLSPImplementation validates access and queries symbol implementations on a machine.
+func MachineLSPImplementation(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	var empty protocol.LSPLocationsResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPImplementation(ctx, id, req)
+}
+
+// MachineLSPHover validates access and queries hover documentation on a machine.
+func MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
+	var empty protocol.LSPHoverResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPHover(ctx, id, req)
+}
+
+// MachineLSPSymbols validates access and queries document symbols on a machine.
+func MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
+	var empty protocol.LSPSymbolsResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPSymbols(ctx, id, req)
+}
+
+// MachineLSPDiagnostics validates access and queries file diagnostics on a machine.
+func MachineLSPDiagnostics(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
+	var empty protocol.LSPDiagnosticsResult
+	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return LSPDiagnostics(ctx, id, req)
 }
