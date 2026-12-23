@@ -97,7 +97,7 @@ func ModelChip(get func() RuntimeModel) {
 func modelChip(m *ui.Memo[RuntimeModel], label func() modelLabel) {
 	ui.Show(func() bool { return m.Get() != RuntimeModel{} }, func() {
 		ui.Row().Key("runtime-model").Tooltip(func() string { return m.Get().Tip() }).Style(
-			s.Gap(chipGap), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(240),
+			s.Gap(chipGap), s.Align(s.Center), s.Shrink(1), s.MinWidth(0), s.MaxWidth(240),
 		).Children(func() {
 			ui.Icon(func() *ui.SVG { return icon.Runtime(m.Get().Runtime) }).Style(
 				s.Width(modelIcon), s.Height(modelIcon), s.NoShrink(true), s.TextColor(theme.TextMuted),

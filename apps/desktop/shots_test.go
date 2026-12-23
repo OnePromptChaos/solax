@@ -50,6 +50,28 @@ func TestShots(t *testing.T) {
 				cn.sh.Open(route.SettingsSection(route.SettingsMachines))
 				cn.sh.Open(route.TaskInfo("tsk_3"))
 			},
+			"ui-tree-footer": func(cn *connector) {
+				seedSample(cn, func(s *remote.Snapshot) {
+					s.Projects = append(s.Projects,
+						protocol.Project{ID: "prj_4", Name: "biu-sdk", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/biu-sdk", Online: true},
+						protocol.Project{ID: "prj_5", Name: "biubiu-bench", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/biubiu-bench", Online: true},
+						protocol.Project{ID: "prj_6", Name: "cw1-home-work", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/cw1-home-work", Online: true},
+					)
+					s.Bots = append(s.Bots, protocol.Bot{
+						ID: "b_linus", Name: "linus", Runtime: protocol.KindClaude,
+						Model: "remote-magpie/baidu-qianfan/glm-5.4", Effort: "high",
+						Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", Online: true,
+					})
+					s.Tasks = append([]protocol.Task{{
+						ID: "tsk_long", Number: 9, TargetKind: protocol.TargetBot, BotID: "b_linus", Bot: "linus",
+						MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Runtime: protocol.KindClaude,
+						Project: "solax", ProjectID: "prj_1", WorkflowID: "wfl_1", RequestedBy: "workflow",
+						State: protocol.TaskDone, Title: "Check branch state", CreatedAt: time.Now().Add(-19 * time.Minute),
+					}}, s.Tasks...)
+				})
+				cn.sh.OpenSession("tsk_3")
+				cn.sh.Open(route.Task("tsk_long"))
+			},
 			"project":        func(cn *connector) { cn.sh.Open(route.Project("prj_1")) },
 			"bot":            func(cn *connector) { cn.sh.Open(route.Bot("b1")) },
 			"machine":        func(cn *connector) { cn.sh.Open(route.Machine("mac_1")) },

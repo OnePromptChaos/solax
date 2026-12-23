@@ -63,7 +63,7 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 		measure := func(value string) float32 {
 			return ctx.ShapeText(value, font, 0).Width
 		}
-		return fitToolbar(size.Get().Width, info.Get(), m, editable, measure)
+		return fitToolbar(size.Get().Width, actionWidth, toolbarLeft+toolbarRight, info.Get(), m, editable, measure)
 	})
 	ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
 		if !more {
@@ -73,14 +73,74 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 	return composerToolbar{info: info, layout: layout, open: open, config: config}
 }
 
-func fitToolbar(width float32, info ComposerContext, m RuntimeModel, editable bool, measure func(string) float32) toolbarLayout {
+// MetaFooter renders a responsive read-only metadata bar (target, project,
+// machine on the left; runtime model/effort on the right). When width is tight
+// it hides machine then project behind a ⋯ drawer and shortens long model IDs
+// so items never collide or overlap.
+func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
+	info := ui.NewMemo(func() ComposerContext {
+		if context == nil {
+			return ComposerContext{}
+		}
+		return context()
+	})
+	mod := ui.NewMemo(func() RuntimeModel {
+		if model == nil {
+			return RuntimeModel{}
+		}
+		return model()
+	})
+	open := ui.NewSignal(false)
+	ctx := ui.Current()
+	ui.Row().Key("meta-footer").Style(s.Justify(s.Center), s.Padding(8, Gutter, 14, Gutter), s.NoShrink(true)).Children(func() {
+		row := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(ReadW), s.Gap(toolbarGap), s.Align(s.Center))
+		row.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key != ui.KeyEscape || k.Mods != 0 || !open.Peek() {
+				return false
+			}
+			open.Set(false)
+			return true
+		})
+		size := row.Size()
+		layout := ui.NewMemo(func() toolbarLayout {
+			font := s.FontSize(theme.FontPoints(metaFont))
+			measure := func(value string) float32 {
+				return ctx.ShapeText(value, font, 0).Width
+			}
+			return fitToolbar(size.Get().Width, 0, 0, info.Get(), mod.Get(), false, measure)
+		})
+		ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
+			if !more {
+				open.Set(false)
+			}
+		})
+		bar := composerToolbar{
+			info:   info,
+			layout: layout,
+			open:   open,
+			config: SessionConfigSpec{Model: mod.Get},
+		}
+		row.Children(func() {
+			bar.context(nil)
+			ui.Spacer()
+			bar.model()
+		})
+		bar.drawer(row)
+	})
+}
+
+func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeModel, editable bool, measure func(string) float32) toolbarLayout {
 	item := func(value string) float32 {
 		if value == "" {
 			return 0
 		}
 		return metaIcon + chipGap + measure(value)
 	}
-	room := width - toolbarLeft - toolbarRight - actionWidth - 3*toolbarGap - min(agentLimit, item(info.Agent))
+	gaps := float32(2)
+	if trailingW > 0 {
+		gaps = 3
+	}
+	room := width - padW - trailingW - gaps*toolbarGap - min(agentLimit, item(info.Agent))
 	label := m.label()
 	if m != (RuntimeModel{}) {
 		room -= modelIcon + chipGap
@@ -129,7 +189,7 @@ func fitToolbar(width float32, info ComposerContext, m RuntimeModel, editable bo
 }
 
 func (bar composerToolbar) context(input *ui.TextAreaElement) {
-	ui.Row().Style(s.Gap(metaGap), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+	ui.Row().Style(s.Gap(metaGap), s.Align(s.Center), s.Shrink(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(func() bool { return bar.info.Get().Agent != "" }, func() {
 			MetaItem(func() *ui.SVG { return bar.info.Get().AgentIcon }, func() string { return bar.info.Get().Agent }, s.MaxWidth(agentLimit)).
 				Tooltip(func() string { return bar.info.Get().Agent })
@@ -157,7 +217,9 @@ func (bar composerToolbar) context(input *ui.TextAreaElement) {
 			}
 		}).OnClick(func() {
 			bar.open.Set(!bar.open.Peek())
-			input.Focus()
+			if input != nil {
+				input.Focus()
+			}
 		})
 	})
 }

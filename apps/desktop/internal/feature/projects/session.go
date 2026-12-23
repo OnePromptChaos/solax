@@ -364,6 +364,9 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 					)
 				}),
 			)
+			size := box.Size()
+			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 500 })
+			showModelHint := ui.NewMemo(func() bool { return size.Get().Width >= 420 })
 			box.Children(func() {
 				in := ui.TextAreaBase(body).Lines(1, 9).Placeholder(locales.ProjectSessionPrompt()).ReadOnly(busy.Get).
 					OnTextKey(func(k ui.TextKey) bool {
@@ -382,10 +385,10 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8, 8, 12)).Children(func() {
 					// Left: Runtime/Bot picker pill + Project picker pill + Machine indicator.
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
 						p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
 						p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
-						ui.Show(func() bool { return targetProj.Get().Machine != "" }, func() {
+						ui.Show(func() bool { return showMachine.Get() && targetProj.Get().Machine != "" }, func() {
 							widget.MetaItem(
 								func() *ui.SVG { return icon.Machine },
 								func() string { return targetProj.Get().Machine },
@@ -397,10 +400,14 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 					ui.Spacer()
 
 					// Right: optional Bot model/effort hint + round Send button.
-					ui.Dynamic(func() {
-						if m := selected.Get().defaults; m.Model != "" || m.Effort != "" {
-							widget.ModelText(m)
-						}
+					ui.Show(showModelHint.Get, func() {
+						ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.MaxWidth(200), s.Overflow(s.Clip), s.Align(s.Center)).Children(func() {
+							ui.Dynamic(func() {
+								if m := selected.Get().defaults; m.Model != "" || m.Effort != "" {
+									widget.ModelText(m)
+								}
+							})
+						})
 					})
 					newSessionSendButton(canSend.Get, busy.Get, submit)
 				})

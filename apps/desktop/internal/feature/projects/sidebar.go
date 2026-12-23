@@ -2,6 +2,7 @@ package projects
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 
@@ -55,50 +56,51 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 		slices.SortFunc(machines, strings.Compare)
 		for _, m := range machines {
 			sideHead(m, len(byMachine[m]))
-			hasAnySessions := false
-			for _, pr := range byMachine[m] {
-				if len(byProject[pr.ID]) > 0 {
-					hasAnySessions = true
-					break
-				}
-			}
-			ui.Column().Key("mgroup-" + m).Style(s.Padding(0, 0, 2, 16), s.Gap(2)).Children(func() {
-				dashedTreeGuide("mguide-"+m, 9)
-				for _, pr := range byMachine[m] {
-					p.sideRow(pr, byProject[pr.ID], hasAnySessions, shown)
+			mProjects := byMachine[m]
+			ui.Column().Key("mgroup-" + m).Style(s.Gap(0), s.Padding(0, 0, 4, 0)).Children(func() {
+				for i, pr := range mProjects {
+					p.sideRow(pr, byProject[pr.ID], i == len(mProjects)-1, shown)
 				}
 			})
 		}
 	})
 }
 
-func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, alignChevron bool, shown func(loc string) bool) {
+const (
+	treeOuterW = 20
+	treeOuterX = 10.5
+	treeInnerW = 18
+	treeInnerX = 8.0
+)
+
+func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, lastProject bool, shown func(loc string) bool) {
 	limit := p.sideLimits[pr.ID]
 	if limit == nil {
 		limit = ui.NewSignal(sidebarBatch)
 		p.sideLimits[pr.ID] = limit
 	}
 	target := route.Project(pr.ID)
-	ui.Row().Key("project-"+pr.ID).Style(s.Gap(2), s.Align(s.Center), s.MinHeight(32), s.NoShrink(true)).Children(func() {
-		if len(sessions) > 0 {
-			disclosure(pr.Name, limit)
-		} else if alignChevron {
-			ui.Box().Style(s.Width(18), s.NoShrink(true))
-		}
-		row := widget.SideRow("proj-"+pr.ID, func() bool { return shown(target) }).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
-			s.Grow(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(6),
-		)
-		row.Children(func() {
-			ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(theme.TextMuted))
-			ui.Text(pr.Name).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
-			if !pr.Online {
-				ui.Text(locales.Offline()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
-			} else if len(sessions) > 0 {
-				ui.Text(text.Count(len(sessions))).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+	ui.Row().Key("project-"+pr.ID).Style(s.Align(s.Stretch), s.MinHeight(32), s.NoShrink(true)).Children(func() {
+		treeBranch("pbr-"+pr.ID, lastProject, treeOuterW, treeOuterX)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Padding(1, 0)).Children(func() {
+			if len(sessions) > 0 {
+				disclosure(pr.Name, limit)
 			}
+			row := widget.SideRow("proj-"+pr.ID, func() bool { return shown(target) }).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
+				s.Grow(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(6),
+			)
+			row.Children(func() {
+				ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(theme.TextMuted))
+				ui.Text(pr.Name).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
+				if !pr.Online {
+					ui.Text(locales.Offline()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+				} else if len(sessions) > 0 {
+					ui.Text(text.Count(len(sessions))).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+				}
+			})
+			row.OnClick(func() { p.open(target) })
+			widget.IconButton(icon.Plus, locales.ProjectSessionHere(pr.Name), func() { p.NewSession(pr.ID) })
 		})
-		row.OnClick(func() { p.open(target) })
-		widget.IconButton(icon.Plus, locales.ProjectSessionHere(pr.Name), func() { p.NewSession(pr.ID) })
 	})
 	if len(sessions) == 0 {
 		return
@@ -108,32 +110,67 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, alignChevr
 		if n == 0 {
 			return
 		}
-		ui.Column().Key("sgroup-" + pr.ID).Style(s.Padding(2, 0, 2, 20), s.Gap(2)).Children(func() {
-			dashedTreeGuide("sguide-"+pr.ID, 9)
-			for _, j := range sessions[:n] {
-				p.sideSession(j, shown)
-			}
-			historyMore(limit, len(sessions), sidebarBatch)
+		hasMore := len(sessions) > sidebarBatch
+		ui.Row().Key("sblock-" + pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+			treeTrunk("ptrunk-"+pr.ID, !lastProject, treeOuterW, treeOuterX)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+				for i, j := range sessions[:n] {
+					isLast := i == n-1 && !hasMore
+					ui.Row().Key("srow-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+						treeBranch("sbr-"+j.ID, isLast, treeInnerW, treeInnerX)
+						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
+							p.sideSession(j, shown)
+						})
+					})
+				}
+				if hasMore {
+					ui.Row().Key("smore-" + pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+						treeBranch("sbr-more-"+pr.ID, true, treeInnerW, treeInnerX)
+						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+							historyMore(limit, len(sessions), sidebarBatch)
+						})
+					})
+				}
+			})
 		})
 	})
 }
 
-func dashedTreeGuide(key string, x float32) {
-	guide := ui.Box().Key(key).PassThrough(true).Style(
-		s.Position(s.Absolute), s.Left(x), s.Top(2), s.Bottom(4), s.Width(2),
-	)
-	guide.Draw(func(p *ui.Painter, r ui.Rect) {
-		pal := theme.Peek(p.Theme())
-		col := pal.TextFaint.Alpha(0.42)
-		if !pal.Dark {
-			col = pal.TextFaint.Alpha(0.35)
+func treeLineColor(pal *theme.Palette) s.Color {
+	if pal.Dark {
+		return pal.TextFaint.Alpha(0.36)
+	}
+	return pal.TextFaint.Alpha(0.34)
+}
+
+func snapPixel(v float32) float32 {
+	return float32(math.Floor(float64(v))) + 0.5
+}
+
+func treeBranch(key string, isLast bool, width, trunkX float32) {
+	box := ui.Box().Key(key).PassThrough(true).Style(s.Width(width), s.NoShrink(true))
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		col := treeLineColor(theme.Peek(p.Theme()))
+		x := snapPixel(r.X + trunkX)
+		cy := snapPixel(r.Y + r.H/2)
+		if isLast {
+			p.Line(x, r.Y, x, cy+0.5, 1, col)
+		} else {
+			p.Line(x, r.Y, x, r.Y+r.H, 1, col)
 		}
-		cx := r.X + 0.5
-		const dash, gap = float32(3), float32(3)
-		for y := r.Y; y < r.Y+r.H; y += dash + gap {
-			end := min(y+dash, r.Y+r.H)
-			p.Line(cx, y, cx, end, 1, col)
-		}
+		p.Line(x, cy, r.X+r.W-2, cy, 1, col)
+	})
+}
+
+func treeTrunk(key string, draw bool, width, trunkX float32) {
+	box := ui.Box().Key(key).PassThrough(true).Style(s.Width(width), s.NoShrink(true))
+	if !draw {
+		return
+	}
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		col := treeLineColor(theme.Peek(p.Theme()))
+		x := snapPixel(r.X + trunkX)
+		p.Line(x, r.Y, x, r.Y+r.H, 1, col)
 	})
 }
 
@@ -145,7 +182,7 @@ func disclosure(project string, limit *ui.Signal[int]) {
 		return locales.ProjectSessionsExpand(project)
 	}
 	ui.ButtonBase().Label(label).Tooltip(label).Style(
-		s.Width(18), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
+		s.Width(16), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
@@ -177,7 +214,7 @@ func (p *Page) sideSession(j protocol.Task, shown func(loc string) bool) {
 	}
 	tip += " · " + status
 	row := widget.SideRow("session-"+j.ID, func() bool { return shown(target) }).Label(title).Tooltip(tip).Style(
-		s.Height(42), s.Padding(4, 8), s.Gap(7), s.Align(s.Center),
+		s.Grow(1), s.MinWidth(0), s.Height(42), s.Padding(4, 8), s.Gap(7), s.Align(s.Center),
 	)
 	row.Children(func() {
 		widget.StatusIcon(string(j.State), false, 11)

@@ -3,7 +3,6 @@ package tasks
 import (
 	"context"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -254,30 +253,19 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 }
 
 func (p *Page) footer(task func() protocol.Task) {
-	ui.Row().Style(s.Justify(s.Center), s.Padding(8, widget.Gutter, 14, widget.Gutter), s.NoShrink(true)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				p.place(task)
-			})
-			ui.Spacer()
-			widget.ModelChip(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
-		})
-	})
-}
-
-func (p *Page) place(task func() protocol.Task) {
-	widget.MetaItem(func() *ui.SVG { return icon.Runtime(p.rem.TaskRuntime(task())) }, func() string { return p.rem.TaskTargetLabel(task()) }, s.NoShrink(true), s.MaxWidth(140))
-	ui.Show(func() bool { return task().Project != "" }, func() {
-		widget.MetaItem(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
-	})
-	machine := ui.NewMemo(func() string {
+	widget.MetaFooter(func() widget.ComposerContext {
 		j := task()
+		machine := j.Machine
 		if m, ok := p.rem.TaskMachine(j); ok {
-			return m.Name
+			machine = m.Name
 		}
-		return j.Machine
-	})
-	ui.Show(func() bool { return machine.Get() != "" }, func() {
-		widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
+		return widget.ComposerContext{
+			AgentIcon: icon.Runtime(p.rem.TaskRuntime(j)),
+			Agent:     p.rem.TaskTargetLabel(j),
+			Project:   j.Project,
+			Machine:   machine,
+		}
+	}, func() widget.RuntimeModel {
+		return widget.RuntimeModel(p.rem.TaskModel(task()))
 	})
 }

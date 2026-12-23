@@ -89,3 +89,64 @@ func TestComposerContextResize(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
+
+func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
+	info := ComposerContext{
+		AgentIcon: icon.Claude,
+		Agent:     "linus",
+		Project:   "solax",
+		Machine:   "AustiedeMacBook-Pro.local",
+	}
+	model := RuntimeModel{
+		Runtime: protocol.KindClaude,
+		Model:   "remote-magpie/baidu-qianfan/glm-5.4",
+		Effort:  "high",
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+			MetaFooter(func() ComposerContext { return info }, func() RuntimeModel { return model })
+		})
+	}, 320, 400)
+	settle := func() {
+		tt.Frame()
+		tt.Frame()
+	}
+	settle()
+
+	// At 320px, project and machine tuck behind the ⋯ details toggle and the
+	// long model ID shortens cleanly with zero overlap against "linus".
+	if !tt.HasText("linus") || tt.HasText("solax") || tt.HasText("AustiedeMacBook-Pro.local") {
+		t.Fatalf("narrow footer leaked project/machine: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessNamed(locales.TaskDetailsSection()); !ok {
+		t.Fatalf("narrow footer missing details toggle: %q", tt.Texts())
+	}
+	agentR, ok1 := tt.Find("linus")
+	modelR, ok2 := tt.Find("glm-5.4")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing agent or shortened model: %q", tt.Texts())
+	}
+	if agentR.X+agentR.W >= modelR.X {
+		t.Fatalf("overlap in narrow footer: agent=%+v model=%+v", agentR, modelR)
+	}
+
+	// Opening the drawer reveals hidden project and machine cleanly.
+	if err := tt.Click(locales.TaskDetailsSection()); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if !tt.HasText("solax") || !tt.HasText("AustiedeMacBook-Pro.local") {
+		t.Fatalf("drawer missing hidden metadata: %q", tt.Texts())
+	}
+
+	// At wide width, all items fit directly with no ⋯ toggle.
+	tt.Resize(760, 400)
+	settle()
+	if !tt.HasText("linus") || !tt.HasText("solax") || !tt.HasText("AustiedeMacBook-Pro.local") || !tt.HasText("remote-magpie/baidu-qianfan/glm-5.4") {
+		t.Fatalf("wide footer missing items: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessNamed(locales.TaskDetailsSection()); ok {
+		t.Fatalf("wide footer unexpectedly showed details toggle: %q", tt.Texts())
+	}
+	checkClean(t, tt)
+}
