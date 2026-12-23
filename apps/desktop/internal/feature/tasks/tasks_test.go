@@ -227,17 +227,34 @@ func TestStopAndCancel(t *testing.T) {
 func TestStagingTrayShowsParentAndSteer(t *testing.T) {
 	snap := remotetest.Snapshot(time.Now())
 	snap.Tasks[0].SessionID = "ses_live"
+	now := time.Now()
 	snap.Sessions["ses_live"] = remote.Session{
+		Events: []protocol.Event{
+			remotetest.Event(1, now, protocol.UserMessage("in_initial", "initial prompt")),
+			remotetest.Event(2, now, protocol.Running(protocol.CauseInput)),
+			remotetest.Event(3, now, protocol.UserMessage("in_2", "only look at BiuBot")),
+		},
 		Inputs: []protocol.PendingInput{
 			{ID: "in_1", SessionID: "ses_live", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "delegate", Text: "check BiuBot callback"},
 			{ID: "in_2", SessionID: "ses_live", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "only look at BiuBot"},
 		},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
-	for _, want := range []string{"check BiuBot callback", "only look at BiuBot", locales.StagedQueued(), locales.StagedSteering(), locales.ParentSession(), locales.StagedSteerNow()} {
+	for _, want := range []string{"initial prompt", "check BiuBot callback", "only look at BiuBot", locales.StagedQueued(), locales.StagedSteering(), locales.ParentSession(), locales.StagedSteerNow()} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("tasks staging tray missing %q: %q", want, f.tt.Texts())
 		}
+	}
+	// The staged message "only look at BiuBot" must appear once (in the tray),
+	// not duplicated as a sent transcript bubble.
+	count := 0
+	for _, txt := range f.tt.Texts() {
+		if txt == "only look at BiuBot" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("staged input appeared %d times, want 1: %q", count, f.tt.Texts())
 	}
 }
 

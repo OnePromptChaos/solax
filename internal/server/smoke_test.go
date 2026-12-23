@@ -706,8 +706,9 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ins) != 2 || ins[0].Text != "cancel me" || ins[0].State != protocol.InputQueued || ins[1].Text != "promote me" || ins[1].State != protocol.InputQueued {
-		t.Fatalf("queued task inputs = %+v, want 2 queued inputs", ins)
+	if len(ins) != 2 || ins[0].Text != "cancel me" || ins[0].State != protocol.InputQueued || ins[0].MessageID != ins[0].ID ||
+		ins[1].Text != "promote me" || ins[1].State != protocol.InputQueued || ins[1].MessageID != ins[1].ID {
+		t.Fatalf("queued task inputs = %+v, want 2 queued inputs with matching message IDs", ins)
 	}
 
 	if err := r.client.CancelSessionInput(ctx, j.SessionID, ins[0].ID); err != nil {

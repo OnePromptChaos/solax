@@ -403,6 +403,18 @@ func TestStagedMessagesUseIDs(t *testing.T) {
 	if len(bs) != 2 || bs[0].key != "user/u1" || bs[1].key != "steps-t1" {
 		t.Fatalf("staged blocks = %+v", bs)
 	}
+	// Task follow-up inputs match by PendingInput.ID even when MessageID is empty.
+	taskEvs := []protocol.Event{
+		event(1, at, protocol.UserMessage("inp_1", "first")),
+		event(2, at, protocol.Running("")),
+		event(3, at, shell("t1", "step1", acp.ToolCallStatusCompleted)),
+		event(4, at, protocol.UserMessage("inp_2", "queued follow-up")),
+	}
+	queuedByID := protocol.PendingInput{ID: "inp_2", Text: "queued follow-up", State: protocol.InputQueued}
+	bs = TaskBlocks(protocol.Task{ID: "tsk_1", State: protocol.TaskRunning}, taskEvs, nil, queuedByID)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps}) || bs[0].key != "user/inp_1" {
+		t.Fatalf("staged task follow-up leaked into transcript: %+v", bs)
+	}
 	bs = ChatBlocks(evs, nil, false)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockUser, blockSteps, blockReply}) || bs[2].key != "user/u2" {
 		t.Fatalf("consumed blocks = %+v", bs)

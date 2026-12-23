@@ -140,7 +140,7 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 	}
 	if err := tx.AddInput(ctx, model.AddInputParams{
 		ID: inputID, SessionID: j.SessionID, Mode: mode, Author: a.Kind,
-		Text: text, BlocksJSON: imageBlocks(images), CreatedAt: now,
+		MessageID: inputID, Text: text, BlocksJSON: imageBlocks(images), CreatedAt: now,
 	}); err != nil {
 		return model.Task{}, err
 	}

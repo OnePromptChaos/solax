@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -65,7 +66,7 @@ func WirePendingInput(in Input) protocol.PendingInput {
 	}
 	return protocol.PendingInput{
 		ID: in.ID, SessionID: in.SessionID, Mode: in.Mode, State: state,
-		Author: string(in.Author), MessageID: in.MessageID, Text: in.Text, CreatedAt: in.CreatedAt,
+		Author: string(in.Author), MessageID: cmp.Or(in.MessageID, in.ID), Text: in.Text, CreatedAt: in.CreatedAt,
 	}
 }
 

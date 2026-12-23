@@ -63,6 +63,9 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 		if in.MessageID != "" {
 			staged[acp.MessageID(in.MessageID)] = true
 		}
+		if in.ID != "" {
+			staged[acp.MessageID(in.ID)] = true
+		}
 	}
 	children := map[acp.SessionID]acp.SessionUpdateSubagentUpdate{}
 	for _, e := range evs {
