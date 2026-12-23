@@ -6528,6 +6528,18 @@ func (msgs Messages) ParentSession() string {
 	return Catalog.Format(msgs.locale, "parentSession", nil)
 }
 
+// TaskWorkers says "Workers"
+// in the language the app shows.
+func TaskWorkers() string {
+	return Catalog.Say("taskWorkers", nil)
+}
+
+// TaskWorkers says "Workers"
+// in the language of msgs.
+func (msgs Messages) TaskWorkers() string {
+	return Catalog.Format(msgs.locale, "taskWorkers", nil)
+}
+
 // SessionSearch says "Search sessions, targets, or projects"
 // in the language the app shows.
 func SessionSearch() string {

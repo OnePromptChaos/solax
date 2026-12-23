@@ -208,7 +208,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 								p.open(route.Task(id))
 							}
 						})
-						if j.State == protocol.TaskRunning && p.rem.TaskAccess(j).CanStop {
+						if j.State.Active() && p.rem.TaskAccess(j).CanStop {
 							widget.Button(locales.Stop(), widget.DangerButton, false, func() {
 								p.interrupt(peekTask())
 							})

@@ -386,3 +386,58 @@ func TestDraftCompletedAfterNavigation(t *testing.T) {
 		t.Fatal("kept sent draft after closing the tab")
 	}
 }
+
+func TestQueuedTaskCanStop(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	snap.Tasks[0].State = protocol.TaskQueued
+	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
+	f.click(t, locales.Stop())
+	if len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
+		t.Fatalf("queued stop errors = %v, want ErrNoClient", f.errs)
+	}
+}
+
+func TestLineageBarsOpenParentAndWorker(t *testing.T) {
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	parent := protocol.Task{
+		ID: "tsk_114", Number: 114, RequestedBy: "human", ProjectID: "prj_1", Project: "solax",
+		TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+		State: protocol.TaskDone, Title: "Main coordination session", CreatedAt: now.Add(-time.Minute),
+	}
+	worker := protocol.Task{
+		ID: "tsk_115", Number: 115, RequestedBy: "delegate", ParentSessionID: "task/tsk_114",
+		ProjectID: "prj_1", Project: "solax", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+		State: protocol.TaskRunning, Title: "Implement worker changes", CreatedAt: now,
+	}
+	snap.Tasks = append([]protocol.Task{worker, parent}, snap.Tasks...)
+
+	f := open(t, &snap, route.Task("tsk_114"), 1240, 820)
+	for _, want := range []string{locales.TaskWorkers(), "T-115", "Implement worker changes"} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("parent missing %q: %q", want, f.tt.Texts())
+		}
+	}
+	f.click(t, "T-115 · Implement worker changes")
+	if f.rt.Location() != route.Task("tsk_115") {
+		t.Fatalf("worker pill opened %q, want %q", f.rt.Location(), route.Task("tsk_115"))
+	}
+	for _, want := range []string{locales.ParentSession(), "T-114", "Main coordination session"} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("worker missing %q: %q", want, f.tt.Texts())
+		}
+	}
+	f.click(t, locales.ParentSession()+" T-114 · Main coordination session")
+	if f.rt.Location() != route.Task("tsk_114") {
+		t.Fatalf("parent pill opened %q, want %q", f.rt.Location(), route.Task("tsk_114"))
+	}
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}

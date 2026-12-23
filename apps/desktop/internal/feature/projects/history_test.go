@@ -38,18 +38,23 @@ func TestSidebarSessions(t *testing.T) {
 	side := &harness{tt: ui.NewTester(func() {
 		ui.ScrollView().Children(func() { h.p.Sidebar(func(loc string) bool { return loc == route.Task("tsk_0") }) })
 	}, 260, 900)}
-	for _, want := range []string{"solax", "Session 0", "Coder", locales.ShowMore(sidebarBatch)} {
+	for _, want := range []string{"solax", "Session 0", "Report on tests", "Coder", locales.ShowMore(sidebarBatch)} {
 		if !side.tt.HasText(want) {
 			t.Errorf("missing %q in sidebar: %q", want, side.tt.Texts())
 		}
 	}
-	for _, hidden := range []string{"Report on tests", "Archived work", "Session 4"} {
+	for _, hidden := range []string{"Archived work", "Session 4"} {
 		if side.tt.HasText(hidden) {
 			t.Errorf("unexpected %q in sidebar: %q", hidden, side.tt.Texts())
 		}
 	}
+	side.click(t, "Report on tests")
+	if !slices.Equal(selected, []string{"child"}) || len(h.opened) != 0 {
+		t.Fatalf("child selection %q, panel %q", selected, h.opened)
+	}
+	selected = nil
 	side.click(t, locales.ProjectSessionsCollapse("solax"))
-	if side.tt.HasText("Session 0") {
+	if side.tt.HasText("Session 0") || side.tt.HasText("Report on tests") {
 		t.Fatal("collapsed project still shows sessions")
 	}
 	side.click(t, locales.ProjectSessionsExpand("solax"))

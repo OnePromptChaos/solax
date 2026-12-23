@@ -3,6 +3,7 @@ package remote
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -120,4 +121,107 @@ func (s *State) IsProjectChild(j protocol.Task) bool {
 	}
 	parent := cmp.Or(obj.ParentID, j.ParentSessionID)
 	return parent != "" && !s.readOnlySession(parent)
+}
+
+func (s *State) ChildTasks(parentTaskID string) []protocol.Task {
+	if parentTaskID == "" {
+		return nil
+	}
+	d := &s.data
+	parentSID := s.publicID("task", parentTaskID)
+	projects := make(map[string]string, len(d.projects))
+	for _, p := range d.projects {
+		projects[p.ID] = p.Name
+	}
+	seen := map[string]protocol.Task{}
+	add := func(j protocol.Task) {
+		if j.ID == "" || j.ID == parentTaskID || j.WorkflowID != "" {
+			return
+		}
+		if e := d.extra[j.ID]; e != nil && e.missing {
+			return
+		}
+		sid := s.publicID("task", j.ID)
+		obj := d.objects[sid]
+		if obj.ReadOnly {
+			return
+		}
+		parent := cmp.Or(obj.ParentID, j.ParentSessionID)
+		if parent != parentSID {
+			return
+		}
+		if old, ok := seen[j.ID]; ok && old.UpdatedAt.After(j.UpdatedAt) {
+			return
+		}
+		j.Project = cmp.Or(projects[j.ProjectID], j.Project)
+		seen[j.ID] = j
+	}
+	for _, j := range d.tasks {
+		add(j)
+	}
+	for _, e := range d.extra {
+		if e.found() {
+			add(e.value)
+		}
+	}
+	for _, obj := range d.objects {
+		if obj.Kind != "task" || obj.ReadOnly || obj.ID == "" || obj.ParentID != parentSID {
+			continue
+		}
+		if _, ok := seen[obj.ID]; ok {
+			continue
+		}
+		j := protocol.Task{
+			ID: obj.ID, TargetKind: obj.TargetKind, BotID: obj.BotID, Bot: obj.Bot,
+			MachineID: obj.MachineID, Machine: obj.Machine, Runtime: obj.Runtime,
+			ProjectID: obj.ProjectID, SessionID: obj.RuntimeID, RequestedBy: obj.RequestedBy,
+			ParentSessionID: obj.ParentID, State: protocol.TaskState(obj.State),
+			CreatedAt: obj.CreatedAt, UpdatedAt: obj.CreatedAt,
+		}
+		j.Number, _ = protocol.ParseTaskNumber(obj.Code)
+		j.Project = projects[j.ProjectID]
+		seen[j.ID] = j
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]protocol.Task, 0, len(seen))
+	for _, j := range seen {
+		out = append(out, j)
+	}
+	slices.SortFunc(out, func(a, b protocol.Task) int {
+		if a.State.Active() != b.State.Active() {
+			if a.State.Active() {
+				return -1
+			}
+			return 1
+		}
+		atA, atB := cmp.Or(a.CreatedAt, a.UpdatedAt), cmp.Or(b.CreatedAt, b.UpdatedAt)
+		if c := atB.Compare(atA); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.Number, a.Number); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
+	return out
+}
+
+func (s *State) ParentTask(j protocol.Task) (protocol.Task, bool) {
+	if j.ID == "" {
+		return protocol.Task{}, false
+	}
+	sid := s.publicID("task", j.ID)
+	parentSID := cmp.Or(s.data.objects[sid].ParentID, j.ParentSessionID)
+	if parentSID == "" {
+		return protocol.Task{}, false
+	}
+	if obj := s.data.objects[parentSID]; obj.Kind == "task" && obj.ID != "" {
+		return s.Task(obj.ID)
+	}
+	if id, ok := strings.CutPrefix(parentSID, "task/"); ok && id != "" {
+		return s.Task(id)
+	}
+	return protocol.Task{}, false
 }

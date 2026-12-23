@@ -24,6 +24,7 @@ type Composer struct {
 	Disabled        func() bool
 	Busy            func() bool
 	CanStop         func() bool
+	Stopping        func() bool
 	Focus           bool
 	Context         func() ComposerContext
 	Config          SessionConfigSpec
@@ -73,6 +74,12 @@ func (cm Composer) View() {
 	trimmed := ui.NewMemo(func() string { return strings.TrimSpace(cm.Draft.Get()) })
 	ready := ui.NewMemo(func() bool {
 		return !isDisabled() && !isBusy() && trimmed.Get() != "" && unsupName.Get() == ""
+	})
+	showStop := ui.NewMemo(func() bool {
+		return canStop() && !isBusy()
+	})
+	showSend := ui.NewMemo(func() bool {
+		return !showStop.Get() || trimmed.Get() != ""
 	})
 	matches := ui.NewMemoFunc(func() []command.Command {
 		draft := cm.Draft.Get()
@@ -177,7 +184,12 @@ func (cm Composer) View() {
 			return true
 		})
 		size := box.Size()
-		bar := cm.toolbar(size, details, unsupName)
+		bar := cm.toolbar(size, details, unsupName, func() float32 {
+			if showStop.Get() && showSend.Get() {
+				return actionWidth*2 + toolbarGap
+			}
+			return actionWidth
+		})
 		box.Children(func() {
 			ph := cm.placeholder()
 			in = ui.TextAreaBase(cm.Draft).Lines(1, 9).Placeholder(ph).
@@ -201,11 +213,10 @@ func (cm Composer) View() {
 				}, func() { bar.context(in) })
 				ui.Spacer()
 				bar.model()
-				ui.Show(func() bool {
-					return canStop() && !isBusy() && trimmed.Get() == ""
-				}, func() {
-					stopButton(cm.Stop)
-				}, func() {
+				ui.Show(showStop, func() {
+					stopButton(cm.Stopping, cm.Stop)
+				})
+				ui.Show(showSend, func() {
 					sendButton(ready.Get, isBusy, func() { submit(cm.Draft.Peek()) })
 				})
 			})
@@ -409,18 +420,38 @@ func sendButton(ready, busy func() bool, send func()) {
 	})
 }
 
-func stopButton(stop func()) {
-	ui.ButtonBase().Key("stop").Label(locales.Stop()).Tooltip(locales.StopTip()).Style(
+func stopButton(stopping func() bool, stop func()) {
+	isStopping := func() bool { return stopping != nil && stopping() }
+	ui.ButtonBase().Key("stop").Group().Label(locales.Stop()).Tooltip(locales.StopTip()).
+		Disabled(isStopping).Style(
 		s.Width(actionWidth), s.Height(actionWidth), s.Radius(actionWidth/2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.BorderWidth(1),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
+			if isStopping() {
+				return s.Of(s.Background(pal.DangerBg), s.BorderColor(pal.Danger.Alpha(0.35)))
+			}
 			return s.Of(
-				s.Background(pal.Text),
-				s.Hover(s.Background(pal.Text.Mix(pal.Card, 0.15))),
+				s.Background(pal.DangerBg), s.BorderColor(pal.Danger.Alpha(0.55)),
+				s.Hover(s.Background(pal.Danger), s.BorderColor(pal.Danger)),
 			)
 		}),
 	).Children(func() {
-		ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2), s.Background(theme.Card))
-	}).OnClick(stop)
+		ui.Show(isStopping, func() {
+			StatusIcon("running", false, 12)
+		}, func() {
+			ui.Box().Style(
+				s.Width(9), s.Height(9), s.Radius(2),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					return s.Of(s.Background(pal.Danger), s.GroupHover(s.Background(pal.OnSolid)))
+				}),
+			)
+		})
+	}).OnClick(func() {
+		if !isStopping() && stop != nil {
+			stop()
+		}
+	})
 }

@@ -660,11 +660,85 @@ func TestTaskBlocksShowsChildReports(t *testing.T) {
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockEvent, blockEvent, blockReply}) {
 		t.Fatalf("unexpected transcript %+v", bs)
 	}
-	if e := bs[1].ev; e.id != "child" || e.state != "done" || e.code != "T-8" || e.kind != protocol.ChildTask {
+	if e := bs[1].ev; e.id != "child" || e.state != "done" || e.code != "T-8" || e.kind != protocol.ChildTask || e.detail != "All tests pass" {
 		t.Errorf("task report = %+v", e)
 	}
-	if e := bs[2].ev; e.id != "review" || e.state != "waiting" || e.question != "Ship?" || e.kind != protocol.ChildWorkflow {
+	if e := bs[2].ev; e.id != "review" || e.state != "waiting" || e.question != "Ship?" || e.kind != protocol.ChildWorkflow || e.detail != "" {
 		t.Errorf("workflow report = %+v", e)
+	}
+}
+
+func TestTaskBlocksShowsUnreportedRunningWorkerInChronologicalOrder(t *testing.T) {
+	const root, worker = "task/parent", "task/tsk_115"
+	t0 := time.Unix(1000, 0)
+	sub := association(worker, protocol.ACPObject{
+		Kind: "task", ID: "tsk_115", Code: "T-115", ParentID: root, RootID: root,
+		State: string(protocol.TaskRunning), CreatedAt: t0.Add(15 * time.Second),
+	}, protocol.ChildState(protocol.TaskRunning, ""))
+	sub.Title = optional.Of("Implement backend and frontend changes")
+	evs := []protocol.Event{
+		// Replay emits SubagentUpdate before history events.
+		event(0, t0.Add(time.Minute), sub),
+		event(1, t0, protocol.UserMessage("u1", "dispatch a worker")),
+		event(2, t0.Add(10*time.Second), protocol.AgentMessage("a1", "Dispatching T-115 now.")),
+		event(3, t0.Add(30*time.Second), protocol.UserMessage("u2", "add story tag to commits")),
+		event(4, t0.Add(40*time.Second), protocol.AgentMessage("a2", "Notified T-115.")),
+	}
+	bs := TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+	want := []blockKind{blockUser, blockReply, blockEvent, blockUser, blockReply}
+	if got := kinds(bs); !slices.Equal(got, want) {
+		t.Fatalf("kinds = %v, want %v (%+v)", got, want, bs)
+	}
+	ev := bs[2].ev
+	if ev.id != "tsk_115" || ev.code != "T-115" || ev.state != "running" || !ev.subagent {
+		t.Fatalf("worker event = %+v", ev)
+	}
+}
+
+func TestViewerRendersWorkerCodeTitleAndReply(t *testing.T) {
+	const root, worker = "task/parent", "task/tsk_115"
+	now := time.Unix(1000, 0)
+	sub := association(worker, protocol.ACPObject{Kind: "task", ID: "tsk_115", Code: "T-115", ParentID: root, RootID: root}, protocol.ChildState(protocol.TaskDone, ""))
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPChildKey, protocol.Child{Kind: protocol.ChildTask, State: "done", Code: "T-115"})
+	rep := report("rep1", "All backend and frontend tests pass.", worker)
+	rep.RecipientSessionID = optional.Of(acp.SessionID(root))
+	rep.Meta = optional.Of(meta)
+	repEv := event(2, now, rep)
+	repEv.SessionID = root
+	evs := []protocol.Event{
+		event(0, now, sub),
+		event(1, now, protocol.UserMessage("u1", "run worker")),
+		repEv,
+	}
+	var opened string
+	v := Viewer{
+		Task: func(id string) (protocol.Task, bool) {
+			if id == "tsk_115" {
+				return protocol.Task{
+					ID: "tsk_115", Number: 115, TargetKind: protocol.TargetDirect,
+					Runtime: protocol.KindCodex, Title: "Refactor session stickiness", State: protocol.TaskDone,
+				}, true
+			}
+			return protocol.Task{}, false
+		},
+		Open: func(loc string) { opened = loc },
+	}
+	tt := ui.NewTester(func() {
+		v.View(func() []Block {
+			return TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+		}, nil)
+	}, 900, 500)
+	for _, want := range []string{"T-115", "codex", "Refactor session stickiness", "All backend and frontend tests pass."} {
+		if !tt.HasText(want) {
+			t.Fatalf("worker card missing %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("All backend and frontend tests pass."); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "/tasks/tsk_115" {
+		t.Fatalf("opened = %q, want /tasks/tsk_115", opened)
 	}
 }
 

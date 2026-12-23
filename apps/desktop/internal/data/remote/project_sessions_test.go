@@ -126,3 +126,43 @@ func TestProjectSessionsExcludeChildrenAndArchives(t *testing.T) {
 		}
 	}
 }
+
+func TestChildAndParentTasks(t *testing.T) {
+	s := New(newLoop(t).post)
+	now := time.Now().UTC()
+	s.Seed(Snapshot{
+		Projects: []protocol.Project{{ID: "p", Name: "app"}},
+		Tasks: []protocol.Task{
+			{ID: "parent", Number: 114, RequestedBy: "human", ProjectID: "p", State: protocol.TaskDone, CreatedAt: now},
+			{ID: "done_old", Number: 115, RequestedBy: "delegate", ParentSessionID: "task/parent", ProjectID: "p", State: protocol.TaskDone, CreatedAt: now.Add(time.Minute)},
+			{ID: "running", Number: 116, RequestedBy: "delegate", ParentSessionID: "task/parent", ProjectID: "p", State: protocol.TaskRunning, CreatedAt: now.Add(2 * time.Minute)},
+			{ID: "done_new", Number: 117, RequestedBy: "delegate", ParentSessionID: "task/parent", ProjectID: "p", State: protocol.TaskDone, CreatedAt: now.Add(3 * time.Minute)},
+			{ID: "wf_task", RequestedBy: "workflow", WorkflowID: "w1", ParentSessionID: "task/parent", ProjectID: "p", State: protocol.TaskRunning},
+			{ID: "other_child", RequestedBy: "delegate", ParentSessionID: "task/other", ProjectID: "p", State: protocol.TaskRunning},
+		},
+	})
+	s.data.bind("task/from_obj", protocol.ACPObject{
+		Kind: "task", ID: "from_obj", Code: "T-118", ParentID: "task/parent", RootID: "task/parent",
+		ProjectID: "p", State: string(protocol.TaskQueued), CreatedAt: now.Add(4 * time.Minute),
+	})
+	s.data.bind("task/ro", protocol.ACPObject{
+		Kind: "task", ID: "ro", ParentID: "task/parent", RootID: "task/parent", ReadOnly: true,
+	})
+
+	kids := s.ChildTasks("parent")
+	var got []string
+	for _, k := range kids {
+		got = append(got, k.ID)
+	}
+	want := []string{"from_obj", "running", "done_new", "done_old"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ChildTasks(parent) = %v, want %v", got, want)
+	}
+	par, ok := s.ParentTask(kids[1])
+	if !ok || par.ID != "parent" {
+		t.Fatalf("ParentTask(running) = (%+v, %v), want parent", par, ok)
+	}
+	if _, ok := s.ParentTask(par); ok {
+		t.Fatalf("root task reported a parent")
+	}
+}

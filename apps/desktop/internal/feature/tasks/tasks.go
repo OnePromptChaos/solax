@@ -26,6 +26,7 @@ type Page struct {
 
 	drafts   map[string]*composerState
 	stopping map[string]bool
+	stopSeq  *ui.Signal[int]
 }
 
 type composerState struct {
@@ -38,6 +39,7 @@ func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string,
 	return &Page{
 		rem: rem, confirm: confirm, errText: errText, open: open,
 		drafts: make(map[string]*composerState), stopping: make(map[string]bool),
+		stopSeq: ui.NewSignal(0),
 	}
 }
 
@@ -47,6 +49,7 @@ func (p *Page) Reset() {
 	}
 	clear(p.drafts)
 	p.stopping = make(map[string]bool)
+	p.stopSeq.Update(func(n int) int { return n + 1 })
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -122,6 +125,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 					},
 				})
 			}
+			p.lineageBar(id, rev, task)
 
 			viewer := transcript.Viewer{Task: p.rem.Task, Run: p.rem.Run, Open: p.open}
 			viewer.View(func() []transcript.Block {
@@ -180,7 +184,7 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 			switch {
 			case j.State == protocol.TaskCancelled:
 				return locales.TaskWasCancelled()
-			case j.State == protocol.TaskRunning:
+			case j.State.Active():
 				return locales.TaskQueue(label)
 			}
 			return locales.TaskFollowUp(label)
@@ -191,7 +195,11 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 			return p.rem.TaskCommands(task())
 		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
-		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
+		CanStop:  func() bool { return task().State.Active() && p.rem.TaskAccess(task()).CanStop },
+		Stopping: func() bool {
+			_ = p.stopSeq.Get()
+			return p.stopping[task().ID]
+		},
 		Context: func() widget.ComposerContext {
 			j := task()
 			machine := j.Machine
@@ -237,7 +245,11 @@ func (p *Page) interrupt(j protocol.Task) {
 		return
 	}
 	stopping[j.ID] = true
-	p.rem.InterruptTask(j, func(error) { delete(stopping, j.ID) })
+	p.stopSeq.Update(func(n int) int { return n + 1 })
+	p.rem.InterruptTask(j, func(error) {
+		delete(stopping, j.ID)
+		p.stopSeq.Update(func(n int) int { return n + 1 })
+	})
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {

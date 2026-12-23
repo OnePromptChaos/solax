@@ -106,10 +106,13 @@ func TestComposerStop(t *testing.T) {
 	var sent []string
 	stops := 0
 	draft := ui.NewSignal("")
+	stopping := ui.NewSignal(false)
 	view := func() {
 		Composer{
 			Key: "c", Placeholder: "Write", Draft: draft, Focus: true,
-			Send: func(s string) { sent = append(sent, s); draft.Set("") }, Stop: func() { stops++ },
+			Stopping: stopping.Get,
+			Send:     func(s string) { sent = append(sent, s); draft.Set("") },
+			Stop:     func() { stops++ },
 		}.View()
 	}
 	tt := ui.NewTester(view, 800, 300)
@@ -118,11 +121,22 @@ func TestComposerStop(t *testing.T) {
 	}
 	draft.Set("also do this")
 	tt.Frame()
-	if err := tt.Click("Send"); err != nil || len(sent) != 1 || sent[0] != "also do this" || stops != 1 {
+	// Stop stays reachable alongside Send even when a draft is present.
+	if err := tt.Click("Stop"); err != nil || stops != 2 {
+		t.Fatalf("click Stop with non-empty draft: err %v, stops %d", err, stops)
+	}
+	if err := tt.Click("Send"); err != nil || len(sent) != 1 || sent[0] != "also do this" || stops != 2 {
 		t.Fatalf("click Send: err %v, sent %q, stops %d", err, sent, stops)
 	}
+	stopping.Set(true)
+	tt.Frame()
 	if err := tt.Click("Stop"); err != nil || stops != 2 {
-		t.Fatalf("Stop after the steer: err %v, stops %d", err, stops)
+		t.Fatalf("disabled Stop fired while stopping: err %v, stops %d", err, stops)
+	}
+	stopping.Set(false)
+	tt.Frame()
+	if err := tt.Click("Stop"); err != nil || stops != 3 {
+		t.Fatalf("Stop after clearing stopping: err %v, stops %d", err, stops)
 	}
 	checkClean(t, tt)
 }

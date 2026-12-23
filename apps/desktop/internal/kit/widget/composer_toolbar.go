@@ -41,7 +41,7 @@ type composerToolbar struct {
 	config SessionConfigSpec
 }
 
-func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warning *ui.Memo[string]) composerToolbar {
+func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warning *ui.Memo[string], actionW func() float32) composerToolbar {
 	info := ui.NewMemo(func() ComposerContext {
 		if cm.Context == nil || warning.Get() != "" {
 			return ComposerContext{}
@@ -63,7 +63,11 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 		measure := func(value string) float32 {
 			return ctx.ShapeText(value, font, 0).Width
 		}
-		return fitToolbar(size.Get().Width, actionWidth, toolbarLeft+toolbarRight, info.Get(), m, editable, measure)
+		trailing := float32(actionWidth)
+		if actionW != nil {
+			trailing = actionW()
+		}
+		return fitToolbar(size.Get().Width, trailing, toolbarLeft+toolbarRight, info.Get(), m, editable, measure)
 	})
 	ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
 		if !more {

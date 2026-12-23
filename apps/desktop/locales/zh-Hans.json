@@ -519,6 +519,7 @@
   "archiveEmptyList": "没有已归档对话。",
   "archiveHelp": "早期对话会话的只读历史记录。",
   "parentSession": "父会话",
+  "taskWorkers": "子任务",
   "sessionSearch": "搜索会话、目标或项目",
   "sessionNoMatches": "没有匹配的会话。",
   "noSessionsYet": "还没有会话。",

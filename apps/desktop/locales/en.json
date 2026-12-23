@@ -1045,6 +1045,7 @@
   "archiveEmptyList": "No archived chats.",
   "archiveHelp": "Read-only history from earlier chat sessions.",
   "parentSession": "Parent session",
+  "taskWorkers": "Workers",
   "sessionSearch": "Search sessions, targets, or projects",
   "sessionNoMatches": "No matching sessions.",
   "noSessionsYet": "No sessions yet.",

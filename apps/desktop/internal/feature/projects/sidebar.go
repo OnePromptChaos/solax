@@ -2,9 +2,11 @@ package projects
 
 import (
 	"cmp"
+	"hash/fnv"
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -37,6 +39,16 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 		_ = rev.Get()
 		return p.rem.ProjectSessions("")
 	}, slices.Equal)
+	children := ui.NewMemoFunc(func() map[string][]protocol.Task {
+		_ = rev.Get()
+		out := map[string][]protocol.Task{}
+		for _, j := range sessions.Get() {
+			if kids := p.rem.ChildTasks(j.ID); len(kids) > 0 {
+				out[j.ID] = kids
+			}
+		}
+		return out
+	}, taskGroupsEqual)
 	ui.Dynamic(func() {
 		_ = p.resetSeq.Get()
 		list := projects.Get()
@@ -45,6 +57,7 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 			return
 		}
 		byProject := sessionsByProject(sessions.Get())
+		byParent := children.Get()
 		byMachine := map[string][]protocol.Project{}
 		var machines []string
 		for _, pr := range list {
@@ -57,45 +70,132 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 		for _, m := range machines {
 			sideHead(m, len(byMachine[m]))
 			mProjects := byMachine[m]
-			ui.Column().Key("mgroup-" + m).Style(s.Gap(0), s.Padding(0, 0, 4, 0)).Children(func() {
+			ui.Column().Key("mgroup-" + m).Style(s.Gap(0), s.Padding(0, 0, 6, 0)).Children(func() {
 				for i, pr := range mProjects {
-					p.sideRow(pr, byProject[pr.ID], i == len(mProjects)-1, shown)
+					p.sideRow(pr, byProject[pr.ID], byParent, i == len(mProjects)-1, shown)
 				}
 			})
 		}
 	})
 }
 
+func taskGroupsEqual(a, b map[string][]protocol.Task) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		if vb, ok := b[k]; !ok || !slices.Equal(va, vb) {
+			return false
+		}
+	}
+	return true
+}
+
 const (
-	treeOuterW = 20
-	treeOuterX = 10.5
-	treeInnerW = 18
-	treeInnerX = 8.0
+	treeOuterW = 18
+	treeOuterX = 9.5
+	treeInnerW = 16
+	treeInnerX = 7.5
+	treeChildW = 20
+	treeChildX = 13.5
 )
 
-func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, lastProject bool, shown func(loc string) bool) {
+var projectAccentPalette = []s.Color{
+	s.Hex("#8b5cf6"), // violet
+	s.Hex("#3b82f6"), // blue
+	s.Hex("#14b8a6"), // teal
+	s.Hex("#22c55e"), // emerald
+	s.Hex("#f97316"), // orange
+	s.Hex("#ec4899"), // pink
+	s.Hex("#eab308"), // amber
+	s.Hex("#06b6d4"), // cyan
+}
+
+func projectAccent(name string) s.Color {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
+	return projectAccentPalette[int(h.Sum32())%len(projectAccentPalette)]
+}
+
+func projectMark(name string) {
+	accent := projectAccent(name)
+	ui.Box().Style(
+		s.Width(18), s.Height(18), s.Radius(5), s.BorderWidth(1),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			fillAlpha := float32(0.14)
+			borderAlpha := float32(0.28)
+			glyph := accent.Mix(pal.Text, 0.22)
+			if pal.Dark {
+				fillAlpha = 0.18
+				borderAlpha = 0.34
+				glyph = accent.Mix(pal.Text, 0.32)
+			}
+			return s.Of(
+				s.Background(accent.Alpha(fillAlpha)),
+				s.BorderColor(accent.Alpha(borderAlpha)),
+				s.TextColor(glyph),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Folder).Style(s.Width(11), s.Height(11))
+	})
+}
+
+func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent map[string][]protocol.Task, lastProject bool, shown func(loc string) bool) {
 	limit := p.sideLimits[pr.ID]
 	if limit == nil {
 		limit = ui.NewSignal(sidebarBatch)
 		p.sideLimits[pr.ID] = limit
 	}
 	target := route.Project(pr.ID)
-	ui.Row().Key("project-"+pr.ID).Style(s.Align(s.Stretch), s.MinHeight(32), s.NoShrink(true)).Children(func() {
+	ui.Row().Key("project-"+pr.ID).Style(s.Align(s.Stretch), s.MinHeight(34), s.NoShrink(true)).Children(func() {
 		treeBranch("pbr-"+pr.ID, lastProject, treeOuterW, treeOuterX)
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Padding(1, 0)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Padding(2, 0)).Children(func() {
 			if len(sessions) > 0 {
 				disclosure(pr.Name, limit)
 			}
-			row := widget.SideRow("proj-"+pr.ID, func() bool { return shown(target) }).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
-				s.Grow(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(6),
+			row := ui.ButtonBase().Key("proj-"+pr.ID).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
+				s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 7), s.Gap(7), s.Align(s.Center),
+				s.Radius(7), s.BorderWidth(1), s.NoShrink(true),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if shown(target) {
+						return s.Of(s.Background(pal.RowSelected), s.BorderColor(pal.Accent.Alpha(0.45)))
+					}
+					bg := pal.Chip.Alpha(0.75)
+					border := pal.Divider.Alpha(0.42)
+					if pal.Dark {
+						bg = pal.Chip.Alpha(0.62)
+						border = pal.Divider.Alpha(0.45)
+					}
+					return s.Of(
+						s.Background(bg),
+						s.BorderColor(border),
+						s.Hover(s.Background(pal.RowHover), s.BorderColor(pal.Divider.Alpha(0.75))),
+					)
+				}),
 			)
 			row.Children(func() {
-				ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(theme.TextMuted))
-				ui.Text(pr.Name).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
+				projectMark(pr.Name)
+				ui.Text(pr.Name).Style(
+					theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1),
+				)
 				if !pr.Online {
-					ui.Text(locales.Offline()).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(locales.Offline()).Style(theme.FontSize(10.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 				} else if len(sessions) > 0 {
-					ui.Text(text.Count(len(sessions))).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+					ui.Text(text.Count(len(sessions))).Style(
+						theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
+						s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+						s.Padding(1, 5), s.Radius(5),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							return s.Background(pal.Chrome.Alpha(0.75))
+						}),
+					)
 				}
 			})
 			row.OnClick(func() { p.open(target) })
@@ -116,12 +216,28 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, lastProjec
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
 				for i, j := range sessions[:n] {
 					isLast := i == n-1 && !hasMore
+					kids := byParent[j.ID]
 					ui.Row().Key("srow-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 						treeBranch("sbr-"+j.ID, isLast, treeInnerW, treeInnerX)
 						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
-							p.sideSession(j, shown)
+							p.sideSession(j, len(kids), shown)
 						})
 					})
+					if len(kids) > 0 {
+						ui.Row().Key("cblock-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+							treeTrunk("ctrunk-"+j.ID, !isLast, treeInnerW, treeInnerX)
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+								for k, ch := range kids {
+									ui.Row().Key("crow-" + ch.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+										treeBranch("cbr-"+ch.ID, k == len(kids)-1, treeChildW, treeChildX)
+										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
+											p.sideChildSession(ch, shown)
+										})
+									})
+								}
+							})
+						})
+					}
 				}
 				if hasMore {
 					ui.Row().Key("smore-" + pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
@@ -138,9 +254,9 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, lastProjec
 
 func treeLineColor(pal *theme.Palette) s.Color {
 	if pal.Dark {
-		return pal.TextFaint.Alpha(0.36)
+		return pal.TextFaint.Alpha(0.42)
 	}
-	return pal.TextFaint.Alpha(0.34)
+	return pal.TextFaint.Alpha(0.38)
 }
 
 func snapPixel(v float32) float32 {
@@ -158,7 +274,7 @@ func treeBranch(key string, isLast bool, width, trunkX float32) {
 		} else {
 			p.Line(x, r.Y, x, r.Y+r.H, 1, col)
 		}
-		p.Line(x, cy, r.X+r.W-2, cy, 1, col)
+		p.Line(x+0.5, cy, r.X+r.W-2, cy, 1, col)
 	})
 }
 
@@ -203,7 +319,7 @@ func disclosure(project string, limit *ui.Signal[int]) {
 	})
 }
 
-func (p *Page) sideSession(j protocol.Task, shown func(loc string) bool) {
+func (p *Page) sideSession(j protocol.Task, childCount int, shown func(loc string) bool) {
 	target := route.Task(j.ID)
 	title := cmp.Or(j.Title, locales.SessionUntitled())
 	label := p.rem.TaskTargetLabel(j)
@@ -213,17 +329,49 @@ func (p *Page) sideSession(j protocol.Task, shown func(loc string) bool) {
 		tip += " · " + label
 	}
 	tip += " · " + status
-	row := widget.SideRow("session-"+j.ID, func() bool { return shown(target) }).Label(title).Tooltip(tip).Style(
-		s.Grow(1), s.MinWidth(0), s.Height(42), s.Padding(4, 8), s.Gap(7), s.Align(s.Center),
+	active := j.State.Active()
+	row := ui.ButtonBase().Key("session-"+j.ID).Label(title).Tooltip(tip).Style(
+		s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(4, 8), s.Gap(7), s.Align(s.Center),
+		s.Radius(7), s.BorderWidth(1), s.NoShrink(true),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if shown(target) {
+				return s.Of(s.Background(pal.RowSelected), s.BorderColor(pal.Accent.Alpha(0.35)))
+			}
+			return s.Of(
+				s.Background(s.Transparent),
+				s.BorderColor(s.Transparent),
+				s.Hover(s.Background(pal.RowHover)),
+			)
+		}),
 	)
 	row.Children(func() {
 		widget.StatusIcon(string(j.State), false, 11)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(title).Style(
+				theme.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if shown(target) || active {
+						return s.Of(s.FontWeight(500), s.TextColor(pal.Text))
+					}
+					return s.Of(s.FontWeight(400), s.TextColor(pal.Text.Alpha(0.84)))
+				}),
+			)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Text(label).Style(theme.FontSize(11.5), s.TextColor(theme.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(label).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				if childCount > 0 {
+					ui.Row().Style(
+						s.Gap(3), s.Align(s.Center), s.Padding(0, 4), s.Radius(4), s.NoShrink(true),
+						s.Background(theme.Chip),
+					).Children(func() {
+						ui.Icon(icon.Agent).Style(s.Width(9), s.Height(9), s.TextColor(theme.TextFaint))
+						ui.Text(text.Count(childCount)).Style(theme.FontSize(10), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
+					})
+				}
 				if at := cmp.Or(j.UpdatedAt, j.CreatedAt); !at.IsZero() {
-					ui.Text(text.Since(at)).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(text.Since(at)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
 		})
@@ -231,11 +379,91 @@ func (p *Page) sideSession(j protocol.Task, shown func(loc string) bool) {
 	row.OnClick(func() { p.openSession(j.ID) })
 }
 
+func (p *Page) sideChildSession(j protocol.Task, shown func(loc string) bool) {
+	target := route.Task(j.ID)
+	code := ""
+	if j.Number > 0 {
+		code = j.Code()
+	}
+	title := cmp.Or(j.Title, p.rem.TaskTargetLabel(j), code, locales.SessionUntitled())
+	label := p.rem.TaskTargetLabel(j)
+	status := text.StateWord(string(j.State))
+	tip := j.Label(title)
+	if label != "" {
+		tip += " · " + label
+	}
+	tip += " · " + status
+	active := j.State.Active()
+	row := ui.ButtonBase().Key("child-session-"+j.ID).Label(j.Label(title)).Tooltip(tip).Style(
+		s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(3, 7), s.Gap(6), s.Align(s.Center),
+		s.Radius(6), s.BorderWidth(1), s.NoShrink(true),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if shown(target) {
+				return s.Of(s.Background(pal.RowSelected), s.BorderColor(pal.Accent.Alpha(0.35)))
+			}
+			if active {
+				return s.Of(
+					s.Background(pal.Accent.Alpha(0.08)),
+					s.BorderColor(pal.Accent.Alpha(0.22)),
+					s.Hover(s.Background(pal.Accent.Alpha(0.14))),
+				)
+			}
+			return s.Of(
+				s.Background(s.Transparent),
+				s.BorderColor(s.Transparent),
+				s.Hover(s.Background(pal.RowHover)),
+			)
+		}),
+	)
+	row.Children(func() {
+		widget.StatusIcon(string(j.State), false, 10)
+		if code != "" {
+			ui.Text(code).Style(
+				s.Font("monospace"), theme.FontSize(10.5), s.FontWeight(500),
+				s.SingleLine(true), s.NoShrink(true), s.Padding(1, 4), s.Radius(4),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if active {
+						return s.Of(s.Background(pal.Accent.Alpha(0.16)), s.TextColor(pal.Accent))
+					}
+					return s.Of(s.Background(pal.Chip), s.TextColor(pal.TextMuted))
+				}),
+			)
+		}
+		ui.Text(title).Style(
+			theme.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				if shown(target) || active {
+					return s.Of(s.FontWeight(500), s.TextColor(pal.Text))
+				}
+				return s.Of(s.FontWeight(400), s.TextColor(pal.TextMuted))
+			}),
+		)
+	})
+	row.OnClick(func() { p.openSession(j.ID) })
+}
+
 func sideHead(machine string, n int) {
 	ui.Row().Key("phead-"+machine).Style(
-		s.Height(26), s.Margin(8, 0, 2, 0), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
+		s.Height(26), s.Margin(8, 2, 3, 2), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
+		s.Radius(6), s.BorderWidth(1), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			bg := pal.RowHover.Alpha(0.7)
+			if pal.Dark {
+				bg = pal.Chip.Alpha(0.45)
+			}
+			return s.Of(s.Background(bg), s.BorderColor(pal.Divider.Alpha(0.5)))
+		}),
 	).Children(func() {
-		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		ui.Textf("%d", n).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+		ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
+		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		ui.Textf("%d", n).Style(
+			theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+			s.NoShrink(true), s.Padding(1, 6), s.Radius(8), s.Background(theme.Chip),
+		)
 	})
 }
