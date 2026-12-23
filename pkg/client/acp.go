@@ -10,12 +10,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/buildinfo"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+const (
+	acpPingEvery   = 20 * time.Second
+	acpPingTimeout = 10 * time.Second
 )
 
 type ACPHandlers struct {
@@ -36,10 +41,24 @@ type ACP struct {
 	err   error
 }
 
+func (c *Client) wsHTTPClient() *http.Client {
+	// Never inherit a non-zero http.Client.Timeout onto a long-lived WebSocket connection.
+	if c.HTTP != nil && c.HTTP.Transport != nil {
+		return &http.Client{Transport: c.HTTP.Transport}
+	}
+	return &http.Client{Transport: http.DefaultTransport}
+}
+
 func (c *Client) dial(ctx context.Context, path string) (*websocket.Conn, error) {
 	u := strings.TrimRight(c.BaseURL, "/") + path
 	u = "ws" + strings.TrimPrefix(u, "http")
-	ws, res, err := websocket.DefaultDialer.DialContext(ctx, u, http.Header{"Authorization": {"Bearer " + c.Token}})
+	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ws, res, err := websocket.Dial(dialCtx, u, &websocket.DialOptions{
+		HTTPClient:      c.wsHTTPClient(),
+		HTTPHeader:      http.Header{"Authorization": {"Bearer " + c.Token}},
+		CompressionMode: websocket.CompressionContextTakeover,
+	})
 	if err != nil && res != nil {
 		return nil, &Error{Status: res.StatusCode, Message: http.StatusText(res.StatusCode)}
 	}
@@ -58,25 +77,35 @@ func (c *Client) DialACP(ctx context.Context, h ACPHandlers) (*ACP, error) {
 	if err != nil {
 		return nil, err
 	}
-	pong := ws.PingHandler()
-	refresh := func() error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) }
-	if err := refresh(); err != nil {
-		ws.Close()
-		return nil, err
-	}
-	ws.SetPingHandler(func(data string) error {
-		if err := refresh(); err != nil {
-			return err
-		}
-		return pong(data)
-	})
 	life, stop := context.WithCancel(ctx)
 	a := &ACP{peer: acprpc.NewWebSocket(ws), stop: stop, done: make(chan struct{})}
 	go func() {
 		defer close(a.done)
 		defer stop()
-		defer ws.Close()
+		defer ws.CloseNow()
+		pingDone := make(chan struct{})
+		go func() {
+			defer close(pingDone)
+			t := time.NewTicker(acpPingEvery)
+			defer t.Stop()
+			for {
+				select {
+				case <-life.Done():
+					return
+				case <-t.C:
+					pingCtx, cancel := context.WithTimeout(life, acpPingTimeout)
+					err := ws.Ping(pingCtx)
+					cancel()
+					if err != nil {
+						stop()
+						return
+					}
+				}
+			}
+		}()
 		a.err = a.peer.Serve(life, h.request, h.notify)
+		stop()
+		<-pingDone
 	}()
 	setup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

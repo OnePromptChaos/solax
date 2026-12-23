@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
-
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/client/clienttest"
@@ -22,12 +20,9 @@ import (
 func acpServerURL(t *testing.T, handler http.Handler) string {
 	t.Helper()
 	srv := httptest.NewTestServer(t, handler)
-	previous := websocket.DefaultDialer
-	dialer := *previous
-	dialer.Proxy = nil
-	dialer.NetDialContext = srv.Client().Transport.(*http.Transport).DialContext
-	websocket.DefaultDialer = &dialer
-	t.Cleanup(func() { websocket.DefaultDialer = previous })
+	prev := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = prev })
 	return srv.URL
 }
 

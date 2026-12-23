@@ -7,13 +7,24 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+const (
+	desktopUpdateQueue = 4096
+	desktopPingEvery   = 20 * time.Second
+	desktopPingTimeout = 10 * time.Second
+)
+
+var acceptOptions = &websocket.AcceptOptions{
+	InsecureSkipVerify: true,
+	CompressionMode:    websocket.CompressionContextTakeover,
+}
 
 type Server struct {
 	mu    sync.RWMutex
@@ -54,6 +65,10 @@ func (s *Server) Publish(_ context.Context, owner, event string, value any) {
 		}
 		ch.Payload = b
 	}
+	isLiveChunk := false
+	if note, ok := value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) == protocol.ChannelLive {
+		isLiveChunk = true
+	}
 	for c := range s.conns {
 		if c.actor.OwnerID != owner {
 			continue
@@ -61,7 +76,9 @@ func (s *Server) Publish(_ context.Context, owner, event string, value any) {
 		select {
 		case c.updates <- ch:
 		default:
-			c.stop()
+			if !isLiveChunk {
+				c.stop()
+			}
 		}
 	}
 }
@@ -76,16 +93,17 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 			return
 		}
 	}
-	var upgrader websocket.Upgrader
-	ws, err := upgrader.Upgrade(w, r, nil)
+	ws, err := websocket.Accept(w, r, acceptOptions)
 	if err != nil {
 		return
 	}
-	defer ws.Close()
+	defer ws.CloseNow()
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
-	c := &connection{ctx: ctx, stop: stop, actor: actor, parent: parent, peer: acprpc.NewWebSocket(ws),
-		updates: make(chan change, 1024), roots: make(map[string]*tree), runtimes: make(map[string]route)}
+	c := &connection{
+		ctx: ctx, stop: stop, actor: actor, parent: parent, peer: acprpc.NewWebSocket(ws),
+		updates: make(chan change, desktopUpdateQueue), roots: make(map[string]*tree), runtimes: make(map[string]route),
+	}
 	s.mu.Lock()
 	if s.conns == nil {
 		s.mu.Unlock()
@@ -101,11 +119,8 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 		s.mu.Unlock()
 	}()
 
-	const timeout = 75 * time.Second
-	_ = ws.SetReadDeadline(time.Now().Add(timeout))
-	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(timeout)) })
 	c.work.Go(func() {
-		t := time.NewTicker(30 * time.Second)
+		t := time.NewTicker(desktopPingEvery)
 		defer t.Stop()
 		defer stop()
 		for {
@@ -113,7 +128,10 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)); err != nil {
+				pingCtx, cancel := context.WithTimeout(ctx, desktopPingTimeout)
+				err := ws.Ping(pingCtx)
+				cancel()
+				if err != nil {
 					return
 				}
 			}
@@ -121,17 +139,28 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 	})
 	c.work.Go(func() {
 		defer stop()
+		batch := make([]change, 0, 64)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case ch := <-c.updates:
+				batch = append(batch[:0], ch)
+			drain:
+				for len(batch) < 256 {
+					select {
+					case next := <-c.updates:
+						batch = append(batch, next)
+					default:
+						break drain
+					}
+				}
 				if c.actor.Kind == model.AuthorDelegate {
 					if _, err := service.DelegationParent(ctx, model.Read, c.actor); err != nil {
 						return
 					}
 				}
-				if err := c.publish(ch); err != nil {
+				if err := c.publishBatch(batch); err != nil {
 					return
 				}
 			}
@@ -140,4 +169,26 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 	_ = c.peer.Serve(ctx, c.handle, c.notify)
 	stop()
 	c.work.Wait()
+}
+
+func (c *connection) publishBatch(batch []change) error {
+	for i := 0; i < len(batch); i++ {
+		ch := batch[i]
+		// Coalesce consecutive reliable RuntimeEvent triggers for the same session
+		// into a single DB snapshot refresh.
+		if note, ok := ch.value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) != protocol.ChannelLive {
+			for i+1 < len(batch) {
+				next, ok := batch[i+1].value.(service.RuntimeEvent)
+				if !ok || protocol.ChannelOf(next.Event.Update) == protocol.ChannelLive || next.SessionID != note.SessionID {
+					break
+				}
+				i++
+				ch = batch[i]
+			}
+		}
+		if err := c.publish(ch); err != nil {
+			return err
+		}
+	}
+	return nil
 }

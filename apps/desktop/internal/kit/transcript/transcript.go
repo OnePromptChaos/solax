@@ -127,7 +127,7 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 			}
 			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
 			d := took(thoughts[u.MessageID], e.At)
-			if body == "" && (d == 0 || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
+			if body == "" && (d < time.Second || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
 				if at, ok := t.stepAt[id]; ok {
 					t.blocks[at.block].steps[at.step] = step{id: id, kind: stepThought, status: acp.ToolCallStatusCompleted, placeholder: true}
 					delete(t.open, at)

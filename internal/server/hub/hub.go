@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/auth"
@@ -29,10 +29,14 @@ const (
 	initializeTimeout = 30 * time.Second
 	writeTimeout      = 15 * time.Second
 	readTimeout       = 60 * time.Second
+	pingInterval      = 15 * time.Second
 	maxEarly          = 20000
 )
 
-var upgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+var acceptOptions = &websocket.AcceptOptions{
+	InsecureSkipVerify: true,
+	CompressionMode:    websocket.CompressionContextTakeover,
+}
 
 type Hub struct {
 	log *slog.Logger
@@ -64,9 +68,7 @@ type conn struct {
 func newConn(machineID string, ws *websocket.Conn) *conn {
 	c := &conn{machineID: machineID, ws: ws, done: make(chan struct{})}
 	c.deadline.Store(int64(initializeTimeout))
-	c.peer = acprpc.NewWebSocketWithDeadline(ws, func() time.Duration {
-		return time.Duration(c.deadline.Load())
-	})
+	c.peer = acprpc.NewWebSocket(ws)
 	return c
 }
 
@@ -89,13 +91,13 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	ws, err := upgrader.Upgrade(w, r, nil)
+	ws, err := websocket.Accept(w, r, acceptOptions)
 	if err != nil {
 		return
 	}
 	c := newConn(claims.Subject, ws)
 	if !h.track(c) {
-		c.close(websocket.CloseGoingAway, "server shutdown")
+		c.close(websocket.StatusGoingAway, "server shutdown")
 		return
 	}
 	defer h.untrack(c)
@@ -111,17 +113,44 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.handshake(ctx, c); err != nil {
 		h.log.Warn("daemon handshake failed", "machine", c.machineID, "err", err)
 		cancel()
-		c.close(websocket.ClosePolicyViolation, "handshake failed")
+		c.close(websocket.StatusPolicyViolation, "handshake failed")
 		<-served
 		return
 	}
 	h.log.Info("daemon connected", "machine", c.machineID)
+	pingDone := make(chan struct{})
+	go func() {
+		defer close(pingDone)
+		h.pingLoop(ctx, cancel, c)
+	}()
 	err = <-served
+	cancel()
+	<-pingDone
 	h.log.Info("daemon disconnected", "machine", c.machineID, "err", err)
 	if h.drop(c) {
 		_ = service.MachineDisconnected(context.WithoutCancel(ctx), c.machineID)
 	}
-	ws.Close()
+	_ = ws.CloseNow()
+}
+
+func (h *Hub) pingLoop(ctx context.Context, cancel context.CancelFunc, c *conn) {
+	t := time.NewTicker(pingInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			pingCtx, stop := context.WithTimeout(ctx, writeTimeout)
+			err := c.ws.Ping(pingCtx)
+			stop()
+			if err != nil {
+				cancel()
+				return
+			}
+			_ = service.Heartbeat(ctx, c.machineID)
+		}
+	}
 }
 
 func rejectClientRequest(context.Context, acprpc.Message) (any, *acprpc.Error) {
@@ -150,7 +179,7 @@ func (h *Hub) Close() {
 	live := slices.Collect(maps.Keys(h.live))
 	h.mu.Unlock()
 	for _, c := range live {
-		c.close(websocket.CloseGoingAway, "server shutdown")
+		c.close(websocket.StatusGoingAway, "server shutdown")
 	}
 	h.handlers.Wait()
 }
@@ -232,22 +261,13 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 	h.conns[c.machineID] = c
 	h.mu.Unlock()
 	if old != nil {
-		old.close(websocket.CloseGoingAway, "replaced by a new connection")
+		old.close(websocket.StatusGoingAway, "replaced by a new connection")
 	}
 	if err := service.MachineConnected(ctx, c.machineID, hello); err != nil {
 		h.drop(c)
 		return err
 	}
-	c.deadline.Store(int64(readTimeout))
-	_ = c.ws.SetReadDeadline(time.Now().Add(readTimeout))
-	ping := c.ws.PingHandler()
-	c.ws.SetPingHandler(func(data string) error {
-		if err := ping(data); err != nil {
-			return err
-		}
-		_ = c.ws.SetReadDeadline(time.Now().Add(readTimeout))
-		return service.Heartbeat(ctx, c.machineID)
-	})
+	c.deadline.Store(0)
 	c.notifyMu.Lock()
 	early := c.early
 	c.early = nil
@@ -541,13 +561,12 @@ func (h *Hub) Disconnect(machineID string) {
 	c := h.conns[machineID]
 	h.mu.RUnlock()
 	if c != nil {
-		c.close(websocket.ClosePolicyViolation, "machine revoked")
+		c.close(websocket.StatusPolicyViolation, "machine revoked")
 	}
 }
 
-func (c *conn) close(code int, reason string) {
+func (c *conn) close(code websocket.StatusCode, reason string) {
 	c.closeMu.Lock()
-	_ = c.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+	_ = c.ws.Close(code, reason)
 	c.closeMu.Unlock()
-	_ = c.ws.Close()
 }

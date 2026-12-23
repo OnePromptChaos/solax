@@ -54,8 +54,11 @@ type State struct {
 	drop    context.CancelFunc
 	conn    Conn
 	data    data
-	nextSub uint64
-	subs    []subscription
+	nextSub     uint64
+	subs        []subscription
+	liveTimer   *time.Timer
+	livePending bool
+	lastLive    time.Time
 }
 
 type data struct {
@@ -110,7 +113,14 @@ func (s *State) Subscribe(fn func()) func() {
 	}
 }
 
+const liveNotifyInterval = 24 * time.Millisecond
+
 func (s *State) notify() {
+	if s.liveTimer != nil {
+		s.liveTimer.Stop()
+		s.liveTimer = nil
+	}
+	s.livePending = false
 	if len(s.subs) == 0 {
 		return
 	}
@@ -118,6 +128,33 @@ func (s *State) notify() {
 	for _, sub := range subs {
 		sub.fn()
 	}
+}
+
+func (s *State) notifyLive() {
+	if len(s.subs) == 0 {
+		return
+	}
+	now := time.Now()
+	if !s.livePending && now.Sub(s.lastLive) >= liveNotifyInterval {
+		s.lastLive = now
+		s.notify()
+		return
+	}
+	if s.livePending {
+		return
+	}
+	s.livePending = true
+	wait := max(liveNotifyInterval-now.Sub(s.lastLive), time.Millisecond)
+	id := s.conn.ID
+	s.liveTimer = time.AfterFunc(wait, func() {
+		s.on(id, func() {
+			if !s.livePending {
+				return
+			}
+			s.lastLive = time.Now()
+			s.notify()
+		})
+	})
 }
 
 func (s *State) Connect(server, token string) {
@@ -138,6 +175,11 @@ func (s *State) Disconnect() {
 }
 
 func (s *State) reset(c Conn) {
+	if s.liveTimer != nil {
+		s.liveTimer.Stop()
+		s.liveTimer = nil
+	}
+	s.livePending = false
 	if s.cancel != nil {
 		s.cancel()
 	}

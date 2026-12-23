@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/errs"
@@ -24,11 +24,11 @@ func TestConcurrentCalls(t *testing.T) {
 	h := New(nil)
 	ready := make(chan *conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := upgrader.Upgrade(w, r, nil)
+		ws, err := websocket.Accept(w, r, acceptOptions)
 		if err != nil {
 			return
 		}
-		defer ws.Close()
+		defer ws.CloseNow()
 		c := newConn("mch_test", ws)
 		c.deadline.Store(int64(readTimeout))
 		c.ready = true
@@ -39,12 +39,11 @@ func TestConcurrentCalls(t *testing.T) {
 		})
 	}))
 	defer server.Close()
-	ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ws.Close()
-	_ = ws.SetReadDeadline(time.Now().Add(4 * time.Second))
+	defer ws.CloseNow()
 	c := <-ready
 	results := make(chan error, 2)
 	call := func(ctx context.Context, id acp.SessionID) {
@@ -58,7 +57,9 @@ func TestConcurrentCalls(t *testing.T) {
 	}
 	read := func() acprpc.Message {
 		t.Helper()
-		_, buf, err := ws.ReadMessage()
+		readCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+		defer stop()
+		_, buf, err := ws.Read(readCtx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +79,7 @@ func TestConcurrentCalls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := ws.WriteMessage(websocket.TextMessage, buf); err != nil {
+		if err := ws.Write(ctx, websocket.MessageText, buf); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,7 +120,7 @@ func TestConcurrentCalls(t *testing.T) {
 	}
 	go call(ctx, "e")
 	read()
-	ws.Close()
+	_ = ws.CloseNow()
 	if err := <-results; !errors.Is(err, errs.ErrUnavailable) {
 		t.Fatalf("disconnect: %v", err)
 	}

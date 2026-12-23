@@ -5,7 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"net/http"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -23,13 +23,15 @@ type Agent struct {
 }
 
 func (a Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var upgrader websocket.Upgrader
-	ws, err := upgrader.Upgrade(w, r, nil)
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: true,
+		CompressionMode:    websocket.CompressionContextTakeover,
+	})
 	if err != nil {
 		return
 	}
-	defer ws.Close()
-	conn := &Connection{acprpc.NewWebSocket(ws), ws.Close}
+	defer ws.CloseNow()
+	conn := &Connection{acprpc.NewWebSocket(ws), ws.CloseNow}
 	if a.Connected != nil {
 		a.Connected(conn)
 	}

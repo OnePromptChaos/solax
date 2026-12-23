@@ -9,7 +9,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -22,7 +22,11 @@ func Retryable(err error) bool {
 	if _, ok := errors.AsType[*net.OpError](err); ok {
 		return true
 	}
-	return websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseGoingAway, websocket.CloseTryAgainLater, websocket.CloseServiceRestart)
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusAbnormalClosure, websocket.StatusGoingAway, websocket.StatusTryAgainLater, websocket.StatusServiceRestart:
+		return true
+	}
+	return false
 }
 
 func (a *ACP) CreateSession(ctx context.Context, setup protocol.ACPSetup) (acp.NewSessionResponse, error) {

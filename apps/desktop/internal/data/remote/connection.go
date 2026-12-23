@@ -241,6 +241,10 @@ func (s *State) update(e protocol.Event) {
 		}
 	}
 	if a.replay == nil {
-		s.notify()
+		if protocol.ChannelOf(e.Update) == protocol.ChannelLive {
+			s.notifyLive()
+		} else {
+			s.notify()
+		}
 	}
 }

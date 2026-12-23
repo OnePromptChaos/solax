@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	github.com/MoeForge/moejs v0.1.1
+	github.com/coder/websocket v1.8.17
 	github.com/gin-gonic/gin v1.12.0
-	github.com/gorilla/websocket v1.5.3
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6

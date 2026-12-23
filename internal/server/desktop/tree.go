@@ -146,7 +146,7 @@ func (c *connection) draft(ctx context.Context, id string) (sessionNode, error) 
 func (c *connection) update(id string, update acp.SessionUpdate) error {
 	e := protocol.NewEvent("", update)
 	e.SessionID = acp.SessionID(id)
-	return c.peer.Notify(acp.ClientMethodsSessionUpdate, e)
+	return c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, e)
 }
 
 func infoUpdate(n sessionNode) acp.SessionUpdateSessionInfoUpdate {
@@ -209,7 +209,7 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 					continue
 				}
 			}
-			if err := c.peer.Notify(acp.ClientMethodsSessionUpdate, e); err != nil {
+			if err := c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, e); err != nil {
 				return err
 			}
 		}
@@ -254,7 +254,7 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 			}
 		}
 		if tag, live := last[n.ID]; !live && stateChanged || live && tag != n.State.Tag() {
-			if err := c.peer.Notify(acp.ClientMethodsSessionUpdate, n.stateEvent()); err != nil {
+			if err := c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, n.stateEvent()); err != nil {
 				return err
 			}
 		}
@@ -367,7 +367,7 @@ func (c *connection) publish(ch change) error {
 	open := len(c.roots) > 0 || watch != nil
 	c.mu.RUnlock()
 	if push && c.parent == "" && ch.Event != service.RuntimeUpdate && ch.Event != service.SessionConfigUpdate {
-		if err := c.peer.Notify(protocol.ACPPushMethod, ch.Push); err != nil {
+		if err := c.peer.NotifyAsync(protocol.ACPPushMethod, ch.Push); err != nil {
 			return err
 		}
 	}
@@ -455,7 +455,7 @@ func (c *connection) watchRoot(root, id string, ch change, after map[string]uint
 	}
 	if note, ok := ch.value.(service.RuntimeEvent); ok {
 		if e, ok := liveEvent(t.nodes[id], note.Event); ok {
-			return c.peer.Notify(acp.ClientMethodsSessionUpdate, e)
+			return c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, e)
 		}
 	}
 	return nil
@@ -473,7 +473,7 @@ func (c *connection) forward(t *tree, id string, ch change) error {
 		n, ok := t.nodes[id]
 		if ok && n.RuntimeID == note.SessionID {
 			if e, ok := liveEvent(n, note.Event); ok {
-				return c.peer.Notify(acp.ClientMethodsSessionUpdate, e)
+				return c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, e)
 			}
 		}
 		return nil

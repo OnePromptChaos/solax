@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -20,29 +21,24 @@ func short(t *testing.T) {
 	t.Cleanup(func() { heartbeatEvery, readTimeout = hb, rt })
 }
 
-func server(t *testing.T, live bool, closed chan<- int) string {
+func server(t *testing.T, live bool, closed chan<- websocket.StatusCode) string {
 	t.Helper()
-	up := websocket.Upgrader{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := up.Upgrade(w, r, nil)
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
 			return
 		}
-		defer ws.Close()
+		defer ws.CloseNow()
 		if !live {
-			_, _, _ = ws.ReadMessage()
+			_, _, _ = ws.Read(r.Context())
 			return
 		}
-		if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"test","version":"1"}}}`)); err != nil {
+		if err := ws.Write(r.Context(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"test","version":"1"}}}`)); err != nil {
 			return
 		}
 		for {
-			if _, _, err := ws.ReadMessage(); err != nil {
-				code := -1
-				if ce, ok := err.(*websocket.CloseError); ok {
-					code = ce.Code
-				}
-				closed <- code
+			if _, _, err := ws.Read(r.Context()); err != nil {
+				closed <- websocket.CloseStatus(err)
 				return
 			}
 		}
@@ -73,7 +69,7 @@ func TestDeadLinkEnds(t *testing.T) {
 
 func TestLiveLinkStays(t *testing.T) {
 	short(t)
-	closed := make(chan int, 1)
+	closed := make(chan websocket.StatusCode, 1)
 	c := newConn(server(t, true, closed))
 	ctx, cancel := context.WithCancel(context.Background())
 	errc := make(chan error, 1)
@@ -89,11 +85,30 @@ func TestLiveLinkStays(t *testing.T) {
 	cancel()
 	select {
 	case code := <-closed:
-		if code != websocket.CloseGoingAway {
-			t.Fatalf("close code = %d, want %d", code, websocket.CloseGoingAway)
+		if code != websocket.StatusGoingAway {
+			t.Fatalf("close code = %d, want %d", code, websocket.StatusGoingAway)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server saw no close")
 	}
 	<-errc
+}
+
+func TestMergeLiveEvent(t *testing.T) {
+	a := protocol.NewEvent("turn_1", protocol.MessageChunk("msg_1", "hel"))
+	a.SessionID, a.Seq = "ses_1", 1
+	b := protocol.NewEvent("turn_1", protocol.MessageChunk("msg_1", "lo"))
+	b.SessionID, b.Seq = "ses_1", 2
+	merged, ok := mergeLiveEvent(&a, b)
+	if !ok || merged.Seq != 2 {
+		t.Fatalf("merge = %+v, %v", merged, ok)
+	}
+	if got := protocol.Text([]acp.ContentBlock{merged.Update.(acp.SessionUpdateAgentMessageChunk).Content}); got != "hello" {
+		t.Fatalf("merged text = %q, want hello", got)
+	}
+	other := protocol.NewEvent("turn_1", protocol.MessageChunk("msg_2", "!"))
+	other.SessionID, other.Seq = "ses_1", 3
+	if _, ok := mergeLiveEvent(&merged, other); ok {
+		t.Fatal("merged chunks from different messages")
+	}
 }

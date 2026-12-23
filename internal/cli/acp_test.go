@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/localconfig"
@@ -31,13 +30,10 @@ func useTestServer(t *testing.T, handler http.Handler, token string) *client.Cli
 	t.Helper()
 	srv := httptest.NewTestServer(t, handler)
 	transport := srv.Client().Transport.(*http.Transport)
-	prevHTTP, prevWS := http.DefaultTransport, websocket.DefaultDialer
-	dialer := *prevWS
-	dialer.Proxy = nil
-	dialer.NetDialContext = transport.DialContext
-	http.DefaultTransport, websocket.DefaultDialer = transport, &dialer
+	prevHTTP := http.DefaultTransport
+	http.DefaultTransport = transport
 	t.Cleanup(func() {
-		http.DefaultTransport, websocket.DefaultDialer = prevHTTP, prevWS
+		http.DefaultTransport = prevHTTP
 	})
 	t.Setenv(EnvServer, srv.URL)
 	t.Setenv(EnvToken, token)

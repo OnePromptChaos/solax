@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/buildinfo"
@@ -32,6 +32,12 @@ const (
 	maxBackoff   = 30 * time.Second
 )
 
+type queuedItem struct {
+	method string
+	event  *protocol.Event
+	raw    []byte
+}
+
 type Conn struct {
 	server string
 	token  string
@@ -41,7 +47,7 @@ type Conn struct {
 	connected atomic.Bool
 
 	mu    sync.Mutex
-	queue [][]byte
+	queue []queuedItem
 	wake  chan struct{}
 }
 
@@ -85,97 +91,99 @@ func URL(server string) string {
 }
 
 func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
-	ws, resp, err := websocket.DefaultDialer.DialContext(ctx, URL(c.server), http.Header{"Authorization": {"Bearer " + c.token}})
+	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	ws, resp, err := websocket.Dial(dialCtx, URL(c.server), &websocket.DialOptions{
+		HTTPHeader:      http.Header{"Authorization": {"Bearer " + c.token}},
+		CompressionMode: websocket.CompressionContextTakeover,
+	})
+	dialCancel()
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusForbidden {
 			return fmt.Errorf("machine is not approved yet (solax machine approve <code>): %w", err)
 		}
 		return err
 	}
-	_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(readTimeout)) })
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		<-ctx.Done()
-		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""), time.Now().Add(time.Second))
-		ws.Close()
-	}()
+	defer ws.CloseNow()
 
-	peer := acprpc.NewWebSocketWithDeadline(ws, func() time.Duration { return readTimeout })
+	sessCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var initialized atomic.Bool
+	peer := acprpc.NewWebSocket(ws)
 	notify := func(n acp.UpdateSessionNotification) error {
-		return peer.Notify(acp.ClientMethodsSessionUpdate, n)
+		return peer.NotifyAsync(acp.ClientMethodsSessionUpdate, n)
 	}
 
 	var initMu sync.Mutex
-	var initialized bool
 	ready := make(chan struct{})
 	defer c.connected.Store(false)
+
+	// Abort if the server never finishes initialize within readTimeout.
+	initTimer := time.AfterFunc(readTimeout, cancel)
+	defer initTimer.Stop()
 
 	handle := func(reqCtx context.Context, msg acprpc.Message) (any, *acprpc.Error) {
 		if msg.Method == acp.AgentMethodsInitialize {
 			initMu.Lock()
 			defer initMu.Unlock()
-			if initialized {
+			if initialized.Load() {
 				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Already initialized"}
 			}
 			result, rpcErr := c.initializeResult(reqCtx, msg)
 			if rpcErr != nil {
 				return nil, rpcErr
 			}
-			initialized = true
+			initialized.Store(true)
 			return acprpc.AfterReply{Result: result, After: func() {
+				initTimer.Stop()
 				c.connected.Store(true)
 				c.log.Info("connected to server", "server", c.server)
 				close(ready)
 			}}, nil
 		}
-		initMu.Lock()
-		ok := initialized
-		initMu.Unlock()
-		if !ok {
+		if !initialized.Load() {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
 		}
 		return sup.Handle(reqCtx, msg, notify)
 	}
 
 	onNotify := func(msg acprpc.Message) error {
-		initMu.Lock()
-		ok := initialized
-		initMu.Unlock()
-		if !ok {
+		if !initialized.Load() {
 			return nil
 		}
 		if msg.Method != acp.AgentMethodsSessionCancel {
 			return nil
 		}
-		if _, failure := sup.Handle(ctx, msg, notify); failure != nil {
+		if _, failure := sup.Handle(sessCtx, msg, notify); failure != nil {
 			c.log.Warn("daemon notification failed", "method", msg.Method, "err", failure)
 		}
 		return nil
 	}
 
 	errc := make(chan error, 3)
-	go func() { errc <- peer.Serve(ctx, handle, onNotify) }()
+	go func() { errc <- peer.Serve(sessCtx, handle, onNotify) }()
 	go func() {
 		select {
 		case <-ready:
-		case <-ctx.Done():
-			errc <- ctx.Err()
+		case <-sessCtx.Done():
+			errc <- sessCtx.Err()
 			return
 		}
-		errc <- c.writeLoop(ctx, peer)
+		errc <- c.writeLoop(sessCtx, peer)
 	}()
 	go func() {
 		select {
 		case <-ready:
-		case <-ctx.Done():
-			errc <- ctx.Err()
+		case <-sessCtx.Done():
+			errc <- sessCtx.Err()
 			return
 		}
-		errc <- heartbeatLoop(ctx, ws)
+		errc <- heartbeatLoop(sessCtx, ws)
 	}()
 	err = <-errc
+	if ctx.Err() != nil {
+		_ = ws.Close(websocket.StatusGoingAway, "")
+	}
 	cancel()
 	<-errc
 	<-errc
@@ -217,12 +225,14 @@ func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
 			return err
 		}
 		c.mu.Lock()
-		var next []byte
+		var item queuedItem
+		var has bool
 		if len(c.queue) > 0 {
-			next = c.queue[0]
+			item = c.queue[0]
+			has = true
 		}
 		c.mu.Unlock()
-		if next == nil {
+		if !has {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -230,12 +240,23 @@ func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
 				continue
 			}
 		}
-		if err := peer.SendRaw(next); err != nil {
+		raw := item.raw
+		if raw == nil && item.event != nil {
+			var err error
+			raw, err = acprpc.Notify(item.method, *item.event)
+			if err != nil {
+				return err
+			}
+		}
+		if err := peer.SendRaw(raw); err != nil {
 			return err
 		}
 		c.mu.Lock()
-		c.queue[0] = nil
+		c.queue[0] = queuedItem{}
 		c.queue = c.queue[1:]
+		if len(c.queue) == 0 {
+			c.queue = nil
+		}
 		c.mu.Unlock()
 	}
 }
@@ -248,7 +269,11 @@ func heartbeatLoop(ctx context.Context, ws *websocket.Conn) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			if err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeTimeout)); err != nil {
+			pingTimeout := min(readTimeout, writeTimeout)
+			pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
+			err := ws.Ping(pingCtx)
+			cancel()
+			if err != nil {
 				return err
 			}
 		}
@@ -264,14 +289,77 @@ func (c *Conn) Send(ctx context.Context, event protocol.Event) error {
 	if !c.connected.Load() && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
 		return nil
 	}
-	return c.enqueue(acp.ClientMethodsSessionUpdate, event)
+	c.mu.Lock()
+	if n := len(c.queue); n > 0 && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
+		if merged, ok := mergeLiveEvent(c.queue[n-1].event, event); ok {
+			c.queue[n-1].event = &merged
+			c.mu.Unlock()
+			return nil
+		}
+	}
+	if len(c.queue) >= maxQueue {
+		c.mu.Unlock()
+		if protocol.ChannelOf(event.Update) == protocol.ChannelLive {
+			return nil
+		}
+		return ErrQueueFull
+	}
+	ev := event
+	c.queue = append(c.queue, queuedItem{method: acp.ClientMethodsSessionUpdate, event: &ev})
+	c.mu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func mergeLiveEvent(prev *protocol.Event, next protocol.Event) (protocol.Event, bool) {
+	if prev == nil || prev.SessionID != next.SessionID || prev.TurnID != next.TurnID {
+		return protocol.Event{}, false
+	}
+	switch a := prev.Update.(type) {
+	case acp.SessionUpdateAgentMessageChunk:
+		b, ok := next.Update.(acp.SessionUpdateAgentMessageChunk)
+		if !ok || a.MessageID != b.MessageID {
+			return protocol.Event{}, false
+		}
+		ta, okA := a.Content.(acp.ContentBlockText)
+		tb, okB := b.Content.(acp.ContentBlockText)
+		if !okA || !okB {
+			return protocol.Event{}, false
+		}
+		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
+		merged := *prev
+		merged.Update = a
+		merged.Seq = next.Seq
+		merged.At = next.At
+		return merged, true
+	case acp.SessionUpdateAgentThoughtChunk:
+		b, ok := next.Update.(acp.SessionUpdateAgentThoughtChunk)
+		if !ok || a.MessageID != b.MessageID {
+			return protocol.Event{}, false
+		}
+		ta, okA := a.Content.(acp.ContentBlockText)
+		tb, okB := b.Content.(acp.ContentBlockText)
+		if !okA || !okB {
+			return protocol.Event{}, false
+		}
+		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
+		merged := *prev
+		merged.Update = a
+		merged.Seq = next.Seq
+		merged.At = next.At
+		return merged, true
+	}
+	return protocol.Event{}, false
 }
 
 func (c *Conn) Refresh(ctx context.Context) error {
-	return c.enqueue(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: c.hello(ctx).Runtimes})
+	return c.enqueueRaw(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: c.hello(ctx).Runtimes})
 }
 
-func (c *Conn) enqueue(method string, params any) error {
+func (c *Conn) enqueueRaw(method string, params any) error {
 	b, err := acprpc.Notify(method, params)
 	if err != nil {
 		return err
@@ -281,7 +369,7 @@ func (c *Conn) enqueue(method string, params any) error {
 		c.mu.Unlock()
 		return ErrQueueFull
 	}
-	c.queue = append(c.queue, b)
+	c.queue = append(c.queue, queuedItem{raw: b})
 	c.mu.Unlock()
 	select {
 	case c.wake <- struct{}{}:

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
@@ -89,19 +89,20 @@ func (l *desktopLog) snapshot() []protocol.Event {
 func TestDesktopNegotiation(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" })
 	header := http.Header{"Authorization": {"Bearer " + r.client.Token}}
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(r.url, "http")+protocol.ACPPath, header)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(r.url, "http")+protocol.ACPPath, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ws.Close()
-	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer ws.CloseNow()
 	send := func(message string) acprpc.Message {
 		t.Helper()
-		if err := ws.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+		if err := ws.Write(ctx, websocket.MessageText, []byte(message)); err != nil {
 			t.Fatal(err)
 		}
-		kind, data, err := ws.ReadMessage()
-		if err != nil || kind != websocket.TextMessage {
+		kind, data, err := ws.Read(ctx)
+		if err != nil || kind != websocket.MessageText {
 			t.Fatalf("frame type %d, %v", kind, err)
 		}
 		m, bad := acprpc.Decode(data)
@@ -130,10 +131,10 @@ func TestDesktopNegotiation(t *testing.T) {
 	if m := send(`{"jsonrpc":"2.0","id":"unknown","method":"_solax/dispatch","params":{}}`); m.Err == nil || m.Err.Code != acp.ErrorCodeMethodNotFound {
 		t.Fatal("accepted private runner method")
 	}
-	if err := ws.WriteMessage(websocket.BinaryMessage, []byte(init)); err != nil {
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte(init)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ws.ReadMessage(); err == nil {
+	if _, _, err := ws.Read(ctx); err == nil {
 		t.Fatal("accepted a binary frame")
 	}
 }
