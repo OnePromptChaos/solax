@@ -101,10 +101,10 @@ Run from this directory:
 
 ```sh
 go run .                                                      # run it
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 dev     # run with hot reload
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 build   # build/darwin-arm64/Solax.app
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 generate # locales/catalog_gen.go
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.14 vet     # Go vet + MyGo 1.0 UI checks
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 dev     # run with hot reload
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 build   # build/darwin-arm64/Solax.app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 generate # locales/catalog_gen.go
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 vet     # Go vet + MyGo 1.0 UI checks
 go vet ./... && CGO_ENABLED=0 go test ./...
 SOLAX_SHOTS=../../tmp/shots go test -run TestShots .          # draw each page to a PNG
 ```
