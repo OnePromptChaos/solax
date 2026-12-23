@@ -119,7 +119,11 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 	if err := permitCommand(ctx, tx, j.MachineID, j.Runtime, j.SessionID, text, command.ScopeAll); err != nil {
 		return model.Task{}, err
 	}
-	mode = inputMode(j.State, mode)
+	hasActive, err := tx.HasActiveInput(ctx, j.SessionID)
+	if err != nil {
+		return model.Task{}, err
+	}
+	mode = inputMode(j.State, mode, hasActive)
 	turnBy, note := turnAfterInput(j, a.Kind, mode)
 	if note {
 		t, err := loadTaskTarget(ctx, tx, j.TargetKind, j.BotID, j.MachineID, j.Runtime)

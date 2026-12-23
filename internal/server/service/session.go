@@ -75,7 +75,7 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 				}
 			}
 		case acp.SessionUpdateUserMessage:
-			if err := repositionBatchPrompts(ctx, tx, m.OwnerID, ses, string(u.MessageID)); err != nil {
+			if _, err := repositionBatchPrompts(ctx, tx, m.OwnerID, ses, string(u.MessageID)); err != nil {
 				return err
 			}
 			if consumed, err = tx.ConsumeInputsByBatch(ctx, ses.ID, string(u.MessageID)); err != nil {
@@ -173,16 +173,16 @@ func sessionOn(ctx context.Context, db *model.Queries, machineID, sessionID stri
 // the consumed batch to the end of public_events when earlier turn activity
 // already appeared after them. This keeps queued and steered prompts in true
 // conversation order for both live subscribers and future replays.
-func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID string, ses model.Session, ref string) error {
+func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID string, ses model.Session, ref string) (bool, error) {
 	if ref == "" {
-		return nil
+		return false, nil
 	}
 	inputs, err := tx.ListBatchInputs(ctx, ses.ID, ref)
 	if err != nil || len(inputs) == 0 {
-		return err
+		return false, err
 	}
 	if ses.TaskID == "" {
-		return nil
+		return false, nil
 	}
 	publicID := protocol.PublicSessionID("task", ses.TaskID)
 	keys := make([]string, 0, len(inputs))
@@ -190,7 +190,7 @@ func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID stri
 		keys = append(keys, "prompt/"+in.ID)
 	}
 	if len(keys) == 0 {
-		return nil
+		return false, nil
 	}
 	rows := make([]model.GetPublicEventBySourceKeyRow, 0, len(keys))
 	var minSeq int64
@@ -200,7 +200,7 @@ func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID stri
 			continue
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if minSeq == 0 || row.Seq < minSeq {
 			minSeq = row.Seq
@@ -208,21 +208,21 @@ func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID stri
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		return nil
+		return false, nil
 	}
 	behind, err := tx.HasPublicTurnActivityAfter(ctx, ownerID, publicID, minSeq)
 	if err != nil || !behind {
-		return err
+		return false, err
 	}
 	for _, row := range rows {
 		if err := tx.DeletePublicEventBySourceKey(ctx, ownerID, publicID, row.SourceKey); err != nil {
-			return err
+			return false, err
 		}
 		if err := tx.AppendPublicEvent(ctx, ownerID, publicID, row.SourceKey, row.Payload); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {

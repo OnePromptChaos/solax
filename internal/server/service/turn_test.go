@@ -18,21 +18,24 @@ const (
 
 func TestInputMode(t *testing.T) {
 	cases := []struct {
-		state model.TaskState
-		in    protocol.InputMode
-		want  protocol.InputMode
+		state     model.TaskState
+		in        protocol.InputMode
+		hasActive bool
+		want      protocol.InputMode
 	}{
-		{model.TaskRunning, protocol.ModeSteer, protocol.ModeSteer},
-		{model.TaskQueued, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskDone, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskFailed, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskRunning, protocol.ModeFollowUp, protocol.ModeFollowUp},
-		{model.TaskRunning, "", protocol.ModeFollowUp},
-		{model.TaskDone, "", protocol.ModeFollowUp},
+		{model.TaskRunning, protocol.ModeSteer, true, protocol.ModeSteer},
+		{model.TaskQueued, protocol.ModeSteer, true, protocol.ModeFollowUp},
+		{model.TaskDone, protocol.ModeSteer, false, protocol.ModePrompt},
+		{model.TaskDone, protocol.ModeSteer, true, protocol.ModeFollowUp},
+		{model.TaskFailed, protocol.ModeSteer, false, protocol.ModePrompt},
+		{model.TaskRunning, protocol.ModeFollowUp, true, protocol.ModeFollowUp},
+		{model.TaskRunning, "", true, protocol.ModeFollowUp},
+		{model.TaskDone, "", false, protocol.ModePrompt},
+		{model.TaskDone, "", true, protocol.ModeFollowUp},
 	}
 	for _, c := range cases {
-		if got := inputMode(c.state, c.in); got != c.want {
-			t.Errorf("inputMode(%s, %q) = %q, want %q", c.state, c.in, got, c.want)
+		if got := inputMode(c.state, c.in, c.hasActive); got != c.want {
+			t.Errorf("inputMode(%s, %q, %v) = %q, want %q", c.state, c.in, c.hasActive, got, c.want)
 		}
 	}
 }
@@ -66,7 +69,7 @@ func TestTurnAfterInput(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			j := model.Task{RequestedBy: c.requested, TurnBy: c.by, State: c.state}
-			mode := inputMode(c.state, c.mode)
+			mode := inputMode(c.state, c.mode, !c.state.Terminal())
 			turn, note := turnAfterInput(j, c.actor, mode)
 			if turn != c.wantTurn || note != c.wantNote {
 				t.Fatalf("turnAfterInput = (%s, %v), want (%s, %v)", turn, note, c.wantTurn, c.wantNote)

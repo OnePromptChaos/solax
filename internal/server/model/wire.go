@@ -61,7 +61,7 @@ func WireChat(c Chat) protocol.Chat {
 
 func WirePendingInput(in Input) protocol.PendingInput {
 	state := protocol.InputQueued
-	if in.Sent {
+	if in.Sent && in.Mode == protocol.ModeSteer {
 		state = protocol.InputSteering
 	}
 	return protocol.PendingInput{

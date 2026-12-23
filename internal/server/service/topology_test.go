@@ -710,6 +710,90 @@ func TestProjectStagesFollowUpBeforeTurnStarts(t *testing.T) {
 	}
 }
 
+func TestIdleFollowUpIsNotStagedAndSentFollowUpIsNotSteering(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindPi})
+	stub(t, &service.Online, func(string) bool { return true })
+
+	j, err := dispatchTask(ctx, e.human, "coder", "", "turn one")
+	is(t, err, nil)
+
+	emit := func(seq uint64, u acp.SessionUpdate) {
+		t.Helper()
+		ev := protocol.NewEvent("t", u)
+		ev.SessionID, ev.Seq, ev.At = acp.SessionID(j.SessionID), seq, e.clock.now()
+		is(t, service.SessionEvent(ctx, m.ID, ev), nil)
+	}
+
+	// Finish turn one so the session is idle.
+	ds, err := service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 {
+		t.Fatalf("first delivery = %+v, %v", ds, err)
+	}
+	claimed, err := service.Claim(ctx, ds[0])
+	if err != nil || !claimed {
+		t.Fatalf("claim turn one = %v, %v", claimed, err)
+	}
+	_, err = service.Delivered(ctx, ds[0])
+	is(t, err, nil)
+	emit(1, protocol.UserMessage(ds[0].InputIDs[0], "turn one"))
+	emit(2, protocol.Running(protocol.CauseInput))
+	emit(3, protocol.AgentMessage("a1", "done one"))
+	emit(4, protocol.EndTurn("done one", nil))
+
+	// A new message on an idle session starts a new turn and must never appear in staged/steer inputs,
+	// even while waiting for the daemon over a slow network.
+	_, err = promptTask(ctx, e.human, j.ID, "turn two", "")
+	is(t, err, nil)
+	if ins, err := service.SessionInputs(ctx, e.human, j.SessionID); err != nil || len(ins) != 0 {
+		t.Fatalf("idle follow-up staged before delivery = %+v, %v; want empty", ins, err)
+	}
+
+	ds, err = service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 {
+		t.Fatalf("turn two delivery = %+v, %v", ds, err)
+	}
+	claimed, err = service.Claim(ctx, ds[0])
+	if err != nil || !claimed {
+		t.Fatalf("claim turn two = %v, %v", claimed, err)
+	}
+	_, err = service.Delivered(ctx, ds[0])
+	is(t, err, nil)
+	if ins, err := service.SessionInputs(ctx, e.human, j.SessionID); err != nil || len(ins) != 0 {
+		t.Fatalf("idle follow-up staged after delivery = %+v, %v; want empty", ins, err)
+	}
+
+	// Start turn two and queue a follow-up while running; when turn two ends and the queued follow-up
+	// is delivered to start turn three, it must leave staging rather than flashing as steering.
+	emit(5, protocol.UserMessage(ds[0].InputIDs[0], "turn two"))
+	emit(6, protocol.Running(protocol.CauseInput))
+
+	queuedID, err := promptTask(ctx, e.human, j.ID, "turn three", "")
+	is(t, err, nil)
+	ins, err := service.SessionInputs(ctx, e.human, j.SessionID)
+	if err != nil || len(ins) != 1 || ins[0].ID != queuedID || ins[0].State != protocol.InputQueued {
+		t.Fatalf("queued follow-up = %+v, %v; want queued %s", ins, err, queuedID)
+	}
+
+	emit(7, protocol.AgentMessage("a2", "done two"))
+	emit(8, protocol.EndTurn("done two", nil))
+
+	ds, err = service.PendingDeliveries(ctx)
+	if err != nil || len(ds) != 1 || ds[0].Input.Text() != "turn three" {
+		t.Fatalf("turn three delivery = %+v, %v", ds, err)
+	}
+	claimed, err = service.Claim(ctx, ds[0])
+	if err != nil || !claimed {
+		t.Fatalf("claim turn three = %v, %v", claimed, err)
+	}
+	_, err = service.Delivered(ctx, ds[0])
+	is(t, err, nil)
+	if ins, err := service.SessionInputs(ctx, e.human, j.SessionID); err != nil || len(ins) != 0 {
+		t.Fatalf("delivered follow-up staged = %+v, %v; want empty (not steering)", ins, err)
+	}
+}
+
 func TestProjectAndMachineNamesWithIDPrefixes(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()

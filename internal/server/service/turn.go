@@ -16,9 +16,12 @@ func involvesDelegate(j model.Task) bool {
 	return j.RequestedBy.CanDelegate() || j.TurnBy.CanDelegate()
 }
 
-func inputMode(state model.TaskState, mode protocol.InputMode) protocol.InputMode {
+func inputMode(state model.TaskState, mode protocol.InputMode, hasActive bool) protocol.InputMode {
 	if mode == protocol.ModeSteer && state == model.TaskRunning {
 		return protocol.ModeSteer
+	}
+	if state.Terminal() && !hasActive {
+		return protocol.ModePrompt
 	}
 	return protocol.ModeFollowUp
 }

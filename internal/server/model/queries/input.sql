@@ -17,6 +17,7 @@ ORDER BY created_at, rowid;
 -- name: ListStagedInputs :many
 SELECT * FROM inputs
 WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt')
+  AND (sent = 0 OR mode = 'steer')
 ORDER BY created_at, rowid;
 
 -- name: HasActiveInput :one

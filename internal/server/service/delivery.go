@@ -198,7 +198,24 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 		if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			return err
 		}
-		return queueSessionInputs(ctx, tx, ses, &post)
+		m, err := tx.GetMachine(ctx, ses.MachineID)
+		if err != nil {
+			return err
+		}
+		if !stopped && d.Input.Mode != protocol.ModeSteer {
+			moved, err := repositionBatchPrompts(ctx, tx, m.OwnerID, ses, d.Input.Ref())
+			if err != nil {
+				return err
+			}
+			if moved && ses.TaskID != "" {
+				j, err := tx.GetTask(ctx, ses.TaskID)
+				if err != nil {
+					return err
+				}
+				post.add(func() { publishTask(context.WithoutCancel(ctx), j) })
+			}
+		}
+		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
 	})
 	if err == nil {
 		post.run()

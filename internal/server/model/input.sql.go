@@ -278,6 +278,7 @@ func (q *Queries) ListPendingSessions(ctx context.Context) ([]string, error) {
 const listStagedInputs = `-- name: ListStagedInputs :many
 SELECT id, session_id, text, sent, created_at, mode, batch, system, author, consumed, message_id, blocks_json FROM inputs
 WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt')
+  AND (sent = 0 OR mode = 'steer')
 ORDER BY created_at, rowid
 `
 
