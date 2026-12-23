@@ -70,6 +70,8 @@ func New(secret []byte, log *slog.Logger) *App {
 	service.SetSessionConfig = h.SetConfigOption
 	service.ListDirectories = h.ListDirectories
 	service.ReadFile = h.ReadFile
+	service.GitStatus = h.GitStatus
+	service.GitDiff = h.GitDiff
 	service.Online, service.Disconnect = h.Online, h.Disconnect
 	service.Publish = d.Publish
 	service.IssueToken = auth.IssueToken

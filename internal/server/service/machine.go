@@ -252,6 +252,14 @@ var ReadFile = func(ctx context.Context, machineID string, req protocol.FileRead
 	return protocol.FileReadResult{}, errs.ErrUnavailable
 }
 
+var GitStatus = func(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	return protocol.GitStatusResult{}, errs.ErrUnavailable
+}
+
+var GitDiff = func(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	return protocol.GitDiffResult{}, errs.ErrUnavailable
+}
+
 func MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 	var empty protocol.DirectoryList
 	if err := requireHuman(a); err != nil {
@@ -307,4 +315,60 @@ func MachineFile(ctx context.Context, a model.Actor, machineID string, req proto
 		return empty, errs.ErrUnavailable
 	}
 	return ReadFile(ctx, m.ID, req)
+}
+
+func MachineGitStatus(ctx context.Context, a model.Actor, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	var empty protocol.GitStatusResult
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	if len(req.Path) > 4096 {
+		return empty, errs.ErrInvalid
+	}
+	req.Path, err = folderPath(req.Path)
+	if err != nil {
+		return empty, err
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	return GitStatus(ctx, m.ID, req)
+}
+
+func MachineGitDiff(ctx context.Context, a model.Actor, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	var empty protocol.GitDiffResult
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	if len(req.Path) > 4096 || len(req.File) > 4096 {
+		return empty, errs.ErrInvalid
+	}
+	req.Path, err = folderPath(req.Path)
+	if err != nil {
+		return empty, err
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	return GitDiff(ctx, m.ID, req)
 }

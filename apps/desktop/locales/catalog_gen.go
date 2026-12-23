@@ -6743,3 +6743,459 @@ func HomeReviewInSettings() string {
 func (msgs Messages) HomeReviewInSettings() string {
 	return Catalog.Format(msgs.locale, "homeReviewInSettings", nil)
 }
+
+// ActionToggleFiles says "Toggle File Explorer"
+// in the language the app shows.
+func ActionToggleFiles() string {
+	return Catalog.Say("actionToggleFiles", nil)
+}
+
+// ActionToggleFiles says "Toggle File Explorer"
+// in the language of msgs.
+func (msgs Messages) ActionToggleFiles() string {
+	return Catalog.Format(msgs.locale, "actionToggleFiles", nil)
+}
+
+// ActionToggleChanges says "Toggle Changes"
+// in the language the app shows.
+func ActionToggleChanges() string {
+	return Catalog.Say("actionToggleChanges", nil)
+}
+
+// ActionToggleChanges says "Toggle Changes"
+// in the language of msgs.
+func (msgs Messages) ActionToggleChanges() string {
+	return Catalog.Format(msgs.locale, "actionToggleChanges", nil)
+}
+
+// PanelFiles says "Files"
+// in the language the app shows.
+func PanelFiles() string {
+	return Catalog.Say("panelFiles", nil)
+}
+
+// PanelFiles says "Files"
+// in the language of msgs.
+func (msgs Messages) PanelFiles() string {
+	return Catalog.Format(msgs.locale, "panelFiles", nil)
+}
+
+// PanelChanges says "Changes"
+// in the language the app shows.
+func PanelChanges() string {
+	return Catalog.Say("panelChanges", nil)
+}
+
+// PanelChanges says "Changes"
+// in the language of msgs.
+func (msgs Messages) PanelChanges() string {
+	return Catalog.Format(msgs.locale, "panelChanges", nil)
+}
+
+// FilesFilterPlaceholder says "Filter files and folders…"
+// in the language the app shows.
+func FilesFilterPlaceholder() string {
+	return Catalog.Say("filesFilterPlaceholder", nil)
+}
+
+// FilesFilterPlaceholder says "Filter files and folders…"
+// in the language of msgs.
+func (msgs Messages) FilesFilterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "filesFilterPlaceholder", nil)
+}
+
+// FilesCollapseAll says "Collapse all folders"
+// in the language the app shows.
+func FilesCollapseAll() string {
+	return Catalog.Say("filesCollapseAll", nil)
+}
+
+// FilesCollapseAll says "Collapse all folders"
+// in the language of msgs.
+func (msgs Messages) FilesCollapseAll() string {
+	return Catalog.Format(msgs.locale, "filesCollapseAll", nil)
+}
+
+// FilesCompactFolders says "Compact folders"
+// in the language the app shows.
+func FilesCompactFolders() string {
+	return Catalog.Say("filesCompactFolders", nil)
+}
+
+// FilesCompactFolders says "Compact folders"
+// in the language of msgs.
+func (msgs Messages) FilesCompactFolders() string {
+	return Catalog.Format(msgs.locale, "filesCompactFolders", nil)
+}
+
+// FilesProjectRoot says "Project"
+// in the language the app shows.
+func FilesProjectRoot() string {
+	return Catalog.Say("filesProjectRoot", nil)
+}
+
+// FilesProjectRoot says "Project"
+// in the language of msgs.
+func (msgs Messages) FilesProjectRoot() string {
+	return Catalog.Format(msgs.locale, "filesProjectRoot", nil)
+}
+
+// FilesCopyPath says "Copy path"
+// in the language the app shows.
+func FilesCopyPath() string {
+	return Catalog.Say("filesCopyPath", nil)
+}
+
+// FilesCopyPath says "Copy path"
+// in the language of msgs.
+func (msgs Messages) FilesCopyPath() string {
+	return Catalog.Format(msgs.locale, "filesCopyPath", nil)
+}
+
+// FilesCopyContent says "Copy content"
+// in the language the app shows.
+func FilesCopyContent() string {
+	return Catalog.Say("filesCopyContent", nil)
+}
+
+// FilesCopyContent says "Copy content"
+// in the language of msgs.
+func (msgs Messages) FilesCopyContent() string {
+	return Catalog.Format(msgs.locale, "filesCopyContent", nil)
+}
+
+// FilesCopied says "Copied"
+// in the language the app shows.
+func FilesCopied() string {
+	return Catalog.Say("filesCopied", nil)
+}
+
+// FilesCopied says "Copied"
+// in the language of msgs.
+func (msgs Messages) FilesCopied() string {
+	return Catalog.Format(msgs.locale, "filesCopied", nil)
+}
+
+// FilesWrap says "Wrap"
+// in the language the app shows.
+func FilesWrap() string {
+	return Catalog.Say("filesWrap", nil)
+}
+
+// FilesWrap says "Wrap"
+// in the language of msgs.
+func (msgs Messages) FilesWrap() string {
+	return Catalog.Format(msgs.locale, "filesWrap", nil)
+}
+
+// FilesPreview says "Preview"
+// in the language the app shows.
+func FilesPreview() string {
+	return Catalog.Say("filesPreview", nil)
+}
+
+// FilesPreview says "Preview"
+// in the language of msgs.
+func (msgs Messages) FilesPreview() string {
+	return Catalog.Format(msgs.locale, "filesPreview", nil)
+}
+
+// FilesSource says "Source"
+// in the language the app shows.
+func FilesSource() string {
+	return Catalog.Say("filesSource", nil)
+}
+
+// FilesSource says "Source"
+// in the language of msgs.
+func (msgs Messages) FilesSource() string {
+	return Catalog.Format(msgs.locale, "filesSource", nil)
+}
+
+// FilesReveal says "Reveal in Explorer"
+// in the language the app shows.
+func FilesReveal() string {
+	return Catalog.Say("filesReveal", nil)
+}
+
+// FilesReveal says "Reveal in Explorer"
+// in the language of msgs.
+func (msgs Messages) FilesReveal() string {
+	return Catalog.Format(msgs.locale, "filesReveal", nil)
+}
+
+// FilesRetry says "Retry"
+// in the language the app shows.
+func FilesRetry() string {
+	return Catalog.Say("filesRetry", nil)
+}
+
+// FilesRetry says "Retry"
+// in the language of msgs.
+func (msgs Messages) FilesRetry() string {
+	return Catalog.Format(msgs.locale, "filesRetry", nil)
+}
+
+// FilesViewDiff says "View diff"
+// in the language the app shows.
+func FilesViewDiff() string {
+	return Catalog.Say("filesViewDiff", nil)
+}
+
+// FilesViewDiff says "View diff"
+// in the language of msgs.
+func (msgs Messages) FilesViewDiff() string {
+	return Catalog.Format(msgs.locale, "filesViewDiff", nil)
+}
+
+// FilesOpenFile says "Open file"
+// in the language the app shows.
+func FilesOpenFile() string {
+	return Catalog.Say("filesOpenFile", nil)
+}
+
+// FilesOpenFile says "Open file"
+// in the language of msgs.
+func (msgs Messages) FilesOpenFile() string {
+	return Catalog.Format(msgs.locale, "filesOpenFile", nil)
+}
+
+// GitChangesTitle says "Changes"
+// in the language the app shows.
+func GitChangesTitle() string {
+	return Catalog.Say("gitChangesTitle", nil)
+}
+
+// GitChangesTitle says "Changes"
+// in the language of msgs.
+func (msgs Messages) GitChangesTitle() string {
+	return Catalog.Format(msgs.locale, "gitChangesTitle", nil)
+}
+
+// GitStagedChanges says "Staged Changes"
+// in the language the app shows.
+func GitStagedChanges() string {
+	return Catalog.Say("gitStagedChanges", nil)
+}
+
+// GitStagedChanges says "Staged Changes"
+// in the language of msgs.
+func (msgs Messages) GitStagedChanges() string {
+	return Catalog.Format(msgs.locale, "gitStagedChanges", nil)
+}
+
+// GitWorkingChanges says "Changes"
+// in the language the app shows.
+func GitWorkingChanges() string {
+	return Catalog.Say("gitWorkingChanges", nil)
+}
+
+// GitWorkingChanges says "Changes"
+// in the language of msgs.
+func (msgs Messages) GitWorkingChanges() string {
+	return Catalog.Format(msgs.locale, "gitWorkingChanges", nil)
+}
+
+// GitViewAllDiff says "View all diff"
+// in the language the app shows.
+func GitViewAllDiff() string {
+	return Catalog.Say("gitViewAllDiff", nil)
+}
+
+// GitViewAllDiff says "View all diff"
+// in the language of msgs.
+func (msgs Messages) GitViewAllDiff() string {
+	return Catalog.Format(msgs.locale, "gitViewAllDiff", nil)
+}
+
+// GitAllChanges says "All changes"
+// in the language the app shows.
+func GitAllChanges() string {
+	return Catalog.Say("gitAllChanges", nil)
+}
+
+// GitAllChanges says "All changes"
+// in the language of msgs.
+func (msgs Messages) GitAllChanges() string {
+	return Catalog.Format(msgs.locale, "gitAllChanges", nil)
+}
+
+// GitCleanTitle says "Working tree clean"
+// in the language the app shows.
+func GitCleanTitle() string {
+	return Catalog.Say("gitCleanTitle", nil)
+}
+
+// GitCleanTitle says "Working tree clean"
+// in the language of msgs.
+func (msgs Messages) GitCleanTitle() string {
+	return Catalog.Format(msgs.locale, "gitCleanTitle", nil)
+}
+
+// GitCleanDetail says "No uncommitted changes in this repository."
+// in the language the app shows.
+func GitCleanDetail() string {
+	return Catalog.Say("gitCleanDetail", nil)
+}
+
+// GitCleanDetail says "No uncommitted changes in this repository."
+// in the language of msgs.
+func (msgs Messages) GitCleanDetail() string {
+	return Catalog.Format(msgs.locale, "gitCleanDetail", nil)
+}
+
+// GitNotRepoTitle says "Not a Git repository"
+// in the language the app shows.
+func GitNotRepoTitle() string {
+	return Catalog.Say("gitNotRepoTitle", nil)
+}
+
+// GitNotRepoTitle says "Not a Git repository"
+// in the language of msgs.
+func (msgs Messages) GitNotRepoTitle() string {
+	return Catalog.Format(msgs.locale, "gitNotRepoTitle", nil)
+}
+
+// GitNotRepoDetail says "Open a folder inside a Git repository to inspect changes and diffs."
+// in the language the app shows.
+func GitNotRepoDetail() string {
+	return Catalog.Say("gitNotRepoDetail", nil)
+}
+
+// GitNotRepoDetail says "Open a folder inside a Git repository to inspect changes and diffs."
+// in the language of msgs.
+func (msgs Messages) GitNotRepoDetail() string {
+	return Catalog.Format(msgs.locale, "gitNotRepoDetail", nil)
+}
+
+// GitLoading says "Loading Git status…"
+// in the language the app shows.
+func GitLoading() string {
+	return Catalog.Say("gitLoading", nil)
+}
+
+// GitLoading says "Loading Git status…"
+// in the language of msgs.
+func (msgs Messages) GitLoading() string {
+	return Catalog.Format(msgs.locale, "gitLoading", nil)
+}
+
+// GitDiffLoading says "Loading diff…"
+// in the language the app shows.
+func GitDiffLoading() string {
+	return Catalog.Say("gitDiffLoading", nil)
+}
+
+// GitDiffLoading says "Loading diff…"
+// in the language of msgs.
+func (msgs Messages) GitDiffLoading() string {
+	return Catalog.Format(msgs.locale, "gitDiffLoading", nil)
+}
+
+// GitDiffEmpty says "No diff to display."
+// in the language the app shows.
+func GitDiffEmpty() string {
+	return Catalog.Say("gitDiffEmpty", nil)
+}
+
+// GitDiffEmpty says "No diff to display."
+// in the language of msgs.
+func (msgs Messages) GitDiffEmpty() string {
+	return Catalog.Format(msgs.locale, "gitDiffEmpty", nil)
+}
+
+// GitDiffTruncated says "Diff truncated at 2 MiB."
+// in the language the app shows.
+func GitDiffTruncated() string {
+	return Catalog.Say("gitDiffTruncated", nil)
+}
+
+// GitDiffTruncated says "Diff truncated at 2 MiB."
+// in the language of msgs.
+func (msgs Messages) GitDiffTruncated() string {
+	return Catalog.Format(msgs.locale, "gitDiffTruncated", nil)
+}
+
+// GitDiffBinary says "Binary file changed."
+// in the language the app shows.
+func GitDiffBinary() string {
+	return Catalog.Say("gitDiffBinary", nil)
+}
+
+// GitDiffBinary says "Binary file changed."
+// in the language of msgs.
+func (msgs Messages) GitDiffBinary() string {
+	return Catalog.Format(msgs.locale, "gitDiffBinary", nil)
+}
+
+// GitDiffUnified says "Unified"
+// in the language the app shows.
+func GitDiffUnified() string {
+	return Catalog.Say("gitDiffUnified", nil)
+}
+
+// GitDiffUnified says "Unified"
+// in the language of msgs.
+func (msgs Messages) GitDiffUnified() string {
+	return Catalog.Format(msgs.locale, "gitDiffUnified", nil)
+}
+
+// GitDiffSplit says "Split"
+// in the language the app shows.
+func GitDiffSplit() string {
+	return Catalog.Say("gitDiffSplit", nil)
+}
+
+// GitDiffSplit says "Split"
+// in the language of msgs.
+func (msgs Messages) GitDiffSplit() string {
+	return Catalog.Format(msgs.locale, "gitDiffSplit", nil)
+}
+
+// GitWorkingTree says "Working tree"
+// in the language the app shows.
+func GitWorkingTree() string {
+	return Catalog.Say("gitWorkingTree", nil)
+}
+
+// GitWorkingTree says "Working tree"
+// in the language of msgs.
+func (msgs Messages) GitWorkingTree() string {
+	return Catalog.Format(msgs.locale, "gitWorkingTree", nil)
+}
+
+// GitStaged says "Staged"
+// in the language the app shows.
+func GitStaged() string {
+	return Catalog.Say("gitStaged", nil)
+}
+
+// GitStaged says "Staged"
+// in the language of msgs.
+func (msgs Messages) GitStaged() string {
+	return Catalog.Format(msgs.locale, "gitStaged", nil)
+}
+
+// GitUntracked says "Untracked"
+// in the language the app shows.
+func GitUntracked() string {
+	return Catalog.Say("gitUntracked", nil)
+}
+
+// GitUntracked says "Untracked"
+// in the language of msgs.
+func (msgs Messages) GitUntracked() string {
+	return Catalog.Format(msgs.locale, "gitUntracked", nil)
+}
+
+// GitStatusTruncated says "Showing the first 1,000 changed files."
+// in the language the app shows.
+func GitStatusTruncated() string {
+	return Catalog.Say("gitStatusTruncated", nil)
+}
+
+// GitStatusTruncated says "Showing the first 1,000 changed files."
+// in the language of msgs.
+func (msgs Messages) GitStatusTruncated() string {
+	return Catalog.Format(msgs.locale, "gitStatusTruncated", nil)
+}

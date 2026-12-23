@@ -83,12 +83,13 @@ type Shell struct {
 	inb   *inbox.State
 	store *local.Store
 
-	win      *mygo.Window
-	main     *ui.Signal[*ui.Router]
-	tabs     *ui.Signal[[]string]
-	promoted map[string]bool
-	onNewTab func()
-	gen      *ui.Signal[int]
+	win         *mygo.Window
+	main        *ui.Signal[*ui.Router]
+	tabs        *ui.Signal[[]string]
+	promoted    map[string]bool
+	onNewTab    func()
+	changeCount func() int
+	gen         *ui.Signal[int]
 	last     place
 	errLoc   string
 	banner   *ui.Signal[string]
@@ -212,6 +213,9 @@ func (sh *Shell) togglePanel() {
 }
 
 func (sh *Shell) defaultPanelTarget() string {
+	if sh.hasPage(route.Files) {
+		return route.Files
+	}
 	if id, _ := sh.quickTaskTarget(""); id != "" {
 		return route.Task(id)
 	}
@@ -219,6 +223,25 @@ func (sh *Shell) defaultPanelTarget() string {
 		return route.Workflow(ref)
 	}
 	return ""
+}
+
+func (sh *Shell) hasPage(pattern string) bool {
+	for _, p := range sh.pages {
+		if p.pattern == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+func (sh *Shell) SetChangeCount(fn func() int) { sh.changeCount = fn }
+
+func (sh *Shell) TogglePanelRoute(loc string) {
+	if cur, shown := sh.panel.peekLocation(); shown && pathOf(cur) == pathOf(loc) {
+		sh.panel.close()
+		return
+	}
+	sh.panel.open(loc)
 }
 
 func (sh *Shell) lookupView(id string) (SidebarView, bool) {
@@ -286,6 +309,14 @@ func (sh *Shell) Replace(loc string) {
 }
 
 func (sh *Shell) Location() string { return ui.Untrack(sh.main.Peek().Location) }
+
+func (sh *Shell) LocationTracked() string {
+	rt := sh.main.Get()
+	if rt == nil {
+		return ""
+	}
+	return rt.Location()
+}
 
 func (sh *Shell) Panel() (string, bool) { return sh.panel.peekLocation() }
 

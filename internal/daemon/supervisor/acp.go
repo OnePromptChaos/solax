@@ -51,6 +51,26 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 			return file, nil
 		}
 		return nil, readFileError(err)
+	case acprpc.GitStatus:
+		var req protocol.GitStatusRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, invalid
+		}
+		status, err := workspace.GitStatus(ctx, req)
+		if err == nil {
+			return status, nil
+		}
+		return nil, readFileError(err)
+	case acprpc.GitDiff:
+		var req protocol.GitDiffRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, invalid
+		}
+		diff, err := workspace.GitDiff(ctx, req)
+		if err == nil {
+			return diff, nil
+		}
+		return nil, readFileError(err)
 	case acp.AgentMethodsSessionNew:
 		var req acp.NewSessionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {

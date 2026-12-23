@@ -382,7 +382,7 @@ func TestMenuGroups(t *testing.T) {
 	for menu, ids := range map[string][]string{
 		actions.MenuApp:  {"settings.open"},
 		actions.MenuGo:   {"palette.open", "session.new", "nav.home", "", "nav.back", "nav.forward"},
-		actions.MenuView: {"sidebar.toggle", "panel.toggle", "tab.close", "theme.toggle", "data.reload"},
+		actions.MenuView: {"sidebar.toggle", "panel.toggle", "files.toggle", "changes.toggle", "tab.close", "theme.toggle", "data.reload"},
 	} {
 		var got, want []string
 		for _, it := range s.items(menu) {

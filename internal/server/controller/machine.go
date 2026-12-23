@@ -38,6 +38,28 @@ func MachineFile(c *gin.Context) {
 	reply(c, http.StatusOK, file, err)
 }
 
+func MachineGitStatus(c *gin.Context) {
+	var req protocol.GitStatusRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	if !bind(c, &req) {
+		return
+	}
+	status, err := service.MachineGitStatus(c.Request.Context(), middleware.Actor(c), c.Param("machine"), req)
+	c.Header("Cache-Control", "no-store")
+	reply(c, http.StatusOK, status, err)
+}
+
+func MachineGitDiff(c *gin.Context) {
+	var req protocol.GitDiffRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	if !bind(c, &req) {
+		return
+	}
+	diff, err := service.MachineGitDiff(c.Request.Context(), middleware.Actor(c), c.Param("machine"), req)
+	c.Header("Cache-Control", "no-store")
+	reply(c, http.StatusOK, diff, err)
+}
+
 func EnrollMachine(c *gin.Context) {
 	var r protocol.MachineEnrollment
 	if !bind(c, &r) {

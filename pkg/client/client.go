@@ -99,6 +99,16 @@ func (c *Client) MachineFile(ctx context.Context, machineID string, req protocol
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/file", nil, req, &out)
 }
 
+func (c *Client) MachineGitStatus(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	var out protocol.GitStatusResult
+	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/git/status", nil, req, &out)
+}
+
+func (c *Client) MachineGitDiff(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	var out protocol.GitDiffResult
+	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/git/diff", nil, req, &out)
+}
+
 func (c *Client) EnrollMachine(ctx context.Context, r protocol.MachineEnrollment) (protocol.MachineEnrolled, error) {
 	var out protocol.MachineEnrolled
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/enroll", nil, r, &out)

@@ -17,6 +17,10 @@ const (
 	NewProject = "/projects?new=1"
 	Machines   = "/machines"
 	Settings   = "/settings"
+	Files      = "/files"
+	Changes    = "/changes"
+	File       = "/file"
+	Diff       = "/diff"
 )
 
 const (
@@ -119,3 +123,98 @@ func ProjectID(loc string) string {
 func Project(id string) string { return "/projects?id=" + url.QueryEscape(id) }
 
 func Machine(id string) string { return "/machines?id=" + url.QueryEscape(id) }
+
+func FilesAt(machine, root string) string {
+	q := url.Values{}
+	if machine != "" {
+		q.Set("machine", machine)
+	}
+	if root != "" {
+		q.Set("root", root)
+	}
+	if len(q) == 0 {
+		return Files
+	}
+	return Files + "?" + q.Encode()
+}
+
+func ParseFiles(loc string) (machine, root string, ok bool) {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != Files {
+		return "", "", false
+	}
+	return u.Query().Get("machine"), u.Query().Get("root"), true
+}
+
+func ChangesAt(machine, root string) string {
+	q := url.Values{}
+	if machine != "" {
+		q.Set("machine", machine)
+	}
+	if root != "" {
+		q.Set("root", root)
+	}
+	if len(q) == 0 {
+		return Changes
+	}
+	return Changes + "?" + q.Encode()
+}
+
+func ParseChanges(loc string) (machine, root string, ok bool) {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != Changes {
+		return "", "", false
+	}
+	return u.Query().Get("machine"), u.Query().Get("root"), true
+}
+
+func FileTab(machine, path string) string {
+	q := url.Values{}
+	if machine != "" {
+		q.Set("machine", machine)
+	}
+	if path != "" {
+		q.Set("path", path)
+	}
+	if len(q) == 0 {
+		return File
+	}
+	return File + "?" + q.Encode()
+}
+
+func ParseFileTab(loc string) (machine, path string, ok bool) {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != File {
+		return "", "", false
+	}
+	return u.Query().Get("machine"), u.Query().Get("path"), true
+}
+
+func DiffTab(machine, root, file string, staged bool) string {
+	q := url.Values{}
+	if machine != "" {
+		q.Set("machine", machine)
+	}
+	if root != "" {
+		q.Set("root", root)
+	}
+	if file != "" {
+		q.Set("file", file)
+	}
+	if staged {
+		q.Set("staged", "1")
+	}
+	if len(q) == 0 {
+		return Diff
+	}
+	return Diff + "?" + q.Encode()
+}
+
+func ParseDiffTab(loc string) (machine, root, file string, staged, ok bool) {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != Diff {
+		return "", "", "", false, false
+	}
+	q := u.Query()
+	return q.Get("machine"), q.Get("root"), q.Get("file"), q.Get("staged") == "1", true
+}

@@ -34,7 +34,14 @@ func (sh *Shell) panelBar(remRev *ui.Signal[uint64]) {
 			sh.panelModePills(remRev)
 		})
 
-		widget.IconButton(icon.Promote, locales.PromoteToTab(), sh.PromotePanel)
+		canPromote := func() bool {
+			loc, _ := sh.panel.location()
+			p := pathOf(loc)
+			return p != "" && p != route.Files && p != route.Changes
+		}
+		ui.Show(canPromote, func() {
+			widget.IconButton(icon.Promote, locales.PromoteToTab(), sh.PromotePanel)
+		})
 		widget.IconButtonDynamic(func() *ui.SVG {
 			if sh.panel.wide.Get() {
 				return icon.Narrow
@@ -56,6 +63,23 @@ func (sh *Shell) panelModePills(remRev *ui.Signal[uint64]) {
 		detailLoc, _ := sh.panel.location()
 		detailPath := pathOf(detailLoc)
 		isInfo := route.IsTaskInfo(detailLoc)
+
+		if sh.hasPage(route.Files) {
+			sh.modePill("files", icon.Folder, locales.PanelFiles(), detailPath == route.Files, 92, func() {
+				sh.Open(route.Files)
+			})
+		}
+		if sh.hasPage(route.Changes) {
+			label := locales.PanelChanges()
+			if sh.changeCount != nil {
+				if n := sh.changeCount(); n > 0 {
+					label = label + " " + text.Count(n)
+				}
+			}
+			sh.modePill("changes", icon.GitBranch, label, detailPath == route.Changes, 112, func() {
+				sh.Open(route.Changes)
+			})
+		}
 
 		taskID, taskLabel := sh.quickTaskTarget(detailPath)
 		if taskID != "" {

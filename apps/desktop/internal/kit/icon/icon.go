@@ -51,8 +51,10 @@ var (
 	Plus       = load("f7-plus")
 	Minus      = load("f7-minus")
 	Close      = load("f7-xmark")
-	Folder     = load("f7-folder")
-	All        = load("f7-square-grid-2x2")
+	Folder      = load("f7-folder")
+	GitBranch   = load("git-branch")
+	CollapseAll = load("collapse-all")
+	All         = load("f7-square-grid-2x2")
 
 	Question = load("f7-question-circle")
 	Clock    = load("f7-clock")
@@ -82,8 +84,10 @@ var byAction = map[string]*ui.SVG{
 	"nav.chat":      Chat,
 	"nav.workflows": Workflow,
 	"nav.bots":      Bot,
-	"nav.projects":  Folder,
-	"nav.machines":  Machine,
+	"nav.projects":   Folder,
+	"nav.machines":   Machine,
+	"files.toggle":   Folder,
+	"changes.toggle": GitBranch,
 }
 
 func Action(id string) *ui.SVG { return byAction[id] }

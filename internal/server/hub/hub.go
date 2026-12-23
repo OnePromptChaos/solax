@@ -381,6 +381,64 @@ func (h *Hub) ReadFile(ctx context.Context, machineID string, req protocol.FileR
 	return file, errs.ErrUnavailable
 }
 
+func (h *Hub) GitStatus(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	var status protocol.GitStatusResult
+	c, err := h.connection(machineID)
+	if err != nil {
+		return status, err
+	}
+	req.Path = acprpc.MachinePath(c.machine, req.Path)
+	if req.Path == "" {
+		return status, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.GitStatus, req, &status)
+	if err == nil {
+		return status, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeInvalidParams:
+			return status, errs.ErrInvalid
+		case acp.ErrorCodeResourceNotFound:
+			return status, errs.ErrNotFound
+		case acprpc.ReadFilePermissionDenied:
+			return status, errs.ErrForbidden
+		}
+	}
+	return status, errs.ErrUnavailable
+}
+
+func (h *Hub) GitDiff(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	var diff protocol.GitDiffResult
+	c, err := h.connection(machineID)
+	if err != nil {
+		return diff, err
+	}
+	req.Path = acprpc.MachinePath(c.machine, req.Path)
+	if req.Path == "" {
+		return diff, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.GitDiff, req, &diff)
+	if err == nil {
+		return diff, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
+			return diff, errs.ErrInvalid
+		case acp.ErrorCodeResourceNotFound:
+			return diff, errs.ErrNotFound
+		case acprpc.ReadFilePermissionDenied:
+			return diff, errs.ErrForbidden
+		}
+	}
+	return diff, errs.ErrUnavailable
+}
+
 func (h *Hub) Start(ctx context.Context, machineID string, start protocol.SessionStart) error {
 	c, err := h.connection(machineID)
 	if err != nil {

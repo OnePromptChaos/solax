@@ -106,6 +106,8 @@ var actionTitles = map[string]func() string{
 	"nav.forward":    locales.ActionForward,
 	"sidebar.toggle": locales.ActionToggleSidebar,
 	"panel.toggle":   locales.ActionTogglePanel,
+	"files.toggle":   locales.ActionToggleFiles,
+	"changes.toggle": locales.ActionToggleChanges,
 	"tab.close":      locales.CloseTab,
 	"theme.toggle":   locales.ActionToggleDark,
 	"data.reload":    locales.ActionReload,

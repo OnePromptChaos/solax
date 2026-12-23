@@ -14,6 +14,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/activity"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/bots"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/chat"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/home"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/launcher"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/machines"
@@ -70,8 +71,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 	projectsPage := projects.New(rem, confirm, sh.Open, store)
 	projectsPage.SetOpenSession(sh.OpenSession)
-	newSession := func() {
-		loc := sh.Location()
+	activeProjectFor := func(loc string) string {
 		projectID := route.ProjectID(loc)
 		if projectID == "" {
 			projectID = route.NewSessionProject(loc)
@@ -83,7 +83,22 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 				}
 			}
 		}
-		projectsPage.NewSession(projectID)
+		return projectID
+	}
+	activeProject := func() (protocol.Project, bool) {
+		id := activeProjectFor(sh.LocationTracked())
+		if id == "" {
+			return protocol.Project{}, false
+		}
+		for _, pr := range rem.Projects() {
+			if pr.ID == id {
+				return pr, true
+			}
+		}
+		return protocol.Project{}, false
+	}
+	newSession := func() {
+		projectsPage.NewSession(activeProjectFor(sh.Location()))
 	}
 	addProject := func() {
 		sh.Open(route.NewProject)
@@ -128,6 +143,16 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	machinesPage := machines.New(rem, confirm, sh.Open)
 	sh.Add(shell.Main, route.Machines, machinesPage.View)
 	cn.onSwitch(machinesPage.Reset)
+
+	filesPage := files.New(rem, sh.Open, sh.OpenInTab, activeProject)
+	sh.Add(shell.Detail, route.Files, filesPage.ExplorerView)
+	sh.Add(shell.Detail, route.Changes, filesPage.ChangesView)
+	sh.Add(shell.Main, route.File, filesPage.FileView)
+	sh.Add(shell.Main, route.Diff, filesPage.DiffView)
+	sh.SetChangeCount(filesPage.ChangeCount)
+	sh.Handle("files.toggle", func() { sh.TogglePanelRoute(route.Files) })
+	sh.Handle("changes.toggle", func() { sh.TogglePanelRoute(route.Changes) })
+	cn.onSwitch(filesPage.Reset)
 
 	// Single clean Explorer sidebar: quiet Needs-you strip (hidden when empty)
 	// above machine-grouped Projects and their Sessions.

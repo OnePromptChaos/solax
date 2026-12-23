@@ -16,6 +16,8 @@ const (
 	RuntimesChanged                        = "_solax/runtimes"
 	ListDirectories                        = "_solax/list_directories"
 	ReadFile                               = "_solax/read_file"
+	GitStatus                              = "_solax/git_status"
+	GitDiff                                = "_solax/git_diff"
 	ReadFilePermissionDenied acp.ErrorCode = -32051
 	ReadFileDirectory        acp.ErrorCode = -32052
 	MachineKey                             = "solax.dev/machine"

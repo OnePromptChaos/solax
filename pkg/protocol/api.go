@@ -83,6 +83,49 @@ type FileReadResult struct {
 	TooLarge         bool      `json:"too_large"`
 }
 
+type GitStatusRequest struct {
+	Path string `json:"path"`
+}
+
+type GitFileChange struct {
+	Path      string `json:"path"`
+	OldPath   string `json:"old_path,omitempty"`
+	Status    string `json:"status"`
+	Staged    bool   `json:"staged"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+type GitStatusResult struct {
+	IsRepo    bool            `json:"is_repo"`
+	Root      string          `json:"root,omitempty"`
+	Prefix    string          `json:"prefix,omitempty"`
+	Branch    string          `json:"branch,omitempty"`
+	Ahead     int             `json:"ahead,omitempty"`
+	Behind    int             `json:"behind,omitempty"`
+	Changes   []GitFileChange `json:"changes,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
+type GitDiffRequest struct {
+	Path   string `json:"path"`
+	File   string `json:"file,omitempty"`
+	Staged bool   `json:"staged,omitempty"`
+}
+
+type GitDiffResult struct {
+	Root      string `json:"root,omitempty"`
+	File      string `json:"file,omitempty"`
+	Staged    bool   `json:"staged,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+	Diff      string `json:"diff,omitempty"`
+}
+
 type TargetKind string
 
 const (

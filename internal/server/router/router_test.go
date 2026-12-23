@@ -89,21 +89,37 @@ func TestTopologyOverHTTP(t *testing.T) {
 	}
 	previousDirectories := service.ListDirectories
 	previousReadFile := service.ReadFile
+	previousGitStatus := service.GitStatus
+	previousGitDiff := service.GitDiff
 	service.ListDirectories = func(context.Context, string, protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 		return protocol.DirectoryList{Names: []string{"solax", "orca"}}, nil
 	}
 	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
 		return protocol.FileReadResult{AbsolutePath: "/home/user/README.md", Kind: "text", Content: "hello", NextOffset: 0}, nil
 	}
+	service.GitStatus = func(context.Context, string, protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+		return protocol.GitStatusResult{IsRepo: true, Root: "/home/user/codes/solax", Branch: "main", Changes: []protocol.GitFileChange{{Path: "README.md", Status: "M", Additions: 2, Deletions: 1}}}, nil
+	}
+	service.GitDiff = func(context.Context, string, protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+		return protocol.GitDiffResult{Root: "/home/user/codes/solax", File: "README.md", Additions: 2, Deletions: 1, Diff: "@@ -1 +1,2 @@\n-old\n+new\n+more\n"}, nil
+	}
 	defer func() {
 		service.ListDirectories = previousDirectories
 		service.ReadFile = previousReadFile
+		service.GitStatus = previousGitStatus
+		service.GitDiff = previousGitDiff
 	}()
 	if dirs, err := c.MachineDirectories(ctx, reg.MachineID, protocol.DirectoryRequest{Path: "~/codes"}); err != nil || !slices.Equal(dirs.Names, []string{"solax", "orca"}) {
 		t.Fatalf("machine directories = %+v, %v", dirs, err)
 	}
 	if file, err := c.MachineFile(ctx, reg.MachineID, protocol.FileReadRequest{Path: "~/README.md", Length: 512}); err != nil || file.Content != "hello" || file.Kind != "text" {
 		t.Fatalf("machine file = %+v, %v", file, err)
+	}
+	if st, err := c.MachineGitStatus(ctx, reg.MachineID, protocol.GitStatusRequest{Path: "~/codes/solax"}); err != nil || !st.IsRepo || st.Branch != "main" || len(st.Changes) != 1 {
+		t.Fatalf("machine git status = %+v, %v", st, err)
+	}
+	if diff, err := c.MachineGitDiff(ctx, reg.MachineID, protocol.GitDiffRequest{Path: "~/codes/solax", File: "README.md"}); err != nil || diff.Additions != 2 || diff.Deletions != 1 {
+		t.Fatalf("machine git diff = %+v, %v", diff, err)
 	}
 	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
 		return protocol.FileReadResult{}, errs.ErrForbidden

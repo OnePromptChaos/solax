@@ -32,6 +32,8 @@ func New(daemon http.Handler, acp *desktop.Server) *gin.Engine {
 	machines.POST("/approve", middleware.RequireKind(auth.KindClient), controller.ApproveMachine)
 	machines.POST("/:machine/directories", middleware.RequireKind(auth.KindClient), controller.MachineDirectories)
 	machines.POST("/:machine/file", middleware.RequireKind(auth.KindClient), controller.MachineFile)
+	machines.POST("/:machine/git/status", middleware.RequireKind(auth.KindClient), controller.MachineGitStatus)
+	machines.POST("/:machine/git/diff", middleware.RequireKind(auth.KindClient), controller.MachineGitDiff)
 	machines.DELETE("/:machine", middleware.RequireKind(auth.KindClient), controller.RevokeMachine)
 	v1.GET("/bots", controller.ListBots)
 	v1.POST("/bots", middleware.RequireKind(auth.KindClient), controller.CreateBot)

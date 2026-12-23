@@ -22,11 +22,16 @@ type Snapshot struct {
 
 	Items    map[string]protocol.WorkflowItem
 	Sessions map[string]Session
+	Client   *client.Client
 	roots    []acp.SessionInfo
 }
 
 func (s *State) Seed(snap Snapshot) {
 	s.reset(Conn{State: Connected})
+	if snap.Client != nil {
+		s.client = snap.Client
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
 	s.fill(snap)
 	d := &s.data
 	for ref, it := range snap.Items {
