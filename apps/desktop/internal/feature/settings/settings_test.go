@@ -241,3 +241,84 @@ func TestReset(t *testing.T) {
 		t.Fatalf("after Reset: form %q %q token %q", value(t, tt, nameField), value(t, tt, urlField), p.token.Peek())
 	}
 }
+
+func TestModalViewOpenExpandSearchAndClose(t *testing.T) {
+	st := store(t, profile.Profile{Name: "home", Server: "http://home"})
+	p := New(remote.New(func(fn func()) { fn() }), st, func(err error) string { return "" }, Actions{})
+	selectedBots := 0
+	p.AddPanel(Panel{
+		ID:       route.SettingsBots,
+		Group:    GroupWorkspace,
+		Icon:     icon.Bot,
+		Title:    locales.NavBots,
+		Keywords: func() string { return "persona instructions" },
+		OnSelect: func() { selectedBots++ },
+		View:     func() { ui.Text("bots modal panel") },
+	})
+
+	tt := ui.NewTester(func() {
+		ui.Text("background workbench")
+		p.ModalView()
+	}, 1280, 860)
+	defer tt.Close()
+
+	if p.PeekOpen() || tt.HasText(locales.SettingsSearchPlaceholder()) {
+		t.Fatalf("modal should start closed: open=%v texts=%q", p.PeekOpen(), tt.Texts())
+	}
+
+	p.Open(route.SettingsBots)
+	tt.Frame()
+	if !p.PeekOpen() || selectedBots != 1 || !tt.HasText("bots modal panel") {
+		t.Fatalf("Open(bots) failed: open=%v selected=%d texts=%q", p.PeekOpen(), selectedBots, tt.Texts())
+	}
+
+	// Expand fills workbench between modalTopInset and modalBottomInset.
+	click(t, tt, locales.SettingsExpand())
+	if !p.Expanded() {
+		t.Fatal("expected modal expanded after click")
+	}
+	wExp, hExp := modalDimensions(ui.Size{Width: 1280, Height: 860}, true)
+	if wExp != 1280-2*modalSideInset || hExp != 860-modalTopInset-modalBottomInset {
+		t.Fatalf("expanded dimensions = (%v, %v), want (%v, %v)", wExp, hExp, 1280-2*modalSideInset, 860-modalTopInset-modalBottomInset)
+	}
+	// Narrow window clamps safely without overflowing.
+	wSmall, hSmall := modalDimensions(ui.Size{Width: 500, Height: 400}, false)
+	if wSmall > 500-32 || hSmall > 400-32 {
+		t.Fatalf("narrow window dimensions overflowed: (%v, %v)", wSmall, hSmall)
+	}
+
+	// Restore returns to floating mode.
+	click(t, tt, locales.SettingsRestore())
+	if p.Expanded() {
+		t.Fatal("expected modal restored after click")
+	}
+
+	// Query clears on Close via Escape.
+	click(t, tt, locales.SettingsSearchPlaceholder())
+	tt.Type("persona")
+	tt.Frame()
+	if p.query.Peek() != "persona" {
+		t.Fatalf("query = %q, want persona", p.query.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if p.PeekOpen() || p.query.Peek() != "" {
+		t.Fatalf("Escape did not close and clear query: open=%v query=%q", p.PeekOpen(), p.query.Peek())
+	}
+
+	// Toggle opens and closes cleanly.
+	p.Toggle()
+	tt.Frame()
+	if !p.PeekOpen() {
+		t.Fatal("Toggle did not open modal")
+	}
+	p.Toggle()
+	tt.Frame()
+	if p.PeekOpen() {
+		t.Fatal("Toggle did not close modal")
+	}
+
+	if u, se, ow := tt.Untracked(), tt.StaticEffects(), tt.OwnedWrites(); len(u)+len(se)+len(ow) > 0 {
+		t.Fatalf("modal reactive issues: untracked=%v static=%v owned=%v", u, se, ow)
+	}
+}

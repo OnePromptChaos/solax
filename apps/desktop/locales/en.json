@@ -146,6 +146,8 @@
   "settingsServerProfiles": "Server & profiles",
   "settingsSearchPlaceholder": "Search settings",
   "settingsSearchEmpty": "No matching settings.",
+  "settingsExpand": "Expand",
+  "settingsRestore": "Restore size",
   "settingsGroupGeneral": "General",
   "settingsGroupWorkspace": "Workspace",
   "settingsGroupHistory": "History",
@@ -1054,6 +1056,8 @@
   "projectSessionHere": "New session in {name}",
   "projectSessionsExpand": "Show sessions in {name}",
   "projectSessionsCollapse": "Hide sessions in {name}",
+  "sessionChildrenExpand": "Show tasks in {name}",
+  "sessionChildrenCollapse": "Hide tasks in {name}",
   "projectDelegatedTasks": "Delegated tasks",
   "projectNoSessions": "Start a session with a coding runtime or bot on this machine.",
   "homeTitle": "Start a session",
@@ -1095,6 +1099,76 @@
   "filesJumpBack": "Jump back (Ctrl+O)",
   "filesJumpForward": "Jump forward (Ctrl+I)",
   "filesFind": "Find in file",
+  "filesOutline": "Outline (gO)",
+  "filesLspDefinitions": "Definitions",
+  "filesLspReferences": "References",
+  "filesLspImplementations": "Implementations",
+  "filesLspOutline": "Document Outline",
+  "filesLspFindReferences": "Find References",
+  "filesLspGoToImplementation": "Go to Implementation",
+  "filesLspShowHover": "Show Hover",
+  "filesLspDiagnostics": "Diagnostics",
+  "filesLspFilterLocations": "Filter locations…",
+  "filesLspFilterSymbols": "Filter symbols…",
+  "filesLspFilterDiagnostics": "Filter diagnostics…",
+  "filesLspNoMatches": "No matching items.",
+  "filesLspJump": "Jump",
+  "filesLspCount": "{n, plural, one {# item} other {# items}}",
+  "@filesLspCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "filesDiagErrors": "{n, plural, one {# error} other {# errors}}",
+  "@filesDiagErrors": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "filesDiagWarnings": "{n, plural, one {# warning} other {# warnings}}",
+  "@filesDiagWarnings": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "filesDiagInfo": "{n, plural, one {# note} other {# notes}}",
+  "@filesDiagInfo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "filesLspNoDefinition": "No definition found.",
+  "filesLspNoReferences": "No references found.",
+  "filesLspNoImplementation": "No implementation found.",
+  "filesLspNoSymbols": "No symbols found.",
+  "filesLspNoHover": "No hover information.",
+  "filesLspUnavailable": "Language server unavailable for this file.",
+  "filesLspOffline": "Machine is offline.",
+  "filesLspError": "Language server request failed.",
+  "filesQuoteAddToChat": "Add to chat",
+  "filesQuoteAddToChatTip": "Add selection to chat (⌘L)",
+  "filesQuoteFilterPlaceholder": "Filter chats…",
+  "filesQuoteNoMatches": "No matching chats.",
+  "filesQuoteRecent": "Recent",
+  "filesQuoteLineCount": "{n, plural, one {# line} other {# lines}}",
+  "@filesQuoteLineCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "filesQuoteAddStay": "Add & stay",
+  "filesQuoteAddOpen": "Add & open chat",
+  "filesQuoteAddedTo": "Added {ref} to {target}.",
   "gitChangesTitle": "Changes",
   "gitStagedChanges": "Staged Changes",
   "gitWorkingChanges": "Changes",

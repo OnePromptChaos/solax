@@ -49,7 +49,7 @@ func sameTab(a, b string) bool {
 
 func (sh *Shell) syncTab(loc string) {
 	p := pathOf(loc)
-	if loc == "" || p == route.Chat || p == route.Home {
+	if loc == "" || p == route.Chat || p == route.Home || (p == route.Settings && sh.openSettings != nil) {
 		return
 	}
 	tabs := slices.Clone(sh.tabs.Peek())
@@ -103,6 +103,9 @@ func (sh *Shell) PromotePanel() {
 }
 
 func (sh *Shell) OpenSession(taskID string) {
+	if sh.closeSettings != nil {
+		sh.closeSettings()
+	}
 	loc := route.Task(taskID)
 	if current, shown := sh.Panel(); shown && pathOf(current) == loc {
 		sh.panel.close()
@@ -130,6 +133,13 @@ func (sh *Shell) OpenSession(taskID string) {
 func (sh *Shell) OpenInTab(loc string) {
 	if loc == "" {
 		return
+	}
+	if pathOf(loc) == route.Settings && sh.openSettings != nil {
+		sh.openSettings(route.SettingsSectionOf(loc))
+		return
+	}
+	if sh.closeSettings != nil {
+		sh.closeSettings()
 	}
 	if sh.paneOf(loc) == Detail {
 		sh.promoted[pathOf(loc)] = true

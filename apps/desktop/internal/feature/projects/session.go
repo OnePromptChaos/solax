@@ -225,9 +225,15 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		return sessionOption{}
 	})
 
+	quotes := ui.NewMemoFunc(func() []widget.CodeQuote {
+		_ = p.quoteRev.Get()
+		return p.quotesForProject(targetProj.Get().ID)
+	}, slices.Equal)
+
 	canSend := ui.NewMemo(func() bool {
 		pr := targetProj.Get()
-		return !busy.Get() && pr.connected && pr.ID != "" && pr.Online && selected.Get().online && strings.TrimSpace(body.Get()) != ""
+		hasContent := strings.TrimSpace(body.Get()) != "" || len(quotes.Get()) > 0
+		return !busy.Get() && pr.connected && pr.ID != "" && pr.Online && selected.Get().online && hasContent
 	})
 	inputBlocked := func() bool {
 		pr := targetProj.Get()
@@ -238,11 +244,18 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		if !ui.Untrack(canSend.Get) {
 			return
 		}
+		projectID := targetProj.Peek().ID
+		before := body.Peek()
+		attached := slices.Clone(ui.Untrack(quotes.Get))
+		payload := widget.FormatCodeQuotes(attached, before)
+		if payload == "" {
+			return
+		}
 		busy.Set(true)
 		failed.Set(false)
 		targetMenuOpen.Set(false)
 		projectMenuOpen.Set(false)
-		start(targetProj.Peek().ID, selected.Peek().target, strings.TrimSpace(body.Peek()), func(j protocol.Task, err error) {
+		start(projectID, selected.Peek().target, payload, func(j protocol.Task, err error) {
 			if !active {
 				return
 			}
@@ -251,7 +264,10 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 				failed.Set(true)
 				return
 			}
-			body.Set("")
+			if body.Peek() == before {
+				body.Set("")
+			}
+			p.clearSubmittedQuotes(projectID, attached)
 			p.openSession(j.ID)
 		})
 	}
@@ -368,6 +384,18 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 500 })
 			showModelHint := ui.NewMemo(func() bool { return size.Get().Width >= 420 })
 			box.Children(func() {
+				widget.CodeQuoteStrip(quotes.Get, func(q widget.CodeQuote) {
+					loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
+					if p.openTab != nil {
+						p.openTab(loc)
+						return
+					}
+					if p.open != nil {
+						p.open(loc)
+					}
+				}, func(quoteID string) {
+					p.removeQuote(targetProj.Peek().ID, quoteID)
+				})
 				in := ui.TextAreaBase(body).Lines(1, 9).Placeholder(locales.ProjectSessionPrompt()).ReadOnly(busy.Get).
 					OnTextKey(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter && (k.Mods == 0 || k.Mods == ui.Cmd) {

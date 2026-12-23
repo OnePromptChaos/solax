@@ -1,0 +1,255 @@
+package projects
+
+import (
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
+	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	theme.Set(theme.GitHub)
+
+	now := time.Now()
+	snap := remote.Snapshot{
+		Machines: []protocol.Machine{
+			{
+				ID: "mac_1", Name: "mbp", State: protocol.MachineApproved, Online: true,
+				Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, Version: "2.1.0", OK: true}},
+			},
+		},
+		Projects: []protocol.Project{
+			{ID: "prj_codes", Name: "codes", Machine: "mbp", MachineID: "mac_1", Path: "~/codes", Online: true},
+			{ID: "prj_solax", Name: "solax", Machine: "mbp", MachineID: "mac_1", Path: "~/codes/solax", Online: true},
+		},
+		Tasks: []protocol.Task{
+			{
+				ID: "tsk_parent", ProjectID: "prj_codes", RequestedBy: "human",
+				TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude,
+				Title: "Audit remote LSP flow", State: protocol.TaskRunning, CreatedAt: now.Add(-2 * time.Minute),
+			},
+			{
+				ID: "tsk_child", ProjectID: "prj_codes", RequestedBy: "delegate",
+				ParentSessionID: "task/tsk_parent", Number: 1,
+				TargetKind: protocol.TargetBot, Bot: "Reviewer",
+				Title: "Verify desktop sidebar layout", State: protocol.TaskRunning, CreatedAt: now.Add(-time.Minute),
+			},
+			{
+				ID: "tsk_done", ProjectID: "prj_codes", RequestedBy: "human",
+				TargetKind: protocol.TargetBot, Bot: "Coder",
+				Title: "Fix path normalization", State: protocol.TaskDone, CreatedAt: now.Add(-time.Hour),
+			},
+		},
+	}
+
+	h := open(t, snap, route.Projects)
+	var openedSessions []string
+	h.p.SetOpenSession(func(id string) { openedSessions = append(openedSessions, id) })
+
+	side := &harness{tt: ui.NewTester(func() {
+		theme.SyncDark(ui.Current())
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 10),
+			s.Background(theme.Chrome),
+		).Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				h.p.Sidebar(func(loc string) bool { return loc == route.Task("tsk_parent") })
+			})
+		})
+	}, 290, 440)}
+	defer side.tt.Close()
+	side.tt.SetDark(true)
+	side.tt.Frame()
+	side.tt.Advance(200 * time.Millisecond)
+	side.tt.Frame()
+
+	// Both project button rows and project names must share the exact same X alignment
+	// even though "codes" has sessions (indoor chevron) and "solax" has none (16px spacer).
+	codesBtn, ok := side.tt.AccessByRole(ui.RoleButton, "codes")
+	if !ok {
+		t.Fatal("missing project button for codes")
+	}
+	solaxBtn, ok := side.tt.AccessByRole(ui.RoleButton, "solax")
+	if !ok {
+		t.Fatal("missing project button for solax")
+	}
+	if codesBtn.Bounds.X != solaxBtn.Bounds.X {
+		t.Fatalf("project inner button X misaligned: codes=%v solax=%v", codesBtn.Bounds.X, solaxBtn.Bounds.X)
+	}
+
+	codesText, ok := side.tt.Find("codes")
+	if !ok {
+		t.Fatal("missing codes text")
+	}
+	solaxText, ok := side.tt.Find("solax")
+	if !ok {
+		t.Fatal("missing solax text")
+	}
+	if codesText.X != solaxText.X {
+		t.Fatalf("project name X misaligned: codes=%v solax=%v", codesText.X, solaxText.X)
+	}
+
+	// Verify the indoor project chevron sits left of the project button inside the pill
+	// and aligns with the level-2 session tree trunk X (outer padding 10 + treeOuterW + treeInnerX).
+	chev, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectSessionsCollapse("codes"))
+	if !ok {
+		t.Fatal("missing indoor disclosure button for codes")
+	}
+	if chev.Bounds.X >= codesBtn.Bounds.X {
+		t.Fatalf("expected chevron to sit left of project button: chev=%+v codesBtn=%+v", chev.Bounds, codesBtn.Bounds)
+	}
+	chevCenterX := chev.Bounds.X + chev.Bounds.W/2
+	wantTrunkX := float32(10) + treeOuterW + treeInnerX
+	if diff := math.Abs(float64(chevCenterX - wantTrunkX)); diff > 1.0 {
+		t.Fatalf("chevron center X = %.2f, want aligned with level-2 trunk X = %.2f (diff=%.2f)", chevCenterX, wantTrunkX, diff)
+	}
+
+	// Verify pixel-level pill left-edge X matches identically between "codes" (with sessions)
+	// and "solax" (no sessions).
+	img := side.tt.Image()
+	bg := img.RGBAAt(2, img.Bounds().Max.Y-2)
+	scanPillLeft := func(startX, midY int) int {
+		for x := startX; x < img.Bounds().Max.X; x++ {
+			if img.RGBAAt(x, midY) != bg {
+				return x
+			}
+		}
+		return -1
+	}
+	codesPillX := scanPillLeft(int(10+treeOuterW-1), int(codesBtn.Bounds.Y+codesBtn.Bounds.H/2))
+	solaxPillX := scanPillLeft(int(10+treeOuterW-1), int(solaxBtn.Bounds.Y+solaxBtn.Bounds.H/2))
+	if codesPillX <= 0 || codesPillX != solaxPillX {
+		t.Fatalf("rendered pill left edge X misaligned: codes=%d solax=%d", codesPillX, solaxPillX)
+	}
+
+	// Verify sessions with child tasks ("Audit remote LSP flow") and without child tasks
+	// ("Fix path normalization") share identical inner button X and title X.
+	parentBtn, ok := side.tt.AccessByRole(ui.RoleButton, "Audit remote LSP flow")
+	if !ok {
+		t.Fatal("missing session button for Audit remote LSP flow")
+	}
+	doneBtn, ok := side.tt.AccessByRole(ui.RoleButton, "Fix path normalization")
+	if !ok {
+		t.Fatal("missing session button for Fix path normalization")
+	}
+	if parentBtn.Bounds.X != doneBtn.Bounds.X {
+		t.Fatalf("session inner button X misaligned: withChildren=%v noChildren=%v", parentBtn.Bounds.X, doneBtn.Bounds.X)
+	}
+	parentTitle, ok := side.tt.Find("Audit remote LSP flow")
+	if !ok {
+		t.Fatal("missing parent session title")
+	}
+	doneTitle, ok := side.tt.Find("Fix path normalization")
+	if !ok {
+		t.Fatal("missing plain session title")
+	}
+	if parentTitle.X != doneTitle.X {
+		t.Fatalf("session title X misaligned: withChildren=%v noChildren=%v", parentTitle.X, doneTitle.X)
+	}
+
+	// Verify indoor session chevron sits left of the session button and aligns with level-3 child trunk X.
+	sessChev, ok := side.tt.AccessByRole(ui.RoleButton, locales.SessionChildrenCollapse("Audit remote LSP flow"))
+	if !ok {
+		t.Fatal("missing indoor disclosure button for session with child tasks")
+	}
+	if sessChev.Bounds.X >= parentBtn.Bounds.X {
+		t.Fatalf("expected session chevron left of session button: chev=%+v btn=%+v", sessChev.Bounds, parentBtn.Bounds)
+	}
+	sessChevCenterX := sessChev.Bounds.X + sessChev.Bounds.W/2
+	wantChildTrunkX := float32(10) + treeOuterW + treeInnerW + treeChildX
+	if diff := math.Abs(float64(sessChevCenterX - wantChildTrunkX)); diff > 1.0 {
+		t.Fatalf("session chevron center X = %.2f, want aligned with level-3 trunk X = %.2f (diff=%.2f)", sessChevCenterX, wantChildTrunkX, diff)
+	}
+
+	// Capture optional dark-theme visual snapshot while expanded with child worker.
+	if outPath := os.Getenv("SOLAX_SIDEBAR_SCREENSHOT"); outPath != "" {
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(outPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, side.tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Clicking the session indoor chevron hides child task rows without opening the session,
+	// and clicking again expands them back.
+	side.click(t, locales.SessionChildrenCollapse("Audit remote LSP flow"))
+	if side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatalf("session collapse chevron did not hide child task: %q", side.tt.Texts())
+	}
+	if !side.tt.HasText("Audit remote LSP flow") || !side.tt.HasText("Fix path normalization") {
+		t.Fatalf("collapsing session child tasks hid sibling sessions: %q", side.tt.Texts())
+	}
+	if len(openedSessions) != 0 {
+		t.Fatalf("clicking session chevron navigated unexpectedly: %q", openedSessions)
+	}
+	side.click(t, locales.SessionChildrenExpand("Audit remote LSP flow"))
+	if !side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatalf("session expand chevron did not restore child task: %q", side.tt.Texts())
+	}
+
+	// Clicking the session title still opens the session cleanly.
+	side.click(t, "Audit remote LSP flow")
+	side.click(t, "Fix path normalization")
+	if want := []string{"tsk_parent", "tsk_done"}; !slices.Equal(openedSessions, want) {
+		t.Fatalf("openedSessions = %q, want %q", openedSessions, want)
+	}
+
+	// Clicking the project indoor chevron collapses and expands sessions without opening the project.
+	side.click(t, locales.ProjectSessionsCollapse("codes"))
+	if side.tt.HasText("Audit remote LSP flow") || side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatalf("collapse chevron did not hide sessions: %q", side.tt.Texts())
+	}
+	if h.rt.Location() != route.Projects {
+		t.Fatalf("clicking chevron navigated unexpectedly to %q", h.rt.Location())
+	}
+	side.click(t, locales.ProjectSessionsExpand("codes"))
+	if !side.tt.HasText("Audit remote LSP flow") || !side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatalf("expand chevron did not restore sessions: %q", side.tt.Texts())
+	}
+
+	// Clicking the project name opens the project cleanly.
+	side.click(t, "solax")
+	h.tt.Frame()
+	if h.rt.Location() != route.Project("prj_solax") {
+		t.Fatalf("clicking solax opened %q, want %q", h.rt.Location(), route.Project("prj_solax"))
+	}
+	side.click(t, "codes")
+	h.tt.Frame()
+	if h.rt.Location() != route.Project("prj_codes") {
+		t.Fatalf("clicking codes opened %q, want %q", h.rt.Location(), route.Project("prj_codes"))
+	}
+
+	// Reset restores default expanded state for collapsed sessions.
+	side.click(t, locales.SessionChildrenCollapse("Audit remote LSP flow"))
+	if side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatal("expected child task hidden before Reset")
+	}
+	h.p.Reset()
+	side.tt.Frame()
+	if !side.tt.HasText("Verify desktop sidebar layout") {
+		t.Fatal("expected Reset to restore default expanded child tasks")
+	}
+
+	if len(side.tt.Untracked())+len(side.tt.OwnedWrites())+len(side.tt.StaticEffects()) > 0 {
+		t.Fatalf("sidebar effects: untracked=%v owned=%v static=%v", side.tt.Untracked(), side.tt.OwnedWrites(), side.tt.StaticEffects())
+	}
+}

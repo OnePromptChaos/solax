@@ -28,6 +28,9 @@ type Composer struct {
 	Focus           bool
 	Context         func() ComposerContext
 	Config          SessionConfigSpec
+	Quotes          func() []CodeQuote
+	OnOpenQuote     func(CodeQuote)
+	OnRemoveQuote   func(id string)
 	Send            func(text string)
 	Stop            func()
 }
@@ -72,14 +75,15 @@ func (cm Composer) View() {
 		return u.Name
 	})
 	trimmed := ui.NewMemo(func() string { return strings.TrimSpace(cm.Draft.Get()) })
+	hasQuotes := ui.NewMemo(func() bool { return cm.Quotes != nil && len(cm.Quotes()) > 0 })
 	ready := ui.NewMemo(func() bool {
-		return !isDisabled() && !isBusy() && trimmed.Get() != "" && unsupName.Get() == ""
+		return !isDisabled() && !isBusy() && (trimmed.Get() != "" || hasQuotes.Get()) && unsupName.Get() == ""
 	})
 	showStop := ui.NewMemo(func() bool {
 		return canStop() && !isBusy()
 	})
 	showSend := ui.NewMemo(func() bool {
-		return !showStop.Get() || trimmed.Get() != ""
+		return !showStop.Get() || trimmed.Get() != "" || hasQuotes.Get()
 	})
 	matches := ui.NewMemoFunc(func() []command.Command {
 		draft := cm.Draft.Get()
@@ -126,7 +130,7 @@ func (cm Composer) View() {
 
 	submit := func(text string) {
 		text = strings.TrimSpace(text)
-		if text == "" || isDisabled() || isBusy() {
+		if (text == "" && !ui.Untrack(hasQuotes.Get)) || isDisabled() || isBusy() {
 			return
 		}
 		if _, bad := command.Unsupported(getCommands(), text); bad {
@@ -191,6 +195,7 @@ func (cm Composer) View() {
 			return actionWidth
 		})
 		box.Children(func() {
+			CodeQuoteStrip(cm.Quotes, cm.OnOpenQuote, cm.OnRemoveQuote)
 			ph := cm.placeholder()
 			in = ui.TextAreaBase(cm.Draft).Lines(1, 9).Placeholder(ph).
 				OnTextKey(func(k ui.TextKey) bool {

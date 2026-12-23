@@ -174,3 +174,104 @@ func TestProjectSessionSubmitDirectRuntime(t *testing.T) {
 		t.Fatalf("completion after draft reset: %v", h.opened)
 	}
 }
+
+func TestProjectSessionCodeQuotes(t *testing.T) {
+	snap := sessionSample()
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(snap)
+	h := &harness{}
+	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) })
+	var openedTabs []string
+	h.p.SetOpenTab(func(loc string) { openedTabs = append(openedTabs, loc) })
+
+	q1 := widget.CodeQuote{
+		MachineID: "mac_1",
+		FilePath:  "/repo/main.go",
+		RelPath:   "main.go",
+		Language:  "go",
+		StartLine: 5,
+		EndLine:   9,
+		Text:      "func run() {}",
+	}
+	q2 := widget.CodeQuote{
+		MachineID: "mac_1",
+		FilePath:  "/tmp/notes.md",
+		RelPath:   "/tmp/notes.md",
+		Language:  "md",
+		StartLine: 2,
+		EndLine:   2,
+		Text:      "- item",
+	}
+	// Attach to prj_1 (with duplicate ignored) and to "" (outside-project fallback).
+	h.p.AttachQuote("prj_1", q1)
+	h.p.AttachQuote("prj_1", q1)
+	h.p.AttachQuote("", q2)
+
+	var payloads []string
+	var finish func(protocol.Task, error)
+	queryProj := ui.NewSignal("prj_1")
+	h.tt = ui.NewTester(func() {
+		h.p.renderNewSession(queryProj.Get, nil, func(pr string, _ remote.SessionTarget, body string, done func(protocol.Task, error)) {
+			if pr != "prj_1" {
+				t.Fatalf("project = %q, want prj_1", pr)
+			}
+			payloads = append(payloads, body)
+			finish = done
+		})
+	}, 900, 640)
+
+	if !h.tt.HasText("main.go:5-9") || !h.tt.HasText("notes.md:2") {
+		t.Fatalf("missing quote chips in new session composer: %q", h.tt.Texts())
+	}
+	// Send is enabled even with empty draft when quotes are attached.
+	h.checkStart(t, true)
+
+	// Clicking chip opens file tab at start line.
+	h.click(t, "main.go:5-9")
+	wantLoc := route.FileTabAt("mac_1", "/repo/main.go", 5, 1)
+	if !slices.Equal(openedTabs, []string{wantLoc}) {
+		t.Fatalf("openedTabs = %v, want [%q]", openedTabs, wantLoc)
+	}
+
+	// Remove second chip and submit with only q1 attached.
+	h.click(t, locales.Close()+" notes.md:2")
+	if h.tt.HasText("notes.md:2") || !h.tt.HasText("main.go:5-9") {
+		t.Fatalf("unexpected chips after remove: %q", h.tt.Texts())
+	}
+
+	h.click(t, locales.ProjectSessionStart())
+	if finish == nil || len(payloads) != 1 {
+		t.Fatalf("expected submission, payloads=%v", payloads)
+	}
+	wantPayload := widget.FormatCodeQuotes([]widget.CodeQuote{q1}, "")
+	if payloads[0] != wantPayload {
+		t.Fatalf("payload =\n%s\nwant:\n%s", payloads[0], wantPayload)
+	}
+	finish(protocol.Task{ID: "tsk_quoted"}, nil)
+	h.tt.Frame()
+	if h.tt.HasText("main.go:5-9") {
+		t.Fatalf("quote chip not cleared after submit: %q", h.tt.Texts())
+	}
+	h.checkStart(t, false)
+
+	// Live attach while mounted updates chips and Reset() clears them.
+	h.p.AttachQuote("prj_1", q1)
+	h.tt.Frame()
+	if !h.tt.HasText("main.go:5-9") {
+		t.Fatal("live-attached quote chip did not appear")
+	}
+	h.p.Reset()
+	h.tt.Frame()
+	if h.tt.HasText("main.go:5-9") {
+		t.Fatal("quote chip survived Reset")
+	}
+	if u := h.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := h.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := h.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}

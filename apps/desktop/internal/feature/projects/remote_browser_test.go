@@ -45,9 +45,9 @@ func TestFilterHiddenEntries(t *testing.T) {
 	if len(visible) != 1 || visible[0].Name != "src" {
 		t.Fatalf("visible directories = %#v", visible)
 	}
-	all := filterHiddenEntries(entries, true)
-	if len(all) != 3 {
-		t.Fatalf("all entries = %#v", all)
+	allDirs := filterHiddenDirectories(entries, true)
+	if len(allDirs) != 2 {
+		t.Fatalf("all directories = %#v", allDirs)
 	}
 }
 

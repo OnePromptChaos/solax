@@ -90,9 +90,9 @@ func TestProfileSwitch(t *testing.T) {
 
 	cn.connected(work, "", errors.New("keychain locked"))
 	tt.Frame()
-	if name, _ := cn.store.Profile(); name != work.Name || cn.sh.Location() != route.Settings || !tt.HasText("keychain locked") ||
+	if name, _ := cn.store.Profile(); name != work.Name || !cn.settings.PeekOpen() || cn.sh.Location() != route.Home || !tt.HasText("keychain locked") ||
 		cn.rem.Loaded() || cn.rem.Conn().State != remote.Disconnected {
-		t.Fatalf("token error: profile %q location %q loaded %v conn %+v: %q", name, cn.sh.Location(), cn.rem.Loaded(), cn.rem.Conn(), tt.Texts())
+		t.Fatalf("token error: profile %q settingsOpen=%v location %q loaded %v conn %+v: %q", name, cn.settings.PeekOpen(), cn.sh.Location(), cn.rem.Loaded(), cn.rem.Conn(), tt.Texts())
 	}
 	cn.switchProfile(home.Name, home.Server)
 	if cn.inb.SeenAt().IsZero() {
@@ -101,8 +101,8 @@ func TestProfileSwitch(t *testing.T) {
 
 	cn.connected(profile.Profile{}, "", profile.ErrNoProfile)
 	tt.Frame()
-	if name, _ := cn.store.Profile(); name != "" || cn.sh.Location() != route.Settings || tt.HasText("keychain locked") || cn.inb.Unread("tsk_2") {
-		t.Fatalf("no profile: profile %q location %q unread %v: %q", name, cn.sh.Location(), cn.inb.IDs(), tt.Texts())
+	if name, _ := cn.store.Profile(); name != "" || !cn.settings.PeekOpen() || cn.sh.Location() != route.Home || tt.HasText("keychain locked") || cn.inb.Unread("tsk_2") {
+		t.Fatalf("no profile: profile %q settingsOpen=%v location %q unread %v: %q", name, cn.settings.PeekOpen(), cn.sh.Location(), cn.inb.IDs(), tt.Texts())
 	}
 }
 

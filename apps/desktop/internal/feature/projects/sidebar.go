@@ -94,9 +94,9 @@ func taskGroupsEqual(a, b map[string][]protocol.Task) bool {
 const (
 	treeOuterW = 18
 	treeOuterX = 9.5
-	treeInnerW = 16
-	treeInnerX = 7.5
-	treeChildW = 20
+	treeInnerW = 24
+	treeInnerX = 13.5
+	treeChildW = 24
 	treeChildX = 13.5
 )
 
@@ -153,11 +153,8 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 	ui.Row().Key("project-"+pr.ID).Style(s.Align(s.Stretch), s.MinHeight(34), s.NoShrink(true)).Children(func() {
 		treeBranch("pbr-"+pr.ID, lastProject, treeOuterW, treeOuterX)
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(2), s.Padding(2, 0)).Children(func() {
-			if len(sessions) > 0 {
-				disclosure(pr.Name, limit)
-			}
-			row := ui.ButtonBase().Key("proj-"+pr.ID).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
-				s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 7), s.Gap(7), s.Align(s.Center),
+			ui.Row().Key("pill-"+pr.ID).Style(
+				s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 7, 0, 4), s.Gap(4), s.Align(s.Center),
 				s.Radius(7), s.BorderWidth(1), s.NoShrink(true),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
 				s.Dynamic(func() s.Attr {
@@ -177,28 +174,38 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 						s.Hover(s.Background(pal.RowHover), s.BorderColor(pal.Divider.Alpha(0.75))),
 					)
 				}),
-			)
-			row.Children(func() {
-				projectMark(pr.Name)
-				ui.Text(pr.Name).Style(
-					theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
-					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1),
-				)
-				if !pr.Online {
-					ui.Text(locales.Offline()).Style(theme.FontSize(10.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
-				} else if len(sessions) > 0 {
-					ui.Text(text.Count(len(sessions))).Style(
-						theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
-						s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
-						s.Padding(1, 5), s.Radius(5),
-						s.Dynamic(func() s.Attr {
-							pal := theme.For()
-							return s.Background(pal.Chrome.Alpha(0.75))
-						}),
-					)
+			).Children(func() {
+				if len(sessions) > 0 {
+					disclosure(pr.Name, limit)
+				} else {
+					ui.Box().Style(s.Width(16), s.Height(22), s.NoShrink(true))
 				}
+				row := ui.ButtonBase().Key("proj-"+pr.ID).Label(pr.Name).Tooltip(locales.DirOn(pr.Path, pr.Machine)).Style(
+					s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(7), s.Align(s.Center),
+					s.Background(s.Transparent),
+				)
+				row.Children(func() {
+					projectMark(pr.Name)
+					ui.Text(pr.Name).Style(
+						theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
+						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1),
+					)
+					if !pr.Online {
+						ui.Text(locales.Offline()).Style(theme.FontSize(10.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
+					} else if len(sessions) > 0 {
+						ui.Text(text.Count(len(sessions))).Style(
+							theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
+							s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+							s.Padding(1, 5), s.Radius(5),
+							s.Dynamic(func() s.Attr {
+								pal := theme.For()
+								return s.Background(pal.Chrome.Alpha(0.75))
+							}),
+						)
+					}
+				})
+				row.OnClick(func() { p.open(target) })
 			})
-			row.OnClick(func() { p.open(target) })
 			widget.IconButton(icon.Plus, locales.ProjectSessionHere(pr.Name), func() { p.NewSession(pr.ID) })
 		})
 	})
@@ -217,24 +224,38 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 				for i, j := range sessions[:n] {
 					isLast := i == n-1 && !hasMore
 					kids := byParent[j.ID]
+					var expanded *ui.Signal[bool]
+					if len(kids) > 0 {
+						if p.childExpanded == nil {
+							p.childExpanded = map[string]*ui.Signal[bool]{}
+						}
+						expanded = p.childExpanded[j.ID]
+						if expanded == nil {
+							expanded = ui.NewSignal(true)
+							p.childExpanded[j.ID] = expanded
+						}
+					}
 					ui.Row().Key("srow-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 						treeBranch("sbr-"+j.ID, isLast, treeInnerW, treeInnerX)
 						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
-							p.sideSession(j, len(kids), shown)
+							p.sideSession(j, len(kids), expanded, shown)
 						})
 					})
 					if len(kids) > 0 {
-						ui.Row().Key("cblock-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-							treeTrunk("ctrunk-"+j.ID, !isLast, treeInnerW, treeInnerX)
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
-								for k, ch := range kids {
-									ui.Row().Key("crow-" + ch.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
-										treeBranch("cbr-"+ch.ID, k == len(kids)-1, treeChildW, treeChildX)
-										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
-											p.sideChildSession(ch, shown)
+						exp := expanded
+						ui.Show(exp.Get, func() {
+							ui.Row().Key("cblock-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+								treeTrunk("ctrunk-"+j.ID, !isLast, treeInnerW, treeInnerX)
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+									for k, ch := range kids {
+										ui.Row().Key("crow-" + ch.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+											treeBranch("cbr-"+ch.ID, k == len(kids)-1, treeChildW, treeChildX)
+											ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
+												p.sideChildSession(ch, shown)
+											})
 										})
-									})
-								}
+									}
+								})
 							})
 						})
 					}
@@ -298,10 +319,10 @@ func disclosure(project string, limit *ui.Signal[int]) {
 		return locales.ProjectSessionsExpand(project)
 	}
 	ui.ButtonBase().Label(label).Tooltip(label).Style(
-		s.Width(16), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
+		s.Width(16), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(5),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
-			return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+			return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.Text.Alpha(0.09)), s.TextColor(pal.Text)))
 		}),
 	).Children(func() {
 		ui.Icon(icon.Chevron).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
@@ -319,7 +340,32 @@ func disclosure(project string, limit *ui.Signal[int]) {
 	})
 }
 
-func (p *Page) sideSession(j protocol.Task, childCount int, shown func(loc string) bool) {
+func sessionDisclosure(title string, expanded *ui.Signal[bool]) {
+	label := func() string {
+		if expanded.Get() {
+			return locales.SessionChildrenCollapse(title)
+		}
+		return locales.SessionChildrenExpand(title)
+	}
+	ui.ButtonBase().Label(label).Tooltip(label).Style(
+		s.Width(16), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(5),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.Text.Alpha(0.09)), s.TextColor(pal.Text)))
+		}),
+	).Children(func() {
+		ui.Icon(icon.Chevron).Style(s.Width(10), s.Height(10), s.Rotate(func() float32 {
+			if expanded.Get() {
+				return 90
+			}
+			return 0
+		}))
+	}).OnClick(func() {
+		expanded.Set(!expanded.Peek())
+	})
+}
+
+func (p *Page) sideSession(j protocol.Task, childCount int, expanded *ui.Signal[bool], shown func(loc string) bool) {
 	target := route.Task(j.ID)
 	title := cmp.Or(j.Title, locales.SessionUntitled())
 	label := p.rem.TaskTargetLabel(j)
@@ -330,8 +376,8 @@ func (p *Page) sideSession(j protocol.Task, childCount int, shown func(loc strin
 	}
 	tip += " · " + status
 	active := j.State.Active()
-	row := ui.ButtonBase().Key("session-"+j.ID).Label(title).Tooltip(tip).Style(
-		s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(4, 8), s.Gap(7), s.Align(s.Center),
+	ui.Row().Key("spill-"+j.ID).Style(
+		s.Grow(1), s.MinWidth(0), s.Height(40), s.Padding(4, 8, 4, 4), s.Gap(4), s.Align(s.Center),
 		s.Radius(7), s.BorderWidth(1), s.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
 		s.Dynamic(func() s.Attr {
@@ -345,38 +391,48 @@ func (p *Page) sideSession(j protocol.Task, childCount int, shown func(loc strin
 				s.Hover(s.Background(pal.RowHover)),
 			)
 		}),
-	)
-	row.Children(func() {
-		widget.StatusIcon(string(j.State), false, 11)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(
-				theme.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-				s.Dynamic(func() s.Attr {
-					pal := theme.For()
-					if shown(target) || active {
-						return s.Of(s.FontWeight(500), s.TextColor(pal.Text))
+	).Children(func() {
+		if childCount > 0 && expanded != nil {
+			sessionDisclosure(title, expanded)
+		} else {
+			ui.Box().Style(s.Width(16), s.Height(22), s.NoShrink(true))
+		}
+		row := ui.ButtonBase().Key("session-"+j.ID).Label(title).Tooltip(tip).Style(
+			s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(7), s.Align(s.Center),
+			s.Background(s.Transparent),
+		)
+		row.Children(func() {
+			widget.StatusIcon(string(j.State), false, 11)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(title).Style(
+					theme.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+					s.Dynamic(func() s.Attr {
+						pal := theme.For()
+						if shown(target) || active {
+							return s.Of(s.FontWeight(500), s.TextColor(pal.Text))
+						}
+						return s.Of(s.FontWeight(400), s.TextColor(pal.Text.Alpha(0.84)))
+					}),
+				)
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Text(label).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+					if childCount > 0 {
+						ui.Row().Style(
+							s.Gap(3), s.Align(s.Center), s.Padding(0, 4), s.Radius(4), s.NoShrink(true),
+							s.Background(theme.Chip),
+						).Children(func() {
+							ui.Icon(icon.Agent).Style(s.Width(9), s.Height(9), s.TextColor(theme.TextFaint))
+							ui.Text(text.Count(childCount)).Style(theme.FontSize(10), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
+						})
 					}
-					return s.Of(s.FontWeight(400), s.TextColor(pal.Text.Alpha(0.84)))
-				}),
-			)
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Text(label).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-				if childCount > 0 {
-					ui.Row().Style(
-						s.Gap(3), s.Align(s.Center), s.Padding(0, 4), s.Radius(4), s.NoShrink(true),
-						s.Background(theme.Chip),
-					).Children(func() {
-						ui.Icon(icon.Agent).Style(s.Width(9), s.Height(9), s.TextColor(theme.TextFaint))
-						ui.Text(text.Count(childCount)).Style(theme.FontSize(10), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
-					})
-				}
-				if at := cmp.Or(j.UpdatedAt, j.CreatedAt); !at.IsZero() {
-					ui.Text(text.Since(at)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
-				}
+					if at := cmp.Or(j.UpdatedAt, j.CreatedAt); !at.IsZero() {
+						ui.Text(text.Since(at)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+					}
+				})
 			})
 		})
+		row.OnClick(func() { p.openSession(j.ID) })
 	})
-	row.OnClick(func() { p.openSession(j.ID) })
 }
 
 func (p *Page) sideChildSession(j protocol.Task, shown func(loc string) bool) {

@@ -1046,6 +1046,30 @@ func (msgs Messages) SettingsSearchEmpty() string {
 	return Catalog.Format(msgs.locale, "settingsSearchEmpty", nil)
 }
 
+// SettingsExpand says "Expand"
+// in the language the app shows.
+func SettingsExpand() string {
+	return Catalog.Say("settingsExpand", nil)
+}
+
+// SettingsExpand says "Expand"
+// in the language of msgs.
+func (msgs Messages) SettingsExpand() string {
+	return Catalog.Format(msgs.locale, "settingsExpand", nil)
+}
+
+// SettingsRestore says "Restore size"
+// in the language the app shows.
+func SettingsRestore() string {
+	return Catalog.Say("settingsRestore", nil)
+}
+
+// SettingsRestore says "Restore size"
+// in the language of msgs.
+func (msgs Messages) SettingsRestore() string {
+	return Catalog.Format(msgs.locale, "settingsRestore", nil)
+}
+
 // SettingsGroupGeneral says "General"
 // in the language the app shows.
 func SettingsGroupGeneral() string {
@@ -6636,6 +6660,30 @@ func (msgs Messages) ProjectSessionsCollapse(name string) string {
 	return Catalog.Format(msgs.locale, "projectSessionsCollapse", map[string]any{"name": name})
 }
 
+// SessionChildrenExpand says "Show tasks in {name}"
+// in the language the app shows.
+func SessionChildrenExpand(name string) string {
+	return Catalog.Say("sessionChildrenExpand", map[string]any{"name": name})
+}
+
+// SessionChildrenExpand says "Show tasks in {name}"
+// in the language of msgs.
+func (msgs Messages) SessionChildrenExpand(name string) string {
+	return Catalog.Format(msgs.locale, "sessionChildrenExpand", map[string]any{"name": name})
+}
+
+// SessionChildrenCollapse says "Hide tasks in {name}"
+// in the language the app shows.
+func SessionChildrenCollapse(name string) string {
+	return Catalog.Say("sessionChildrenCollapse", map[string]any{"name": name})
+}
+
+// SessionChildrenCollapse says "Hide tasks in {name}"
+// in the language of msgs.
+func (msgs Messages) SessionChildrenCollapse(name string) string {
+	return Catalog.Format(msgs.locale, "sessionChildrenCollapse", map[string]any{"name": name})
+}
+
 // ProjectDelegatedTasks says "Delegated tasks"
 // in the language the app shows.
 func ProjectDelegatedTasks() string {
@@ -7042,6 +7090,426 @@ func FilesFind() string {
 // in the language of msgs.
 func (msgs Messages) FilesFind() string {
 	return Catalog.Format(msgs.locale, "filesFind", nil)
+}
+
+// FilesOutline says "Outline (gO)"
+// in the language the app shows.
+func FilesOutline() string {
+	return Catalog.Say("filesOutline", nil)
+}
+
+// FilesOutline says "Outline (gO)"
+// in the language of msgs.
+func (msgs Messages) FilesOutline() string {
+	return Catalog.Format(msgs.locale, "filesOutline", nil)
+}
+
+// FilesLspDefinitions says "Definitions"
+// in the language the app shows.
+func FilesLspDefinitions() string {
+	return Catalog.Say("filesLspDefinitions", nil)
+}
+
+// FilesLspDefinitions says "Definitions"
+// in the language of msgs.
+func (msgs Messages) FilesLspDefinitions() string {
+	return Catalog.Format(msgs.locale, "filesLspDefinitions", nil)
+}
+
+// FilesLspReferences says "References"
+// in the language the app shows.
+func FilesLspReferences() string {
+	return Catalog.Say("filesLspReferences", nil)
+}
+
+// FilesLspReferences says "References"
+// in the language of msgs.
+func (msgs Messages) FilesLspReferences() string {
+	return Catalog.Format(msgs.locale, "filesLspReferences", nil)
+}
+
+// FilesLspImplementations says "Implementations"
+// in the language the app shows.
+func FilesLspImplementations() string {
+	return Catalog.Say("filesLspImplementations", nil)
+}
+
+// FilesLspImplementations says "Implementations"
+// in the language of msgs.
+func (msgs Messages) FilesLspImplementations() string {
+	return Catalog.Format(msgs.locale, "filesLspImplementations", nil)
+}
+
+// FilesLspOutline says "Document Outline"
+// in the language the app shows.
+func FilesLspOutline() string {
+	return Catalog.Say("filesLspOutline", nil)
+}
+
+// FilesLspOutline says "Document Outline"
+// in the language of msgs.
+func (msgs Messages) FilesLspOutline() string {
+	return Catalog.Format(msgs.locale, "filesLspOutline", nil)
+}
+
+// FilesLspFindReferences says "Find References"
+// in the language the app shows.
+func FilesLspFindReferences() string {
+	return Catalog.Say("filesLspFindReferences", nil)
+}
+
+// FilesLspFindReferences says "Find References"
+// in the language of msgs.
+func (msgs Messages) FilesLspFindReferences() string {
+	return Catalog.Format(msgs.locale, "filesLspFindReferences", nil)
+}
+
+// FilesLspGoToImplementation says "Go to Implementation"
+// in the language the app shows.
+func FilesLspGoToImplementation() string {
+	return Catalog.Say("filesLspGoToImplementation", nil)
+}
+
+// FilesLspGoToImplementation says "Go to Implementation"
+// in the language of msgs.
+func (msgs Messages) FilesLspGoToImplementation() string {
+	return Catalog.Format(msgs.locale, "filesLspGoToImplementation", nil)
+}
+
+// FilesLspShowHover says "Show Hover"
+// in the language the app shows.
+func FilesLspShowHover() string {
+	return Catalog.Say("filesLspShowHover", nil)
+}
+
+// FilesLspShowHover says "Show Hover"
+// in the language of msgs.
+func (msgs Messages) FilesLspShowHover() string {
+	return Catalog.Format(msgs.locale, "filesLspShowHover", nil)
+}
+
+// FilesLspDiagnostics says "Diagnostics"
+// in the language the app shows.
+func FilesLspDiagnostics() string {
+	return Catalog.Say("filesLspDiagnostics", nil)
+}
+
+// FilesLspDiagnostics says "Diagnostics"
+// in the language of msgs.
+func (msgs Messages) FilesLspDiagnostics() string {
+	return Catalog.Format(msgs.locale, "filesLspDiagnostics", nil)
+}
+
+// FilesLspFilterLocations says "Filter locations…"
+// in the language the app shows.
+func FilesLspFilterLocations() string {
+	return Catalog.Say("filesLspFilterLocations", nil)
+}
+
+// FilesLspFilterLocations says "Filter locations…"
+// in the language of msgs.
+func (msgs Messages) FilesLspFilterLocations() string {
+	return Catalog.Format(msgs.locale, "filesLspFilterLocations", nil)
+}
+
+// FilesLspFilterSymbols says "Filter symbols…"
+// in the language the app shows.
+func FilesLspFilterSymbols() string {
+	return Catalog.Say("filesLspFilterSymbols", nil)
+}
+
+// FilesLspFilterSymbols says "Filter symbols…"
+// in the language of msgs.
+func (msgs Messages) FilesLspFilterSymbols() string {
+	return Catalog.Format(msgs.locale, "filesLspFilterSymbols", nil)
+}
+
+// FilesLspFilterDiagnostics says "Filter diagnostics…"
+// in the language the app shows.
+func FilesLspFilterDiagnostics() string {
+	return Catalog.Say("filesLspFilterDiagnostics", nil)
+}
+
+// FilesLspFilterDiagnostics says "Filter diagnostics…"
+// in the language of msgs.
+func (msgs Messages) FilesLspFilterDiagnostics() string {
+	return Catalog.Format(msgs.locale, "filesLspFilterDiagnostics", nil)
+}
+
+// FilesLspNoMatches says "No matching items."
+// in the language the app shows.
+func FilesLspNoMatches() string {
+	return Catalog.Say("filesLspNoMatches", nil)
+}
+
+// FilesLspNoMatches says "No matching items."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoMatches() string {
+	return Catalog.Format(msgs.locale, "filesLspNoMatches", nil)
+}
+
+// FilesLspJump says "Jump"
+// in the language the app shows.
+func FilesLspJump() string {
+	return Catalog.Say("filesLspJump", nil)
+}
+
+// FilesLspJump says "Jump"
+// in the language of msgs.
+func (msgs Messages) FilesLspJump() string {
+	return Catalog.Format(msgs.locale, "filesLspJump", nil)
+}
+
+// FilesLspCount says "{n, plural, one {# item} other {# items}}"
+// in the language the app shows.
+func FilesLspCount(n int) string {
+	return Catalog.Say("filesLspCount", map[string]any{"n": n})
+}
+
+// FilesLspCount says "{n, plural, one {# item} other {# items}}"
+// in the language of msgs.
+func (msgs Messages) FilesLspCount(n int) string {
+	return Catalog.Format(msgs.locale, "filesLspCount", map[string]any{"n": n})
+}
+
+// FilesDiagErrors says "{n, plural, one {# error} other {# errors}}"
+// in the language the app shows.
+func FilesDiagErrors(n int) string {
+	return Catalog.Say("filesDiagErrors", map[string]any{"n": n})
+}
+
+// FilesDiagErrors says "{n, plural, one {# error} other {# errors}}"
+// in the language of msgs.
+func (msgs Messages) FilesDiagErrors(n int) string {
+	return Catalog.Format(msgs.locale, "filesDiagErrors", map[string]any{"n": n})
+}
+
+// FilesDiagWarnings says "{n, plural, one {# warning} other {# warnings}}"
+// in the language the app shows.
+func FilesDiagWarnings(n int) string {
+	return Catalog.Say("filesDiagWarnings", map[string]any{"n": n})
+}
+
+// FilesDiagWarnings says "{n, plural, one {# warning} other {# warnings}}"
+// in the language of msgs.
+func (msgs Messages) FilesDiagWarnings(n int) string {
+	return Catalog.Format(msgs.locale, "filesDiagWarnings", map[string]any{"n": n})
+}
+
+// FilesDiagInfo says "{n, plural, one {# note} other {# notes}}"
+// in the language the app shows.
+func FilesDiagInfo(n int) string {
+	return Catalog.Say("filesDiagInfo", map[string]any{"n": n})
+}
+
+// FilesDiagInfo says "{n, plural, one {# note} other {# notes}}"
+// in the language of msgs.
+func (msgs Messages) FilesDiagInfo(n int) string {
+	return Catalog.Format(msgs.locale, "filesDiagInfo", map[string]any{"n": n})
+}
+
+// FilesLspNoDefinition says "No definition found."
+// in the language the app shows.
+func FilesLspNoDefinition() string {
+	return Catalog.Say("filesLspNoDefinition", nil)
+}
+
+// FilesLspNoDefinition says "No definition found."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoDefinition() string {
+	return Catalog.Format(msgs.locale, "filesLspNoDefinition", nil)
+}
+
+// FilesLspNoReferences says "No references found."
+// in the language the app shows.
+func FilesLspNoReferences() string {
+	return Catalog.Say("filesLspNoReferences", nil)
+}
+
+// FilesLspNoReferences says "No references found."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoReferences() string {
+	return Catalog.Format(msgs.locale, "filesLspNoReferences", nil)
+}
+
+// FilesLspNoImplementation says "No implementation found."
+// in the language the app shows.
+func FilesLspNoImplementation() string {
+	return Catalog.Say("filesLspNoImplementation", nil)
+}
+
+// FilesLspNoImplementation says "No implementation found."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoImplementation() string {
+	return Catalog.Format(msgs.locale, "filesLspNoImplementation", nil)
+}
+
+// FilesLspNoSymbols says "No symbols found."
+// in the language the app shows.
+func FilesLspNoSymbols() string {
+	return Catalog.Say("filesLspNoSymbols", nil)
+}
+
+// FilesLspNoSymbols says "No symbols found."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoSymbols() string {
+	return Catalog.Format(msgs.locale, "filesLspNoSymbols", nil)
+}
+
+// FilesLspNoHover says "No hover information."
+// in the language the app shows.
+func FilesLspNoHover() string {
+	return Catalog.Say("filesLspNoHover", nil)
+}
+
+// FilesLspNoHover says "No hover information."
+// in the language of msgs.
+func (msgs Messages) FilesLspNoHover() string {
+	return Catalog.Format(msgs.locale, "filesLspNoHover", nil)
+}
+
+// FilesLspUnavailable says "Language server unavailable for this file."
+// in the language the app shows.
+func FilesLspUnavailable() string {
+	return Catalog.Say("filesLspUnavailable", nil)
+}
+
+// FilesLspUnavailable says "Language server unavailable for this file."
+// in the language of msgs.
+func (msgs Messages) FilesLspUnavailable() string {
+	return Catalog.Format(msgs.locale, "filesLspUnavailable", nil)
+}
+
+// FilesLspOffline says "Machine is offline."
+// in the language the app shows.
+func FilesLspOffline() string {
+	return Catalog.Say("filesLspOffline", nil)
+}
+
+// FilesLspOffline says "Machine is offline."
+// in the language of msgs.
+func (msgs Messages) FilesLspOffline() string {
+	return Catalog.Format(msgs.locale, "filesLspOffline", nil)
+}
+
+// FilesLspError says "Language server request failed."
+// in the language the app shows.
+func FilesLspError() string {
+	return Catalog.Say("filesLspError", nil)
+}
+
+// FilesLspError says "Language server request failed."
+// in the language of msgs.
+func (msgs Messages) FilesLspError() string {
+	return Catalog.Format(msgs.locale, "filesLspError", nil)
+}
+
+// FilesQuoteAddToChat says "Add to chat"
+// in the language the app shows.
+func FilesQuoteAddToChat() string {
+	return Catalog.Say("filesQuoteAddToChat", nil)
+}
+
+// FilesQuoteAddToChat says "Add to chat"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddToChat() string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddToChat", nil)
+}
+
+// FilesQuoteAddToChatTip says "Add selection to chat (⌘L)"
+// in the language the app shows.
+func FilesQuoteAddToChatTip() string {
+	return Catalog.Say("filesQuoteAddToChatTip", nil)
+}
+
+// FilesQuoteAddToChatTip says "Add selection to chat (⌘L)"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddToChatTip() string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddToChatTip", nil)
+}
+
+// FilesQuoteFilterPlaceholder says "Filter chats…"
+// in the language the app shows.
+func FilesQuoteFilterPlaceholder() string {
+	return Catalog.Say("filesQuoteFilterPlaceholder", nil)
+}
+
+// FilesQuoteFilterPlaceholder says "Filter chats…"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteFilterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "filesQuoteFilterPlaceholder", nil)
+}
+
+// FilesQuoteNoMatches says "No matching chats."
+// in the language the app shows.
+func FilesQuoteNoMatches() string {
+	return Catalog.Say("filesQuoteNoMatches", nil)
+}
+
+// FilesQuoteNoMatches says "No matching chats."
+// in the language of msgs.
+func (msgs Messages) FilesQuoteNoMatches() string {
+	return Catalog.Format(msgs.locale, "filesQuoteNoMatches", nil)
+}
+
+// FilesQuoteRecent says "Recent"
+// in the language the app shows.
+func FilesQuoteRecent() string {
+	return Catalog.Say("filesQuoteRecent", nil)
+}
+
+// FilesQuoteRecent says "Recent"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteRecent() string {
+	return Catalog.Format(msgs.locale, "filesQuoteRecent", nil)
+}
+
+// FilesQuoteLineCount says "{n, plural, one {# line} other {# lines}}"
+// in the language the app shows.
+func FilesQuoteLineCount(n int) string {
+	return Catalog.Say("filesQuoteLineCount", map[string]any{"n": n})
+}
+
+// FilesQuoteLineCount says "{n, plural, one {# line} other {# lines}}"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteLineCount(n int) string {
+	return Catalog.Format(msgs.locale, "filesQuoteLineCount", map[string]any{"n": n})
+}
+
+// FilesQuoteAddStay says "Add & stay"
+// in the language the app shows.
+func FilesQuoteAddStay() string {
+	return Catalog.Say("filesQuoteAddStay", nil)
+}
+
+// FilesQuoteAddStay says "Add & stay"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddStay() string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddStay", nil)
+}
+
+// FilesQuoteAddOpen says "Add & open chat"
+// in the language the app shows.
+func FilesQuoteAddOpen() string {
+	return Catalog.Say("filesQuoteAddOpen", nil)
+}
+
+// FilesQuoteAddOpen says "Add & open chat"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddOpen() string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddOpen", nil)
+}
+
+// FilesQuoteAddedTo says "Added {ref} to {target}."
+// in the language the app shows.
+func FilesQuoteAddedTo(ref string, target string) string {
+	return Catalog.Say("filesQuoteAddedTo", map[string]any{"ref": ref, "target": target})
+}
+
+// FilesQuoteAddedTo says "Added {ref} to {target}."
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddedTo(ref string, target string) string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddedTo", map[string]any{"ref": ref, "target": target})
 }
 
 // GitChangesTitle says "Changes"

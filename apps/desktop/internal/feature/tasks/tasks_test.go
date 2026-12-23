@@ -441,3 +441,118 @@ func TestLineageBarsOpenParentAndWorker(t *testing.T) {
 		t.Fatalf("owned writes: %v", ow)
 	}
 }
+
+func TestTaskCodeQuotes(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	f := open(t, &snap, route.Task("tsk_2"), 1240, 820)
+
+	var openedTabs []string
+	var viewedTasks []string
+	f.p.SetOpenTab(func(loc string) { openedTabs = append(openedTabs, loc) })
+	f.p.SetOnOpenTask(func(taskID string) { viewedTasks = append(viewedTasks, taskID) })
+
+	q := widget.CodeQuote{
+		MachineID: "mch_1",
+		FilePath:  "/repo/apps/desktop/main.go",
+		RelPath:   "apps/desktop/main.go",
+		Language:  "go",
+		StartLine: 12,
+		EndLine:   15,
+		Text:      "func main() {\n\treturn\n}",
+	}
+	// Attach before opening tsk_3; duplicate attach is ignored.
+	f.p.AttachQuote("tsk_3", q)
+	f.p.AttachQuote("tsk_3", q)
+	if got := f.p.drafts["tsk_3"].quotes.Peek(); len(got) != 1 || got[0].ID == "" {
+		t.Fatalf("attached quotes = %+v, want 1 deduplicated quote with ID", got)
+	}
+
+	// Open tsk_3 and verify onOpenTask callback + chip display.
+	f.rt.Replace(route.Task("tsk_3"))
+	f.tt.Frame()
+	if len(viewedTasks) == 0 || viewedTasks[len(viewedTasks)-1] != "tsk_3" {
+		t.Fatalf("onOpenTask = %v, want tsk_3", viewedTasks)
+	}
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatalf("missing quote chip in task composer: %q", f.tt.Texts())
+	}
+
+	// Clicking chip opens file tab at start line.
+	f.click(t, "main.go:12-15")
+	wantLoc := route.FileTabAt("mch_1", "/repo/apps/desktop/main.go", 12, 1)
+	if len(openedTabs) != 1 || openedTabs[0] != wantLoc {
+		t.Fatalf("openedTabs = %v, want [%q]", openedTabs, wantLoc)
+	}
+
+	// Navigating away keeps the draft alive because a quote is attached.
+	f.rt.Replace(route.Task("tsk_2"))
+	f.tt.Frame()
+	if f.p.drafts["tsk_3"] == nil {
+		t.Fatal("draft with attached quote was dropped after navigation")
+	}
+	f.rt.Replace(route.Task("tsk_3"))
+	f.tt.Frame()
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatalf("quote lost after returning to task: %q", f.tt.Texts())
+	}
+
+	// Sending combines attached quotes and draft text, keeping quotes on error and clearing on success.
+	var sentPayloads []string
+	var nextErr error
+	f.p.sendTask = func(_ protocol.Task, body string, done func(error)) {
+		sentPayloads = append(sentPayloads, body)
+		done(nextErr)
+	}
+	nextErr = errors.New("network")
+	f.click(t, locales.Send())
+	if len(sentPayloads) != 1 {
+		t.Fatalf("sentPayloads = %v, want 1", sentPayloads)
+	}
+	wantOnlyQuote := widget.FormatCodeQuotes([]widget.CodeQuote{q}, "")
+	if sentPayloads[0] != wantOnlyQuote {
+		t.Fatalf("quote-only payload =\n%s\nwant:\n%s", sentPayloads[0], wantOnlyQuote)
+	}
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote cleared after failed send")
+	}
+
+	nextErr = nil
+	f.click(t, locales.TaskFollowUp("coder"))
+	f.tt.Type("Please review")
+	f.click(t, locales.Send())
+	wantWithBody := widget.FormatCodeQuotes([]widget.CodeQuote{q}, "Please review")
+	if len(sentPayloads) != 2 || sentPayloads[1] != wantWithBody {
+		t.Fatalf("quote+body payload =\n%q\nwant:\n%q", sentPayloads, wantWithBody)
+	}
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatalf("quote chip not cleared after successful send: %q", f.tt.Texts())
+	}
+
+	// Removing chip and Reset() both clear attached quotes cleanly.
+	f.p.AttachQuote("tsk_3", q)
+	f.tt.Frame()
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatal("re-attached quote chip missing")
+	}
+	f.click(t, locales.Close()+" main.go:12-15")
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote chip not removed on close click")
+	}
+	f.p.AttachQuote("tsk_3", q)
+	f.tt.Frame()
+	f.p.Reset()
+	f.tt.Frame()
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote chip survived Reset")
+	}
+
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}

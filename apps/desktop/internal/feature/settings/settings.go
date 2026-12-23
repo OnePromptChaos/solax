@@ -21,7 +21,12 @@ import (
 	"github.com/austiecodes/solax/pkg/client"
 )
 
-const pingTimeout = 10 * time.Second
+const (
+	pingTimeout      = 10 * time.Second
+	modalTopInset    = 38
+	modalBottomInset = 26
+	modalSideInset   = 4
+)
 
 type Group string
 
@@ -63,6 +68,8 @@ type Page struct {
 	panels     *ui.Signal[[]Panel]
 	active     *ui.Signal[string]
 	query      *ui.Signal[string]
+	open       *ui.Signal[bool]
+	expanded   *ui.Signal[bool]
 	profileRev *ui.Signal[uint64]
 	name       *ui.Signal[string]
 	server     *ui.Signal[string]
@@ -83,6 +90,8 @@ func New(rem *remote.State, profiles *profile.Store, errText func(error) string,
 		panels:     ui.NewSignalFunc([]Panel(nil), nil),
 		active:     ui.NewSignal(route.SettingsAppearance),
 		query:      ui.NewSignal(""),
+		open:       ui.NewSignal(false),
+		expanded:   ui.NewSignal(false),
 		profileRev: ui.NewSignal[uint64](0),
 		name:       ui.NewSignal(""),
 		server:     ui.NewSignal(""),
@@ -116,6 +125,76 @@ func (p *Page) Reset() {
 	p.token.Set("")
 	p.query.Set("")
 	p.profileRev.Update(func(v uint64) uint64 { return v + 1 })
+}
+
+// Open shows the floating Settings modal and selects section when provided.
+func (p *Page) Open(section string) {
+	if section != "" {
+		p.selectSection(section)
+	}
+	p.open.Set(true)
+}
+
+// Toggle opens or closes the floating Settings modal.
+func (p *Page) Toggle() {
+	if p.open.Peek() {
+		p.Close()
+		return
+	}
+	p.Open("")
+}
+
+// Close hides the floating Settings modal and clears the search query.
+func (p *Page) Close() {
+	p.open.Set(false)
+	p.query.Set("")
+}
+
+// IsOpen reports whether the Settings modal is open, tracking reactive updates.
+func (p *Page) IsOpen() bool { return p.open.Get() }
+
+// PeekOpen reports whether the Settings modal is open without reactive tracking.
+func (p *Page) PeekOpen() bool { return p.open.Peek() }
+
+// Expanded reports whether the Settings modal fills the workbench area.
+func (p *Page) Expanded() bool { return p.expanded.Peek() }
+
+func (p *Page) selectSection(sec string) {
+	if sec == "" {
+		return
+	}
+	if sec == route.SettingsAppearance || sec == route.SettingsServer {
+		p.active.Set(sec)
+		return
+	}
+	for _, pn := range p.panels.Peek() {
+		if pn.ID == sec {
+			p.active.Set(sec)
+			if pn.OnSelect != nil {
+				pn.OnSelect()
+			}
+			return
+		}
+	}
+}
+
+func modalDimensions(win ui.Size, expanded bool) (w, h float32) {
+	if win.Width <= 0 {
+		win.Width = 1280
+	}
+	if win.Height <= 0 {
+		win.Height = 860
+	}
+	if expanded {
+		w = max(win.Width-2*modalSideInset, 320)
+		h = max(win.Height-modalTopInset-modalBottomInset, 280)
+		return w, h
+	}
+	w = min(max(win.Width*0.84, 640), 980)
+	h = min(max(win.Height*0.82, 460), 740)
+	w = min(w, max(win.Width-32, 320))
+	h = min(h, max(win.Height-32, 280))
+	return w, h
 }
 
 func (p *Page) allPanels(rev *ui.Signal[uint64]) []Panel {
@@ -159,25 +238,127 @@ func (p *Page) View(r *ui.Route) {
 	}
 
 	ui.Watch(querySection, func(sec, _ string) {
-		if sec == "" {
-			return
-		}
-		for _, pn := range p.allPanels(rev) {
-			if pn.ID == sec {
-				p.active.Set(sec)
-				if pn.OnSelect != nil {
-					pn.OnSelect()
-				}
-				return
-			}
+		p.selectSection(sec)
+	})
+
+	p.settingsBody(rev, rt, false)
+}
+
+// ModalView renders Settings as a VS Code-style floating centered dialog over
+// the workbench, with an expand toggle that fills the full workbench area.
+func (p *Page) ModalView() {
+	c := ui.Current()
+	winSize := c.Size()
+
+	ui.Watch(p.open.Get, func(isOpen, prev bool) {
+		if prev && !isOpen {
+			p.query.Set("")
 		}
 	})
 
-	ui.Column().Key("settings-editor").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		// VS Code-style Settings search bar at the top of the Settings editor tab.
-		p.searchBar()
+	ui.DialogBase(p.open, func(backdrop, panel ui.Element) {
+		rev := widget.Track(p.rem)
 
-		// Split body: borderless left TOC + scrollable right settings pane.
+		backdrop.Style(
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				if p.expanded.Get() {
+					return s.Of(
+						s.Justify(s.Start), s.Align(s.Center),
+						s.Padding(modalTopInset, modalSideInset, modalBottomInset, modalSideInset),
+						s.Background(s.Transparent),
+					)
+				}
+				dim := s.Hex("#000000").Alpha(0.28)
+				if pal.Dark {
+					dim = s.Hex("#000000").Alpha(0.48)
+				}
+				return s.Of(
+					s.Justify(s.Center), s.Align(s.Center),
+					s.Padding(0),
+					s.Background(dim),
+				)
+			}),
+		)
+
+		panel.Key("settings-modal").Label(locales.Settings()).Style(
+			s.Width(func() s.Length {
+				w, _ := modalDimensions(winSize.Get(), p.expanded.Get())
+				return s.Px(w)
+			}),
+			s.Height(func() s.Length {
+				_, h := modalDimensions(winSize.Get(), p.expanded.Get())
+				return s.Px(h)
+			}),
+			s.Background(theme.Card), s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				if p.expanded.Get() {
+					return s.Of(
+						s.Radius(6),
+						s.BorderWidth(1),
+						s.BorderColor(pal.Divider),
+					)
+				}
+				cShadow := s.RGBA(31, 35, 40, 0.08)
+				fShadow := s.RGBA(31, 35, 40, 0.16)
+				if pal.Dark {
+					cShadow = s.RGBA(0, 0, 0, 0.35)
+					fShadow = s.RGBA(0, 0, 0, 0.5)
+				}
+				return s.Of(
+					s.Radius(12),
+					s.BorderWidth(1),
+					s.BorderColor(pal.Divider),
+					s.Shadow(
+						s.BoxShadow{Y: 1, Blur: 3, Color: cShadow},
+						s.BoxShadow{Y: 16, Blur: 48, Color: fShadow},
+					),
+				)
+			}),
+		)
+
+		// Floating Settings header bar: Gear icon + title on left, Expand + Close on right.
+		ui.Row().Key("settings-modal-header").Style(
+			s.Height(42), s.NoShrink(true), s.Padding(0, 10, 0, 16), s.Gap(8), s.Align(s.Center),
+			s.Background(theme.Chrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		).Children(func() {
+			ui.Icon(icon.Gear).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted), s.NoShrink(true))
+			ui.Text(locales.Settings()).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true))
+			ui.Spacer()
+			expandBtn := widget.IconButtonDynamic(
+				func() *ui.SVG {
+					if p.expanded.Get() {
+						return icon.Narrow
+					}
+					return icon.Widen
+				},
+				func() string {
+					if p.expanded.Get() {
+						return locales.SettingsRestore()
+					}
+					return locales.SettingsExpand()
+				},
+				func() { p.expanded.Set(!p.expanded.Peek()) },
+			)
+			expandBtn.Key("settings-expand").Style(s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				if p.expanded.Get() {
+					return s.Of(s.Background(pal.ActiveTab), s.TextColor(pal.Text))
+				}
+				return s.TextColor(pal.TextMuted)
+			}))
+			widget.IconButton(icon.Close, locales.Close(), p.Close).Key("settings-close")
+		})
+
+		p.settingsBody(rev, nil, true)
+	})
+}
+
+func (p *Page) settingsBody(rev *ui.Signal[uint64], rt *ui.Router, modal bool) {
+	ui.Column().Key("settings-editor").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		p.searchBar(modal)
+
 		ui.Row().Key("settings-body").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			p.toc(rev, rt)
 			p.content(rev)
@@ -185,20 +366,34 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-func (p *Page) searchBar() {
-	ui.Row().Key("settings-search").Style(
+func (p *Page) searchBar(modal bool) {
+	barAttrs := []s.Attr{
 		s.Height(46), s.NoShrink(true), s.Padding(0, 18), s.Gap(8), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
-	).Children(func() {
-		ui.Row().Style(
-			s.Grow(1), s.MaxWidth(720), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
-			s.Radius(7), s.Background(theme.Panel), s.BorderWidth(1), s.BorderColor(theme.Divider),
-		).Children(func() {
+	}
+	fieldAttrs := []s.Attr{
+		s.Grow(1), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+		s.Radius(7), s.Background(theme.Panel), s.BorderWidth(1), s.BorderColor(theme.Divider),
+	}
+	if modal {
+		barAttrs = []s.Attr{
+			s.Height(48), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		}
+		fieldAttrs = append(fieldAttrs, s.Height(32))
+	} else {
+		fieldAttrs = append(fieldAttrs, s.MaxWidth(720))
+	}
+	ui.Row().Key("settings-search").Style(barAttrs...).Children(func() {
+		ui.Row().Style(fieldAttrs...).Children(func() {
 			ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			in := ui.TextInputBase(p.query).Placeholder(locales.SettingsSearchPlaceholder())
 			in.Key("settings-q").Label(locales.SettingsSearchPlaceholder()).Style(
 				s.Grow(1), s.MinWidth(0), theme.FontSize(12.5),
 			)
+			if modal {
+				in.AutoFocus()
+			}
 			ui.Show(func() bool { return p.query.Get() != "" }, func() {
 				widget.IconButton(icon.Close, locales.ClearFilter(), func() { p.query.Set("") })
 			})
@@ -247,7 +442,7 @@ func (p *Page) chosenPanel(all []Panel, q string) *Panel {
 
 func (p *Page) toc(rev *ui.Signal[uint64], rt *ui.Router) {
 	ui.ScrollView().Key("settings-toc").Style(
-		s.Width(206), s.NoShrink(true),
+		s.Width(210), s.NoShrink(true),
 		s.Padding(12, 10, 16, 10), s.Gap(2),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Divider),
 	).Children(func() {

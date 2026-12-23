@@ -42,18 +42,29 @@ type fileHeaderSnap struct {
 }
 
 type fileMetaSnap struct {
-	show        bool
-	machineID   string
-	filePath    string
-	kind        string
-	mimeType    string
-	size        int64
-	permissions string
-	loadedBytes int64
-	truncated   bool
-	nextOffset  int64
-	more        bool
-	offline     bool
+	show         bool
+	machineID    string
+	filePath     string
+	kind         string
+	mimeType     string
+	size         int64
+	permissions  string
+	loadedBytes  int64
+	truncated    bool
+	nextOffset   int64
+	more         bool
+	offline      bool
+	diagErrors   int
+	diagWarnings int
+	diagInfo     int
+	diagTotal    int
+}
+
+type diagSyncKey struct {
+	machineID string
+	filePath  string
+	fileReq   uint64
+	diagRev   uint64
 }
 
 type filePaneState struct {
@@ -219,6 +230,31 @@ func (p *Page) FileView(r *ui.Route) {
 						})
 					}
 					if isCode {
+						if p.canAttachCodeQuote() {
+							if inPanel {
+								widget.IconButton(icon.Chat, locales.FilesQuoteAddToChatTip(), func() {
+									p.openCodeQuotePicker(paneKey)
+								})
+							} else {
+								ui.ButtonBase().Key("add-to-chat").Label(locales.FilesQuoteAddToChat()).Tooltip(locales.FilesQuoteAddToChatTip()).Style(
+									s.Height(26), s.Padding(0, 9), s.Gap(5), s.Radius(6), s.Align(s.Center), s.NoShrink(true),
+									s.Dynamic(func() s.Attr {
+										pal := theme.For()
+										return s.Of(
+											s.Background(pal.Accent.Alpha(0.14)),
+											s.TextColor(pal.Accent),
+											s.Hover(s.Background(pal.Accent.Alpha(0.24))),
+										)
+									}),
+								).Children(func() {
+									ui.Icon(icon.Chat).Style(s.Width(13), s.Height(13), s.NoShrink(true))
+									ui.Text(locales.FilesQuoteAddToChat()).Style(theme.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+								}).OnClick(func() { p.openCodeQuotePicker(paneKey) })
+							}
+						}
+						widget.IconButton(icon.Tasks, locales.FilesOutline(), func() {
+							p.requestSymbols(paneKey)
+						})
 						widget.IconButton(icon.Search, locales.FilesFind(), func() {
 							if st := p.editors.State(paneKey); st != nil {
 								st.Run(editor.Find)
@@ -242,6 +278,7 @@ func (p *Page) FileView(r *ui.Route) {
 		})
 
 		p.fileContentArea(paneKey, paneSlot, inPanel, r.Active, target)
+		p.lspPickerOverlay(paneKey)
 	})
 }
 
@@ -400,6 +437,7 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 
 	metaSnap := ui.NewMemo(func() fileMetaSnap {
 		_ = p.rev.Get()
+		_ = p.diagRev.Get()
 		t := target()
 		if t.machineID == "" || t.filePath == "" {
 			return fileMetaSnap{}
@@ -409,19 +447,24 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 		if kind == bodyEmpty || kind == bodyStatus {
 			return fileMetaSnap{}
 		}
+		dErr, dWarn, dInfo, dTotal := p.diagnosticsSummary(t.machineID, t.filePath)
 		return fileMetaSnap{
-			show:        true,
-			machineID:   t.machineID,
-			filePath:    t.filePath,
-			kind:        doc.result.Kind,
-			mimeType:    doc.result.MimeType,
-			size:        doc.result.Size,
-			permissions: doc.result.Permissions,
-			loadedBytes: int64(len(doc.content)),
-			truncated:   doc.result.Truncated,
-			nextOffset:  doc.result.NextOffset,
-			more:        doc.more,
-			offline:     doc.status == statusOffline,
+			show:         true,
+			machineID:    t.machineID,
+			filePath:     t.filePath,
+			kind:         doc.result.Kind,
+			mimeType:     doc.result.MimeType,
+			size:         doc.result.Size,
+			permissions:  doc.result.Permissions,
+			loadedBytes:  int64(len(doc.content)),
+			truncated:    doc.result.Truncated,
+			nextOffset:   doc.result.NextOffset,
+			more:         doc.more,
+			offline:      doc.status == statusOffline,
+			diagErrors:   dErr,
+			diagWarnings: dWarn,
+			diagInfo:     dInfo,
+			diagTotal:    dTotal,
 		}
 	})
 
@@ -452,6 +495,20 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 				widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, snap.more, func() {
 					p.loadFile(snap.machineID, snap.filePath, true)
 				})
+			}
+			if snap.kind == "text" && snap.diagTotal > 0 {
+				openDiags := func() {
+					p.openDiagnosticsPicker(paneKey, snap.machineID, snap.filePath, inPanel)
+				}
+				if snap.diagErrors > 0 {
+					diagSummaryChip("diag-errors", locales.FilesDiagErrors(snap.diagErrors), widget.MarkBad, openDiags)
+				}
+				if snap.diagWarnings > 0 {
+					diagSummaryChip("diag-warnings", locales.FilesDiagWarnings(snap.diagWarnings), widget.MarkWarn, openDiags)
+				}
+				if snap.diagErrors == 0 && snap.diagWarnings == 0 && snap.diagInfo > 0 {
+					diagSummaryChip("diag-info", locales.FilesDiagInfo(snap.diagInfo), widget.MarkAccent, openDiags)
+				}
 			}
 			widget.Chip(locales.ProjectFilesReadOnly(), widget.MarkQuiet)
 		})
@@ -507,7 +564,38 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 				})
 			})
 		case bodyCode:
-			onInput := p.vimInputHandler(paneKey)
+			onInput := p.codeInputHandler(paneKey)
+			onDef := func(_ *editor.State, offset int) {
+				p.requestDefinition(paneKey, offset)
+			}
+			onHover := func(_ *editor.State, req editor.HoverRequest) {
+				p.requestHover(paneKey, req)
+			}
+			contextMenu := func(m *ui.Menu) {
+				st := p.editors.State(paneKey)
+				if st == nil {
+					return
+				}
+				off := st.Cursor()
+				if p.canAttachCodeQuote() {
+					m.Item(locales.FilesQuoteAddToChat()).Shortcut(ui.Cmd, ui.KeyL).OnClick(func() {
+						p.openCodeQuotePicker(paneKey)
+					})
+					m.Separator()
+				}
+				m.Item(locales.FilesLspFindReferences()).Shortcut(ui.Shift, ui.KeyF12).OnClick(func() {
+					p.requestReferences(paneKey, off)
+				})
+				m.Item(locales.FilesLspGoToImplementation()).Shortcut(ui.Cmd, ui.KeyF12).OnClick(func() {
+					p.requestImplementation(paneKey, off)
+				})
+				m.Item(locales.FilesLspShowHover()).OnClick(func() {
+					p.requestHoverAt(paneKey, off, true)
+				})
+				m.Item(locales.FilesLspOutline()).Shortcut(ui.Cmd|ui.Shift, ui.KeyO).OnClick(func() {
+					p.requestSymbols(paneKey)
+				})
+			}
 			p.editors.View(func() CodeViewSpec {
 				_ = p.rev.Get()
 				t := target()
@@ -527,12 +615,53 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 					Col:       t.col,
 					JumpSeq:   p.jumpSeq.Get(),
 					Callbacks: CodeViewCallbacks{
-						OnInput: onInput,
+						OnInput:      onInput,
+						OnDefinition: onDef,
+						OnHover:      onHover,
+						ContextMenu:  contextMenu,
 					},
+				}
+			})
+			ui.Watch(func() diagSyncKey {
+				_ = p.rev.Get()
+				t := target()
+				fk := fileKey{machineID: t.machineID, path: t.filePath}
+				return diagSyncKey{
+					machineID: t.machineID,
+					filePath:  t.filePath,
+					fileReq:   p.fileReq[fk],
+					diagRev:   p.diagRev.Get(),
+				}
+			}, func(k, _ diagSyncKey) {
+				if k.machineID != "" && k.filePath != "" {
+					p.applyDiagnosticsToPane(paneKey, k.machineID, k.filePath)
 				}
 			})
 		}
 	})
+
+	p.lspNoticeOverlay(paneKey)
+	p.codeQuoteOverlay(paneKey)
+}
+
+func diagSummaryChip(key, label string, mark widget.Mark, onClick func()) {
+	ui.ButtonBase().Key(key).Label(label).Tooltip(locales.FilesLspDiagnostics()).Style(
+		s.Padding(2, 7), s.Radius(6), s.Align(s.Center), s.Gap(5), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			col := mark.Color(pal)
+			return s.Of(
+				s.TextColor(col),
+				s.Background(col.Alpha(0.14)),
+				s.Hover(s.Background(col.Alpha(0.24))),
+			)
+		}),
+	).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(func() s.Color {
+			return mark.Color(theme.For())
+		}))
+		ui.Text(label).Style(theme.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true))
+	}).OnClick(onClick)
 }
 
 func fileEmptyState() {

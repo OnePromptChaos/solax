@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"log"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -69,9 +70,18 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		}
 	}
 	confirm := &widget.Confirm{}
+	recent := newSuperchatTracker(rem)
+	cn.onSwitch(recent.reset)
+	sh.OnRoute(recent.recordLocation)
+
+	openSession := func(taskID string) {
+		recent.recordTask(taskID)
+		sh.OpenSession(taskID)
+	}
 
 	projectsPage := projects.New(rem, confirm, sh.Open, store)
-	projectsPage.SetOpenSession(sh.OpenSession)
+	projectsPage.SetOpenSession(openSession)
+	projectsPage.SetOpenTab(sh.OpenInTab)
 	activeProjectFor := func(loc string) string {
 		return projectIDForLocation(loc, rem.Projects(), rem.Task)
 	}
@@ -110,9 +120,11 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn.onSwitch(side.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	tasksPage.SetOpenTab(sh.OpenInTab)
+	tasksPage.SetOnOpenTask(recent.recordTask)
 	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
 	sh.Add(shell.Main, route.Sessions, func(r *ui.Route) {
-		tasks.History(r, rem, sh.OpenSession, newSession)
+		tasks.History(r, rem, openSession, newSession)
 	})
 	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
@@ -136,6 +148,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 	filesPage := files.New(rem, sh.Open, sh.OpenInTab, activeProject)
 	filesPage.SetOpenPanel(sh.OpenPanel)
+	filesPage.SetCodeQuoteHost(makeCodeQuoteHost(rem, recent, tasksPage, projectsPage, sh, openSession))
 	sh.Add(shell.Detail, route.Files, filesPage.ExplorerView)
 	sh.Add(shell.Detail, route.Changes, filesPage.ChangesView)
 	sh.Add(shell.Main, route.File, filesPage.FileView)
@@ -213,7 +226,8 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		Keywords: func() string { return "archived chats history read only " + locales.ArchivedChats() },
 		View:     chatPage.ArchivedListView,
 	})
-	sh.Add(shell.Main, route.Settings, cn.settings.View)
+	sh.AddOverlay(cn.settings.ModalView)
+	sh.SetSettingsHandler(cn.settings.Open, cn.settings.Toggle, cn.settings.Close, cn.settings.IsOpen)
 	cn.onSwitch(cn.settings.Reset)
 
 	launch := launcher.New(rem, inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles, Open: sh.Open})
@@ -224,6 +238,112 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddOverlay(confirm.View)
 	cn.onSwitch(confirm.Reset)
 	return cn
+}
+
+func makeCodeQuoteHost(
+	rem *remote.State,
+	recent *superchatTracker,
+	tasksPage *tasks.Page,
+	projectsPage *projects.Page,
+	sh *shell.Shell,
+	openSession func(taskID string),
+) files.CodeQuoteHost {
+	return files.CodeQuoteHost{
+		ProjectForFile: func(machineID, filePath string) (protocol.Project, bool) {
+			id := projectForMachinePath(rem.Projects(), machineID, filePath)
+			if id == "" {
+				return protocol.Project{}, false
+			}
+			for _, pr := range rem.Projects() {
+				if pr.ID == id {
+					return pr, true
+				}
+			}
+			return protocol.Project{}, false
+		},
+		RecentSuperchat: recent.recent,
+		AttachToTask: func(taskID string, quote widget.CodeQuote, openChat bool) {
+			tasksPage.AttachQuote(taskID, quote)
+			if openChat {
+				openSession(taskID)
+			}
+		},
+		AttachToNewSession: func(projectID string, quote widget.CodeQuote, openChat bool) {
+			projectsPage.AttachQuote(projectID, quote)
+			if openChat {
+				sh.Open(route.NewSessionIn(projectID))
+			}
+		},
+	}
+}
+
+type superchatTracker struct {
+	rem    *remote.State
+	byProj map[string]string
+	global string
+}
+
+func newSuperchatTracker(rem *remote.State) *superchatTracker {
+	return &superchatTracker{rem: rem, byProj: map[string]string{}}
+}
+
+func (t *superchatTracker) reset() {
+	clear(t.byProj)
+	t.global = ""
+}
+
+func (t *superchatTracker) recordLocation(loc string) {
+	u, err := url.Parse(loc)
+	if err != nil {
+		return
+	}
+	if id, ok := route.TaskID(u.Path); ok {
+		t.recordTask(id)
+	}
+}
+
+func (t *superchatTracker) recordTask(id string) {
+	if id == "" {
+		return
+	}
+	cur, ok := t.rem.Task(id)
+	if !ok {
+		return
+	}
+	seen := map[string]bool{cur.ID: true}
+	for cur.ParentSessionID != "" {
+		parent, ok := t.rem.ParentTask(cur)
+		if !ok || seen[parent.ID] {
+			return
+		}
+		seen[parent.ID] = true
+		cur = parent
+	}
+	if !t.promptableRoot(cur) {
+		return
+	}
+	if cur.ProjectID != "" {
+		t.byProj[cur.ProjectID] = cur.ID
+	}
+	t.global = cur.ID
+}
+
+func (t *superchatTracker) promptableRoot(j protocol.Task) bool {
+	return j.ID != "" && j.ParentSessionID == "" && t.rem.TaskAccess(j).CanPrompt && j.State != protocol.TaskCancelled
+}
+
+func (t *superchatTracker) recent(projectID string) string {
+	id := t.global
+	if projectID != "" {
+		id = t.byProj[projectID]
+	}
+	if id == "" {
+		return ""
+	}
+	if j, ok := t.rem.Task(id); ok && t.promptableRoot(j) {
+		return id
+	}
+	return ""
 }
 
 func projectIDForLocation(loc string, projects []protocol.Project, taskByID func(string) (protocol.Task, bool)) string {

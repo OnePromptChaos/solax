@@ -2,6 +2,8 @@ package tasks
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -19,18 +21,23 @@ import (
 )
 
 type Page struct {
-	rem     *remote.State
-	confirm *widget.Confirm
-	errText func(error) string
-	open    func(loc string)
+	rem        *remote.State
+	confirm    *widget.Confirm
+	errText    func(error) string
+	open       func(loc string)
+	openTab    func(loc string)
+	onOpenTask func(taskID string)
+	sendTask   func(j protocol.Task, body string, done func(error))
 
 	drafts   map[string]*composerState
+	quoteSeq uint64
 	stopping map[string]bool
 	stopSeq  *ui.Signal[int]
 }
 
 type composerState struct {
 	draft   *ui.Signal[string]
+	quotes  *ui.Signal[[]widget.CodeQuote]
 	sending *ui.Signal[bool]
 	views   int
 }
@@ -38,7 +45,8 @@ type composerState struct {
 func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string, open func(loc string)) *Page {
 	return &Page{
 		rem: rem, confirm: confirm, errText: errText, open: open,
-		drafts: make(map[string]*composerState), stopping: make(map[string]bool),
+		sendTask: rem.SendTask,
+		drafts:   make(map[string]*composerState), stopping: make(map[string]bool),
 		stopSeq: ui.NewSignal(0),
 	}
 }
@@ -46,10 +54,59 @@ func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string,
 func (p *Page) Reset() {
 	for _, d := range p.drafts {
 		d.draft.Set("")
+		if d.quotes != nil {
+			d.quotes.Set(nil)
+		}
 	}
 	clear(p.drafts)
 	p.stopping = make(map[string]bool)
 	p.stopSeq.Update(func(n int) int { return n + 1 })
+}
+
+// SetOpenTab registers a handler for opening referenced files in a workbench tab.
+func (p *Page) SetOpenTab(fn func(loc string)) {
+	p.openTab = fn
+}
+
+// SetOnOpenTask registers a callback invoked when a task view becomes active.
+func (p *Page) SetOnOpenTask(fn func(taskID string)) {
+	p.onOpenTask = fn
+}
+
+func (p *Page) ensureDraft(taskID string) *composerState {
+	d := p.drafts[taskID]
+	if d == nil {
+		d = &composerState{
+			draft:   ui.NewSignal(""),
+			quotes:  ui.NewSignalFunc([]widget.CodeQuote(nil), slices.Equal),
+			sending: ui.NewSignal(false),
+		}
+		p.drafts[taskID] = d
+	}
+	return d
+}
+
+// AttachQuote adds a code reference to a task composer draft, skipping exact duplicates.
+func (p *Page) AttachQuote(taskID string, q widget.CodeQuote) {
+	if taskID == "" {
+		return
+	}
+	d := p.ensureDraft(taskID)
+	cur := d.quotes.Peek()
+	if slices.ContainsFunc(cur, func(existing widget.CodeQuote) bool {
+		return existing.MachineID == q.MachineID &&
+			existing.FilePath == q.FilePath &&
+			existing.StartLine == q.StartLine &&
+			existing.EndLine == q.EndLine &&
+			existing.Text == q.Text
+	}) {
+		return
+	}
+	if q.ID == "" {
+		p.quoteSeq++
+		q.ID = fmt.Sprintf("tq-%d", p.quoteSeq)
+	}
+	d.quotes.Set(append(slices.Clone(cur), q))
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -97,6 +154,9 @@ func (p *Page) View(r *ui.Route) {
 }
 
 func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
+	if p.onOpenTask != nil {
+		p.onOpenTask(id)
+	}
 	inPanel := widget.InPanel()
 	task := func() protocol.Task {
 		_ = rev.Get()
@@ -135,11 +195,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 			}, nil)
 
 			ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
-				d := p.drafts[id]
-				if d == nil {
-					d = &composerState{draft: ui.NewSignal(""), sending: ui.NewSignal(false)}
-					p.drafts[id] = d
-				}
+				d := p.ensureDraft(id)
 				d.views++
 				ui.OnCleanup(func() {
 					d.views--
@@ -154,7 +210,8 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 }
 
 func (p *Page) releaseDraft(id string, d *composerState) {
-	if p.drafts[id] == d && d.views == 0 && !d.sending.Peek() && d.draft.Peek() == "" {
+	noQuotes := d.quotes == nil || len(d.quotes.Peek()) == 0
+	if p.drafts[id] == d && d.views == 0 && !d.sending.Peek() && d.draft.Peek() == "" && noQuotes {
 		delete(p.drafts, id)
 	}
 }
@@ -223,14 +280,46 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 				p.rem.SetTaskConfig(peekTask(), configID, value, done)
 			},
 		},
+		Quotes: d.quotes.Get,
+		OnOpenQuote: func(q widget.CodeQuote) {
+			loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
+			if p.openTab != nil {
+				p.openTab(loc)
+				return
+			}
+			if p.open != nil {
+				p.open(loc)
+			}
+		},
+		OnRemoveQuote: func(quoteID string) {
+			next := slices.DeleteFunc(slices.Clone(d.quotes.Peek()), func(q widget.CodeQuote) bool {
+				return q.ID == quoteID
+			})
+			d.quotes.Set(next)
+			p.releaseDraft(peekTask().ID, d)
+		},
 		Send: func(body string) {
 			before := draft.Peek()
+			quotes := slices.Clone(d.quotes.Peek())
+			payload := widget.FormatCodeQuotes(quotes, body)
+			if payload == "" {
+				return
+			}
 			sending.Set(true)
 			j := peekTask()
-			p.rem.SendTask(j, body, func(err error) {
+			send := p.sendTask
+			if send == nil {
+				send = p.rem.SendTask
+			}
+			send(j, payload, func(err error) {
 				sending.Set(false)
-				if err == nil && draft.Peek() == before {
-					draft.Set("")
+				if err == nil {
+					if draft.Peek() == before {
+						draft.Set("")
+					}
+					if slices.Equal(d.quotes.Peek(), quotes) {
+						d.quotes.Set(nil)
+					}
 				}
 				p.releaseDraft(j.ID, d)
 			})

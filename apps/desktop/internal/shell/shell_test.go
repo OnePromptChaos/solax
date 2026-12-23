@@ -310,6 +310,61 @@ func TestSingleDeduplicatedSettingsTab(t *testing.T) {
 	}
 }
 
+func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
+	store := profileStore()
+	// Persist legacy /settings location and tab to confirm SetSettingsHandler strips them cleanly.
+	store.WriteProfile(placeSection, place{
+		Location: route.Settings,
+		Tabs:     []string{route.Settings, route.Projects},
+	})
+	sh := newShell(store)
+
+	openSig := ui.NewSignal(false)
+	var lastSection string
+	sh.SetSettingsHandler(
+		func(sec string) { lastSection = sec; openSig.Set(true) },
+		func() { openSig.Set(!openSig.Peek()) },
+		func() { openSig.Set(false) },
+		openSig.Get,
+	)
+
+	if sh.Location() != route.Projects || !slices.Equal(sh.Tabs(), []string{route.Projects}) {
+		t.Fatalf("legacy settings tab not stripped: loc=%q tabs=%q", sh.Location(), sh.Tabs())
+	}
+
+	tt := ui.NewTester(sh.View, 1300, 700)
+	defer tt.Close()
+	tt.Frame()
+
+	// Opening /settings?section=machines routes to modal without changing location or tabs.
+	sh.Open(route.SettingsSection(route.SettingsMachines))
+	tt.Frame()
+	if !openSig.Peek() || lastSection != route.SettingsMachines || sh.Location() != route.Projects || !slices.Equal(sh.Tabs(), []string{route.Projects}) {
+		t.Fatalf("modal open state mismatch: open=%v sec=%q loc=%q tabs=%q", openSig.Peek(), lastSection, sh.Location(), sh.Tabs())
+	}
+
+	// Opening a non-settings route auto-closes the Settings modal.
+	sh.Open(route.Workflows)
+	tt.Frame()
+	if openSig.Peek() || sh.Location() != route.Workflows {
+		t.Fatalf("opening non-settings route did not auto-close modal: open=%v loc=%q", openSig.Peek(), sh.Location())
+	}
+
+	// settings.open toggles the modal on and off.
+	sh.Run("settings.open")
+	tt.Frame()
+	if !openSig.Peek() {
+		t.Fatal("settings.open did not open modal")
+	}
+	sh.Run("settings.open")
+	tt.Frame()
+	if openSig.Peek() {
+		t.Fatal("second settings.open did not toggle modal closed")
+	}
+
+	checkClean(t, tt)
+}
+
 func TestNewSessionTabReplacesInPlace(t *testing.T) {
 	sh := newShell(profileStore())
 	tt := ui.NewTester(sh.View, 1300, 700)

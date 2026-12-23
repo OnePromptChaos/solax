@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -27,14 +28,18 @@ type Page struct {
 	store          *local.Store
 	confirm        *widget.Confirm
 	open           func(loc string)
+	openTab        func(loc string)
 	openSession    func(taskID string)
 	embNew         *ui.Signal[bool]
 	sideLimits     map[string]*ui.Signal[int]
+	childExpanded  map[string]*ui.Signal[bool]
+	pendingQuotes  map[string][]widget.CodeQuote
+	quoteRev       *ui.Signal[uint64]
+	quoteSeq       uint64
 	resetSeq       *ui.Signal[int]
 	form           form
 	draft          draft
 	browser        *folderBrowser
-	viewers        map[string]*fileViewer
 }
 
 type form struct {
@@ -132,14 +137,119 @@ func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stor
 	return &Page{
 		rem: rem, store: store, confirm: confirm, open: open, resetSeq: ui.NewSignal(0), form: newForm(), draft: newDraft(),
 		openSession: func(id string) { open(route.Task(id)) },
-		embNew:      ui.NewSignal(false),
-		sideLimits:  map[string]*ui.Signal[int]{},
-		browser:     newFolderBrowser(rem, store), viewers: map[string]*fileViewer{},
+		embNew:        ui.NewSignal(false),
+		sideLimits:    map[string]*ui.Signal[int]{},
+		childExpanded: map[string]*ui.Signal[bool]{},
+		pendingQuotes: map[string][]widget.CodeQuote{},
+		quoteRev:      ui.NewSignal(uint64(0)),
+		browser:       newFolderBrowser(rem, store),
 	}
 }
 
 func (p *Page) SetOpenSession(open func(taskID string)) {
 	p.openSession = open
+}
+
+// SetOpenTab registers a handler for opening referenced files in a workbench tab.
+func (p *Page) SetOpenTab(fn func(loc string)) {
+	p.openTab = fn
+}
+
+// AttachQuote adds a code reference to the new-session draft for projectID.
+func (p *Page) AttachQuote(projectID string, q widget.CodeQuote) {
+	cur := p.pendingQuotes[projectID]
+	if slices.ContainsFunc(cur, func(existing widget.CodeQuote) bool {
+		return existing.MachineID == q.MachineID &&
+			existing.FilePath == q.FilePath &&
+			existing.StartLine == q.StartLine &&
+			existing.EndLine == q.EndLine &&
+			existing.Text == q.Text
+	}) {
+		return
+	}
+	if q.ID == "" {
+		p.quoteSeq++
+		q.ID = fmt.Sprintf("pq-%d", p.quoteSeq)
+	}
+	p.pendingQuotes[projectID] = append(slices.Clone(cur), q)
+	p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+func (p *Page) quotesForProject(projectID string) []widget.CodeQuote {
+	if projectID == "" {
+		return slices.Clone(p.pendingQuotes[""])
+	}
+	proj := p.pendingQuotes[projectID]
+	shared := p.pendingQuotes[""]
+	if len(proj) == 0 && len(shared) == 0 {
+		return nil
+	}
+	out := make([]widget.CodeQuote, 0, len(proj)+len(shared))
+	out = append(out, proj...)
+	out = append(out, shared...)
+	return out
+}
+
+func (p *Page) removeQuote(projectID, quoteID string) {
+	changed := false
+	for _, key := range []string{projectID, ""} {
+		cur := p.pendingQuotes[key]
+		if len(cur) == 0 {
+			continue
+		}
+		next := slices.DeleteFunc(slices.Clone(cur), func(q widget.CodeQuote) bool {
+			return q.ID == quoteID
+		})
+		if len(next) != len(cur) {
+			if len(next) == 0 {
+				delete(p.pendingQuotes, key)
+			} else {
+				p.pendingQuotes[key] = next
+			}
+			changed = true
+		}
+		if key == "" {
+			break
+		}
+	}
+	if changed {
+		p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (p *Page) clearSubmittedQuotes(projectID string, sent []widget.CodeQuote) {
+	if len(sent) == 0 {
+		return
+	}
+	ids := make(map[string]struct{}, len(sent))
+	for _, q := range sent {
+		ids[q.ID] = struct{}{}
+	}
+	changed := false
+	for _, key := range []string{projectID, ""} {
+		cur := p.pendingQuotes[key]
+		if len(cur) == 0 {
+			continue
+		}
+		next := slices.DeleteFunc(slices.Clone(cur), func(q widget.CodeQuote) bool {
+			_, ok := ids[q.ID]
+			return ok
+		})
+		if len(next) != len(cur) {
+			if len(next) == 0 {
+				delete(p.pendingQuotes, key)
+			} else {
+				p.pendingQuotes[key] = next
+			}
+			changed = true
+		}
+		if key == "" {
+			break
+		}
+	}
+	if changed {
+		p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 func (p *Page) NewSession(projectID string) {
@@ -156,6 +266,9 @@ func (p *Page) Reset() {
 	p.browser.close()
 	p.embNew.Set(false)
 	clear(p.sideLimits)
+	clear(p.childExpanded)
+	clear(p.pendingQuotes)
+	p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
@@ -365,27 +478,23 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 		return project().MachineID
 	})
 	newSession := func() { p.NewSession(id) }
-	filesOpen := ui.NewSignal("overview")
-	viewer := p.viewers[id]
-	if viewer == nil {
-		viewer = newFileViewer(p.rem)
-		p.viewers[id] = viewer
-	}
-	ui.Effect(func() {
-		if filesOpen.Get() == "files" {
-			pr := project()
-			viewer.reset(pr.MachineID, pr.Path)
+	openFiles := func() {
+		if pr, ok := find(p.rem.Projects(), id); ok && pr.MachineID != "" && pr.Path != "" {
+			p.open(route.FilesAt(pr.MachineID, pr.Path))
+			return
 		}
-	})
+		p.open(route.Files)
+	}
 
 	widget.ShowPage(widget.PageSpec{
 		Icon: icon.Folder, TitleFunc: func() string { return project().Name },
 		Parent: locales.NavProjects(), ToParent: func() { p.open(route.Projects) },
 		Actions: func() {
-			widget.Segmented(filesOpen, []widget.Segment{{Value: "overview", Label: locales.ProjectOverview()}, {Value: "files", Label: locales.ProjectFiles()}})
 			ui.Show(widget.Narrow, func() {
+				widget.IconButton(icon.Folder, locales.ProjectFiles(), openFiles)
 				widget.IconButton(icon.Plus, locales.ProjectNewSession(), newSession)
 			}, func() {
+				widget.Button(locales.ProjectFiles(), widget.PlainButton, false, openFiles)
 				widget.Button(locales.ProjectNewSession(), widget.PrimaryButton, false, newSession)
 			})
 		},
@@ -411,39 +520,35 @@ func (p *Page) projectView(rt *ui.Router, rev *ui.Signal[uint64], id string) {
 			})
 		},
 	}, func() {
-		ui.Show(func() bool { return filesOpen.Get() == "files" }, func() {
-			viewer.View()
-		}, func() {
-			p.sessionHistory(sessions.Get, children.Get)
+		p.sessionHistory(sessions.Get, children.Get)
 
-			widget.Section("project", widget.SectionSpec{Title: locales.SectionProject()}, func() {
-				widget.Row("name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
-					ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(d.name.value, "my-app") })
-				})
-				ui.Show(managed.Get, func() {
-					widget.Row("path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { widget.ValueText(d.path.value, true) })
-				}, func() {
-					widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
-						ui.Row().Style(s.Width(widget.FieldW), s.Gap(8)).Children(func() {
-							pathField.View("~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
-							widget.Button(locales.ProjectBrowse(), widget.PlainButton, false, func() {
-								pr := project()
-								p.browser.Open(pr.MachineID, d.path.value.Peek(), func(path string) { d.path.value.Set(path) })
-							})
+		widget.Section("project", widget.SectionSpec{Title: locales.SectionProject()}, func() {
+			widget.Row("name", locales.FieldName(), locales.FieldProjectNameHelp(), func() {
+				ui.Row().Style(s.Width(widget.FieldW)).Children(func() { widget.TextField(d.name.value, "my-app") })
+			})
+			ui.Show(managed.Get, func() {
+				widget.Row("path", locales.FieldPath(), locales.ProjectManagedHelp(), func() { widget.ValueText(d.path.value, true) })
+			}, func() {
+				widget.Row("path", locales.FieldPath(), locales.FieldPathHelp(), func() {
+					ui.Row().Style(s.Width(widget.FieldW), s.Gap(8)).Children(func() {
+						pathField.View("~/src/my-app").Style(s.Font("monospace"), theme.FontSize(12))
+						widget.Button(locales.ProjectBrowse(), widget.PlainButton, false, func() {
+							pr := project()
+							p.browser.Open(pr.MachineID, d.path.value.Peek(), func(path string) { d.path.value.Set(path) })
 						})
 					})
 				})
-				widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
-					widget.TextArea(d.desc.value, "", 52)
-				})
 			})
+			widget.StackRow("desc", locales.FieldDesc(), locales.FieldProjectDescHelp(), func() {
+				widget.TextArea(d.desc.value, "", 52)
+			})
+		})
 
-			ui.Dynamic(func() {
-				name := project().Name
-				widget.Section("remove", widget.SectionSpec{}, func() {
-					widget.Row("remove", locales.RemoveTitle(name), locales.ProjectRemoveDetail(name), func() {
-						widget.Button(locales.ProjectRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
-					})
+		ui.Dynamic(func() {
+			name := project().Name
+			widget.Section("remove", widget.SectionSpec{}, func() {
+				widget.Row("remove", locales.RemoveTitle(name), locales.ProjectRemoveDetail(name), func() {
+					widget.Button(locales.ProjectRemove(), widget.RemoveButton, false, func() { p.askRemove(rt, id, name) })
 				})
 			})
 		})

@@ -134,18 +134,14 @@ func TestPage(t *testing.T) {
 	}
 }
 
-func TestFilesSection(t *testing.T) {
+func TestFilesButtonOpensFilesExplorer(t *testing.T) {
 	h := open(t, sample(), route.Project("prj_1"))
-	if h.tt.HasText("Choose a file") {
-		t.Fatal("file preview is visible before selecting Files")
+	if h.tt.HasText(locales.ProjectOverview()) {
+		t.Fatal("legacy Overview/Files segmented toggle should not render")
 	}
-	h.click(t, "Files")
-	if !h.tt.HasText("Read-only files in the saved project folder.") || !h.tt.HasText("Choose a file") {
-		t.Fatalf("files section is not shown: %q", h.tt.Texts())
-	}
-	h.click(t, "Overview")
-	if h.tt.HasText("Choose a file") {
-		t.Fatal("overview left the file preview visible")
+	h.click(t, locales.ProjectFiles())
+	if want := route.FilesAt("mac_1", "~/codes/solax"); h.rt.Location() != want {
+		t.Fatalf("Files button opened %q, want %q", h.rt.Location(), want)
 	}
 }
 

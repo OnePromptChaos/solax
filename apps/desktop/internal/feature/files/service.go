@@ -108,6 +108,26 @@ type Page struct {
 	paneCtx     map[string]paneTarget
 	paneSlots   map[string]string
 
+	// LSP diagnostics cache, active picker modal, and transient notices.
+	diagCache       map[fileKey]diagCacheEntry
+	diagReq         map[fileKey]uint64
+	diagRev         *ui.Signal[uint64]
+	lspActionSeq    map[string]uint64
+	lspHoverSeq     map[string]uint64
+	lspPicker       *ui.Signal[lspPickerState]
+	lspPickerQuery  *ui.Signal[string]
+	lspPickerIndex  *ui.Signal[int]
+	lspPickerReveal *ui.Signal[uint64]
+	lspNotice       *ui.Signal[lspNoticeState]
+	lspNoticeSeq    uint64
+
+	// Code quote picker modal state.
+	quoteHost         CodeQuoteHost
+	quotePicker       *ui.Signal[codeQuotePickerState]
+	quotePickerQuery  *ui.Signal[string]
+	quotePickerIndex  *ui.Signal[int]
+	quotePickerReveal *ui.Signal[uint64]
+
 	// Caches & request generations (mutated on main UI thread).
 	expanded  map[string]bool
 	dirCache  map[dirKey]dirState
@@ -140,12 +160,26 @@ func New(rem *remote.State, open, openTab func(loc string), activeProject func()
 		diffSideOpen:   ui.NewSignal(false),
 		diffSidePick:   ui.NewSignal(""),
 		diffSideRatio:  ui.NewSignal(float32(0.5)),
-		editors:        NewCodeViewHost(),
-		jumps:          NewJumpStack(),
-		jumpSeq:        ui.NewSignal(uint64(0)),
-		vimHandlers:    map[string]*vimBinding{},
-		paneCtx:        map[string]paneTarget{},
-		paneSlots:      map[string]string{},
+		editors:         NewCodeViewHost(),
+		jumps:           NewJumpStack(),
+		jumpSeq:         ui.NewSignal(uint64(0)),
+		vimHandlers:     map[string]*vimBinding{},
+		paneCtx:         map[string]paneTarget{},
+		paneSlots:       map[string]string{},
+		diagCache:       map[fileKey]diagCacheEntry{},
+		diagReq:         map[fileKey]uint64{},
+		diagRev:         ui.NewSignal(uint64(0)),
+		lspActionSeq:    map[string]uint64{},
+		lspHoverSeq:     map[string]uint64{},
+		lspPicker:       ui.NewSignalFunc(lspPickerState{}, nil),
+		lspPickerQuery:  ui.NewSignal(""),
+		lspPickerIndex:  ui.NewSignal(0),
+		lspPickerReveal:   ui.NewSignal(uint64(0)),
+		lspNotice:         ui.NewSignal(lspNoticeState{}),
+		quotePicker:       ui.NewSignalFunc(codeQuotePickerState{}, nil),
+		quotePickerQuery:  ui.NewSignal(""),
+		quotePickerIndex:  ui.NewSignal(0),
+		quotePickerReveal: ui.NewSignal(uint64(0)),
 		expanded:       map[string]bool{},
 		dirCache:       map[dirKey]dirState{},
 		dirReq:         map[dirKey]uint64{},
@@ -193,6 +227,18 @@ func (p *Page) Reset() {
 	clear(p.vimHandlers)
 	clear(p.paneCtx)
 	clear(p.paneSlots)
+	clear(p.diagCache)
+	clear(p.diagReq)
+	clear(p.lspActionSeq)
+	clear(p.lspHoverSeq)
+	p.diagRev.Update(func(n uint64) uint64 { return n + 1 })
+	p.lspPicker.Set(lspPickerState{})
+	p.lspPickerQuery.Set("")
+	p.lspPickerIndex.Set(0)
+	p.lspNotice.Set(lspNoticeState{})
+	p.quotePicker.Set(codeQuotePickerState{})
+	p.quotePickerQuery.Set("")
+	p.quotePickerIndex.Set(0)
 	clear(p.expanded)
 	clear(p.dirCache)
 	clear(p.dirReq)
@@ -281,6 +327,17 @@ func (p *Page) releasePane(paneKey string) {
 	p.editors.Delete(paneKey)
 	delete(p.vimHandlers, paneKey)
 	delete(p.paneCtx, paneKey)
+	delete(p.lspActionSeq, paneKey)
+	delete(p.lspHoverSeq, paneKey)
+	if cur := p.lspPicker.Peek(); cur.open && cur.paneKey == paneKey {
+		p.lspPicker.Set(lspPickerState{seq: cur.seq})
+	}
+	if cur := p.lspNotice.Peek(); cur.message != "" && cur.paneKey == paneKey {
+		p.lspNotice.Set(lspNoticeState{})
+	}
+	if cur := p.quotePicker.Peek(); cur.open && cur.paneKey == paneKey {
+		p.quotePicker.Set(codeQuotePickerState{seq: cur.seq})
+	}
 	for slot, mapped := range p.paneSlots {
 		if mapped == paneKey {
 			delete(p.paneSlots, slot)
@@ -647,6 +704,11 @@ func (p *Page) ensureFileLoaded(machineID, path string, force bool) {
 			return
 		}
 		if cur.loaded && cur.status != statusOffline {
+			if cur.result.Kind == "text" && !cur.result.TooLarge {
+				if d := p.diagCache[key]; !d.loaded && !d.loading {
+					p.fetchDiagnostics(machineID, path)
+				}
+			}
 			return
 		}
 		if cur.status == statusOffline {
@@ -741,6 +803,9 @@ func (p *Page) loadFile(machineID, path string, more bool) {
 			next.errText = ""
 			p.fileCache[key] = next
 			p.bump()
+			if res.Kind == "text" && !res.TooLarge {
+				p.fetchDiagnostics(machineID, path)
+			}
 		}, err
 	}, func(err error) {
 		if p.fileReq[key] != reqID {
@@ -940,13 +1005,32 @@ func (p *Page) setPaneContext(paneKey, paneSlot, machineID, filePath string, inP
 	}
 }
 
-func (p *Page) vimInputHandler(paneKey string) func(editor.InputEvent) bool {
+func (p *Page) codeInputHandler(paneKey string) func(editor.InputEvent) bool {
 	return func(ev editor.InputEvent) bool {
-		if !p.vimMode.Peek() {
-			return false
-		}
 		st := p.editors.State(paneKey)
 		if st == nil {
+			return false
+		}
+		// Standard IDE shortcuts work in both Vim and non-Vim modes.
+		if ev.Kind == editor.InputKeyDown && st.Focused() && !st.PopupShown() {
+			switch {
+			case ev.Key == ui.KeyL && ev.Mods == ui.Cmd:
+				if p.canAttachCodeQuote() {
+					p.openCodeQuotePicker(paneKey)
+					return true
+				}
+			case ev.Key == ui.KeyF12 && ev.Mods == ui.Shift:
+				p.requestReferences(paneKey, st.Cursor())
+				return true
+			case ev.Key == ui.KeyF12 && ev.Mods == ui.Cmd:
+				p.requestImplementation(paneKey, st.Cursor())
+				return true
+			case ev.Key == ui.KeyO && ev.Mods == ui.Cmd|ui.Shift:
+				p.requestSymbols(paneKey)
+				return true
+			}
+		}
+		if !p.vimMode.Peek() {
 			return false
 		}
 		b := p.vimHandlers[paneKey]
@@ -954,8 +1038,13 @@ func (p *Page) vimInputHandler(paneKey string) func(editor.InputEvent) bool {
 			b = &vimBinding{
 				st: st,
 				h: NewVimHandler(st, VimActions{
-					OnJumpBack:    func() { p.jumpBack(paneKey) },
-					OnJumpForward: func() { p.jumpForward(paneKey) },
+					OnDefinition:     func(offset int) { p.requestDefinition(paneKey, offset) },
+					OnReferences:     func(offset int) { p.requestReferences(paneKey, offset) },
+					OnImplementation: func(offset int) { p.requestImplementation(paneKey, offset) },
+					OnHover:          func(offset int) { p.requestHoverAt(paneKey, offset, true) },
+					OnSymbols:        func() { p.requestSymbols(paneKey) },
+					OnJumpBack:       func() { p.jumpBack(paneKey) },
+					OnJumpForward:    func() { p.jumpForward(paneKey) },
 				}),
 			}
 			p.vimHandlers[paneKey] = b

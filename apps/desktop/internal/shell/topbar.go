@@ -112,7 +112,7 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 				)
 				setBtn.Style(s.Dynamic(func() s.Attr {
 					pal := theme.For()
-					if mainPath() == route.Settings {
+					if (sh.settingsOpen != nil && sh.settingsOpen()) || mainPath() == route.Settings {
 						return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
 					}
 					return s.TextColor(pal.TextMuted)

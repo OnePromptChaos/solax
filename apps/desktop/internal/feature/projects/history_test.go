@@ -100,8 +100,8 @@ func TestProjectSessionHistory(t *testing.T) {
 		t.Fatalf("opened tabs %q, panel %q", selected, h.opened)
 	}
 	h.click(t, locales.ProjectFiles())
-	if h.tt.HasText("Report on tests") || !h.tt.HasText(locales.ProjectFilesChoose()) {
-		t.Fatalf("switching to files left sessions visible: %q", h.tt.Texts())
+	if want := route.FilesAt("mac_1", "~/codes/solax"); h.rt.Location() != want {
+		t.Fatalf("clicking Files opened %q, want %q", h.rt.Location(), want)
 	}
 }
 

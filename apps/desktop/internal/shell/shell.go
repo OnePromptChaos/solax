@@ -116,9 +116,13 @@ type Shell struct {
 	handlers map[string]func()
 	edges    []func(loc string)
 
-	sendNote func(loc, title, body string)
-	setBadge func(n int)
-	badge    int
+	sendNote       func(loc, title, body string)
+	setBadge       func(n int)
+	badge          int
+	openSettings   func(section string)
+	toggleSettings func()
+	closeSettings  func()
+	settingsOpen   func() bool
 }
 
 func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
@@ -147,7 +151,13 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	theme.Set(l.Theme)
 	theme.SetFontSize(l.FontSize)
 	sh.restore()
-	sh.Handle("settings.open", func() { sh.Open(route.Settings) })
+	sh.Handle("settings.open", func() {
+		if sh.toggleSettings != nil {
+			sh.toggleSettings()
+			return
+		}
+		sh.Open(route.Settings)
+	})
 	sh.Handle("nav.home", func() { sh.Open(route.Home) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
 	sh.Handle("panel.toggle", sh.togglePanel)
@@ -236,6 +246,34 @@ func (sh *Shell) hasPage(pattern string) bool {
 
 func (sh *Shell) SetChangeCount(fn func() int) { sh.changeCount = fn }
 
+// SetSettingsHandler routes /settings navigations to a floating Settings modal
+// instead of opening a workbench tab.
+func (sh *Shell) SetSettingsHandler(open func(section string), toggle, closeFn func(), isOpen func() bool) {
+	sh.openSettings = open
+	sh.toggleSettings = toggle
+	sh.closeSettings = closeFn
+	sh.settingsOpen = isOpen
+	if open != nil {
+		sh.stripSettingsTabs()
+	}
+}
+
+func (sh *Shell) stripSettingsTabs() {
+	tabs := slices.DeleteFunc(slices.Clone(sh.tabs.Peek()), func(loc string) bool {
+		return pathOf(loc) == route.Settings
+	})
+	if !slices.Equal(tabs, sh.tabs.Peek()) {
+		sh.tabs.Set(tabs)
+	}
+	if rt := sh.main.Peek(); rt != nil && pathOf(ui.Untrack(rt.Location)) == route.Settings {
+		next := route.Home
+		if len(tabs) > 0 {
+			next = tabs[len(tabs)-1]
+		}
+		rt.Replace(next)
+	}
+}
+
 func (sh *Shell) TogglePanelRoute(loc string) {
 	if cur, shown := sh.panel.peekLocation(); shown && pathOf(cur) == pathOf(loc) {
 		sh.panel.close()
@@ -293,6 +331,13 @@ func (sh *Shell) OnRoute(fn func(loc string)) { sh.edges = append(sh.edges, fn) 
 func (sh *Shell) OnNewTab(fn func()) { sh.onNewTab = fn }
 
 func (sh *Shell) Open(loc string) {
+	if pathOf(loc) == route.Settings && sh.openSettings != nil {
+		sh.openSettings(route.SettingsSectionOf(loc))
+		return
+	}
+	if sh.closeSettings != nil {
+		sh.closeSettings()
+	}
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
 		return
@@ -308,10 +353,20 @@ func (sh *Shell) OpenPanel(loc string) {
 		sh.Open(loc)
 		return
 	}
+	if sh.closeSettings != nil {
+		sh.closeSettings()
+	}
 	sh.panel.open(loc)
 }
 
 func (sh *Shell) Replace(loc string) {
+	if pathOf(loc) == route.Settings && sh.openSettings != nil {
+		sh.openSettings(route.SettingsSectionOf(loc))
+		return
+	}
+	if sh.closeSettings != nil {
+		sh.closeSettings()
+	}
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
 		return
@@ -361,13 +416,13 @@ func (sh *Shell) paneOf(loc string) Pane {
 func (sh *Shell) restore() {
 	var p place
 	sh.store.ReadProfile(placeSection, &p)
-	if p.Location == "" || pathOf(p.Location) == route.Chat {
+	if p.Location == "" || pathOf(p.Location) == route.Chat || (sh.openSettings != nil && pathOf(p.Location) == route.Settings) {
 		p.Location = route.Home
 	}
 	clear(sh.promoted)
 	tabs := slices.DeleteFunc(slices.Clone(p.Tabs), func(loc string) bool {
 		path := pathOf(loc)
-		return path == "" || path == route.Chat || path == route.Home
+		return path == "" || path == route.Chat || path == route.Home || (sh.openSettings != nil && path == route.Settings)
 	})
 	if pathOf(p.Location) != route.Home && !slices.Contains(tabs, p.Location) {
 		tabs = append(tabs, p.Location)
@@ -395,6 +450,9 @@ func (sh *Shell) persistPlace() {
 }
 
 func (sh *Shell) SwitchProfile() {
+	if sh.closeSettings != nil {
+		sh.closeSettings()
+	}
 	sh.banner.Set("")
 	sh.errLoc, sh.last = "", place{}
 	sh.restore()
