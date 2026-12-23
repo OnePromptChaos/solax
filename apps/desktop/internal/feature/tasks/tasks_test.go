@@ -413,15 +413,12 @@ func TestLineageBarsOpenParentAndWorker(t *testing.T) {
 	snap.Tasks = append([]protocol.Task{worker, parent}, snap.Tasks...)
 
 	f := open(t, &snap, route.Task("tsk_114"), 1240, 820)
-	for _, want := range []string{locales.TaskWorkers(), "T-115", "Implement worker changes"} {
-		if !f.tt.HasText(want) {
-			t.Fatalf("parent missing %q: %q", want, f.tt.Texts())
-		}
+	if f.tt.HasText(locales.TaskWorkers()) || f.tt.HasText("Implement worker changes") {
+		t.Fatalf("parent session should not show top Workers strip: %q", f.tt.Texts())
 	}
-	f.click(t, "T-115 · Implement worker changes")
-	if f.rt.Location() != route.Task("tsk_115") {
-		t.Fatalf("worker pill opened %q, want %q", f.rt.Location(), route.Task("tsk_115"))
-	}
+
+	f.rt.Replace(route.Task("tsk_115"))
+	f.tt.Frame()
 	for _, want := range []string{locales.ParentSession(), "T-114", "Main coordination session"} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("worker missing %q: %q", want, f.tt.Texts())

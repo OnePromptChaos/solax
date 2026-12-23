@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,7 +18,147 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const maxTabs = 12
+const (
+	maxTabs = 12
+
+	tabHeight        float32 = 26
+	tabMaxWidth      float32 = 180
+	tabMinWidth      float32 = 64
+	tabGap           float32 = 4
+	tabBarPadX       float32 = 16
+	tabBarGap        float32 = 6
+	tabBarFallbackW  float32 = 900
+	tabExpandedMaxH  float32 = 104
+	tabLabelFont     float32 = 12
+	tabChromeWidth   float32 = 54
+	tabNewBtnReserve float32 = 30
+	tabFoldReserve   float32 = 68
+)
+
+type tabBarLayout struct {
+	all         []string
+	visible     []int
+	overflow    bool
+	hiddenCount int
+}
+
+func tabBarLayoutEqual(a, b tabBarLayout) bool {
+	return a.overflow == b.overflow &&
+		a.hiddenCount == b.hiddenCount &&
+		slices.Equal(a.all, b.all) &&
+		slices.Equal(a.visible, b.visible)
+}
+
+func estimateTabWidth(title string, measure func(string) float32) float32 {
+	w := float32(math.Ceil(float64(measure(title)))) + tabChromeWidth
+	if w < tabMinWidth {
+		return tabMinWidth
+	}
+	if w > tabMaxWidth {
+		return tabMaxWidth
+	}
+	return w
+}
+
+// computeTabLayout decides whether all tabs fit cleanly in one row or must fold.
+// When folded, the visible slice never clips a tab and always includes the active tab.
+func computeTabLayout(barW float32, tabs []string, widths []float32, cur string, hasNewTab bool) tabBarLayout {
+	n := len(tabs)
+	if n == 0 {
+		return tabBarLayout{}
+	}
+	if barW <= 0 {
+		barW = tabBarFallbackW
+	}
+	all := slices.Clone(tabs)
+	newReserve := float32(0)
+	if hasNewTab {
+		newReserve = tabNewBtnReserve + tabBarGap
+	}
+	availSingle := max(barW-tabBarPadX-newReserve, tabMaxWidth)
+
+	var totalW float32
+	for i, w := range widths {
+		if i > 0 {
+			totalW += tabGap
+		}
+		totalW += w
+	}
+	if n == 1 || totalW <= availSingle {
+		vis := make([]int, n)
+		for i := range n {
+			vis[i] = i
+		}
+		return tabBarLayout{all: all, visible: vis}
+	}
+
+	pinnedReserve := tabFoldReserve + tabBarGap
+	if hasNewTab {
+		pinnedReserve += tabNewBtnReserve
+	}
+	availFolded := max(barW-tabBarPadX-pinnedReserve, tabMaxWidth)
+
+	activeIdx := slices.IndexFunc(tabs, func(loc string) bool { return sameTab(cur, loc) })
+
+	// Check if the active tab fits naturally in the left prefix.
+	prefixFitsActive := false
+	if activeIdx >= 0 {
+		var used float32
+		for i := 0; i <= activeIdx; i++ {
+			if i > 0 {
+				used += tabGap
+			}
+			used += widths[i]
+		}
+		prefixFitsActive = used <= availFolded
+	}
+
+	var visible []int
+	if activeIdx < 0 || prefixFitsActive {
+		var used float32
+		for i := 0; i < n; i++ {
+			add := widths[i]
+			if len(visible) > 0 {
+				add += tabGap
+			}
+			if len(visible) > 0 && used+add > availFolded {
+				break
+			}
+			used += add
+			visible = append(visible, i)
+		}
+	} else {
+		// Reserve space for the active tab so it stays visible even when late in the list.
+		activeW := widths[activeIdx]
+		var used float32
+		for i := 0; i < n; i++ {
+			if i == activeIdx {
+				continue
+			}
+			add := widths[i]
+			if len(visible) > 0 {
+				add += tabGap
+			}
+			if used+add+tabGap+activeW > availFolded {
+				break
+			}
+			used += add
+			visible = append(visible, i)
+		}
+		visible = append(visible, activeIdx)
+	}
+
+	hidden := n - len(visible)
+	if hidden <= 0 {
+		return tabBarLayout{all: all, visible: visible}
+	}
+	return tabBarLayout{
+		all:         all,
+		visible:     visible,
+		overflow:    true,
+		hiddenCount: hidden,
+	}
+}
 
 type tabInfo struct {
 	title string
@@ -152,54 +294,165 @@ func (sh *Shell) Tabs() []string { return slices.Clone(sh.tabs.Peek()) }
 
 func (sh *Shell) tabBar(remRev *ui.Signal[uint64]) {
 	ui.Show(func() bool { return len(sh.tabs.Get()) > 0 }, func() {
-		ui.Row().Key("tabs").Style(
-			s.Height(widget.WorkbenchBar), s.NoShrink(true), s.Align(s.Center), s.Padding(4, 10, 0, 10), s.Gap(4),
-			s.Background(theme.Chrome),
-			s.Overflow(s.ClipX),
-		).Children(func() {
-			sh.tabPills(remRev)
-			ui.Spacer()
+		ctx := ui.Current()
+		ui.Column().Key("tabs-wrap").Style(s.NoShrink(true), s.Background(theme.Panel)).Children(func() {
+			bar := ui.Row().Key("tabs").Style(
+				s.Width(s.Fill), s.Padding(4, 8), s.Gap(tabBarGap), s.Align(s.Start), s.NoShrink(true),
+			)
+			size := bar.Size()
+			layout := ui.NewMemoFunc(func() tabBarLayout {
+				_ = remRev.Get()
+				cur := sh.main.Get().Location()
+				tabs := sh.tabs.Get()
+				font := s.FontSize(theme.FontPoints(tabLabelFont))
+				measure := func(title string) float32 {
+					return ctx.ShapeText(title, font, 0).Width
+				}
+				widths := make([]float32, len(tabs))
+				for i, loc := range tabs {
+					widths[i] = estimateTabWidth(sh.tabMeta(loc).title, measure)
+				}
+				return computeTabLayout(size.Get().Width, tabs, widths, cur, sh.onNewTab != nil)
+			}, tabBarLayoutEqual)
+
+			ui.Watch(func() bool { return layout.Get().overflow }, func(over, _ bool) {
+				if !over && sh.tabsExpanded.Peek() {
+					sh.tabsExpanded.Set(false)
+				}
+			})
+
+			bar.Children(func() {
+				ui.Dynamic(func() {
+					_ = remRev.Get()
+					cur := sh.main.Get().Location()
+					lay := layout.Get()
+					expanded := lay.overflow && sh.tabsExpanded.Get()
+
+					if expanded {
+						ui.ScrollView().Key("tabs-expanded").Style(
+							s.Grow(1), s.MinWidth(0), s.MaxHeight(tabExpandedMaxH),
+						).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(tabGap), s.Wrap(true), s.Align(s.Center)).Children(func() {
+								for _, loc := range lay.all {
+									sh.tabPill(loc, sameTab(cur, loc), true)
+								}
+							})
+						})
+					} else {
+						ui.Row().Key("tabs-folded").Style(
+							s.Grow(1), s.MinWidth(0), s.Height(tabHeight), s.Gap(tabGap), s.Align(s.Center), s.Overflow(s.ClipX),
+						).Children(func() {
+							for _, idx := range lay.visible {
+								loc := lay.all[idx]
+								sh.tabPill(loc, sameTab(cur, loc), true)
+							}
+						})
+					}
+
+					if lay.overflow || sh.onNewTab != nil {
+						ui.Row().Key("tabs-actions").Style(
+							s.Height(tabHeight), s.Gap(4), s.Align(s.Center), s.NoShrink(true),
+						).Children(func() {
+							if lay.overflow {
+								ui.Box().Style(s.Width(1), s.Height(14), s.Background(theme.Divider), s.NoShrink(true))
+								sh.tabFoldToggle(len(lay.all), lay.hiddenCount, expanded)
+							}
+							if sh.onNewTab != nil {
+								sh.newTabButton()
+							}
+						})
+					}
+				})
+			})
+			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 		})
 	})
 }
 
-func (sh *Shell) tabPills(remRev *ui.Signal[uint64]) {
-	ui.Dynamic(func() {
-		_ = remRev.Get()
-		cur := sh.main.Get().Location()
-		tabs := sh.tabs.Get()
-		for _, loc := range tabs {
-			active := sameTab(cur, loc)
-			sh.tabPill(loc, active, true)
-		}
-		if sh.onNewTab != nil {
-			widget.IconButton(icon.Plus, locales.ProjectNewSession(), sh.onNewTab)
-		}
+func (sh *Shell) tabFoldToggle(total, hidden int, expanded bool) {
+	label := locales.TabsShowAll(total)
+	textLabel := fmt.Sprintf("+%d", hidden)
+	rot := float32(90)
+	if expanded {
+		label = locales.TabsCollapse()
+		textLabel = locales.TabsFold()
+		rot = -90
+	}
+	ui.ButtonBase().Key("tabs-fold-toggle").Label(label).Tooltip(label).Style(
+		s.Height(24), s.Padding(0, 7), s.Gap(4), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if expanded {
+				return s.Of(
+					s.Background(pal.Accent.Alpha(0.14)),
+					s.TextColor(pal.Accent),
+					s.Hover(s.Background(pal.Accent.Alpha(0.24))),
+				)
+			}
+			return s.Of(
+				s.Background(pal.Chip),
+				s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Chevron).Style(s.Width(9), s.Height(9), s.Rotate(rot), s.NoShrink(true))
+		ui.Text(textLabel).Style(theme.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true))
+	}).OnClick(func() {
+		sh.tabsExpanded.Set(!sh.tabsExpanded.Peek())
 	})
+}
+
+func (sh *Shell) newTabButton() {
+	ui.ButtonBase().Key("tab-new").Label(locales.ProjectNewSession()).Tooltip(locales.ProjectNewSession()).Style(
+		s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return s.Of(
+				s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Plus).Style(s.Width(13), s.Height(13))
+	}).OnClick(sh.onNewTab)
 }
 
 func (sh *Shell) tabPill(loc string, active, canClose bool) {
 	info := sh.tabMeta(loc)
 	target := loc
 	ui.Row().Key("tab-"+loc).Style(
-		s.Height(26), s.MaxWidth(220), s.Radius(7), s.NoShrink(true), s.Align(s.Center),
+		s.Height(tabHeight), s.MaxWidth(tabMaxWidth), s.Radius(6), s.NoShrink(true),
+		s.Align(s.Center), s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active {
-				return s.Of(s.Background(pal.ActiveTab), s.TextColor(pal.Text))
+				return s.Of(
+					s.Background(pal.Card),
+					s.BorderWidth(1), s.BorderColor(pal.Divider),
+					s.TextColor(pal.Text),
+				)
 			}
 			return s.Of(
-				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
+				s.Background(s.Transparent),
+				s.BorderWidth(1), s.BorderColor(s.Transparent),
+				s.TextColor(pal.TextMuted),
 				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
 			)
 		}),
 	).Children(func() {
-		padRight := float32(10)
+		if active {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(2),
+				s.Background(theme.Accent),
+			)
+		}
+		padRight := float32(8)
 		if canClose {
 			padRight = 4
 		}
 		ui.ButtonBase().Key("sel-"+loc).Label(info.title).Role(ui.RoleTab).Selected(active).Style(
-			s.Height(26), s.Padding(0, padRight, 0, 10), s.Gap(7), s.Radius(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
+			s.Height(tabHeight), s.Padding(0, padRight, 0, 8), s.Gap(6), s.Radius(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
 				col := pal.TextMuted
@@ -224,7 +477,7 @@ func (sh *Shell) tabPill(loc string, active, canClose bool) {
 				weight = s.FontWeight(500)
 			}
 			ui.Text(info.title).Style(
-				theme.FontSize(12.5), weight, s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				theme.FontSize(tabLabelFont), weight, s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 		}).OnClick(func() {
 			if sh.Location() != target {

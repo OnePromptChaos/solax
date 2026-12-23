@@ -645,10 +645,10 @@ func (p *Page) diffSideFilePane(
 					)
 				})
 
-				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
+				ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					if snap.filePath != "" {
 						if isCode {
-							widget.IconButton(icon.Search, locales.FilesFind(), func() {
+							fileIconButton("side-find", icon.Search, locales.FilesFind(), false, func() {
 								if st := p.editors.State(sidePaneKey); st != nil {
 									st.Run(editor.Find)
 								}
@@ -656,11 +656,11 @@ func (p *Page) diffSideFilePane(
 						}
 						p.fileFormatToolbar("side-", snap.filePath, snap.docKind, snap.mdPreviewOn)
 						p.fileCopyToolbar(snap.machineID, snap.filePath, snap.absPath, snap.docKind, snap.hasContent, copied, copyText, true)
-						widget.IconButton(icon.Promote, locales.PromoteToTab(), func() {
+						fileIconButton("side-promote", icon.Promote, locales.PromoteToTab(), false, func() {
 							p.openFile(snap.machineID, snap.filePath)
 						})
 					}
-					widget.IconButton(icon.Close, locales.Close(), func() {
+					fileIconButton("side-close", icon.Close, locales.Close(), false, func() {
 						p.diffSideOpen.Set(false)
 					})
 				})
@@ -878,7 +878,7 @@ func formatDiffLineNum(n int) string {
 
 func inlineModeSwitch(key, leftLabel string, leftActive func() bool, onLeft func(), rightLabel string, rightActive func() bool, onRight func()) {
 	ui.Row().Key(key).Style(
-		s.Padding(2), s.Gap(2), s.Radius(7), s.Background(theme.Chip), s.NoShrink(true), s.Align(s.Center),
+		s.Padding(2), s.Gap(2), s.Radius(6), s.Background(theme.Chip), s.NoShrink(true), s.Align(s.Center),
 	).Children(func() {
 		segBtn(key+"-l", leftLabel, leftActive, onLeft)
 		segBtn(key+"-r", rightLabel, rightActive, onRight)
@@ -887,7 +887,7 @@ func inlineModeSwitch(key, leftLabel string, leftActive func() bool, onLeft func
 
 func segBtn(key, label string, active func() bool, onClick func()) {
 	ui.ButtonBase().Key(key).Label(label).Style(
-		s.Height(22), s.Padding(0, 8), s.Radius(5), s.Align(s.Center), s.NoShrink(true),
+		s.Height(20), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if active() {

@@ -408,11 +408,14 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 		t.Fatalf("diff lines missing beside file: %q", tt.Texts())
 	}
 
-	// Verify left diff sits strictly to the left of right file editor.
+	// Verify left diff sits strictly to the left of right file editor, with no 3rd Read-only bar.
 	diffRect, okDiff := tt.Find("oldAppLine")
-	fileRect, okFile := tt.Find(locales.ProjectFilesReadOnly())
+	fileRect, okFile := tt.Find(locales.PromoteToTab())
 	if !okDiff || !okFile || diffRect.X+diffRect.W > fileRect.X {
 		t.Fatalf("expected diff on left and file on right: diff=%+v file=%+v", diffRect, fileRect)
+	}
+	if tt.HasText(locales.ProjectFilesReadOnly()) {
+		t.Fatalf("unexpected legacy Read-only metadata bar rendered: %q", tt.Texts())
 	}
 
 	// Verify draggable split divider resizes panes and double-click resets to 50/50.
@@ -1090,6 +1093,113 @@ func TestFileViewSwitchingAcrossTaskTabsDoesNotShowStaleFile(t *testing.T) {
 	}
 	if ink := codeViewInkPixels(tt.Image()); ink == 0 {
 		t.Fatal("expected alpha.go editor to repaint after returning from another tab")
+	}
+
+	checkFilesClean(t, tt)
+}
+
+func TestUnifiedTwoBarFileHeaderAndConditionalNotice(t *testing.T) {
+	agentsSrc := "# Repository Guidelines\n\nDesign a solid architecture easy to extend and scale.\n\n* Use Simplified Technical English.\n* Use conventional commits.\n"
+	truncatedSrc := "package lsp\n\n// Manager coordinates workspace language servers.\ntype Manager struct{}\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			var req protocol.FileReadRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if strings.HasSuffix(req.Path, "AGENTS.md") {
+				_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+					AbsolutePath: "/Users/austie/codes/OnePromptChaos/solax/AGENTS.md",
+					Kind:         "text",
+					MimeType:     "text/markdown",
+					Size:         443,
+					Permissions:  "-rw-r--r--",
+					Content:      agentsSrc,
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/Users/austie/codes/OnePromptChaos/solax/internal/lsp/manager.go",
+				Kind:         "text",
+				MimeType:     "text/x-go",
+				Size:         1048576,
+				Permissions:  "-rw-r--r--",
+				Content:      truncatedSrc,
+				Truncated:    true,
+				NextOffset:   int64(len(truncatedSrc)),
+			})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{
+				IsRepo: true,
+				Root:   "/Users/austie/codes/OnePromptChaos/solax",
+				Branch: "main",
+				Changes: []protocol.GitFileChange{
+					{Path: "AGENTS.md", Status: "M", Additions: 2, Deletions: 1},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}},
+	})
+	p := New(rem, nil, nil, func() (protocol.Project, bool) {
+		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}, true
+	})
+	p.loadGitStatus("mch_1", "/Users/austie/codes/OnePromptChaos/solax")
+
+	rt := ui.NewRouter(route.FileTab("mch_1", "/Users/austie/codes/OnePromptChaos/solax/AGENTS.md"))
+	tt := ui.NewTester(func() { rt.View(func(r *ui.Route) { p.FileView(r) }) }, 1040, 680)
+	defer tt.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if tt.HasText("Repository Guidelines") && tt.HasText("443 B") && tt.HasText(locales.FilesDiffShort()) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !tt.HasText("443 B") || !tt.HasText("›") || !tt.HasText("AGENTS.md") {
+		t.Fatalf("expected compact breadcrumb separator, filename, and inline size 443 B: %q", tt.Texts())
+	}
+	if tt.HasText(locales.ProjectFilesReadOnly()) {
+		t.Fatalf("permanent Read-only metadata bar must be removed: %q", tt.Texts())
+	}
+	// Uniform 24x24 icon buttons for Copy content and Copy path (no bulky text pills).
+	copyPathRect, okPath := tt.Find(locales.FilesCopyPath())
+	copyContentRect, okContent := tt.Find(locales.FilesCopyContent())
+	if !okPath || !okContent || copyPathRect.W != 24 || copyPathRect.H != 24 || copyContentRect.W != 24 || copyContentRect.H != 24 {
+		t.Fatalf("expected uniform 24x24 copy icon buttons: path=%+v content=%+v", copyPathRect, copyContentRect)
+	}
+	// Subtle Diff pill is present and clickable.
+	if _, ok := tt.Find(locales.FilesViewDiff()); !ok {
+		t.Fatalf("expected subtle Diff badge in header: %q", tt.Texts())
+	}
+	// Clicking Copy path copies absolute path and switches label to Copied.
+	if err := tt.Click(locales.FilesCopyPath()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find(locales.FilesCopied()); !ok {
+		t.Fatalf("expected Copied tooltip after clicking Copy path: %q", tt.Texts())
+	}
+
+	// Navigating to a truncated file shows the thin conditional Load more notice bar.
+	rt.Push(route.FileTab("mch_1", "/Users/austie/codes/OnePromptChaos/solax/internal/lsp/manager.go"))
+	waitCode(t, drain, tt, p, "file-main", "type Manager struct")
+	if !tt.HasText(locales.ProjectBrowseLoadMore()) {
+		t.Fatalf("expected conditional truncated notice bar with Load more: %q", tt.Texts())
+	}
+	if tt.HasText(locales.ProjectFilesReadOnly()) {
+		t.Fatalf("unexpected permanent Read-only chip on truncated file: %q", tt.Texts())
 	}
 
 	checkFilesClean(t, tt)

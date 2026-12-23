@@ -1167,3 +1167,141 @@ func TestFileTabReusesSlotAcrossLineJumps(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
+
+func TestComputeTabLayoutAlwaysIncludesActiveTab(t *testing.T) {
+	tabs := []string{"t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"}
+	widths := []float32{160, 160, 160, 110, 120, 110, 100, 100, 110, 130}
+
+	// Narrow bar with active tab at the end must fold, hide excess tabs, and keep active tab visible.
+	lay := computeTabLayout(520, tabs, widths, "t9", true)
+	if !lay.overflow || lay.hiddenCount <= 0 {
+		t.Fatalf("expected overflow at 520px: %+v", lay)
+	}
+	if !slices.Contains(lay.visible, 9) {
+		t.Fatalf("active tab 9 missing from visible slice: %v", lay.visible)
+	}
+	// Very wide bar fits all tabs on one row with zero overflow.
+	wide := computeTabLayout(2200, tabs, widths, "t9", true)
+	if wide.overflow || wide.hiddenCount != 0 || len(wide.visible) != len(tabs) {
+		t.Fatalf("expected no overflow at 2200px: %+v", wide)
+	}
+	// Fallback width (0) remains non-empty and includes active tab.
+	zero := computeTabLayout(0, tabs, widths, "t9", true)
+	if !slices.Contains(zero.visible, 9) {
+		t.Fatalf("active tab missing on 0-width fallback: %+v", zero)
+	}
+}
+
+func TestFoldableMultiRowTabBar(t *testing.T) {
+	sh := newShell(profileStore())
+	sh.sidebarHidden.Set(true)
+	sh.AddSidebarView(SidebarView{
+		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
+		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	})
+	sh.Add(Main, route.File, sample("File"))
+	newTabClicks := 0
+	sh.OnNewTab(func() { newTabClicks++ })
+
+	tt := ui.NewTester(sh.View, 720, 640)
+	defer tt.Close()
+	tt.Frame()
+
+	// Open 10 distinct file tabs so they overflow 720px width, with AGENTS.md active last.
+	names := []string{
+		"alpha_long_module.go",
+		"beta_service_impl.go",
+		"gamma_handler_rpc.go",
+		"delta_router.go",
+		"solax.go",
+		"new_project.go",
+		"projects.go",
+		"go.mod",
+		"lsp.go",
+		"AGENTS.md",
+	}
+	for _, name := range names {
+		sh.Open(route.FileTab("m1", "/repo/"+name))
+	}
+	tt.Frame()
+	tt.Frame() // Allow bar.Size() layout pass to settle.
+
+	// (a) Folded at 720px: active tab, +N expand toggle, and pinned + are all visible and unclipped.
+	if sh.tabsExpanded.Peek() {
+		t.Fatal("expected tab bar to start folded")
+	}
+	activeRect, okActive := tt.Find("AGENTS.md")
+	if !okActive || activeRect.W <= 0 {
+		t.Fatalf("active tab AGENTS.md not visible when folded: %+v texts=%q", activeRect, tt.Texts())
+	}
+	toggleLabel := locales.TabsShowAll(len(names))
+	foldRect, okFold := tt.Find(toggleLabel)
+	if !okFold || foldRect.W <= 0 {
+		t.Fatalf("expand toggle %q missing when folded: texts=%q", toggleLabel, tt.Texts())
+	}
+	newRect, okNew := tt.Find(locales.ProjectNewSession())
+	if !okNew || newRect.W <= 0 || newRect.X+newRect.W > 720 {
+		t.Fatalf("pinned + button missing or clipped at 720px: rect=%+v", newRect)
+	}
+	if activeRect.X+activeRect.W > foldRect.X+1 {
+		t.Fatalf("active tab overlaps fold toggle: active=%+v fold=%+v", activeRect, foldRect)
+	}
+	if err := tt.Click(locales.ProjectNewSession()); err != nil {
+		t.Fatalf("click pinned +: %v", err)
+	}
+	if newTabClicks != 1 {
+		t.Fatalf("newTabClicks = %d, want 1", newTabClicks)
+	}
+
+	// (b) Clicking +N expands into multiple rows showing every tab without clipping.
+	if err := tt.Click(toggleLabel); err != nil {
+		t.Fatalf("click expand toggle: %v", err)
+	}
+	tt.Frame()
+	if !sh.tabsExpanded.Peek() {
+		t.Fatal("expected tabsExpanded=true after clicking expand toggle")
+	}
+	var minY, maxY float32 = 1e9, -1
+	for _, name := range names {
+		r, ok := tt.Find(name)
+		if !ok || r.W <= 0 {
+			t.Fatalf("expanded tab %q not visible: texts=%q", name, tt.Texts())
+		}
+		if r.Y < minY {
+			minY = r.Y
+		}
+		if r.Y > maxY {
+			maxY = r.Y
+		}
+	}
+	if maxY-minY < 20 {
+		t.Fatalf("expected expanded tabs to wrap across multiple rows: minY=%.1f maxY=%.1f", minY, maxY)
+	}
+
+	// (c) Clicking Fold collapses back to one row while keeping AGENTS.md visible.
+	if err := tt.Click(locales.TabsCollapse()); err != nil {
+		t.Fatalf("click collapse toggle: %v", err)
+	}
+	tt.Frame()
+	if sh.tabsExpanded.Peek() {
+		t.Fatal("expected tabsExpanded=false after clicking Fold")
+	}
+	if _, ok := tt.Find("AGENTS.md"); !ok {
+		t.Fatalf("active tab AGENTS.md missing after collapsing back: %q", tt.Texts())
+	}
+	if _, ok := tt.Find(toggleLabel); !ok {
+		t.Fatalf("expand toggle missing after collapsing back: %q", tt.Texts())
+	}
+
+	// Closing tabs until all fit clears overflow cleanly.
+	for _, name := range names[:8] {
+		sh.CloseTab(route.FileTab("m1", "/repo/"+name))
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find(locales.TabsShowAll(2)); ok {
+		t.Fatal("fold toggle should hide when all tabs fit on one row")
+	}
+
+	checkClean(t, tt)
+}

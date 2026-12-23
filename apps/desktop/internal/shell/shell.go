@@ -83,10 +83,11 @@ type Shell struct {
 	inb   *inbox.State
 	store *local.Store
 
-	win         *mygo.Window
-	main        *ui.Signal[*ui.Router]
-	tabs        *ui.Signal[[]string]
-	promoted    map[string]bool
+	win          *mygo.Window
+	main         *ui.Signal[*ui.Router]
+	tabs         *ui.Signal[[]string]
+	tabsExpanded *ui.Signal[bool]
+	promoted     map[string]bool
 	onNewTab    func()
 	changeCount func() int
 	gen         *ui.Signal[int]
@@ -131,6 +132,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		rem: rem, inb: inb, store: store, focused: true, badge: -1,
 		main:          ui.NewSignal[*ui.Router](nil),
 		tabs:          ui.NewSignalFunc([]string(nil), slices.Equal),
+		tabsExpanded:  ui.NewSignal(false),
 		promoted:      map[string]bool{},
 		gen:           ui.NewSignal(0),
 		banner:        ui.NewSignal(""),
@@ -454,6 +456,7 @@ func (sh *Shell) SwitchProfile() {
 		sh.closeSettings()
 	}
 	sh.banner.Set("")
+	sh.tabsExpanded.Set(false)
 	sh.errLoc, sh.last = "", place{}
 	sh.restore()
 	sh.gen.Update(func(n int) int { return n + 1 })

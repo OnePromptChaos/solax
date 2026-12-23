@@ -75,6 +75,7 @@ var (
 	Claude = load("simple-icons-claude")
 	Codex  = load("devicon-plain-codex")
 	Pi     = load("pidev-pi")
+	Agy    = load("antigravity-agy")
 )
 
 var byAction = map[string]*ui.SVG{
@@ -96,6 +97,7 @@ var byRuntime = map[protocol.Kind]*ui.SVG{
 	protocol.KindClaude: Claude,
 	protocol.KindCodex:  Codex,
 	protocol.KindPi:     Pi,
+	protocol.KindAgy:    Agy,
 }
 
 func Runtime(k protocol.Kind) *ui.SVG {
