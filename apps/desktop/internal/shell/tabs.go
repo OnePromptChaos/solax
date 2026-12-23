@@ -309,14 +309,9 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 	case p == route.Settings:
 		return tabInfo{title: locales.Settings(), svg: icon.Gear}
 	case p == route.File:
-		fp := strings.TrimRight(q.Get("path"), "/")
-		title := locales.PanelFiles()
-		if fp != "" {
-			if at := strings.LastIndexByte(fp, '/'); at >= 0 && at+1 < len(fp) {
-				title = fp[at+1:]
-			} else {
-				title = fp
-			}
+		title := fileBaseName(q.Get("path"))
+		if title == "" {
+			title = locales.PanelFiles()
 		}
 		return tabInfo{title: title, svg: icon.Doc}
 	case p == route.Diff:
@@ -332,6 +327,24 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 		return tabInfo{title: title, svg: icon.GitBranch}
 	}
 	return tabInfo{title: p, svg: icon.Doc}
+}
+
+func fileBaseName(fp string) string {
+	fp = strings.TrimSpace(fp)
+	if fp == "" {
+		return ""
+	}
+	if fp == "/" {
+		return "/"
+	}
+	fp = strings.TrimRight(fp, "/")
+	if fp == "" {
+		return "/"
+	}
+	if at := strings.LastIndexByte(fp, '/'); at >= 0 && at+1 < len(fp) {
+		return fp[at+1:]
+	}
+	return fp
 }
 
 func chatTabInfo(ch protocol.Chat) tabInfo {

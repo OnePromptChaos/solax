@@ -299,6 +299,25 @@ func miniToggle[V ui.StringValue](key, label string, tip V, active func() bool, 
 	}).OnClick(onClick)
 }
 
+func subtleIconButton[L ui.StringValue](key string, svg *ui.SVG, label L, onClick func()) ui.Element {
+	b := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
+		s.Width(22), s.Height(22), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			return s.Of(
+				s.TextColor(pal.TextFaint),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(svg).Style(s.Width(13), s.Height(13))
+	})
+	if onClick != nil {
+		b.OnClick(onClick)
+	}
+	return b
+}
+
 func (p *Page) noticeStrip(msg string) {
 	ui.Row().Style(
 		s.Padding(6, 10), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
@@ -383,6 +402,11 @@ func (p *Page) treeRowView(row treeRow) {
 				}
 			})
 			btn.OnClick(func() { p.openFile(machineID, filePath) })
+			if p.openPanel != nil {
+				subtleIconButton("panel-"+filePath, icon.Panel, locales.FilesOpenOnRight(), func() {
+					p.openFileInPanel(machineID, filePath)
+				})
+			}
 
 		case treeRowLoading:
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {

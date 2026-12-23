@@ -6972,6 +6972,42 @@ func (msgs Messages) FilesOpenFile() string {
 	return Catalog.Format(msgs.locale, "filesOpenFile", nil)
 }
 
+// FilesSideBySide says "Side-by-side File"
+// in the language the app shows.
+func FilesSideBySide() string {
+	return Catalog.Say("filesSideBySide", nil)
+}
+
+// FilesSideBySide says "Side-by-side File"
+// in the language of msgs.
+func (msgs Messages) FilesSideBySide() string {
+	return Catalog.Format(msgs.locale, "filesSideBySide", nil)
+}
+
+// FilesOpenSideFile says "Show {name} side by side"
+// in the language the app shows.
+func FilesOpenSideFile(name string) string {
+	return Catalog.Say("filesOpenSideFile", map[string]any{"name": name})
+}
+
+// FilesOpenSideFile says "Show {name} side by side"
+// in the language of msgs.
+func (msgs Messages) FilesOpenSideFile(name string) string {
+	return Catalog.Format(msgs.locale, "filesOpenSideFile", map[string]any{"name": name})
+}
+
+// FilesOpenOnRight says "Open on right"
+// in the language the app shows.
+func FilesOpenOnRight() string {
+	return Catalog.Say("filesOpenOnRight", nil)
+}
+
+// FilesOpenOnRight says "Open on right"
+// in the language of msgs.
+func (msgs Messages) FilesOpenOnRight() string {
+	return Catalog.Format(msgs.locale, "filesOpenOnRight", nil)
+}
+
 // GitChangesTitle says "Changes"
 // in the language the app shows.
 func GitChangesTitle() string {

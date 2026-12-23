@@ -81,6 +81,14 @@ func (sh *Shell) panelModePills(remRev *ui.Signal[uint64]) {
 			})
 		}
 
+		fileLoc, fileLabel := sh.quickFileTarget(detailLoc)
+		if fileLoc != "" {
+			target := fileLoc
+			sh.modePill("file", icon.Doc, fileLabel, detailPath == route.File, 140, func() {
+				sh.OpenPanel(target)
+			})
+		}
+
 		taskID, taskLabel := sh.quickTaskTarget(detailPath)
 		if taskID != "" {
 			curID, isTask := route.TaskID(detailPath)
@@ -104,6 +112,27 @@ func (sh *Shell) panelModePills(remRev *ui.Signal[uint64]) {
 			})
 		}
 	})
+}
+
+func (sh *Shell) quickFileTarget(detailLoc string) (string, string) {
+	loc := ""
+	if pathOf(detailLoc) == route.File {
+		loc = detailLoc
+	} else if last := sh.panel.lastFile.Get(); last != "" {
+		loc = last
+	}
+	if loc == "" {
+		return "", ""
+	}
+	_, fp, ok := route.ParseFileTab(loc)
+	if !ok {
+		return "", ""
+	}
+	label := fileBaseName(fp)
+	if label == "" {
+		label = locales.PanelFiles()
+	}
+	return loc, label
 }
 
 func (sh *Shell) quickTaskTarget(detailPath string) (string, string) {

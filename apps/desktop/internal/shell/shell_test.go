@@ -982,3 +982,79 @@ func TestPanelResizeDrag(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
+
+func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
+	sh := newShell(profileStore())
+	sh.AddSidebarView(SidebarView{
+		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
+		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	})
+	sh.Add(Detail, route.Files, sample("Files"))
+	sh.Add(Detail, route.Changes, sample("Changes"))
+	sh.Add(Main, route.Diff, sample("Diff"))
+	sh.Add(Main, route.File, sample("File"))
+	sh.Add(Detail, route.File, sample("File"))
+
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	// Normal sh.Open on /file still opens in a Main tab.
+	notesLoc := route.FileTab("mch_1", "/repo/notes.md")
+	sh.Open(notesLoc)
+	tt.Frame()
+	if sh.Location() != notesLoc {
+		t.Fatalf("sh.Open(/file) did not open in main: loc=%q", sh.Location())
+	}
+	if _, shown := sh.Panel(); shown {
+		t.Fatal("sh.Open(/file) unexpectedly opened the right panel")
+	}
+
+	// Open /diff in Main and /file in the Right Detail Panel simultaneously.
+	diffLoc := route.DiffTab("mch_1", "/repo", "app.go", false)
+	fileLoc := route.FileTab("mch_1", "/repo/app.go")
+	sh.OpenInTab(diffLoc)
+	sh.OpenPanel(fileLoc)
+	settle(tt)
+
+	if sh.Location() != diffLoc {
+		t.Fatalf("main route changed after OpenPanel: got %q, want %q", sh.Location(), diffLoc)
+	}
+	if loc, shown := sh.Panel(); !shown || loc != fileLoc {
+		t.Fatalf("right panel = (%q, %v), want (%q, true)", loc, shown, fileLoc)
+	}
+	if !tt.HasText("page /diff") || !tt.HasText("page /file") || !tt.HasText("app.go") {
+		t.Fatalf("expected /diff on left and /file with app.go pill on right: %q", tt.Texts())
+	}
+
+	// Switch right panel to Files and then back via the app.go mode pill.
+	if err := tt.Click(locales.PanelFiles()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != route.Files {
+		t.Fatalf("clicking Files pill opened (%q, %v)", loc, shown)
+	}
+	if err := tt.Click("app.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if loc, shown := sh.Panel(); !shown || loc != fileLoc || sh.Location() != diffLoc {
+		t.Fatalf("clicking app.go pill failed: main=%q panel=(%q, %v)", sh.Location(), loc, shown)
+	}
+
+	// Promote /file from the right panel into a Main editor tab.
+	if err := tt.Click(locales.PromoteToTab()); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if sh.Location() != fileLoc {
+		t.Fatalf("PromoteToTab did not open file in main: loc=%q", sh.Location())
+	}
+	if _, shown := sh.Panel(); shown {
+		t.Fatal("right panel stayed open after PromoteToTab")
+	}
+	if !slices.Contains(sh.Tabs(), fileLoc) || !slices.Contains(sh.Tabs(), diffLoc) {
+		t.Fatalf("tabs after promote = %q", sh.Tabs())
+	}
+	checkClean(t, tt)
+}

@@ -300,6 +300,17 @@ func (sh *Shell) Open(loc string) {
 	sh.main.Peek().Push(loc)
 }
 
+func (sh *Shell) OpenPanel(loc string) {
+	if loc == "" {
+		return
+	}
+	if !sh.canOpenInPanel(loc) {
+		sh.Open(loc)
+		return
+	}
+	sh.panel.open(loc)
+}
+
 func (sh *Shell) Replace(loc string) {
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
@@ -320,12 +331,29 @@ func (sh *Shell) LocationTracked() string {
 
 func (sh *Shell) Panel() (string, bool) { return sh.panel.peekLocation() }
 
-func (sh *Shell) paneOf(loc string) Pane {
+func (sh *Shell) canOpenInPanel(loc string) bool {
 	path := pathOf(loc)
 	for _, p := range sh.pages {
-		if match(p.pattern, path) {
-			return p.pane
+		if p.pane == Detail && match(p.pattern, path) {
+			return true
 		}
+	}
+	return false
+}
+
+func (sh *Shell) paneOf(loc string) Pane {
+	path := pathOf(loc)
+	hasDetail := false
+	for _, p := range sh.pages {
+		if match(p.pattern, path) {
+			if p.pane == Main {
+				return Main
+			}
+			hasDetail = true
+		}
+	}
+	if hasDetail {
+		return Detail
 	}
 	return Main
 }

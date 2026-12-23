@@ -145,9 +145,11 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn.onSwitch(machinesPage.Reset)
 
 	filesPage := files.New(rem, sh.Open, sh.OpenInTab, activeProject)
+	filesPage.SetOpenPanel(sh.OpenPanel)
 	sh.Add(shell.Detail, route.Files, filesPage.ExplorerView)
 	sh.Add(shell.Detail, route.Changes, filesPage.ChangesView)
 	sh.Add(shell.Main, route.File, filesPage.FileView)
+	sh.Add(shell.Detail, route.File, filesPage.FileView)
 	sh.Add(shell.Main, route.Diff, filesPage.DiffView)
 	sh.SetChangeCount(filesPage.ChangeCount)
 	sh.Handle("files.toggle", func() { sh.TogglePanelRoute(route.Files) })

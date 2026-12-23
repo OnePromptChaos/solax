@@ -26,6 +26,7 @@ type diffFile struct {
 	path      string
 	oldPath   string
 	binary    bool
+	deleted   bool
 	additions int
 	deletions int
 	lines     []diffLine
@@ -93,8 +94,11 @@ func parseUnifiedDiff(raw, fallbackFile string) []diffFile {
 			if p != "/dev/null" {
 				p = strings.TrimPrefix(p, "b/")
 				f.path = p
-			} else if f.path == "" {
-				f.path = f.oldPath
+			} else {
+				f.deleted = true
+				if f.path == "" {
+					f.path = f.oldPath
+				}
 			}
 			inHunk = false
 		case strings.HasPrefix(line, "@@ "):
@@ -103,6 +107,9 @@ func parseUnifiedDiff(raw, fallbackFile string) []diffFile {
 			f.lines = append(f.lines, diffLine{kind: diffLineHunk, text: line})
 		case strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch":
 			f.binary = true
+			if strings.HasSuffix(line, " and /dev/null differ") {
+				f.deleted = true
+			}
 			f.lines = append(f.lines, diffLine{kind: diffLineMeta, text: line})
 		case inHunk && strings.HasPrefix(line, "+"):
 			f.additions++
@@ -123,10 +130,21 @@ func parseUnifiedDiff(raw, fallbackFile string) []diffFile {
 				f.oldPath = strings.TrimPrefix(line, "rename from ")
 			} else if strings.HasPrefix(line, "rename to ") {
 				f.path = strings.TrimPrefix(line, "rename to ")
+			} else if strings.HasPrefix(line, "deleted file mode ") {
+				f.deleted = true
 			}
 		}
 	}
 	return out
+}
+
+func firstNonDeletedDiffFile(files []diffFile) string {
+	for _, f := range files {
+		if !f.deleted && f.path != "" {
+			return f.path
+		}
+	}
+	return ""
 }
 
 func parseDiffGitPaths(line string) (oldPath, newPath string) {

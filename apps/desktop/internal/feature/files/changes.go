@@ -222,6 +222,11 @@ func (p *Page) changeRow(machineID, repoRoot string, ch protocol.GitFileChange) 
 			widget.IconButton(icon.Doc, locales.FilesOpenFile(), func() {
 				p.openFile(machineID, absPath)
 			})
+			if p.openPanel != nil {
+				subtleIconButton("panel-"+rowKey, icon.Panel, locales.FilesOpenOnRight(), func() {
+					p.openFileInPanel(machineID, absPath)
+				})
+			}
 		}
 	})
 }

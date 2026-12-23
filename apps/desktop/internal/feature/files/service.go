@@ -76,6 +76,7 @@ type Page struct {
 	rem           *remote.State
 	open          func(loc string)
 	openTab       func(loc string)
+	openPanel     func(loc string)
 	activeProject func() (protocol.Project, bool)
 
 	// Explorer & Changes shared scope.
@@ -88,9 +89,12 @@ type Page struct {
 	filterQuery    *ui.Signal[string]
 
 	// Viewer & Diff display preferences.
-	wrapLines *ui.Signal[bool]
-	mdPreview *ui.Signal[bool]
-	diffMode  *ui.Signal[string]
+	wrapLines     *ui.Signal[bool]
+	mdPreview     *ui.Signal[bool]
+	diffMode      *ui.Signal[string]
+	diffSideOpen  *ui.Signal[bool]
+	diffSidePick  *ui.Signal[string]
+	diffSideRatio *ui.Signal[float32]
 
 	// Caches & request generations (mutated on main UI thread).
 	expanded  map[string]bool
@@ -120,6 +124,9 @@ func New(rem *remote.State, open, openTab func(loc string), activeProject func()
 		wrapLines:      ui.NewSignal(false),
 		mdPreview:      ui.NewSignal(true),
 		diffMode:       ui.NewSignal("unified"),
+		diffSideOpen:   ui.NewSignal(false),
+		diffSidePick:   ui.NewSignal(""),
+		diffSideRatio:  ui.NewSignal(float32(0.5)),
 		expanded:       map[string]bool{},
 		dirCache:       map[dirKey]dirState{},
 		dirReq:         map[dirKey]uint64{},
@@ -146,6 +153,9 @@ func (p *Page) Reset() {
 	p.pinned = false
 	p.filterQuery.Set("")
 	p.filterOpen.Set(false)
+	p.diffSideOpen.Set(false)
+	p.diffSidePick.Set("")
+	p.diffSideRatio.Set(0.5)
 	clear(p.expanded)
 	clear(p.dirCache)
 	clear(p.dirReq)
@@ -610,9 +620,19 @@ func (p *Page) revealFolder(machineID, folder string) {
 	}
 }
 
+func (p *Page) SetOpenPanel(fn func(loc string)) {
+	p.openPanel = fn
+}
+
 func (p *Page) openFile(machineID, path string) {
 	if p.openTab != nil {
 		p.openTab(route.FileTab(machineID, cleanRemotePath(path)))
+	}
+}
+
+func (p *Page) openFileInPanel(machineID, path string) {
+	if p.openPanel != nil {
+		p.openPanel(route.FileTab(machineID, cleanRemotePath(path)))
 	}
 }
 

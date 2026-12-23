@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -161,9 +162,7 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rem := remote.New(func(fn func()) { fn() })
-	t.Cleanup(rem.Disconnect)
-	rem.Seed(remote.Snapshot{
+	rem, drain := newTestRemote(t, remote.Snapshot{
 		Client: client.New(srv.URL, "tok"),
 		Machines: []protocol.Machine{
 			{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true},
@@ -187,6 +186,7 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
+			drain()
 			tt.Frame()
 			if tt.HasText(want) {
 				return
@@ -245,4 +245,404 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 	}
 	waitText(diffTT, "# Solax")
 	_ = openedPanels
+}
+
+func newTestRemote(t *testing.T, snap remote.Snapshot) (*remote.State, func()) {
+	t.Helper()
+	queue := make(chan func(), 64)
+	rem := remote.New(func(fn func()) {
+		queue <- fn
+	})
+	t.Cleanup(rem.Disconnect)
+	rem.Seed(snap)
+	drain := func() {
+		for {
+			select {
+			case fn := <-queue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+	return rem, drain
+}
+
+func checkFilesClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func rectsOverlap(a, b ui.Rect) bool {
+	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
+}
+
+func TestParseUnifiedDiffDeletedAndFirstNonDeleted(t *testing.T) {
+	raw := strings.Join([]string{
+		"diff --git a/gone.go b/gone.go",
+		"deleted file mode 100644",
+		"--- a/gone.go",
+		"+++ /dev/null",
+		"@@ -1 +0,0 @@",
+		"-package gone",
+		"diff --git a/app.go b/app.go",
+		"--- a/app.go",
+		"+++ b/app.go",
+		"@@ -1 +1 @@",
+		"-old",
+		"+new",
+		"",
+	}, "\n")
+	parsed := parseUnifiedDiff(raw, "")
+	if len(parsed) != 2 {
+		t.Fatalf("len(parsed) = %d, want 2", len(parsed))
+	}
+	if !parsed[0].deleted || parsed[0].path != "gone.go" {
+		t.Fatalf("parsed[0] = %+v, want deleted gone.go", parsed[0])
+	}
+	if parsed[1].deleted || parsed[1].path != "app.go" {
+		t.Fatalf("parsed[1] = %+v, want non-deleted app.go", parsed[1])
+	}
+	if got := firstNonDeletedDiffFile(parsed); got != "app.go" {
+		t.Fatalf("firstNonDeletedDiffFile = %q, want app.go", got)
+	}
+}
+
+func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/git/diff"):
+			var req protocol.GitDiffRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.File {
+			case "app.go":
+				_ = json.NewEncoder(w).Encode(protocol.GitDiffResult{
+					Root: "/repo", File: "app.go", Additions: 1, Deletions: 1,
+					Diff: "diff --git a/app.go b/app.go\n--- a/app.go\n+++ b/app.go\n@@ -1 +1 @@\n-oldAppLine\n+newAppLine\n",
+				})
+			case "util.go":
+				_ = json.NewEncoder(w).Encode(protocol.GitDiffResult{
+					Root: "/repo", File: "util.go", Additions: 1, Deletions: 0,
+					Diff: "diff --git a/util.go b/util.go\n--- a/util.go\n+++ b/util.go\n@@ -1 +1,2 @@\n package main\n+newUtilLine\n",
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			var req protocol.FileReadRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.Path {
+			case "/repo/app.go":
+				_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+					AbsolutePath: "/repo/app.go",
+					Kind:         "text",
+					MimeType:     "text/x-go",
+					Size:         32,
+					Permissions:  "-rw-r--r--",
+					Content:      "package main\nfullAppOnlyLine\n",
+				})
+			case "/repo/util.go":
+				_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+					AbsolutePath: "/repo/util.go",
+					Kind:         "text",
+					MimeType:     "text/x-go",
+					Size:         34,
+					Permissions:  "-rw-r--r--",
+					Content:      "package main\nfullUtilOnlyLine\n",
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{{ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "cw1", Path: "/repo", Online: true}},
+	})
+
+	p := New(rem, nil, nil, nil)
+	diffRt := ui.NewRouter(route.DiffTab("mch_1", "/repo", "app.go", false))
+	tt := ui.NewTester(func() { diffRt.View(func(r *ui.Route) { p.DiffView(r) }) }, 1100, 720)
+
+	waitText := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if tt.HasText(want) {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
+	}
+
+	waitText("oldAppLine")
+	if tt.HasText("fullAppOnlyLine") {
+		t.Fatalf("side file rendered before toggle: %q", tt.Texts())
+	}
+
+	// Enable side-by-side file pane.
+	if err := tt.Click(locales.FilesSideBySide()); err != nil {
+		t.Fatal(err)
+	}
+	waitText("fullAppOnlyLine")
+	if !tt.HasText("oldAppLine") || !tt.HasText("newAppLine") {
+		t.Fatalf("diff lines missing beside file: %q", tt.Texts())
+	}
+
+	// Verify left diff sits strictly to the left of right file content.
+	diffRect, okDiff := tt.Find("oldAppLine")
+	fileRect, okFile := tt.Find("fullAppOnlyLine")
+	if !okDiff || !okFile || diffRect.X+diffRect.W > fileRect.X {
+		t.Fatalf("expected diff on left and file on right: diff=%+v file=%+v", diffRect, fileRect)
+	}
+
+	// Verify draggable split divider resizes panes and double-click resets to 50/50.
+	tt.MoveTo(ui.Point{X: 550, Y: 300})
+	tt.Frame()
+	if got := tt.Cursor(); got != s.CursorResizeColumn {
+		t.Fatalf("divider hover cursor = %v, want resize-col", got)
+	}
+	tt.Drag(ui.Point{X: 550, Y: 300}, ui.Point{X: 660, Y: 300})
+	tt.Frame()
+	if got := p.diffSideRatio.Peek(); got <= 0.55 || got >= 0.65 {
+		t.Fatalf("diffSideRatio after drag = %v, want ~0.6", got)
+	}
+	tt.ClickCount(ui.Point{X: 660, Y: 300}, 2)
+	tt.Frame()
+	if got := p.diffSideRatio.Peek(); got != 0.5 {
+		t.Fatalf("diffSideRatio after double-click = %v, want 0.5", got)
+	}
+
+	// Verify narrow width wraps header controls without overlap.
+	tt.Resize(540, 720)
+	tt.Frame()
+	stageRect, okStage := tt.Find(locales.GitWorkingTree())
+	layoutRect, okLayout := tt.Find(locales.GitDiffUnified())
+	sideRect, okSide := tt.Find(locales.FilesSideBySide())
+	if !okStage || !okLayout || !okSide {
+		t.Fatalf("header controls missing at narrow width: stage=%v layout=%v side=%v", okStage, okLayout, okSide)
+	}
+	if rectsOverlap(stageRect, layoutRect) || rectsOverlap(layoutRect, sideRect) || rectsOverlap(stageRect, sideRect) {
+		t.Fatalf("header controls overlap at narrow width: stage=%+v layout=%+v side=%+v", stageRect, layoutRect, sideRect)
+	}
+	tt.Resize(1100, 720)
+	tt.Frame()
+
+	// Navigating to another single-file diff automatically follows on the right.
+	diffRt.Push(route.DiffTab("mch_1", "/repo", "util.go", false))
+	waitText("newUtilLine")
+	waitText("fullUtilOnlyLine")
+
+	// Closing the embedded side-by-side file pane leaves only the diff.
+	if err := tt.Click(locales.Close()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("fullUtilOnlyLine") || !tt.HasText("newUtilLine") {
+		t.Fatalf("side file did not close cleanly: %q", tt.Texts())
+	}
+	checkFilesClean(t, tt)
+}
+
+func TestDiffSideBySideAllChangesHeaderPick(t *testing.T) {
+	allDiff := strings.Join([]string{
+		"diff --git a/gone.go b/gone.go",
+		"deleted file mode 100644",
+		"--- a/gone.go",
+		"+++ /dev/null",
+		"@@ -1 +0,0 @@",
+		"-goneLine",
+		"diff --git a/alpha.go b/alpha.go",
+		"--- a/alpha.go",
+		"+++ b/alpha.go",
+		"@@ -1 +1 @@",
+		"-alphaOld",
+		"+alphaNew",
+		"diff --git a/beta.go b/beta.go",
+		"--- a/beta.go",
+		"+++ b/beta.go",
+		"@@ -1 +1 @@",
+		"-betaOld",
+		"+betaNew",
+		"",
+	}, "\n")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/git/diff"):
+			_ = json.NewEncoder(w).Encode(protocol.GitDiffResult{
+				Root: "/repo", Additions: 2, Deletions: 3, Diff: allDiff,
+			})
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			var req protocol.FileReadRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.Path {
+			case "/repo/alpha.go":
+				_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+					AbsolutePath: "/repo/alpha.go", Kind: "text", Size: 20, Content: "alphaFullContent\n",
+				})
+			case "/repo/beta.go":
+				_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+					AbsolutePath: "/repo/beta.go", Kind: "text", Size: 20, Content: "betaFullContent\n",
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+	})
+
+	var openedTabs []string
+	p := New(rem, nil, func(loc string) { openedTabs = append(openedTabs, loc) }, nil)
+	diffRt := ui.NewRouter(route.DiffTab("mch_1", "/repo", "", false))
+	tt := ui.NewTester(func() { diffRt.View(func(r *ui.Route) { p.DiffView(r) }) }, 1100, 720)
+
+	waitText := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if tt.HasText(want) {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
+	}
+
+	waitText("alphaNew")
+	waitText("betaNew")
+
+	// Toggling the header button with no file picked defaults to the first non-deleted file (alpha.go).
+	if err := tt.Click(locales.FilesSideBySide()); err != nil {
+		t.Fatal(err)
+	}
+	waitText("alphaFullContent")
+
+	// Clicking the side-file action on beta.go's header switches the right pane to beta.go.
+	if err := tt.Click(locales.FilesOpenSideFile("beta.go")); err != nil {
+		t.Fatal(err)
+	}
+	waitText("betaFullContent")
+	if !tt.HasText("alphaNew") || !tt.HasText("betaNew") {
+		t.Fatalf("all-changes diff missing beside beta.go: %q", tt.Texts())
+	}
+
+	// Embedded header "Open in tab" promotes the side file to a main tab.
+	if err := tt.Click(locales.PromoteToTab()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{route.FileTab("mch_1", "/repo/beta.go")}; !slices.Equal(openedTabs, want) {
+		t.Fatalf("openedTabs = %q, want %q", openedTabs, want)
+	}
+	checkFilesClean(t, tt)
+}
+
+func TestOpenOnRightActions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/directories"):
+			_ = json.NewEncoder(w).Encode(protocol.DirectoryList{
+				Entries: []protocol.DirectoryEntry{{Name: "README.md", IsDirectory: false, Size: 14}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{
+				IsRepo: true, Root: "/repo", Branch: "main",
+				Changes: []protocol.GitFileChange{{Path: "README.md", Status: "M", Additions: 1}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/repo/README.md", Kind: "text", Size: 14, Content: "# Hello\n",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{{ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "cw1", Path: "/repo", Online: true}},
+	})
+
+	var openedPanels []string
+	p := New(rem, nil, nil, func() (protocol.Project, bool) {
+		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "cw1", Path: "/repo", Online: true}, true
+	})
+	p.SetOpenPanel(func(loc string) { openedPanels = append(openedPanels, loc) })
+
+	waitText := func(tt *ui.Tester, want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if tt.HasText(want) {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
+	}
+
+	wantLoc := route.FileTab("mch_1", "/repo/README.md")
+
+	// ExplorerView "Open on right".
+	expRt := ui.NewRouter(route.Files)
+	expTT := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 720)
+	waitText(expTT, "README.md")
+	if err := expTT.Click(locales.FilesOpenOnRight()); err != nil {
+		t.Fatal(err)
+	}
+	checkFilesClean(t, expTT)
+
+	// ChangesView "Open on right".
+	chgRt := ui.NewRouter(route.Changes)
+	chgTT := ui.NewTester(func() { chgRt.View(func(r *ui.Route) { p.ChangesView(r) }) }, 420, 720)
+	waitText(chgTT, "README.md")
+	if err := chgTT.Click(locales.FilesOpenOnRight()); err != nil {
+		t.Fatal(err)
+	}
+	checkFilesClean(t, chgTT)
+
+	// FileView "Open on right".
+	fileRt := ui.NewRouter(wantLoc)
+	fileTT := ui.NewTester(func() { fileRt.View(func(r *ui.Route) { p.FileView(r) }) }, 960, 720)
+	waitText(fileTT, "Hello")
+	if err := fileTT.Click(locales.FilesOpenOnRight()); err != nil {
+		t.Fatal(err)
+	}
+	checkFilesClean(t, fileTT)
+
+	if want := []string{wantLoc, wantLoc, wantLoc}; !slices.Equal(openedPanels, want) {
+		t.Fatalf("openedPanels = %q, want %q", openedPanels, want)
+	}
 }
