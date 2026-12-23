@@ -2,6 +2,7 @@ package route
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -169,12 +170,23 @@ func ParseChanges(loc string) (machine, root string, ok bool) {
 }
 
 func FileTab(machine, path string) string {
+	return FileTabAt(machine, path, 0, 0)
+}
+
+// FileTabAt builds a file tab route with optional 1-based line and column query values.
+func FileTabAt(machine, path string, line, col int) string {
 	q := url.Values{}
 	if machine != "" {
 		q.Set("machine", machine)
 	}
 	if path != "" {
 		q.Set("path", path)
+	}
+	if line > 0 {
+		q.Set("line", strconv.Itoa(line))
+	}
+	if col > 0 {
+		q.Set("col", strconv.Itoa(col))
 	}
 	if len(q) == 0 {
 		return File
@@ -188,6 +200,27 @@ func ParseFileTab(loc string) (machine, path string, ok bool) {
 		return "", "", false
 	}
 	return u.Query().Get("machine"), u.Query().Get("path"), true
+}
+
+// ParseFileTabAt parses a file tab route with optional 1-based line and column query values.
+func ParseFileTabAt(loc string) (machine, path string, line, col int, ok bool) {
+	u, err := url.Parse(loc)
+	if err != nil || u.Path != File {
+		return "", "", 0, 0, false
+	}
+	q := u.Query()
+	return q.Get("machine"), q.Get("path"), parsePositiveInt(q.Get("line")), parsePositiveInt(q.Get("col")), true
+}
+
+func parsePositiveInt(raw string) int {
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 func DiffTab(machine, root, file string, staged bool) string {

@@ -7008,6 +7008,42 @@ func (msgs Messages) FilesOpenOnRight() string {
 	return Catalog.Format(msgs.locale, "filesOpenOnRight", nil)
 }
 
+// FilesJumpBack says "Jump back (Ctrl+O)"
+// in the language the app shows.
+func FilesJumpBack() string {
+	return Catalog.Say("filesJumpBack", nil)
+}
+
+// FilesJumpBack says "Jump back (Ctrl+O)"
+// in the language of msgs.
+func (msgs Messages) FilesJumpBack() string {
+	return Catalog.Format(msgs.locale, "filesJumpBack", nil)
+}
+
+// FilesJumpForward says "Jump forward (Ctrl+I)"
+// in the language the app shows.
+func FilesJumpForward() string {
+	return Catalog.Say("filesJumpForward", nil)
+}
+
+// FilesJumpForward says "Jump forward (Ctrl+I)"
+// in the language of msgs.
+func (msgs Messages) FilesJumpForward() string {
+	return Catalog.Format(msgs.locale, "filesJumpForward", nil)
+}
+
+// FilesFind says "Find in file"
+// in the language the app shows.
+func FilesFind() string {
+	return Catalog.Say("filesFind", nil)
+}
+
+// FilesFind says "Find in file"
+// in the language of msgs.
+func (msgs Messages) FilesFind() string {
+	return Catalog.Format(msgs.locale, "filesFind", nil)
+}
+
 // GitChangesTitle says "Changes"
 // in the language the app shows.
 func GitChangesTitle() string {

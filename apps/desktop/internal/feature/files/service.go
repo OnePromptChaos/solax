@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
@@ -91,10 +92,18 @@ type Page struct {
 	// Viewer & Diff display preferences.
 	wrapLines     *ui.Signal[bool]
 	mdPreview     *ui.Signal[bool]
+	vimMode       *ui.Signal[bool]
 	diffMode      *ui.Signal[string]
 	diffSideOpen  *ui.Signal[bool]
 	diffSidePick  *ui.Signal[string]
 	diffSideRatio *ui.Signal[float32]
+
+	// Native code viewer host, jump list, and Vim normal-mode handlers.
+	editors     *CodeViewHost
+	jumps       *JumpStack
+	jumpSeq     *ui.Signal[uint64]
+	vimHandlers map[string]*vimBinding
+	paneCtx     map[string]paneTarget
 
 	// Caches & request generations (mutated on main UI thread).
 	expanded  map[string]bool
@@ -112,7 +121,7 @@ type Page struct {
 }
 
 func New(rem *remote.State, open, openTab func(loc string), activeProject func() (protocol.Project, bool)) *Page {
-	return &Page{
+	p := &Page{
 		rem:            rem,
 		open:           open,
 		openTab:        openTab,
@@ -123,10 +132,16 @@ func New(rem *remote.State, open, openTab func(loc string), activeProject func()
 		filterQuery:    ui.NewSignal(""),
 		wrapLines:      ui.NewSignal(false),
 		mdPreview:      ui.NewSignal(true),
+		vimMode:        ui.NewSignal(true),
 		diffMode:       ui.NewSignal("unified"),
 		diffSideOpen:   ui.NewSignal(false),
 		diffSidePick:   ui.NewSignal(""),
 		diffSideRatio:  ui.NewSignal(float32(0.5)),
+		editors:        NewCodeViewHost(),
+		jumps:          NewJumpStack(),
+		jumpSeq:        ui.NewSignal(uint64(0)),
+		vimHandlers:    map[string]*vimBinding{},
+		paneCtx:        map[string]paneTarget{},
 		expanded:       map[string]bool{},
 		dirCache:       map[dirKey]dirState{},
 		dirReq:         map[dirKey]uint64{},
@@ -139,6 +154,19 @@ func New(rem *remote.State, open, openTab func(loc string), activeProject func()
 		slowTimer:      map[string]func(){},
 		rev:            ui.NewSignal(uint64(0)),
 	}
+	p.jumps.OnChange = p.bump
+	return p
+}
+
+type paneTarget struct {
+	machineID string
+	filePath  string
+	inPanel   bool
+}
+
+type vimBinding struct {
+	st *editor.State
+	h  *VimHandler
 }
 
 func (p *Page) Reset() {
@@ -156,6 +184,10 @@ func (p *Page) Reset() {
 	p.diffSideOpen.Set(false)
 	p.diffSidePick.Set("")
 	p.diffSideRatio.Set(0.5)
+	p.editors.Reset()
+	p.jumps.Clear()
+	clear(p.vimHandlers)
+	clear(p.paneCtx)
 	clear(p.expanded)
 	clear(p.dirCache)
 	clear(p.dirReq)
@@ -633,6 +665,88 @@ func (p *Page) openFile(machineID, path string) {
 func (p *Page) openFileInPanel(machineID, path string) {
 	if p.openPanel != nil {
 		p.openPanel(route.FileTab(machineID, cleanRemotePath(path)))
+	}
+}
+
+func (p *Page) openFileAt(machineID, path string, line, col int, inPanel bool) {
+	loc := route.FileTabAt(machineID, cleanRemotePath(path), line, col)
+	p.jumpSeq.Update(func(n uint64) uint64 { return n + 1 })
+	if inPanel && p.openPanel != nil {
+		p.openPanel(loc)
+		return
+	}
+	if p.openTab != nil {
+		p.openTab(loc)
+	}
+}
+
+func (p *Page) currentJumpLocation(paneKey string) JumpLocation {
+	ctx := p.paneCtx[paneKey]
+	line, col, ok := p.editors.CursorLocation(paneKey)
+	if !ok {
+		line, col = 1, 1
+	}
+	return JumpLocation{
+		MachineID: ctx.machineID,
+		Path:      ctx.filePath,
+		Line:      line,
+		Col:       col,
+		InPanel:   ctx.inPanel,
+	}
+}
+
+func (p *Page) jumpTo(fromPane string, target JumpLocation) {
+	if cur := p.currentJumpLocation(fromPane); cur.MachineID != "" && cur.Path != "" {
+		p.jumps.Push(cur)
+	}
+	p.openFileAt(target.MachineID, target.Path, target.Line, target.Col, target.InPanel)
+}
+
+func (p *Page) jumpBack(paneKey string) {
+	dst, ok := p.jumps.Back(p.currentJumpLocation(paneKey))
+	if !ok {
+		return
+	}
+	p.openFileAt(dst.MachineID, dst.Path, dst.Line, dst.Col, dst.InPanel)
+}
+
+func (p *Page) jumpForward(paneKey string) {
+	dst, ok := p.jumps.Forward(p.currentJumpLocation(paneKey))
+	if !ok {
+		return
+	}
+	p.openFileAt(dst.MachineID, dst.Path, dst.Line, dst.Col, dst.InPanel)
+}
+
+func (p *Page) setPaneContext(paneKey, machineID, filePath string, inPanel bool) {
+	p.paneCtx[paneKey] = paneTarget{
+		machineID: machineID,
+		filePath:  cleanRemotePath(filePath),
+		inPanel:   inPanel,
+	}
+}
+
+func (p *Page) vimInputHandler(paneKey string) func(editor.InputEvent) bool {
+	return func(ev editor.InputEvent) bool {
+		if !p.vimMode.Peek() {
+			return false
+		}
+		st := p.editors.State(paneKey)
+		if st == nil {
+			return false
+		}
+		b := p.vimHandlers[paneKey]
+		if b == nil || b.st != st {
+			b = &vimBinding{
+				st: st,
+				h: NewVimHandler(st, VimActions{
+					OnJumpBack:    func() { p.jumpBack(paneKey) },
+					OnJumpForward: func() { p.jumpForward(paneKey) },
+				}),
+			}
+			p.vimHandlers[paneKey] = b
+		}
+		return b.h.Handle(ev)
 	}
 }
 

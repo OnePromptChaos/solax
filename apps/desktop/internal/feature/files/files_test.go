@@ -231,7 +231,7 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 	if err := fileTT.Click(locales.FilesSource()); err != nil {
 		t.Fatal(err)
 	}
-	waitText(fileTT, "# Solax")
+	waitCode(t, drain, fileTT, p, "file-main", "# Solax")
 
 	// 4. Diff viewer renders unified diff and switches to split mode.
 	diffRt := ui.NewRouter(route.DiffTab("mch_1", "/repo", "README.md", false))
@@ -393,22 +393,22 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 	}
 
 	waitText("oldAppLine")
-	if tt.HasText("fullAppOnlyLine") {
-		t.Fatalf("side file rendered before toggle: %q", tt.Texts())
+	if st := p.editors.State("diff-side"); st != nil && st.Buffer != nil && strings.Contains(st.Buffer.String(), "fullAppOnlyLine") {
+		t.Fatalf("side file rendered before toggle: %q", st.Buffer.String())
 	}
 
 	// Enable side-by-side file pane.
 	if err := tt.Click(locales.FilesSideBySide()); err != nil {
 		t.Fatal(err)
 	}
-	waitText("fullAppOnlyLine")
+	waitCode(t, drain, tt, p, "diff-side", "fullAppOnlyLine")
 	if !tt.HasText("oldAppLine") || !tt.HasText("newAppLine") {
 		t.Fatalf("diff lines missing beside file: %q", tt.Texts())
 	}
 
-	// Verify left diff sits strictly to the left of right file content.
+	// Verify left diff sits strictly to the left of right file editor.
 	diffRect, okDiff := tt.Find("oldAppLine")
-	fileRect, okFile := tt.Find("fullAppOnlyLine")
+	fileRect, okFile := tt.Find(locales.ProjectFilesReadOnly())
 	if !okDiff || !okFile || diffRect.X+diffRect.W > fileRect.X {
 		t.Fatalf("expected diff on left and file on right: diff=%+v file=%+v", diffRect, fileRect)
 	}
@@ -448,15 +448,15 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 	// Navigating to another single-file diff automatically follows on the right.
 	diffRt.Push(route.DiffTab("mch_1", "/repo", "util.go", false))
 	waitText("newUtilLine")
-	waitText("fullUtilOnlyLine")
+	waitCode(t, drain, tt, p, "diff-side", "fullUtilOnlyLine")
 
 	// Closing the embedded side-by-side file pane leaves only the diff.
 	if err := tt.Click(locales.Close()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("fullUtilOnlyLine") || !tt.HasText("newUtilLine") {
-		t.Fatalf("side file did not close cleanly: %q", tt.Texts())
+	if _, stillOpen := tt.AccessByRole(ui.RoleTextField, "util.go"); stillOpen || !tt.HasText("newUtilLine") {
+		t.Fatalf("side file did not close cleanly: stillOpen=%v texts=%q", stillOpen, tt.Texts())
 	}
 	checkFilesClean(t, tt)
 }
@@ -543,13 +543,13 @@ func TestDiffSideBySideAllChangesHeaderPick(t *testing.T) {
 	if err := tt.Click(locales.FilesSideBySide()); err != nil {
 		t.Fatal(err)
 	}
-	waitText("alphaFullContent")
+	waitCode(t, drain, tt, p, "diff-side", "alphaFullContent")
 
 	// Clicking the side-file action on beta.go's header switches the right pane to beta.go.
 	if err := tt.Click(locales.FilesOpenSideFile("beta.go")); err != nil {
 		t.Fatal(err)
 	}
-	waitText("betaFullContent")
+	waitCode(t, drain, tt, p, "diff-side", "betaFullContent")
 	if !tt.HasText("alphaNew") || !tt.HasText("betaNew") {
 		t.Fatalf("all-changes diff missing beside beta.go: %q", tt.Texts())
 	}
@@ -645,4 +645,96 @@ func TestOpenOnRightActions(t *testing.T) {
 	if want := []string{wantLoc, wantLoc, wantLoc}; !slices.Equal(openedPanels, want) {
 		t.Fatalf("openedPanels = %q, want %q", openedPanels, want)
 	}
+}
+
+func waitCode(t *testing.T, drain func(), tt *ui.Tester, p *Page, paneKey, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if st := p.editors.State(paneKey); st != nil && st.Buffer != nil && strings.Contains(st.Buffer.String(), want) {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	got := ""
+	if st := p.editors.State(paneKey); st != nil && st.Buffer != nil {
+		got = st.Buffer.String()
+	}
+	t.Fatalf("timed out waiting for %q in code pane %q; got %q", want, paneKey, got)
+}
+
+func TestFileViewLineColJumpAndJumpStack(t *testing.T) {
+	appSrc := "package main\n\nfunc main() {\n\thelper()\n}\n"
+	utilSrc := "package main\n\nfunc helper() int {\n\treturn 42\n}\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "/file") {
+			http.NotFound(w, r)
+			return
+		}
+		var req protocol.FileReadRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		switch req.Path {
+		case "/repo/app.go":
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/repo/app.go", Kind: "text", MimeType: "text/x-go", Size: int64(len(appSrc)), Content: appSrc,
+			})
+		case "/repo/util.go":
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/repo/util.go", Kind: "text", MimeType: "text/x-go", Size: int64(len(utilSrc)), Content: utilSrc,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+	})
+
+	fileRt := ui.NewRouter(route.FileTabAt("mch_1", "/repo/app.go", 4, 2))
+	p := New(rem, nil, func(loc string) { fileRt.Replace(loc) }, nil)
+	tt := ui.NewTester(func() { fileRt.View(func(r *ui.Route) { p.FileView(r) }) }, 960, 720)
+	defer tt.Close()
+
+	waitCode(t, drain, tt, p, "file-main", "helper()")
+	tt.Frame()
+	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 4 || col != 2 {
+		t.Fatalf("initial line/col jump = (%d, %d, %v), want (4, 2, true)", line, col, ok)
+	}
+
+	// Simulate a definition jump from app.go:4:2 -> util.go:3:6.
+	p.jumpTo("file-main", JumpLocation{MachineID: "mch_1", Path: "/repo/util.go", Line: 3, Col: 6})
+	waitCode(t, drain, tt, p, "file-main", "func helper() int")
+	tt.Frame()
+	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 3 || col != 6 {
+		t.Fatalf("after jumpTo = (%d, %d, %v), want (3, 6, true)", line, col, ok)
+	}
+
+	// Header Jump Back button returns to app.go:4:2.
+	if err := tt.Click(locales.FilesJumpBack()); err != nil {
+		t.Fatal(err)
+	}
+	waitCode(t, drain, tt, p, "file-main", "helper()")
+	tt.Frame()
+	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 4 || col != 2 {
+		t.Fatalf("after jump back = (%d, %d, %v), want (4, 2, true)", line, col, ok)
+	}
+
+	// Header Jump Forward button goes back to util.go:3:6.
+	if err := tt.Click(locales.FilesJumpForward()); err != nil {
+		t.Fatal(err)
+	}
+	waitCode(t, drain, tt, p, "file-main", "func helper() int")
+	tt.Frame()
+	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 3 || col != 6 {
+		t.Fatalf("after jump forward = (%d, %d, %v), want (3, 6, true)", line, col, ok)
+	}
+
+	checkFilesClean(t, tt)
 }

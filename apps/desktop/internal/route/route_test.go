@@ -86,3 +86,51 @@ func TestWorkflowRef(t *testing.T) {
 		}
 	}
 }
+
+func TestFileTabAt(t *testing.T) {
+	if got, want := FileTabAt("m1", "/repo/a.go", 0, 0), FileTab("m1", "/repo/a.go"); got != want {
+		t.Fatalf("FileTabAt zero line/col = %q, want %q", got, want)
+	}
+	if got, want := FileTabAt("m1", "/repo/a.go", -3, -1), FileTab("m1", "/repo/a.go"); got != want {
+		t.Fatalf("FileTabAt negative line/col = %q, want %q", got, want)
+	}
+	if got, want := FileTabAt("", "", 0, 0), File; got != want {
+		t.Fatalf("FileTabAt empty = %q, want %q", got, want)
+	}
+
+	locLineOnly := FileTabAt("m1", "/repo/a.go", 42, 0)
+	if m, p, line, col, ok := ParseFileTabAt(locLineOnly); !ok || m != "m1" || p != "/repo/a.go" || line != 42 || col != 0 {
+		t.Fatalf("ParseFileTabAt(%q) = (%q, %q, %d, %d, %v)", locLineOnly, m, p, line, col, ok)
+	}
+
+	locFull := FileTabAt("m1", "/repo/dir with space/a#1?x=2.go", 42, 7)
+	if m, p, line, col, ok := ParseFileTabAt(locFull); !ok || m != "m1" || p != "/repo/dir with space/a#1?x=2.go" || line != 42 || col != 7 {
+		t.Fatalf("ParseFileTabAt(%q) = (%q, %q, %d, %d, %v)", locFull, m, p, line, col, ok)
+	}
+	// ParseFileTab stays backwards-compatible when line and col are present.
+	if m, p, ok := ParseFileTab(locFull); !ok || m != "m1" || p != "/repo/dir with space/a#1?x=2.go" {
+		t.Fatalf("ParseFileTab(%q) = (%q, %q, %v)", locFull, m, p, ok)
+	}
+
+	for _, tc := range []struct {
+		loc         string
+		machine     string
+		path        string
+		line, col   int
+		ok          bool
+	}{
+		{"/file", "", "", 0, 0, true},
+		{"/file?machine=m1&path=/a.go&line=abc&col=-5", "m1", "/a.go", 0, 0, true},
+		{"/file?machine=m1&path=/a.go&line=0&col=0", "m1", "/a.go", 0, 0, true},
+		{"/file?machine=m1&path=/a.go&line=12&col=bad", "m1", "/a.go", 12, 0, true},
+		{"/file?machine=m1&path=/a.go&col=9", "m1", "/a.go", 0, 9, true},
+		{"/diff?machine=m1&path=/a.go&line=10", "", "", 0, 0, false},
+		{"://bad", "", "", 0, 0, false},
+	} {
+		m, p, line, col, ok := ParseFileTabAt(tc.loc)
+		if m != tc.machine || p != tc.path || line != tc.line || col != tc.col || ok != tc.ok {
+			t.Errorf("ParseFileTabAt(%q) = (%q, %q, %d, %d, %v), want (%q, %q, %d, %d, %v)",
+				tc.loc, m, p, line, col, ok, tc.machine, tc.path, tc.line, tc.col, tc.ok)
+		}
+	}
+}

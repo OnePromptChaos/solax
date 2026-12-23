@@ -28,22 +28,36 @@ func isSingletonTab(p string) bool {
 	return p == route.Settings || p == route.NewSession
 }
 
+// tabKey returns the canonical identity of a tab slot so singleton routes and
+// file routes at different line or column positions reuse the same tab.
+func tabKey(loc string) string {
+	p := pathOf(loc)
+	if isSingletonTab(p) {
+		return p
+	}
+	if p == route.File {
+		if machine, fp, ok := route.ParseFileTab(loc); ok {
+			return route.FileTab(machine, fp)
+		}
+	}
+	return loc
+}
+
+func sameTab(a, b string) bool {
+	return a == b || tabKey(a) == tabKey(b)
+}
+
 func (sh *Shell) syncTab(loc string) {
 	p := pathOf(loc)
 	if loc == "" || p == route.Chat || p == route.Home {
 		return
 	}
 	tabs := slices.Clone(sh.tabs.Peek())
-	if isSingletonTab(p) {
-		if idx := slices.IndexFunc(tabs, func(t string) bool { return pathOf(t) == p }); idx >= 0 {
-			if tabs[idx] != loc {
-				tabs[idx] = loc
-				sh.tabs.Set(tabs)
-			}
-			return
+	if idx := slices.IndexFunc(tabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
+		if tabs[idx] != loc {
+			tabs[idx] = loc
+			sh.tabs.Set(tabs)
 		}
-	}
-	if slices.Contains(tabs, loc) {
 		return
 	}
 	tabs = append(tabs, loc)
@@ -55,11 +69,7 @@ func (sh *Shell) syncTab(loc string) {
 
 func (sh *Shell) CloseTab(loc string) {
 	tabs := slices.Clone(sh.tabs.Peek())
-	i := slices.Index(tabs, loc)
-	if i < 0 && isSingletonTab(pathOf(loc)) {
-		p := pathOf(loc)
-		i = slices.IndexFunc(tabs, func(t string) bool { return pathOf(t) == p })
-	}
+	i := slices.IndexFunc(tabs, func(t string) bool { return sameTab(t, loc) })
 	if i < 0 {
 		return
 	}
@@ -73,8 +83,7 @@ func (sh *Shell) CloseTab(loc string) {
 		return
 	}
 	sh.tabs.Set(tabs)
-	closedPath := pathOf(closed)
-	if sh.Location() == closed || (isSingletonTab(closedPath) && pathOf(sh.Location()) == closedPath) {
+	if sameTab(sh.Location(), closed) {
 		next := tabs[min(i, len(tabs)-1)]
 		sh.main.Peek().Replace(next)
 	}
@@ -150,8 +159,7 @@ func (sh *Shell) tabPills(remRev *ui.Signal[uint64]) {
 		cur := sh.main.Get().Location()
 		tabs := sh.tabs.Get()
 		for _, loc := range tabs {
-			p := pathOf(loc)
-			active := cur == loc || (isSingletonTab(p) && pathOf(cur) == p)
+			active := sameTab(cur, loc)
 			sh.tabPill(loc, active, true)
 		}
 		if sh.onNewTab != nil {

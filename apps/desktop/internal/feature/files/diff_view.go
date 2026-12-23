@@ -6,6 +6,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/syntax"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
@@ -40,7 +42,39 @@ type flatDiffRow struct {
 	binary    bool
 	deleted   bool
 	unified   *diffLine
+	unifiedHL *diffCellHighlight
 	split     *splitDiffRow
+	leftHL    *diffCellHighlight
+	rightHL   *diffCellHighlight
+}
+
+func flatDiffRowsEqual(a, b []flatDiffRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].key != b[i].key || a[i].isHeader != b[i].isHeader ||
+			a[i].filePath != b[i].filePath || a[i].oldPath != b[i].oldPath ||
+			a[i].additions != b[i].additions || a[i].deletions != b[i].deletions ||
+			a[i].binary != b[i].binary || a[i].deleted != b[i].deleted {
+			return false
+		}
+		if (a[i].unified == nil) != (b[i].unified == nil) || (a[i].split == nil) != (b[i].split == nil) {
+			return false
+		}
+		if a[i].unified != nil && *a[i].unified != *b[i].unified {
+			return false
+		}
+		if a[i].split != nil && *a[i].split != *b[i].split {
+			return false
+		}
+		if !diffCellHighlightEqual(a[i].unifiedHL, b[i].unifiedHL) ||
+			!diffCellHighlightEqual(a[i].leftHL, b[i].leftHL) ||
+			!diffCellHighlightEqual(a[i].rightHL, b[i].rightHL) {
+			return false
+		}
+	}
+	return true
 }
 
 func diffFilesEqual(a, b []diffFile) bool {
@@ -97,15 +131,32 @@ func (p *Page) DiffView(r *ui.Route) {
 		return parseUnifiedDiff(doc.result.Diff, file)
 	}, diffFilesEqual)
 
+	tokenizedFiles := ui.NewMemoFunc(func() []diffFileTokens {
+		files := parsedFiles.Get()
+		if len(files) == 0 {
+			return nil
+		}
+		out := make([]diffFileTokens, len(files))
+		for i, f := range files {
+			out[i] = tokenizeDiffFile(f)
+		}
+		return out
+	}, diffFileTokensSliceEqual)
+
 	flatRows := ui.NewMemoFunc(func() []flatDiffRow {
 		files := parsedFiles.Get()
 		if len(files) == 0 {
 			return nil
 		}
+		tokFiles := tokenizedFiles.Get()
 		file := r.Query("file")
 		splitMode := p.diffMode.Get() == "split"
 		var out []flatDiffRow
 		for fi, f := range files {
+			var ft diffFileTokens
+			if fi < len(tokFiles) {
+				ft = tokFiles[fi]
+			}
 			if len(files) > 1 || file == "" {
 				out = append(out, flatDiffRow{
 					key:       fmt.Sprintf("hdr-%d-%s", fi, f.path),
@@ -119,47 +170,13 @@ func (p *Page) DiffView(r *ui.Route) {
 				})
 			}
 			if splitMode {
-				for ri, sr := range buildSplitRows(f.lines) {
-					sr := sr
-					out = append(out, flatDiffRow{
-						key:   fmt.Sprintf("sp-%d-%d", fi, ri),
-						split: &sr,
-					})
-				}
+				out = appendSplitFlatRows(out, fi, f.lines, ft)
 			} else {
-				for li, dl := range f.lines {
-					dl := dl
-					out = append(out, flatDiffRow{
-						key:     fmt.Sprintf("un-%d-%d", fi, li),
-						unified: &dl,
-					})
-				}
+				out = appendUnifiedFlatRows(out, fi, f.lines, ft)
 			}
 		}
 		return out
-	}, func(a, b []flatDiffRow) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if a[i].key != b[i].key || a[i].isHeader != b[i].isHeader ||
-				a[i].filePath != b[i].filePath || a[i].oldPath != b[i].oldPath ||
-				a[i].additions != b[i].additions || a[i].deletions != b[i].deletions ||
-				a[i].binary != b[i].binary || a[i].deleted != b[i].deleted {
-				return false
-			}
-			if (a[i].unified == nil) != (b[i].unified == nil) || (a[i].split == nil) != (b[i].split == nil) {
-				return false
-			}
-			if a[i].unified != nil && *a[i].unified != *b[i].unified {
-				return false
-			}
-			if a[i].split != nil && *a[i].split != *b[i].split {
-				return false
-			}
-		}
-		return true
-	})
+	}, flatDiffRowsEqual)
 
 	sideFileRel := ui.NewMemo(func() string {
 		if file := r.Query("file"); file != "" {
@@ -196,19 +213,6 @@ func (p *Page) DiffView(r *ui.Route) {
 		if t.open && t.machine != "" && t.path != "" {
 			c.Post(func() { p.ensureFileLoaded(t.machine, t.path, false) })
 		}
-	})
-
-	sideLines := p.fileLinesMemo(func() (string, string) {
-		if !p.diffSideOpen.Get() {
-			return "", ""
-		}
-		machineID := r.Query("machine")
-		root := cleanRemotePath(r.Query("root"))
-		rel := sideFileRel.Get()
-		if machineID == "" || root == "" || rel == "" {
-			return "", ""
-		}
-		return machineID, joinRemotePath(root, rel)
 	})
 
 	ui.Column().Key("git-diff-tab").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
@@ -260,7 +264,7 @@ func (p *Page) DiffView(r *ui.Route) {
 					}
 					return splitSize.Peek().Width
 				})
-				p.diffSideFilePane(r, remRev, sideFileRel, sideLines, copied, copyText)
+				p.diffSideFilePane(r, remRev, sideFileRel, copied, copyText)
 			})
 		}).Size()
 	})
@@ -337,17 +341,17 @@ func (p *Page) diffHeaderBar(machineID, root, file string, staged bool, doc diff
 						)
 					}),
 				).Children(func() {
-					ui.Icon(icon.Panel).Style(s.Width(13), s.Height(13), s.NoShrink(true))
-					ui.Text(locales.FilesSideBySide()).Style(
-						theme.FontSize(11.5), s.SingleLine(true),
-						s.Dynamic(func() s.Attr {
-							if p.diffSideOpen.Get() {
-								return s.FontWeight(500)
-							}
-							return s.FontWeight(400)
-						}),
-					)
-				})
+				ui.Icon(icon.Panel).Style(s.Width(13), s.Height(13), s.NoShrink(true))
+				ui.Text(locales.FilesSideBySide()).Style(
+					theme.FontSize(11.5), s.SingleLine(true),
+					s.Dynamic(func() s.Attr {
+						if p.diffSideOpen.Get() {
+							return s.FontWeight(500)
+						}
+						return s.FontWeight(400)
+					}),
+				)
+			})
 			sideToggle.OnClick(func() {
 				p.diffSideOpen.Set(!p.diffSideOpen.Peek())
 			})
@@ -408,9 +412,9 @@ func (p *Page) diffBodyContent(machineID, root, file string, staged bool, doc di
 		case row.isHeader:
 			p.diffFileHeaderRow(machineID, root, row, sideFileRel)
 		case row.unified != nil:
-			unifiedDiffRow(*row.unified)
+			unifiedDiffRow(*row.unified, row.unifiedHL)
 		case row.split != nil:
-			splitDiffRowView(*row.split)
+			splitDiffRowView(*row.split, row.leftHL, row.rightHL)
 		}
 	}).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 16, 0))
 }
@@ -480,10 +484,21 @@ func (p *Page) diffSideFilePane(
 	r *ui.Route,
 	remRev *ui.Signal[uint64],
 	sideFileRel *ui.Memo[string],
-	sideLines *ui.Memo[[]numberedLine],
 	copied *ui.Signal[string],
 	copyText func(kind, val string),
 ) {
+	const sidePaneKey = "diff-side"
+	sideTarget := func() filePaneState {
+		machineID := r.Query("machine")
+		root := cleanRemotePath(r.Query("root"))
+		rel := sideFileRel.Get()
+		filePath := ""
+		if root != "" && rel != "" {
+			filePath = joinRemotePath(root, rel)
+		}
+		return filePaneState{machineID: machineID, filePath: filePath}
+	}
+
 	ui.Column().Key("diff-side-file").Style(
 		s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch),
 		s.Dynamic(func() s.Attr {
@@ -494,18 +509,12 @@ func (p *Page) diffSideFilePane(
 			_ = p.rev.Get()
 			_ = remRev.Get()
 			mdPreviewOn := p.mdPreview.Get()
-			wrap := p.wrapLines.Get()
-			machineID := r.Query("machine")
-			root := cleanRemotePath(r.Query("root"))
-			rel := sideFileRel.Get()
-			filePath := ""
-			if root != "" && rel != "" {
-				filePath = joinRemotePath(root, rel)
-			}
+			t := sideTarget()
 			doc := fileDocState{}
-			if machineID != "" && filePath != "" {
-				doc = p.fileCache[fileKey{machineID: machineID, path: filePath}]
+			if t.machineID != "" && t.filePath != "" {
+				doc = p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
 			}
+			isCode := doc.result.Kind == "text" && (!isMarkdownPath(t.filePath) || !mdPreviewOn)
 
 			ui.Row().Key("diff-side-file-header").Style(
 				s.MinHeight(34), s.Padding(4, 10), s.Gap(6), s.Wrap(true),
@@ -516,9 +525,9 @@ func (p *Page) diffSideFilePane(
 					ui.Icon(icon.Doc).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
 					name := locales.PanelFiles()
 					tip := ""
-					if filePath != "" {
-						name = baseRemoteName(filePath)
-						tip = filePath
+					if t.filePath != "" {
+						name = baseRemoteName(t.filePath)
+						tip = t.filePath
 					}
 					ui.Text(name).Tooltip(tip).Style(
 						s.Font("monospace"), theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text),
@@ -527,11 +536,18 @@ func (p *Page) diffSideFilePane(
 				})
 
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
-					if filePath != "" {
-						p.fileFormatToolbar("side-", filePath, doc, mdPreviewOn)
-						fileCopyToolbar(filePath, doc, copied, copyText, true)
+					if t.filePath != "" {
+						if isCode {
+							widget.IconButton(icon.Search, locales.FilesFind(), func() {
+								if st := p.editors.State(sidePaneKey); st != nil {
+									st.Run(editor.Find)
+								}
+							})
+						}
+						p.fileFormatToolbar("side-", t.filePath, doc, mdPreviewOn)
+						fileCopyToolbar(t.filePath, doc, copied, copyText, true)
 						widget.IconButton(icon.Promote, locales.PromoteToTab(), func() {
-							p.openFile(machineID, filePath)
+							p.openFile(t.machineID, t.filePath)
 						})
 					}
 					widget.IconButton(icon.Close, locales.Close(), func() {
@@ -540,9 +556,9 @@ func (p *Page) diffSideFilePane(
 				})
 			})
 			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
-
-			p.fileContentBody(machineID, filePath, doc, sideLines, mdPreviewOn, wrap)
 		})
+
+		p.fileContentArea(sidePaneKey, false, remRev, sideTarget)
 	})
 }
 
@@ -600,7 +616,7 @@ func (p *Page) diffFileHeaderRow(machineID, root string, row flatDiffRow, sideFi
 	})
 }
 
-func unifiedDiffRow(l diffLine) {
+func unifiedDiffRow(l diffLine, hl *diffCellHighlight) {
 	if l.kind == diffLineHunk {
 		ui.Row().Style(
 			s.MinHeight(24), s.Padding(2, 14), s.Align(s.Center),
@@ -678,30 +694,27 @@ func unifiedDiffRow(l diffLine) {
 				}
 			}),
 		)
-		ui.Text(l.text).Selectable().Style(
-			s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text),
-			s.LineHeight(1.4), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-		)
+		diffCodeText(l.text, l.kind, hl)
 	})
 }
 
-func splitDiffRowView(row splitDiffRow) {
+func splitDiffRowView(row splitDiffRow, leftHL, rightHL *diffCellHighlight) {
 	if row.hunk {
-		unifiedDiffRow(diffLine{kind: diffLineHunk, text: row.text})
+		unifiedDiffRow(diffLine{kind: diffLineHunk, text: row.text}, nil)
 		return
 	}
 	if row.meta {
-		unifiedDiffRow(diffLine{kind: diffLineMeta, text: row.text})
+		unifiedDiffRow(diffLine{kind: diffLineMeta, text: row.text}, nil)
 		return
 	}
 	ui.Row().Style(s.MinHeight(20), s.Align(s.Stretch)).Children(func() {
-		splitCellView(row.left)
+		splitCellView(row.left, leftHL)
 		ui.Box().Style(s.Width(1), s.Background(theme.Divider), s.NoShrink(true))
-		splitCellView(row.right)
+		splitCellView(row.right, rightHL)
 	})
 }
 
-func splitCellView(cell splitDiffCell) {
+func splitCellView(cell splitDiffCell, hl *diffCellHighlight) {
 	ui.Row().Style(
 		s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(0, 8, 0, 0), s.Align(s.Start),
 		s.Dynamic(func() s.Attr {
@@ -724,12 +737,26 @@ func splitCellView(cell splitDiffCell) {
 			s.Width(42), s.TextAlign(s.End), s.Padding(0, 8, 0, 4), s.NoShrink(true),
 		)
 		if cell.has {
-			ui.Text(cell.text).Selectable().Style(
-				s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text),
-				s.LineHeight(1.4), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-			)
+			diffCodeText(cell.text, cell.kind, hl)
 		}
 	})
+}
+
+func diffCodeText(text string, kind diffLineKind, hl *diffCellHighlight) {
+	var toks []syntax.Token
+	var inline []byteRange
+	if hl != nil {
+		toks = hl.toks
+		inline = hl.inline
+	}
+	ui.Spans(func() []ui.Span {
+		pal := theme.For()
+		edTheme := syntaxThemeFor(theme.Name(), pal)
+		return codeLineSpans(text, toks, inline, diffInlineBg(pal, kind), edTheme)
+	}).Selectable().Style(
+		s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text),
+		s.LineHeight(1.4), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+	)
 }
 
 func formatDiffLineNum(n int) string {

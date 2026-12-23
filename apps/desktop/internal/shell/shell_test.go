@@ -1058,3 +1058,57 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
+
+func TestFileTabReusesSlotAcrossLineJumps(t *testing.T) {
+	sh := newShell(profileStore())
+	sh.AddSidebarView(SidebarView{
+		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
+		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	})
+	sh.Add(Main, route.File, sample("File"))
+
+	tt := ui.NewTester(sh.View, 1360, 860)
+	tt.Frame()
+
+	fileA := route.FileTab("m1", "/repo/a.go")
+	fileALine10 := route.FileTabAt("m1", "/repo/a.go", 10, 0)
+	fileALine42 := route.FileTabAt("m1", "/repo/a.go", 42, 5)
+	fileB := route.FileTab("m1", "/repo/b.go")
+	fileAOtherMachine := route.FileTabAt("m2", "/repo/a.go", 42, 5)
+
+	sh.Open(fileA)
+	tt.Frame()
+	sh.Open(fileB)
+	tt.Frame()
+	sh.Open(fileALine10)
+	tt.Frame()
+	sh.Open(fileALine42)
+	tt.Frame()
+
+	if want := []string{fileALine42, fileB}; !slices.Equal(sh.Tabs(), want) {
+		t.Fatalf("tabs after line jumps = %q, want %q", sh.Tabs(), want)
+	}
+	if sh.Location() != fileALine42 {
+		t.Fatalf("location = %q, want %q", sh.Location(), fileALine42)
+	}
+
+	// Same path on another machine keeps its own tab slot.
+	sh.Open(fileAOtherMachine)
+	tt.Frame()
+	if want := []string{fileALine42, fileB, fileAOtherMachine}; !slices.Equal(sh.Tabs(), want) {
+		t.Fatalf("tabs with second machine = %q, want %q", sh.Tabs(), want)
+	}
+
+	// Closing with the base file route matches the line-qualified tab.
+	sh.Open(fileALine42)
+	tt.Frame()
+	sh.CloseTab(fileA)
+	tt.Frame()
+	if want := []string{fileB, fileAOtherMachine}; !slices.Equal(sh.Tabs(), want) {
+		t.Fatalf("tabs after close = %q, want %q", sh.Tabs(), want)
+	}
+	if sh.Location() != fileB {
+		t.Fatalf("location after closing active file tab = %q, want %q", sh.Location(), fileB)
+	}
+	checkClean(t, tt)
+}

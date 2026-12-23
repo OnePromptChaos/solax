@@ -2,13 +2,12 @@ package files
 
 import (
 	"encoding/base64"
-	"fmt"
-	"slices"
-	"strings"
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
@@ -24,15 +23,29 @@ type fileTarget struct {
 	remRev  uint64
 }
 
-type numberedLine struct {
-	num  int
-	text string
+type filePaneState struct {
+	machineID string
+	filePath  string
+	line      int
+	col       int
+}
+
+func parsePositiveQuery(v string) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 func (p *Page) FileView(r *ui.Route) {
 	remRev := widget.Track(p.rem)
 	c := ui.Current()
 	inPanel := widget.InPanel()
+	paneKey := "file-main"
+	if inPanel {
+		paneKey = "file-panel"
+	}
 	copied, copyText := newCopyHelper(c)
 
 	r.Title(func() string {
@@ -54,25 +67,28 @@ func (p *Page) FileView(r *ui.Route) {
 		}
 	})
 
-	lines := p.fileLinesMemo(func() (string, string) {
-		return r.Query("machine"), cleanRemotePath(r.Query("path"))
-	})
+	target := func() filePaneState {
+		return filePaneState{
+			machineID: r.Query("machine"),
+			filePath:  cleanRemotePath(r.Query("path")),
+			line:      parsePositiveQuery(r.Query("line")),
+			col:       parsePositiveQuery(r.Query("col")),
+		}
+	}
 
 	ui.Column().Key("file-viewer-tab").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Dynamic(func() {
 			_ = p.rev.Get()
 			_ = remRev.Get()
 			mdPreviewOn := p.mdPreview.Get()
-			wrap := p.wrapLines.Get()
-			machineID := r.Query("machine")
-			filePath := cleanRemotePath(r.Query("path"))
-			if machineID == "" || filePath == "" {
-				fileEmptyState()
+			t := target()
+			if t.machineID == "" || t.filePath == "" {
 				return
 			}
-			doc := p.fileCache[fileKey{machineID: machineID, path: filePath}]
-			m, _ := p.machine(machineID)
-			diffRoot, diffRel, diffStaged, hasDiff := p.gitChangeForFile(machineID, filePath)
+			doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+			m, _ := p.machine(t.machineID)
+			diffRoot, diffRel, diffStaged, hasDiff := p.gitChangeForFile(t.machineID, t.filePath)
+			isCode := doc.result.Kind == "text" && (!isMarkdownPath(t.filePath) || !mdPreviewOn)
 
 			// Breadcrumb + action bar.
 			ui.Row().Key("file-header").Style(
@@ -81,9 +97,20 @@ func (p *Page) FileView(r *ui.Route) {
 				s.Background(theme.Chrome),
 			).Children(func() {
 				ui.Row().Style(s.Grow(1), s.MinWidth(160), s.Gap(8), s.Align(s.Center)).Children(func() {
+					if p.jumps.CanBack() || p.jumps.CanForward() {
+						ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+							jumpNavButton("jump-back", icon.ArrowLeft, locales.FilesJumpBack(), p.jumps.CanBack(), func() {
+								p.jumpBack(paneKey)
+							})
+							jumpNavButton("jump-fwd", icon.ArrowRight, locales.FilesJumpForward(), p.jumps.CanForward(), func() {
+								p.jumpForward(paneKey)
+							})
+						})
+					}
+
 					machineName := m.Name
 					if machineName == "" {
-						machineName = machineID
+						machineName = t.machineID
 					}
 					mark := widget.MarkQuiet
 					if m.Online {
@@ -95,7 +122,7 @@ func (p *Page) FileView(r *ui.Route) {
 					})
 
 					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-						crumbs := pathCrumbs(filePath)
+						crumbs := pathCrumbs(t.filePath)
 						for i, cr := range crumbs {
 							if i > 0 {
 								ui.Text("/").Style(s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
@@ -117,7 +144,7 @@ func (p *Page) FileView(r *ui.Route) {
 								}),
 							).Children(func() {
 								ui.Text(cr.label).Style(s.Font("monospace"), theme.FontSize(11.5), s.SingleLine(true))
-							}).OnClick(func() { p.revealFolder(machineID, targetDir) })
+							}).OnClick(func() { p.revealFolder(t.machineID, targetDir) })
 						}
 					})
 				})
@@ -125,26 +152,52 @@ func (p *Page) FileView(r *ui.Route) {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
 					if hasDiff {
 						widget.Button(locales.FilesViewDiff(), widget.PlainButton, false, func() {
-							p.openDiff(machineID, diffRoot, diffRel, diffStaged)
+							p.openDiff(t.machineID, diffRoot, diffRel, diffStaged)
 						})
 					}
-					p.fileFormatToolbar("", filePath, doc, mdPreviewOn)
+					if isCode {
+						widget.IconButton(icon.Search, locales.FilesFind(), func() {
+							if st := p.editors.State(paneKey); st != nil {
+								st.Run(editor.Find)
+							}
+						})
+					}
+					p.fileFormatToolbar("", t.filePath, doc, mdPreviewOn)
 					widget.IconButton(icon.Folder, locales.FilesReveal(), func() {
-						p.revealFolder(machineID, parentRemotePath(filePath))
+						p.revealFolder(t.machineID, parentRemotePath(t.filePath))
 					})
-					fileCopyToolbar(filePath, doc, copied, copyText, inPanel)
+					fileCopyToolbar(t.filePath, doc, copied, copyText, inPanel)
 					if !inPanel && p.openPanel != nil {
 						widget.IconButton(icon.Panel, locales.FilesOpenOnRight(), func() {
-							p.openFileInPanel(machineID, filePath)
+							p.openFileInPanel(t.machineID, t.filePath)
 						})
 					}
-					widget.IconButton(icon.Reload, locales.Refresh(), func() { p.loadFile(machineID, filePath, false) })
+					widget.IconButton(icon.Reload, locales.Refresh(), func() { p.loadFile(t.machineID, t.filePath, false) })
 				})
 			})
 			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
-
-			p.fileContentBody(machineID, filePath, doc, lines, mdPreviewOn, wrap)
 		})
+
+		p.fileContentArea(paneKey, inPanel, remRev, target)
+	})
+}
+
+func jumpNavButton(key string, svg *ui.SVG, label string, enabled bool, onClick func()) {
+	ui.ButtonBase().Key(key).Label(label).Tooltip(label).Disabled(!enabled).Style(
+		s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if !enabled {
+				return s.TextColor(pal.TextFaint.Alpha(0.45))
+			}
+			return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+		}),
+	).Children(func() {
+		ui.Icon(svg).Style(s.Width(12), s.Height(12))
+	}).OnClick(func() {
+		if enabled && onClick != nil {
+			onClick()
+		}
 	})
 }
 
@@ -163,26 +216,6 @@ func newCopyHelper(c *ui.Context) (*ui.Signal[string], func(kind, val string)) {
 		})
 	}
 	return copied, copyText
-}
-
-func (p *Page) fileLinesMemo(target func() (machineID, filePath string)) *ui.Memo[[]numberedLine] {
-	return ui.NewMemoFunc(func() []numberedLine {
-		_ = p.rev.Get()
-		machineID, filePath := target()
-		if machineID == "" || filePath == "" {
-			return nil
-		}
-		doc := p.fileCache[fileKey{machineID: machineID, path: filePath}]
-		if doc.content == "" {
-			return nil
-		}
-		raw := strings.Split(doc.content, "\n")
-		out := make([]numberedLine, len(raw))
-		for i, line := range raw {
-			out[i] = numberedLine{num: i + 1, text: line}
-		}
-		return out
-	}, slices.Equal)
 }
 
 func (p *Page) fileFormatToolbar(keyPrefix, filePath string, doc fileDocState, mdPreviewOn bool) {
@@ -248,96 +281,170 @@ func fileCopyToolbar(filePath string, doc fileDocState, copied *ui.Signal[string
 	}
 }
 
-func (p *Page) fileContentBody(machineID, filePath string, doc fileDocState, lines *ui.Memo[[]numberedLine], mdPreviewOn, wrap bool) {
+type fileBodyKind uint8
+
+const (
+	bodyEmpty fileBodyKind = iota
+	bodyStatus
+	bodyMeta
+	bodyImage
+	bodyMarkdown
+	bodyCode
+)
+
+func classifyFileBody(machineID, filePath string, doc fileDocState, mdPreviewOn bool) fileBodyKind {
 	if machineID == "" || filePath == "" {
-		fileEmptyState()
-		return
+		return bodyEmpty
 	}
 	if doc.loading && !doc.loaded {
-		fileStatusCard(statusLoading, nil)
-		return
+		return bodyStatus
 	}
 	if !doc.loaded && doc.status != statusReady && doc.status != statusLoading {
-		fileStatusCard(doc.status, func() { p.loadFile(machineID, filePath, false) })
-		return
+		return bodyStatus
 	}
 	if doc.result.AbsolutePath == "" {
-		fileStatusCard(statusLoading, nil)
-		return
+		return bodyStatus
 	}
-
-	// Metadata & truncation bar.
-	ui.Row().Style(
-		s.Padding(5, 14), s.Gap(10), s.Align(s.Center), s.NoShrink(true),
-		s.Background(theme.Panel), s.Overflow(s.ClipX),
-	).Children(func() {
-		if doc.result.Kind != "" {
-			ui.Text(doc.result.Kind).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.NoShrink(true))
-		}
-		if doc.result.MimeType != "" {
-			ui.Text(doc.result.MimeType).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		}
-		ui.Text(formatBytes(doc.result.Size)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
-		if doc.result.Permissions != "" {
-			ui.Text(doc.result.Permissions).Style(s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
-		}
-		ui.Spacer()
-		if doc.result.Truncated || doc.result.NextOffset > 0 {
-			ui.Text(locales.ProjectFilesLoaded(formatBytes(int64(len(doc.content))))).Style(theme.FontSize(11), s.TextColor(theme.Attention), s.NoShrink(true))
-			widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, doc.more, func() {
-				p.loadFile(machineID, filePath, true)
-			})
-		}
-		widget.Chip(locales.ProjectFilesReadOnly(), widget.MarkQuiet)
-	})
-	ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
-
-	if doc.status == statusOffline {
-		p.noticeStrip(locales.ProjectFilesOfflineCache())
-	}
-
 	if doc.result.TooLarge || doc.result.Kind == "binary" {
-		fileMetadataCard(doc.result)
-		return
+		return bodyMeta
 	}
 	if doc.result.Kind == "image" {
-		fileImagePreview(doc.result)
-		return
+		return bodyImage
 	}
 	if doc.result.Kind != "text" {
-		fileMetadataCard(doc.result)
-		return
+		return bodyMeta
 	}
 	if isMarkdownPath(filePath) && mdPreviewOn {
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(18, 24)).Children(func() {
-			ui.Row().Style(s.Justify(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW)).Children(func() {
-					size := theme.BaseFontSize()
-					markdown.View(doc.content, &markdown.Options{
-						Theme: &markdown.Theme{FontSize: float32(size)},
+		return bodyMarkdown
+	}
+	return bodyCode
+}
+
+func (p *Page) fileContentArea(paneKey string, inPanel bool, remRev *ui.Signal[uint64], target func() filePaneState) {
+	bodyKind := ui.NewMemo(func() fileBodyKind {
+		_ = p.rev.Get()
+		_ = remRev.Get()
+		t := target()
+		if t.machineID == "" || t.filePath == "" {
+			return bodyEmpty
+		}
+		doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+		return classifyFileBody(t.machineID, t.filePath, doc, p.mdPreview.Get())
+	})
+
+	// Metadata & offline banner stay reactive in their own strip so the native
+	// code editor below never remounts on unrelated rev updates.
+	ui.Dynamic(func() {
+		_ = p.rev.Get()
+		_ = remRev.Get()
+		t := target()
+		if t.machineID == "" || t.filePath == "" {
+			return
+		}
+		doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+		kind := classifyFileBody(t.machineID, t.filePath, doc, p.mdPreview.Get())
+		if kind == bodyEmpty || kind == bodyStatus {
+			return
+		}
+		ui.Row().Style(
+			s.Padding(5, 14), s.Gap(10), s.Align(s.Center), s.NoShrink(true),
+			s.Background(theme.Panel), s.Overflow(s.ClipX),
+		).Children(func() {
+			if doc.result.Kind != "" {
+				ui.Text(doc.result.Kind).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.NoShrink(true))
+			}
+			if doc.result.MimeType != "" {
+				ui.Text(doc.result.MimeType).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			}
+			ui.Text(formatBytes(doc.result.Size)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+			if doc.result.Permissions != "" {
+				ui.Text(doc.result.Permissions).Style(s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
+			}
+			ui.Spacer()
+			if doc.result.Truncated || doc.result.NextOffset > 0 {
+				ui.Text(locales.ProjectFilesLoaded(formatBytes(int64(len(doc.content))))).Style(theme.FontSize(11), s.TextColor(theme.Attention), s.NoShrink(true))
+				widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, doc.more, func() {
+					p.loadFile(t.machineID, t.filePath, true)
+				})
+			}
+			widget.Chip(locales.ProjectFilesReadOnly(), widget.MarkQuiet)
+		})
+		ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
+		if doc.status == statusOffline {
+			p.noticeStrip(locales.ProjectFilesOfflineCache())
+		}
+	})
+
+	ui.DynamicOn(bodyKind.Get, func(kind fileBodyKind) {
+		switch kind {
+		case bodyEmpty:
+			fileEmptyState()
+		case bodyStatus:
+			ui.Dynamic(func() {
+				_ = p.rev.Get()
+				_ = remRev.Get()
+				t := target()
+				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+				if doc.loading && !doc.loaded || doc.result.AbsolutePath == "" && (doc.status == statusReady || doc.status == statusLoading) {
+					fileStatusCard(statusLoading, nil)
+					return
+				}
+				fileStatusCard(doc.status, func() { p.loadFile(t.machineID, t.filePath, false) })
+			})
+		case bodyMeta:
+			ui.Dynamic(func() {
+				_ = p.rev.Get()
+				t := target()
+				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+				fileMetadataCard(doc.result)
+			})
+		case bodyImage:
+			ui.Dynamic(func() {
+				_ = p.rev.Get()
+				t := target()
+				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+				fileImagePreview(doc.result)
+			})
+		case bodyMarkdown:
+			ui.Dynamic(func() {
+				_ = p.rev.Get()
+				t := target()
+				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(18, 24)).Children(func() {
+					ui.Row().Style(s.Justify(s.Center)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW)).Children(func() {
+							size := theme.BaseFontSize()
+							markdown.View(doc.content, &markdown.Options{
+								Theme: &markdown.Theme{FontSize: float32(size)},
+							})
+						})
 					})
 				})
 			})
-		})
-		return
-	}
-
-	ui.List(lines, func(l numberedLine) string { return fmt.Sprintf("ln-%d", l.num) }, func(l numberedLine, _ ui.ListRow) {
-		ui.Row().Style(s.MinHeight(20), s.Align(s.Start), s.Padding(0, 12, 0, 0)).Children(func() {
-			ui.Text(fmt.Sprintf("%5d", l.num)).Style(
-				s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextFaint),
-				s.FontFeatures("tnum"), s.Width(54), s.TextAlign(s.End),
-				s.Padding(0, 12, 0, 6), s.NoShrink(true),
-			)
-			code := ui.Text(l.text).Selectable().Style(
-				s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text),
-				s.LineHeight(1.45), s.Grow(1), s.MinWidth(0),
-			)
-			if !wrap {
-				code.Style(s.SingleLine(true), s.Ellipsis("…"))
-			}
-		})
-	}).Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 0))
+		case bodyCode:
+			onInput := p.vimInputHandler(paneKey)
+			p.editors.View(func() CodeViewSpec {
+				_ = p.rev.Get()
+				_ = remRev.Get()
+				t := target()
+				p.setPaneContext(paneKey, t.machineID, t.filePath, inPanel)
+				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+				return CodeViewSpec{
+					Key:      paneKey,
+					FilePath: t.filePath,
+					Content:  doc.content,
+					Wrap:     p.wrapLines.Get(),
+					VimMode:  p.vimMode.Get(),
+					Line:     t.line,
+					Col:      t.col,
+					JumpSeq:  p.jumpSeq.Get(),
+					Callbacks: CodeViewCallbacks{
+						OnInput: onInput,
+					},
+				}
+			})
+		}
+	})
 }
 
 func fileEmptyState() {
