@@ -269,3 +269,37 @@ func TestSessionHistoryPagination(t *testing.T) {
 		t.Fatalf("wrong session %s", cn.sh.Location())
 	}
 }
+
+func TestProjectIDForLocationMatchesNestedAndTildePaths(t *testing.T) {
+	projects := []protocol.Project{
+		{ID: "prj_codes", Name: "codes", MachineID: "m1", Path: "~/codes"},
+		{ID: "prj_solax", Name: "solax", MachineID: "m1", Path: "~/codes/OnePromptChaos/solax"},
+		{ID: "prj_other_box", Name: "solax", MachineID: "m2", Path: "~/codes/OnePromptChaos/solax"},
+	}
+	tasks := map[string]protocol.Task{
+		"tsk_1": {ID: "tsk_1", ProjectID: "prj_solax"},
+	}
+	taskByID := func(id string) (protocol.Task, bool) {
+		tk, ok := tasks[id]
+		return tk, ok
+	}
+
+	cases := []struct {
+		name string
+		loc  string
+		want string
+	}{
+		{name: "nested tilde file prefers deepest project", loc: route.FileTab("m1", "~/codes/OnePromptChaos/solax/apps/desktop/main.go"), want: "prj_solax"},
+		{name: "nested absolute macOS file matches tilde project", loc: route.FileTab("m1", "/Users/austie/codes/OnePromptChaos/solax/go.mod"), want: "prj_solax"},
+		{name: "parent project file matches parent", loc: route.FileTab("m1", "~/codes/notes.md"), want: "prj_codes"},
+		{name: "diff tab matches deepest project", loc: route.DiffTab("m1", "~/codes/OnePromptChaos/solax", "main.go", false), want: "prj_solax"},
+		{name: "other machine matches its own project", loc: route.FileTab("m2", "~/codes/OnePromptChaos/solax/main.go"), want: "prj_other_box"},
+		{name: "outside project returns empty", loc: route.FileTab("m1", "/tmp/scratch.txt"), want: ""},
+		{name: "task route still resolves project", loc: route.Task("tsk_1"), want: "prj_solax"},
+	}
+	for _, tc := range cases {
+		if got := projectIDForLocation(tc.loc, projects, taskByID); got != tc.want {
+			t.Errorf("%s: projectIDForLocation(%q) = %q, want %q", tc.name, tc.loc, got, tc.want)
+		}
+	}
+}

@@ -1,7 +1,9 @@
 package files
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -734,6 +736,360 @@ func TestFileViewLineColJumpAndJumpStack(t *testing.T) {
 	tt.Frame()
 	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 3 || col != 6 {
 		t.Fatalf("after jump forward = (%d, %d, %v), want (3, 6, true)", line, col, ok)
+	}
+
+	checkFilesClean(t, tt)
+}
+
+func TestExplorerLiveStreamingPreservesScrollAndOpensClickedFile(t *testing.T) {
+	entries := make([]protocol.DirectoryEntry, 60)
+	for i := range entries {
+		entries[i] = protocol.DirectoryEntry{
+			Name:        fmt.Sprintf("file_%02d.go", i),
+			IsDirectory: false,
+			Size:        int64(100 + i),
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/directories"):
+			_ = json.NewEncoder(w).Encode(protocol.DirectoryList{Entries: entries})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{IsRepo: true, Root: "/repo", Branch: "main"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{{ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "cw1", Path: "/repo", Online: true}},
+	})
+
+	var openedTabs []string
+	p := New(rem, nil, func(loc string) { openedTabs = append(openedTabs, loc) }, func() (protocol.Project, bool) {
+		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "cw1", Path: "/repo", Online: true}, true
+	})
+
+	expRt := ui.NewRouter(route.Files)
+	tt := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 400)
+	defer tt.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if tt.HasText("file_00.go") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !tt.HasText("file_00.go") {
+		t.Fatalf("initial file list did not load: %q", tt.Texts())
+	}
+
+	// Scroll down past the first page so file_45.go is squarely inside the viewport (not just overscan).
+	for range 30 {
+		tt.Scroll(ui.Point{X: 180, Y: 220}, 0, 60)
+		tt.Frame()
+		if r, ok := tt.Find("file_45.go"); ok && r.Y >= 120 && r.Y+r.H <= 360 {
+			break
+		}
+	}
+	rBefore, okBefore := tt.Find("file_45.go")
+	if !okBefore || rBefore.Y < 120 || rBefore.Y+rBefore.H > 360 {
+		t.Fatalf("failed to scroll file_45.go into viewport; rect=%+v ok=%v visible=%q", rBefore, okBefore, tt.Texts())
+	}
+
+	// Simulate rapid live updates from an active Codex session + unrelated Page bumps.
+	for i := range 20 {
+		rem.UpsertTask(protocol.Task{
+			ID:        "tsk_live",
+			ProjectID: "prj_1",
+			Title:     fmt.Sprintf("Working step %d", i),
+			State:     protocol.TaskRunning,
+		})
+		p.bump()
+		drain()
+		tt.Frame()
+	}
+
+	// Scroll position must remain intact and clicking file_45.go must open file_45.go.
+	rAfter, okAfter := tt.Find("file_45.go")
+	if !okAfter || rAfter != rBefore {
+		t.Fatalf("live streaming moved/reset explorer scroll: before=%+v after=%+v (ok=%v)", rBefore, rAfter, okAfter)
+	}
+	if err := tt.Click("file_45.go"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{route.FileTab("mch_1", "/repo/file_45.go")}; !slices.Equal(openedTabs, want) {
+		t.Fatalf("openedTabs = %q, want %q", openedTabs, want)
+	}
+
+	checkFilesClean(t, tt)
+}
+
+func TestExplorerKeepsScopeWhenActiveProjectBecomesEmptyOnFileOpen(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/directories"):
+			var req protocol.DirectoryRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.Path {
+			case "~/codes":
+				_ = json.NewEncoder(w).Encode(protocol.DirectoryList{
+					Entries: []protocol.DirectoryEntry{{Name: "codes-only.txt", Size: 10}},
+				})
+			case "~/codes/OnePromptChaos/solax":
+				_ = json.NewEncoder(w).Encode(protocol.DirectoryList{
+					Entries: []protocol.DirectoryEntry{{Name: "solax-only.go", Size: 20}},
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{IsRepo: false})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	codesProj := protocol.Project{ID: "prj_codes", Name: "codes", MachineID: "mch_1", Path: "~/codes", Online: true}
+	solaxProj := protocol.Project{ID: "prj_solax", Name: "solax", MachineID: "mch_1", Path: "~/codes/OnePromptChaos/solax", Online: true}
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "local", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{codesProj, solaxProj},
+	})
+
+	activeSig := ui.NewSignal(solaxProj)
+	hasActiveSig := ui.NewSignal(true)
+	var openedTabs []string
+	p := New(rem, nil, func(loc string) {
+		openedTabs = append(openedTabs, loc)
+		// Simulate main route switching to a route with no active project.
+		hasActiveSig.Set(false)
+	}, func() (protocol.Project, bool) {
+		if !hasActiveSig.Get() {
+			return protocol.Project{}, false
+		}
+		return activeSig.Get(), true
+	})
+
+	expRt := ui.NewRouter(route.Files)
+	tt := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 600)
+	defer tt.Close()
+
+	waitText := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if tt.HasText(want) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
+	}
+
+	waitText("solax-only.go")
+	if err := tt.Click("solax-only.go"); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		drain()
+		tt.Frame()
+	}
+
+	// Scope must stay on solax instead of jumping to Projects()[0] (~/codes).
+	if m, root := p.Scope(); m != "mch_1" || root != "~/codes/OnePromptChaos/solax" {
+		t.Fatalf("scope jumped after file click: (%q, %q), want (mch_1, ~/codes/OnePromptChaos/solax)", m, root)
+	}
+	if !tt.HasText("solax-only.go") || tt.HasText("codes-only.txt") {
+		t.Fatalf("explorer tree switched away from solax: %q", tt.Texts())
+	}
+	if want := []string{route.FileTab("mch_1", "~/codes/OnePromptChaos/solax/solax-only.go")}; !slices.Equal(openedTabs, want) {
+		t.Fatalf("openedTabs = %q, want %q", openedTabs, want)
+	}
+
+	// Explicitly switching to another project still updates unpinned explorer scope.
+	activeSig.Set(codesProj)
+	hasActiveSig.Set(true)
+	waitText("codes-only.txt")
+
+	checkFilesClean(t, tt)
+}
+
+func TestExplorerSwitchingMachinesSamePathOpensCorrectMachine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/directories"):
+			_ = json.NewEncoder(w).Encode(protocol.DirectoryList{
+				Entries: []protocol.DirectoryEntry{{Name: "README.md", Size: 12}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{IsRepo: false})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client: client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{
+			{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true},
+			{ID: "mch_2", Name: "cw2", State: protocol.MachineApproved, Online: true},
+		},
+	})
+
+	var openedTabs []string
+	p := New(rem, nil, func(loc string) { openedTabs = append(openedTabs, loc) }, nil)
+	expRt := ui.NewRouter(route.FilesAt("mch_1", "~"))
+	tt := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 600)
+	defer tt.Close()
+
+	waitText := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if tt.HasText(want) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
+	}
+
+	waitText("README.md")
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	// Switch to mch_2 with the exact same path "~" and click README.md again.
+	expRt.Replace(route.FilesAt("mch_2", "~"))
+	for range 10 {
+		drain()
+		tt.Frame()
+		if m, _ := p.Scope(); m == "mch_2" && tt.HasText("README.md") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		route.FileTab("mch_1", "~/README.md"),
+		route.FileTab("mch_2", "~/README.md"),
+	}
+	if !slices.Equal(openedTabs, want) {
+		t.Fatalf("openedTabs = %q, want %q", openedTabs, want)
+	}
+	checkFilesClean(t, tt)
+}
+
+func TestFileViewSwitchingAcrossTaskTabsDoesNotShowStaleFile(t *testing.T) {
+	alphaSrc := "package alpha\n\nfunc AlphaOnlySymbol() string { return \"ALPHA\" }\n"
+	betaSrc := "package beta\n\nfunc BetaOnlySymbol() string { return \"BETA_DIFFERENT_LENGTH\" }\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "/file") {
+			http.NotFound(w, r)
+			return
+		}
+		var req protocol.FileReadRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		switch req.Path {
+		case "/repo/alpha.go":
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/repo/alpha.go", Kind: "text", MimeType: "text/x-go", Size: int64(len(alphaSrc)), Content: alphaSrc,
+			})
+		case "/repo/beta.go":
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/repo/beta.go", Kind: "text", MimeType: "text/x-go", Size: int64(len(betaSrc)), Content: betaSrc,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	rem, drain := newTestRemote(t, remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "cw1", State: protocol.MachineApproved, Online: true}},
+	})
+
+	rt := ui.NewRouter(route.FileTab("mch_1", "/repo/alpha.go"))
+	rt.Transition = ui.PageNone
+	p := New(rem, nil, func(loc string) { rt.Push(loc) }, nil)
+
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
+			switch {
+			case r.Match(route.File):
+				p.FileView(r)
+			case r.Match("/tasks/{id}"):
+				ui.Text("Task " + r.Param("id"))
+			}
+		})
+	}, 960, 640)
+	defer tt.Close()
+
+	// 1. Open alpha.go and capture rendered pixels.
+	waitCode(t, drain, tt, p, "file-main", "AlphaOnlySymbol")
+	tt.Frame()
+	alphaImg := slices.Clone(tt.Image().Pix)
+	if ink := codeViewInkPixels(tt.Image()); ink == 0 {
+		t.Fatal("expected alpha.go editor to paint pixels")
+	}
+
+	// 2. Switch to a Codex task tab, then open beta.go.
+	rt.Push("/tasks/tsk_1")
+	tt.Frame()
+	rt.Push(route.FileTab("mch_1", "/repo/beta.go"))
+	waitCode(t, drain, tt, p, "file-main", "BetaOnlySymbol")
+
+	// 3. Emit live task updates and page bumps; beta.go must stay displayed.
+	for i := range 10 {
+		rem.UpsertTask(protocol.Task{ID: "tsk_1", Title: fmt.Sprintf("Live %d", i), State: protocol.TaskRunning})
+		p.bump()
+		drain()
+		tt.Frame()
+	}
+	if st := p.editors.State("file-main"); st == nil || !strings.Contains(st.Buffer.String(), "BetaOnlySymbol") {
+		t.Fatalf("beta.go was overwritten by stale file: %v", st)
+	}
+	if bytes.Equal(tt.Image().Pix, alphaImg) {
+		t.Fatal("rendered beta.go image unexpectedly identical to alpha.go")
+	}
+
+	// 4. Navigate back through task tab to alpha.go and emit live updates again.
+	rt.Back()
+	tt.Frame()
+	rt.Back()
+	waitCode(t, drain, tt, p, "file-main", "AlphaOnlySymbol")
+	for i := range 10 {
+		rem.UpsertTask(protocol.Task{ID: "tsk_1", Title: fmt.Sprintf("Back %d", i), State: protocol.TaskRunning})
+		p.bump()
+		drain()
+		tt.Frame()
+	}
+	if st := p.editors.State("file-main"); st == nil || !strings.Contains(st.Buffer.String(), "AlphaOnlySymbol") {
+		t.Fatalf("alpha.go after navigating back was overwritten by beta.go: %v", st)
+	}
+	if ink := codeViewInkPixels(tt.Image()); ink == 0 {
+		t.Fatal("expected alpha.go editor to repaint after returning from another tab")
 	}
 
 	checkFilesClean(t, tt)

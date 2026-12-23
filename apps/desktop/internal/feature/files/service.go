@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -102,8 +103,10 @@ type Page struct {
 	editors     *CodeViewHost
 	jumps       *JumpStack
 	jumpSeq     *ui.Signal[uint64]
+	nextPane    uint64
 	vimHandlers map[string]*vimBinding
 	paneCtx     map[string]paneTarget
+	paneSlots   map[string]string
 
 	// Caches & request generations (mutated on main UI thread).
 	expanded  map[string]bool
@@ -142,6 +145,7 @@ func New(rem *remote.State, open, openTab func(loc string), activeProject func()
 		jumpSeq:        ui.NewSignal(uint64(0)),
 		vimHandlers:    map[string]*vimBinding{},
 		paneCtx:        map[string]paneTarget{},
+		paneSlots:      map[string]string{},
 		expanded:       map[string]bool{},
 		dirCache:       map[dirKey]dirState{},
 		dirReq:         map[dirKey]uint64{},
@@ -188,6 +192,7 @@ func (p *Page) Reset() {
 	p.jumps.Clear()
 	clear(p.vimHandlers)
 	clear(p.paneCtx)
+	clear(p.paneSlots)
 	clear(p.expanded)
 	clear(p.dirCache)
 	clear(p.dirReq)
@@ -267,6 +272,127 @@ func (p *Page) defaultScope() (machineID, root string) {
 	return "", ""
 }
 
+func (p *Page) allocPaneKey(slot string) string {
+	p.nextPane++
+	return fmt.Sprintf("%s#%d", slot, p.nextPane)
+}
+
+func (p *Page) releasePane(paneKey string) {
+	p.editors.Delete(paneKey)
+	delete(p.vimHandlers, paneKey)
+	delete(p.paneCtx, paneKey)
+	for slot, mapped := range p.paneSlots {
+		if mapped == paneKey {
+			delete(p.paneSlots, slot)
+		}
+	}
+}
+
+type machineSnap struct {
+	id     string
+	name   string
+	online bool
+}
+
+type activeProjectSnap struct {
+	id        string
+	machineID string
+	root      string
+}
+
+type scopeWatchSnap struct {
+	routeMachine string
+	routeRoot    string
+	active       activeProjectSnap
+	fallbackMach string
+	fallbackRoot string
+	fallbackOn   bool
+	machinesSig  string
+}
+
+func (p *Page) approvedMachineSnaps() []machineSnap {
+	machines := p.approvedMachines()
+	out := make([]machineSnap, len(machines))
+	for i, m := range machines {
+		out[i] = machineSnap{id: m.ID, name: m.Name, online: m.Online}
+	}
+	return out
+}
+
+func (p *Page) approvedMachinesMemo(remRev *ui.Signal[uint64]) *ui.Memo[[]machineSnap] {
+	return ui.NewMemoFunc(func() []machineSnap {
+		_ = remRev.Get()
+		return p.approvedMachineSnaps()
+	}, slices.Equal)
+}
+
+func (p *Page) machineSnapMemo(remRev *ui.Signal[uint64], idFn func() string) *ui.Memo[machineSnap] {
+	return ui.NewMemo(func() machineSnap {
+		_ = remRev.Get()
+		id := idFn()
+		if id == "" {
+			return machineSnap{}
+		}
+		m, ok := p.machine(id)
+		if !ok {
+			return machineSnap{id: id}
+		}
+		return machineSnap{id: m.ID, name: m.Name, online: m.Online}
+	})
+}
+
+func (p *Page) activeProjectSnap() activeProjectSnap {
+	if p.activeProject == nil {
+		return activeProjectSnap{}
+	}
+	pr, ok := p.activeProject()
+	if !ok || pr.MachineID == "" {
+		return activeProjectSnap{}
+	}
+	return activeProjectSnap{
+		id:        pr.ID,
+		machineID: pr.MachineID,
+		root:      cleanRemotePath(pr.Path),
+	}
+}
+
+func (p *Page) activeProjectMemo(remRev *ui.Signal[uint64]) *ui.Memo[activeProjectSnap] {
+	return ui.NewMemo(func() activeProjectSnap {
+		_ = remRev.Get()
+		return p.activeProjectSnap()
+	})
+}
+
+func (p *Page) scopeWatchMemo(remRev *ui.Signal[uint64], r *ui.Route) *ui.Memo[scopeWatchSnap] {
+	return ui.NewMemo(func() scopeWatchSnap {
+		_ = remRev.Get()
+		active := p.activeProjectSnap()
+		fbMach, fbRoot := p.defaultScope()
+		fbOn := false
+		if m, ok := p.machine(fbMach); ok {
+			fbOn = m.Online
+		}
+		var b strings.Builder
+		for _, m := range p.approvedMachines() {
+			b.WriteString(m.ID)
+			if m.Online {
+				b.WriteString(":1;")
+			} else {
+				b.WriteString(":0;")
+			}
+		}
+		return scopeWatchSnap{
+			routeMachine: r.Query("machine"),
+			routeRoot:    r.Query("root"),
+			active:       active,
+			fallbackMach: fbMach,
+			fallbackRoot: fbRoot,
+			fallbackOn:   fbOn,
+			machinesSig:  b.String(),
+		}
+	})
+}
+
 // resolveScope ensures the explorer has a valid (machineID, root) scope,
 // honoring explicit route overrides first, then user-pinned scope, then the
 // currently active project/session.
@@ -275,10 +401,29 @@ func (p *Page) resolveScope(routeMachine, routeRoot string) {
 		routeRoot = cleanRemotePath(routeRoot)
 		if p.machineID != routeMachine || p.root != routeRoot {
 			p.setScope(routeMachine, routeRoot, true)
+		} else {
+			p.retryOfflineScope()
 		}
 		return
 	}
 	if !p.pinned {
+		if active := p.activeProjectSnap(); active.machineID != "" && active.root != "" {
+			if p.machineID != active.machineID || p.root != active.root {
+				p.setScope(active.machineID, active.root, false)
+			} else {
+				p.retryOfflineScope()
+			}
+			return
+		}
+		// Keep the current scope if its machine still exists so navigating to a
+		// non-project route (such as a file outside any project) does not jump
+		// the explorer to another project.
+		if p.machineID != "" && p.root != "" {
+			if _, ok := p.machine(p.machineID); ok {
+				p.retryOfflineScope()
+				return
+			}
+		}
 		m, r := p.defaultScope()
 		if m != "" && r != "" && (p.machineID != m || p.root != r) {
 			p.setScope(m, r, false)
@@ -289,7 +434,26 @@ func (p *Page) resolveScope(routeMachine, routeRoot string) {
 		m, r := p.defaultScope()
 		if m != "" && r != "" {
 			p.setScope(m, r, false)
+			return
 		}
+	}
+	p.retryOfflineScope()
+}
+
+func (p *Page) retryOfflineScope() {
+	if p.machineID == "" || p.root == "" {
+		return
+	}
+	m, ok := p.machine(p.machineID)
+	if !ok || !m.Online {
+		return
+	}
+	key := dirKey{machineID: p.machineID, path: p.root}
+	if cur := p.dirCache[key]; !cur.loading && (!cur.loaded || cur.status == statusOffline) {
+		p.loadDir(p.machineID, p.root, false)
+	}
+	if cur := p.gitCache[key]; !cur.loading && (!cur.loaded || cur.status == statusOffline) {
+		p.loadGitStatus(p.machineID, p.root)
 	}
 }
 
@@ -478,10 +642,31 @@ func (p *Page) ensureFileLoaded(machineID, path string, force bool) {
 	path = cleanRemotePath(path)
 	key := fileKey{machineID: machineID, path: path}
 	cur := p.fileCache[key]
-	if !force && (cur.loading || cur.loaded) {
-		return
+	if !force {
+		if cur.loading {
+			return
+		}
+		if cur.loaded && cur.status != statusOffline {
+			return
+		}
+		if cur.status == statusOffline {
+			if m, ok := p.machine(machineID); !ok || !m.Online {
+				return
+			}
+		}
 	}
 	p.loadFile(machineID, path, false)
+}
+
+func (p *Page) refreshCachedFile(machineID, path string) {
+	path = cleanRemotePath(path)
+	key := fileKey{machineID: machineID, path: path}
+	cur := p.fileCache[key]
+	if cur.loaded && !cur.loading {
+		if m, ok := p.machine(machineID); ok && m.Online {
+			p.loadFile(machineID, path, false)
+		}
+	}
 }
 
 func (p *Page) loadFile(machineID, path string, more bool) {
@@ -517,7 +702,9 @@ func (p *Page) loadFile(machineID, path string, more bool) {
 		cur.more = true
 	} else {
 		cur.loading = true
-		cur.status = statusLoading
+		if !cur.loaded {
+			cur.status = statusLoading
+		}
 		cur.errText = ""
 	}
 	p.fileCache[key] = cur
@@ -574,8 +761,18 @@ func (p *Page) ensureDiffLoaded(machineID, root, file string, staged, force bool
 	root = cleanRemotePath(root)
 	key := diffKey{machineID: machineID, root: root, file: file, staged: staged}
 	cur := p.diffCache[key]
-	if !force && (cur.loading || cur.loaded) {
-		return
+	if !force {
+		if cur.loading {
+			return
+		}
+		if cur.loaded && cur.status != statusOffline {
+			return
+		}
+		if cur.status == statusOffline {
+			if m, ok := p.machine(machineID); !ok || !m.Online {
+				return
+			}
+		}
 	}
 	p.loadDiff(machineID, root, file, staged)
 }
@@ -657,14 +854,18 @@ func (p *Page) SetOpenPanel(fn func(loc string)) {
 }
 
 func (p *Page) openFile(machineID, path string) {
+	clean := cleanRemotePath(path)
+	p.refreshCachedFile(machineID, clean)
 	if p.openTab != nil {
-		p.openTab(route.FileTab(machineID, cleanRemotePath(path)))
+		p.openTab(route.FileTab(machineID, clean))
 	}
 }
 
 func (p *Page) openFileInPanel(machineID, path string) {
+	clean := cleanRemotePath(path)
+	p.refreshCachedFile(machineID, clean)
 	if p.openPanel != nil {
-		p.openPanel(route.FileTab(machineID, cleanRemotePath(path)))
+		p.openPanel(route.FileTab(machineID, clean))
 	}
 }
 
@@ -681,8 +882,15 @@ func (p *Page) openFileAt(machineID, path string, line, col int, inPanel bool) {
 }
 
 func (p *Page) currentJumpLocation(paneKey string) JumpLocation {
-	ctx := p.paneCtx[paneKey]
-	line, col, ok := p.editors.CursorLocation(paneKey)
+	key := paneKey
+	ctx, ok := p.paneCtx[key]
+	if !ok {
+		if mapped, exists := p.paneSlots[paneKey]; exists {
+			key = mapped
+			ctx = p.paneCtx[key]
+		}
+	}
+	line, col, ok := p.editors.CursorLocation(key)
 	if !ok {
 		line, col = 1, 1
 	}
@@ -718,11 +926,17 @@ func (p *Page) jumpForward(paneKey string) {
 	p.openFileAt(dst.MachineID, dst.Path, dst.Line, dst.Col, dst.InPanel)
 }
 
-func (p *Page) setPaneContext(paneKey, machineID, filePath string, inPanel bool) {
+func (p *Page) setPaneContext(paneKey, paneSlot, machineID, filePath string, inPanel bool) {
 	p.paneCtx[paneKey] = paneTarget{
 		machineID: machineID,
 		filePath:  cleanRemotePath(filePath),
 		inPanel:   inPanel,
+	}
+	if paneSlot != "" {
+		if p.paneSlots == nil {
+			p.paneSlots = map[string]string{}
+		}
+		p.paneSlots[paneSlot] = paneKey
 	}
 }
 

@@ -20,6 +20,7 @@ const (
 
 type treeRow struct {
 	key        string
+	machineID  string
 	kind       treeRowKind
 	path       string
 	parentPath string
@@ -33,6 +34,22 @@ type treeRow struct {
 	gitStatus  string
 	gitDirty   bool
 	errMsg     string
+}
+
+func treeRowsEqual(a, b []treeRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].key != b[i].key || a[i].machineID != b[i].machineID || a[i].kind != b[i].kind ||
+			a[i].path != b[i].path || a[i].parentPath != b[i].parentPath || a[i].name != b[i].name ||
+			a[i].depth != b[i].depth || a[i].expanded != b[i].expanded || a[i].loading != b[i].loading ||
+			a[i].size != b[i].size || a[i].gitStatus != b[i].gitStatus || a[i].gitDirty != b[i].gitDirty ||
+			a[i].errMsg != b[i].errMsg || a[i].isLast != b[i].isLast || !slices.Equal(a[i].guides, b[i].guides) {
+			return false
+		}
+	}
+	return true
 }
 
 type dirState struct {
@@ -150,17 +167,18 @@ func projectTreeRows(opts treeOptions) []treeRow {
 
 	var walk func(dirPath string, depth int, guides []bool)
 	walk = func(dirPath string, depth int, guides []bool) {
+		keyPrefix := opts.machineID + "\x00"
 		st, ok := opts.dirCache[dirKey{machineID: opts.machineID, path: dirPath}]
 		if !ok || (st.loading && !st.loaded && len(st.entries) == 0) {
 			rows = append(rows, treeRow{
-				key: "loading:" + dirPath, kind: treeRowLoading, parentPath: dirPath,
+				key: keyPrefix + "loading:" + dirPath, machineID: opts.machineID, kind: treeRowLoading, parentPath: dirPath,
 				depth: depth, guides: slices.Clone(guides), isLast: true,
 			})
 			return
 		}
 		if st.status != statusReady && st.status != statusLoading && len(st.entries) == 0 {
 			rows = append(rows, treeRow{
-				key: "err:" + dirPath, kind: treeRowError, parentPath: dirPath,
+				key: keyPrefix + "err:" + dirPath, machineID: opts.machineID, kind: treeRowError, parentPath: dirPath,
 				depth: depth, guides: slices.Clone(guides), isLast: true, errMsg: st.errText,
 			})
 			return
@@ -172,7 +190,7 @@ func projectTreeRows(opts treeOptions) []treeRow {
 		if len(entries) == 0 {
 			if depth == 0 {
 				rows = append(rows, treeRow{
-					key: "empty:" + dirPath, kind: treeRowEmpty, parentPath: dirPath,
+					key: keyPrefix + "empty:" + dirPath, machineID: opts.machineID, kind: treeRowEmpty, parentPath: dirPath,
 					depth: depth, guides: slices.Clone(guides), isLast: true,
 				})
 			}
@@ -203,7 +221,8 @@ func projectTreeRows(opts treeOptions) []treeRow {
 				exp := opts.expanded[tailPath]
 				childState := opts.dirCache[dirKey{machineID: opts.machineID, path: tailPath}]
 				rows = append(rows, treeRow{
-					key:        "dir:" + tailPath,
+					key:        keyPrefix + "dir:" + tailPath,
+					machineID:  opts.machineID,
 					kind:       treeRowDir,
 					path:       tailPath,
 					parentPath: dirPath,
@@ -223,7 +242,8 @@ func projectTreeRows(opts treeOptions) []treeRow {
 			}
 
 			rows = append(rows, treeRow{
-				key:        "file:" + fullPath,
+				key:        keyPrefix + "file:" + fullPath,
+				machineID:  opts.machineID,
 				kind:       treeRowFile,
 				path:       fullPath,
 				parentPath: dirPath,
@@ -238,7 +258,7 @@ func projectTreeRows(opts treeOptions) []treeRow {
 
 		if st.hasMore {
 			rows = append(rows, treeRow{
-				key: "more:" + dirPath, kind: treeRowLoadMore, parentPath: dirPath,
+				key: keyPrefix + "more:" + dirPath, machineID: opts.machineID, kind: treeRowLoadMore, parentPath: dirPath,
 				depth: depth, guides: slices.Clone(guides), isLast: true, loading: st.loading,
 			})
 		}

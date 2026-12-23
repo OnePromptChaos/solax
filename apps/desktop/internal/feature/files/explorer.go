@@ -12,14 +12,18 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type scopeReq struct {
-	machine string
-	root    string
-	remRev  uint64
-	projID  string
+type scopeHeaderSnap struct {
+	machines  []machineSnap
+	machineID string
+	root      string
+	active    activeProjectSnap
+}
+
+func scopeHeaderSnapEqual(a, b scopeHeaderSnap) bool {
+	return a.machineID == b.machineID && a.root == b.root && a.active == b.active &&
+		slices.Equal(a.machines, b.machines)
 }
 
 func (p *Page) ExplorerView(r *ui.Route) {
@@ -27,27 +31,13 @@ func (p *Page) ExplorerView(r *ui.Route) {
 	remRev := widget.Track(p.rem)
 	c := ui.Current()
 
-	ui.Watch(func() scopeReq {
-		rv := remRev.Get()
-		projID := ""
-		if p.activeProject != nil {
-			if pr, ok := p.activeProject(); ok {
-				projID = pr.ID
-			}
-		}
-		return scopeReq{
-			machine: r.Query("machine"),
-			root:    r.Query("root"),
-			remRev:  rv,
-			projID:  projID,
-		}
-	}, func(req, _ scopeReq) {
-		c.Post(func() { p.resolveScope(req.machine, req.root) })
+	scopeWatch := p.scopeWatchMemo(remRev, r)
+	ui.Watch(scopeWatch.Get, func(req, _ scopeWatchSnap) {
+		c.Post(func() { p.resolveScope(req.routeMachine, req.routeRoot) })
 	})
 
 	rows := ui.NewMemoFunc(func() []treeRow {
 		_ = p.rev.Get()
-		_ = remRev.Get()
 		if p.machineID == "" || p.root == "" {
 			return nil
 		}
@@ -64,24 +54,25 @@ func (p *Page) ExplorerView(r *ui.Route) {
 			gitStatus:      gitByPath,
 			gitDirtyDirs:   gitDirtyDirs,
 		})
-	}, func(a, b []treeRow) bool {
-		if len(a) != len(b) {
+	}, treeRowsEqual)
+
+	offlineNotice := ui.NewMemo(func() bool {
+		_ = p.rev.Get()
+		if p.machineID == "" {
 			return false
 		}
-		for i := range a {
-			if a[i].key != b[i].key || a[i].name != b[i].name || a[i].expanded != b[i].expanded ||
-				a[i].loading != b[i].loading || a[i].gitStatus != b[i].gitStatus ||
-				a[i].gitDirty != b[i].gitDirty || a[i].errMsg != b[i].errMsg ||
-				a[i].isLast != b[i].isLast || !slices.Equal(a[i].guides, b[i].guides) {
-				return false
-			}
-		}
-		return true
+		st := p.dirCache[dirKey{machineID: p.machineID, path: p.root}]
+		return st.status == statusOffline && len(st.entries) > 0
+	})
+
+	hasMachine := ui.NewMemo(func() bool {
+		_ = p.rev.Get()
+		return p.machineID != ""
 	})
 
 	ui.Column().Key("files-explorer").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		p.scopeHeader(remRev, true)
-		p.explorerToolbar(remRev)
+		p.explorerToolbar()
 
 		ui.Show(p.filterOpen.Get, func() {
 			ui.Row().Key("files-filter-bar").Style(
@@ -103,24 +94,14 @@ func (p *Page) ExplorerView(r *ui.Route) {
 			})
 		})
 
-		ui.Dynamic(func() {
-			_ = p.rev.Get()
-			_ = remRev.Get()
-			if p.machineID == "" {
-				return
-			}
-			st := p.dirCache[dirKey{machineID: p.machineID, path: p.root}]
-			if st.status == statusOffline && len(st.entries) > 0 {
-				p.noticeStrip(locales.ProjectFilesOfflineCache())
-			}
+		ui.Show(offlineNotice.Get, func() {
+			p.noticeStrip(locales.ProjectFilesOfflineCache())
 		})
 
 		ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 
-		ui.Dynamic(func() {
-			_ = remRev.Get()
-			_ = p.rev.Get()
-			if p.machineID == "" {
+		ui.DynamicOn(hasMachine.Get, func(has bool) {
+			if !has {
 				ui.Column().Style(s.Grow(1), s.Padding(20), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 					ui.Icon(icon.Machine).Style(s.Width(22), s.Height(22), s.TextColor(theme.TextFaint))
 					ui.Text(locales.ProjectBrowseNoMachines()).Style(theme.FontSize(12.5), s.TextColor(theme.TextMuted))
@@ -135,29 +116,36 @@ func (p *Page) ExplorerView(r *ui.Route) {
 }
 
 func (p *Page) scopeHeader(remRev *ui.Signal[uint64], showUp bool) {
-	ui.Dynamic(func() {
-		_ = remRev.Get()
+	machinesMemo := p.approvedMachinesMemo(remRev)
+	activeProjMemo := p.activeProjectMemo(remRev)
+	headerSnap := ui.NewMemoFunc(func() scopeHeaderSnap {
 		_ = p.rev.Get()
-		machines := p.approvedMachines()
-		if len(machines) == 0 {
+		return scopeHeaderSnap{
+			machines:  machinesMemo.Get(),
+			machineID: p.machineID,
+			root:      p.root,
+			active:    activeProjMemo.Get(),
+		}
+	}, scopeHeaderSnapEqual)
+
+	ui.Dynamic(func() {
+		snap := headerSnap.Get()
+		if len(snap.machines) == 0 {
 			return
 		}
-		ids := make([]string, 0, len(machines))
-		labels := make(map[string]string, len(machines))
-		for _, m := range machines {
-			ids = append(ids, m.ID)
+		ids := make([]string, 0, len(snap.machines))
+		labels := make(map[string]string, len(snap.machines))
+		for _, m := range snap.machines {
+			ids = append(ids, m.id)
 			st := locales.ProjectBrowseOffline()
-			if m.Online {
+			if m.online {
 				st = locales.ProjectBrowseOnline()
 			}
-			labels[m.ID] = m.Name + " · " + st
+			labels[m.id] = m.name + " · " + st
 		}
-		curMachine := ui.NewSignal(p.machineID)
-		var activeProj protocol.Project
-		hasProj := false
-		if p.activeProject != nil {
-			activeProj, hasProj = p.activeProject()
-		}
+		curMachine := ui.NewSignal(snap.machineID)
+		activeProj := snap.active
+		hasProj := activeProj.machineID != ""
 
 		ui.Column().Key("scope-header").Style(
 			s.Padding(6, 8, 6, 8), s.Gap(6), s.NoShrink(true), s.Background(theme.Chrome),
@@ -182,28 +170,28 @@ func (p *Page) scopeHeader(remRev *ui.Signal[uint64], showUp bool) {
 			})
 
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				if hasProj && activeProj.MachineID != "" {
-					projRoot := cleanRemotePath(activeProj.Path)
-					active := p.machineID == activeProj.MachineID && p.root == projRoot
+				if hasProj {
+					projRoot := activeProj.root
+					active := snap.machineID == activeProj.machineID && snap.root == projRoot
 					scopeChip("scope-proj", locales.FilesProjectRoot(), active, func() {
-						p.setScope(activeProj.MachineID, projRoot, false)
+						p.setScope(activeProj.machineID, projRoot, false)
 					})
 				}
-				scopeChip("scope-home", "~", p.root == "~", func() {
+				scopeChip("scope-home", "~", snap.root == "~", func() {
 					if p.machineID != "" {
 						p.setScope(p.machineID, "~", true)
 					}
 				})
-				scopeChip("scope-root", "/", p.root == "/", func() {
+				scopeChip("scope-root", "/", snap.root == "/", func() {
 					if p.machineID != "" {
 						p.setScope(p.machineID, "/", true)
 					}
 				})
-				ui.Text(p.root).Tooltip(p.root).Style(
+				ui.Text(snap.root).Tooltip(snap.root).Style(
 					s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextMuted),
 					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Padding(0, 2),
 				)
-				if showUp && p.root != "/" && p.root != "~" && p.root != "" {
+				if showUp && snap.root != "/" && snap.root != "~" && snap.root != "" {
 					upBtn := widget.IconButton(icon.ArrowDown, locales.ProjectBrowseUp(), func() {
 						if p.machineID != "" {
 							p.setScope(p.machineID, parentRemotePath(p.root), true)
@@ -232,13 +220,12 @@ func scopeChip(key, label string, active bool, onClick func()) {
 	}).OnClick(onClick)
 }
 
-func (p *Page) explorerToolbar(remRev *ui.Signal[uint64]) {
+func (p *Page) explorerToolbar() {
 	ui.Row().Key("explorer-toolbar").Style(
 		s.Height(30), s.Padding(0, 6, 0, 10), s.Gap(2), s.Align(s.Center), s.NoShrink(true),
 	).Children(func() {
 		ui.Text(func() string {
 			_ = p.rev.Get()
-			_ = remRev.Get()
 			if p.root == "" {
 				return locales.PanelFiles()
 			}
@@ -335,7 +322,7 @@ const (
 )
 
 func (p *Page) treeRowView(row treeRow) {
-	machineID := p.machineID
+	machineID := row.machineID
 	ui.Row().Key(row.key).Style(s.Align(s.Stretch), s.MinHeight(26), s.NoShrink(true)).Children(func() {
 		for idx, cont := range row.guides {
 			fsTreeTrunk(cont, idx)
@@ -347,7 +334,7 @@ func (p *Page) treeRowView(row treeRow) {
 		switch row.kind {
 		case treeRowDir:
 			dirPath := row.path
-			btn := ui.ButtonBase().Key("btn-" + dirPath).Label(row.name).Tooltip(dirPath).Style(
+			btn := ui.ButtonBase().Key("btn-" + row.key).Label(row.name).Tooltip(dirPath).Style(
 				s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 6, 0, 4), s.Gap(5), s.Radius(5), s.Align(s.Center),
 				s.Dynamic(func() s.Attr {
 					return s.Hover(s.Background(theme.For().RowHover))
@@ -372,7 +359,7 @@ func (p *Page) treeRowView(row treeRow) {
 
 		case treeRowFile:
 			filePath := row.path
-			btn := ui.ButtonBase().Key("btn-" + filePath).Label(row.name).Tooltip(filePath).Style(
+			btn := ui.ButtonBase().Key("btn-" + row.key).Label(row.name).Tooltip(filePath).Style(
 				s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 6, 0, 19), s.Gap(5), s.Radius(5), s.Align(s.Center),
 				s.Dynamic(func() s.Attr {
 					return s.Hover(s.Background(theme.For().RowHover))
@@ -403,7 +390,7 @@ func (p *Page) treeRowView(row treeRow) {
 			})
 			btn.OnClick(func() { p.openFile(machineID, filePath) })
 			if p.openPanel != nil {
-				subtleIconButton("panel-"+filePath, icon.Panel, locales.FilesOpenOnRight(), func() {
+				subtleIconButton("panel-"+row.key, icon.Panel, locales.FilesOpenOnRight(), func() {
 					p.openFileInPanel(machineID, filePath)
 				})
 			}

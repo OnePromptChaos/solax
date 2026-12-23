@@ -14,26 +14,64 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type diffTarget struct {
+	active  bool
 	machine string
 	root    string
 	file    string
 	staged  bool
-	remRev  uint64
+	online  bool
 }
 
 type sideFileTarget struct {
+	active  bool
 	open    bool
 	machine string
 	path    string
-	remRev  uint64
+	online  bool
+}
+
+type diffHeaderSnap struct {
+	machineID   string
+	machineName string
+	root        string
+	file        string
+	staged      bool
+	additions   int
+	deletions   int
+}
+
+type diffNoticeSnap struct {
+	truncated bool
+	offline   bool
+}
+
+type diffBodyKind uint8
+
+const (
+	diffBodyEmptyScope diffBodyKind = iota
+	diffBodyLoading
+	diffBodyError
+	diffBodyBinary
+	diffBodyEmpty
+	diffBodyList
+)
+
+type sideFileHeaderSnap struct {
+	machineID   string
+	filePath    string
+	absPath     string
+	docKind     string
+	hasContent  bool
+	mdPreviewOn bool
 }
 
 type flatDiffRow struct {
 	key       string
+	machineID string
+	root      string
 	isHeader  bool
 	filePath  string
 	oldPath   string
@@ -53,7 +91,8 @@ func flatDiffRowsEqual(a, b []flatDiffRow) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].key != b[i].key || a[i].isHeader != b[i].isHeader ||
+		if a[i].key != b[i].key || a[i].machineID != b[i].machineID || a[i].root != b[i].root ||
+			a[i].isHeader != b[i].isHeader ||
 			a[i].filePath != b[i].filePath || a[i].oldPath != b[i].oldPath ||
 			a[i].additions != b[i].additions || a[i].deletions != b[i].deletions ||
 			a[i].binary != b[i].binary || a[i].deleted != b[i].deleted {
@@ -93,9 +132,12 @@ func diffFilesEqual(a, b []diffFile) bool {
 }
 
 func (p *Page) DiffView(r *ui.Route) {
+	r.KeepAlive(false)
 	remRev := widget.Track(p.rem)
 	c := ui.Current()
 	copied, copyText := newCopyHelper(c)
+	sidePaneKey := p.allocPaneKey("diff-side")
+	ui.OnCleanup(func() { p.releasePane(sidePaneKey) })
 
 	r.Title(func() string {
 		if file := r.Query("file"); file != "" {
@@ -104,16 +146,19 @@ func (p *Page) DiffView(r *ui.Route) {
 		return locales.GitAllChanges()
 	})
 
+	machineSnap := p.machineSnapMemo(remRev, func() string { return r.Query("machine") })
+
 	ui.Watch(func() diffTarget {
 		return diffTarget{
+			active:  r.Active(),
 			machine: r.Query("machine"),
 			root:    cleanRemotePath(r.Query("root")),
 			file:    r.Query("file"),
 			staged:  r.Query("staged") == "1",
-			remRev:  remRev.Get(),
+			online:  machineSnap.Get().online,
 		}
 	}, func(t, _ diffTarget) {
-		if t.machine != "" && t.root != "" {
+		if t.active && t.machine != "" && t.root != "" {
 			c.Post(func() { p.ensureDiffLoaded(t.machine, t.root, t.file, t.staged, false) })
 		}
 	})
@@ -149,6 +194,8 @@ func (p *Page) DiffView(r *ui.Route) {
 			return nil
 		}
 		tokFiles := tokenizedFiles.Get()
+		machineID := r.Query("machine")
+		root := cleanRemotePath(r.Query("root"))
 		file := r.Query("file")
 		splitMode := p.diffMode.Get() == "split"
 		var out []flatDiffRow
@@ -159,7 +206,9 @@ func (p *Page) DiffView(r *ui.Route) {
 			}
 			if len(files) > 1 || file == "" {
 				out = append(out, flatDiffRow{
-					key:       fmt.Sprintf("hdr-%d-%s", fi, f.path),
+					key:       fmt.Sprintf("hdr-%s-%s-%d-%s", machineID, root, fi, f.path),
+					machineID: machineID,
+					root:      root,
 					isHeader:  true,
 					filePath:  f.path,
 					oldPath:   f.oldPath,
@@ -204,31 +253,88 @@ func (p *Page) DiffView(r *ui.Route) {
 			return sideFileTarget{}
 		}
 		return sideFileTarget{
+			active:  r.Active(),
 			open:    true,
 			machine: machineID,
 			path:    joinRemotePath(root, rel),
-			remRev:  remRev.Get(),
+			online:  machineSnap.Get().online,
 		}
 	}, func(t, _ sideFileTarget) {
-		if t.open && t.machine != "" && t.path != "" {
+		if t.active && t.open && t.machine != "" && t.path != "" {
 			c.Post(func() { p.ensureFileLoaded(t.machine, t.path, false) })
 		}
 	})
 
+	headerSnap := ui.NewMemo(func() diffHeaderSnap {
+		_ = p.rev.Get()
+		machineID := r.Query("machine")
+		root := cleanRemotePath(r.Query("root"))
+		if machineID == "" || root == "" {
+			return diffHeaderSnap{}
+		}
+		file := r.Query("file")
+		staged := r.Query("staged") == "1"
+		doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
+		ms := machineSnap.Get()
+		return diffHeaderSnap{
+			machineID:   machineID,
+			machineName: ms.name,
+			root:        root,
+			file:        file,
+			staged:      staged,
+			additions:   doc.result.Additions,
+			deletions:   doc.result.Deletions,
+		}
+	})
+
+	notices := ui.NewMemo(func() diffNoticeSnap {
+		_ = p.rev.Get()
+		machineID := r.Query("machine")
+		root := cleanRemotePath(r.Query("root"))
+		if machineID == "" || root == "" {
+			return diffNoticeSnap{}
+		}
+		file := r.Query("file")
+		staged := r.Query("staged") == "1"
+		doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
+		return diffNoticeSnap{
+			truncated: doc.result.Truncated,
+			offline:   doc.status == statusOffline && doc.loaded,
+		}
+	})
+
+	bodyKind := ui.NewMemo(func() diffBodyKind {
+		_ = p.rev.Get()
+		machineID := r.Query("machine")
+		root := cleanRemotePath(r.Query("root"))
+		if machineID == "" || root == "" {
+			return diffBodyEmptyScope
+		}
+		file := r.Query("file")
+		staged := r.Query("staged") == "1"
+		doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
+		if doc.loading && !doc.loaded {
+			return diffBodyLoading
+		}
+		if !doc.loaded && doc.status != statusReady && doc.status != statusLoading {
+			return diffBodyError
+		}
+		if doc.result.Binary {
+			return diffBodyBinary
+		}
+		if len(flatRows.Get()) == 0 {
+			return diffBodyEmpty
+		}
+		return diffBodyList
+	})
+
 	ui.Column().Key("git-diff-tab").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Dynamic(func() {
-			_ = p.rev.Get()
-			_ = remRev.Get()
-			machineID := r.Query("machine")
-			root := cleanRemotePath(r.Query("root"))
-			file := r.Query("file")
-			staged := r.Query("staged") == "1"
-			if machineID == "" || root == "" {
+			snap := headerSnap.Get()
+			if snap.machineID == "" || snap.root == "" {
 				return
 			}
-			doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
-			m, _ := p.machine(machineID)
-			p.diffHeaderBar(machineID, root, file, staged, doc, m, sideFileRel)
+			p.diffHeaderBar(snap, sideFileRel)
 		})
 
 		var splitSize ui.Reader[ui.Size]
@@ -243,17 +349,56 @@ func (p *Page) DiffView(r *ui.Route) {
 				}),
 			).Children(func() {
 				ui.Dynamic(func() {
-					_ = p.rev.Get()
-					_ = remRev.Get()
-					machineID := r.Query("machine")
-					root := cleanRemotePath(r.Query("root"))
-					file := r.Query("file")
-					staged := r.Query("staged") == "1"
-					if machineID == "" || root == "" {
-						return
+					n := notices.Get()
+					if n.truncated {
+						p.noticeStrip(locales.GitDiffTruncated())
 					}
-					doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
-					p.diffBodyContent(machineID, root, file, staged, doc, flatRows, sideFileRel)
+					if n.offline {
+						p.noticeStrip(locales.ProjectFilesOfflineCache())
+					}
+				})
+
+				ui.DynamicOn(bodyKind.Get, func(kind diffBodyKind) {
+					switch kind {
+					case diffBodyEmptyScope:
+						return
+					case diffBodyLoading:
+						ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+							widget.StatusIcon("running", false, 16)
+							ui.Text(locales.GitDiffLoading()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted))
+						})
+					case diffBodyError:
+						ui.Dynamic(func() {
+							_ = p.rev.Get()
+							machineID := r.Query("machine")
+							root := cleanRemotePath(r.Query("root"))
+							file := r.Query("file")
+							staged := r.Query("staged") == "1"
+							doc := p.diffCache[diffKey{machineID: machineID, root: root, file: file, staged: staged}]
+							fileStatusCard(doc.status, func() { p.loadDiff(machineID, root, file, staged) })
+						})
+					case diffBodyBinary:
+						ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+							ui.Icon(icon.Doc).Style(s.Width(24), s.Height(24), s.TextColor(theme.TextFaint))
+							ui.Text(locales.GitDiffBinary()).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text))
+						})
+					case diffBodyEmpty:
+						ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+							ui.Icon(icon.GitBranch).Style(s.Width(24), s.Height(24), s.TextColor(theme.TextFaint))
+							ui.Text(locales.GitDiffEmpty()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted))
+						})
+					case diffBodyList:
+						ui.List(flatRows, func(row flatDiffRow) string { return row.key }, func(row flatDiffRow, _ ui.ListRow) {
+							switch {
+							case row.isHeader:
+								p.diffFileHeaderRow(row.machineID, row.root, row, sideFileRel)
+							case row.unified != nil:
+								unifiedDiffRow(*row.unified, row.unifiedHL)
+							case row.split != nil:
+								splitDiffRowView(*row.split, row.leftHL, row.rightHL)
+							}
+						}).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 16, 0))
+					}
 				})
 			})
 
@@ -264,13 +409,14 @@ func (p *Page) DiffView(r *ui.Route) {
 					}
 					return splitSize.Peek().Width
 				})
-				p.diffSideFilePane(r, remRev, sideFileRel, copied, copyText)
+				p.diffSideFilePane(r, sidePaneKey, sideFileRel, copied, copyText)
 			})
 		}).Size()
 	})
 }
 
-func (p *Page) diffHeaderBar(machineID, root, file string, staged bool, doc diffDocState, m protocol.Machine, sideFileRel *ui.Memo[string]) {
+func (p *Page) diffHeaderBar(snap diffHeaderSnap, sideFileRel *ui.Memo[string]) {
+	machineID, root, file, staged := snap.machineID, snap.root, snap.file, snap.staged
 	ui.Row().Key("diff-header").Style(
 		s.MinHeight(40), s.Padding(6, 12), s.Gap(8), s.Wrap(true),
 		s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
@@ -286,18 +432,18 @@ func (p *Page) diffHeaderBar(machineID, root, file string, staged bool, doc diff
 				s.Font("monospace"), theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text),
 				s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
-			machineName := m.Name
+			machineName := snap.machineName
 			if machineName == "" {
 				machineName = machineID
 			}
 			widget.Chip(machineName, widget.MarkQuiet)
-			if doc.result.Additions > 0 {
-				ui.Text(fmt.Sprintf("+%d", doc.result.Additions)).Style(
+			if snap.additions > 0 {
+				ui.Text(fmt.Sprintf("+%d", snap.additions)).Style(
 					s.Font("monospace"), theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.Success), s.FontFeatures("tnum"), s.NoShrink(true),
 				)
 			}
-			if doc.result.Deletions > 0 {
-				ui.Text(fmt.Sprintf("-%d", doc.result.Deletions)).Style(
+			if snap.deletions > 0 {
+				ui.Text(fmt.Sprintf("-%d", snap.deletions)).Style(
 					s.Font("monospace"), theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.Danger), s.FontFeatures("tnum"), s.NoShrink(true),
 				)
 			}
@@ -373,52 +519,6 @@ func (p *Page) diffHeaderBar(machineID, root, file string, staged bool, doc diff
 	ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 }
 
-func (p *Page) diffBodyContent(machineID, root, file string, staged bool, doc diffDocState, flatRows *ui.Memo[[]flatDiffRow], sideFileRel *ui.Memo[string]) {
-	if doc.result.Truncated {
-		p.noticeStrip(locales.GitDiffTruncated())
-	}
-	if doc.status == statusOffline && doc.loaded {
-		p.noticeStrip(locales.ProjectFilesOfflineCache())
-	}
-
-	if doc.loading && !doc.loaded {
-		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-			widget.StatusIcon("running", false, 16)
-			ui.Text(locales.GitDiffLoading()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted))
-		})
-		return
-	}
-	if !doc.loaded && doc.status != statusReady && doc.status != statusLoading {
-		fileStatusCard(doc.status, func() { p.loadDiff(machineID, root, file, staged) })
-		return
-	}
-	if doc.result.Binary {
-		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
-			ui.Icon(icon.Doc).Style(s.Width(24), s.Height(24), s.TextColor(theme.TextFaint))
-			ui.Text(locales.GitDiffBinary()).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text))
-		})
-		return
-	}
-	if len(flatRows.Get()) == 0 {
-		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
-			ui.Icon(icon.GitBranch).Style(s.Width(24), s.Height(24), s.TextColor(theme.TextFaint))
-			ui.Text(locales.GitDiffEmpty()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted))
-		})
-		return
-	}
-
-	ui.List(flatRows, func(row flatDiffRow) string { return row.key }, func(row flatDiffRow, _ ui.ListRow) {
-		switch {
-		case row.isHeader:
-			p.diffFileHeaderRow(machineID, root, row, sideFileRel)
-		case row.unified != nil:
-			unifiedDiffRow(*row.unified, row.unifiedHL)
-		case row.split != nil:
-			splitDiffRowView(*row.split, row.leftHL, row.rightHL)
-		}
-	}).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 16, 0))
-}
-
 func (p *Page) diffSplitDivider(containerWidth func() float32) {
 	hovered := ui.NewSignal(false)
 	dragging := ui.NewSignal(false)
@@ -482,12 +582,11 @@ func (p *Page) diffSplitDivider(containerWidth func() float32) {
 
 func (p *Page) diffSideFilePane(
 	r *ui.Route,
-	remRev *ui.Signal[uint64],
+	sidePaneKey string,
 	sideFileRel *ui.Memo[string],
 	copied *ui.Signal[string],
 	copyText func(kind, val string),
 ) {
-	const sidePaneKey = "diff-side"
 	sideTarget := func() filePaneState {
 		machineID := r.Query("machine")
 		root := cleanRemotePath(r.Query("root"))
@@ -499,6 +598,24 @@ func (p *Page) diffSideFilePane(
 		return filePaneState{machineID: machineID, filePath: filePath}
 	}
 
+	sideHeader := ui.NewMemo(func() sideFileHeaderSnap {
+		_ = p.rev.Get()
+		mdPreviewOn := p.mdPreview.Get()
+		t := sideTarget()
+		doc := fileDocState{}
+		if t.machineID != "" && t.filePath != "" {
+			doc = p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+		}
+		return sideFileHeaderSnap{
+			machineID:   t.machineID,
+			filePath:    t.filePath,
+			absPath:     doc.result.AbsolutePath,
+			docKind:     doc.result.Kind,
+			hasContent:  doc.content != "",
+			mdPreviewOn: mdPreviewOn,
+		}
+	})
+
 	ui.Column().Key("diff-side-file").Style(
 		s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch),
 		s.Dynamic(func() s.Attr {
@@ -506,15 +623,8 @@ func (p *Page) diffSideFilePane(
 		}),
 	).Children(func() {
 		ui.Dynamic(func() {
-			_ = p.rev.Get()
-			_ = remRev.Get()
-			mdPreviewOn := p.mdPreview.Get()
-			t := sideTarget()
-			doc := fileDocState{}
-			if t.machineID != "" && t.filePath != "" {
-				doc = p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
-			}
-			isCode := doc.result.Kind == "text" && (!isMarkdownPath(t.filePath) || !mdPreviewOn)
+			snap := sideHeader.Get()
+			isCode := snap.docKind == "text" && (!isMarkdownPath(snap.filePath) || !snap.mdPreviewOn)
 
 			ui.Row().Key("diff-side-file-header").Style(
 				s.MinHeight(34), s.Padding(4, 10), s.Gap(6), s.Wrap(true),
@@ -525,9 +635,9 @@ func (p *Page) diffSideFilePane(
 					ui.Icon(icon.Doc).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextMuted), s.NoShrink(true))
 					name := locales.PanelFiles()
 					tip := ""
-					if t.filePath != "" {
-						name = baseRemoteName(t.filePath)
-						tip = t.filePath
+					if snap.filePath != "" {
+						name = baseRemoteName(snap.filePath)
+						tip = snap.filePath
 					}
 					ui.Text(name).Tooltip(tip).Style(
 						s.Font("monospace"), theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text),
@@ -536,7 +646,7 @@ func (p *Page) diffSideFilePane(
 				})
 
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
-					if t.filePath != "" {
+					if snap.filePath != "" {
 						if isCode {
 							widget.IconButton(icon.Search, locales.FilesFind(), func() {
 								if st := p.editors.State(sidePaneKey); st != nil {
@@ -544,10 +654,10 @@ func (p *Page) diffSideFilePane(
 								}
 							})
 						}
-						p.fileFormatToolbar("side-", t.filePath, doc, mdPreviewOn)
-						fileCopyToolbar(t.filePath, doc, copied, copyText, true)
+						p.fileFormatToolbar("side-", snap.filePath, snap.docKind, snap.mdPreviewOn)
+						p.fileCopyToolbar(snap.machineID, snap.filePath, snap.absPath, snap.docKind, snap.hasContent, copied, copyText, true)
 						widget.IconButton(icon.Promote, locales.PromoteToTab(), func() {
-							p.openFile(t.machineID, t.filePath)
+							p.openFile(snap.machineID, snap.filePath)
 						})
 					}
 					widget.IconButton(icon.Close, locales.Close(), func() {
@@ -558,7 +668,7 @@ func (p *Page) diffSideFilePane(
 			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 		})
 
-		p.fileContentArea(sidePaneKey, false, remRev, sideTarget)
+		p.fileContentArea(sidePaneKey, "diff-side", false, r.Active, sideTarget)
 	})
 }
 

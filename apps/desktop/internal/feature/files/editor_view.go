@@ -24,7 +24,9 @@ type CodeViewCallbacks struct {
 
 // CodeViewSpec configures a read-only native code editor pane.
 type CodeViewSpec struct {
-	Key       string            // unique pane key, e.g. "main" or "diff-side"
+	Key       string            // unique pane instance key, e.g. "file-main#1"
+	Slot      string            // optional logical slot alias, e.g. "file-main" or "diff-side"
+	MachineID string            // remote machine ID so identical paths on different machines reset state
 	FilePath  string            // remote file path for syntax language detection
 	Content   string            // text content
 	Wrap      bool              // soft wrap toggle
@@ -39,6 +41,7 @@ type CodeViewSpec struct {
 // frames so scroll position, selection, and syntax state remain stable.
 type CodeViewHost struct {
 	panes map[string]*codeViewPane
+	slots map[string]string
 	gen   ui.Signal[uint64]
 }
 
@@ -46,6 +49,7 @@ type codeViewPane struct {
 	state        *editor.State
 	buf          *editor.Buffer
 	initialized  bool
+	machineID    string
 	filePath     string
 	content      string
 	hasJumped    bool
@@ -72,6 +76,7 @@ type codeViewMountKey struct {
 func NewCodeViewHost() *CodeViewHost {
 	return &CodeViewHost{
 		panes: map[string]*codeViewPane{},
+		slots: map[string]string{},
 	}
 }
 
@@ -103,16 +108,36 @@ func (h *CodeViewHost) pane(key string) *codeViewPane {
 	return p
 }
 
-// State returns the cached editor.State for key, or nil if no pane exists yet.
+// State returns the cached editor.State for key or logical slot, or nil if no
+// pane exists yet.
 func (h *CodeViewHost) State(key string) *editor.State {
 	if h == nil || h.panes == nil {
 		return nil
 	}
-	p := h.panes[normalizePaneKey(key)]
-	if p == nil {
-		return nil
+	norm := normalizePaneKey(key)
+	if p := h.panes[norm]; p != nil {
+		return p.state
 	}
-	return p.state
+	if mapped, ok := h.slots[norm]; ok {
+		if p := h.panes[mapped]; p != nil {
+			return p.state
+		}
+	}
+	return nil
+}
+
+// Delete removes a single cached pane and any slot alias referencing it.
+func (h *CodeViewHost) Delete(key string) {
+	if h == nil {
+		return
+	}
+	norm := normalizePaneKey(key)
+	delete(h.panes, norm)
+	for slot, mapped := range h.slots {
+		if mapped == norm {
+			delete(h.slots, slot)
+		}
+	}
 }
 
 // CursorLocation returns the 1-based line and rune column of the active caret
@@ -142,6 +167,9 @@ func (h *CodeViewHost) Reset() {
 	}
 	if h.panes != nil {
 		clear(h.panes)
+	}
+	if h.slots != nil {
+		clear(h.slots)
 	}
 	h.gen.Update(func(n uint64) uint64 { return n + 1 })
 }
@@ -192,13 +220,20 @@ func (h *CodeViewHost) View(spec func() CodeViewSpec) {
 func (h *CodeViewHost) syncPane(cur codeViewSnapshot) {
 	sp := cur.spec
 	pane := h.pane(sp.Key)
+	if sp.Slot != "" {
+		if h.slots == nil {
+			h.slots = map[string]string{}
+		}
+		h.slots[normalizePaneKey(sp.Slot)] = sp.Key
+	}
 	st := pane.state
 
-	fileChanged := !pane.initialized || sp.FilePath != pane.filePath
+	fileChanged := !pane.initialized || sp.MachineID != pane.machineID || sp.FilePath != pane.filePath
 	if fileChanged {
 		buf := editor.NewBuffer(sp.Content)
 		buf.SetLanguage(editor.LanguageForText(sp.FilePath, sp.Content))
 		pane.buf = buf
+		pane.machineID = sp.MachineID
 		pane.filePath = sp.FilePath
 		pane.content = sp.Content
 		pane.hasJumped = false

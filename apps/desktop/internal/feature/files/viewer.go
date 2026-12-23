@@ -18,9 +18,42 @@ import (
 )
 
 type fileTarget struct {
+	active  bool
 	machine string
 	path    string
-	remRev  uint64
+	online  bool
+}
+
+type fileHeaderSnap struct {
+	machineID   string
+	machineName string
+	online      bool
+	filePath    string
+	absPath     string
+	docKind     string
+	hasContent  bool
+	mdPreviewOn bool
+	canBack     bool
+	canForward  bool
+	hasDiff     bool
+	diffRoot    string
+	diffRel     string
+	diffStaged  bool
+}
+
+type fileMetaSnap struct {
+	show        bool
+	machineID   string
+	filePath    string
+	kind        string
+	mimeType    string
+	size        int64
+	permissions string
+	loadedBytes int64
+	truncated   bool
+	nextOffset  int64
+	more        bool
+	offline     bool
 }
 
 type filePaneState struct {
@@ -39,13 +72,18 @@ func parsePositiveQuery(v string) int {
 }
 
 func (p *Page) FileView(r *ui.Route) {
+	// Drop backgrounded main file pages when leaving /file so kept-alive router
+	// pages never hold extra editors or compete over file state.
+	r.KeepAlive(false)
 	remRev := widget.Track(p.rem)
 	c := ui.Current()
 	inPanel := widget.InPanel()
-	paneKey := "file-main"
+	paneSlot := "file-main"
 	if inPanel {
-		paneKey = "file-panel"
+		paneSlot = "file-panel"
 	}
+	paneKey := p.allocPaneKey(paneSlot)
+	ui.OnCleanup(func() { p.releasePane(paneKey) })
 	copied, copyText := newCopyHelper(c)
 
 	r.Title(func() string {
@@ -55,14 +93,17 @@ func (p *Page) FileView(r *ui.Route) {
 		return locales.PanelFiles()
 	})
 
+	machineSnap := p.machineSnapMemo(remRev, func() string { return r.Query("machine") })
+
 	ui.Watch(func() fileTarget {
 		return fileTarget{
+			active:  r.Active(),
 			machine: r.Query("machine"),
 			path:    cleanRemotePath(r.Query("path")),
-			remRev:  remRev.Get(),
+			online:  machineSnap.Get().online,
 		}
 	}, func(t, _ fileTarget) {
-		if t.machine != "" && t.path != "" {
+		if t.active && t.machine != "" && t.path != "" {
 			c.Post(func() { p.ensureFileLoaded(t.machine, t.path, false) })
 		}
 	})
@@ -76,19 +117,41 @@ func (p *Page) FileView(r *ui.Route) {
 		}
 	}
 
+	headerSnap := ui.NewMemo(func() fileHeaderSnap {
+		_ = p.rev.Get()
+		mdPreviewOn := p.mdPreview.Get()
+		t := target()
+		if t.machineID == "" || t.filePath == "" {
+			return fileHeaderSnap{}
+		}
+		ms := machineSnap.Get()
+		doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
+		diffRoot, diffRel, diffStaged, hasDiff := p.gitChangeForFile(t.machineID, t.filePath)
+		return fileHeaderSnap{
+			machineID:   t.machineID,
+			machineName: ms.name,
+			online:      ms.online,
+			filePath:    t.filePath,
+			absPath:     doc.result.AbsolutePath,
+			docKind:     doc.result.Kind,
+			hasContent:  doc.content != "",
+			mdPreviewOn: mdPreviewOn,
+			canBack:     p.jumps.CanBack(),
+			canForward:  p.jumps.CanForward(),
+			hasDiff:     hasDiff,
+			diffRoot:    diffRoot,
+			diffRel:     diffRel,
+			diffStaged:  diffStaged,
+		}
+	})
+
 	ui.Column().Key("file-viewer-tab").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Dynamic(func() {
-			_ = p.rev.Get()
-			_ = remRev.Get()
-			mdPreviewOn := p.mdPreview.Get()
-			t := target()
-			if t.machineID == "" || t.filePath == "" {
+			snap := headerSnap.Get()
+			if snap.machineID == "" || snap.filePath == "" {
 				return
 			}
-			doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
-			m, _ := p.machine(t.machineID)
-			diffRoot, diffRel, diffStaged, hasDiff := p.gitChangeForFile(t.machineID, t.filePath)
-			isCode := doc.result.Kind == "text" && (!isMarkdownPath(t.filePath) || !mdPreviewOn)
+			isCode := snap.docKind == "text" && (!isMarkdownPath(snap.filePath) || !snap.mdPreviewOn)
 
 			// Breadcrumb + action bar.
 			ui.Row().Key("file-header").Style(
@@ -97,23 +160,23 @@ func (p *Page) FileView(r *ui.Route) {
 				s.Background(theme.Chrome),
 			).Children(func() {
 				ui.Row().Style(s.Grow(1), s.MinWidth(160), s.Gap(8), s.Align(s.Center)).Children(func() {
-					if p.jumps.CanBack() || p.jumps.CanForward() {
+					if snap.canBack || snap.canForward {
 						ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-							jumpNavButton("jump-back", icon.ArrowLeft, locales.FilesJumpBack(), p.jumps.CanBack(), func() {
+							jumpNavButton("jump-back", icon.ArrowLeft, locales.FilesJumpBack(), snap.canBack, func() {
 								p.jumpBack(paneKey)
 							})
-							jumpNavButton("jump-fwd", icon.ArrowRight, locales.FilesJumpForward(), p.jumps.CanForward(), func() {
+							jumpNavButton("jump-fwd", icon.ArrowRight, locales.FilesJumpForward(), snap.canForward, func() {
 								p.jumpForward(paneKey)
 							})
 						})
 					}
 
-					machineName := m.Name
+					machineName := snap.machineName
 					if machineName == "" {
-						machineName = t.machineID
+						machineName = snap.machineID
 					}
 					mark := widget.MarkQuiet
-					if m.Online {
+					if snap.online {
 						mark = widget.MarkGood
 					}
 					ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -122,7 +185,7 @@ func (p *Page) FileView(r *ui.Route) {
 					})
 
 					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-						crumbs := pathCrumbs(t.filePath)
+						crumbs := pathCrumbs(snap.filePath)
 						for i, cr := range crumbs {
 							if i > 0 {
 								ui.Text("/").Style(s.Font("monospace"), theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
@@ -144,15 +207,15 @@ func (p *Page) FileView(r *ui.Route) {
 								}),
 							).Children(func() {
 								ui.Text(cr.label).Style(s.Font("monospace"), theme.FontSize(11.5), s.SingleLine(true))
-							}).OnClick(func() { p.revealFolder(t.machineID, targetDir) })
+							}).OnClick(func() { p.revealFolder(snap.machineID, targetDir) })
 						}
 					})
 				})
 
 				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
-					if hasDiff {
+					if snap.hasDiff {
 						widget.Button(locales.FilesViewDiff(), widget.PlainButton, false, func() {
-							p.openDiff(t.machineID, diffRoot, diffRel, diffStaged)
+							p.openDiff(snap.machineID, snap.diffRoot, snap.diffRel, snap.diffStaged)
 						})
 					}
 					if isCode {
@@ -162,23 +225,23 @@ func (p *Page) FileView(r *ui.Route) {
 							}
 						})
 					}
-					p.fileFormatToolbar("", t.filePath, doc, mdPreviewOn)
+					p.fileFormatToolbar("", snap.filePath, snap.docKind, snap.mdPreviewOn)
 					widget.IconButton(icon.Folder, locales.FilesReveal(), func() {
-						p.revealFolder(t.machineID, parentRemotePath(t.filePath))
+						p.revealFolder(snap.machineID, parentRemotePath(snap.filePath))
 					})
-					fileCopyToolbar(t.filePath, doc, copied, copyText, inPanel)
+					p.fileCopyToolbar(snap.machineID, snap.filePath, snap.absPath, snap.docKind, snap.hasContent, copied, copyText, inPanel)
 					if !inPanel && p.openPanel != nil {
 						widget.IconButton(icon.Panel, locales.FilesOpenOnRight(), func() {
-							p.openFileInPanel(t.machineID, t.filePath)
+							p.openFileInPanel(snap.machineID, snap.filePath)
 						})
 					}
-					widget.IconButton(icon.Reload, locales.Refresh(), func() { p.loadFile(t.machineID, t.filePath, false) })
+					widget.IconButton(icon.Reload, locales.Refresh(), func() { p.loadFile(snap.machineID, snap.filePath, false) })
 				})
 			})
 			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 		})
 
-		p.fileContentArea(paneKey, inPanel, remRev, target)
+		p.fileContentArea(paneKey, paneSlot, inPanel, r.Active, target)
 	})
 }
 
@@ -218,31 +281,35 @@ func newCopyHelper(c *ui.Context) (*ui.Signal[string], func(kind, val string)) {
 	return copied, copyText
 }
 
-func (p *Page) fileFormatToolbar(keyPrefix, filePath string, doc fileDocState, mdPreviewOn bool) {
+func (p *Page) fileFormatToolbar(keyPrefix, filePath, docKind string, mdPreviewOn bool) {
 	isMD := isMarkdownPath(filePath)
-	if isMD && doc.result.Kind == "text" {
+	if isMD && docKind == "text" {
 		inlineModeSwitch(keyPrefix+"md-mode",
 			locales.FilesPreview(), p.mdPreview.Get, func() { p.mdPreview.Set(true) },
 			locales.FilesSource(), func() bool { return !p.mdPreview.Get() }, func() { p.mdPreview.Set(false) },
 		)
 	}
-	if doc.result.Kind == "text" && (!isMD || !mdPreviewOn) {
+	if docKind == "text" && (!isMD || !mdPreviewOn) {
 		miniToggle(keyPrefix+"wrap-toggle", locales.FilesWrap(), locales.FilesWrap(), p.wrapLines.Get, func() {
 			p.wrapLines.Set(!p.wrapLines.Peek())
 		})
 	}
 }
 
-func fileCopyToolbar(filePath string, doc fileDocState, copied *ui.Signal[string], copyText func(kind, val string), compact bool) {
+func (p *Page) fileCopyToolbar(machineID, filePath, absPath, docKind string, hasContent bool, copied *ui.Signal[string], copyText func(kind, val string), compact bool) {
+	readPath := func() string {
+		if absPath != "" {
+			return absPath
+		}
+		return filePath
+	}
+	readContent := func() string {
+		return p.fileCache[fileKey{machineID: machineID, path: filePath}].content
+	}
 	if compact {
 		copyKind := "path"
-		copyVal := doc.result.AbsolutePath
-		if copyVal == "" {
-			copyVal = filePath
-		}
-		if doc.result.Kind == "text" && doc.content != "" {
+		if docKind == "text" && hasContent {
 			copyKind = "content"
-			copyVal = doc.content
 		}
 		widget.IconButton(icon.Copy, func() string {
 			if copied.Get() == copyKind {
@@ -253,7 +320,11 @@ func fileCopyToolbar(filePath string, doc fileDocState, copied *ui.Signal[string
 			}
 			return locales.FilesCopyPath()
 		}, func() {
-			copyText(copyKind, copyVal)
+			if copyKind == "content" {
+				copyText(copyKind, readContent())
+				return
+			}
+			copyText(copyKind, readPath())
 		})
 		return
 	}
@@ -263,20 +334,16 @@ func fileCopyToolbar(filePath string, doc fileDocState, copied *ui.Signal[string
 		}
 		return locales.FilesCopyPath()
 	}, widget.PlainButton, false, func() {
-		val := doc.result.AbsolutePath
-		if val == "" {
-			val = filePath
-		}
-		copyText("path", val)
+		copyText("path", readPath())
 	})
-	if doc.result.Kind == "text" && doc.content != "" {
+	if docKind == "text" && hasContent {
 		widget.Button(func() string {
 			if copied.Get() == "content" {
 				return locales.FilesCopied()
 			}
 			return locales.FilesCopyContent()
 		}, widget.PlainButton, false, func() {
-			copyText("content", doc.content)
+			copyText("content", readContent())
 		})
 	}
 }
@@ -320,10 +387,9 @@ func classifyFileBody(machineID, filePath string, doc fileDocState, mdPreviewOn 
 	return bodyCode
 }
 
-func (p *Page) fileContentArea(paneKey string, inPanel bool, remRev *ui.Signal[uint64], target func() filePaneState) {
+func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active func() bool, target func() filePaneState) {
 	bodyKind := ui.NewMemo(func() fileBodyKind {
 		_ = p.rev.Get()
-		_ = remRev.Get()
 		t := target()
 		if t.machineID == "" || t.filePath == "" {
 			return bodyEmpty
@@ -332,45 +398,65 @@ func (p *Page) fileContentArea(paneKey string, inPanel bool, remRev *ui.Signal[u
 		return classifyFileBody(t.machineID, t.filePath, doc, p.mdPreview.Get())
 	})
 
-	// Metadata & offline banner stay reactive in their own strip so the native
-	// code editor below never remounts on unrelated rev updates.
-	ui.Dynamic(func() {
+	metaSnap := ui.NewMemo(func() fileMetaSnap {
 		_ = p.rev.Get()
-		_ = remRev.Get()
 		t := target()
 		if t.machineID == "" || t.filePath == "" {
-			return
+			return fileMetaSnap{}
 		}
 		doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
 		kind := classifyFileBody(t.machineID, t.filePath, doc, p.mdPreview.Get())
 		if kind == bodyEmpty || kind == bodyStatus {
+			return fileMetaSnap{}
+		}
+		return fileMetaSnap{
+			show:        true,
+			machineID:   t.machineID,
+			filePath:    t.filePath,
+			kind:        doc.result.Kind,
+			mimeType:    doc.result.MimeType,
+			size:        doc.result.Size,
+			permissions: doc.result.Permissions,
+			loadedBytes: int64(len(doc.content)),
+			truncated:   doc.result.Truncated,
+			nextOffset:  doc.result.NextOffset,
+			more:        doc.more,
+			offline:     doc.status == statusOffline,
+		}
+	})
+
+	// Metadata & offline banner stay reactive in their own strip so the native
+	// code editor below never remounts on unrelated rev updates.
+	ui.Dynamic(func() {
+		snap := metaSnap.Get()
+		if !snap.show {
 			return
 		}
 		ui.Row().Style(
 			s.Padding(5, 14), s.Gap(10), s.Align(s.Center), s.NoShrink(true),
 			s.Background(theme.Panel), s.Overflow(s.ClipX),
 		).Children(func() {
-			if doc.result.Kind != "" {
-				ui.Text(doc.result.Kind).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.NoShrink(true))
+			if snap.kind != "" {
+				ui.Text(snap.kind).Style(theme.FontSize(11), s.TextColor(theme.TextMuted), s.NoShrink(true))
 			}
-			if doc.result.MimeType != "" {
-				ui.Text(doc.result.MimeType).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			if snap.mimeType != "" {
+				ui.Text(snap.mimeType).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 			}
-			ui.Text(formatBytes(doc.result.Size)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
-			if doc.result.Permissions != "" {
-				ui.Text(doc.result.Permissions).Style(s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
+			ui.Text(formatBytes(snap.size)).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.NoShrink(true))
+			if snap.permissions != "" {
+				ui.Text(snap.permissions).Style(s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			}
 			ui.Spacer()
-			if doc.result.Truncated || doc.result.NextOffset > 0 {
-				ui.Text(locales.ProjectFilesLoaded(formatBytes(int64(len(doc.content))))).Style(theme.FontSize(11), s.TextColor(theme.Attention), s.NoShrink(true))
-				widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, doc.more, func() {
-					p.loadFile(t.machineID, t.filePath, true)
+			if snap.truncated || snap.nextOffset > 0 {
+				ui.Text(locales.ProjectFilesLoaded(formatBytes(snap.loadedBytes))).Style(theme.FontSize(11), s.TextColor(theme.Attention), s.NoShrink(true))
+				widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, snap.more, func() {
+					p.loadFile(snap.machineID, snap.filePath, true)
 				})
 			}
 			widget.Chip(locales.ProjectFilesReadOnly(), widget.MarkQuiet)
 		})
 		ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
-		if doc.status == statusOffline {
+		if snap.offline {
 			p.noticeStrip(locales.ProjectFilesOfflineCache())
 		}
 	})
@@ -382,7 +468,6 @@ func (p *Page) fileContentArea(paneKey string, inPanel bool, remRev *ui.Signal[u
 		case bodyStatus:
 			ui.Dynamic(func() {
 				_ = p.rev.Get()
-				_ = remRev.Get()
 				t := target()
 				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
 				if doc.loading && !doc.loaded || doc.result.AbsolutePath == "" && (doc.status == statusReady || doc.status == statusLoading) {
@@ -425,19 +510,22 @@ func (p *Page) fileContentArea(paneKey string, inPanel bool, remRev *ui.Signal[u
 			onInput := p.vimInputHandler(paneKey)
 			p.editors.View(func() CodeViewSpec {
 				_ = p.rev.Get()
-				_ = remRev.Get()
 				t := target()
-				p.setPaneContext(paneKey, t.machineID, t.filePath, inPanel)
+				if active == nil || active() {
+					p.setPaneContext(paneKey, paneSlot, t.machineID, t.filePath, inPanel)
+				}
 				doc := p.fileCache[fileKey{machineID: t.machineID, path: t.filePath}]
 				return CodeViewSpec{
-					Key:      paneKey,
-					FilePath: t.filePath,
-					Content:  doc.content,
-					Wrap:     p.wrapLines.Get(),
-					VimMode:  p.vimMode.Get(),
-					Line:     t.line,
-					Col:      t.col,
-					JumpSeq:  p.jumpSeq.Get(),
+					Key:       paneKey,
+					Slot:      paneSlot,
+					MachineID: t.machineID,
+					FilePath:  t.filePath,
+					Content:   doc.content,
+					Wrap:      p.wrapLines.Get(),
+					VimMode:   p.vimMode.Get(),
+					Line:      t.line,
+					Col:       t.col,
+					JumpSeq:   p.jumpSeq.Get(),
 					Callbacks: CodeViewCallbacks{
 						OnInput: onInput,
 					},

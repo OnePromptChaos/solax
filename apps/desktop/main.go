@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -72,18 +73,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	projectsPage := projects.New(rem, confirm, sh.Open, store)
 	projectsPage.SetOpenSession(sh.OpenSession)
 	activeProjectFor := func(loc string) string {
-		projectID := route.ProjectID(loc)
-		if projectID == "" {
-			projectID = route.NewSessionProject(loc)
-		}
-		if projectID == "" {
-			if taskID, ok := route.TaskID(loc); ok {
-				if task, ok := rem.Task(taskID); ok {
-					projectID = task.ProjectID
-				}
-			}
-		}
-		return projectID
+		return projectIDForLocation(loc, rem.Projects(), rem.Task)
 	}
 	activeProject := func() (protocol.Project, bool) {
 		id := activeProjectFor(sh.LocationTracked())
@@ -234,4 +224,122 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddOverlay(confirm.View)
 	cn.onSwitch(confirm.Reset)
 	return cn
+}
+
+func projectIDForLocation(loc string, projects []protocol.Project, taskByID func(string) (protocol.Task, bool)) string {
+	if id := route.ProjectID(loc); id != "" {
+		return id
+	}
+	if id := route.NewSessionProject(loc); id != "" {
+		return id
+	}
+	if taskID, ok := route.TaskID(loc); ok && taskByID != nil {
+		if task, ok := taskByID(taskID); ok && task.ProjectID != "" {
+			return task.ProjectID
+		}
+	}
+	if machine, fp, ok := route.ParseFileTab(loc); ok && machine != "" && fp != "" {
+		return projectForMachinePath(projects, machine, fp)
+	}
+	if machine, root, _, _, ok := route.ParseDiffTab(loc); ok && machine != "" && root != "" {
+		return projectForMachinePath(projects, machine, root)
+	}
+	if machine, root, ok := route.ParseFiles(loc); ok && machine != "" && root != "" {
+		return projectForMachinePath(projects, machine, root)
+	}
+	if machine, root, ok := route.ParseChanges(loc); ok && machine != "" && root != "" {
+		return projectForMachinePath(projects, machine, root)
+	}
+	return ""
+}
+
+func projectForMachinePath(projects []protocol.Project, machineID, targetPath string) string {
+	target := normalizeProjectPath(targetPath)
+	if target == "" {
+		return ""
+	}
+	targetRel, targetHasHome := stripHomePrefix(target)
+	bestID := ""
+	bestScore := -1
+	for _, pr := range projects {
+		if pr.MachineID != machineID {
+			continue
+		}
+		root := normalizeProjectPath(pr.Path)
+		if root == "" {
+			continue
+		}
+		if pathWithinRoot(target, root) {
+			score := len(root) + 1000
+			if score > bestScore {
+				bestID = pr.ID
+				bestScore = score
+			}
+			continue
+		}
+		if targetHasHome {
+			if rootRel, ok := stripHomePrefix(root); ok && pathWithinRelative(targetRel, rootRel) {
+				score := len(rootRel)
+				if score > bestScore {
+					bestID = pr.ID
+					bestScore = score
+				}
+			}
+		}
+	}
+	return bestID
+}
+
+func pathWithinRoot(target, root string) bool {
+	return target == root ||
+		(root == "/" && strings.HasPrefix(target, "/")) ||
+		strings.HasPrefix(target, root+"/")
+}
+
+func pathWithinRelative(targetRel, rootRel string) bool {
+	if rootRel == "" {
+		return true
+	}
+	return targetRel == rootRel || strings.HasPrefix(targetRel, rootRel+"/")
+}
+
+func stripHomePrefix(p string) (string, bool) {
+	if p == "~" {
+		return "", true
+	}
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return rest, true
+	}
+	for _, base := range []string{"/Users/", "/home/"} {
+		if rest, ok := strings.CutPrefix(p, base); ok {
+			if rest == "" {
+				return "", false
+			}
+			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+				return rest[slash+1:], true
+			}
+			return "", true
+		}
+	}
+	if p == "/root" {
+		return "", true
+	}
+	if rest, ok := strings.CutPrefix(p, "/root/"); ok {
+		return rest, true
+	}
+	return "", false
+}
+
+func normalizeProjectPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if p == "~/" {
+		return "~"
+	}
+	if p != "/" {
+		p = strings.TrimRight(p, "/")
+	}
+	return p
 }
