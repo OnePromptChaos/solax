@@ -82,3 +82,29 @@ func TestDecodeErrorResult(t *testing.T) {
 		t.Fatalf("last event = %+v, want an error with \"authentication required\"", evs[len(evs)-1])
 	}
 }
+
+func TestDecodeTitleEvents(t *testing.T) {
+	d := NewDecoder()
+	evs, err := d.Decode([]byte(`{"event":"init","conversation_id":"conv-1","init":{"model":"gemini","title":"(untitled)"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if _, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+			t.Fatalf("should ignore (untitled): %+v", e)
+		}
+	}
+
+	evs, err = d.Decode([]byte(`{"event":"session_info_update","conversation_id":"conv-1","session_info":{"title":"Streamed Agy Title"}}`))
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("session_info_update = (%+v, %v)", evs, err)
+	}
+	if got := evs[0].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or(""); got != "Streamed Agy Title" {
+		t.Fatalf("title = %q", got)
+	}
+
+	// Duplicate title is ignored.
+	if evs, err := d.Decode([]byte(`{"event":"title_update","conversation_id":"conv-1","title":"Streamed Agy Title"}`)); err != nil || len(evs) != 0 {
+		t.Fatalf("duplicate title_update = (%+v, %v), want none", evs, err)
+	}
+}

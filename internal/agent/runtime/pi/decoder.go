@@ -21,6 +21,7 @@ type Decoder struct {
 	Run        string
 	turns      int
 	turn       string
+	title      string
 	running    bool
 	pending    int
 	msgs       int
@@ -72,6 +73,19 @@ func NewDecoder() *Decoder {
 // after a model switch or /new session reset).
 func (d *Decoder) ResetInline() { d.closeOnly = false }
 
+// NoteTitle records a normalized session title and returns a session_info_update when it changes.
+func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
+	title := agent.NormalizeTitle(raw)
+	if title == "" || title == d.title {
+		return protocol.Event{}, false
+	}
+	d.title = title
+	return agent.SessionTitle(title)
+}
+
+// ResetTitle clears the last observed session title after a session reset.
+func (d *Decoder) ResetTitle() { d.title = "" }
+
 func (d *Decoder) NoteInput() { d.pending++ }
 
 func (d *Decoder) NotePrompt(id, text string) {
@@ -99,6 +113,7 @@ func (d *Decoder) TurnID() string { return d.turn }
 
 type record struct {
 	Type    string   `json:"type"`
+	Name    string   `json:"name"`
 	Message *message `json:"message"`
 	Event   *struct {
 		Type         string  `json:"type"`
@@ -215,6 +230,11 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 		}
 	case "extension_error":
 		return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityError, "extension_error", r.Error))}, nil
+	case "session_info_changed":
+		if ev, ok := d.NoteTitle(r.Name); ok {
+			return []protocol.Event{ev}, nil
+		}
+		return nil, nil
 	case "agent_settled":
 		return d.settled(r), nil
 	}

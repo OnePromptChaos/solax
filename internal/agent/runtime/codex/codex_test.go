@@ -807,3 +807,73 @@ done
 		t.Fatalf("thread/resume = %s, want thread/resume without model", resumeLine)
 	}
 }
+
+func TestThreadNameSyncOnResumeAndNotification(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/resume"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4","name":"Resumed Thread Title"}}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"thread/name/updated","params":{"threadId":"th_1","threadName":"Auto Renamed Thread"}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1", Dir: dir, Resume: &protocol.SessionRef{Kind: protocol.KindCodex, NativeID: "th_1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	var titles []string
+	for len(titles) < 1 {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for resumed thread title")
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("rename check", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				if want := []string{"Resumed Thread Title", "Auto Renamed Thread"}; !slices.Equal(titles, want) {
+					t.Fatalf("titles = %q, want %q", titles, want)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for turn end")
+		}
+	}
+}

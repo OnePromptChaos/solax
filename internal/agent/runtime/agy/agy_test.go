@@ -2,9 +2,11 @@ package agy
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -302,5 +304,129 @@ func TestBuildArgsIncludesEffortAndSetConfigRespawns(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], "--conversation conv-fake") || !strings.Contains(lines[1], "--model m2") || !strings.Contains(lines[1], "--effort high") {
 		t.Fatalf("second spawn args = %q", lines[1])
+	}
+}
+
+func TestAgyConversationSummariesDBLookupAndRetry(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "conversation_summaries.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO conversation_summaries (conversation_id, title) VALUES ('conv-fake', '')`); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	// Verify read-only query returns empty when untitled, and title once populated.
+	if got, err := queryConversationTitleDB(t.Context(), dbPath, "conv-fake"); err != nil || got != "" {
+		t.Fatalf("initial DB lookup = (%q, %v), want empty", got, err)
+	}
+
+	var calls atomic.Int32
+	bin, _ := fakeAgy(t)
+	rt := New(Config{
+		Binary:           bin,
+		StateDir:         t.TempDir(),
+		TitleRetryDelays: []time.Duration{0, 25 * time.Millisecond},
+		TitleLookup: func(ctx context.Context, conversationID string) (string, error) {
+			if calls.Add(1) == 2 {
+				_, _ = db.Exec(`UPDATE conversation_summaries SET title = 'Auto Agy DB Title' WHERE conversation_id = ?`, conversationID)
+			}
+			return queryConversationTitleDB(ctx, dbPath, conversationID)
+		},
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := rt.Start(ctx, agent.SessionSpec{SessionID: "ses_agy_title", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("explain architecture", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotTitle string
+	for gotTitle == "" {
+		select {
+		case e := <-sess.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				gotTitle = u.Title.Or("")
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for agy async DB title sync")
+		}
+	}
+	if gotTitle != "Auto Agy DB Title" {
+		t.Fatalf("gotTitle = %q, want %q", gotTitle, "Auto Agy DB Title")
+	}
+}
+
+func TestAgyTitleLookupResetGenerationGuard(t *testing.T) {
+	started := make(chan struct{}, 1)
+	releaseOld := make(chan struct{})
+	var lookupCount atomic.Int32
+
+	bin, _ := fakeAgy(t)
+	rt := New(Config{
+		Binary:           bin,
+		StateDir:         t.TempDir(),
+		TitleRetryDelays: []time.Duration{0},
+		TitleLookup: func(ctx context.Context, conversationID string) (string, error) {
+			if lookupCount.Add(1) == 1 {
+				started <- struct{}{}
+				<-releaseOld
+				return "Stale Pre-Reset Title", nil
+			}
+			return "Post-Reset Title", nil
+		},
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := rt.Start(ctx, agent.SessionSpec{SessionID: "ses_agy_reset_gen", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for first lookup to start")
+	}
+
+	// Reset while the first lookup is still unwinding, then start a new turn.
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseOld)
+
+	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("second", "in_3")}); err != nil {
+		t.Fatal(err)
+	}
+
+	var titles []string
+	for len(titles) < 1 {
+		select {
+		case e := <-sess.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for post-reset title (got %v)", titles)
+		}
+	}
+	if len(titles) != 1 || titles[0] != "Post-Reset Title" {
+		t.Fatalf("titles = %q, want [Post-Reset Title]", titles)
 	}
 }

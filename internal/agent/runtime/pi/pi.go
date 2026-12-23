@@ -166,10 +166,14 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.EffortValue() == "" && spec.Option("thinking", "") == "" {
 		s.defaultEffort = effort
 	}
+	titleEv, hasTitle := s.dec.NoteTitle(st.SessionName)
 	s.mu.Unlock()
 	s.em.Emit(agent.SessionStarted(ref, model, cmds)...)
 	if effort != "" {
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+	}
+	if hasTitle {
+		s.em.Emit(titleEv)
 	}
 	return s, nil
 }
@@ -177,6 +181,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 type stateData struct {
 	SessionID     string `json:"sessionId"`
 	SessionFile   string `json:"sessionFile"`
+	SessionName   string `json:"sessionName"`
 	ThinkingLevel string `json:"thinkingLevel"`
 	Model         *struct {
 		ID       string `json:"id"`
@@ -468,6 +473,8 @@ func (s *session) slash() slash.Router {
 				s.ref = ref
 				s.cmds = slices.Clone(cmds)
 				s.dec.ResetInline()
+				s.dec.ResetTitle()
+				titleEv, hasTitle := s.dec.NoteTitle(st.SessionName)
 				if model != "" {
 					s.model = model
 				}
@@ -482,6 +489,9 @@ func (s *session) slash() slash.Router {
 				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
 				if effort != "" {
 					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+				}
+				if hasTitle {
+					evs = append(evs, titleEv)
 				}
 				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil

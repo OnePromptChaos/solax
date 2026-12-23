@@ -591,3 +591,68 @@ done
 		t.Fatalf("reset effort = %+v, %v", got, err)
 	}
 }
+
+func TestSessionNameFromStateAndEvent(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    *'"type":"get_state"'*)
+      printf '{"type":"response","id":"%s","command":"get_state","success":true,"data":{"sessionId":"pi_1","sessionFile":"/tmp/pi_1.jsonl","sessionName":"Existing Pi Name","thinkingLevel":"low"}}\n' "$id"
+      ;;
+    *'"type":"get_commands"'*)
+      printf '{"type":"response","id":"%s","command":"get_commands","success":true,"data":{"commands":[]}}\n' "$id"
+      ;;
+    *'"type":"prompt"'*)
+      printf '{"type":"response","id":"%s","command":"prompt","success":true,"data":{"disposition":"started"}}\n' "$id"
+      printf '{"type":"agent_start"}\n'
+      printf '{"type":"session_info_changed","name":"Updated Pi Name"}\n'
+      printf '{"type":"agent_settled","aborted":false}\n'
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakepi")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_pi", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	var titles []string
+	for len(titles) < 1 {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for startup sessionName")
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("work", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				if want := []string{"Existing Pi Name", "Updated Pi Name"}; !slices.Equal(titles, want) {
+					t.Fatalf("titles = %q, want %q", titles, want)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for pi turn end")
+		}
+	}
+}

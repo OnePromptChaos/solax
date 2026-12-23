@@ -130,6 +130,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s.effort = spec.EffortValue()
 	s.explicitModel = spec.Model != ""
 	s.explicitEffort = spec.EffortValue() != ""
+	titleEv, hasTitle := s.dec.NoteTitle(thread.Name)
 	ref := s.ref
 	effort := s.effort
 	s.mu.Unlock()
@@ -141,6 +142,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if effort != "" {
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
 	}
+	if hasTitle {
+		s.em.Emit(titleEv)
+	}
 	go s.refresh()
 	return s, nil
 }
@@ -149,6 +153,7 @@ type thread struct {
 	ID    string `json:"id"`
 	Path  string `json:"path"`
 	Model string `json:"model"`
+	Name  string `json:"name"`
 }
 
 type threadResult struct {
@@ -454,6 +459,8 @@ func (s *session) slash(th string) slash.Router {
 				s.reportedModel = nt.Model
 				s.explicitModel = spec.Model != ""
 				s.explicitEffort = spec.EffortValue() != ""
+				s.dec.ResetTitle()
+				titleEv, hasTitle := s.dec.NoteTitle(nt.Name)
 				effort := s.effort
 				cmds := slices.Clone(s.cmds)
 				s.mu.Unlock()
@@ -462,6 +469,9 @@ func (s *session) slash(th string) slash.Router {
 				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
 				if effort != "" {
 					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+				}
+				if hasTitle {
+					evs = append(evs, titleEv)
 				}
 				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil

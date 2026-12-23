@@ -84,6 +84,20 @@ func TestProjectSessionsBeyondRecentTasks(t *testing.T) {
 	if got := s.ProjectSessions("p")[0]; got.Title != "Updated" || got.Bot != old.Bot || got.State != changed.State {
 		t.Fatalf("session update changed other metadata: %+v", got)
 	}
+	// Task detail cache (extra) must also reflect the updated title live.
+	if got, ok := s.Task(old.ID); !ok || got.Title != "Updated" {
+		t.Fatalf("Task(%s) after session_info_update = (%+v, %v), want title Updated", old.ID, got, ok)
+	}
+	// Empty or whitespace title must never overwrite an existing title.
+	s.update(inSession("opaque-t001", ev(0, acp.SessionUpdateSessionInfoUpdate{
+		Title: optional.Of("   "), UpdatedAt: optional.Of(at.Add(5 * time.Hour).Format(time.RFC3339Nano)),
+	})))
+	if got := s.ProjectSessions("p")[0]; got.Title != "Updated" {
+		t.Fatalf("blank session_info_update overwrote title: %+v", got)
+	}
+	if got, ok := s.Task(old.ID); !ok || got.Title != "Updated" {
+		t.Fatalf("blank session_info_update overwrote extra task title: %+v", got)
+	}
 }
 
 func TestProjectSessionsExcludeChildrenAndArchives(t *testing.T) {

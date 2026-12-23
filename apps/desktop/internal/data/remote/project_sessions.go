@@ -60,17 +60,37 @@ func (d *data) indexProjectTask(j protocol.Task) {
 }
 
 func (d *data) updateProjectTask(obj protocol.ACPObject, u acp.SessionUpdateSessionInfoUpdate) {
-	j, ok := d.projectRoots[obj.ID]
-	if !ok {
-		return
+	title := strings.TrimSpace(u.Title.Or(""))
+	at, hasAt := time.Time{}, false
+	if parsed, err := time.Parse(time.RFC3339Nano, u.UpdatedAt.Or("")); err == nil {
+		at, hasAt = parsed, true
 	}
-	j.Title = u.Title.Or(j.Title)
-	if at, err := time.Parse(time.RFC3339Nano, u.UpdatedAt.Or("")); err == nil {
-		j.UpdatedAt = at
+	apply := func(j *protocol.Task) {
+		if hasAt && j.UpdatedAt.After(at) {
+			return
+		}
+		if title != "" {
+			j.Title = title
+		}
+		if hasAt {
+			j.UpdatedAt = at
+		}
+		j.State = cmp.Or(protocol.TaskState(obj.State), j.State)
+		j.SessionID = cmp.Or(obj.RuntimeID, j.SessionID)
 	}
-	j.State = cmp.Or(protocol.TaskState(obj.State), j.State)
-	j.SessionID = cmp.Or(obj.RuntimeID, j.SessionID)
-	d.indexProjectTask(j)
+	if j, ok := d.projectRoots[obj.ID]; ok {
+		apply(&j)
+		d.indexProjectTask(j)
+	}
+	for i := range d.tasks {
+		if d.tasks[i].ID == obj.ID {
+			apply(&d.tasks[i])
+			break
+		}
+	}
+	if e := d.extra[obj.ID]; e != nil && e.found() {
+		apply(&e.value)
+	}
 }
 
 func (s *State) ProjectSessions(projectID string) []protocol.Task {

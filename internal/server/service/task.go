@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
@@ -364,6 +365,17 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 		return true
 	}
 	switch u := ev.Update.(type) {
+	case acp.SessionUpdateSessionInfoUpdate:
+		raw, ok := u.Title.Get()
+		if !ok {
+			return false
+		}
+		title := cleanSessionTitle(raw)
+		if title == "" || title == j.Title {
+			return false
+		}
+		j.Title = title
+		return true
 	case acp.SessionUpdateAgentMessage:
 		text := protocol.Text(u.Content.Or(nil))
 		if j.State == model.TaskRunning && strings.TrimSpace(text) != "" {
@@ -386,4 +398,20 @@ func applyTaskEvent(j *model.Task, ev protocol.Event) bool {
 		}
 	}
 	return false
+}
+
+const maxSessionTitleRunes = 120
+
+func cleanSessionTitle(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff' {
+			return ' '
+		}
+		return r
+	}, raw)
+	fields := strings.Fields(cleaned)
+	if len(fields) == 0 {
+		return ""
+	}
+	return clip(strings.Join(fields, " "), maxSessionTitleRunes)
 }

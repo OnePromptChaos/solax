@@ -418,3 +418,45 @@ func commandsOf(e protocol.Event) []command.Command {
 	u, _ := e.Update.(acp.SessionUpdateAvailableCommandsUpdate)
 	return command.FromACP(u.AvailableCommands)
 }
+
+func TestSessionTitleEventsAndReset(t *testing.T) {
+	d := NewDecoder()
+	decode := func(rec string) []protocol.Event {
+		t.Helper()
+		evs, err := d.Decode([]byte(rec))
+		if err != nil {
+			t.Fatalf("Decode(%s): %v", rec, err)
+		}
+		return evs
+	}
+
+	if evs := decode(`{"type":"system","subtype":"session_title_changed","title":"   "}`); len(evs) != 0 {
+		t.Fatalf("blank title = %+v, want none", evs)
+	}
+	evs := decode(`{"type":"system","subtype":"session_title_changed","title":"Fix auth middleware"}`)
+	if len(evs) != 1 {
+		t.Fatalf("session_title_changed = %+v", evs)
+	}
+	if u, ok := evs[0].Update.(acp.SessionUpdateSessionInfoUpdate); !ok || u.Title.Or("") != "Fix auth middleware" {
+		t.Fatalf("update = %+v", evs[0].Update)
+	}
+
+	// Duplicate title is ignored.
+	if evs := decode(`{"type":"ai-title","aiTitle":"Fix auth middleware"}`); len(evs) != 0 {
+		t.Fatalf("duplicate ai-title = %+v, want none", evs)
+	}
+
+	// Custom title updates cleanly.
+	evs = decode(`{"type":"custom-title","customTitle":"Renamed Auth Fix"}`)
+	if len(evs) != 1 || evs[0].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or("") != "Renamed Auth Fix" {
+		t.Fatalf("custom-title = %+v", evs)
+	}
+
+	// Reset clears title dedup so the next session can emit any title.
+	decode(`{"type":"conversation_reset","session_id":"old"}`)
+	decode(`{"type":"system","subtype":"init","session_id":"new"}`)
+	evs = decode(`{"type":"system","subtype":"session_title_changed","title":"Renamed Auth Fix"}`)
+	if len(evs) != 1 {
+		t.Fatalf("title after reset = %+v, want 1 event", evs)
+	}
+}

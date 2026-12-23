@@ -555,3 +555,155 @@ func TestSetConfigUnsupportedAndExited(t *testing.T) {
 		t.Fatalf("after exit err = %v, want ErrUnavailable", err)
 	}
 }
+
+func TestAutoTitleControlRequestAndDedup(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"generate_session_title\"'*)\n"+
+		`      printf '{"type":"system","subtype":"session_title_changed","title":"WebSocket Reconnect Fix"}\n'`+"\n"+
+		`      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"WebSocket Reconnect Fix"}}}\n' "$rid"`+"\n"+
+		"      ;;\n"+
+		"    *'\"type\":\"user\"'*)\n"+
+		`      printf '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"Investigate why WebSocket drops"}]}}\n'`+"\n"+
+		`      printf '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Checking now"}]}}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","result":"Checking now"}\n'`+"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_title", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	// Substantive prompt triggers generate_session_title control request.
+	if _, err := s.Send(ctx, protocol.Input{
+		Mode:          protocol.ModePrompt,
+		PromptRequest: protocol.Prompt("Investigate why WebSocket drops", "in_1"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var titles []string
+	var turnEnded bool
+	for !(turnEnded && len(titles) > 0) {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				turnEnded = true
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for title (titles=%v, turnEnded=%v)", titles, turnEnded)
+		}
+	}
+	// Allow control_response to arrive and verify dedup prevents duplicate emission.
+	time.Sleep(50 * time.Millisecond)
+drain:
+	for {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		default:
+			break drain
+		}
+	}
+	if want := []string{"WebSocket Reconnect Fix"}; !slices.Equal(titles, want) {
+		t.Fatalf("titles = %q, want single deduplicated %q", titles, want)
+	}
+
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"subtype":"generate_session_title"`) || !strings.Contains(string(b), `"persist":true`) {
+		t.Fatalf("missing generate_session_title control_request:\n%s", b)
+	}
+}
+
+func TestAutoTitleResetCancelsStaleGeneration(t *testing.T) {
+	bin := scriptCLI(t, ""+
+		"first_rid=''\n"+
+		"while IFS= read -r line; do\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"generate_session_title\"'*)\n"+
+		"      if [ -z \"$first_rid\" ]; then\n"+
+		"        first_rid=\"$rid\"\n"+
+		"      else\n"+
+		`        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"Fresh Session Title"}}}\n' "$rid"`+"\n"+
+		"      fi\n"+
+		"      ;;\n"+
+		"    *'/clear'*)\n"+
+		`      printf '{"type":"conversation_reset","session_id":"old-sid"}\n'`+"\n"+
+		`      printf '{"type":"system","subtype":"init","session_id":"new-sid","model":"claude-sonnet"}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","session_id":"new-sid","result":""}\n'`+"\n"+
+		"      if [ -n \"$first_rid\" ]; then\n"+
+		`        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"Stale Old Title"}}}\n' "$first_rid"`+"\n"+
+		"      fi\n"+
+		"      ;;\n"+
+		"    *'\"type\":\"user\"'*)\n"+
+		`      printf '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"prompt"}]}}\n'`+"\n"+
+		`      printf '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"ok"}]}}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","result":"ok"}\n'`+"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_reset_title", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("Old substantive prompt text", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range s.Events() {
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range s.Events() {
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("New substantive prompt text", "in_3")}); err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	var turnEnded bool
+	for !(turnEnded && len(titles) > 0) {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				turnEnded = true
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for fresh title (got %v)", titles)
+		}
+	}
+	if want := []string{"Fresh Session Title"}; !slices.Equal(titles, want) {
+		t.Fatalf("titles = %q, want %q", titles, want)
+	}
+}

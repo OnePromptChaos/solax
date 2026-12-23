@@ -380,3 +380,22 @@ func TestExplicitThinkTagNeverLeaksToAgentMessage(t *testing.T) {
 		t.Fatalf("end_turn answer for truncated <think> = %q (ok=%v), want empty", answer, ok)
 	}
 }
+
+func TestSessionInfoChangedTitle(t *testing.T) {
+	d := NewDecoder()
+	evs := decodeAll(t, d,
+		`{"type":"session_info_changed","name":"   "}`,
+		`{"type":"session_info_changed","name":"Refactor RPC router"}`,
+		`{"type":"session_info_changed","name":"Refactor RPC router"}`,
+		`{"type":"session_info_changed","name":"Refactor   RPC\trouter v2"}`,
+	)
+	if len(evs) != 2 {
+		t.Fatalf("events = %+v, want 2 title updates", evs)
+	}
+	if got := evs[0].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or(""); got != "Refactor RPC router" {
+		t.Fatalf("first title = %q", got)
+	}
+	if got := evs[1].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or(""); got != "Refactor RPC router v2" {
+		t.Fatalf("second title = %q", got)
+	}
+}

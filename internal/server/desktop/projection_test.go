@@ -477,3 +477,37 @@ func TestReportRequiresSameParentAndOwner(t *testing.T) {
 		t.Fatalf("watermarks after retry = %+v, %v", marks, err)
 	}
 }
+
+func TestProjectionEmitsUpdatedTaskTitle(t *testing.T) {
+	ctx := t.Context()
+	at := projectionDB(t)
+	task := model.SaveTaskParams{
+		OwnerID: "o", ID: "t-title", TargetKind: protocol.TargetBot, BotID: "a",
+		MachineID: "machine", Runtime: protocol.KindClaude, ProjectID: "p", Number: 7,
+		RequestedBy: model.AuthorHuman, Title: "hello!", State: model.TaskDone,
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := model.Write.SaveTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	node1, err := getSessionNode(ctx, "o", "", "task/t-title")
+	if err != nil || node1.Info.Title == nil || *node1.Info.Title != "hello!" {
+		t.Fatalf("initial node = %+v, %v", node1.Info, err)
+	}
+	task.Title = "Fix WebSocket Reconnect"
+	task.UpdatedAt = at.Add(time.Second)
+	if err := model.Write.SaveTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	node2, err := getSessionNode(ctx, "o", "", "task/t-title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(node1.Info, node2.Info) {
+		t.Fatal("expected sessionNode.Info to change after title update")
+	}
+	u := infoUpdate(node2)
+	if u.Title.Or("") != "Fix WebSocket Reconnect" {
+		t.Fatalf("infoUpdate title = %q, want %q", u.Title.Or(""), "Fix WebSocket Reconnect")
+	}
+}

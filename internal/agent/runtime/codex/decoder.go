@@ -20,11 +20,25 @@ type pendingInput struct {
 type Decoder struct {
 	turnID string
 	answer string
+	title  string
 	tokens agent.Tokens
 	inputs []pendingInput
 }
 
 func NewDecoder() *Decoder { return &Decoder{} }
+
+// NoteTitle records a normalized session title and returns a session_info_update when it changes.
+func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
+	title := agent.NormalizeTitle(raw)
+	if title == "" || title == d.title {
+		return protocol.Event{}, false
+	}
+	d.title = title
+	return agent.SessionTitle(title)
+}
+
+// ResetTitle clears the last observed session title after a session reset.
+func (d *Decoder) ResetTitle() { d.title = "" }
 
 func (d *Decoder) NotePrompt(id, text string) {
 	d.inputs = append(d.inputs, pendingInput{id: id, text: text, emitted: true})
@@ -63,6 +77,8 @@ type params struct {
 	TurnID     string          `json:"turnId"`
 	ItemID     string          `json:"itemId"`
 	Delta      string          `json:"delta"`
+	ThreadName string          `json:"threadName"`
+	Thread     *threadInfo     `json:"thread"`
 	Turn       *turn           `json:"turn"`
 	Item       json.RawMessage `json:"item"`
 	TokenUsage *struct {
@@ -70,6 +86,11 @@ type params struct {
 	} `json:"tokenUsage"`
 	Error     *turnError `json:"error"`
 	WillRetry bool       `json:"willRetry"`
+}
+
+type threadInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type turn struct {
@@ -143,6 +164,18 @@ func (d *Decoder) Notification(method string, raw json.RawMessage) ([]protocol.E
 		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.ThoughtChunk(p.ItemID, p.Delta))}, nil
 	case "item/commandExecution/outputDelta":
 		return []protocol.Event{protocol.NewEvent(p.TurnID, protocol.ToolOutputChunk(p.ItemID, p.Delta))}, nil
+	case "thread/name/updated":
+		if ev, ok := d.NoteTitle(p.ThreadName); ok {
+			return []protocol.Event{ev}, nil
+		}
+		return nil, nil
+	case "thread/started":
+		if p.Thread != nil {
+			if ev, ok := d.NoteTitle(p.Thread.Name); ok {
+				return []protocol.Event{ev}, nil
+			}
+		}
+		return nil, nil
 	case "thread/tokenUsage/updated":
 		if p.TokenUsage != nil {
 			t := p.TokenUsage.Total

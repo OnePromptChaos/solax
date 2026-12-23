@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"strings"
+	"unicode"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
@@ -48,6 +49,39 @@ func CommandEnded(id string) protocol.Event {
 // Commands reports the commands that a session offers.
 func Commands(cmds []command.Command) protocol.Event {
 	return protocol.NewEvent("", command.Update(cmds))
+}
+
+const maxSessionTitleRunes = 200
+
+// NormalizeTitle cleans control characters and excess whitespace from a session title.
+func NormalizeTitle(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff' {
+			return ' '
+		}
+		return r
+	}, raw)
+	fields := strings.Fields(cleaned)
+	if len(fields) == 0 {
+		return ""
+	}
+	title := strings.Join(fields, " ")
+	runes := []rune(title)
+	if len(runes) > maxSessionTitleRunes {
+		title = strings.TrimSpace(string(runes[:maxSessionTitleRunes]))
+	}
+	return title
+}
+
+// SessionTitle reports a normalized session title update, or false when empty.
+func SessionTitle(raw string) (protocol.Event, bool) {
+	title := NormalizeTitle(raw)
+	if title == "" {
+		return protocol.Event{}, false
+	}
+	return protocol.NewEvent("", acp.SessionUpdateSessionInfoUpdate{
+		Title: optional.Of(title),
+	}), true
 }
 
 func withSetup(l protocol.Lifecycle, model string, cmds []command.Command) []protocol.Event {

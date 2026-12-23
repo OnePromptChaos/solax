@@ -20,15 +20,16 @@ type RuntimeEvent struct {
 
 func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
 	var (
-		owner string
-		note  RuntimeEvent
-		task  *model.Task
-		fresh = true
-		wake  bool
-		post  afterCommit
+		owner          string
+		note           RuntimeEvent
+		task           *model.Task
+		becameTerminal bool
+		fresh          = true
+		wake           bool
+		post           afterCommit
 	)
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		post, task, wake = nil, nil, false
+		post, task, wake, becameTerminal = nil, nil, false, false
 		ses, err := sessionOn(ctx, tx, machineID, string(ev.SessionID))
 		if err != nil {
 			return err
@@ -115,8 +116,24 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 			}
 		}
 		if ses.TaskID == "" {
+			if u, ok := ev.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				if raw, ok := u.Title.Get(); ok {
+					if title := cleanSessionTitle(raw); title != "" {
+						ch, err := tx.GetChatBySession(ctx, ses.ID)
+						if err != nil && !errors.Is(err, sql.ErrNoRows) {
+							return err
+						}
+						if err == nil && ch.Title != title {
+							if err := tx.UpdateChat(ctx, title, now, ch.ID); err != nil {
+								return err
+							}
+						}
+					}
+				}
+			}
 			return nil
 		}
+		wasTerminal := j.State.Terminal()
 		if changed := applyTaskEvent(&j, ev); !changed {
 			return nil
 		}
@@ -125,7 +142,8 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 			return err
 		}
 		task = &j
-		if j.State.Terminal() {
+		becameTerminal = !wasTerminal && j.State.Terminal()
+		if becameTerminal {
 			t, err := loadTaskTarget(ctx, tx, j.TargetKind, j.BotID, j.MachineID, j.Runtime)
 			if err != nil {
 				return err
@@ -148,7 +166,7 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 	post.run()
 	if task != nil {
 		Publish(ctx, owner, PushTask, WireTask(ctx, *task))
-		if task.State.Terminal() {
+		if becameTerminal {
 			wake = true
 		}
 	}

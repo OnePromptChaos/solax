@@ -47,7 +47,11 @@ var probeTerminalCommands = []command.Command{
 	slash.Terminal("permissions", "Manage tool permissions interactively"),
 }
 
-const initRequestID = "solax-init"
+const (
+	initRequestID       = "solax-init"
+	minAutoTitleRunes   = 10
+	titleRequestTimeout = 20 * time.Second
+)
 
 type Config struct {
 	Kind         protocol.Kind
@@ -189,6 +193,7 @@ type session struct {
 
 	writeMu sync.Mutex
 	cfgMu   sync.Mutex
+	bgWG    sync.WaitGroup
 
 	mu                 sync.Mutex
 	ref                protocol.SessionRef
@@ -201,6 +206,10 @@ type session struct {
 	effort             string
 	defaultEffort      string
 	defaultEffortKnown bool
+	titlePending       bool
+	titleDone          bool
+	titleGen           uint64
+	titleCancel        context.CancelFunc
 	n                  int
 	ctrlSeq            int
 }
@@ -270,9 +279,72 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		s.dec.NoteCommand(id, in.Text())
 	} else {
 		s.dec.NoteInput(id, in.Text())
+		s.maybeGenerateTitleLocked(in.Text())
 	}
 	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
+}
+
+// maybeGenerateTitleLocked requests an automatic title through Claude Code's
+// generate_session_title control request because sdk-cli headless mode
+// suppresses built-in background title generation.
+func (s *session) maybeGenerateTitleLocked(raw string) {
+	if s.exited || s.titleDone || s.titlePending {
+		return
+	}
+	prompt := strings.TrimSpace(raw)
+	if len([]rune(prompt)) < minAutoTitleRunes {
+		return
+	}
+	s.titlePending = true
+	s.titleGen++
+	gen := s.titleGen
+	tctx, cancel := context.WithTimeout(context.Background(), titleRequestTimeout)
+	s.titleCancel = cancel
+	s.bgWG.Add(1)
+	go s.generateTitle(tctx, cancel, gen, prompt)
+}
+
+func (s *session) generateTitle(ctx context.Context, cancel context.CancelFunc, gen uint64, prompt string) {
+	defer s.bgWG.Done()
+	defer cancel()
+
+	resp, err := s.sendControl(ctx, map[string]any{
+		"subtype":     "generate_session_title",
+		"description": prompt,
+		"persist":     true,
+	})
+
+	s.mu.Lock()
+	if s.exited || s.titleGen != gen {
+		s.mu.Unlock()
+		return
+	}
+	s.titlePending = false
+	s.titleCancel = nil
+	if err != nil {
+		s.mu.Unlock()
+		return
+	}
+	if resp.Subtype != "success" {
+		if isUnsupportedControlError(resp.Error) {
+			s.titleDone = true
+		}
+		s.mu.Unlock()
+		return
+	}
+	var body struct {
+		Title string `json:"title"`
+	}
+	_ = json.Unmarshal(resp.Response, &body)
+	ev, emit := s.dec.NoteTitle(body.Title)
+	if emit || agent.NormalizeTitle(body.Title) != "" {
+		s.titleDone = true
+	}
+	s.mu.Unlock()
+	if emit {
+		s.em.Emit(ev)
+	}
 }
 
 func (s *session) nextIDLocked(ref string) string {
@@ -557,9 +629,18 @@ func (s *session) pump() {
 		s.mu.Lock()
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
+		var resetTitleCancel context.CancelFunc
 		for _, e := range evs {
 			if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID != "" {
 				s.ref = *l.Ref
+				s.titleGen++
+				s.titleDone = false
+				s.titlePending = false
+				resetTitleCancel = s.titleCancel
+				s.titleCancel = nil
+			}
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok && !u.Title.IsZero() {
+				s.titleDone = true
 			}
 			if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok {
 				if m, ok := protocol.ModelOf(u); ok && m != "" {
@@ -568,6 +649,9 @@ func (s *session) pump() {
 			}
 		}
 		s.mu.Unlock()
+		if resetTitleCancel != nil {
+			resetTitleCancel()
+		}
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
 			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
@@ -578,6 +662,8 @@ func (s *session) pump() {
 	code, _ := s.p.Wait()
 	s.mu.Lock()
 	s.exited = true
+	titleCancel := s.titleCancel
+	s.titleCancel = nil
 	for id, ch := range s.waiting {
 		close(ch)
 		delete(s.waiting, id)
@@ -588,6 +674,10 @@ func (s *session) pump() {
 	}
 	ref := s.ref
 	s.mu.Unlock()
+	if titleCancel != nil {
+		titleCancel()
+	}
+	s.bgWG.Wait()
 	reason := proc.LastLine(s.p.StderrTail())
 	if strings.Contains(reason, rootRefusal) {
 		reason = "Claude Code refuses --dangerously-skip-permissions as root: run solax as a normal user, or set IS_SANDBOX=1"

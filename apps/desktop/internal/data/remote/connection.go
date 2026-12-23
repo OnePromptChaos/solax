@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -230,7 +231,9 @@ func (s *State) update(e protocol.Event) {
 					continue
 				}
 				if !u.Title.IsZero() {
-					ch.Title = u.Title.Or("")
+					if title := strings.TrimSpace(u.Title.Or("")); title != "" {
+						ch.Title = title
+					}
 				}
 				if !u.UpdatedAt.IsZero() {
 					ch.UpdatedAt, _ = time.Parse(time.RFC3339Nano, u.UpdatedAt.Or(""))

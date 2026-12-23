@@ -20,6 +20,7 @@ type Decoder struct {
 	Run       string
 
 	model       string
+	title       string
 	cmds        []command.Command
 	turns       int
 	turn        string
@@ -67,6 +68,19 @@ func (d *Decoder) Commands() []command.Command { return slices.Clone(d.cmds) }
 
 func (d *Decoder) Model() string { return d.model }
 
+// NoteTitle records a normalized session title and returns a session_info_update when it changes.
+func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
+	title := agent.NormalizeTitle(raw)
+	if title == "" || strings.EqualFold(title, "(untitled)") || title == d.title {
+		return protocol.Event{}, false
+	}
+	d.title = title
+	return agent.SessionTitle(title)
+}
+
+// ResetTitle clears the last observed session title after a session reset.
+func (d *Decoder) ResetTitle() { d.title = "" }
+
 func (d *Decoder) NoteInput(id, text string) {
 	d.inputs = append(d.inputs, queuedInput{id: id, text: text})
 }
@@ -113,16 +127,23 @@ func (d *Decoder) resetTurn() {
 }
 
 type record struct {
-	Event          string      `json:"event"`
-	ConversationID string      `json:"conversation_id"`
-	Init           *initInfo   `json:"init"`
-	StepUpdate     *stepUpdate `json:"step_update"`
-	Result         *resultInfo `json:"result"`
+	Event          string       `json:"event"`
+	ConversationID string       `json:"conversation_id"`
+	Title          string       `json:"title"`
+	SessionInfo    *sessionInfo `json:"session_info"`
+	Init           *initInfo    `json:"init"`
+	StepUpdate     *stepUpdate  `json:"step_update"`
+	Result         *resultInfo  `json:"result"`
+}
+
+type sessionInfo struct {
+	Title string `json:"title"`
 }
 
 type initInfo struct {
 	Cwd            string   `json:"cwd"`
 	Model          string   `json:"model"`
+	Title          string   `json:"title"`
 	Agent          string   `json:"agent"`
 	Tools          []string `json:"tools"`
 	PermissionMode string   `json:"permission_mode"`
@@ -153,6 +174,7 @@ type toolInfo struct {
 type resultInfo struct {
 	ConversationID string       `json:"conversation_id"`
 	Status         string       `json:"status"`
+	Title          string       `json:"title"`
 	Response       string       `json:"response"`
 	Error          string       `json:"error"`
 	NumTurns       int          `json:"num_turns"`
@@ -177,6 +199,16 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 			return nil, nil
 		}
 		return d.decodeResult(*r.Result), nil
+	case "session_info_update", "title_update":
+		out := d.updateSession(r.ConversationID, "")
+		title := r.Title
+		if title == "" && r.SessionInfo != nil {
+			title = r.SessionInfo.Title
+		}
+		if ev, ok := d.NoteTitle(title); ok {
+			out = append(out, ev)
+		}
+		return out, nil
 	}
 	return nil, nil
 }
@@ -204,11 +236,18 @@ func (d *Decoder) updateSession(convID, model string) []protocol.Event {
 }
 
 func (d *Decoder) decodeInit(r record) []protocol.Event {
-	model := ""
+	model, title := "", r.Title
 	if r.Init != nil {
 		model = r.Init.Model
+		if title == "" {
+			title = r.Init.Title
+		}
 	}
-	return d.updateSession(r.ConversationID, model)
+	out := d.updateSession(r.ConversationID, model)
+	if ev, ok := d.NoteTitle(title); ok {
+		out = append(out, ev)
+	}
+	return out
 }
 
 func (d *Decoder) open() []protocol.Event {
@@ -400,6 +439,9 @@ func (d *Decoder) decodeResult(res resultInfo) []protocol.Event {
 		end = protocol.EndTurn(strings.TrimSuffix(res.Response, "\n"), usage)
 	}
 	out = append(out, d.event(end))
+	if ev, ok := d.NoteTitle(res.Title); ok {
+		out = append(out, ev)
+	}
 	d.resetTurn()
 	return out
 }
