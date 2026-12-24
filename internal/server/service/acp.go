@@ -414,6 +414,7 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 
 	var (
 		live      bool
+		idle      bool
 		machineID string
 		runtimeID string
 		effective string
@@ -432,7 +433,9 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 			effective = cmp.Or(value, botDefaultEffort(t.bot))
 		}
 		if t.hasSess {
-			live, machineID, runtimeID = t.session.Live, t.machineID, t.session.ID
+			live = t.session.Live
+			idle = t.session.State != protocol.SessionBusy
+			machineID, runtimeID = t.machineID, t.session.ID
 		}
 		return nil
 	})
@@ -440,10 +443,24 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		return nil, err
 	}
 
-	var daemonOpts []acp.SessionConfigOption
+	var (
+		daemonOpts []acp.SessionConfigOption
+		dropLive   bool
+	)
 	if live && runtimeID != "" && Online(machineID) {
 		daemonOpts, err = SetSessionConfig(ctx, machineID, runtimeID, configID, effective)
-		if err != nil && !errors.Is(err, errs.ErrUnavailable) && !errors.Is(err, errors.ErrUnsupported) {
+		switch {
+		case err == nil:
+		case errors.Is(err, errs.ErrNotFound):
+			dropLive = true
+		case errors.Is(err, errors.ErrUnsupported):
+			if idle {
+				if closeErr := CloseSession(ctx, machineID, runtimeID); closeErr == nil || errors.Is(closeErr, errs.ErrNotFound) {
+					dropLive = true
+				}
+			}
+		case errors.Is(err, errs.ErrUnavailable):
+		default:
 			return nil, err
 		}
 	}
@@ -488,6 +505,11 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		case string(protocol.ConfigEffort):
 			t.session.Effort = value
 			t.session.EffortSeq = max(t.session.EffortSeq, t.session.LastSeq)
+		}
+		if dropLive {
+			t.session.Live = false
+			t.session.State = model.SessionStopped
+			t.session.TokenEpoch++
 		}
 		t.session.UpdatedAt = clock()
 		if err := tx.SaveSession(ctx, model.SaveSessionParams(t.session)); err != nil {

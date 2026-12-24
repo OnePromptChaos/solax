@@ -158,12 +158,18 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		if err != nil {
 			return nil, invalid
 		}
+		existed := s.get(start.SessionID) != nil
 		if err := s.ensure(ctx, start); err != nil {
 			return nil, sessionError(start.SessionID, err)
 		}
 		r := s.get(start.SessionID)
 		if r == nil {
 			return nil, sessionError(start.SessionID, ErrUnknownSession)
+		}
+		if existed && len(req.ConfigOptions) > 0 {
+			if rpcErr := applyInitialConfigOptions(ctx, r, req.ConfigOptions); rpcErr != nil {
+				return nil, rpcErr
+			}
 		}
 		opts, cmds := r.setup()
 		return acp.NewSessionResponse{SessionID: acp.SessionID(r.id), ConfigOptions: opts, AvailableCommands: cmds}, nil
@@ -177,6 +183,7 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		}
 		id := string(req.SessionID)
 		r := s.get(id)
+		existed := r != nil
 		if r == nil {
 			if req.Meta == nil {
 				return nil, sessionError(id, ErrUnknownSession)
@@ -196,6 +203,11 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		}
 		if string(req.Cwd) != r.cwd {
 			return nil, invalid
+		}
+		if existed && len(req.ConfigOptions) > 0 {
+			if rpcErr := applyInitialConfigOptions(ctx, r, req.ConfigOptions); rpcErr != nil {
+				return nil, rpcErr
+			}
 		}
 		if req.ReplayFrom != nil {
 			if err := notify(acp.UpdateSessionNotification{SessionID: req.SessionID, Update: acp.SessionUpdateReplayComplete{}}); err != nil {
@@ -250,6 +262,10 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		if r := s.get(id); r != nil {
 			if err := r.sess.Close(ctx); err != nil {
 				return nil, sessionError(id, err)
+			}
+			select {
+			case <-r.done:
+			case <-ctx.Done():
 			}
 		}
 		return acp.CloseSessionResponse{}, nil
@@ -315,24 +331,10 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		if r == nil {
 			return nil, sessionError(id, ErrUnknownSession)
 		}
-		cfg, ok := r.sess.(agent.Configurable)
-		if !ok {
-			opts, _ := r.setup()
-			for _, o := range opts {
-				if v, ok := o.(acp.SessionConfigOptionSelect); ok && v.ConfigID == opt.ConfigID && v.CurrentValue == opt.Value {
-					return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
-				}
-			}
-			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Runtime does not support live config changes"}
+		opts, rpcErr := setLiveConfigOption(ctx, r, opt.ConfigID, opt.Value)
+		if rpcErr != nil {
+			return nil, rpcErr
 		}
-		updated, err := cfg.SetConfig(ctx, string(opt.ConfigID), string(opt.Value))
-		if err != nil {
-			return nil, sessionError(id, err)
-		}
-		r.mu.Lock()
-		r.options = applySessionConfigOptions(r.options, updated)
-		opts := slices.Clone(r.options)
-		r.mu.Unlock()
 		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	default:
 		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
@@ -384,7 +386,7 @@ func lspError(err error) *acprpc.Error {
 func sessionError(id string, err error) *acprpc.Error {
 	e := &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
 	switch {
-	case errors.Is(err, ErrAgentBusy):
+	case errors.Is(err, ErrAgentBusy), errors.Is(err, errs.ErrUnavailable):
 		e.Code = acprpc.AgentBusy
 	case errors.Is(err, ErrUnknownSession):
 		e.Code = acp.ErrorCodeResourceNotFound
@@ -397,6 +399,41 @@ func sessionError(id string, err error) *acprpc.Error {
 		e.Code = acp.ErrorCodeRequestCancelled
 	}
 	return e
+}
+
+func applyInitialConfigOptions(ctx context.Context, r *running, opts []acp.InitialSessionConfigOption) *acprpc.Error {
+	for _, o := range opts {
+		opt, ok := o.(acp.InitialSessionConfigOptionID)
+		if !ok || (opt.ConfigID != protocol.ConfigModel && opt.ConfigID != protocol.ConfigEffort) {
+			continue
+		}
+		if _, rpcErr := setLiveConfigOption(ctx, r, opt.ConfigID, opt.Value); rpcErr != nil {
+			return rpcErr
+		}
+	}
+	return nil
+}
+
+func setLiveConfigOption(ctx context.Context, r *running, configID acp.SessionConfigID, value acp.SessionConfigValueID) ([]acp.SessionConfigOption, *acprpc.Error) {
+	cfg, ok := r.sess.(agent.Configurable)
+	if !ok {
+		opts, _ := r.setup()
+		for _, o := range opts {
+			if v, ok := o.(acp.SessionConfigOptionSelect); ok && v.ConfigID == configID && v.CurrentValue == value {
+				return opts, nil
+			}
+		}
+		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Runtime does not support live config changes"}
+	}
+	updated, err := cfg.SetConfig(ctx, string(configID), string(value))
+	if err != nil {
+		return nil, sessionError(r.id, err)
+	}
+	r.mu.Lock()
+	r.options = applySessionConfigOptions(r.options, updated)
+	opts := slices.Clone(r.options)
+	r.mu.Unlock()
+	return opts, nil
 }
 
 func applySessionConfigOptions(cur []acp.SessionConfigOption, cfg agent.SessionConfig) []acp.SessionConfigOption {

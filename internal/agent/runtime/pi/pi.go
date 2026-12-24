@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -165,6 +166,16 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 	if spec.EffortValue() == "" && spec.Option("thinking", "") == "" {
 		s.defaultEffort = effort
+	}
+	if s.defaultModel == "" || s.defaultProvider == "" || s.defaultEffort == "" {
+		defProv, defMod, defEff := readPiDefaults(spec.Env)
+		if s.defaultModel == "" && defMod != "" {
+			s.defaultModel = defMod
+			s.defaultProvider = defProv
+		}
+		if s.defaultEffort == "" && defEff != "" {
+			s.defaultEffort = defEff
+		}
 	}
 	titleEv, hasTitle := s.dec.NoteTitle(st.SessionName)
 	s.mu.Unlock()
@@ -584,10 +595,18 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	case string(protocol.ConfigModel):
 		var provider, modelID string
 		if value == "" {
-			if defModel == "" || defProvider == "" {
+			if defModel == "" {
 				return agent.SessionConfig{}, errors.ErrUnsupported
 			}
-			provider, modelID = defProvider, defModel
+			if defProvider != "" {
+				provider, modelID = defProvider, defModel
+			} else {
+				var err error
+				provider, modelID, err = s.resolveModel(ctx, defModel, curProvider)
+				if err != nil {
+					return agent.SessionConfig{}, err
+				}
+			}
 		} else {
 			var err error
 			provider, modelID, err = s.resolveModel(ctx, value, curProvider)
@@ -640,6 +659,40 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(curModel, curEffort)))
 	}
 	return agent.SessionConfig{Model: curModel, Effort: curEffort}, nil
+}
+
+type piSettings struct {
+	DefaultProvider      string `json:"defaultProvider"`
+	DefaultModel         string `json:"defaultModel"`
+	DefaultThinkingLevel string `json:"defaultThinkingLevel"`
+}
+
+func readPiDefaults(env map[string]string) (provider, model, effort string) {
+	dir := strings.TrimSpace(env["PI_CODING_AGENT_DIR"])
+	if dir == "" {
+		dir = strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR"))
+	}
+	if dir == "" {
+		home := strings.TrimSpace(env["HOME"])
+		if home == "" {
+			home, _ = os.UserHomeDir()
+		}
+		if home != "" {
+			dir = filepath.Join(home, ".pi", "agent")
+		}
+	}
+	if dir == "" {
+		return "", "", ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return "", "", ""
+	}
+	var cfg piSettings
+	if json.Unmarshal(b, &cfg) != nil {
+		return "", "", ""
+	}
+	return strings.TrimSpace(cfg.DefaultProvider), strings.TrimSpace(cfg.DefaultModel), strings.TrimSpace(cfg.DefaultThinkingLevel)
 }
 
 func (s *session) resolveModel(ctx context.Context, value, curProvider string) (provider, modelID string, err error) {

@@ -161,9 +161,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		seen:               map[string]bool{},
 		waiting:            map[string]chan controlResp{},
 		model:              spec.Model,
-		defaultModel:       spec.Model,
 		effort:             effort,
-		defaultEffort:      effort,
 		defaultEffortKnown: effort != "",
 		log:                logw,
 	}
@@ -202,7 +200,6 @@ type session struct {
 	waiting            map[string]chan controlResp
 	exited             bool
 	model              string
-	defaultModel       string
 	effort             string
 	defaultEffort      string
 	defaultEffortKnown bool
@@ -499,15 +496,12 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		return agent.SessionConfig{}, errs.ErrUnavailable
 	}
 	curModel, curEffort := s.model, s.effort
-	defModel, defEffort, defEffortKnown := s.defaultModel, s.defaultEffort, s.defaultEffortKnown
+	defEffort, defEffortKnown := s.defaultEffort, s.defaultEffortKnown
 	s.mu.Unlock()
 
 	switch configID {
 	case string(protocol.ConfigModel):
-		target := value
-		if target == "" {
-			target = cmp.Or(defModel, "default")
-		}
+		target := cmp.Or(value, "default")
 		resp, err := s.sendControl(ctx, map[string]any{"subtype": "set_model", "model": target})
 		if err != nil {
 			return agent.SessionConfig{}, err
@@ -523,7 +517,7 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal(resp.Response, &body)
-		curModel = cmp.Or(strings.TrimSpace(body.Model), value, defModel)
+		curModel = cmp.Or(strings.TrimSpace(body.Model), value)
 		s.mu.Lock()
 		s.model = curModel
 		curEffort = s.effort

@@ -721,6 +721,7 @@ func TestEvictStillClosingIsBusy(t *testing.T) {
 
 func TestHandleSetConfigOption(t *testing.T) {
 	var calls []string
+	curModel, curEffort := "m1", "medium"
 	fake := &agenttest.FakeRuntime{
 		KindV: protocol.KindPi,
 		SetConfig: func(sessionID, configID, value string) (agent.SessionConfig, error) {
@@ -729,15 +730,18 @@ func TestHandleSetConfigOption(t *testing.T) {
 				return agent.SessionConfig{}, fmt.Errorf("%w: bad value", errs.ErrInvalid)
 			}
 			if configID == "model" {
-				return agent.SessionConfig{Model: value, Effort: "medium"}, nil
+				curModel = value
+			} else {
+				curEffort = value
 			}
-			return agent.SessionConfig{Model: "m1", Effort: value}, nil
+			return agent.SessionConfig{Model: curModel, Effort: curEffort}, nil
 		},
 	}
 	s := New(context.Background(), Config{Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send})
 	ctx := context.Background()
 	if err := s.ensure(ctx, protocol.SessionStart{
 		SessionID: "ses_cfg", Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindPi,
+		Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/tmp"},
 		Model: "m1", Effort: "medium", MaxConcurrent: 1,
 	}); err != nil {
 		t.Fatal(err)
@@ -774,6 +778,30 @@ func TestHandleSetConfigOption(t *testing.T) {
 	}
 	if want := []string{"ses_cfg:model=m2", "ses_cfg:model=bad"}; !slices.Equal(calls, want) {
 		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+
+	// Resuming an already-running session with ConfigOptions reconciles live config.
+	resumeRaw, err := json.Marshal(acp.ResumeSessionRequest{
+		SessionID: "ses_cfg",
+		Cwd:       acp.AbsolutePath(r.cwd),
+		ConfigOptions: []acp.InitialSessionConfigOption{
+			acp.InitialSessionConfigOptionID{ConfigID: protocol.ConfigModel, Value: "m3"},
+			acp.InitialSessionConfigOptionID{ConfigID: protocol.ConfigEffort, Value: "high"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, rpcErr = s.Handle(ctx, acprpc.Message{ID: jsontext.Value("2"), Method: acp.AgentMethodsSessionResume, Params: resumeRaw}, func(acp.UpdateSessionNotification) error { return nil })
+	if rpcErr != nil {
+		t.Fatalf("resume with config rpcErr = %+v", rpcErr)
+	}
+	resumeRes := res.(acp.ResumeSessionResponse)
+	if m, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: resumeRes.ConfigOptions}); !ok || m != "m3" {
+		t.Fatalf("resume model = %q (%v), want m3", m, ok)
+	}
+	if want := []string{"ses_cfg:model=m2", "ses_cfg:model=bad", "ses_cfg:model=m3", "ses_cfg:effort=high"}; !slices.Equal(calls, want) {
+		t.Fatalf("calls after resume = %v, want %v", calls, want)
 	}
 }
 

@@ -52,8 +52,9 @@ var terminalCommands = []command.Command{
 }
 
 const (
-	startTimeout   = 60 * time.Second
-	refreshTimeout = 10 * time.Second
+	startTimeout      = 60 * time.Second
+	refreshTimeout    = 10 * time.Second
+	configReadTimeout = 2 * time.Second
 )
 
 type Config struct {
@@ -114,7 +115,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 
 	hctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	thread, err := s.handshake(hctx, spec)
+	th, cfg, resumed, err := s.handshake(hctx, spec)
 	if err != nil {
 		_ = p.Stop(context.WithoutCancel(ctx), time.Second)
 		if tempDir != "" {
@@ -123,18 +124,30 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, fmt.Errorf("codex: %w (stderr: %s)", err, proc.LastLine(p.StderrTail()))
 	}
 	s.mu.Lock()
-	s.thread = thread.ID
-	s.ref = protocol.SessionRef{Kind: protocol.KindCodex, NativeID: thread.ID, Path: thread.Path}
+	s.thread = th.ID
+	s.threadProvider = th.ModelProvider
+	s.ref = protocol.SessionRef{Kind: protocol.KindCodex, NativeID: th.ID, Path: th.Path}
+	s.hasTurns = resumed
 	s.model = spec.Model
-	s.reportedModel = thread.Model
+	s.reportedModel = th.Model
 	s.effort = spec.EffortValue()
-	s.explicitModel = spec.Model != ""
-	s.explicitEffort = spec.EffortValue() != ""
-	titleEv, hasTitle := s.dec.NoteTitle(thread.Name)
+	s.reportedEffort = th.ReasoningEffort
+	s.defaultModel = cfg.Model
+	if s.defaultModel == "" && spec.Model == "" && !resumed {
+		s.defaultModel = th.Model
+	}
+	s.defaultEffort = cfg.ReasoningEffort
+	if s.defaultEffort == "" && spec.EffortValue() == "" && !resumed {
+		s.defaultEffort = th.ReasoningEffort
+	}
+	s.defaultProvider = cmp.Or(cfg.ModelProvider, th.ModelProvider)
+	s.explicitModel = spec.Model != "" || resumed
+	s.explicitEffort = spec.EffortValue() != "" || resumed
+	titleEv, hasTitle := s.dec.NoteTitle(th.Name)
 	ref := s.ref
-	effort := s.effort
+	effort := cmp.Or(s.effort, s.reportedEffort)
 	s.mu.Unlock()
-	model := cmp.Or(thread.Model, spec.Model)
+	model := cmp.Or(th.Model, spec.Model)
 	if _, err := s.loadCommands(hctx); err != nil {
 		fmt.Fprintf(logw, "solax: skills/list: %v\n", err)
 	}
@@ -150,53 +163,109 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 }
 
 type thread struct {
-	ID    string `json:"id"`
-	Path  string `json:"path"`
-	Model string `json:"model"`
-	Name  string `json:"name"`
+	ID              string `json:"id"`
+	Path            string `json:"path"`
+	Model           string `json:"model"`
+	ModelProvider   string `json:"modelProvider"`
+	ReasoningEffort string `json:"reasoningEffort"`
+	Name            string `json:"name"`
 }
 
 type threadResult struct {
-	Thread thread `json:"thread"`
+	Thread          thread `json:"thread"`
+	Model           string `json:"model"`
+	ModelProvider   string `json:"modelProvider"`
+	ReasoningEffort string `json:"reasoningEffort"`
 }
 
-func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread, error) {
+func (r threadResult) resolved() thread {
+	t := r.Thread
+	t.Model = cmp.Or(strings.TrimSpace(r.Model), strings.TrimSpace(t.Model))
+	t.ModelProvider = cmp.Or(strings.TrimSpace(r.ModelProvider), strings.TrimSpace(t.ModelProvider))
+	t.ReasoningEffort = cmp.Or(strings.TrimSpace(r.ReasoningEffort), strings.TrimSpace(t.ReasoningEffort))
+	return t
+}
+
+type codexConfig struct {
+	Model           string `json:"model"`
+	ModelProvider   string `json:"model_provider"`
+	ReasoningEffort string `json:"model_reasoning_effort"`
+}
+
+type configReadResult struct {
+	Config codexConfig `json:"config"`
+}
+
+func (s *session) readConfig(ctx context.Context, cwd string) (codexConfig, bool) {
+	rctx, cancel := context.WithTimeout(ctx, configReadTimeout)
+	defer cancel()
+	params := map[string]any{}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	var res configReadResult
+	if err := s.peer.call(rctx, "config/read", params, &res); err != nil {
+		return codexConfig{}, false
+	}
+	return codexConfig{
+		Model:           strings.TrimSpace(res.Config.Model),
+		ModelProvider:   strings.TrimSpace(res.Config.ModelProvider),
+		ReasoningEffort: strings.TrimSpace(res.Config.ReasoningEffort),
+	}, true
+}
+
+func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread, codexConfig, bool, error) {
 	err := s.peer.call(ctx, "initialize", map[string]any{
 		"clientInfo":   map[string]any{"name": "solax", "title": "Solax", "version": "0.1.0"},
 		"capabilities": map[string]any{"experimentalApi": true},
 	}, nil)
 	if err != nil {
-		return thread{}, fmt.Errorf("initialize: %w", err)
+		return thread{}, codexConfig{}, false, fmt.Errorf("initialize: %w", err)
 	}
 	if err := s.peer.notify("initialized", map[string]any{}); err != nil {
-		return thread{}, err
+		return thread{}, codexConfig{}, false, err
 	}
+	cfg, cfgOK := s.readConfig(ctx, spec.Dir)
 	if spec.Resume != nil && spec.Resume.NativeID != "" {
 		var res threadResult
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
-		if spec.Model != "" {
-			params["model"] = spec.Model
+		effModel := cmp.Or(spec.Model, cfg.Model)
+		effEffort := cmp.Or(spec.EffortValue(), cfg.ReasoningEffort)
+		if effModel != "" {
+			params["model"] = effModel
 		}
-		if e := spec.EffortValue(); e != "" {
-			params["config"] = map[string]any{"model_reasoning_effort": e}
+		if effEffort != "" {
+			params["config"] = map[string]any{"model_reasoning_effort": effEffort}
 		}
 		if err = s.peer.call(ctx, "thread/resume", params, &res); err == nil {
-			return res.Thread, nil
+			th := res.resolved()
+			if cfgOK && cfg.ModelProvider != "" && th.ModelProvider != "" && th.ModelProvider != cfg.ModelProvider {
+				if forked, ferr := s.forkThread(ctx, th.ID, spec, effModel, effEffort, cfg.ModelProvider); ferr == nil {
+					return forked, cfg, true, nil
+				} else {
+					fmt.Fprintf(s.log, "solax: thread/fork provider %s->%s: %v\n", th.ModelProvider, cfg.ModelProvider, ferr)
+				}
+			}
+			return th, cfg, true, nil
 		}
 	}
-	return s.startThread(ctx, spec)
+	th, err := s.startThread(ctx, spec, spec.Model, spec.EffortValue(), "")
+	return th, cfg, false, err
 }
 
-func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thread, error) {
+func (s *session) startThread(ctx context.Context, spec agent.SessionSpec, model, effort, provider string) (thread, error) {
 	var res threadResult
 	params := fullAccess()
 	params["cwd"] = spec.Dir
-	if spec.Model != "" {
-		params["model"] = spec.Model
+	if model != "" {
+		params["model"] = model
 	}
-	if e := spec.EffortValue(); e != "" {
-		params["config"] = map[string]any{"model_reasoning_effort": e}
+	if provider != "" {
+		params["modelProvider"] = provider
+	}
+	if effort != "" {
+		params["config"] = map[string]any{"model_reasoning_effort": effort}
 	}
 	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
 		params["developerInstructions"] = instr
@@ -204,10 +273,41 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec) (thre
 	if err := s.peer.call(ctx, "thread/start", params, &res); err != nil {
 		return thread{}, fmt.Errorf("thread/start: %w", err)
 	}
-	if res.Thread.ID == "" {
+	th := res.resolved()
+	if th.ID == "" {
 		return thread{}, fmt.Errorf("thread/start: no thread ID")
 	}
-	return res.Thread, nil
+	return th, nil
+}
+
+func (s *session) forkThread(ctx context.Context, threadID string, spec agent.SessionSpec, model, effort, provider string) (thread, error) {
+	var res threadResult
+	params := fullAccess()
+	params["threadId"] = threadID
+	params["excludeTurns"] = true
+	if spec.Dir != "" {
+		params["cwd"] = spec.Dir
+	}
+	if model != "" {
+		params["model"] = model
+	}
+	if provider != "" {
+		params["modelProvider"] = provider
+	}
+	if effort != "" {
+		params["config"] = map[string]any{"model_reasoning_effort": effort}
+	}
+	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
+		params["developerInstructions"] = instr
+	}
+	if err := s.peer.call(ctx, "thread/fork", params, &res); err != nil {
+		return thread{}, fmt.Errorf("thread/fork: %w", err)
+	}
+	th := res.resolved()
+	if th.ID == "" {
+		return thread{}, fmt.Errorf("thread/fork: no thread ID")
+	}
+	return th, nil
 }
 
 type skillsResult struct {
@@ -320,21 +420,30 @@ type session struct {
 	kick chan struct{}
 	done chan struct{}
 
-	mu             sync.Mutex
-	ref            protocol.SessionRef
-	thread         string
-	turn           string
-	ended          string
-	model          string
-	reportedModel  string
-	effort         string
-	explicitModel  bool
-	explicitEffort bool
-	dec            *Decoder
-	seen           map[string]bool
-	skills         map[string]string
-	cmds           []command.Command
-	n              int
+	mu              sync.Mutex
+	ref             protocol.SessionRef
+	thread          string
+	threadProvider  string
+	turn            string
+	ended           string
+	hasTurns        bool
+	model           string
+	reportedModel   string
+	effort          string
+	reportedEffort  string
+	defaultModel    string
+	defaultEffort   string
+	defaultProvider string
+	explicitModel   bool
+	explicitEffort  bool
+	modelDirty      bool
+	effortDirty     bool
+	needsFork       bool
+	dec             *Decoder
+	seen            map[string]bool
+	skills          map[string]string
+	cmds            []command.Command
+	n               int
 }
 
 func (s *session) Ref() protocol.SessionRef {
@@ -374,6 +483,9 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 	case protocol.ModePrompt:
 		if _, ok := command.Find(s.commands(), in.Text()); ok {
 			return s.slash(th).Dispatch(ctx, s.nextInputID(in.Ref()), in, s.em, s.markSeen)
+		}
+		if th, err = s.ensureThreadForTurn(ctx); err != nil {
+			return agent.Accepted{}, err
 		}
 		id := s.nextInputID(in.Ref())
 		var text string
@@ -448,20 +560,40 @@ func (s *session) slash(th string) slash.Router {
 				s.mu.Lock()
 				spec := s.spec
 				s.mu.Unlock()
-				nt, err := s.startThread(ctx, spec)
+				cfg, cfgOK := s.readConfig(ctx, spec.Dir)
+				nt, err := s.startThread(ctx, spec, spec.Model, spec.EffortValue(), "")
 				if err != nil {
 					return agent.Accepted{}, err
 				}
 				ref := protocol.SessionRef{Kind: protocol.KindCodex, NativeID: nt.ID, Path: nt.Path}
 				s.mu.Lock()
 				s.thread = nt.ID
+				s.threadProvider = nt.ModelProvider
 				s.ref = ref
+				s.hasTurns = false
+				s.needsFork = false
+				s.modelDirty = false
+				s.effortDirty = false
 				s.reportedModel = nt.Model
+				s.reportedEffort = nt.ReasoningEffort
+				if cfgOK {
+					if cfg.Model != "" {
+						s.defaultModel = cfg.Model
+					} else if spec.Model == "" && nt.Model != "" {
+						s.defaultModel = nt.Model
+					}
+					s.defaultEffort = cfg.ReasoningEffort
+					if cfg.ModelProvider != "" {
+						s.defaultProvider = cfg.ModelProvider
+					}
+				} else if spec.Model == "" && nt.Model != "" {
+					s.defaultModel = nt.Model
+				}
 				s.explicitModel = spec.Model != ""
 				s.explicitEffort = spec.EffortValue() != ""
 				s.dec.ResetTitle()
 				titleEv, hasTitle := s.dec.NoteTitle(nt.Name)
-				effort := s.effort
+				effort := cmp.Or(s.effort, s.reportedEffort)
 				cmds := slices.Clone(s.cmds)
 				s.mu.Unlock()
 				model := cmp.Or(nt.Model, spec.Model)
@@ -523,10 +655,115 @@ type turnResult struct {
 	Turn turn `json:"turn"`
 }
 
+func (s *session) ensureThreadForTurn(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	th, needsFork := s.thread, s.needsFork
+	s.mu.Unlock()
+	if !needsFork {
+		return th, nil
+	}
+	return s.rebindThread(ctx, true)
+}
+
+// rebindThread switches the active thread to apply changes that turn/start
+// cannot express directly (such as changing modelProvider, clearing sticky
+// effort when config.toml has no default, or resetting model when default is
+// unknown). Caller must hold s.send.
+func (s *session) rebindThread(ctx context.Context, allowResumeFallback bool) (string, error) {
+	s.mu.Lock()
+	th := s.thread
+	hasTurns := s.hasTurns
+	spec := s.spec
+	model := cmp.Or(s.model, s.defaultModel)
+	effort := cmp.Or(s.effort, s.defaultEffort)
+	provider := s.defaultProvider
+	needProviderChange := provider != "" && s.threadProvider != "" && s.threadProvider != provider
+	s.mu.Unlock()
+
+	var (
+		next    thread
+		err     error
+		changed bool
+	)
+	if !hasTurns {
+		next, err = s.startThread(ctx, spec, model, effort, provider)
+		changed = err == nil && next.ID != th
+	} else {
+		next, err = s.forkThread(ctx, th, spec, model, effort, provider)
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "no rollout") {
+				next, err = s.startThread(ctx, spec, model, effort, provider)
+				changed = err == nil && next.ID != th
+			} else if allowResumeFallback && !needProviderChange {
+				var res threadResult
+				params := fullAccess()
+				params["threadId"] = th
+				if model != "" {
+					params["model"] = model
+				}
+				if effort != "" {
+					params["config"] = map[string]any{"model_reasoning_effort": effort}
+				}
+				if rerr := s.peer.call(ctx, "thread/resume", params, &res); rerr == nil {
+					next, err = res.resolved(), nil
+				}
+			}
+		} else {
+			changed = next.ID != th
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+
+	s.mu.Lock()
+	if next.ID != "" {
+		s.thread = next.ID
+		s.ref = protocol.SessionRef{Kind: protocol.KindCodex, NativeID: next.ID, Path: cmp.Or(next.Path, s.ref.Path)}
+	}
+	if next.ModelProvider != "" {
+		s.threadProvider = next.ModelProvider
+	} else if provider != "" && changed {
+		s.threadProvider = provider
+	}
+	if next.Model != "" {
+		s.reportedModel = next.Model
+		if s.model == "" && s.defaultModel == "" {
+			s.defaultModel = next.Model
+		}
+	}
+	s.reportedEffort = next.ReasoningEffort
+	s.explicitModel = s.model != ""
+	s.explicitEffort = s.effort != ""
+	s.modelDirty = false
+	s.effortDirty = false
+	s.needsFork = false
+	ref := s.ref
+	outThread := s.thread
+	s.mu.Unlock()
+
+	if changed {
+		s.em.Emit(agent.SessionUpdated(ref, "")...)
+	}
+	return outThread, nil
+}
+
 func (s *session) startTurn(ctx context.Context, th string, items []map[string]any) error {
+	var err error
+	if th, err = s.ensureThreadForTurn(ctx); err != nil {
+		return err
+	}
 	var res turnResult
 	s.mu.Lock()
-	model, effort := s.model, s.effort
+	th = s.thread
+	model := s.model
+	if model == "" && s.modelDirty && s.defaultModel != "" {
+		model = s.defaultModel
+	}
+	effort := s.effort
+	if effort == "" && s.effortDirty && s.defaultEffort != "" {
+		effort = s.defaultEffort
+	}
 	s.mu.Unlock()
 	params := map[string]any{"threadId": th, "input": items}
 	if model != "" {
@@ -539,6 +776,15 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 		return err
 	}
 	s.mu.Lock()
+	s.hasTurns = true
+	if model != "" {
+		s.explicitModel = s.model != ""
+		s.modelDirty = false
+	}
+	if effort != "" {
+		s.explicitEffort = s.effort != ""
+		s.effortDirty = false
+	}
 	if s.turn == "" && res.Turn.ID != s.ended {
 		s.turn = res.Turn.ID
 	}
@@ -547,8 +793,9 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 }
 
 // SetConfig updates the session's model or effort for subsequent turns.
-// Resetting an explicit thread-level setting back to empty resumes the thread
-// when idle so thread defaults clear cleanly.
+// When resetting to runtime defaults or migrating across model providers, it
+// uses explicit config defaults on turn/start or forks the thread cleanly so
+// conversation history is preserved.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -559,47 +806,42 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	}
 
 	s.mu.Lock()
-	th, turn := s.thread, s.turn
-	nextModel, nextEffort := s.model, s.effort
-	needResume := false
-	if configID == string(protocol.ConfigModel) {
-		nextModel = value
-		needResume = value == "" && s.explicitModel
-	} else {
-		nextEffort = value
-		needResume = value == "" && s.explicitEffort
-	}
+	cwd := s.spec.Dir
 	s.mu.Unlock()
-
-	var resumed *thread
-	if needResume {
-		if turn != "" || th == "" {
-			return agent.SessionConfig{}, errors.ErrUnsupported
-		}
-		var res threadResult
-		params := fullAccess()
-		params["threadId"] = th
-		if nextModel != "" {
-			params["model"] = nextModel
-		}
-		if nextEffort != "" {
-			params["config"] = map[string]any{"model_reasoning_effort": nextEffort}
-		}
-		if err := s.peer.call(ctx, "thread/resume", params, &res); err != nil {
-			return agent.SessionConfig{}, err
-		}
-		resumed = &res.Thread
-	}
+	cfg, cfgOK := s.readConfig(ctx, cwd)
 
 	s.mu.Lock()
+	if cfgOK {
+		if cfg.Model != "" {
+			s.defaultModel = cfg.Model
+		}
+		s.defaultEffort = cfg.ReasoningEffort
+		if cfg.ModelProvider != "" {
+			s.defaultProvider = cfg.ModelProvider
+		}
+	}
+	th, turn := s.thread, s.turn
+	prevModel, prevEffort := s.model, s.effort
+	prevSpecModel, prevSpecEffort, prevSpecOpts := s.spec.Model, s.spec.Effort, s.spec.Options
+	prevReportedModel, prevReportedEffort := s.reportedModel, s.reportedEffort
+	prevExplicitModel, prevExplicitEffort := s.explicitModel, s.explicitEffort
+	prevModelDirty, prevEffortDirty, prevNeedsFork := s.modelDirty, s.effortDirty, s.needsFork
+	providerMismatch := s.defaultProvider != "" && s.threadProvider != "" && s.threadProvider != s.defaultProvider
+	needFork := providerMismatch
 	if configID == string(protocol.ConfigModel) {
 		s.model = value
 		s.spec.Model = value
 		if value != "" {
 			s.explicitModel = true
-		} else if resumed != nil {
-			s.explicitModel = false
-			s.reportedModel = resumed.Model
+			s.modelDirty = true
+		} else {
+			if s.defaultModel != "" {
+				s.explicitModel = false
+				s.reportedModel = s.defaultModel
+				s.modelDirty = true
+			} else if s.explicitModel {
+				needFork = true
+			}
 		}
 	} else {
 		s.effort = value
@@ -611,12 +853,38 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		}
 		if value != "" {
 			s.explicitEffort = true
-		} else if resumed != nil {
-			s.explicitEffort = false
+			s.effortDirty = true
+		} else {
+			if s.defaultEffort != "" {
+				s.explicitEffort = false
+				s.reportedEffort = s.defaultEffort
+				s.effortDirty = true
+			} else if s.explicitEffort {
+				needFork = true
+			}
 		}
 	}
-	effModel := cmp.Or(s.model, s.reportedModel)
-	effEffort := s.effort
+	if needFork {
+		s.needsFork = true
+	}
+	s.mu.Unlock()
+
+	if needFork && turn == "" && th != "" {
+		if _, err := s.rebindThread(ctx, true); err != nil {
+			s.mu.Lock()
+			s.model, s.effort = prevModel, prevEffort
+			s.spec.Model, s.spec.Effort, s.spec.Options = prevSpecModel, prevSpecEffort, prevSpecOpts
+			s.reportedModel, s.reportedEffort = prevReportedModel, prevReportedEffort
+			s.explicitModel, s.explicitEffort = prevExplicitModel, prevExplicitEffort
+			s.modelDirty, s.effortDirty, s.needsFork = prevModelDirty, prevEffortDirty, prevNeedsFork
+			s.mu.Unlock()
+			return agent.SessionConfig{}, err
+		}
+	}
+
+	s.mu.Lock()
+	effModel := cmp.Or(s.model, s.reportedModel, s.defaultModel)
+	effEffort := cmp.Or(s.effort, s.reportedEffort, s.defaultEffort)
 	s.mu.Unlock()
 
 	if effModel != "" || effEffort != "" {
@@ -795,11 +1063,39 @@ func linkProfileResource(base, home, name string) error {
 	return os.Symlink(src, dst)
 }
 
+type threadSettingsNotification struct {
+	ThreadID       string `json:"threadId"`
+	ThreadSettings *struct {
+		Model         string `json:"model"`
+		ModelProvider string `json:"modelProvider"`
+		Effort        string `json:"effort"`
+	} `json:"threadSettings"`
+}
+
 func (s *session) handleNotification(method string, params json.RawMessage) {
 	if method == "skills/changed" {
 		select {
 		case s.kick <- struct{}{}:
 		default:
+		}
+		return
+	}
+	if method == "thread/settings/updated" {
+		var p threadSettingsNotification
+		if json.Unmarshal(params, &p) == nil && p.ThreadSettings != nil {
+			s.mu.Lock()
+			if p.ThreadID == "" || p.ThreadID == s.thread {
+				if m := strings.TrimSpace(p.ThreadSettings.Model); m != "" {
+					s.reportedModel = m
+				}
+				if prov := strings.TrimSpace(p.ThreadSettings.ModelProvider); prov != "" {
+					s.threadProvider = prov
+				}
+				if eff := strings.TrimSpace(p.ThreadSettings.Effort); eff != "" {
+					s.reportedEffort = eff
+				}
+			}
+			s.mu.Unlock()
 		}
 		return
 	}

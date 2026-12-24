@@ -525,6 +525,55 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 	}
 }
 
+func TestSetConfigResetAfterExplicitStartClearsOverride(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"effort=high\n"+
+		"model=claude-sonnet-5-5\n"+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"get_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      if printf '%s' \"$line\" | grep -q '\"effortLevel\":null'; then effort=medium; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"set_model\"'*)\n"+
+		"      if printf '%s' \"$line\" | grep -q '\"model\":\"default\"'; then model=claude-opus-5-5; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_cc_override", Dir: t.TempDir(), Model: "sonnet", Effort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	got, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	if err != nil || got.Model != "claude-opus-5-5" {
+		t.Fatalf("reset model after explicit start = (%+v, %v), want claude-opus-5-5", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	if err != nil || got.Effort != "medium" {
+		t.Fatalf("reset effort after explicit start = (%+v, %v), want medium", got, err)
+	}
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"model":"default"`) || !strings.Contains(string(b), `"effortLevel":null`) {
+		t.Fatalf("control requests did not reset to runtime defaults:\n%s", b)
+	}
+}
+
 func TestSetConfigUnsupportedAndExited(t *testing.T) {
 	bin := scriptCLI(t, ""+
 		"while IFS= read -r line; do\n"+

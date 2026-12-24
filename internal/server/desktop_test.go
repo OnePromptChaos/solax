@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -1048,5 +1049,149 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 	want := []string{"model=live-model", "effort=high", "model=default-model", "model=invalid-model"}
 	if !slices.Equal(gotCalls, want) {
 		t.Fatalf("daemon SetConfig calls = %v, want %v", gotCalls, want)
+	}
+}
+
+func TestDesktopLiveSessionConfigRecyclesOnUnsupported(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		replies []string
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		mu.Lock()
+		replies = append(replies, text+"@"+spec.Model)
+		mu.Unlock()
+		return "ok:" + spec.Model
+	}, func(f *agenttest.FakeRuntime) {
+		f.SetConfig = func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			return agent.SessionConfig{}, errors.ErrUnsupported
+		}
+	})
+	ctx := t.Context()
+	r.addBot(t, "planner")
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "first"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first turn idle", func() bool {
+		st, err := wire.Status(ctx, session)
+		if err != nil {
+			return false
+		}
+		_, idle := st.State.(acp.StateUpdateIdle)
+		return idle && len(r.fake.Starts()) == 1
+	})
+
+	// Switching model when live SetConfig is unsupported recycles the idle session
+	// so the next prompt resumes with the new model instead of running the old one.
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: session, ConfigID: "model", Value: "switched-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "continue"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second turn ran with switched model", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(replies) == 2
+	})
+	mu.Lock()
+	gotReplies := slices.Clone(replies)
+	mu.Unlock()
+	if want := []string{"first@", "continue@switched-model"}; !slices.Equal(gotReplies, want) {
+		t.Fatalf("replies = %v, want %v", gotReplies, want)
+	}
+	starts := r.fake.Starts()
+	if len(starts) != 2 || starts[1].Model != "switched-model" || starts[1].Resume == nil {
+		t.Fatalf("starts = %+v, want 2 starts with second resuming switched-model", starts)
+	}
+}
+
+func TestDesktopDeliveryReconcilesDriftedLiveConfig(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		failOnce = true
+		active   = "initial-model"
+		events   []string
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		mu.Lock()
+		events = append(events, "prompt:"+text+"@"+active)
+		mu.Unlock()
+		return "ok"
+	}, func(f *agenttest.FakeRuntime) {
+		f.SetConfig = func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if failOnce {
+				failOnce = false
+				return agent.SessionConfig{}, errs.ErrUnavailable
+			}
+			if configID == "model" {
+				active = value
+			}
+			events = append(events, "set:"+configID+"="+value)
+			return agent.SessionConfig{Model: active}, nil
+		}
+	})
+	ctx := t.Context()
+	r.addBot(t, "planner")
+	if _, err := r.client.UpdateBot(ctx, "planner", protocol.UpdateBotRequest{
+		Model: new("initial-model"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "first"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first turn idle", func() bool {
+		st, err := wire.Status(ctx, session)
+		if err != nil {
+			return false
+		}
+		_, idle := st.State.(acp.StateUpdateIdle)
+		return idle && len(r.fake.Starts()) == 1
+	})
+
+	// First SetConfigOption call fails transiently with ErrUnavailable on the live daemon;
+	// delivery must reconcile the drifted model before executing the next prompt.
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: session, ConfigID: "model", Value: "reconciled-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "continue"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second prompt reconciled", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(events) == 3
+	})
+	mu.Lock()
+	gotEvents := slices.Clone(events)
+	mu.Unlock()
+	want := []string{"prompt:first@initial-model", "set:model=reconciled-model", "prompt:continue@reconciled-model"}
+	if !slices.Equal(gotEvents, want) {
+		t.Fatalf("events = %v, want %v", gotEvents, want)
 	}
 }

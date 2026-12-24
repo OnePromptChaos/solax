@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/acprpc"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
@@ -211,6 +213,27 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
+	if d.Ensure == nil && d.Input.Mode != protocol.ModeSteer {
+		if err := l.hub.SyncConfig(dctx, d.MachineID, d.SessionID, d.Model, d.Effort, d.SyncModel, d.SyncEffort); err != nil {
+			switch {
+			case errors.Is(err, errs.ErrNotFound):
+				_ = service.SessionLost(ctx, d.SessionID)
+				return outcomeRetry
+			case errors.Is(err, errors.ErrUnsupported):
+				log.Info("delivery: live config switch unsupported; recycling idle session")
+				_ = l.hub.CloseSession(dctx, d.MachineID, d.SessionID)
+				_ = service.SessionLost(ctx, d.SessionID)
+				return outcomeRetry
+			case errors.Is(err, errs.ErrInvalid):
+				log.Warn("delivery: config rejected", "err", err)
+				_ = service.DeliveryFailed(ctx, d.SessionID, "config rejected: "+err.Error())
+				return outcomeFailed
+			default:
+				log.Warn("delivery: config sync failed", "err", err)
+				return outcomeWait
+			}
+		}
+	}
 	if err := l.hub.Prompt(dctx, d.MachineID, d.Input); err != nil {
 		failure, ok := errors.AsType[*acprpc.Error](err)
 		if !ok {

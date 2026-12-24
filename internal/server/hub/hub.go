@@ -50,6 +50,13 @@ type Hub struct {
 	handlers sync.WaitGroup
 }
 
+type appliedConfig struct {
+	hasModel  bool
+	model     string
+	hasEffort bool
+	effort    string
+}
+
 type conn struct {
 	machineID string
 	ws        *websocket.Conn
@@ -61,16 +68,60 @@ type conn struct {
 	machine     protocol.MachineInfo
 	initialized atomic.Bool
 
+	cfgMu   sync.Mutex
+	configs map[string]appliedConfig
+
 	notifyMu sync.Mutex
 	ready    bool
 	early    []acprpc.Message
 }
 
 func newConn(machineID string, ws *websocket.Conn) *conn {
-	c := &conn{machineID: machineID, ws: ws, done: make(chan struct{})}
+	c := &conn{
+		machineID: machineID,
+		ws:        ws,
+		done:      make(chan struct{}),
+		configs:   map[string]appliedConfig{},
+	}
 	c.deadline.Store(int64(initializeTimeout))
 	c.peer = acprpc.NewWebSocket(ws)
 	return c
+}
+
+func (c *conn) getApplied(sessionID string) appliedConfig {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	return c.configs[sessionID]
+}
+
+func (c *conn) setApplied(sessionID, model, effort string) {
+	c.cfgMu.Lock()
+	c.configs[sessionID] = appliedConfig{
+		hasModel:  true,
+		model:     model,
+		hasEffort: true,
+		effort:    effort,
+	}
+	c.cfgMu.Unlock()
+}
+
+func (c *conn) updateApplied(sessionID, configID, value string) {
+	c.cfgMu.Lock()
+	cur := c.configs[sessionID]
+	switch configID {
+	case string(protocol.ConfigModel):
+		cur.hasModel, cur.model = true, value
+	case string(protocol.ConfigEffort):
+		cur.hasEffort, cur.effort = true, value
+	}
+	c.configs[sessionID] = cur
+	c.cfgMu.Unlock()
+}
+
+func (c *conn) clearApplied(sessionID string) {
+	c.cfgMu.Lock()
+	delete(c.configs, sessionID)
+	c.cfgMu.Unlock()
 }
 
 func New(log *slog.Logger) *Hub {
@@ -305,6 +356,9 @@ func (h *Hub) report(ctx context.Context, c *conn, msg acprpc.Message) {
 			if ev.SessionID == "" || ev.Seq == 0 {
 				err = errors.New("missing session or event sequence")
 			} else {
+				if l, ok := protocol.LifecycleOf(ev.Update); ok && l.Kind == protocol.LifecycleExited {
+					c.clearApplied(string(ev.SessionID))
+				}
 				err = service.SessionEvent(ctx, c.machineID, ev)
 			}
 		}
@@ -550,7 +604,11 @@ func (h *Hub) Start(ctx context.Context, machineID string, start protocol.Sessio
 		return err
 	}
 	if method == acp.AgentMethodsSessionResume {
-		return c.call(ctx, method, params, &acp.ResumeSessionResponse{})
+		if err := c.call(ctx, method, params, &acp.ResumeSessionResponse{}); err != nil {
+			return err
+		}
+		c.setApplied(start.SessionID, start.Model, start.Effort)
+		return nil
 	}
 	var result acp.NewSessionResponse
 	if err := c.call(ctx, method, params, &result); err != nil {
@@ -559,6 +617,7 @@ func (h *Hub) Start(ctx context.Context, machineID string, start protocol.Sessio
 	if string(result.SessionID) != start.SessionID {
 		return errors.New("session/new returned another session")
 	}
+	c.setApplied(start.SessionID, start.Model, start.Effort)
 	return nil
 }
 
@@ -596,6 +655,7 @@ func (h *Hub) CloseSession(ctx context.Context, machineID, sessionID string) err
 	if err != nil {
 		return err
 	}
+	c.clearApplied(sessionID)
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	return c.call(ctx, acp.AgentMethodsSessionClose, acp.CloseSessionRequest{SessionID: acp.SessionID(sessionID)}, &acp.CloseSessionResponse{})
@@ -620,6 +680,9 @@ func (h *Hub) SetConfigOption(ctx context.Context, machineID, sessionID, configI
 			case acp.ErrorCodeMethodNotFound:
 				return nil, errors.ErrUnsupported
 			case acp.ErrorCodeResourceNotFound:
+				c.clearApplied(sessionID)
+				return nil, fmt.Errorf("%s: %w", sessionID, errs.ErrNotFound)
+			case acprpc.AgentBusy:
 				return nil, fmt.Errorf("%s: %w", sessionID, errs.ErrUnavailable)
 			case acp.ErrorCodeInvalidParams:
 				return nil, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
@@ -627,7 +690,31 @@ func (h *Hub) SetConfigOption(ctx context.Context, machineID, sessionID, configI
 		}
 		return nil, err
 	}
+	c.updateApplied(sessionID, configID, value)
 	return res.ConfigOptions, nil
+}
+
+// SyncConfig reconciles desired model and effort onto an already-live daemon
+// session when the live state is unknown (such as after reconnect) or drifted.
+func (h *Hub) SyncConfig(ctx context.Context, machineID, sessionID, model, effort string, syncModel, syncEffort bool) error {
+	c, err := h.connection(machineID)
+	if err != nil {
+		return err
+	}
+	cur := c.getApplied(sessionID)
+	needModel := (cur.hasModel && cur.model != model) || (!cur.hasModel && syncModel)
+	needEffort := (cur.hasEffort && cur.effort != effort) || (!cur.hasEffort && syncEffort)
+	if needModel {
+		if _, err := h.SetConfigOption(ctx, machineID, sessionID, string(protocol.ConfigModel), model); err != nil {
+			return err
+		}
+	}
+	if needEffort {
+		if _, err := h.SetConfigOption(ctx, machineID, sessionID, string(protocol.ConfigEffort), effort); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h *Hub) Online(machineID string) bool {

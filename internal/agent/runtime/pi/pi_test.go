@@ -592,6 +592,71 @@ done
 	}
 }
 
+func TestSetConfigResetAfterExplicitStartReadsSettingsDefaults(t *testing.T) {
+	dir := t.TempDir()
+	agentDir := filepath.Join(dir, "pi-agent")
+	if err := os.MkdirAll(agentDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"),
+		[]byte(`{"defaultProvider":"magpie","defaultModel":"zai/glm-5.4","defaultThinkingLevel":"high"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+level="low"
+provider="openai"
+model="gpt-5.4"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    *'"type":"get_state"'*)
+      printf '{"id":"%s","type":"response","command":"get_state","success":true,"data":{"sessionId":"sid-1","sessionFile":"/tmp/s.jsonl","thinkingLevel":"%s","model":{"id":"%s","provider":"%s"}}}\n' "$id" "$level" "$model" "$provider"
+      ;;
+    *'"type":"get_commands"'*)
+      printf '{"id":"%s","type":"response","command":"get_commands","success":true,"data":{"commands":[]}}\n' "$id"
+      ;;
+    *'"type":"set_model"'*)
+      provider=$(printf '%s' "$line" | sed -n 's/.*"provider":"\([^"]*\)".*/\1/p')
+      model=$(printf '%s' "$line" | sed -n 's/.*"modelId":"\([^"]*\)".*/\1/p')
+      printf '{"id":"%s","type":"response","command":"set_model","success":true,"data":{"id":"%s","provider":"%s"}}\n' "$id" "$model" "$provider"
+      ;;
+    *'"type":"set_thinking_level"'*)
+      level=$(printf '%s' "$line" | sed -n 's/.*"level":"\([^"]*\)".*/\1/p')
+      printf '{"id":"%s","type":"response","command":"set_thinking_level","success":true}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakepi")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1",
+		Dir:       dir,
+		Model:     "gpt-5.4",
+		Effort:    "low",
+		Env:       map[string]string{"PI_CODING_AGENT_DIR": agentDir},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	started(t, s)
+
+	cfg := s.(agent.Configurable)
+	got, err := cfg.SetConfig(ctx, "model", "")
+	if err != nil || got.Model != "zai/glm-5.4" {
+		t.Fatalf("reset model after explicit start = (%+v, %v), want zai/glm-5.4", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, "effort", "")
+	if err != nil || got.Effort != "high" {
+		t.Fatalf("reset effort after explicit start = (%+v, %v), want high", got, err)
+	}
+}
+
 func TestSessionNameFromStateAndEvent(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh

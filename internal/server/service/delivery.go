@@ -13,12 +13,16 @@ import (
 )
 
 type Delivery struct {
-	MachineID string
-	SlotKey   string
-	SessionID string
-	Ensure    *protocol.SessionStart
-	Input     protocol.Input
-	InputIDs  []string
+	MachineID  string
+	SlotKey    string
+	SessionID  string
+	Ensure     *protocol.SessionStart
+	Model      string
+	Effort     string
+	SyncModel  bool
+	SyncEffort bool
+	Input      protocol.Input
+	InputIDs   []string
 }
 
 func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
@@ -77,7 +81,16 @@ func planDelivery(ctx context.Context, db *model.Queries, sid string) (Delivery,
 	if !ok {
 		return Delivery{}, false, nil
 	}
-	d := Delivery{MachineID: m.ID, SlotKey: t.deliverySlotKey(), SessionID: sid, InputIDs: used}
+	d := Delivery{
+		MachineID:  m.ID,
+		SlotKey:    t.deliverySlotKey(),
+		SessionID:  sid,
+		Model:      cmp.Or(ses.Model, t.defaultModel()),
+		Effort:     cmp.Or(ses.Effort, t.defaultEffort()),
+		SyncModel:  ses.Model != "" || ses.ModelSeq > 0 || t.defaultModel() != "",
+		SyncEffort: ses.Effort != "" || ses.EffortSeq > 0 || t.defaultEffort() != "",
+		InputIDs:   used,
+	}
 	in.SetRef(used[0])
 	in.SessionID = acp.SessionID(sid)
 	d.Input = in
