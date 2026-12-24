@@ -335,3 +335,43 @@ func TestDirectProjectSession(t *testing.T) {
 		t.Fatalf("closed session delegate: %v", err)
 	}
 }
+
+func TestDirectProjectSessionWithInitialModelAndEffort(t *testing.T) {
+	ctx := t.Context()
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		return spec.Model + ":" + spec.EffortValue() + ":" + text
+	})
+	p, err := r.client.CreateProject(ctx, protocol.CreateProjectRequest{Name: "app", Machine: "mac", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := r.wire.CreateSession(ctx, protocol.ACPSetup{
+		Kind: "task", Runtime: protocol.KindClaude, Project: p.ID,
+		Model: "claude-opus-5-5", Effort: "xhigh",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv, mMeta, _, ok := protocol.ConfigOptionOf(draft.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || mv != "claude-opus-5-5" || !mMeta.Override {
+		t.Fatalf("draft model = %q meta=%+v ok=%v", mv, mMeta, ok)
+	}
+	if ev, eMeta, _, ok := protocol.ConfigOptionOf(draft.ConfigOptions, acp.SessionConfigOptionCategoryThoughtLevel); !ok || ev != "xhigh" || !eMeta.Override {
+		t.Fatalf("draft effort = %q meta=%+v ok=%v", ev, eMeta, ok)
+	}
+	out, err := r.wire.Prompt(ctx, desktopPrompt(draft.SessionID, "hello", "first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, ok, err := out.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
+	if !ok || err != nil || res.Task == nil {
+		t.Fatalf("prompt result = %+v, %v", res, err)
+	}
+	waitFor(t, "reply with initial model and effort", func() bool {
+		got, err := r.client.Task(ctx, res.Task.ID)
+		return err == nil && got.State == protocol.TaskDone && got.Result == "claude-opus-5-5:xhigh:hello"
+	})
+	starts := r.fake.Starts()
+	if len(starts) != 1 || starts[0].Model != "claude-opus-5-5" || starts[0].EffortValue() != "xhigh" {
+		t.Fatalf("starts = %+v, want model=claude-opus-5-5 effort=xhigh", starts)
+	}
+}

@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -129,6 +131,8 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 
 	projSig := ui.NewSignal(ui.Untrack(queryProject))
 	chosenKey := ui.NewSignal("")
+	modelOverride := ui.NewSignal("")
+	effortOverride := ui.NewSignal("")
 	body := ui.NewSignal("")
 	busy := ui.NewSignal(false)
 	failed := ui.NewSignal(false)
@@ -144,8 +148,21 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		busy.Set(false)
 		failed.Set(false)
 		body.Set("")
+		modelOverride.Set("")
+		effortOverride.Set("")
 		targetMenuOpen.Set(false)
 		projectMenuOpen.Set(false)
+	})
+	type targetSelection struct {
+		project, key string
+	}
+	ui.Watch(func() targetSelection {
+		return targetSelection{project: projSig.Get(), key: chosenKey.Get()}
+	}, func(next, prev targetSelection) {
+		if next != prev {
+			modelOverride.Set("")
+			effortOverride.Set("")
+		}
 	})
 
 	allProjects := ui.NewMemoFunc(func() []protocol.Project {
@@ -255,7 +272,10 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		failed.Set(false)
 		targetMenuOpen.Set(false)
 		projectMenuOpen.Set(false)
-		start(projectID, selected.Peek().target, payload, func(j protocol.Task, err error) {
+		target := selected.Peek().target
+		target.Model = modelOverride.Peek()
+		target.Effort = effortOverride.Peek()
+		start(projectID, target, payload, func(j protocol.Task, err error) {
 			if !active {
 				return
 			}
@@ -381,8 +401,7 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 				}),
 			)
 			size := box.Size()
-			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 500 })
-			showModelHint := ui.NewMemo(func() bool { return size.Get().Width >= 420 })
+			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 560 })
 			box.Children(func() {
 				widget.CodeQuoteStrip(quotes.Get, func(q widget.CodeQuote) {
 					loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
@@ -427,15 +446,61 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 
 					ui.Spacer()
 
-					// Right: optional Bot model/effort hint + round Send button.
-					ui.Show(showModelHint.Get, func() {
-						ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.MaxWidth(200), s.Overflow(s.Clip), s.Align(s.Center)).Children(func() {
-							ui.Dynamic(func() {
-								if m := selected.Get().defaults; m.Model != "" || m.Effort != "" {
-									widget.ModelText(m)
+					// Right: separate Model and Effort pickers + round Send button.
+					widget.SessionConfigChip(widget.SessionConfigSpec{
+						Model: func() widget.RuntimeModel {
+							sel := selected.Get()
+							def := sel.defaults
+							if def.Runtime == "" {
+								return widget.RuntimeModel{}
+							}
+							modOv := modelOverride.Get()
+							effOv := effortOverride.Get()
+							return widget.RuntimeModel{
+								Runtime:        def.Runtime,
+								Model:          cmp.Or(modOv, def.Model),
+								Effort:         cmp.Or(effOv, def.Effort),
+								DefaultModel:   def.Model,
+								DefaultEffort:  def.Effort,
+								ModelOverride:  modOv != "",
+								EffortOverride: effOv != "",
+							}
+						},
+						Models: func() []protocol.ModelInfo {
+							_ = rev.Get()
+							pr := targetProj.Get()
+							sel := selected.Get()
+							if pr.ID == "" || sel.defaults.Runtime == "" {
+								return nil
+							}
+							return p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+						},
+						Editable: func() bool {
+							pr := targetProj.Get()
+							sel := selected.Get()
+							return !busy.Get() && pr.connected && pr.ID != "" && sel.defaults.Runtime.SupportsSessionConfig()
+						},
+						Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+							switch configID {
+							case protocol.ConfigModel:
+								modelOverride.Set(value)
+								if curEff := effortOverride.Peek(); curEff != "" {
+									pr := targetProj.Peek()
+									sel := selected.Peek()
+									models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+									effModel := cmp.Or(value, sel.defaults.Model)
+									if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed {
+										effortOverride.Set(nextEff)
+									}
 								}
-							})
-						})
+							case protocol.ConfigEffort:
+								effortOverride.Set(value)
+							}
+							if done != nil {
+								done(nil)
+							}
+						},
+						HideNote: true,
 					})
 					newSessionSendButton(canSend.Get, busy.Get, submit)
 				})

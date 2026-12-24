@@ -21,12 +21,12 @@ import (
 )
 
 func chatCmd(g *globals) *cobra.Command {
-	var bot, runtime, project, session string
+	var bot, runtime, project, session, modelName, effort string
 	cmd := &cobra.Command{
 		Use:   "chat [message]",
 		Short: T("Start or resume a project session (one message per line)"),
 		Example: `  solax chat --project app
-  solax chat --project app --runtime codex "Review the login flow"
+  solax chat --project app --runtime codex --model gpt-5.5 --effort high "Review the login flow"
   solax chat --project app --bot reviewer "Review the login flow"
   solax chat --session T-12 "Add tests"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -35,10 +35,11 @@ func chatCmd(g *globals) *cobra.Command {
 			setup := protocol.ACPSetup{
 				Kind: "task", Project: strings.TrimSpace(project),
 				Bot: strings.TrimSpace(bot), Runtime: normalizeRuntime(runtime),
+				Model: strings.TrimSpace(modelName), Effort: strings.TrimSpace(effort),
 			}
 			switch {
-			case f.Changed("session") && (session == "" || f.Changed("project") || f.Changed("runtime") || f.Changed("bot")):
-				return errors.New(T("use --session with a task ID or number and omit --project, --runtime and --bot"))
+			case f.Changed("session") && (session == "" || f.Changed("project") || f.Changed("runtime") || f.Changed("bot") || f.Changed("model") || f.Changed("effort")):
+				return errors.New(T("use --session with a task ID or number and omit --project, --runtime, --bot, --model and --effort"))
 			case session == "" && setup.Project == "":
 				return errors.New(T("use --project to start a session or --session to resume one"))
 			case f.Changed("bot") && f.Changed("runtime"):
@@ -123,6 +124,8 @@ func chatCmd(g *globals) *cobra.Command {
 	cmd.Flags().StringVar(&project, "project", "", T("project name or ID for a new session"))
 	cmd.Flags().StringVar(&runtime, "runtime", "", T("coding runtime on the project machine (claude, codex, pi, agy, or a custom fork). Defaults to the first ready runtime"))
 	cmd.Flags().StringVar(&bot, "bot", "", T("bot name or ID for a new session. Omit --runtime to use a bot"))
+	cmd.Flags().StringVar(&modelName, "model", "", T("model override for a new session"))
+	cmd.Flags().StringVar(&effort, "effort", "", T("reasoning effort override for a new session"))
 	cmd.Flags().StringVar(&session, "session", "", T("resume by public task session ID, task ID or task number"))
 	return cmd
 }

@@ -301,7 +301,7 @@ func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
 
 	f := open(t, &snap, route.Task(j.ID), 1240, 820)
 	f.tt.Advance(time.Second)
-	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
+	for _, want := range []string{"tester", "gpt-5.4", "high", "codes", "AustiedeMacBook-Pro.local"} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("delegated task missing %q: %q", want, f.tt.Texts())
 		}

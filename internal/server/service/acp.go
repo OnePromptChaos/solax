@@ -57,8 +57,12 @@ func NewACPSession(ctx context.Context, a model.Actor, setup protocol.ACPSetup) 
 				return err
 			}
 			d.TargetKind, d.BotID, d.MachineID, d.Runtime, d.ProjectID = t.Kind, t.Bot.ID, t.Machine.ID, t.Runtime, p.ID
+			d.Model, d.Effort = strings.TrimSpace(setup.Model), strings.TrimSpace(setup.Effort)
 			d.Object = model.NewIDAt(model.PrefixTask, d.CreatedAt)
 		case "workflow":
+			if strings.TrimSpace(setup.Model) != "" || strings.TrimSpace(setup.Effort) != "" {
+				return fmt.Errorf("%w: workflows do not accept model or effort overrides", errs.ErrInvalid)
+			}
 			r := protocol.StartWorkflowRequest{Name: setup.WorkflowName, Source: setup.Source, Resume: setup.Resume}
 			if err := resolveWorkflow(ctx, tx, a, &r); err != nil {
 				return err

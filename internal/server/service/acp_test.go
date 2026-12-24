@@ -436,3 +436,45 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 	_, err = service.SetACPSessionConfig(ctx, e.human, protocol.PublicSessionID("task", j.ID), "model", "gpt-5.4")
 	is(t, err, errs.ErrConflict)
 }
+
+func TestACPSetupInitialModelAndEffort(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindAgy})
+	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
+	is(t, err, nil)
+
+	// Workflows reject model or effort overrides.
+	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+		Kind: "workflow", Source: "export async function run() {}", Model: "gemini-4-neon",
+	})
+	is(t, err, errs.ErrInvalid)
+
+	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+		Kind: "task", Runtime: protocol.KindAgy, Project: p.ID,
+		Model: " gemini-4-neon ", Effort: " xhigh ",
+	})
+	is(t, err, nil)
+
+	opts, ok, err := service.ACPSessionConfig(ctx, e.human, id)
+	is(t, err, nil)
+	if !ok {
+		t.Fatal("ACPSessionConfig ok = false")
+	}
+	if mv, mMeta, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); mv != "gemini-4-neon" || !mMeta.Override {
+		t.Fatalf("draft model = %q meta=%+v, want override gemini-4-neon", mv, mMeta)
+	}
+	if ev, eMeta, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel); ev != "xhigh" || !eMeta.Override {
+		t.Fatalf("draft effort = %q meta=%+v, want override xhigh", ev, eMeta)
+	}
+
+	_, err = service.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: id, Text: "start"})
+	is(t, err, nil)
+	pub, err := model.Read.GetPublicSession(ctx, e.owner.ID, id)
+	is(t, err, nil)
+	ses, err := model.Read.GetSession(ctx, pub.RuntimeID)
+	is(t, err, nil)
+	if ses.Model != "gemini-4-neon" || ses.Effort != "xhigh" {
+		t.Fatalf("session overrides = (%q, %q), want (gemini-4-neon, xhigh)", ses.Model, ses.Effort)
+	}
+}

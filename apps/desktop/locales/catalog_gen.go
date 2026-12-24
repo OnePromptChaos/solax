@@ -5212,6 +5212,30 @@ func (msgs Messages) SessionConfigTip() string {
 	return Catalog.Format(msgs.locale, "sessionConfigTip", nil)
 }
 
+// SessionModelTip says "Click to choose the model"
+// in the language the app shows.
+func SessionModelTip() string {
+	return Catalog.Say("sessionModelTip", nil)
+}
+
+// SessionModelTip says "Click to choose the model"
+// in the language of msgs.
+func (msgs Messages) SessionModelTip() string {
+	return Catalog.Format(msgs.locale, "sessionModelTip", nil)
+}
+
+// SessionEffortTip says "Click to choose the reasoning effort"
+// in the language the app shows.
+func SessionEffortTip() string {
+	return Catalog.Say("sessionEffortTip", nil)
+}
+
+// SessionEffortTip says "Click to choose the reasoning effort"
+// in the language of msgs.
+func (msgs Messages) SessionEffortTip() string {
+	return Catalog.Format(msgs.locale, "sessionEffortTip", nil)
+}
+
 // ModelFilterPlaceholder says "Filter or enter model…"
 // in the language the app shows.
 func ModelFilterPlaceholder() string {

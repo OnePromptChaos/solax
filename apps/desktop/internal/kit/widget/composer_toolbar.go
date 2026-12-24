@@ -9,6 +9,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type ComposerContext struct {
@@ -58,6 +59,10 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 		if config.Model != nil {
 			m = config.Model()
 		}
+		var models []protocol.ModelInfo
+		if config.Models != nil {
+			models = config.Models()
+		}
 		editable := config.canEdit(m)
 		font := s.FontSize(theme.FontPoints(metaFont))
 		measure := func(value string) float32 {
@@ -67,7 +72,7 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 		if actionW != nil {
 			trailing = actionW()
 		}
-		return fitToolbar(size.Get().Width, trailing, toolbarLeft+toolbarRight, info.Get(), m, editable, measure)
+		return fitToolbar(size.Get().Width, trailing, toolbarLeft+toolbarRight, info.Get(), m, models, editable, measure)
 	})
 	ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
 		if !more {
@@ -111,7 +116,7 @@ func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
 			measure := func(value string) float32 {
 				return ctx.ShapeText(value, font, 0).Width
 			}
-			return fitToolbar(size.Get().Width, 0, 0, info.Get(), mod.Get(), false, measure)
+			return fitToolbar(size.Get().Width, 0, 0, info.Get(), mod.Get(), nil, false, measure)
 		})
 		ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
 			if !more {
@@ -133,7 +138,7 @@ func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
 	})
 }
 
-func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeModel, editable bool, measure func(string) float32) toolbarLayout {
+func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeModel, models []protocol.ModelInfo, editable bool, measure func(string) float32) toolbarLayout {
 	item := func(value string) float32 {
 		if value == "" {
 			return 0
@@ -145,21 +150,37 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeM
 		gaps = 3
 	}
 	room := width - padW - trailingW - gaps*toolbarGap - min(agentLimit, item(info.Agent))
-	label := m.label()
+
+	var label modelLabel
+	var modelWidth, effortWidth float32
 	if m != (RuntimeModel{}) {
-		room -= modelIcon + chipGap
 		if editable {
-			room -= 2*modelPadding + chipGap + modelChevron
-			if m.overridden() {
-				room -= chipGap + overrideDot
+			label = modelLabel{
+				name:       m.displayModel(models),
+				effort:     m.displayEffort(),
+				showEffort: true,
+			}
+			modelChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
+			if m.ModelOverride {
+				modelChrome += chipGap + overrideDot
+			}
+			effortChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
+			if m.EffortOverride {
+				effortChrome += chipGap + overrideDot
+			}
+			room -= modelChrome + configGap + effortChrome
+			modelWidth = measure(label.name)
+			effortWidth = measure(label.effort)
+		} else {
+			label = m.label()
+			room -= modelIcon + chipGap
+			modelWidth = measure(label.name)
+			if label.effort != "" {
+				effortWidth = chipGap + measure("· "+label.effort)
 			}
 		}
 	}
-	nameWidth := measure(label.name)
-	modelWidth := nameWidth
-	if label.effort != "" {
-		modelWidth += chipGap + measure("· "+label.effort)
-	}
+	configWidth := modelWidth + effortWidth
 	extra := func(value string) float32 {
 		if value == "" {
 			return 0
@@ -168,11 +189,11 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeM
 	}
 	project, machine := extra(info.Project), extra(info.Machine)
 	showProject, showMachine := project > 0, machine > 0
-	more := (showProject || showMachine) && project+machine+modelWidth > room
+	more := (showProject || showMachine) && project+machine+configWidth > room
 	if more {
 		room -= moreWidth + toolbarGap
 		showMachine = false
-		showProject = showProject && project+modelWidth <= room
+		showProject = showProject && project+configWidth <= room
 	}
 	if showProject {
 		room -= project
@@ -180,13 +201,27 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeM
 	if showMachine {
 		room -= machine
 	}
-	if modelWidth > room {
-		label.effort = ""
-	}
-	if nameWidth > room {
-		label.name = label.name[strings.LastIndexByte(label.name, '/')+1:]
-		if measure(label.name) > room {
+	if editable {
+		if modelWidth+effortWidth > room && strings.Contains(label.name, "/") {
+			label.name = label.name[strings.LastIndexByte(label.name, '/')+1:]
+			modelWidth = measure(label.name)
+		}
+		if modelWidth+effortWidth > room {
+			label.showEffort = false
+			effortWidth = 0
+		}
+		if modelWidth > room {
 			label.name = ""
+		}
+	} else {
+		if modelWidth+effortWidth > room {
+			label.effort = ""
+		}
+		if modelWidth > room {
+			label.name = label.name[strings.LastIndexByte(label.name, '/')+1:]
+			if measure(label.name) > room {
+				label.name = ""
+			}
 		}
 	}
 	return toolbarLayout{project: showProject, machine: showMachine, more: more, label: label}

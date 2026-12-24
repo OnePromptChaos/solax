@@ -410,6 +410,8 @@
   "sessionConfigOverride": "已覆写",
   "sessionConfigNote": "仅对当前会话生效，不会修改默认配置。",
   "sessionConfigTip": "点击修改当前会话的模型或推理强度",
+  "sessionModelTip": "点击选择模型",
+  "sessionEffortTip": "点击选择推理强度",
   "modelFilterPlaceholder": "筛选或输入模型…",
   "modelUseCustom": "使用「{value}」",
   "modelNoMatch": "没有匹配的模型",

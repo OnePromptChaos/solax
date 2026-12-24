@@ -66,6 +66,8 @@ type ACPSetup struct {
 	Machine      string `json:"machine,omitzero"`
 	Runtime      Kind   `json:"runtime,omitzero"`
 	Project      string `json:"project,omitzero"`
+	Model        string `json:"model,omitzero"`
+	Effort       string `json:"effort,omitzero"`
 	WorkflowName string `json:"workflowName,omitzero"`
 	Source       string `json:"source,omitzero"`
 	Resume       string `json:"resume,omitzero"`

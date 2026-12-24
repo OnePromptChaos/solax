@@ -68,7 +68,7 @@ func TestStartDirectProjectSession(t *testing.T) {
 	var got protocol.Task
 	var doneErr error
 	done := false
-	s.StartProjectSession("pr", SessionTarget{Runtime: protocol.KindClaude}, "hello", func(j protocol.Task, err error) {
+	s.StartProjectSession("pr", SessionTarget{Runtime: protocol.KindClaude, Model: "claude-opus-5-5", Effort: "xhigh"}, "hello", func(j protocol.Task, err error) {
 		got, doneErr, done = j, err, true
 	})
 	l.until("direct project session", func() bool { return done })
@@ -76,7 +76,7 @@ func TestStartDirectProjectSession(t *testing.T) {
 		t.Fatalf("got %+v err %v errs %v", got, doneErr, r.errs)
 	}
 	sv.with(func() {
-		setup := protocol.ACPSetup{Kind: "task", Project: "pr", Runtime: protocol.KindClaude}
+		setup := protocol.ACPSetup{Kind: "task", Project: "pr", Runtime: protocol.KindClaude, Model: "claude-opus-5-5", Effort: "xhigh"}
 		if len(sv.setup) != 1 || sv.setup[0] != setup {
 			t.Errorf("setup = %+v, want %+v", sv.setup, setup)
 		}

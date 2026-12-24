@@ -131,12 +131,16 @@ func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
 type SessionTarget struct {
 	BotID   string
 	Runtime protocol.Kind
+	Model   string
+	Effort  string
 }
 
 func (s *State) StartProjectSession(projectID string, target SessionTarget, body string, done func(protocol.Task, error)) {
 	projectID = strings.TrimSpace(projectID)
 	target.BotID = strings.TrimSpace(target.BotID)
 	target.Runtime = protocol.Kind(strings.TrimSpace(string(target.Runtime)))
+	target.Model = strings.TrimSpace(target.Model)
+	target.Effort = strings.TrimSpace(target.Effort)
 	hasBot, hasRuntime := target.BotID != "", target.Runtime != ""
 	if projectID == "" || hasBot == hasRuntime || strings.TrimSpace(body) == "" {
 		err := errors.New("select a project and a runtime or bot and enter a message")
@@ -153,7 +157,14 @@ func (s *State) StartProjectSession(projectID string, target SessionTarget, body
 		done(protocol.Task{}, errors.New("this project session is already starting"))
 		return
 	}
-	setup := protocol.ACPSetup{Kind: "task", Project: projectID, Bot: target.BotID, Runtime: target.Runtime}
+	setup := protocol.ACPSetup{
+		Kind:    "task",
+		Project: projectID,
+		Bot:     target.BotID,
+		Runtime: target.Runtime,
+		Model:   target.Model,
+		Effort:  target.Effort,
+	}
 	d := s.draft(id, submission{body: body, setup: setup})
 	d.sending = true
 	var task protocol.Task

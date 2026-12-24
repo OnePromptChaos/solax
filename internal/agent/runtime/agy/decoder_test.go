@@ -108,3 +108,26 @@ func TestDecodeTitleEvents(t *testing.T) {
 		t.Fatalf("duplicate title_update = (%+v, %v), want none", evs, err)
 	}
 }
+
+func TestDecodeNormalizesFamilyModelAndEffort(t *testing.T) {
+	cat := parseAgyModelCatalog([]byte("gemini-4-neon-low\tGemini Neon (Low)\ngemini-4-neon-xhigh\tGemini Neon (XHigh)\n"))
+	d := NewDecoder()
+	d.NormalizeModel = func(raw string) (string, string) { return cat.normalizeReported(raw, "") }
+	evs, err := d.Decode([]byte(`{"event":"init","conversation_id":"conv-1","init":{"model":"gemini-4-neon-xhigh"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Model() != "gemini-4-neon" {
+		t.Fatalf("Model() = %q, want gemini-4-neon", d.Model())
+	}
+	var gotModel, gotEffort string
+	for _, ev := range evs {
+		if u, ok := ev.Update.(acp.SessionUpdateConfigOptionUpdate); ok {
+			gotModel, _ = protocol.ModelOf(u)
+			gotEffort, _ = protocol.EffortOf(u)
+		}
+	}
+	if gotModel != "gemini-4-neon" || gotEffort != "xhigh" {
+		t.Fatalf("config update = (%q, %q), want (gemini-4-neon, xhigh)", gotModel, gotEffort)
+	}
+}

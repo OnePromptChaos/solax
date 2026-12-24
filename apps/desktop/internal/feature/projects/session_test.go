@@ -63,7 +63,7 @@ func TestProjectSessionPicker(t *testing.T) {
 	h.click(t, offline)
 	h.click(t, botPlanner)
 	h.checkStart(t, true)
-	if !h.tt.HasText("planner-model") || !h.tt.HasText("· high") {
+	if !h.tt.HasText("planner-model") || !h.tt.HasText("high") {
 		t.Fatalf("missing bot defaults: %q", h.tt.Texts())
 	}
 
@@ -265,6 +265,118 @@ func TestProjectSessionCodeQuotes(t *testing.T) {
 	if h.tt.HasText("main.go:5-9") {
 		t.Fatal("quote chip survived Reset")
 	}
+	if u := h.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := h.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := h.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestProjectSessionModelAndEffortSelection(t *testing.T) {
+	snap := sessionSample()
+	snap.Machines[0].Runtimes = []protocol.RuntimeProbe{
+		{
+			Kind: protocol.KindAgy, Version: "1.5.30", OK: true,
+			Models: []protocol.ModelInfo{
+				{ID: "gemini-4-neon", Name: "Gemini Neon", Efforts: []string{"low", "medium", "high", "xhigh"}},
+				{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Efforts: []string{"low", "medium", "high"}},
+			},
+		},
+		{
+			Kind: protocol.KindCodex, Version: "0.48.0", OK: true,
+			Models: []protocol.ModelInfo{
+				{ID: "gpt-5.5", Name: "GPT-5.5", Efforts: []string{"minimal", "low", "medium", "high", "xhigh"}},
+			},
+		},
+	}
+
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(snap)
+	h := &harness{}
+	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) })
+
+	var submitted []remote.SessionTarget
+	queryProj := ui.NewSignal("prj_1")
+	h.tt = ui.NewTester(func() {
+		h.p.renderNewSession(queryProj.Get, nil, func(pr string, target remote.SessionTarget, body string, done func(protocol.Task, error)) {
+			submitted = append(submitted, target)
+			done(protocol.Task{ID: "tsk_cfg"}, nil)
+		})
+	}, 900, 640)
+
+	// Separate Model and Effort pickers are available immediately on a direct runtime.
+	if !h.tt.HasText(locales.FieldModel()) || !h.tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("missing separate model and effort triggers: %q", h.tt.Texts())
+	}
+
+	// Pick Effort independently before picking a model.
+	h.click(t, locales.FieldEffort())
+	if !h.tt.HasText("xhigh") {
+		t.Fatalf("effort popover missing agy levels: %q", h.tt.Texts())
+	}
+	h.click(t, "xhigh")
+	if !h.tt.HasText("xhigh") {
+		t.Fatalf("effort chip did not update to xhigh: %q", h.tt.Texts())
+	}
+
+	// Pick Gemini Neon; xhigh is supported so it remains selected.
+	h.click(t, locales.FieldModel())
+	if !h.tt.HasText("Gemini Neon") || !h.tt.HasText("Claude Opus 5.5") {
+		t.Fatalf("model popover missing agy models: %q", h.tt.Texts())
+	}
+	h.click(t, "Gemini Neon")
+	if !h.tt.HasText("Gemini Neon") || !h.tt.HasText("xhigh") {
+		t.Fatalf("expected Gemini Neon + xhigh, got: %q", h.tt.Texts())
+	}
+
+	// Switch to Claude Opus 5.5 (efforts: low/medium/high); xhigh steps down to high.
+	h.click(t, "Gemini Neon")
+	h.click(t, "Claude Opus 5.5")
+	if !h.tt.HasText("Claude Opus 5.5") || !h.tt.HasText("high") {
+		t.Fatalf("expected Claude Opus 5.5 + reconciled high, got: %q", h.tt.Texts())
+	}
+
+	// Submit carries both the chosen model and effort overrides.
+	h.click(t, locales.ProjectSessionPrompt())
+	h.tt.Type("Ship it")
+	h.click(t, locales.ProjectSessionStart())
+	if len(submitted) != 1 || submitted[0] != (remote.SessionTarget{
+		Runtime: protocol.KindAgy,
+		Model:   "claude-opus-5-5",
+		Effort:  "high",
+	}) {
+		t.Fatalf("submitted = %+v", submitted)
+	}
+
+	// Switching to a different target clears previous model/effort overrides.
+	h.click(t, "agy · 1.5.30")
+	h.click(t, "codex · 0.48.0")
+	if !h.tt.HasText(locales.FieldModel()) || !h.tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("switching target did not clear overrides: %q", h.tt.Texts())
+	}
+
+	// Selecting a bot shows its defaults and allows overriding only effort.
+	h.click(t, "codex · 0.48.0")
+	h.click(t, locales.SessionBotTag()+" · Planner (pi)")
+	if !h.tt.HasText("planner-model") || !h.tt.HasText("high") {
+		t.Fatalf("bot defaults missing: %q", h.tt.Texts())
+	}
+	h.click(t, "high")
+	h.click(t, "low")
+	h.click(t, locales.ProjectSessionPrompt())
+	h.tt.Type("Plan with low effort")
+	h.click(t, locales.ProjectSessionStart())
+	if len(submitted) != 2 || submitted[1] != (remote.SessionTarget{
+		BotID:  "bot_3",
+		Effort: "low",
+	}) {
+		t.Fatalf("bot override submitted = %+v", submitted)
+	}
+
 	if u := h.tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}

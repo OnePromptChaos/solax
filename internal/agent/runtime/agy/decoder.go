@@ -15,11 +15,13 @@ import (
 )
 
 type Decoder struct {
-	Kind      protocol.Kind
-	SessionID string
-	Run       string
+	Kind           protocol.Kind
+	SessionID      string
+	Run            string
+	NormalizeModel func(raw string) (model, effort string)
 
 	model       string
+	effort      string
 	title       string
 	cmds        []command.Command
 	turns       int
@@ -220,6 +222,12 @@ func (d *Decoder) ref() protocol.SessionRef {
 }
 
 func (d *Decoder) updateSession(convID, model string) []protocol.Event {
+	var effort string
+	normalized := false
+	if model != "" && d.NormalizeModel != nil {
+		model, effort = d.NormalizeModel(model)
+		normalized = true
+	}
 	changed := false
 	if convID != "" && convID != d.SessionID {
 		d.SessionID = convID
@@ -229,8 +237,17 @@ func (d *Decoder) updateSession(convID, model string) []protocol.Event {
 		d.model = model
 		changed = true
 	}
+	if normalized && effort != d.effort {
+		d.effort = effort
+		changed = true
+	}
 	if !changed {
 		return nil
+	}
+	if d.effort != "" {
+		ref := d.ref()
+		evs := []protocol.Event{protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref}.Update())}
+		return append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(d.model, d.effort)))
 	}
 	return agent.SessionUpdated(d.ref(), d.model)
 }

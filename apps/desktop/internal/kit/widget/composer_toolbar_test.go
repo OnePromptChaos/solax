@@ -84,8 +84,12 @@ func TestComposerContextResize(t *testing.T) {
 	theme.SetFontSize(theme.MaxFontSize)
 	check(false, false, true)
 	click(model.Peek().Model)
-	if !tt.HasText(locales.SessionConfigTitle()) {
-		t.Fatal("compact trigger did not open the picker")
+	if !tt.HasText(locales.FieldModel()) {
+		t.Fatal("compact model trigger did not open the model picker")
+	}
+	click(model.Peek().Effort)
+	if !tt.HasText(locales.FieldEffort()) || !tt.HasText("medium") {
+		t.Fatal("compact effort trigger did not open the effort picker")
 	}
 	checkClean(t, tt)
 }

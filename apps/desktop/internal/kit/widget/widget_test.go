@@ -433,17 +433,25 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 			})
 		})
 	}, 600, 500)
-	if err := tt.Click("gpt-6.3-astra"); err != nil {
+	if err := tt.Click("GPT-6.3 Astra"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("GPT-6 Sol") || !tt.HasText("ultra") {
-		t.Fatalf("popover missing probed models or model-specific efforts: %q", tt.Texts())
+	if !tt.HasText("GPT-6 Sol") || tt.HasText("ultra") {
+		t.Fatalf("model popover should list probed models without inline effort pills: %q", tt.Texts())
 	}
 	if err := tt.Click("GPT-6 Sol"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// Model popover closes after picking a model; open the separate Effort picker.
+	if err := tt.Click("low"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.FieldEffort()) || !tt.HasText("high") {
+		t.Fatalf("effort popover missing options: %q", tt.Texts())
+	}
 	if err := tt.Click("high"); err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +459,22 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 	if len(applied) != 2 || applied[0] != [2]string{"model", "gpt-6-sol"} || applied[1] != [2]string{"effort", "high"} {
 		t.Fatalf("applied = %+v", applied)
 	}
+	// Reset model and effort independently from their respective popovers.
+	if err := tt.Click("GPT-6 Sol"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(locales.SessionConfigReset()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cur.Peek().ModelOverride || !cur.Peek().EffortOverride {
+		t.Fatalf("resetting model should preserve effort override: %+v", cur.Peek())
+	}
+	if err := tt.Click("high"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click(locales.SessionConfigReset()); err != nil {
 		t.Fatal(err)
 	}

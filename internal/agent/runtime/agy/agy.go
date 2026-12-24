@@ -75,7 +75,9 @@ type Config struct {
 var defaultTitleRetryDelays = []time.Duration{0, 2 * time.Second, 6 * time.Second}
 
 type Runtime struct {
-	cfg Config
+	cfg     Config
+	catMu   sync.RWMutex
+	catalog agyModelCatalog
 }
 
 func New(cfg Config) *Runtime {
@@ -95,7 +97,17 @@ func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
+	cat := discoverModelCatalog(ctx, d.cfg.Binary, d.cfg.Env)
+	d.catMu.Lock()
+	d.catalog = cat
+	d.catMu.Unlock()
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: cat.models}, nil
+}
+
+func (d *Runtime) modelCatalog() agyModelCatalog {
+	d.catMu.RLock()
+	defer d.catMu.RUnlock()
+	return d.catalog
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -125,10 +137,12 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		delays = defaultTitleRetryDelays
 	}
 
+	cat := d.modelCatalog()
 	s := &session{
 		binary:           d.cfg.Binary,
 		baseEnv:          d.cfg.Env,
 		spec:             spec,
+		catalog:          cat,
 		roleDir:          roleDir,
 		tempDir:          tempDir,
 		em:               proc.NewEmitter(spec.SessionID),
@@ -138,6 +152,9 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		ref:              protocol.SessionRef{Kind: protocol.KindAgy, NativeID: resumeID},
 		dec:              dec,
 		seen:             map[string]bool{},
+	}
+	dec.NormalizeModel = func(raw string) (string, string) {
+		return cat.normalizeReported(raw, s.spec.Model)
 	}
 	s.mu.Lock()
 	if err := s.spawnLocked(resumeID); err != nil {
@@ -161,6 +178,7 @@ type session struct {
 	binary           string
 	baseEnv          proc.Env
 	spec             agent.SessionSpec
+	catalog          agyModelCatalog
 	roleDir          string
 	tempDir          string
 	em               *proc.Emitter
@@ -198,7 +216,7 @@ func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
 func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
 func (s *session) spawnLocked(resumeID string) error {
-	args, err := buildArgs(s.spec, s.roleDir, resumeID)
+	args, err := buildArgsWithCatalog(s.spec, s.catalog, s.roleDir, resumeID)
 	if err != nil {
 		return err
 	}
@@ -223,6 +241,10 @@ func (s *session) spawnLocked(resumeID string) error {
 }
 
 func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, error) {
+	return buildArgsWithCatalog(spec, agyModelCatalog{}, roleDir, resumeID)
+}
+
+func buildArgsWithCatalog(spec agent.SessionSpec, cat agyModelCatalog, roleDir, resumeID string) ([]string, error) {
 	settings := map[string]any{
 		"artifactReviewPolicy": "always-proceed",
 		"notifications":        false,
@@ -252,11 +274,12 @@ func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, erro
 	if resumeID != "" {
 		args = append(args, "--conversation", resumeID)
 	}
-	if spec.Model != "" {
-		args = append(args, "--model", spec.Model)
+	launchModel, launchEffort := cat.resolveLaunch(spec.Model, spec.EffortValue())
+	if launchModel != "" {
+		args = append(args, "--model", launchModel)
 	}
-	if e := spec.EffortValue(); e != "" {
-		args = append(args, "--effort", e)
+	if launchEffort != "" {
+		args = append(args, "--effort", launchEffort)
 	}
 	if roleDir != "" {
 		args = append(args, "--add-dir", roleDir)

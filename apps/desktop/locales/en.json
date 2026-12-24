@@ -882,6 +882,8 @@
   "sessionConfigOverride": "Custom",
   "sessionConfigNote": "Only affects this session. Target defaults stay unchanged.",
   "sessionConfigTip": "Click to change model or effort for this session",
+  "sessionModelTip": "Click to choose the model",
+  "sessionEffortTip": "Click to choose the reasoning effort",
   "modelFilterPlaceholder": "Filter or enter model…",
   "modelUseCustom": "Use “{value}”",
   "modelNoMatch": "No matching models",

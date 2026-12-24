@@ -156,11 +156,90 @@ func FindModel(models []ModelInfo, id string) (ModelInfo, bool) {
 	return ModelInfo{}, false
 }
 
+var effortRank = map[string]int{
+	"off":        0,
+	"none":       0,
+	"minimal":    1,
+	"low":        2,
+	"medium":     3,
+	"high":       4,
+	"xhigh":      5,
+	"max":        6,
+	"ultra":      7,
+	"persistent": 8,
+}
+
+// OrderEfforts returns levels sorted from weakest to strongest while
+// preserving the relative order of unknown effort names.
+func OrderEfforts(levels []string) []string {
+	if len(levels) <= 1 {
+		return slices.Clone(levels)
+	}
+	out := make([]string, 0, len(levels))
+	seen := make(map[string]bool, len(levels))
+	for _, lv := range levels {
+		if lv == "" || seen[lv] {
+			continue
+		}
+		seen[lv] = true
+		out = append(out, lv)
+	}
+	slices.SortStableFunc(out, func(a, b string) int {
+		ra, oka := effortRank[strings.ToLower(a)]
+		rb, okb := effortRank[strings.ToLower(b)]
+		switch {
+		case oka && okb:
+			return ra - rb
+		case oka:
+			return -1
+		case okb:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return out
+}
+
 func ModelEfforts(kind Kind, models []ModelInfo, modelID string) []string {
 	if m, ok := FindModel(models, modelID); ok && len(m.Efforts) > 0 {
-		return slices.Clone(m.Efforts)
+		return OrderEfforts(m.Efforts)
 	}
 	return kind.EffortLevels()
+}
+
+// ReconcileEffort checks whether effort is supported by modelID in models.
+// When the model advertises a restricted effort list that excludes effort, it
+// steps down to the nearest lower supported level (or the lowest supported
+// level if none is lower). Unknown or unrestricted models keep effort as-is.
+func ReconcileEffort(models []ModelInfo, modelID, effort string) (string, bool) {
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return "", false
+	}
+	m, ok := FindModel(models, modelID)
+	if !ok || len(m.Efforts) == 0 {
+		return effort, false
+	}
+	ordered := OrderEfforts(m.Efforts)
+	if slices.Contains(ordered, effort) {
+		return effort, false
+	}
+	wantRank, known := effortRank[strings.ToLower(effort)]
+	if !known {
+		return "", true
+	}
+	best := ""
+	for _, lv := range ordered {
+		r, ok := effortRank[strings.ToLower(lv)]
+		if ok && r <= wantRank {
+			best = lv
+		}
+	}
+	if best == "" && len(ordered) > 0 {
+		best = ordered[0]
+	}
+	return best, best != effort
 }
 
 func configMeta(override bool, def string) acp.Meta {
