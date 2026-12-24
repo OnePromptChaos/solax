@@ -106,7 +106,7 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 	}
 	defer ws.CloseNow()
 
-	sessCtx, cancel := context.WithCancel(ctx)
+	sessCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 
 	var initialized atomic.Bool
@@ -181,9 +181,12 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 		}
 		errc <- heartbeatLoop(sessCtx, ws)
 	}()
-	err = <-errc
-	if ctx.Err() != nil {
+	select {
+	case err = <-errc:
+	case <-ctx.Done():
 		_ = ws.Close(websocket.StatusGoingAway, "")
+		cancel()
+		err = <-errc
 	}
 	cancel()
 	<-errc
