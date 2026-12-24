@@ -49,7 +49,7 @@ Install `solax` on the new machine and start its daemon.
 solax daemon start --server https://your-server:8740
 ```
 
-- `--server` is persisted to `~/.solax/config.yaml`.
+- `--server` is persisted to `~/.solax/config.toml`.
 - Without a client token on the new machine, the daemon enrolls as `pending` and prints a pairing code (for example `K7QM-2XRP`, valid for a limited time).
 - Approve it from any machine that has a client token. Use the CLI or the **Machines** page in Desktop.
 
@@ -76,14 +76,15 @@ solax daemon reload
 
 ## Forks of Claude Code (`claude_compatible`)
 
-Any CLI that speaks Claude Code's `stream-json` protocol can run as a custom runtime. Add it to `~/.solax/config.yaml` on that machine and restart the daemon.
+Any CLI that speaks Claude Code's `stream-json` protocol can run as a custom runtime. Add it to `~/.solax/config.toml` on that machine and restart the daemon.
 
-```yaml
-runtimes:
-  claude_compatible:
-    - mycc                  # found on PATH; runtime name is "mycc"
-    - /opt/tools/other-cc   # runtime name is "other-cc"
-    - ~/bin/claude          # overrides the built-in "claude" binary
+```toml
+[runtimes]
+claude_compatible = [
+  "mycc",                  # found on PATH; runtime name is "mycc"
+  "/opt/tools/other-cc",   # runtime name is "other-cc"
+  "~/bin/claude",          # overrides the built-in "claude" binary
+]
 ```
 
 ```bash
@@ -92,13 +93,23 @@ solax daemon restart
 
 The base name of the binary becomes the runtime name (must match `^[a-z][a-z0-9-]{0,31}$`). After the restart, check `solax machine list`. Run the fork directly with `solax chat --project demo --runtime mycc` or select `--runtime mycc` when you add a bot on that machine. The binary must accept the Claude Code `--plugin-dir` option to load Solax skills.
 
+## Per-runtime proxy, binary, and environment overrides
+
+Use `solax set runtime` or `[runtimes.config.<kind>]` in `~/.solax/config.toml` to configure a proxy (`http://`, `https://`, `socks5://`, `socks5h://`, or `direct`), binary path override, or extra environment variables for one runtime on that machine, then run `solax daemon reload`.
+
+```bash
+solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
+solax set runtime claude --proxy direct
+solax daemon reload
+```
+
 ## Daemon lifecycle commands
 
 ```bash
 solax daemon start [--server URL]
 solax daemon stop
 solax daemon restart
-solax daemon reload     # reload config.yaml and re-probe agent CLIs
+solax daemon reload     # reload config.toml and re-probe agent CLIs
 solax daemon status
 solax daemon logs [-f]
 ```

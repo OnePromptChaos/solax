@@ -258,15 +258,16 @@ arguments in the desktop app. Approve there or run
 
 A CLI that speaks the stream-json of Claude Code runs on the Claude Code
 runtime. Add one, or point the built-in `claude` at another binary, in
-`~/.solax/config.yaml`; the base name of the binary is the runtime name.
+`~/.solax/config.toml`; the base name of the binary is the runtime name.
 Restart the daemon after a change.
 
-```yaml
-runtimes:
-  claude_compatible:
-    - mycc                  # on the PATH
-    - /opt/tools/other-cc   # a path: the runtime is other-cc
-    - ~/bin/claude          # the claude runtime uses this binary
+```toml
+[runtimes]
+claude_compatible = [
+  "mycc",                  # on the PATH
+  "/opt/tools/other-cc",   # a path: the runtime is other-cc
+  "~/bin/claude",          # the claude runtime uses this binary
+]
 ```
 
 ### Codex profiles
@@ -287,6 +288,37 @@ Install `agy` on the daemon machine. Start a session directly with
 `solax chat --project app --runtime agy` or add a named bot with
 `solax bot add worker --runtime agy`. The runtime supports text prompts
 and interrupts. It rejects image input.
+
+### Runtime proxy and environment overrides
+
+You can configure a proxy, custom binary path, or extra environment
+variables for any runtime on a machine in `~/.solax/config.toml` (mode
+`0600`), or with `solax set runtime`.
+
+```bash
+solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
+solax set runtime claude --proxy direct
+solax daemon reload
+```
+
+```toml
+[runtimes]
+proxy = "http://127.0.0.1:7890"   # optional default proxy for all runtimes
+
+[runtimes.config.agy]
+binary = "~/bin/agy-wrap"         # optional binary path override
+proxy = "socks5://user:pass@10.12.200.130:8504"
+
+[runtimes.config.agy.env]
+NO_PROXY = "10.0.0.0/8"
+```
+
+When a proxy is active, Solax sets `HTTP_PROXY`, `HTTPS_PROXY`,
+`ALL_PROXY` (and lowercase variants) for both probing and sessions, and
+adds loopback addresses plus the Solax server host to `NO_PROXY`. Use
+`proxy = "direct"` to clear inherited host proxy variables for one
+runtime. `solax config` masks proxy credentials and sensitive
+environment values.
 
 ## Docker
 

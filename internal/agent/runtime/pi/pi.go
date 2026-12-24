@@ -53,6 +53,7 @@ const startTimeout = 30 * time.Second
 type Config struct {
 	Binary   string
 	StateDir string
+	Env      proc.Env
 }
 
 type Runtime struct {
@@ -74,11 +75,11 @@ func (d *Runtime) Fingerprint() string {
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -128,7 +129,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 
 	logw := dir.Log()
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, Env: spec.Env, Stderr: logw})
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +169,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		s.defaultEffort = effort
 	}
 	if s.defaultModel == "" || s.defaultProvider == "" || s.defaultEffort == "" {
-		defProv, defMod, defEff := readPiDefaults(spec.Env)
+		defProv, defMod, defEff := readPiDefaultsEnv(d.cfg.Env, spec.Env)
 		if s.defaultModel == "" && defMod != "" {
 			s.defaultModel = defMod
 			s.defaultProvider = defProv
@@ -668,12 +669,13 @@ type piSettings struct {
 }
 
 func readPiDefaults(env map[string]string) (provider, model, effort string) {
-	dir := strings.TrimSpace(env["PI_CODING_AGENT_DIR"])
+	return readPiDefaultsEnv(proc.Env{}, env)
+}
+
+func readPiDefaultsEnv(base proc.Env, env map[string]string) (provider, model, effort string) {
+	dir := strings.TrimSpace(base.Lookup("PI_CODING_AGENT_DIR", env))
 	if dir == "" {
-		dir = strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR"))
-	}
-	if dir == "" {
-		home := strings.TrimSpace(env["HOME"])
+		home := strings.TrimSpace(base.Lookup("HOME", env))
 		if home == "" {
 			home, _ = os.UserHomeDir()
 		}

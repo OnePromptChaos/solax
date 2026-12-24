@@ -40,8 +40,9 @@ type LSPProvider interface {
 }
 
 type Config struct {
-	Runtimes    []agent.Runtime
-	Prompt      func(role protocol.SessionRole) (string, error)
+	Runtimes       []agent.Runtime
+	LookupRuntimes func() []agent.Runtime
+	Prompt         func(role protocol.SessionRole) (string, error)
 	Plugin      func(kind protocol.Kind) string
 	Env         func(e protocol.SessionStart) map[string]string
 	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
@@ -146,6 +147,13 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 	return errors.Join(out...)
 }
 
+func (s *Supervisor) runtimes() []agent.Runtime {
+	if s.cfg.LookupRuntimes != nil {
+		return s.cfg.LookupRuntimes()
+	}
+	return s.cfg.Runtimes
+}
+
 func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error {
 	s.mu.Lock()
 	if _, ok := s.sessions[e.SessionID]; ok {
@@ -194,7 +202,7 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 		close(done)
 	}()
 
-	drv, err := agent.Find(s.cfg.Runtimes, e.Runtime)
+	drv, err := agent.Find(s.runtimes(), e.Runtime)
 	if err != nil {
 		return err
 	}

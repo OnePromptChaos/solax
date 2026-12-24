@@ -6,24 +6,33 @@ The setup commands on this page are for the user. In a project or child session,
 
 | Path | Purpose |
 | --- | --- |
-| `~/.solax/config.yaml` | Backend URL, machine name, state dir, `runtimes.claude_compatible`, CLI language |
-| `~/.solax/credentials.yaml` | Client token, machine ID, machine token (mode `0600`) |
+| `~/.solax/config.toml` | Backend URL, machine name, state dir, `runtimes` settings (`claude_compatible`, `proxy`, `config`), CLI language (mode `0600`) |
+| `~/.solax/credentials.toml` | Client token, machine ID, machine token (mode `0600`) |
 | `~/.solax/state/` | Daemon state, per-session logs/dirs, released prompts and plugins (`state/assets/`) |
 | `~/.solax/projects/` | Managed project folders created for ad-hoc tasks |
 | `~/.solax/server/` | Default SQLite database (`solax.db`), server PID and log |
 
-### Example `~/.solax/config.yaml`
+### Example `~/.solax/config.toml`
 
-```yaml
-backend:
-  url: http://127.0.0.1:8740
-machine:
-  name: macbook
-  state_dir: ~/.solax/state
-runtimes:
-  claude_compatible:
-    - mycc
-lang: en
+```toml
+lang = "en"
+
+[backend]
+url = "http://127.0.0.1:8740"
+
+[machine]
+name = "macbook"
+state_dir = "~/.solax/state"
+
+[runtimes]
+claude_compatible = ["mycc"]
+proxy = ""
+
+[runtimes.config.agy]
+proxy = "socks5://user:pass@10.12.200.130:8504"
+
+[runtimes.config.agy.env]
+NO_PROXY = "10.0.0.0/8"
 ```
 
 ## Environment variables
@@ -32,7 +41,7 @@ lang: en
 | --- | --- |
 | `SOLAX_HOME` | Override `~/.solax` directory |
 | `SOLAX_SERVER` | Server URL that overrides `backend.url`. The daemon sets it in each session. |
-| `SOLAX_TOKEN` | Session token that overrides `credentials.yaml`. The daemon sets it in each session. |
+| `SOLAX_TOKEN` | Session token that overrides `credentials.toml`. The daemon sets it in each session. |
 | `SOLAX_RUNTIME` | Coding runtime for this session |
 | `SOLAX_BOT` | Bot name when the session uses a bot |
 | `SOLAX_SESSION` | Session ID inside a running session |
@@ -42,10 +51,12 @@ lang: en
 ## Common local configuration commands
 
 ```bash
-solax config                                         # show effective config (tokens masked)
+solax config                                         # show effective config (tokens and proxy credentials masked)
 solax set backend --url https://solax.example.com    # set server URL
 echo "$TOKEN" | solax set backend --url URL --token-stdin
 solax set machine --name dev-box                     # set machine name (reload daemon after)
+solax set runtime agy --proxy socks5://host:1080     # set per-runtime proxy, binary, or env (reload daemon after)
+solax set runtime default --proxy http://host:7890   # set default proxy for all runtimes
 solax set lang en                                    # en | zh-Hans | auto
 ```
 

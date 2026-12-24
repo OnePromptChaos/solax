@@ -57,7 +57,7 @@ var zhHans = map[string]string{
 	"Use \"%s [command] --help\" for more information about a command.": "运行 \"%s [命令] --help\" 查看命令的详细说明。",
 	" (default %s)":                                                            "（默认 %s）",
 	"Control the daemon of this machine":                                       "控制本机的守护进程",
-	"Reload config.yaml and probe the agent CLIs again":                        "重新读取 config.yaml，并重新探测 Agent CLI",
+	"Reload config.toml and probe the agent CLIs again":                        "重新读取 config.toml，并重新探测 Agent CLI",
 	"Run the daemon in the foreground":                                         "在前台运行守护进程",
 	"Set up this machine on first use, and start the daemon in the background": "首次使用时设置本机，并在后台启动守护进程",
 	"On first use, start generates the machine token on this machine and\nsends only its hash to the server:\n\n  - With a client token on this machine, the machine is approved at once.\n  - Without one, the machine enrolls as pending and start prints a pairing\n    code. Approve it from any client: solax machine approve <code>.": "首次使用时，start 在本机生成机器令牌，只把它的哈希发给服务器：\n\n  - 本机有客户端令牌时，机器会立即通过审批。\n  - 没有时，机器以待审批状态登记，start 会打印一个配对码。\n    在任意客户端审批它：solax machine approve <配对码>。",
@@ -352,4 +352,32 @@ Solax 已在本机运行。请查看守护进程发现的编程运行时，
 	"new name":                       "新的名称",
 	"new folder on the same machine": "同一台机器上的新目录",
 	"project name or ID (default: the parent project or a new project)": "项目名称或 ID（默认：沿用父会话的项目或新建项目）",
+
+	"Set proxy, binary, or environment overrides for a local runtime": "设置本机运行时的代理、二进制路径或环境变量",
+	`Configure machine-local overrides for a coding runtime (pi, codex,
+claude, agy, or a claude_compatible entry), or use "default" to set the
+default proxy shared by runtimes without their own proxy.
+
+Use --proxy direct to disable inherited host proxy variables for a runtime.
+Run "solax daemon reload" after changing runtime settings.`: `配置本机编程运行时（pi、codex、claude、agy 或 claude_compatible 条目）
+的覆盖项，或使用 "default" 设置未单独指定代理时的默认代理。
+
+使用 --proxy direct 可禁用某个运行时从宿主机继承的代理环境变量。
+修改运行时设置后，请运行 "solax daemon reload" 使守护进程生效。`,
+	"specify at least one setting to change":                         "请至少指定一项要修改的设置",
+	"cannot use --proxy and --clear-proxy together":                  "不能同时使用 --proxy 和 --clear-proxy",
+	"cannot use --binary and --clear-binary together":                "不能同时使用 --binary 和 --clear-binary",
+	`"default" only supports --proxy and --clear-proxy`:              `"default" 仅支持 --proxy 和 --clear-proxy`,
+	"default runtime proxy cleared":                                  "已清除默认运行时代理",
+	"default runtime proxy: %s\n":                                    "默认运行时代理：%s\n",
+	"invalid runtime name %q":                                        "无效的运行时名称 %q",
+	"--env %q: want KEY=VALUE":                                       "--env %q：格式应为 KEY=VALUE",
+	`runtime %s updated; run "solax daemon reload" to apply` + "\n":  `已更新运行时 %s；请运行 "solax daemon reload" 使其生效` + "\n",
+	`proxy URL (http/https/socks5/socks5h) or "direct"`:              `代理地址（http/https/socks5/socks5h）或 "direct"`,
+	"remove the proxy setting":                                       "移除代理设置",
+	"override the runtime binary path":                               "覆盖运行时的二进制路径",
+	"remove the binary path override":                                "移除二进制路径覆盖",
+	"set an environment variable as KEY=VALUE (repeatable)":          "设置环境变量 KEY=VALUE（可重复）",
+	"remove an environment variable by key (repeatable)":             "按名称移除环境变量（可重复）",
+	"runtime proxy: %s\n":                                            "运行时代理：  %s\n",
 }

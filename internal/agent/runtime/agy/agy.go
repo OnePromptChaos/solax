@@ -67,6 +67,7 @@ var terminalCommands = []command.Command{
 type Config struct {
 	Binary           string
 	StateDir         string
+	Env              proc.Env
 	TitleLookup      func(ctx context.Context, conversationID string) (string, error)
 	TitleRetryDelays []time.Duration
 }
@@ -90,11 +91,11 @@ func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -126,6 +127,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 
 	s := &session{
 		binary:           d.cfg.Binary,
+		baseEnv:          d.cfg.Env,
 		spec:             spec,
 		roleDir:          roleDir,
 		tempDir:          tempDir,
@@ -157,6 +159,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 
 type session struct {
 	binary           string
+	baseEnv          proc.Env
 	spec             agent.SessionSpec
 	roleDir          string
 	tempDir          string
@@ -200,11 +203,12 @@ func (s *session) spawnLocked(resumeID string) error {
 		return err
 	}
 	p, err := proc.Start(proc.Config{
-		Binary: s.binary,
-		Args:   args,
-		Dir:    s.spec.Dir,
-		Env:    s.spec.Env,
-		Stderr: s.log,
+		Binary:  s.binary,
+		Args:    args,
+		Dir:     s.spec.Dir,
+		BaseEnv: s.baseEnv,
+		Env:     s.spec.Env,
+		Stderr:  s.log,
 	})
 	if err != nil {
 		return err

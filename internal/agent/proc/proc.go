@@ -15,11 +15,12 @@ import (
 )
 
 type Config struct {
-	Binary string
-	Args   []string
-	Dir    string
-	Env    map[string]string
-	Stderr io.Writer
+	Binary  string
+	Args    []string
+	Dir     string
+	BaseEnv Env
+	Env     map[string]string
+	Stderr  io.Writer
 }
 
 type Proc struct {
@@ -42,11 +43,11 @@ func Start(cfg Config) (*Proc, error) {
 	cmd := exec.Command(bin, cfg.Args...)
 	cmd.Dir = cfg.Dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Env = os.Environ()
-	for k, v := range cfg.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
+	env, err := cfg.BaseEnv.Build(os.Environ(), cfg.Env)
+	if err != nil {
+		return nil, fmt.Errorf("start %s: %w", cfg.Binary, err)
 	}
-	cmd.Env = childEnv(cmd.Env, bin)
+	cmd.Env = childEnv(env, bin)
 	tail := &tailBuffer{max: 8 << 10}
 	if cfg.Stderr != nil {
 		cmd.Stderr = io.MultiWriter(cfg.Stderr, tail)
@@ -110,41 +111,15 @@ func (p *Proc) Stop(ctx context.Context, grace time.Duration) error {
 }
 
 func Version(ctx context.Context, binary string, args ...string) (string, error) {
-	if args == nil {
-		args = []string{"--version"}
-	}
-	if _, err := Find(binary); err != nil {
-		return "", err
-	}
-	out, err := Output(ctx, binary, args...)
-	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if err != nil {
-		if line != "" {
-			return "", fmt.Errorf("%s: %w: %s", binary, err, line)
-		}
-		return "", fmt.Errorf("%s: %w", binary, err)
-	}
-	return line, nil
+	return (Env{}).Version(ctx, binary, args...)
 }
 
 func Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	bin, err := Find(binary)
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = childEnv(os.Environ(), bin)
-	return cmd.CombinedOutput()
+	return (Env{}).Output(ctx, binary, args...)
 }
 
 func Stdout(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	bin, err := Find(binary)
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = childEnv(os.Environ(), bin)
-	return cmd.Output()
+	return (Env{}).Stdout(ctx, binary, args...)
 }
 
 type tailBuffer struct {

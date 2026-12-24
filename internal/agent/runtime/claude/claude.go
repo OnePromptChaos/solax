@@ -57,6 +57,7 @@ type Config struct {
 	Kind         protocol.Kind
 	Binary       string
 	StateDir     string
+	Env          proc.Env
 	InlinePrompt bool
 }
 
@@ -84,11 +85,11 @@ func (d *Runtime) Fingerprint() string {
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, probeTerminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -97,7 +98,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--replay-user-messages",
 	}
-	bypass := bypassAllowed(spec.Env)
+	bypass := bypassAllowedEnv(d.cfg.Env, spec.Env)
 	mode := "default"
 	if bypass {
 		args = append(args, "--dangerously-skip-permissions")
@@ -142,7 +143,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 	logw := dir.Log()
 
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, Env: spec.Env, Stderr: logw})
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
 		return nil, err
 	}
@@ -685,20 +686,18 @@ const rootRefusal = "--dangerously-skip-permissions cannot be used with root/sud
 var geteuid = os.Geteuid
 
 func bypassAllowed(env map[string]string) bool {
+	return bypassAllowedEnv(proc.Env{}, env)
+}
+
+func bypassAllowedEnv(base proc.Env, env map[string]string) bool {
 	if geteuid() != 0 {
 		return true
 	}
-	get := func(k string) string {
-		if v, ok := env[k]; ok {
-			return v
-		}
-		return os.Getenv(k)
-	}
-	switch strings.ToLower(strings.TrimSpace(get("CLAUDE_CODE_BUBBLEWRAP"))) {
+	switch strings.ToLower(strings.TrimSpace(base.Lookup("CLAUDE_CODE_BUBBLEWRAP", env))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
-	return get("IS_SANDBOX") == "1"
+	return base.Lookup("IS_SANDBOX", env) == "1"
 }
 
 type control struct {

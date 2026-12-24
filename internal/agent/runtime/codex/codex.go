@@ -60,6 +60,7 @@ const (
 type Config struct {
 	Binary   string
 	StateDir string
+	Env      proc.Env
 }
 
 type Runtime struct {
@@ -81,11 +82,11 @@ func (d *Runtime) Fingerprint() string {
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -93,12 +94,12 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err != nil {
 		return nil, err
 	}
-	env, tempDir, err := prepareProfileHome(dir.Path, spec)
+	env, tempDir, err := prepareProfileHome(dir.Path, d.cfg.Env, spec)
 	if err != nil {
 		return nil, err
 	}
 	logw := dir.Log()
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: []string{"app-server"}, Dir: spec.Dir, Env: env, Stderr: logw})
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: []string{"app-server"}, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: env, Stderr: logw})
 	if err != nil {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
@@ -935,7 +936,7 @@ func (s *session) Close(ctx context.Context) error {
 	return err
 }
 
-func prepareProfileHome(stateDir string, spec agent.SessionSpec) (map[string]string, string, error) {
+func prepareProfileHome(stateDir string, baseEnv proc.Env, spec agent.SessionSpec) (map[string]string, string, error) {
 	profile := strings.TrimSpace(spec.Option("profile", ""))
 	if profile == "" {
 		return spec.Env, "", nil
@@ -943,10 +944,7 @@ func prepareProfileHome(stateDir string, spec agent.SessionSpec) (map[string]str
 	if strings.ContainsAny(profile, "/\\") || profile == "." || profile == ".." || strings.Contains(profile, "..") {
 		return nil, "", fmt.Errorf("codex: invalid profile %q: %w", profile, errs.ErrInvalid)
 	}
-	baseHome := strings.TrimSpace(spec.Env["CODEX_HOME"])
-	if baseHome == "" {
-		baseHome = strings.TrimSpace(os.Getenv("CODEX_HOME"))
-	}
+	baseHome := strings.TrimSpace(baseEnv.Lookup("CODEX_HOME", spec.Env))
 	if baseHome == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

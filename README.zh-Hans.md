@@ -156,15 +156,40 @@ solax workflow cancel <wfl-id>
 
 ### Claude Code 的分支
 
-一个 CLI 如果使用 Claude Code 的 stream-json，它就运行在 Claude Code 运行时上。在 `~/.solax/config.yaml` 中添加一个这样的 CLI，或者让内置的 `claude` 指向另一个可执行文件；可执行文件的基本名称就是运行时名称。修改后重启守护进程。
+一个 CLI 如果使用 Claude Code 的 stream-json，它就运行在 Claude Code 运行时上。在 `~/.solax/config.toml` 中添加一个这样的 CLI，或者让内置的 `claude` 指向另一个可执行文件；可执行文件的基本名称就是运行时名称。修改后重启守护进程。
 
-```yaml
-runtimes:
-  claude_compatible:
-    - mycc                  # on the PATH
-    - /opt/tools/other-cc   # a path: the runtime is other-cc
-    - ~/bin/claude          # the claude runtime uses this binary
+```toml
+[runtimes]
+claude_compatible = [
+  "mycc",                  # on the PATH
+  "/opt/tools/other-cc",   # a path: the runtime is other-cc
+  "~/bin/claude",          # the claude runtime uses this binary
+]
 ```
+
+### 运行时代理与环境变量
+
+可以在本机 `~/.solax/config.toml`（权限 `0600`）中，或通过 `solax set runtime` 为任意运行时单独配置代理、自定义二进制路径和环境变量，而不影响守护进程自身或其他运行时：
+
+```bash
+solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
+solax set runtime claude --proxy direct
+solax daemon reload
+```
+
+```toml
+[runtimes]
+proxy = "http://127.0.0.1:7890"   # 可选：所有运行时的默认代理
+
+[runtimes.config.agy]
+binary = "~/bin/agy-wrap"         # 可选：覆盖二进制路径
+proxy = "socks5://user:pass@10.12.200.130:8504"
+
+[runtimes.config.agy.env]
+NO_PROXY = "10.0.0.0/8"
+```
+
+启用代理后，Solax 会在探测（版本与模型列表）和会话运行中统一注入 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`（含小写变体），并自动将回环地址与 Solax 服务器地址加入 `NO_PROXY`。设为 `proxy = "direct"` 可清除从宿主机继承的代理变量。`solax config` 会自动脱敏代理账密和敏感环境变量。
 
 ## 语言
 

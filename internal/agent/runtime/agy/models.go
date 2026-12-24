@@ -14,10 +14,10 @@ const modelProbeTimeout = 8 * time.Second
 
 var multiSpace = regexp.MustCompile(`\s{2,}`)
 
-func discoverModels(ctx context.Context, binary string) []protocol.ModelInfo {
+func discoverModels(ctx context.Context, binary string, env proc.Env) []protocol.ModelInfo {
 	ctx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
 	defer cancel()
-	out, err := proc.Stdout(ctx, binary, "models")
+	out, err := env.Stdout(ctx, binary, "models")
 	if err != nil {
 		return nil
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/internal/netproxy"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -37,15 +38,15 @@ type Daemon struct {
 	assets string
 	bin    string
 
-	mu  sync.RWMutex
-	cfg localconfig.Config
-
+	mu       sync.RWMutex
+	cfg      localconfig.Config
 	runtimes []agent.Runtime
-	fpMu     sync.Mutex
-	fp       string
-	sup      *supervisor.Supervisor
-	conn     *conn.Conn
-	stop     context.CancelFunc
+
+	fpMu sync.Mutex
+	fp   string
+	sup  *supervisor.Supervisor
+	conn *conn.Conn
+	stop context.CancelFunc
 }
 
 func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
@@ -73,7 +74,7 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 	if exe, err := os.Executable(); err == nil {
 		bin = filepath.Dir(exe)
 	}
-	ds, err := runtime.All(state, cfg.Runtimes.ClaudeCompatible...)
+	ds, err := buildRuntimes(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -82,10 +83,28 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 	return d, nil
 }
 
+func buildRuntimes(cfg localconfig.Config) ([]agent.Runtime, error) {
+	var bypass []string
+	if h := netproxy.BypassHost(cfg.Backend.URL); h != "" {
+		bypass = []string{h}
+	}
+	return runtime.Build(runtime.Options{
+		StateDir: cfg.Machine.StateDir,
+		Runtimes: cfg.Runtimes,
+		Bypass:   bypass,
+	})
+}
+
 func (d *Daemon) config() localconfig.Config {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return d.cfg
+}
+
+func (d *Daemon) currentRuntimes() []agent.Runtime {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.runtimes
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
@@ -96,7 +115,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		Log:        d.log,
 	})
 	d.sup = supervisor.New(ctx, supervisor.Config{
-		Runtimes: d.runtimes,
+		LookupRuntimes: d.currentRuntimes,
 		Prompt:   func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
 		Plugin:   func(kind protocol.Kind) string { return assets.Plugin(d.assets, kind) },
 		Env:      d.sessionEnv,
@@ -123,8 +142,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 }
 
 func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {
+	cfg := d.config()
 	env := map[string]string{
-		"SOLAX_SERVER":  d.config().Backend.URL,
+		"SOLAX_SERVER":  cfg.Backend.URL,
 		"SOLAX_TOKEN":   e.AgentToken,
 		"SOLAX_RUNTIME": string(e.Runtime),
 		"SOLAX_SESSION": e.SessionID,
@@ -137,7 +157,11 @@ func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {
 		env["SOLAX_TASK"] = e.Task
 	}
 	if d.bin != "" {
-		env["PATH"] = d.bin + string(os.PathListSeparator) + os.Getenv("PATH")
+		basePath := cfg.Runtimes.Resolve(string(e.Runtime)).Env["PATH"]
+		if basePath == "" {
+			basePath = os.Getenv("PATH")
+		}
+		env["PATH"] = d.bin + string(os.PathListSeparator) + basePath
 	}
 	return env
 }
@@ -165,14 +189,20 @@ func (d *Daemon) reload(ctx context.Context) error {
 	if d.config().Backend.URL != cfg.Backend.URL {
 		return errors.New(`config: backend.url changed: run "solax daemon restart"`)
 	}
+	ds, err := buildRuntimes(cfg)
+	if err != nil {
+		return err
+	}
 	d.mu.Lock()
 	d.cfg = cfg
+	d.runtimes = ds
 	d.mu.Unlock()
 	return d.conn.Refresh(ctx)
 }
 
 func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {
-	fp := d.fingerprints()
+	runtimes := d.currentRuntimes()
+	fp := fingerprintsOf(runtimes)
 	d.fpMu.Lock()
 	d.fp = fp
 	d.fpMu.Unlock()
@@ -180,9 +210,9 @@ func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {
 	h := protocol.MachineInfo{MachineID: d.creds.MachineID, MachineName: cfg.Machine.Name, DaemonVersion: Version}
 	h.Home, _ = os.UserHomeDir()
 	h.DataDir, _ = filepath.Abs(d.paths.Dir)
-	h.Runtimes = make([]protocol.RuntimeProbe, len(d.runtimes))
+	h.Runtimes = make([]protocol.RuntimeProbe, len(runtimes))
 	var wg sync.WaitGroup
-	for i, drv := range d.runtimes {
+	for i, drv := range runtimes {
 		wg.Add(1)
 		go func(i int, drv agent.Runtime) {
 			defer wg.Done()
@@ -233,8 +263,12 @@ type fingerprinter interface {
 }
 
 func (d *Daemon) fingerprints() string {
+	return fingerprintsOf(d.currentRuntimes())
+}
+
+func fingerprintsOf(runtimes []agent.Runtime) string {
 	var b strings.Builder
-	for _, drv := range d.runtimes {
+	for _, drv := range runtimes {
 		if f, ok := drv.(fingerprinter); ok {
 			b.WriteString(f.Fingerprint())
 			b.WriteByte('\n')
