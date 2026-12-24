@@ -30,8 +30,9 @@ type Page struct {
 	open           func(loc string)
 	openTab        func(loc string)
 	openSession    func(taskID string)
-	embNew         *ui.Signal[bool]
-	sideLimits     map[string]*ui.Signal[int]
+	embNew            *ui.Signal[bool]
+	collapsedMachines *ui.Set[string]
+	sideLimits        map[string]*ui.Signal[int]
 	childExpanded  map[string]*ui.Signal[bool]
 	pendingQuotes  map[string][]widget.CodeQuote
 	quoteRev       *ui.Signal[uint64]
@@ -134,16 +135,19 @@ func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stor
 	if len(stores) > 0 {
 		store = stores[0]
 	}
-	return &Page{
+	p := &Page{
 		rem: rem, store: store, confirm: confirm, open: open, resetSeq: ui.NewSignal(0), form: newForm(), draft: newDraft(),
-		openSession: func(id string) { open(route.Task(id)) },
-		embNew:        ui.NewSignal(false),
-		sideLimits:    map[string]*ui.Signal[int]{},
-		childExpanded: map[string]*ui.Signal[bool]{},
-		pendingQuotes: map[string][]widget.CodeQuote{},
-		quoteRev:      ui.NewSignal(uint64(0)),
-		browser:       newFolderBrowser(rem, store),
+		openSession:       func(id string) { open(route.Task(id)) },
+		embNew:            ui.NewSignal(false),
+		collapsedMachines: ui.NewSet[string](),
+		sideLimits:        map[string]*ui.Signal[int]{},
+		childExpanded:     map[string]*ui.Signal[bool]{},
+		pendingQuotes:     map[string][]widget.CodeQuote{},
+		quoteRev:          ui.NewSignal(uint64(0)),
+		browser:           newFolderBrowser(rem, store),
 	}
+	p.loadSidebarPrefs()
+	return p
 }
 
 func (p *Page) SetOpenSession(open func(taskID string)) {
@@ -265,6 +269,7 @@ func (p *Page) Reset() {
 	p.draft.reset()
 	p.browser.close()
 	p.embNew.Set(false)
+	p.loadSidebarPrefs()
 	clear(p.sideLimits)
 	clear(p.childExpanded)
 	clear(p.pendingQuotes)

@@ -12,8 +12,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -247,6 +249,155 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 	side.tt.Frame()
 	if !side.tt.HasText("Verify desktop sidebar layout") {
 		t.Fatal("expected Reset to restore default expanded child tasks")
+	}
+
+	if len(side.tt.Untracked())+len(side.tt.OwnedWrites())+len(side.tt.StaticEffects()) > 0 {
+		t.Fatalf("sidebar effects: untracked=%v owned=%v static=%v", side.tt.Untracked(), side.tt.OwnedWrites(), side.tt.StaticEffects())
+	}
+}
+
+func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	theme.Set(theme.GitHub)
+
+	now := time.Now()
+	snap := remote.Snapshot{
+		Machines: []protocol.Machine{
+			{ID: "mac_1", Name: "cw1", State: protocol.MachineApproved, Online: true},
+			{ID: "mac_2", Name: "cw2", State: protocol.MachineApproved, Online: true},
+		},
+		Projects: []protocol.Project{
+			{ID: "prj_1", Name: "biu-sa", Machine: "cw1", MachineID: "mac_1", Path: "~/biu-sa", Online: true},
+			{ID: "prj_2", Name: "biu-sdk", Machine: "cw1", MachineID: "mac_1", Path: "~/biu-sdk", Online: true},
+			{ID: "prj_3", Name: "builderFlow", Machine: "cw2", MachineID: "mac_2", Path: "~/builderFlow", Online: true},
+			{ID: "prj_4", Name: "project-2", Machine: "cw2", MachineID: "mac_2", Path: "~/project-2", Online: true},
+		},
+		Tasks: []protocol.Task{
+			{
+				ID: "tsk_1", ProjectID: "prj_1", RequestedBy: "human",
+				TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+				Title: "Audit cw1 repo", State: protocol.TaskRunning, CreatedAt: now.Add(-time.Minute),
+			},
+			{
+				ID: "tsk_2", ProjectID: "prj_3", RequestedBy: "human",
+				TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+				Title: "Review cw2 build", State: protocol.TaskDone, CreatedAt: now.Add(-2 * time.Minute),
+			},
+		},
+	}
+
+	store := local.New("", nil)
+	store.SetProfile("work", "http://work")
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(snap)
+	confirm := &widget.Confirm{}
+	var opened []string
+	p := New(rem, confirm, func(loc string) { opened = append(opened, loc) }, store)
+
+	side := &harness{tt: ui.NewTester(func() {
+		theme.SyncDark(ui.Current())
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 10),
+			s.Background(theme.Chrome),
+		).Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(2)).Children(func() {
+				p.Sidebar(func(loc string) bool { return loc == route.Task("tsk_1") })
+			})
+		})
+	}, 290, 440)}
+	defer side.tt.Close()
+	side.tt.SetDark(true)
+	side.tt.Frame()
+	side.tt.Advance(200 * time.Millisecond)
+	side.tt.Frame()
+
+	// Both machines start expanded with accessible Expanded state and full-width toggle headers.
+	cw1Btn, ok := side.tt.AccessByRole(ui.RoleButton, locales.MachineProjectsCollapse("cw1"))
+	if !ok || !cw1Btn.Expanded {
+		t.Fatalf("cw1 machine toggle = (%+v, %v), want expanded", cw1Btn, ok)
+	}
+	if cw1Btn.Bounds.W < 250 {
+		t.Fatalf("cw1 machine header width = %.1f, want full sidebar width", cw1Btn.Bounds.W)
+	}
+	cw2Btn, ok := side.tt.AccessByRole(ui.RoleButton, locales.MachineProjectsCollapse("cw2"))
+	if !ok || !cw2Btn.Expanded {
+		t.Fatalf("cw2 machine toggle = (%+v, %v), want expanded", cw2Btn, ok)
+	}
+	for _, want := range []string{"biu-sa", "biu-sdk", "Audit cw1 repo", "builderFlow", "project-2", "Review cw2 build"} {
+		if !side.tt.HasText(want) {
+			t.Fatalf("missing %q before collapse: %q", want, side.tt.Texts())
+		}
+	}
+
+	// Collapse inner project sessions on cw1, then collapse cw1 by clicking its label text.
+	side.click(t, locales.ProjectSessionsCollapse("biu-sa"))
+	if side.tt.HasText("Audit cw1 repo") {
+		t.Fatal("expected biu-sa sessions hidden before collapsing machine")
+	}
+
+	side.click(t, "cw1")
+	if len(opened) != 0 {
+		t.Fatalf("collapsing machine navigated unexpectedly: %q", opened)
+	}
+	for _, hidden := range []string{"biu-sa", "biu-sdk", "Audit cw1 repo"} {
+		if side.tt.HasText(hidden) {
+			t.Fatalf("collapsing cw1 did not hide %q: %q", hidden, side.tt.Texts())
+		}
+	}
+	for _, visible := range []string{"cw1", "cw2", "builderFlow", "project-2", "Review cw2 build"} {
+		if !side.tt.HasText(visible) {
+			t.Fatalf("collapsing cw1 hid %q: %q", visible, side.tt.Texts())
+		}
+	}
+	if a, ok := side.tt.AccessByRole(ui.RoleButton, locales.MachineProjectsExpand("cw1")); !ok || a.Expanded {
+		t.Fatalf("collapsed cw1 toggle = (%+v, %v), want Expanded=false", a, ok)
+	}
+
+	if outPath := os.Getenv("SOLAX_SIDEBAR_COLLAPSE_SCREENSHOT"); outPath != "" {
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(outPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, side.tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Re-expanding cw1 restores its projects and preserves the collapsed state of biu-sa sessions.
+	side.click(t, locales.MachineProjectsExpand("cw1"))
+	if !side.tt.HasText("biu-sa") || !side.tt.HasText("biu-sdk") {
+		t.Fatalf("expanding cw1 did not restore projects: %q", side.tt.Texts())
+	}
+	if side.tt.HasText("Audit cw1 repo") {
+		t.Fatal("re-expanding cw1 should preserve biu-sa collapsed session state")
+	}
+
+	// Collapsed state persists per profile in local.Store.
+	side.click(t, locales.MachineProjectsCollapse("cw2"))
+	if side.tt.HasText("builderFlow") {
+		t.Fatal("expected cw2 projects hidden after collapse")
+	}
+	reloaded := New(rem, confirm, func(string) {}, store)
+	if !reloaded.collapsedMachines.PeekHas("cw2") || reloaded.collapsedMachines.PeekHas("cw1") {
+		t.Fatalf("reloaded collapsedMachines = %v, want [cw2]", reloaded.collapsedMachines.PeekKeys())
+	}
+
+	// Switching profiles reloads the other profile's collapsed state cleanly.
+	store.SetProfile("other", "http://other")
+	p.Reset()
+	side.tt.Frame()
+	if !side.tt.HasText("builderFlow") || !side.tt.HasText("biu-sa") {
+		t.Fatalf("switching to fresh profile did not reset machine collapse: %q", side.tt.Texts())
+	}
+	store.SetProfile("work", "http://work")
+	p.Reset()
+	side.tt.Frame()
+	if side.tt.HasText("builderFlow") || !side.tt.HasText("biu-sa") {
+		t.Fatalf("switching back to work profile did not restore collapsed cw2: %q", side.tt.Texts())
 	}
 
 	if len(side.tt.Untracked())+len(side.tt.OwnedWrites())+len(side.tt.StaticEffects()) > 0 {

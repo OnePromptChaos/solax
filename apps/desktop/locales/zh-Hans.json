@@ -528,6 +528,8 @@
   "sessionCount": "{n, plural, other {# 个会话}}",
   "sessionUntitled": "未命名会话",
   "projectSessionHere": "在 {name} 中新建会话",
+  "machineProjectsExpand": "展开 {name} 的项目",
+  "machineProjectsCollapse": "收起 {name} 的项目",
   "projectSessionsExpand": "展开 {name} 的会话",
   "projectSessionsCollapse": "收起 {name} 的会话",
   "sessionChildrenExpand": "展开 {name} 的子任务",

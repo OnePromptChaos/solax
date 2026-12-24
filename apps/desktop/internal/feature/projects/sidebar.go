@@ -67,13 +67,19 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 			byMachine[pr.Machine] = append(byMachine[pr.Machine], pr)
 		}
 		slices.SortFunc(machines, strings.Compare)
-		for _, m := range machines {
-			sideHead(m, len(byMachine[m]))
-			mProjects := byMachine[m]
-			ui.Column().Key("mgroup-" + m).Style(s.Gap(0), s.Padding(0, 0, 6, 0)).Children(func() {
-				for i, pr := range mProjects {
-					p.sideRow(pr, byProject[pr.ID], byParent, i == len(mProjects)-1, shown)
-				}
+		for i, m := range machines {
+			machine := m
+			mProjects := byMachine[machine]
+			expanded := func() bool { return !p.collapsedMachines.Has(machine) }
+			ui.Column().Key("machine-" + machine).Style(s.Gap(0), s.NoShrink(true)).Children(func() {
+				p.sideHead(machine, len(mProjects), i == 0, expanded)
+				ui.Show(expanded, func() {
+					ui.Column().Key("mgroup-" + machine).Style(s.Gap(0), s.Padding(3, 0, 6, 0)).Children(func() {
+						for j, pr := range mProjects {
+							p.sideRow(pr, byProject[pr.ID], byParent, j == len(mProjects)-1, shown)
+						}
+					})
+				})
 			})
 		}
 	})
@@ -502,24 +508,92 @@ func (p *Page) sideChildSession(j protocol.Task, shown func(loc string) bool) {
 	row.OnClick(func() { p.openSession(j.ID) })
 }
 
-func sideHead(machine string, n int) {
-	ui.Row().Key("phead-"+machine).Style(
-		s.Height(26), s.Margin(8, 2, 3, 2), s.Padding(0, 8), s.Gap(6), s.Align(s.Center),
-		s.Radius(6), s.BorderWidth(1), s.NoShrink(true),
+const sidebarPrefsSection = "projects_sidebar"
+
+type sidebarPrefs struct {
+	CollapsedMachines []string `json:"collapsedMachines,omitempty"`
+}
+
+func (p *Page) loadSidebarPrefs() {
+	if p.collapsedMachines == nil {
+		p.collapsedMachines = ui.NewSet[string]()
+	}
+	if p.store == nil {
+		p.collapsedMachines.Clear()
+		return
+	}
+	var saved sidebarPrefs
+	if !p.store.ReadProfile(sidebarPrefsSection, &saved) {
+		p.collapsedMachines.Clear()
+		return
+	}
+	p.collapsedMachines.Replace(saved.CollapsedMachines...)
+}
+
+func (p *Page) saveSidebarPrefs() {
+	if p.store == nil || p.collapsedMachines == nil {
+		return
+	}
+	keys := p.collapsedMachines.PeekKeys()
+	slices.Sort(keys)
+	p.store.WriteProfile(sidebarPrefsSection, sidebarPrefs{
+		CollapsedMachines: keys,
+	})
+}
+
+func (p *Page) toggleMachine(machine string) {
+	if p.collapsedMachines == nil {
+		p.collapsedMachines = ui.NewSet[string]()
+	}
+	p.collapsedMachines.Toggle(machine)
+	p.saveSidebarPrefs()
+}
+
+func (p *Page) sideHead(machine string, n int, first bool, expanded func() bool) {
+	label := func() string {
+		if expanded() {
+			return locales.MachineProjectsCollapse(machine)
+		}
+		return locales.MachineProjectsExpand(machine)
+	}
+	topMargin := float32(6)
+	if first {
+		topMargin = 2
+	}
+	btn := ui.ButtonBase().Key("phead-"+machine).Label(label).Tooltip(label).Expanded(expanded).Style(
+		s.Height(26), s.Margin(topMargin, 0, 0, 0), s.Padding(0, 7, 0, 4), s.Gap(5),
+		s.Align(s.Center), s.Justify(s.Start), s.Radius(6), s.BorderWidth(1), s.NoShrink(true),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			bg := pal.RowHover.Alpha(0.7)
 			if pal.Dark {
 				bg = pal.Chip.Alpha(0.45)
 			}
-			return s.Of(s.Background(bg), s.BorderColor(pal.Divider.Alpha(0.5)))
+			return s.Of(
+				s.Background(bg),
+				s.BorderColor(pal.Divider.Alpha(0.5)),
+				s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.BorderColor(pal.Divider.Alpha(0.8)), s.TextColor(pal.Text)),
+			)
 		}),
-	).Children(func() {
+	)
+	btn.Children(func() {
+		ui.Icon(icon.Chevron).Style(
+			s.Width(10), s.Height(10), s.NoShrink(true),
+			s.Rotate(func() float32 {
+				if expanded() {
+					return 90
+				}
+				return 0
+			}),
+		)
 		ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
-		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		ui.Textf("%d", n).Style(
 			theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 			s.NoShrink(true), s.Padding(1, 6), s.Radius(8), s.Background(theme.Chip),
 		)
 	})
+	btn.OnClick(func() { p.toggleMachine(machine) })
 }

@@ -6636,6 +6636,30 @@ func (msgs Messages) ProjectSessionHere(name string) string {
 	return Catalog.Format(msgs.locale, "projectSessionHere", map[string]any{"name": name})
 }
 
+// MachineProjectsExpand says "Show projects on {name}"
+// in the language the app shows.
+func MachineProjectsExpand(name string) string {
+	return Catalog.Say("machineProjectsExpand", map[string]any{"name": name})
+}
+
+// MachineProjectsExpand says "Show projects on {name}"
+// in the language of msgs.
+func (msgs Messages) MachineProjectsExpand(name string) string {
+	return Catalog.Format(msgs.locale, "machineProjectsExpand", map[string]any{"name": name})
+}
+
+// MachineProjectsCollapse says "Hide projects on {name}"
+// in the language the app shows.
+func MachineProjectsCollapse(name string) string {
+	return Catalog.Say("machineProjectsCollapse", map[string]any{"name": name})
+}
+
+// MachineProjectsCollapse says "Hide projects on {name}"
+// in the language of msgs.
+func (msgs Messages) MachineProjectsCollapse(name string) string {
+	return Catalog.Format(msgs.locale, "machineProjectsCollapse", map[string]any{"name": name})
+}
+
 // ProjectSessionsExpand says "Show sessions in {name}"
 // in the language the app shows.
 func ProjectSessionsExpand(name string) string {

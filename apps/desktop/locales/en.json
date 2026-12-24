@@ -1054,6 +1054,8 @@
   "sessionCount": "{n, plural, one {# session} other {# sessions}}",
   "sessionUntitled": "Untitled session",
   "projectSessionHere": "New session in {name}",
+  "machineProjectsExpand": "Show projects on {name}",
+  "machineProjectsCollapse": "Hide projects on {name}",
   "projectSessionsExpand": "Show sessions in {name}",
   "projectSessionsCollapse": "Hide sessions in {name}",
   "sessionChildrenExpand": "Show tasks in {name}",
