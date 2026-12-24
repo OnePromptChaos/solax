@@ -106,6 +106,12 @@ func TestLinks(t *testing.T) {
 	}
 	h.rt.Back()
 	h.tt.Frame()
+	var addedOn string
+	h.p.SetAddProject(func(machineID string) { addedOn = machineID })
+	h.click(t, locales.NewProjectHere())
+	if addedOn != "mac_1" || h.rt.Location() != route.Machine("mac_1") {
+		t.Fatalf("New project here called %q and moved to %q", addedOn, h.rt.Location())
+	}
 	h.click(t, "coder")
 	if h.rt.Location() != route.Bot("b1") {
 		t.Fatalf("the bot row opened %q", h.rt.Location())
@@ -126,7 +132,7 @@ func TestLinks(t *testing.T) {
 
 func TestRevoked(t *testing.T) {
 	h := open(t, sample(), route.Machine("mac_3"))
-	if !h.tt.HasText(locales.RuntimesNotReported()) || !h.tt.HasText(locales.MachineNoBots()) || h.tt.HasText(locales.RevokeMachineTitle()) || h.tt.HasText(locales.NewBotHere()) {
+	if !h.tt.HasText(locales.RuntimesNotReported()) || !h.tt.HasText(locales.MachineNoBots()) || h.tt.HasText(locales.RevokeMachineTitle()) || h.tt.HasText(locales.NewBotHere()) || h.tt.HasText(locales.NewProjectHere()) {
 		t.Fatalf("the page of a revoked machine: %q", h.tt.Texts())
 	}
 }

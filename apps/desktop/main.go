@@ -114,7 +114,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		projectsPage.NewSession(id)
 	}
 	addProject := func() {
-		sh.Open(route.NewProject)
+		projectsPage.OpenAddDialog("")
 	}
 
 	homePage := home.New(rem, home.Actions{
@@ -156,6 +156,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	cn.onSwitch(projectsPage.Reset)
 
 	machinesPage := machines.New(rem, confirm, sh.Open)
+	machinesPage.SetAddProject(projectsPage.OpenAddDialog)
 	sh.Add(shell.Main, route.Machines, machinesPage.View)
 	cn.onSwitch(machinesPage.Reset)
 
@@ -240,6 +241,8 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.AddOverlay(cn.settings.ModalView)
 	sh.SetSettingsHandler(cn.settings.Open, cn.settings.Toggle, cn.settings.Close, cn.settings.IsOpen)
 	cn.onSwitch(cn.settings.Reset)
+
+	sh.AddOverlay(projectsPage.OverlayView)
 
 	launch := launcher.New(rem, inb, launcher.Actions{Run: sh.Run, Handles: sh.Handles, Open: sh.Open})
 	sh.AddOverlay(launch.View)

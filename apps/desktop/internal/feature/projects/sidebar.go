@@ -25,16 +25,16 @@ func (p *Page) SidebarSubtitle() string {
 }
 
 func (p *Page) SidebarActions() {
-	widget.IconButton(icon.Folder, locales.NewProject(), func() { p.open(route.NewProject) })
+	widget.IconButton(icon.FolderPlus, locales.NewProject(), func() { p.OpenAddDialog("") })
 	widget.IconButton(icon.Plus, locales.ProjectNewSession(), func() { p.NewSession("") })
 }
 
 func (p *Page) Sidebar(shown func(loc string) bool) {
 	rev := widget.Track(p.rem)
-	projects := ui.NewMemoFunc(func() []protocol.Project {
+	groups := ui.NewMemoFunc(func() []machineProjectGroup {
 		_ = rev.Get()
-		return slices.Clone(p.rem.Projects())
-	}, slices.Equal)
+		return p.machineGroups(true)
+	}, machineGroupsEqual)
 	sessions := ui.NewMemoFunc(func() []protocol.Task {
 		_ = rev.Get()
 		return p.rem.ProjectSessions("")
@@ -51,38 +51,49 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 	}, taskGroupsEqual)
 	ui.Dynamic(func() {
 		_ = p.resetSeq.Get()
-		list := projects.Get()
+		list := groups.Get()
 		if len(list) == 0 {
 			widget.Note(locales.ProjectsEmpty())
 			return
 		}
 		byProject := sessionsByProject(sessions.Get())
 		byParent := children.Get()
-		byMachine := map[string][]protocol.Project{}
-		var machines []string
-		for _, pr := range list {
-			if _, ok := byMachine[pr.Machine]; !ok {
-				machines = append(machines, pr.Machine)
-			}
-			byMachine[pr.Machine] = append(byMachine[pr.Machine], pr)
-		}
-		slices.SortFunc(machines, strings.Compare)
-		for i, m := range machines {
-			machine := m
-			mProjects := byMachine[machine]
-			expanded := func() bool { return !p.collapsedMachines.Has(machine) }
-			ui.Column().Key("machine-"+machine).Style(s.Gap(0), s.NoShrink(true)).Children(func() {
-				p.sideHead(machine, len(mProjects), i == 0, expanded)
+		for i, group := range list {
+			g := group
+			expanded := func() bool { return !p.collapsedMachines.Has(g.key) }
+			ui.Column().Key("machine-"+g.key).Style(s.Gap(0), s.NoShrink(true)).Children(func() {
+				p.sideHead(g, i == 0, expanded)
 				ui.Show(expanded, func() {
-					ui.Column().Key("mgroup-"+machine).Style(s.Gap(0), s.Padding(3, 0, 6, 0)).Children(func() {
-						for j, pr := range mProjects {
-							p.sideRow(pr, byProject[pr.ID], byParent, j == len(mProjects)-1, shown)
+					ui.Column().Key("mgroup-"+g.key).Style(s.Gap(0), s.Padding(3, 0, 6, 0)).Children(func() {
+						if len(g.projects) == 0 {
+							ui.Text(locales.MachineNoProjects()).Style(
+								theme.FontSize(11.5), s.TextColor(theme.TextFaint),
+								s.Padding(4, 10, 4, 22), s.SingleLine(true), s.Ellipsis("…"),
+							)
+							return
+						}
+						for j, pr := range g.projects {
+							p.sideRow(pr, byProject[pr.ID], byParent, j == len(g.projects)-1, shown)
 						}
 					})
 				})
 			})
 		}
 	})
+}
+
+func machineGroupsEqual(a, b []machineProjectGroup) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].key != b[i].key || a[i].id != b[i].id || a[i].name != b[i].name ||
+			a[i].approved != b[i].approved || a[i].online != b[i].online ||
+			!slices.Equal(a[i].projects, b[i].projects) {
+			return false
+		}
+	}
+	return true
 }
 
 func taskGroupsEqual(a, b map[string][]protocol.Task) bool {
@@ -549,51 +560,70 @@ func (p *Page) toggleMachine(machine string) {
 	p.saveSidebarPrefs()
 }
 
-func (p *Page) sideHead(machine string, n int, first bool, expanded func() bool) {
+func (p *Page) expandMachine(machine string) {
+	if machine == "" || p.collapsedMachines == nil || !p.collapsedMachines.PeekHas(machine) {
+		return
+	}
+	p.collapsedMachines.Delete(machine)
+	p.saveSidebarPrefs()
+}
+
+func (p *Page) sideHead(g machineProjectGroup, first bool, expanded func() bool) {
 	label := func() string {
 		if expanded() {
-			return locales.MachineProjectsCollapse(machine)
+			return locales.MachineProjectsCollapse(g.name)
 		}
-		return locales.MachineProjectsExpand(machine)
+		return locales.MachineProjectsExpand(g.name)
 	}
 	topMargin := float32(6)
 	if first {
 		topMargin = 2
 	}
-	btn := ui.ButtonBase().Key("phead-"+machine).Label(label).Tooltip(label).Expanded(expanded).Style(
-		s.Height(26), s.Margin(topMargin, 0, 0, 0), s.Padding(0, 7, 0, 4), s.Gap(5),
-		s.Align(s.Center), s.Justify(s.Start), s.Radius(6), s.BorderWidth(1), s.NoShrink(true),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
-		s.Dynamic(func() s.Attr {
-			pal := theme.For()
-			bg := pal.RowHover.Alpha(0.7)
-			if pal.Dark {
-				bg = pal.Chip.Alpha(0.45)
-			}
-			return s.Of(
-				s.Background(bg),
-				s.BorderColor(pal.Divider.Alpha(0.5)),
-				s.TextColor(pal.TextMuted),
-				s.Hover(s.Background(pal.RowHover), s.BorderColor(pal.Divider.Alpha(0.8)), s.TextColor(pal.Text)),
-			)
-		}),
-	)
-	btn.Children(func() {
-		ui.Icon(icon.Chevron).Style(
-			s.Width(10), s.Height(10), s.NoShrink(true),
-			s.Rotate(func() float32 {
-				if expanded() {
-					return 90
+	ui.Row().Key("phead-row-"+g.key).Style(
+		s.Margin(topMargin, 0, 0, 0), s.Gap(2), s.Align(s.Center), s.NoShrink(true),
+	).Children(func() {
+		btn := ui.ButtonBase().Key("phead-"+g.key).Label(label).Tooltip(label).Expanded(expanded).Style(
+			s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 7, 0, 4), s.Gap(5),
+			s.Align(s.Center), s.Justify(s.Start), s.Radius(6), s.BorderWidth(1),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond}, Colors: true}),
+			s.Dynamic(func() s.Attr {
+				pal := theme.For()
+				bg := pal.RowHover.Alpha(0.7)
+				if pal.Dark {
+					bg = pal.Chip.Alpha(0.45)
 				}
-				return 0
+				return s.Of(
+					s.Background(bg),
+					s.BorderColor(pal.Divider.Alpha(0.5)),
+					s.TextColor(pal.TextMuted),
+					s.Hover(s.Background(pal.RowHover), s.BorderColor(pal.Divider.Alpha(0.8)), s.TextColor(pal.Text)),
+				)
 			}),
 		)
-		ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
-		ui.Text(machine).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-		ui.Textf("%d", n).Style(
-			theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
-			s.NoShrink(true), s.Padding(1, 6), s.Radius(8), s.Background(theme.Chip),
-		)
+		btn.Children(func() {
+			ui.Icon(icon.Chevron).Style(
+				s.Width(10), s.Height(10), s.NoShrink(true),
+				s.Rotate(func() float32 {
+					if expanded() {
+						return 90
+					}
+					return 0
+				}),
+			)
+			ui.Icon(icon.Machine).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
+			ui.Text(g.name).Style(theme.FontSize(11.5), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Textf("%d", len(g.projects)).Style(
+				theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
+				s.NoShrink(true), s.Padding(1, 6), s.Radius(8), s.Background(theme.Chip),
+			)
+		})
+		btn.OnClick(func() { p.toggleMachine(g.key) })
+
+		if g.approved {
+			machineRef := cmp.Or(g.id, g.name)
+			widget.IconButton(icon.FolderPlus, locales.ProjectAddOn(g.name), func() {
+				p.OpenAddDialog(machineRef)
+			})
+		}
 	})
-	btn.OnClick(func() { p.toggleMachine(machine) })
 }

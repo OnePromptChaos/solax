@@ -107,6 +107,19 @@ func (s *State) BotLabel(b protocol.Bot) string {
 
 func (s *State) Projects() []protocol.Project { return s.data.projects }
 
+func (s *State) ProjectLabel(pr protocol.Project) string {
+	label := pr.Name
+	for _, other := range s.data.projects {
+		if other.ID != pr.ID && other.Name == pr.Name {
+			if other.Machine == pr.Machine {
+				return pr.Name + " · " + pr.ID
+			}
+			label = pr.Name + " · " + pr.Machine
+		}
+	}
+	return label
+}
+
 func (s *State) Machines() []protocol.Machine { return s.data.machines }
 
 func (s *State) PendingMachines() int {
@@ -137,6 +150,15 @@ func (s *State) UpsertProject(p protocol.Project) {
 		return
 	}
 	d.projects = append(d.projects, p)
+	s.notify()
+}
+
+func (s *State) SetMachineRuntimes(machineID string, runtimes []protocol.RuntimeProbe) {
+	i := slices.IndexFunc(s.data.machines, func(m protocol.Machine) bool { return m.ID == machineID })
+	if i < 0 {
+		return
+	}
+	s.data.machines[i].Runtimes = slices.Clone(runtimes)
 	s.notify()
 }
 

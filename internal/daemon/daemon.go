@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/buildinfo"
@@ -19,9 +21,9 @@ import (
 	"github.com/austiecodes/solax/internal/daemon/lsp"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
-	"github.com/austiecodes/solax/internal/netproxy"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -38,6 +40,7 @@ type Daemon struct {
 	assets string
 	bin    string
 
+	cfgOpMu  sync.Mutex
 	mu       sync.RWMutex
 	cfg      localconfig.Config
 	runtimes []agent.Runtime
@@ -50,6 +53,9 @@ type Daemon struct {
 }
 
 func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
+	if log == nil {
+		log = slog.Default()
+	}
 	cfg, err := paths.LoadEffective()
 	if err != nil {
 		return nil, err
@@ -85,7 +91,7 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 
 func buildRuntimes(cfg localconfig.Config) ([]agent.Runtime, error) {
 	var bypass []string
-	if h := netproxy.BypassHost(cfg.Backend.URL); h != "" {
+	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
 		bypass = []string{h}
 	}
 	return runtime.Build(runtime.Options{
@@ -123,9 +129,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 			protocol.WorkspaceLocal:   workspace.Local{Expand: localconfig.ExpandHome},
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},
 		}.Prepare,
-		LSP:  lspMgr,
-		Send: d.conn.Send,
-		Log:  d.log,
+		LSP:            lspMgr,
+		RuntimeConfigs: d,
+		Send:           d.conn.Send,
+		Log:            d.log,
 	})
 
 	errc := make(chan error, 2)
@@ -179,6 +186,8 @@ func (d *Daemon) status() Status {
 }
 
 func (d *Daemon) reload(ctx context.Context) error {
+	d.cfgOpMu.Lock()
+	defer d.cfgOpMu.Unlock()
 	cfg, err := d.paths.LoadEffective()
 	if err != nil {
 		return err
@@ -198,6 +207,124 @@ func (d *Daemon) reload(ctx context.Context) error {
 	d.runtimes = ds
 	d.mu.Unlock()
 	return d.conn.Refresh(ctx)
+}
+
+func (d *Daemon) GetRuntimeConfigs(_ context.Context) (protocol.MachineRuntimeConfigs, error) {
+	d.cfgOpMu.Lock()
+	defer d.cfgOpMu.Unlock()
+	var cfg localconfig.Config
+	if d.paths.Dir != "" {
+		var err error
+		cfg, err = d.paths.Load()
+		if err != nil {
+			return protocol.MachineRuntimeConfigs{}, err
+		}
+	} else {
+		cfg = d.config()
+	}
+	out := protocol.MachineRuntimeConfigs{
+		Runtimes: make(map[protocol.Kind]protocol.RuntimeConfig, len(cfg.Runtimes.Config)),
+	}
+	for name, rc := range cfg.Runtimes.Config {
+		if rc.IsZero() {
+			continue
+		}
+		item := protocol.RuntimeConfig{Binary: strings.TrimSpace(rc.Binary)}
+		if len(rc.Env) > 0 {
+			item.Env = maps.Clone(rc.Env)
+		}
+		out.Runtimes[protocol.Kind(name)] = item
+	}
+	return out, nil
+}
+
+func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	d.cfgOpMu.Lock()
+	defer d.cfgOpMu.Unlock()
+
+	kind := strings.TrimSpace(string(req.Runtime))
+	if !localconfig.ValidRuntimeName(kind) {
+		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, req.Runtime)
+	}
+	rc := localconfig.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
+	if len(req.Env) > 0 {
+		rc.Env = make(map[string]string, len(req.Env))
+		for k, v := range req.Env {
+			if !localconfig.ValidEnvKey(k) {
+				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
+			}
+			if !localconfig.ValidEnvValue(v) {
+				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
+			}
+			rc.Env[k] = v
+		}
+	}
+
+	if d.paths.Dir == "" {
+		return protocol.UpdateRuntimeConfigResponse{}, errors.New("daemon has no config path")
+	}
+	cfg, err := d.paths.Load()
+	if err != nil {
+		return protocol.UpdateRuntimeConfigResponse{}, err
+	}
+	nextConfig := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config)+1)
+	maps.Copy(nextConfig, cfg.Runtimes.Config)
+	if rc.IsZero() {
+		delete(nextConfig, kind)
+	} else {
+		nextConfig[kind] = rc
+	}
+	if len(nextConfig) == 0 {
+		nextConfig = nil
+	}
+	cfg.Runtimes.Config = nextConfig
+	if err := cfg.Runtimes.Validate(); err != nil {
+		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: %v", errs.ErrInvalid, err)
+	}
+
+	eff := cfg
+	cur := d.config()
+	if eff.Backend.URL == "" {
+		eff.Backend.URL = cur.Backend.URL
+	}
+	if eff.Machine.Name == "" {
+		eff.Machine.Name = cur.Machine.Name
+	}
+	eff.Machine.StateDir = localconfig.ExpandHome(eff.Machine.StateDir)
+	if eff.Machine.StateDir == "" {
+		eff.Machine.StateDir = cur.Machine.StateDir
+	}
+	if eff.Machine.StateDir == "" {
+		eff.Machine.StateDir = d.paths.State()
+	}
+
+	ds, err := buildRuntimes(eff)
+	if err != nil {
+		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: %v", errs.ErrInvalid, err)
+	}
+	if err := d.paths.Save(cfg); err != nil {
+		return protocol.UpdateRuntimeConfigResponse{}, err
+	}
+	d.mu.Lock()
+	d.cfg = eff
+	d.runtimes = ds
+	d.mu.Unlock()
+
+	hello := d.hello(ctx)
+	if d.conn != nil {
+		if err := d.conn.RefreshRuntimes(hello.Runtimes); err != nil {
+			d.log.Warn("report updated runtimes", "err", err)
+		}
+	}
+	saved := protocol.RuntimeConfig{Binary: rc.Binary}
+	if len(rc.Env) > 0 {
+		saved.Env = maps.Clone(rc.Env)
+	}
+	return protocol.UpdateRuntimeConfigResponse{
+		Runtime:  protocol.Kind(kind),
+		Config:   saved,
+		Runtimes: hello.Runtimes,
+	}, nil
 }
 
 func (d *Daemon) hello(ctx context.Context) protocol.MachineInfo {

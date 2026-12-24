@@ -136,15 +136,16 @@ type Caption struct {
 }
 
 type GroupSpec struct {
-	Icon  *ui.SVG
-	Title string
-	Count string
-	Cols  []Caption
+	Icon    *ui.SVG
+	Title   string
+	Count   string
+	Actions func()
+	Cols    []Caption
 }
 
 func Group(key string, g GroupSpec, body func()) {
 	ui.Column().Key(key).Style(s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Gap(itemGap), s.Align(s.End), s.Padding(0, itemPad), s.MinHeight(18)).Children(func() {
+		ui.Row().Style(s.Gap(itemGap), s.Align(s.Center), s.Padding(0, itemPad), s.MinHeight(22)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if g.Icon != nil {
 					ui.Icon(g.Icon).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
@@ -152,6 +153,9 @@ func Group(key string, g GroupSpec, body func()) {
 				ui.Text(g.Title).Style(theme.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 				if g.Count != "" {
 					ui.Text(g.Count).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+				}
+				if g.Actions != nil {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(g.Actions)
 				}
 			})
 			for _, c := range g.Cols {

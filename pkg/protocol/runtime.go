@@ -62,3 +62,24 @@ const (
 type Caps struct {
 	Native map[InputMode]bool `json:"native"`
 }
+
+type RuntimeConfig struct {
+	Binary string            `json:"binary,omitempty"`
+	Env    map[string]string `json:"env,omitempty"`
+}
+
+type MachineRuntimeConfigs struct {
+	Runtimes map[Kind]RuntimeConfig `json:"runtimes"`
+}
+
+type UpdateRuntimeConfigRequest struct {
+	Runtime Kind              `json:"runtime,omitempty"`
+	Binary  string            `json:"binary,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+type UpdateRuntimeConfigResponse struct {
+	Runtime  Kind           `json:"runtime"`
+	Config   RuntimeConfig  `json:"config"`
+	Runtimes []RuntimeProbe `json:"runtimes"`
+}

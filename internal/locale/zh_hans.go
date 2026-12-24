@@ -355,31 +355,22 @@ Solax 已在本机运行。请查看守护进程发现的编程运行时，
 	"new folder on the same machine": "同一台机器上的新目录",
 	"project name or ID (default: the parent project or a new project)": "项目名称或 ID（默认：沿用父会话的项目或新建项目）",
 
-	"Set proxy, binary, or environment overrides for a local runtime": "设置本机运行时的代理、二进制路径或环境变量",
-	`Configure machine-local overrides for a coding runtime (pi, codex,
-claude, agy, or a claude_compatible entry), or use "default" to set the
-default proxy shared by runtimes without their own proxy.
+	"Set binary or environment overrides for a local runtime": "设置本机运行时的二进制路径或环境变量",
+	`Configure machine-local startup overrides for a coding runtime (pi, codex,
+claude, agy, or a claude_compatible entry).
 
-Use --proxy direct to disable inherited host proxy variables for a runtime.
 Run "solax daemon reload" after changing runtime settings.`: `配置本机编程运行时（pi、codex、claude、agy 或 claude_compatible 条目）
-的覆盖项，或使用 "default" 设置未单独指定代理时的默认代理。
+的启动覆盖项。
 
-使用 --proxy direct 可禁用某个运行时从宿主机继承的代理环境变量。
 修改运行时设置后，请运行 "solax daemon reload" 使守护进程生效。`,
 	"specify at least one setting to change":                        "请至少指定一项要修改的设置",
-	"cannot use --proxy and --clear-proxy together":                 "不能同时使用 --proxy 和 --clear-proxy",
 	"cannot use --binary and --clear-binary together":               "不能同时使用 --binary 和 --clear-binary",
-	`"default" only supports --proxy and --clear-proxy`:             `"default" 仅支持 --proxy 和 --clear-proxy`,
-	"default runtime proxy cleared":                                 "已清除默认运行时代理",
-	"default runtime proxy: %s\n":                                   "默认运行时代理：%s\n",
 	"invalid runtime name %q":                                       "无效的运行时名称 %q",
 	"--env %q: want KEY=VALUE":                                      "--env %q：格式应为 KEY=VALUE",
+	"--env %q: invalid value":                                       "--env %q：变量值无效",
 	`runtime %s updated; run "solax daemon reload" to apply` + "\n": `已更新运行时 %s；请运行 "solax daemon reload" 使其生效` + "\n",
-	`proxy URL (http/https/socks5/socks5h) or "direct"`:             `代理地址（http/https/socks5/socks5h）或 "direct"`,
-	"remove the proxy setting":                                      "移除代理设置",
 	"override the runtime binary path":                              "覆盖运行时的二进制路径",
 	"remove the binary path override":                               "移除二进制路径覆盖",
 	"set an environment variable as KEY=VALUE (repeatable)":         "设置环境变量 KEY=VALUE（可重复）",
 	"remove an environment variable by key (repeatable)":            "按名称移除环境变量（可重复）",
-	"runtime proxy: %s\n":                                           "运行时代理：  %s\n",
 }

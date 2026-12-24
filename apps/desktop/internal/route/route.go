@@ -15,7 +15,6 @@ const (
 	Bots       = "/bots"
 	NewBot     = "/bots?new=1"
 	Projects   = "/projects"
-	NewProject = "/projects?new=1"
 	Machines   = "/machines"
 	Settings   = "/settings"
 	Files      = "/files"

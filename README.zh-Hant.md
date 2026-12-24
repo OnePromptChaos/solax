@@ -167,29 +167,27 @@ claude_compatible = [
 ]
 ```
 
-### 執行環境代理與環境變數
+### 執行環境啟動環境變數與執行檔覆寫
 
-可以在本機 `~/.solax/config.toml`（權限 `0600`）中，或透過 `solax set runtime` 為任意執行環境單獨設定代理、自訂執行檔路徑與環境變數，而不影響守護程式本身或其他執行環境：
+可以為每台機器的守護程式持有的任意執行環境單獨設定啟動環境變數與自訂執行檔路徑，而不影響守護程式本身或其他執行環境。可以直接在桌面應用程式的 **設定 › 機器 › 對應機器 › 編碼執行環境** 中點擊執行環境展開編輯並自動儲存重載，或在該機器上透過 `~/.solax/config.toml`（權限 `0600`）與 `solax set runtime` 設定：
 
 ```bash
-solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
-solax set runtime claude --proxy direct
+solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --env HTTP_PROXY=http://127.0.0.1:7890
+solax set runtime claude --env HTTPS_PROXY=
 solax daemon reload
 ```
 
 ```toml
-[runtimes]
-proxy = "http://127.0.0.1:7890"   # 選用：所有執行環境的預設代理
-
 [runtimes.config.agy]
 binary = "~/bin/agy-wrap"         # 選用：覆寫執行檔路徑
-proxy = "socks5://user:pass@10.12.200.130:8504"
 
 [runtimes.config.agy.env]
+HTTP_PROXY = "http://127.0.0.1:7890"
+HTTPS_PROXY = "http://127.0.0.1:7890"
 NO_PROXY = "10.0.0.0/8"
 ```
 
-啟用代理後，Solax 會在偵測（版本與模型清單）及工作階段執行中統一注入 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`（含小寫變體），並自動將迴路位址與 Solax 伺服器主機加入 `NO_PROXY`。設為 `proxy = "direct"` 可清除自宿主機繼承的代理變數。`solax config` 會自動遮蔽代理憑證與敏感環境變數。
+設定的環境變數會在執行環境偵測（版本與模型清單）及新啟動工作階段中生效。當設定了 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY` 時，Solax 會自動將迴路位址與 Solax 伺服器主機加入 `NO_PROXY`。將某個變數設為空字串可覆寫自宿主機繼承的值。`solax config` 會自動遮蔽代理憑證與敏感環境變數。
 
 ## 語言
 

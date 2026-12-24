@@ -1,17 +1,23 @@
 package projects
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -72,6 +78,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 			}
 			ui.Text("page " + r.Path())
 		})
+		h.p.OverlayView()
 		confirm.View()
 	}, 1240, 1400)
 	return h
@@ -144,7 +151,7 @@ func TestFilesButtonOpensFilesExplorer(t *testing.T) {
 }
 
 func TestBrowseDialog(t *testing.T) {
-	h := open(t, sample(), route.NewProject)
+	h := open(t, sample(), route.Project("prj_1"))
 	h.click(t, "Browse…")
 	if !h.tt.HasText("Choose project folder") || !h.tt.HasText("Places") || !h.tt.HasText("Home") {
 		t.Fatalf("browse dialog is not shown: %q", h.tt.Texts())
@@ -217,28 +224,236 @@ func TestRemoveAsks(t *testing.T) {
 	}
 }
 
-func TestNewForm(t *testing.T) {
+func TestAddProjectDialog(t *testing.T) {
 	h := open(t, sample(), route.Projects)
 	p := h.p
+	d := p.addDialog
+
 	h.click(t, locales.NewProject())
-	if h.rt.Location() != route.NewProject || p.form.machine.Peek() != "mbp" || !h.tt.HasText(locales.ProjectAdd()) {
-		t.Fatalf("new form at %q, machine %q: %q", h.rt.Location(), p.form.machine.Peek(), h.tt.Texts())
+	if h.rt.Location() != route.Projects || !p.AddDialogOpen() || d.browser.machine.Peek() != "mac_1" || !h.tt.HasText(locales.ProjectAdd()) {
+		t.Fatalf("add dialog at %q, open=%v, machine=%q: %q", h.rt.Location(), p.AddDialogOpen(), d.browser.machine.Peek(), h.tt.Texts())
 	}
 	if a, ok := h.tt.AccessNamed(locales.ProjectAdd()); !ok || !a.Disabled {
 		t.Fatalf("Add project with no name: %+v", a)
 	}
-	var errs []error
-	p.rem.OnError = func(err error) { errs = append(errs, err) }
-	p.form.name.Set("api")
-	p.form.path.Set("~/src/api")
+
+	d.path.Set("~/src/api")
 	h.tt.Frame()
+	if got := d.name.Peek(); got != "api" {
+		t.Fatalf("auto-derived name = %q, want api", got)
+	}
+	if a, ok := h.tt.AccessNamed(locales.ProjectAdd()); !ok || a.Disabled {
+		t.Fatalf("Add project should be enabled with valid path and name: %+v", a)
+	}
+
 	h.click(t, locales.ProjectAdd())
-	if len(errs) != 1 || p.form.busy.Peek() || h.rt.Location() != route.NewProject || p.form.name.Peek() != "api" {
-		t.Fatalf("offline add: errors %v, at %q, busy %v, name %q", errs, h.rt.Location(), p.form.busy.Peek(), p.form.name.Peek())
+	if d.busy.Peek() || !p.AddDialogOpen() || h.rt.Location() != route.Projects || !h.tt.HasText(locales.NotConnected()) {
+		t.Fatalf("offline add: busy=%v open=%v loc=%q texts=%q", d.busy.Peek(), p.AddDialogOpen(), h.rt.Location(), h.tt.Texts())
+	}
+
+	d.name.Set("solax")
+	h.tt.Frame()
+	if !h.tt.HasText(locales.ProjectNameExists("solax", "mbp")) {
+		t.Fatalf("missing duplicate hint: %q", h.tt.Texts())
+	}
+	if a, ok := h.tt.AccessNamed(locales.ProjectAdd()); !ok || !a.Disabled {
+		t.Fatalf("Add project should be disabled on duplicate name: %+v", a)
+	}
+
+	d.name.Set("api")
+	d.path.Set("src/api")
+	h.tt.Frame()
+	if !h.tt.HasText(locales.ProjectPathInvalid()) {
+		t.Fatalf("missing invalid path hint: %q", h.tt.Texts())
+	}
+
+	h.click(t, locales.Cancel())
+	if p.AddDialogOpen() || h.rt.Location() != route.Projects {
+		t.Fatalf("Cancel left open=%v at %q", p.AddDialogOpen(), h.rt.Location())
+	}
+
+	h.click(t, locales.ProjectAddOn("dgx0"))
+	if !p.AddDialogOpen() || d.browser.machine.Peek() != "mac_2" || h.rt.Location() != route.Projects {
+		t.Fatalf("per-machine add: open=%v machine=%q loc=%q", p.AddDialogOpen(), d.browser.machine.Peek(), h.rt.Location())
 	}
 	h.click(t, locales.Cancel())
-	if h.rt.Location() != route.Projects || p.form.name.Peek() != "" {
-		t.Fatalf("Cancel went to %q and kept name %q", h.rt.Location(), p.form.name.Peek())
+	if len(h.tt.Untracked())+len(h.tt.OwnedWrites())+len(h.tt.StaticEffects()) > 0 {
+		t.Fatalf("effects: untracked=%v owned=%v static=%v", h.tt.Untracked(), h.tt.OwnedWrites(), h.tt.StaticEffects())
+	}
+}
+
+func TestDeriveProjectName(t *testing.T) {
+	for input, want := range map[string]string{
+		"":                        "",
+		"~":                       "",
+		"/":                       "",
+		"~/codes/solax":           "solax",
+		"~/codes/solax/":          "solax",
+		"/Users/a/My Cool App":    "My-Cool-App",
+		"/Users/a/.hidden_repo":   "hidden_repo",
+		"/Users/a/proj.v2_beta-1": "proj.v2_beta-1",
+		"/Users/a/中文项目":           "",
+	} {
+		if got := deriveProjectName(input); got != want {
+			t.Errorf("deriveProjectName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestAddProjectDialogBrowseAndSubmit(t *testing.T) {
+	var createdReq protocol.CreateProjectRequest
+	var createdProj protocol.Project
+	created := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mac_1/directories":
+			var req protocol.DirectoryRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			var entries []protocol.DirectoryEntry
+			switch req.Path {
+			case "~":
+				entries = []protocol.DirectoryEntry{{Name: "codes", IsDirectory: true}}
+			case "~/codes":
+				entries = []protocol.DirectoryEntry{{Name: "crush", IsDirectory: true}}
+			}
+			_ = json.NewEncoder(w).Encode(protocol.DirectoryList{Entries: entries})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/projects":
+			if err := json.NewDecoder(r.Body).Decode(&createdReq); err != nil {
+				t.Errorf("decode create project request: %v", err)
+			}
+			createdProj = protocol.Project{
+				ID:          "prj_new",
+				Name:        createdReq.Name,
+				Description: createdReq.Description,
+				Kind:        "local",
+				MachineID:   "mac_1",
+				Machine:     "mbp",
+				Path:        createdReq.Path,
+				Online:      true,
+			}
+			_ = json.NewEncoder(w).Encode(createdProj)
+			select {
+			case created <- struct{}{}:
+			default:
+			}
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/projects":
+			list := append([]protocol.Project(nil), sample().Projects...)
+			if createdProj.ID != "" {
+				list = append(list, createdProj)
+			}
+			_ = json.NewEncoder(w).Encode(list)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	queue := make(chan func(), 32)
+	drain := func() {
+		for {
+			select {
+			case fn := <-queue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+	snap := sample()
+	snap.Client = client.New(srv.URL, "sxc_test")
+	rem := remote.New(func(fn func()) { queue <- fn })
+	rem.Seed(snap)
+	store := local.New(filepath.Join(t.TempDir(), "app.json"), func(fn func()) { fn() })
+	store.SetProfile("default", srv.URL)
+	confirm := &widget.Confirm{}
+	rt := ui.NewRouter(route.Projects)
+	rt.Transition = ui.PageNone
+	p := New(rem, confirm, func(loc string) { rt.Push(loc) }, store)
+	p.toggleMachine("mac_1")
+	if !p.collapsedMachines.PeekHas("mac_1") {
+		t.Fatal("expected mac_1 to start collapsed")
+	}
+
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) { p.View(r) })
+		p.OverlayView()
+		confirm.View()
+	}, 1240, 860)
+	defer tt.Close()
+
+	p.OpenAddDialog("mac_1")
+	waitOption := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			drain()
+			tt.Frame()
+			if _, ok := tt.AccessNamed(locales.ProjectBrowseOpen(want)); ok {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for option %q in %q", want, tt.Texts())
+	}
+
+	waitOption("codes")
+	if err := tt.Click(locales.ProjectBrowseOpen("codes")); err != nil {
+		t.Fatal(err)
+	}
+	waitOption("crush")
+	if err := tt.Click("crush"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := p.addDialog.path.Peek(); got != "~/codes/crush" {
+		t.Fatalf("selected path = %q, want ~/codes/crush", got)
+	}
+	if got := p.addDialog.name.Peek(); got != "crush" {
+		t.Fatalf("auto-derived name = %q, want crush", got)
+	}
+	p.addDialog.desc.Set("CLI agent")
+	tt.Frame()
+
+	if err := tt.Click(locales.ProjectAdd()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-created:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for CreateProject request")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if !p.AddDialogOpen() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p.AddDialogOpen() {
+		t.Fatal("dialog did not close after CreateProject succeeded")
+	}
+	if createdReq.Machine != "mac_1" || createdReq.Path != "~/codes/crush" || createdReq.Name != "crush" || createdReq.Description != "CLI agent" {
+		t.Fatalf("created request = %+v", createdReq)
+	}
+	if rt.Location() != route.Projects {
+		t.Fatalf("adding project changed location to %q, want %q", rt.Location(), route.Projects)
+	}
+	if p.collapsedMachines.PeekHas("mac_1") {
+		t.Fatal("adding project did not expand collapsed machine in sidebar")
+	}
+	if recents := readRecentFolders(store).Machines["mac_1"]; !slices.Equal(recents, []string{"~/codes/crush"}) {
+		t.Fatalf("recent folders = %#v, want [~/codes/crush]", recents)
+	}
+	if !slices.ContainsFunc(rem.Projects(), func(pr protocol.Project) bool { return pr.ID == "prj_new" && pr.Name == "crush" }) {
+		t.Fatalf("new project missing from remote state: %+v", rem.Projects())
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites())+len(tt.StaticEffects()) > 0 {
+		t.Fatalf("effects: untracked=%v owned=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects())
 	}
 }
 

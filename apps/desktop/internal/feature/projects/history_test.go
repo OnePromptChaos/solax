@@ -117,7 +117,7 @@ func TestNewSessionTarget(t *testing.T) {
 	hEmpty := open(t, remote.Snapshot{}, route.Projects)
 	hEmpty.p.NewSession("")
 	hEmpty.tt.Frame()
-	if hEmpty.rt.Location() != route.NewProject {
-		t.Fatalf("empty workspace NewSession opened %q, want %q", hEmpty.rt.Location(), route.NewProject)
+	if !hEmpty.p.AddDialogOpen() || hEmpty.rt.Location() != route.Projects {
+		t.Fatalf("empty workspace NewSession: dialog=%v loc=%q, want dialog open at %q", hEmpty.p.AddDialogOpen(), hEmpty.rt.Location(), route.Projects)
 	}
 }

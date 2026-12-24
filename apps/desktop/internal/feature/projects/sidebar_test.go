@@ -299,8 +299,15 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 	if !ok || !cw1Btn.Expanded {
 		t.Fatalf("cw1 machine toggle = (%+v, %v), want expanded", cw1Btn, ok)
 	}
-	if cw1Btn.Bounds.W < 250 {
-		t.Fatalf("cw1 machine header width = %.1f, want full sidebar width", cw1Btn.Bounds.W)
+	if cw1Btn.Bounds.W < 220 {
+		t.Fatalf("cw1 machine header width = %.1f, want full sidebar width minus add button", cw1Btn.Bounds.W)
+	}
+	cw1Add, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectAddOn("cw1"))
+	if !ok {
+		t.Fatal("missing per-machine add project button for cw1")
+	}
+	if cw1Add.Bounds.X < cw1Btn.Bounds.X+cw1Btn.Bounds.W {
+		t.Fatalf("cw1 add button %+v should sit to the right of machine header %+v", cw1Add.Bounds, cw1Btn.Bounds)
 	}
 	cw2Btn, ok := side.tt.AccessByRole(ui.RoleButton, locales.MachineProjectsCollapse("cw2"))
 	if !ok || !cw2Btn.Expanded {
@@ -362,8 +369,8 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 		t.Fatal("expected cw2 projects hidden after collapse")
 	}
 	reloaded := New(rem, confirm, func(string) {}, store)
-	if !reloaded.collapsedMachines.PeekHas("cw2") || reloaded.collapsedMachines.PeekHas("cw1") {
-		t.Fatalf("reloaded collapsedMachines = %v, want [cw2]", reloaded.collapsedMachines.PeekKeys())
+	if !reloaded.collapsedMachines.PeekHas("mac_2") || reloaded.collapsedMachines.PeekHas("mac_1") {
+		t.Fatalf("reloaded collapsedMachines = %v, want [mac_2]", reloaded.collapsedMachines.PeekKeys())
 	}
 
 	store.SetProfile("other", "http://other")
@@ -377,6 +384,83 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 	side.tt.Frame()
 	if side.tt.HasText("builderFlow") || !side.tt.HasText("biu-sa") {
 		t.Fatalf("switching back to work profile did not restore collapsed cw2: %q", side.tt.Texts())
+	}
+
+	if len(side.tt.Untracked())+len(side.tt.OwnedWrites())+len(side.tt.StaticEffects()) > 0 {
+		t.Fatalf("sidebar effects: untracked=%v owned=%v static=%v", side.tt.Untracked(), side.tt.OwnedWrites(), side.tt.StaticEffects())
+	}
+}
+
+func TestSidebarDirectMachineAddProjectAndEmptyMachine(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	theme.Set(theme.GitHub)
+
+	snap := remote.Snapshot{
+		Machines: []protocol.Machine{
+			{ID: "mac_1", Name: "cw1", State: protocol.MachineApproved, Online: true},
+			{ID: "mac_2", Name: "cw2", State: protocol.MachineApproved, Online: false},
+			{ID: "mac_3", Name: "pending-box", State: protocol.MachinePending, Online: false},
+		},
+		Projects: []protocol.Project{
+			{ID: "prj_1", Name: "biu-sa", Machine: "cw1", MachineID: "mac_1", Path: "~/biu-sa", Online: true},
+			{ID: "prj_legacy", Name: "old-app", Machine: "pending-box", MachineID: "mac_3", Path: "~/old-app"},
+		},
+	}
+
+	rem := remote.New(func(fn func()) { fn() })
+	rem.Seed(snap)
+	confirm := &widget.Confirm{}
+	var opened []string
+	p := New(rem, confirm, func(loc string) { opened = append(opened, loc) })
+
+	side := &harness{tt: ui.NewTester(func() {
+		theme.SyncDark(ui.Current())
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 10),
+			s.Background(theme.Chrome),
+		).Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(2)).Children(func() {
+				p.Sidebar(func(string) bool { return false })
+			})
+		})
+		p.OverlayView()
+	}, 290, 560)}
+	defer side.tt.Close()
+	side.tt.SetDark(true)
+	side.tt.Frame()
+
+	if !side.tt.HasText("cw2") || !side.tt.HasText(locales.MachineNoProjects()) {
+		t.Fatalf("empty approved machine missing from sidebar: %q", side.tt.Texts())
+	}
+	if _, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectAddOn("pending-box")); ok {
+		t.Fatal("pending machine should not expose a direct add project button")
+	}
+
+	cw1Add, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectAddOn("cw1"))
+	if !ok {
+		t.Fatal("missing cw1 add project button")
+	}
+	projPlus, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectSessionHere("biu-sa"))
+	if !ok {
+		t.Fatal("missing biu-sa new session button")
+	}
+	if cw1Add.Bounds.X != projPlus.Bounds.X || cw1Add.Bounds.W != projPlus.Bounds.W {
+		t.Fatalf("machine add button %+v misaligned with project plus button %+v", cw1Add.Bounds, projPlus.Bounds)
+	}
+
+	side.click(t, locales.ProjectAddOn("cw2"))
+	if !p.AddDialogOpen() || p.addDialog.browser.machine.Peek() != "mac_2" {
+		t.Fatalf("add dialog open=%v machine=%q, want open on mac_2", p.AddDialogOpen(), p.addDialog.browser.machine.Peek())
+	}
+	if p.collapsedMachines.PeekHas("mac_2") {
+		t.Fatal("clicking add project on cw2 collapsed the machine group")
+	}
+	if len(opened) != 0 {
+		t.Fatalf("clicking add project navigated unexpectedly: %q", opened)
+	}
+	side.click(t, locales.Cancel())
+	if p.AddDialogOpen() {
+		t.Fatal("Cancel did not close Add Project dialog")
 	}
 
 	if len(side.tt.Untracked())+len(side.tt.OwnedWrites())+len(side.tt.StaticEffects()) > 0 {

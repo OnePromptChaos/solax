@@ -312,7 +312,7 @@ CREATE INDEX inputs_waking ON inputs(session_id) WHERE sent = 0 AND mode != 'not
 
 CREATE UNIQUE INDEX machines_pair_code ON machines(pair_code) WHERE pair_code <> '';
 
-CREATE UNIQUE INDEX projects_name ON projects(owner_id, name) WHERE deleted = 0;
+CREATE UNIQUE INDEX projects_name ON projects(owner_id, machine_id, name) WHERE deleted = 0;
 
 CREATE INDEX public_runtime_replies ON public_events(
   owner_id, session_id, json_extract(payload, '$.update.messageId')

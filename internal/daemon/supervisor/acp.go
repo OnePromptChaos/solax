@@ -23,6 +23,28 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected a request ID except for session/cancel"}
 	}
 	switch msg.Method {
+	case acprpc.GetRuntimeConfigs:
+		if s.cfg.RuntimeConfigs == nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Runtime configuration is not supported"}
+		}
+		res, err := s.cfg.RuntimeConfigs.GetRuntimeConfigs(ctx)
+		if err == nil {
+			return res, nil
+		}
+		return nil, runtimeConfigError(err)
+	case acprpc.UpdateRuntimeConfig:
+		var req protocol.UpdateRuntimeConfigRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil || strings.TrimSpace(string(req.Runtime)) == "" {
+			return nil, invalid
+		}
+		if s.cfg.RuntimeConfigs == nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Runtime configuration is not supported"}
+		}
+		res, err := s.cfg.RuntimeConfigs.UpdateRuntimeConfig(ctx, req)
+		if err == nil {
+			return res, nil
+		}
+		return nil, runtimeConfigError(err)
 	case acprpc.ListDirectories:
 		var req protocol.DirectoryRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
@@ -338,6 +360,19 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	default:
 		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+	}
+}
+
+func runtimeConfigError(err error) *acprpc.Error {
+	switch {
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		return &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "Runtime configuration request cancelled"}
+	case errors.Is(err, errs.ErrInvalid):
+		return &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+	case errors.Is(err, errors.ErrUnsupported):
+		return &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: err.Error()}
+	default:
+		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
 	}
 }
 

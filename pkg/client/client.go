@@ -88,6 +88,17 @@ func (c *Client) Machines(ctx context.Context) ([]protocol.Machine, error) {
 	return out, c.do(ctx, http.MethodGet, "/v1/machines", nil, nil, &out)
 }
 
+func (c *Client) MachineRuntimeConfigs(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	var out protocol.MachineRuntimeConfigs
+	return out, c.do(ctx, http.MethodGet, "/v1/machines/"+esc(machineID)+"/runtimes", nil, nil, &out)
+}
+
+func (c *Client) UpdateMachineRuntimeConfig(ctx context.Context, machineID string, kind protocol.Kind, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	var out protocol.UpdateRuntimeConfigResponse
+	req.Runtime = kind
+	return out, c.do(ctx, http.MethodPut, "/v1/machines/"+esc(machineID)+"/runtimes/"+esc(string(kind)), nil, req, &out)
+}
+
 func (c *Client) MachineDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 	var out protocol.DirectoryList
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/directories", nil, req, &out)

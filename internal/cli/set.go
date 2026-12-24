@@ -15,7 +15,6 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
-	"github.com/austiecodes/solax/internal/netproxy"
 )
 
 func setCmd() *cobra.Command {
@@ -123,49 +122,30 @@ func setMachineCmd() *cobra.Command {
 
 func setRuntimeCmd() *cobra.Command {
 	var (
-		proxy       string
-		clearProxy  bool
 		binary      string
 		clearBinary bool
 		envs        []string
 		unsetEnvs   []string
 	)
 	cmd := &cobra.Command{
-		Use:   "runtime <kind|default>",
-		Short: T("Set proxy, binary, or environment overrides for a local runtime"),
-		Long: T(`Configure machine-local overrides for a coding runtime (pi, codex,
-claude, agy, or a claude_compatible entry), or use "default" to set the
-default proxy shared by runtimes without their own proxy.
+		Use:   "runtime <kind>",
+		Short: T("Set binary or environment overrides for a local runtime"),
+		Long: T(`Configure machine-local startup overrides for a coding runtime (pi, codex,
+claude, agy, or a claude_compatible entry).
 
-Use --proxy direct to disable inherited host proxy variables for a runtime.
 Run "solax daemon reload" after changing runtime settings.`),
-		Example: `  solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
+		Example: `  solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --env HTTP_PROXY=http://127.0.0.1:7890
   solax set runtime agy --env NO_PROXY=10.0.0.0/8 --binary ~/bin/agy-wrap
-  solax set runtime claude --proxy direct
-  solax set runtime default --proxy http://127.0.0.1:7890
-  solax set runtime agy --clear-proxy`,
+  solax set runtime claude --unset-env HTTPS_PROXY`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f := cmd.Flags()
-			proxySet := f.Changed("proxy")
 			binarySet := f.Changed("binary")
-			if !proxySet && !clearProxy && !binarySet && !clearBinary && len(envs) == 0 && len(unsetEnvs) == 0 {
+			if !binarySet && !clearBinary && len(envs) == 0 && len(unsetEnvs) == 0 {
 				return errors.New(T("specify at least one setting to change"))
-			}
-			if proxySet && clearProxy {
-				return errors.New(T("cannot use --proxy and --clear-proxy together"))
 			}
 			if binarySet && clearBinary {
 				return errors.New(T("cannot use --binary and --clear-binary together"))
-			}
-
-			var normProxy string
-			if proxySet {
-				var err error
-				normProxy, err = netproxy.Normalize(proxy)
-				if err != nil {
-					return fmt.Errorf("--proxy: %w", err)
-				}
 			}
 
 			p, err := paths()
@@ -178,39 +158,11 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 
 			rawTarget := strings.TrimSpace(args[0])
-			if strings.EqualFold(rawTarget, "default") {
-				if binarySet || clearBinary || len(envs) > 0 || len(unsetEnvs) > 0 {
-					return errors.New(T(`"default" only supports --proxy and --clear-proxy`))
-				}
-				if clearProxy {
-					cfg.Runtimes.Proxy = ""
-				} else if proxySet {
-					cfg.Runtimes.Proxy = normProxy
-				}
-				if err := cfg.Runtimes.Validate(); err != nil {
-					return err
-				}
-				if err := p.Save(cfg); err != nil {
-					return err
-				}
-				if cfg.Runtimes.Proxy == "" {
-					fmt.Fprintln(cmd.OutOrStdout(), T("default runtime proxy cleared"))
-				} else {
-					fmt.Fprintf(cmd.OutOrStdout(), T("default runtime proxy: %s\n"), netproxy.Redact(cfg.Runtimes.Proxy))
-				}
-				return nil
-			}
-
 			kind := string(normalizeRuntime(rawTarget))
 			if !localconfig.ValidRuntimeName(kind) {
 				return fmt.Errorf(T("invalid runtime name %q"), rawTarget)
 			}
 			rc := cfg.Runtimes.Config[kind]
-			if clearProxy {
-				rc.Proxy = ""
-			} else if proxySet {
-				rc.Proxy = normProxy
-			}
 			if clearBinary {
 				rc.Binary = ""
 			} else if binarySet {
@@ -218,8 +170,11 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 			for _, item := range envs {
 				k, v, ok := strings.Cut(item, "=")
-				if !ok || k == "" || strings.ContainsRune(k, '=') {
+				if !ok || !localconfig.ValidEnvKey(k) {
 					return fmt.Errorf(T("--env %q: want KEY=VALUE"), item)
+				}
+				if !localconfig.ValidEnvValue(v) {
+					return fmt.Errorf(T("--env %q: invalid value"), k)
 				}
 				if rc.Env == nil {
 					rc.Env = map[string]string{}
@@ -257,8 +212,6 @@ Run "solax daemon reload" after changing runtime settings.`),
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&proxy, "proxy", "", T(`proxy URL (http/https/socks5/socks5h) or "direct"`))
-	f.BoolVar(&clearProxy, "clear-proxy", false, T("remove the proxy setting"))
 	f.StringVar(&binary, "binary", "", T("override the runtime binary path"))
 	f.BoolVar(&clearBinary, "clear-binary", false, T("remove the binary path override"))
 	f.StringArrayVar(&envs, "env", nil, T("set an environment variable as KEY=VALUE (repeatable)"))
@@ -330,17 +283,11 @@ func configCmd(g *globals) *cobra.Command {
 				}
 				fmt.Fprintf(w, T("language:      %s\n"), lang)
 				fmt.Fprintf(w, T("machine token: %s\n"), view.Credentials.MachineToken)
-				if view.Config.Runtimes.Proxy != "" {
-					fmt.Fprintf(w, T("runtime proxy: %s\n"), view.Config.Runtimes.Proxy)
-				}
 				for _, name := range slices.Sorted(maps.Keys(view.Config.Runtimes.Config)) {
 					rc := view.Config.Runtimes.Config[name]
 					var parts []string
 					if rc.Binary != "" {
 						parts = append(parts, "binary="+rc.Binary)
-					}
-					if rc.Proxy != "" {
-						parts = append(parts, "proxy="+rc.Proxy)
 					}
 					for _, k := range slices.Sorted(maps.Keys(rc.Env)) {
 						parts = append(parts, "env."+k+"="+rc.Env[k])
@@ -355,19 +302,17 @@ func configCmd(g *globals) *cobra.Command {
 }
 
 func redactConfig(cfg localconfig.Config) localconfig.Config {
-	cfg.Runtimes.Proxy = netproxy.Redact(cfg.Runtimes.Proxy)
 	if len(cfg.Runtimes.Config) == 0 {
 		return cfg
 	}
 	redacted := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config))
 	for name, rc := range cfg.Runtimes.Config {
-		rc.Proxy = netproxy.Redact(rc.Proxy)
 		if len(rc.Env) > 0 {
 			env := make(map[string]string, len(rc.Env))
 			for k, v := range rc.Env {
 				switch {
-				case netproxy.IsProxyEndpointVar(k):
-					env[k] = netproxy.Redact(v)
+				case isProxyEndpointEnvKey(k):
+					env[k] = redactProxyURL(v)
 				case isSensitiveEnvKey(k):
 					env[k] = mask(v)
 				default:
@@ -380,6 +325,44 @@ func redactConfig(cfg localconfig.Config) localconfig.Config {
 	}
 	cfg.Runtimes.Config = redacted
 	return cfg
+}
+
+func isProxyEndpointEnvKey(key string) bool {
+	switch strings.ToUpper(key) {
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+		return true
+	default:
+		return false
+	}
+}
+
+func redactProxyURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	hasScheme := strings.Contains(s, "://")
+	parseTarget := s
+	if !hasScheme {
+		parseTarget = "http://" + s
+	}
+	u, err := url.Parse(parseTarget)
+	if err != nil || u.Host == "" {
+		return "****"
+	}
+	if u.User == nil {
+		return s
+	}
+	u.User = nil
+	out := u.String()
+	scheme, rest, ok := strings.Cut(out, "://")
+	if !ok {
+		return "****"
+	}
+	if !hasScheme {
+		return "****@" + rest
+	}
+	return fmt.Sprintf("%s://****@%s", scheme, rest)
 }
 
 func isSensitiveEnvKey(key string) bool {

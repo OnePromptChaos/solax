@@ -4,16 +4,16 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
-
-	"github.com/austiecodes/solax/internal/netproxy"
 )
 
+var DefaultNoProxy = []string{"localhost", "127.0.0.1", "::1"}
+
 type Env struct {
-	Proxy  string
 	Bypass []string
 	Vars   map[string]string
 }
@@ -27,41 +27,20 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 			bypass = append(bypass, b)
 		}
 	}
-	if h := netproxy.BypassHost(extra["SOLAX_SERVER"]); h != "" {
+	if h := BypassHost(extra["SOLAX_SERVER"]); h != "" {
 		bypass = append(bypass, h)
-	}
-
-	proxyMode, err := netproxy.Normalize(e.Proxy)
-	if err != nil {
-		return nil, err
 	}
 
 	baseNoProxy := collectNoProxy(out)
 
 	var noProxyParts []string
-	proxyActive := false
-	switch proxyMode {
-	case "":
-	case netproxy.Direct:
-		out = stripProxyVars(out)
-	default:
-		proxyActive = true
-		noProxyParts = append(noProxyParts, netproxy.DefaultNoProxy...)
-		noProxyParts = append(noProxyParts, bypass...)
-		noProxyParts = append(noProxyParts, baseNoProxy...)
-		out = stripProxyVars(out)
-		for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
-			out = setEnvVar(out, k, proxyMode)
-		}
-	}
-
 	varsSetProxy := false
 	for _, k := range slices.Sorted(maps.Keys(e.Vars)) {
 		if !validEnvKey(k) {
 			continue
 		}
 		v := e.Vars[k]
-		if netproxy.IsProxyEndpointVar(k) && strings.TrimSpace(v) != "" {
+		if isProxyEndpointVar(k) && strings.TrimSpace(v) != "" {
 			varsSetProxy = true
 		}
 		if strings.EqualFold(k, "NO_PROXY") {
@@ -70,15 +49,12 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 		out = setEnvVar(out, k, v)
 	}
 
-	if proxyActive || varsSetProxy {
-		if !proxyActive {
-			merged := append([]string{}, netproxy.DefaultNoProxy...)
-			merged = append(merged, bypass...)
-			merged = append(merged, baseNoProxy...)
-			merged = append(merged, noProxyParts...)
-			noProxyParts = merged
-		}
-		noProxy := netproxy.MergeNoProxy(noProxyParts...)
+	if varsSetProxy {
+		merged := append([]string{}, DefaultNoProxy...)
+		merged = append(merged, bypass...)
+		merged = append(merged, baseNoProxy...)
+		merged = append(merged, noProxyParts...)
+		noProxy := mergeNoProxy(merged...)
 		out = setEnvVar(out, "NO_PROXY", noProxy)
 		out = setEnvVar(out, "no_proxy", noProxy)
 	}
@@ -90,6 +66,21 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 		out = setEnvVar(out, k, extra[k])
 	}
 	return out, nil
+}
+
+func BypassHost(rawURL string) string {
+	s := strings.TrimSpace(rawURL)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(u.Hostname())
 }
 
 func (e Env) Lookup(key string, extra map[string]string) string {
@@ -151,7 +142,36 @@ func (e Env) command(ctx context.Context, binary string, args ...string) (*exec.
 }
 
 func validEnvKey(k string) bool {
-	return k != "" && !strings.ContainsRune(k, '=')
+	return k != "" && !strings.ContainsAny(k, "=\x00 \t\r\n")
+}
+
+func isProxyEndpointVar(key string) bool {
+	switch strings.ToUpper(key) {
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+		return true
+	default:
+		return false
+	}
+}
+
+func mergeNoProxy(items ...string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range items {
+		for _, part := range strings.Split(item, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			key := strings.ToLower(part)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 func dedupEnv(env []string) []string {
@@ -181,17 +201,6 @@ func setEnvVar(env []string, key, value string) []string {
 		}
 	}
 	return append(env, entry)
-}
-
-func stripProxyVars(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, kv := range env {
-		if k, _, ok := strings.Cut(kv, "="); ok && netproxy.IsProxyVar(k) {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
 }
 
 func collectNoProxy(env []string) []string {

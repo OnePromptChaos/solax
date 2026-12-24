@@ -4062,6 +4062,18 @@ func (msgs Messages) NewProject() string {
 	return Catalog.Format(msgs.locale, "newProject", nil)
 }
 
+// NewProjectHere says "New project here"
+// in the language the app shows.
+func NewProjectHere() string {
+	return Catalog.Say("newProjectHere", nil)
+}
+
+// NewProjectHere says "New project here"
+// in the language of msgs.
+func (msgs Messages) NewProjectHere() string {
+	return Catalog.Format(msgs.locale, "newProjectHere", nil)
+}
+
 // NewProjectHelp says "A project is a folder on one machine. Any coding runtime or bot on that machine can work in it."
 // in the language the app shows.
 func NewProjectHelp() string {
@@ -4084,6 +4096,42 @@ func ProjectAdd() string {
 // in the language of msgs.
 func (msgs Messages) ProjectAdd() string {
 	return Catalog.Format(msgs.locale, "projectAdd", nil)
+}
+
+// ProjectAddOn says "Add project on {name}"
+// in the language the app shows.
+func ProjectAddOn(name string) string {
+	return Catalog.Say("projectAddOn", map[string]any{"name": name})
+}
+
+// ProjectAddOn says "Add project on {name}"
+// in the language of msgs.
+func (msgs Messages) ProjectAddOn(name string) string {
+	return Catalog.Format(msgs.locale, "projectAddOn", map[string]any{"name": name})
+}
+
+// ProjectNameExists says "A project named {name} already exists on {machine}."
+// in the language the app shows.
+func ProjectNameExists(name string, machine string) string {
+	return Catalog.Say("projectNameExists", map[string]any{"name": name, "machine": machine})
+}
+
+// ProjectNameExists says "A project named {name} already exists on {machine}."
+// in the language of msgs.
+func (msgs Messages) ProjectNameExists(name string, machine string) string {
+	return Catalog.Format(msgs.locale, "projectNameExists", map[string]any{"name": name, "machine": machine})
+}
+
+// ProjectPathInvalid says "Use an absolute path or start with ~/."
+// in the language the app shows.
+func ProjectPathInvalid() string {
+	return Catalog.Say("projectPathInvalid", nil)
+}
+
+// ProjectPathInvalid says "Use an absolute path or start with ~/."
+// in the language of msgs.
+func (msgs Messages) ProjectPathInvalid() string {
+	return Catalog.Format(msgs.locale, "projectPathInvalid", nil)
 }
 
 // ProjectRemove says "Remove"
@@ -4924,13 +4972,13 @@ func (msgs Messages) Copy() string {
 	return Catalog.Format(msgs.locale, "copy", nil)
 }
 
-// MachineCLIsNote says "The daemon reports the coding runtimes that it finds on this machine. Start project sessions directly with any ready …"
+// MachineCLIsNote says "Click a runtime to edit its startup environment variables and binary path. Changes apply to new sessions and re-probe…"
 // in the language the app shows.
 func MachineCLIsNote() string {
 	return Catalog.Say("machineCLIsNote", nil)
 }
 
-// MachineCLIsNote says "The daemon reports the coding runtimes that it finds on this machine. Start project sessions directly with any ready …"
+// MachineCLIsNote says "Click a runtime to edit its startup environment variables and binary path. Changes apply to new sessions and re-probe…"
 // in the language of msgs.
 func (msgs Messages) MachineCLIsNote() string {
 	return Catalog.Format(msgs.locale, "machineCLIsNote", nil)
@@ -6118,6 +6166,30 @@ func ProjectBrowseLoadMore() string {
 // in the language of msgs.
 func (msgs Messages) ProjectBrowseLoadMore() string {
 	return Catalog.Format(msgs.locale, "projectBrowseLoadMore", nil)
+}
+
+// ProjectBrowseOpen says "Open folder {name}"
+// in the language the app shows.
+func ProjectBrowseOpen(name string) string {
+	return Catalog.Say("projectBrowseOpen", map[string]any{"name": name})
+}
+
+// ProjectBrowseOpen says "Open folder {name}"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseOpen(name string) string {
+	return Catalog.Format(msgs.locale, "projectBrowseOpen", map[string]any{"name": name})
+}
+
+// ProjectBrowseGo says "Open this folder"
+// in the language the app shows.
+func ProjectBrowseGo() string {
+	return Catalog.Say("projectBrowseGo", nil)
+}
+
+// ProjectBrowseGo says "Open this folder"
+// in the language of msgs.
+func (msgs Messages) ProjectBrowseGo() string {
+	return Catalog.Format(msgs.locale, "projectBrowseGo", nil)
 }
 
 // ProjectBrowseSelected says "Selected folder"
@@ -7894,4 +7966,304 @@ func FilesDiffShort() string {
 // in the language of msgs.
 func (msgs Messages) FilesDiffShort() string {
 	return Catalog.Format(msgs.locale, "filesDiffShort", nil)
+}
+
+// RuntimeEnvVars says "Environment variables"
+// in the language the app shows.
+func RuntimeEnvVars() string {
+	return Catalog.Say("runtimeEnvVars", nil)
+}
+
+// RuntimeEnvVars says "Environment variables"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvVars() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvVars", nil)
+}
+
+// RuntimeEnvHelp says "Passed when probing and starting new sessions. Set HTTP_PROXY, HTTPS_PROXY, and NO_PROXY here to configure a proxy."
+// in the language the app shows.
+func RuntimeEnvHelp() string {
+	return Catalog.Say("runtimeEnvHelp", nil)
+}
+
+// RuntimeEnvHelp says "Passed when probing and starting new sessions. Set HTTP_PROXY, HTTPS_PROXY, and NO_PROXY here to configure a proxy."
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvHelp() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvHelp", nil)
+}
+
+// RuntimeEnvEmpty says "No custom environment variables."
+// in the language the app shows.
+func RuntimeEnvEmpty() string {
+	return Catalog.Say("runtimeEnvEmpty", nil)
+}
+
+// RuntimeEnvEmpty says "No custom environment variables."
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvEmpty() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvEmpty", nil)
+}
+
+// RuntimeEnvAdd says "Add variable"
+// in the language the app shows.
+func RuntimeEnvAdd() string {
+	return Catalog.Say("runtimeEnvAdd", nil)
+}
+
+// RuntimeEnvAdd says "Add variable"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvAdd() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvAdd", nil)
+}
+
+// RuntimeEnvKeyPlaceholder says "NAME"
+// in the language the app shows.
+func RuntimeEnvKeyPlaceholder() string {
+	return Catalog.Say("runtimeEnvKeyPlaceholder", nil)
+}
+
+// RuntimeEnvKeyPlaceholder says "NAME"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvKeyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvKeyPlaceholder", nil)
+}
+
+// RuntimeEnvValuePlaceholder says "value"
+// in the language the app shows.
+func RuntimeEnvValuePlaceholder() string {
+	return Catalog.Say("runtimeEnvValuePlaceholder", nil)
+}
+
+// RuntimeEnvValuePlaceholder says "value"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvValuePlaceholder() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvValuePlaceholder", nil)
+}
+
+// RuntimeEnvRemove says "Remove variable"
+// in the language the app shows.
+func RuntimeEnvRemove() string {
+	return Catalog.Say("runtimeEnvRemove", nil)
+}
+
+// RuntimeEnvRemove says "Remove variable"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvRemove() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvRemove", nil)
+}
+
+// RuntimeBinary says "Binary path"
+// in the language the app shows.
+func RuntimeBinary() string {
+	return Catalog.Say("runtimeBinary", nil)
+}
+
+// RuntimeBinary says "Binary path"
+// in the language of msgs.
+func (msgs Messages) RuntimeBinary() string {
+	return Catalog.Format(msgs.locale, "runtimeBinary", nil)
+}
+
+// RuntimeBinaryHelp says "Optional. Leave empty to find the executable in PATH."
+// in the language the app shows.
+func RuntimeBinaryHelp() string {
+	return Catalog.Say("runtimeBinaryHelp", nil)
+}
+
+// RuntimeBinaryHelp says "Optional. Leave empty to find the executable in PATH."
+// in the language of msgs.
+func (msgs Messages) RuntimeBinaryHelp() string {
+	return Catalog.Format(msgs.locale, "runtimeBinaryHelp", nil)
+}
+
+// RuntimeBinaryPlaceholder says "/path/to/binary"
+// in the language the app shows.
+func RuntimeBinaryPlaceholder() string {
+	return Catalog.Say("runtimeBinaryPlaceholder", nil)
+}
+
+// RuntimeBinaryPlaceholder says "/path/to/binary"
+// in the language of msgs.
+func (msgs Messages) RuntimeBinaryPlaceholder() string {
+	return Catalog.Format(msgs.locale, "runtimeBinaryPlaceholder", nil)
+}
+
+// RuntimeSave says "Save and reload"
+// in the language the app shows.
+func RuntimeSave() string {
+	return Catalog.Say("runtimeSave", nil)
+}
+
+// RuntimeSave says "Save and reload"
+// in the language of msgs.
+func (msgs Messages) RuntimeSave() string {
+	return Catalog.Format(msgs.locale, "runtimeSave", nil)
+}
+
+// RuntimeSaving says "Saving…"
+// in the language the app shows.
+func RuntimeSaving() string {
+	return Catalog.Say("runtimeSaving", nil)
+}
+
+// RuntimeSaving says "Saving…"
+// in the language of msgs.
+func (msgs Messages) RuntimeSaving() string {
+	return Catalog.Format(msgs.locale, "runtimeSaving", nil)
+}
+
+// RuntimeSaveNote says "Applies to new sessions and re-probes this runtime."
+// in the language the app shows.
+func RuntimeSaveNote() string {
+	return Catalog.Say("runtimeSaveNote", nil)
+}
+
+// RuntimeSaveNote says "Applies to new sessions and re-probes this runtime."
+// in the language of msgs.
+func (msgs Messages) RuntimeSaveNote() string {
+	return Catalog.Format(msgs.locale, "runtimeSaveNote", nil)
+}
+
+// RuntimeSaved says "Saved and reloaded"
+// in the language the app shows.
+func RuntimeSaved() string {
+	return Catalog.Say("runtimeSaved", nil)
+}
+
+// RuntimeSaved says "Saved and reloaded"
+// in the language of msgs.
+func (msgs Messages) RuntimeSaved() string {
+	return Catalog.Format(msgs.locale, "runtimeSaved", nil)
+}
+
+// RuntimeConfigLoading says "Loading runtime settings…"
+// in the language the app shows.
+func RuntimeConfigLoading() string {
+	return Catalog.Say("runtimeConfigLoading", nil)
+}
+
+// RuntimeConfigLoading says "Loading runtime settings…"
+// in the language of msgs.
+func (msgs Messages) RuntimeConfigLoading() string {
+	return Catalog.Format(msgs.locale, "runtimeConfigLoading", nil)
+}
+
+// RuntimeConfigOffline says "Machine is offline. Start its daemon to edit runtime settings."
+// in the language the app shows.
+func RuntimeConfigOffline() string {
+	return Catalog.Say("runtimeConfigOffline", nil)
+}
+
+// RuntimeConfigOffline says "Machine is offline. Start its daemon to edit runtime settings."
+// in the language of msgs.
+func (msgs Messages) RuntimeConfigOffline() string {
+	return Catalog.Format(msgs.locale, "runtimeConfigOffline", nil)
+}
+
+// RuntimeConfigUnsupported says "Update this machine’s daemon to edit runtime settings here."
+// in the language the app shows.
+func RuntimeConfigUnsupported() string {
+	return Catalog.Say("runtimeConfigUnsupported", nil)
+}
+
+// RuntimeConfigUnsupported says "Update this machine’s daemon to edit runtime settings here."
+// in the language of msgs.
+func (msgs Messages) RuntimeConfigUnsupported() string {
+	return Catalog.Format(msgs.locale, "runtimeConfigUnsupported", nil)
+}
+
+// RuntimeConfigLoadFailed says "Could not load runtime settings: {detail}"
+// in the language the app shows.
+func RuntimeConfigLoadFailed(detail string) string {
+	return Catalog.Say("runtimeConfigLoadFailed", map[string]any{"detail": detail})
+}
+
+// RuntimeConfigLoadFailed says "Could not load runtime settings: {detail}"
+// in the language of msgs.
+func (msgs Messages) RuntimeConfigLoadFailed(detail string) string {
+	return Catalog.Format(msgs.locale, "runtimeConfigLoadFailed", map[string]any{"detail": detail})
+}
+
+// RuntimeRetryLoad says "Retry"
+// in the language the app shows.
+func RuntimeRetryLoad() string {
+	return Catalog.Say("runtimeRetryLoad", nil)
+}
+
+// RuntimeRetryLoad says "Retry"
+// in the language of msgs.
+func (msgs Messages) RuntimeRetryLoad() string {
+	return Catalog.Format(msgs.locale, "runtimeRetryLoad", nil)
+}
+
+// RuntimeEnvCount says "{n, plural, one {# env} other {# env}}"
+// in the language the app shows.
+func RuntimeEnvCount(n int) string {
+	return Catalog.Say("runtimeEnvCount", map[string]any{"n": n})
+}
+
+// RuntimeEnvCount says "{n, plural, one {# env} other {# env}}"
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvCount(n int) string {
+	return Catalog.Format(msgs.locale, "runtimeEnvCount", map[string]any{"n": n})
+}
+
+// RuntimeBinaryBadge says "custom binary"
+// in the language the app shows.
+func RuntimeBinaryBadge() string {
+	return Catalog.Say("runtimeBinaryBadge", nil)
+}
+
+// RuntimeBinaryBadge says "custom binary"
+// in the language of msgs.
+func (msgs Messages) RuntimeBinaryBadge() string {
+	return Catalog.Format(msgs.locale, "runtimeBinaryBadge", nil)
+}
+
+// RuntimeUnsavedBadge says "edited"
+// in the language the app shows.
+func RuntimeUnsavedBadge() string {
+	return Catalog.Say("runtimeUnsavedBadge", nil)
+}
+
+// RuntimeUnsavedBadge says "edited"
+// in the language of msgs.
+func (msgs Messages) RuntimeUnsavedBadge() string {
+	return Catalog.Format(msgs.locale, "runtimeUnsavedBadge", nil)
+}
+
+// RuntimeEnvErrKeyEmpty says "Enter a variable name for every non-empty row."
+// in the language the app shows.
+func RuntimeEnvErrKeyEmpty() string {
+	return Catalog.Say("runtimeEnvErrKeyEmpty", nil)
+}
+
+// RuntimeEnvErrKeyEmpty says "Enter a variable name for every non-empty row."
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvErrKeyEmpty() string {
+	return Catalog.Format(msgs.locale, "runtimeEnvErrKeyEmpty", nil)
+}
+
+// RuntimeEnvErrKeyInvalid says "Variable name “{name}” cannot contain spaces or “=”."
+// in the language the app shows.
+func RuntimeEnvErrKeyInvalid(name string) string {
+	return Catalog.Say("runtimeEnvErrKeyInvalid", map[string]any{"name": name})
+}
+
+// RuntimeEnvErrKeyInvalid says "Variable name “{name}” cannot contain spaces or “=”."
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvErrKeyInvalid(name string) string {
+	return Catalog.Format(msgs.locale, "runtimeEnvErrKeyInvalid", map[string]any{"name": name})
+}
+
+// RuntimeEnvErrKeyDuplicate says "Duplicate variable name “{name}”."
+// in the language the app shows.
+func RuntimeEnvErrKeyDuplicate(name string) string {
+	return Catalog.Say("runtimeEnvErrKeyDuplicate", map[string]any{"name": name})
+}
+
+// RuntimeEnvErrKeyDuplicate says "Duplicate variable name “{name}”."
+// in the language of msgs.
+func (msgs Messages) RuntimeEnvErrKeyDuplicate(name string) string {
+	return Catalog.Format(msgs.locale, "runtimeEnvErrKeyDuplicate", map[string]any{"name": name})
 }

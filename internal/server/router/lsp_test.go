@@ -33,6 +33,8 @@ func saveServiceHooks(t *testing.T) {
 	prevSendInterrupt := service.SendInterrupt
 	prevCloseSession := service.CloseSession
 	prevSetSessionConfig := service.SetSessionConfig
+	prevGetRuntimeConfigs := service.GetRuntimeConfigs
+	prevUpdateRuntimeConfig := service.UpdateRuntimeConfig
 	prevListDirectories := service.ListDirectories
 	prevReadFile := service.ReadFile
 	prevGitStatus := service.GitStatus
@@ -56,6 +58,8 @@ func saveServiceHooks(t *testing.T) {
 		service.SendInterrupt = prevSendInterrupt
 		service.CloseSession = prevCloseSession
 		service.SetSessionConfig = prevSetSessionConfig
+		service.GetRuntimeConfigs = prevGetRuntimeConfigs
+		service.UpdateRuntimeConfig = prevUpdateRuntimeConfig
 		service.ListDirectories = prevListDirectories
 		service.ReadFile = prevReadFile
 		service.GitStatus = prevGitStatus

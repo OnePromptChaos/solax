@@ -584,13 +584,10 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 		}
 		return tabInfo{title: locales.NavBots(), svg: icon.Bot}
 	case p == route.Projects:
-		if q.Get("new") != "" {
-			return tabInfo{title: locales.NewProject(), svg: icon.Folder}
-		}
 		if id := q.Get("id"); id != "" {
 			for _, pr := range sh.rem.Projects() {
 				if pr.ID == id {
-					return tabInfo{title: pr.Name, svg: icon.Folder}
+					return tabInfo{title: sh.rem.ProjectLabel(pr), svg: icon.Folder}
 				}
 			}
 		}

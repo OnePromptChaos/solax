@@ -47,7 +47,6 @@ func Build(opts Options) ([]agent.Runtime, error) {
 			bin = fallbackBin
 		}
 		return bin, proc.Env{
-			Proxy:  rc.Proxy,
 			Bypass: slices.Clone(opts.Bypass),
 			Vars:   rc.Env,
 		}

@@ -326,7 +326,7 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 							ui.Column().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 								ui.Text(locales.ProjectsEmpty()).Style(theme.FontSize(15), s.FontWeight(500), s.TextColor(theme.TextMuted), s.TextAlign(s.Center))
 								widget.Button(locales.ProjectAdd(), widget.PrimaryButton, false, func() {
-									p.open(route.NewProject)
+									p.OpenAddDialog("")
 								})
 							})
 						default:

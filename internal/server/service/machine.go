@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -244,6 +245,14 @@ func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
 	return model.Read.ListMachines(ctx, a.OwnerID)
 }
 
+var GetRuntimeConfigs = func(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	return protocol.MachineRuntimeConfigs{}, errs.ErrUnavailable
+}
+
+var UpdateRuntimeConfig = func(ctx context.Context, machineID string, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	return protocol.UpdateRuntimeConfigResponse{}, errs.ErrUnavailable
+}
+
 var ListDirectories = func(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 	return protocol.DirectoryList{}, errs.ErrUnavailable
 }
@@ -282,6 +291,72 @@ var LSPSymbols = func(ctx context.Context, machineID string, req protocol.LSPDoc
 
 var LSPDiagnostics = func(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
 	return protocol.LSPDiagnosticsResult{}, errs.ErrUnavailable
+}
+
+func MachineRuntimeConfigs(ctx context.Context, a model.Actor, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	var empty protocol.MachineRuntimeConfigs
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	return GetRuntimeConfigs(ctx, m.ID)
+}
+
+func UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor, machineID string, runtimeKind protocol.Kind, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	var empty protocol.UpdateRuntimeConfigResponse
+	if err := requireHuman(a); err != nil {
+		return empty, err
+	}
+	m, err := model.Read.GetMachine(ctx, machineID)
+	if err != nil {
+		return empty, err
+	}
+	if err := owned(a, m.OwnerID); err != nil {
+		return empty, err
+	}
+	if m.State != model.MachineApproved {
+		return empty, errs.ErrForbidden
+	}
+	kind := strings.TrimSpace(string(runtimeKind))
+	if !localconfig.ValidRuntimeName(kind) {
+		return empty, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, runtimeKind)
+	}
+	if len(req.Binary) > 4096 {
+		return empty, fmt.Errorf("%w: binary path is too long", errs.ErrInvalid)
+	}
+	for k, v := range req.Env {
+		if !localconfig.ValidEnvKey(k) {
+			return empty, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
+		}
+		if !localconfig.ValidEnvValue(v) {
+			return empty, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
+		}
+	}
+	if !m.Online {
+		return empty, errs.ErrUnavailable
+	}
+	req.Runtime = protocol.Kind(kind)
+	req.Binary = strings.TrimSpace(req.Binary)
+	res, err := UpdateRuntimeConfig(ctx, m.ID, req)
+	if err != nil {
+		return empty, err
+	}
+	if err := RuntimesChanged(ctx, m.ID, res.Runtimes); err != nil {
+		return empty, err
+	}
+	return res, nil
 }
 
 func MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {

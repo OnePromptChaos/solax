@@ -93,13 +93,13 @@ solax daemon restart
 
 The base name of the binary becomes the runtime name (must match `^[a-z][a-z0-9-]{0,31}$`). After the restart, check `solax machine list`. Run the fork directly with `solax chat --project demo --runtime mycc` or select `--runtime mycc` when you add a bot on that machine. The binary must accept the Claude Code `--plugin-dir` option to load Solax skills.
 
-## Per-runtime proxy, binary, and environment overrides
+## Per-runtime startup environment and binary overrides
 
-Use `solax set runtime` or `[runtimes.config.<kind>]` in `~/.solax/config.toml` to configure a proxy (`http://`, `https://`, `socks5://`, `socks5h://`, or `direct`), binary path override, or extra environment variables for one runtime on that machine, then run `solax daemon reload`.
+Edit a machine's runtimes in Desktop under **Settings → Machines → `<Machine>` → Coding runtimes** (saves to the daemon's `config.toml` and reloads automatically), or use `solax set runtime` / `[runtimes.config.<kind>]` in `~/.solax/config.toml` and run `solax daemon reload`.
 
 ```bash
-solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
-solax set runtime claude --proxy direct
+solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --env HTTP_PROXY=http://127.0.0.1:7890
+solax set runtime claude --env HTTPS_PROXY=
 solax daemon reload
 ```
 

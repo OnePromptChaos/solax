@@ -30,6 +30,8 @@ func New(daemon http.Handler, acp *desktop.Server) *gin.Engine {
 	machines.GET("", controller.ListMachines)
 	machines.POST("", middleware.RequireKind(auth.KindClient), controller.RegisterMachine)
 	machines.POST("/approve", middleware.RequireKind(auth.KindClient), controller.ApproveMachine)
+	machines.GET("/:machine/runtimes", middleware.RequireKind(auth.KindClient), controller.MachineRuntimeConfigs)
+	machines.PUT("/:machine/runtimes/:runtime", middleware.RequireKind(auth.KindClient), controller.UpdateMachineRuntimeConfig)
 	machines.POST("/:machine/directories", middleware.RequireKind(auth.KindClient), controller.MachineDirectories)
 	machines.POST("/:machine/file", middleware.RequireKind(auth.KindClient), controller.MachineFile)
 	machines.POST("/:machine/git/status", middleware.RequireKind(auth.KindClient), controller.MachineGitStatus)

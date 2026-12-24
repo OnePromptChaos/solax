@@ -17,20 +17,20 @@ func envMap(env []string) map[string]string {
 	return m
 }
 
-func TestEnvBuildProxyAndBypass(t *testing.T) {
+func TestEnvBuildPrecedenceAndNoProxyBypass(t *testing.T) {
 	base := []string{
 		"HOME=/home/work",
 		"HTTP_PROXY=http://old:1",
-		"https_proxy=http://old:2",
 		"NO_PROXY=.corp.local",
 		"FOO=base",
 	}
 	e := Env{
-		Proxy:  "socks5://user:pass@10.12.200.130:8504",
 		Bypass: []string{"10.0.1.5"},
 		Vars: map[string]string{
-			"FOO":      "runtime",
-			"NO_PROXY": "10.0.0.0/8",
+			"HTTP_PROXY":  "http://127.0.0.1:7890",
+			"HTTPS_PROXY": "http://127.0.0.1:7890",
+			"FOO":         "runtime",
+			"NO_PROXY":    "10.0.0.0/8",
 		},
 	}
 	extra := map[string]string{
@@ -43,11 +43,8 @@ func TestEnvBuildProxyAndBypass(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 	m := envMap(got)
-	wantProxy := "socks5://user:pass@10.12.200.130:8504"
-	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
-		if m[k] != wantProxy {
-			t.Errorf("%s = %q, want %q", k, m[k], wantProxy)
-		}
+	if m["HTTP_PROXY"] != "http://127.0.0.1:7890" || m["HTTPS_PROXY"] != "http://127.0.0.1:7890" {
+		t.Errorf("proxy vars = (%q, %q)", m["HTTP_PROXY"], m["HTTPS_PROXY"])
 	}
 	wantNoProxy := "localhost,127.0.0.1,::1,10.0.1.5,10.0.1.9,.corp.local,10.0.0.0/8"
 	for _, k := range []string{"NO_PROXY", "no_proxy"} {
@@ -63,62 +60,35 @@ func TestEnvBuildProxyAndBypass(t *testing.T) {
 	}
 }
 
-func TestEnvBuildDirectStripsProxy(t *testing.T) {
+func TestEnvBuildEmptyVarOverridesInherited(t *testing.T) {
 	base := []string{
 		"HOME=/home/work",
-		"HTTP_PROXY=http://old:1",
-		"http_proxy=http://old:1",
-		"HTTPS_PROXY=http://old:1",
-		"https_proxy=http://old:1",
-		"ALL_PROXY=socks5://old:1",
-		"all_proxy=socks5://old:1",
-		"NO_PROXY=localhost",
-		"no_proxy=localhost",
+		"HTTPS_PROXY=http://inherited:8080",
 	}
-	got, err := (Env{Proxy: "direct"}).Build(base, nil)
+	got, err := (Env{Vars: map[string]string{"HTTPS_PROXY": ""}}).Build(base, nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 	m := envMap(got)
-	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
-		if _, ok := m[k]; ok {
-			t.Errorf("direct kept %s=%q", k, m[k])
-		}
+	if m["HTTPS_PROXY"] != "" {
+		t.Errorf("HTTPS_PROXY = %q, want empty override", m["HTTPS_PROXY"])
 	}
-	if m["HOME"] != "/home/work" {
-		t.Errorf("HOME = %q, want /home/work", m["HOME"])
+	if _, ok := m["NO_PROXY"]; ok {
+		t.Errorf("empty HTTPS_PROXY should not inject NO_PROXY, got %q", m["NO_PROXY"])
 	}
 }
 
-func TestEnvBuildVarsProxyProtectsBypass(t *testing.T) {
-	base := []string{"HOME=/home/work"}
-	e := Env{
-		Bypass: []string{"10.0.1.5"},
-		Vars:   map[string]string{"ALL_PROXY": "socks5://10.12.200.130:8504"},
+func TestBypassHost(t *testing.T) {
+	cases := map[string]string{
+		"http://10.0.1.5:8740":   "10.0.1.5",
+		"https://solax.corp:443": "solax.corp",
+		"127.0.0.1:8740":         "127.0.0.1",
+		"":                       "",
 	}
-	got, err := e.Build(base, map[string]string{"SOLAX_SERVER": "http://10.0.1.9:8740"})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	m := envMap(got)
-	if m["ALL_PROXY"] != "socks5://10.12.200.130:8504" {
-		t.Errorf("ALL_PROXY = %q", m["ALL_PROXY"])
-	}
-	wantNoProxy := "localhost,127.0.0.1,::1,10.0.1.5,10.0.1.9"
-	for _, k := range []string{"NO_PROXY", "no_proxy"} {
-		if m[k] != wantNoProxy {
-			t.Errorf("%s = %q, want %q", k, m[k], wantNoProxy)
+	for in, want := range cases {
+		if got := BypassHost(in); got != want {
+			t.Errorf("BypassHost(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestEnvBuildRejectsInvalidProxy(t *testing.T) {
-	_, err := (Env{Proxy: "ftp://user:secret@127.0.0.1:21"}).Build(nil, nil)
-	if err == nil {
-		t.Fatal("expected error for invalid proxy")
-	}
-	if strings.Contains(err.Error(), "secret") {
-		t.Fatalf("error leaked credentials: %v", err)
 	}
 }
 
@@ -145,14 +115,16 @@ func TestEnvSubprocessVersionStdoutStart(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fake-agent")
-	writeScript(t, bin, "#!/bin/sh\necho \"$HTTPS_PROXY|$ALL_PROXY|$NO_PROXY|$CUSTOM_VAR\"\n")
+	writeScript(t, bin, "#!/bin/sh\necho \"$HTTPS_PROXY|$NO_PROXY|$CUSTOM_VAR\"\n")
 
 	env := Env{
-		Proxy:  "socks5://u:p@10.12.200.130:8504",
 		Bypass: []string{"10.0.1.5"},
-		Vars:   map[string]string{"CUSTOM_VAR": "from-runtime"},
+		Vars: map[string]string{
+			"HTTPS_PROXY": "http://127.0.0.1:7890",
+			"CUSTOM_VAR":  "from-runtime",
+		},
 	}
-	want := "socks5://u:p@10.12.200.130:8504|socks5://u:p@10.12.200.130:8504|localhost,127.0.0.1,::1,10.0.1.5|from-runtime"
+	want := "http://127.0.0.1:7890|localhost,127.0.0.1,::1,10.0.1.5|from-runtime"
 
 	v, err := env.Version(t.Context(), bin)
 	if err != nil {
@@ -182,7 +154,7 @@ func TestEnvSubprocessVersionStdoutStart(t *testing.T) {
 	if code, _ := p.Wait(); code != 0 {
 		t.Fatalf("exit code = %d", code)
 	}
-	wantStart := "socks5://u:p@10.12.200.130:8504|socks5://u:p@10.12.200.130:8504|localhost,127.0.0.1,::1,10.0.1.5|from-session"
+	wantStart := "http://127.0.0.1:7890|localhost,127.0.0.1,::1,10.0.1.5|from-session"
 	if got := strings.TrimSpace(string(b)); got != wantStart {
 		t.Fatalf("Start stdout = %q, want %q", got, wantStart)
 	}

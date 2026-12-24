@@ -397,6 +397,55 @@ func (c *conn) call(ctx context.Context, method string, params, result any) erro
 	return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
 }
 
+func (h *Hub) GetRuntimeConfigs(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	var out protocol.MachineRuntimeConfigs
+	c, err := h.connection(machineID)
+	if err != nil {
+		return out, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.GetRuntimeConfigs, struct{}{}, &out)
+	if err == nil {
+		if out.Runtimes == nil {
+			out.Runtimes = map[protocol.Kind]protocol.RuntimeConfig{}
+		}
+		return out, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeMethodNotFound:
+			return out, errors.ErrUnsupported
+		case acp.ErrorCodeInvalidParams:
+			return out, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
+		}
+	}
+	return out, errs.ErrUnavailable
+}
+
+func (h *Hub) UpdateRuntimeConfig(ctx context.Context, machineID string, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	var out protocol.UpdateRuntimeConfigResponse
+	c, err := h.connection(machineID)
+	if err != nil {
+		return out, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err = c.call(ctx, acprpc.UpdateRuntimeConfig, req, &out)
+	if err == nil {
+		return out, nil
+	}
+	if e, ok := errors.AsType[*acprpc.Error](err); ok {
+		switch e.Code {
+		case acp.ErrorCodeMethodNotFound:
+			return out, errors.ErrUnsupported
+		case acp.ErrorCodeInvalidParams:
+			return out, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
+		}
+	}
+	return out, errs.ErrUnavailable
+}
+
 func (h *Hub) ListDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
 	var list protocol.DirectoryList
 	c, err := h.connection(machineID)

@@ -63,3 +63,21 @@ func TestArchiveSurvivesBotRemoval(t *testing.T) {
 		t.Fatalf("archive lost its original session after removing bots: %+v", got)
 	}
 }
+
+func TestProjectLabel(t *testing.T) {
+	s := New(func(fn func()) { fn() })
+	p1 := protocol.Project{ID: "prj_1", Name: "solax", MachineID: "m1", Machine: "mac"}
+	p2 := protocol.Project{ID: "prj_2", Name: "solax", MachineID: "m2", Machine: "dgx"}
+	p3 := protocol.Project{ID: "prj_3", Name: "unique", MachineID: "m1", Machine: "mac"}
+	s.Seed(Snapshot{Projects: []protocol.Project{p1, p2, p3}})
+
+	if got := s.ProjectLabel(p3); got != "unique" {
+		t.Fatalf("ProjectLabel(unique) = %q, want unique", got)
+	}
+	if got := s.ProjectLabel(p1); got != "solax · mac" {
+		t.Fatalf("ProjectLabel(p1) = %q, want solax · mac", got)
+	}
+	if got := s.ProjectLabel(p2); got != "solax · dgx" {
+		t.Fatalf("ProjectLabel(p2) = %q, want solax · dgx", got)
+	}
+}

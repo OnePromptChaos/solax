@@ -16,6 +16,23 @@ func ListMachines(c *gin.Context) {
 	reply(c, http.StatusOK, mapAll(ms, wireMachine), err)
 }
 
+func MachineRuntimeConfigs(c *gin.Context) {
+	res, err := service.MachineRuntimeConfigs(c.Request.Context(), middleware.Actor(c), c.Param("machine"))
+	c.Header("Cache-Control", "no-store")
+	reply(c, http.StatusOK, res, err)
+}
+
+func UpdateMachineRuntimeConfig(c *gin.Context) {
+	var req protocol.UpdateRuntimeConfigRequest
+	c.Header("Cache-Control", "no-store")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
+	if !bind(c, &req) {
+		return
+	}
+	res, err := service.UpdateMachineRuntimeConfig(c.Request.Context(), middleware.Actor(c), c.Param("machine"), protocol.Kind(c.Param("runtime")), req)
+	reply(c, http.StatusOK, res, err)
+}
+
 func MachineDirectories(c *gin.Context) {
 	var req protocol.DirectoryRequest
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)

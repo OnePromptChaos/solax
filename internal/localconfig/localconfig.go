@@ -14,7 +14,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/austiecodes/solax/internal/locale"
-	"github.com/austiecodes/solax/internal/netproxy"
 )
 
 const EnvHome = "SOLAX_HOME"
@@ -58,13 +57,11 @@ type Config struct {
 
 type Runtimes struct {
 	ClaudeCompatible []string                 `toml:"claude_compatible,omitempty" json:"claude_compatible,omitempty"`
-	Proxy            string                   `toml:"proxy,omitempty" json:"proxy,omitempty"`
 	Config           map[string]RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
 }
 
 type RuntimeConfig struct {
 	Binary string            `toml:"binary,omitempty" json:"binary,omitempty"`
-	Proxy  string            `toml:"proxy,omitempty" json:"proxy,omitempty"`
 	Env    map[string]string `toml:"env,omitempty" json:"env,omitempty"`
 }
 
@@ -72,18 +69,22 @@ var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
 
+func ValidEnvKey(key string) bool {
+	return key != "" && !strings.ContainsAny(key, "=\x00 \t\r\n")
+}
+
+func ValidEnvValue(value string) bool {
+	return !strings.ContainsRune(value, '\x00')
+}
+
 func (c RuntimeConfig) IsZero() bool {
-	return strings.TrimSpace(c.Binary) == "" && strings.TrimSpace(c.Proxy) == "" && len(c.Env) == 0
+	return strings.TrimSpace(c.Binary) == "" && len(c.Env) == 0
 }
 
 func (r Runtimes) Resolve(kind string) RuntimeConfig {
 	rc := r.Config[kind]
 	out := RuntimeConfig{
 		Binary: strings.TrimSpace(rc.Binary),
-		Proxy:  strings.TrimSpace(rc.Proxy),
-	}
-	if out.Proxy == "" {
-		out.Proxy = strings.TrimSpace(r.Proxy)
 	}
 	if len(rc.Env) > 0 {
 		out.Env = maps.Clone(rc.Env)
@@ -92,20 +93,17 @@ func (r Runtimes) Resolve(kind string) RuntimeConfig {
 }
 
 func (r Runtimes) Validate() error {
-	if err := netproxy.Validate(r.Proxy); err != nil {
-		return fmt.Errorf("runtimes.proxy: %w", err)
-	}
 	for _, name := range slices.Sorted(maps.Keys(r.Config)) {
 		if !ValidRuntimeName(name) {
 			return fmt.Errorf("runtimes.config.%s: runtime name must match %s", name, runtimeNameRE)
 		}
 		rc := r.Config[name]
-		if err := netproxy.Validate(rc.Proxy); err != nil {
-			return fmt.Errorf("runtimes.config.%s.proxy: %w", name, err)
-		}
 		for _, k := range slices.Sorted(maps.Keys(rc.Env)) {
-			if k == "" || strings.ContainsRune(k, '=') {
+			if !ValidEnvKey(k) {
 				return fmt.Errorf("runtimes.config.%s.env: invalid variable name %q", name, k)
+			}
+			if !ValidEnvValue(rc.Env[k]) {
+				return fmt.Errorf("runtimes.config.%s.env.%s: invalid value", name, k)
 			}
 		}
 	}

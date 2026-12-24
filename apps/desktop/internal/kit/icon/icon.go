@@ -52,6 +52,7 @@ var (
 	Minus       = load("f7-minus")
 	Close       = load("f7-xmark")
 	Folder      = load("f7-folder")
+	FolderPlus  = load("folder-plus")
 	GitBranch   = load("git-branch")
 	CollapseAll = load("collapse-all")
 	All         = load("f7-square-grid-2x2")

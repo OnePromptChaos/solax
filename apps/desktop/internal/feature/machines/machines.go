@@ -20,20 +20,40 @@ import (
 )
 
 type Page struct {
-	rem     *remote.State
-	confirm *widget.Confirm
-	open    func(loc string)
-	code    *ui.Signal[string]
-	embID   *ui.Signal[string]
+	rem        *remote.State
+	confirm    *widget.Confirm
+	open       func(loc string)
+	addProject func(machineID string)
+	code       *ui.Signal[string]
+	embID      *ui.Signal[string]
+	rtCfg      *runtimeConfigState
 }
 
 func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
-	return &Page{rem: rem, confirm: confirm, open: open, code: ui.NewSignal(""), embID: ui.NewSignal("")}
+	return &Page{
+		rem:     rem,
+		confirm: confirm,
+		open:    open,
+		code:    ui.NewSignal(""),
+		embID:   ui.NewSignal(""),
+		rtCfg:   newRuntimeConfigState(),
+	}
+}
+
+func (p *Page) SetAddProject(fn func(machineID string)) {
+	p.addProject = fn
+}
+
+func (p *Page) openAddProject(machineID string) {
+	if p.addProject != nil {
+		p.addProject(machineID)
+	}
 }
 
 func (p *Page) Reset() {
 	p.code.Set("")
 	p.embID.Set("")
+	p.rtCfg.reset()
 }
 
 type syncKey struct {
@@ -299,12 +319,25 @@ const (
 	pathW  = 220
 )
 
+type machineSyncKey struct {
+	rev    uint64
+	id     string
+	online bool
+	state  protocol.MachineState
+}
+
 func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 	machine := func() protocol.Machine {
 		_ = rev.Get()
 		m, _ := find(p.rem.Machines(), id)
 		return m
 	}
+	ui.Watch(func() machineSyncKey {
+		m := machine()
+		return machineSyncKey{rev: rev.Get(), id: m.ID, online: m.Online, state: m.State}
+	}, func(_, _ machineSyncKey) {
+		p.syncRuntimeConfigs(machine())
+	})
 	narrow := ui.NewMemo(widget.Narrow)
 	renderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Machine, TitleFunc: func() string { return machine().Name },
@@ -329,12 +362,26 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 	}, func() {
 		ui.Dynamic(func() {
 			m := machine()
-			widget.Section("clis", widget.SectionSpec{Title: locales.FieldAgentCLIs(), Count: text.Count(len(m.Runtimes)), Note: locales.MachineCLIsNote()}, func() {
+			var clisActions func()
+			if m.State == protocol.MachineApproved && m.Online {
+				clisActions = func() {
+					widget.IconButton(icon.Reload, locales.Refresh(), func() {
+						p.rem.ReloadSetup()
+						p.loadRuntimeConfigs(m.ID)
+					})
+				}
+			}
+			widget.Section("clis", widget.SectionSpec{
+				Title:   locales.FieldAgentCLIs(),
+				Count:   text.Count(len(m.Runtimes)),
+				Note:    locales.MachineCLIsNote(),
+				Actions: clisActions,
+			}, func() {
 				if len(m.Runtimes) == 0 {
 					widget.Note(locales.RuntimesNotReported())
 				}
 				for _, pr := range m.Runtimes {
-					cliRow(pr)
+					p.cliRow(m, pr)
 				}
 			})
 
@@ -356,7 +403,14 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 			})
 
 			projects := p.projectsOn(id)
-			widget.Section("projects", widget.SectionSpec{Title: locales.NavProjects(), Count: text.Count(len(projects)), Note: locales.MachineProjectsNote()}, func() {
+			widget.Section("projects", widget.SectionSpec{
+				Title: locales.NavProjects(), Count: text.Count(len(projects)), Note: locales.MachineProjectsNote(),
+				Actions: func() {
+					if m.State == protocol.MachineApproved {
+						widget.Button(locales.NewProjectHere(), widget.PlainButton, false, func() { p.openAddProject(m.ID) })
+					}
+				},
+			}, func() {
 				if len(projects) == 0 {
 					widget.Note(locales.MachineNoProjects())
 				}
@@ -373,21 +427,6 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 				})
 			}
 		})
-	})
-}
-
-func cliRow(pr protocol.RuntimeProbe) {
-	ui.Row().Key(string(pr.Kind)).Style(s.Gap(12), s.Align(s.Center), s.MinHeight(46), s.Padding(0, widget.SectionPad)).Children(func() {
-		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
-		ui.Text(string(pr.Kind)).Style(s.Width(80), s.NoShrink(true), theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
-		note := []s.Attr{theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
-		if pr.OK {
-			ui.Text(pr.Version).Selectable().Style(append(note, s.Font("monospace"), theme.FontSize(12))...)
-			widget.Chip(locales.RuntimeReady(), widget.MarkGood)
-			return
-		}
-		ui.Text(pr.Problem).Selectable().Style(note...)
-		widget.Chip(locales.RuntimeNotAvailable(), widget.MarkBad)
 	})
 }
 

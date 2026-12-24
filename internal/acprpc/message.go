@@ -14,6 +14,8 @@ const (
 	Version                                = "2.0"
 	AgentBusy                acp.ErrorCode = -32050
 	RuntimesChanged                        = "_solax/runtimes"
+	GetRuntimeConfigs                      = "_solax/get_runtime_configs"
+	UpdateRuntimeConfig                    = "_solax/update_runtime_config"
 	ListDirectories                        = "_solax/list_directories"
 	ReadFile                               = "_solax/read_file"
 	GitStatus                              = "_solax/git_status"

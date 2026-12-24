@@ -167,29 +167,27 @@ claude_compatible = [
 ]
 ```
 
-### 运行时代理与环境变量
+### 运行时启动环境变量与二进制覆盖
 
-可以在本机 `~/.solax/config.toml`（权限 `0600`）中，或通过 `solax set runtime` 为任意运行时单独配置代理、自定义二进制路径和环境变量，而不影响守护进程自身或其他运行时：
+可以为每台机器的守护进程持有的任意运行时单独配置启动环境变量和自定义二进制路径，而不影响守护进程自身或其他运行时。可以直接在桌面端的 **设置 › 机器 › 对应机器 › 编码运行时** 中点击运行时展开编辑并自动保存重载，或在该机器上通过 `~/.solax/config.toml`（权限 `0600`）与 `solax set runtime` 配置：
 
 ```bash
-solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
-solax set runtime claude --proxy direct
+solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --env HTTP_PROXY=http://127.0.0.1:7890
+solax set runtime claude --env HTTPS_PROXY=
 solax daemon reload
 ```
 
 ```toml
-[runtimes]
-proxy = "http://127.0.0.1:7890"   # 可选：所有运行时的默认代理
-
 [runtimes.config.agy]
 binary = "~/bin/agy-wrap"         # 可选：覆盖二进制路径
-proxy = "socks5://user:pass@10.12.200.130:8504"
 
 [runtimes.config.agy.env]
+HTTP_PROXY = "http://127.0.0.1:7890"
+HTTPS_PROXY = "http://127.0.0.1:7890"
 NO_PROXY = "10.0.0.0/8"
 ```
 
-启用代理后，Solax 会在探测（版本与模型列表）和会话运行中统一注入 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`（含小写变体），并自动将回环地址与 Solax 服务器地址加入 `NO_PROXY`。设为 `proxy = "direct"` 可清除从宿主机继承的代理变量。`solax config` 会自动脱敏代理账密和敏感环境变量。
+配置的环境变量会在运行时探测（版本与模型列表）和新启动会话中生效。当设置了 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY` 时，Solax 会自动将回环地址与 Solax 服务器地址加入 `NO_PROXY`。将某个变量设为空字符串可覆盖从宿主机继承的值。`solax config` 会自动脱敏代理账密和敏感环境变量。
 
 ## 语言
 

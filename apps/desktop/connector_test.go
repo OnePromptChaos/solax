@@ -157,9 +157,6 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.NewBot)
 	tt.ClickAt(textField(botName).Bounds.Center())
 	tt.Type("writer")
-	open(route.NewProject)
-	tt.ClickAt(textField(projectName).Bounds.Center())
-	tt.Type("api")
 	open(route.Machines)
 	click(code)
 	tt.Type("ABCD")
@@ -172,10 +169,6 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.NewBot)
 	if got := textField(botName).Value; got != "writer" {
 		t.Fatalf("new bot name = %q before the switch", got)
-	}
-	open(route.NewProject)
-	if got := textField(projectName).Value; got != "api" {
-		t.Fatalf("new project name = %q before the switch", got)
 	}
 	open(route.Machines)
 	if value(code) != "ABCD" {
@@ -209,10 +202,6 @@ func TestSwitchResetsPages(t *testing.T) {
 	if got := textField(botName).Value; got != "" {
 		t.Fatalf("new bot name = %q after the switch", got)
 	}
-	open(route.NewProject)
-	if got := textField(projectName).Value; got != "" {
-		t.Fatalf("new project name = %q after the switch", got)
-	}
 	open(route.Machines)
 	if value(code) != "" {
 		t.Fatalf("pair code = %q after the switch", value(code))
@@ -226,6 +215,25 @@ func TestSwitchResetsPages(t *testing.T) {
 	open(route.SettingsSection(route.SettingsServer))
 	if value("local") != work.Name || value(url) != work.Server {
 		t.Fatalf("settings show %q at %q after the switch", value("local"), value(url))
+	}
+	click(locales.Close())
+	click(locales.NewProject())
+	tt.ClickAt(textField(projectName).Bounds.Center())
+	tt.Type("api")
+	if got := textField(projectName).Value; got != "api" {
+		t.Fatalf("new project name = %q before switch", got)
+	}
+	if err := cn.profiles.Use(home.Name); err != nil {
+		t.Fatal(err)
+	}
+	cn.switchProfile(home.Name, home.Server)
+	tt.Frame()
+	if tt.HasText(locales.ProjectBrowsePlaces()) {
+		t.Fatalf("add project dialog stayed open after switch: %q", tt.Texts())
+	}
+	click(locales.NewProject())
+	if got := textField(projectName).Value; got != "" {
+		t.Fatalf("new project name = %q after switch", got)
 	}
 }
 

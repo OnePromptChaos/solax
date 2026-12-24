@@ -289,36 +289,35 @@ Install `agy` on the daemon machine. Start a session directly with
 `solax bot add worker --runtime agy`. The runtime supports text prompts
 and interrupts. It rejects image input.
 
-### Runtime proxy and environment overrides
+### Runtime startup environment and binary overrides
 
-You can configure a proxy, custom binary path, or extra environment
-variables for any runtime on a machine in `~/.solax/config.toml` (mode
-`0600`), or with `solax set runtime`.
+You can configure startup environment variables and an optional custom binary
+path for any runtime held by a machine's daemon. Edit them directly in the
+Desktop app under **Settings → Machines → `<Machine>` → Coding runtimes**
+(click a runtime to expand, edit, and save/reload), or on the machine in
+`~/.solax/config.toml` (mode `0600`) with `solax set runtime`:
 
 ```bash
-solax set runtime agy --proxy socks5://user:pass@10.12.200.130:8504
-solax set runtime claude --proxy direct
+solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --env HTTP_PROXY=http://127.0.0.1:7890
+solax set runtime claude --env HTTPS_PROXY=
 solax daemon reload
 ```
 
 ```toml
-[runtimes]
-proxy = "http://127.0.0.1:7890"   # optional default proxy for all runtimes
-
 [runtimes.config.agy]
 binary = "~/bin/agy-wrap"         # optional binary path override
-proxy = "socks5://user:pass@10.12.200.130:8504"
 
 [runtimes.config.agy.env]
+HTTP_PROXY = "http://127.0.0.1:7890"
+HTTPS_PROXY = "http://127.0.0.1:7890"
 NO_PROXY = "10.0.0.0/8"
 ```
 
-When a proxy is active, Solax sets `HTTP_PROXY`, `HTTPS_PROXY`,
-`ALL_PROXY` (and lowercase variants) for both probing and sessions, and
-adds loopback addresses plus the Solax server host to `NO_PROXY`. Use
-`proxy = "direct"` to clear inherited host proxy variables for one
-runtime. `solax config` masks proxy credentials and sensitive
-environment values.
+Configured variables apply to both runtime probing and newly started sessions.
+When `HTTP_PROXY`, `HTTPS_PROXY`, or `ALL_PROXY` is set, Solax automatically
+keeps loopback addresses and the Solax server host in `NO_PROXY`. Setting a
+variable to an empty string overrides an inherited host value. `solax config`
+masks proxy credentials and sensitive environment values.
 
 ## Docker
 

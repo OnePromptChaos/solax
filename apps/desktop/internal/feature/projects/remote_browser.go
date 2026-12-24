@@ -177,13 +177,15 @@ type folderBrowser struct {
 	cursor   *ui.Signal[int]
 	redraw   *ui.Signal[int]
 
-	cache   map[string]directoryCache
-	history []string
-	future  []string
-	recent  recentFolders
-	request uint64
-	slow    func()
-	onUse   func(string)
+	cache    map[string]directoryCache
+	history  []string
+	future   []string
+	recent   recentFolders
+	request  uint64
+	slow     func()
+	ctx      *ui.Context
+	onUse    func(string)
+	onChange func(string)
 }
 
 func newFolderBrowser(rem *remote.State, store *local.Store) *folderBrowser {
@@ -228,6 +230,29 @@ func (b *folderBrowser) Open(machineID, path string, onUse func(string)) {
 	if machine.ID == "" {
 		return
 	}
+	b.onUse = onUse
+	b.openTarget(machine.ID, path)
+	b.open.Set(true)
+}
+
+func (b *folderBrowser) openTarget(machineID, path string) {
+	machine := protocol.Machine{}
+	for _, candidate := range b.rem.Machines() {
+		if candidate.ID == machineID {
+			machine = candidate
+			break
+		}
+	}
+	if machine.ID == "" {
+		b.stopLoading()
+		b.machine.Set("")
+		b.cwd.Set("")
+		b.selected.Set("")
+		b.entries.Set(nil)
+		b.hasMore.Set(false)
+		b.touch()
+		return
+	}
 	path = browserPath(machine, path)
 	b.machine.Set(machine.ID)
 	b.cwd.Set(path)
@@ -236,20 +261,41 @@ func (b *folderBrowser) Open(machineID, path string, onUse func(string)) {
 	b.cursor.Set(-1)
 	b.history = nil
 	b.future = nil
-	b.onUse = onUse
 	b.recent = readRecentFolders(b.store)
-	b.open.Set(true)
 	b.load(false)
 }
 
-func (b *folderBrowser) close() {
+func (b *folderBrowser) stopLoading() {
 	b.request++
 	if b.slow != nil {
 		b.slow()
 		b.slow = nil
 	}
 	b.loading.Set(false)
+}
+
+func (b *folderBrowser) close() {
+	b.stopLoading()
 	b.open.Set(false)
+}
+
+func (b *folderBrowser) effectivePath() string {
+	if p := b.selected.Peek(); p != "" {
+		return p
+	}
+	return b.cwd.Peek()
+}
+
+func (b *folderBrowser) notifyChange() {
+	if b.onChange != nil {
+		b.onChange(b.effectivePath())
+	}
+}
+
+func (b *folderBrowser) remember(machineID, path string) {
+	visible := browserVisiblePath(protocol.Machine{ID: machineID}, path)
+	rememberRecentFolder(&b.recent, machineID, visible)
+	writeRecentFolders(b.store, b.recent)
 }
 
 func (b *folderBrowser) machineChanged(id string) {
@@ -273,6 +319,7 @@ func (b *folderBrowser) machineChanged(id string) {
 	b.future = nil
 	b.cursor.Set(-1)
 	b.load(false)
+	b.notifyChange()
 }
 
 func (b *folderBrowser) key() string { return b.machine.Peek() + "\x00" + b.cwd.Peek() }
@@ -316,13 +363,9 @@ func (b *folderBrowser) load(more bool) {
 	b.touch()
 	if b.slow != nil {
 		b.slow()
+		b.slow = nil
 	}
-	b.slow = ui.Current().After(3*time.Second, func() {
-		if request == b.request && b.loading.Peek() {
-			b.status.Set(browserSlow)
-			b.touch()
-		}
-	})
+	b.armSlowTimer(request)
 	offset := 0
 	if more {
 		offset = nextDirectoryOffset(0, len(cached.entries))
@@ -368,6 +411,18 @@ func (b *folderBrowser) load(more bool) {
 	})
 }
 
+func (b *folderBrowser) armSlowTimer(request uint64) {
+	if b.ctx == nil || b.slow != nil || !b.loading.Peek() {
+		return
+	}
+	b.slow = b.ctx.After(3*time.Second, func() {
+		if request == b.request && b.loading.Peek() {
+			b.status.Set(browserSlow)
+			b.touch()
+		}
+	})
+}
+
 func (b *folderBrowser) setHidden(show bool) {
 	b.hidden.Set(show)
 	b.entries.Set(b.cachedVisible())
@@ -379,6 +434,12 @@ func (b *folderBrowser) navigate(path string) {
 	machine := b.machineValue()
 	path = browserPath(machine, path)
 	if path == b.cwd.Peek() {
+		if b.selected.Peek() != "" {
+			b.selected.Set("")
+			b.cursor.Set(-1)
+			b.touch()
+			b.notifyChange()
+		}
 		return
 	}
 	b.history = append(b.history, b.cwd.Peek())
@@ -387,6 +448,7 @@ func (b *folderBrowser) navigate(path string) {
 	b.selected.Set("")
 	b.cursor.Set(-1)
 	b.load(false)
+	b.notifyChange()
 }
 
 func (b *folderBrowser) back() {
@@ -401,6 +463,7 @@ func (b *folderBrowser) back() {
 	b.selected.Set("")
 	b.cursor.Set(-1)
 	b.load(false)
+	b.notifyChange()
 }
 
 func (b *folderBrowser) forward() {
@@ -415,6 +478,7 @@ func (b *folderBrowser) forward() {
 	b.selected.Set("")
 	b.cursor.Set(-1)
 	b.load(false)
+	b.notifyChange()
 }
 
 func parentPath(path string) string {
@@ -444,6 +508,7 @@ func (b *folderBrowser) choose(index int) {
 	b.cursor.Set(index)
 	b.selected.Set(joinRemotePath(b.cwd.Peek(), entries[index].Name))
 	b.touch()
+	b.notifyChange()
 }
 
 func (b *folderBrowser) move(delta int) {
@@ -493,8 +558,207 @@ func (b *folderBrowser) place(path string) {
 	b.navigate(path)
 }
 
+type browserBodyOpts struct {
+	approvedOnly bool
+	listHeight   func() float32
+	onNoMachines func()
+}
+
+func (b *folderBrowser) renderBody(rev *ui.Signal[uint64], opts browserBodyOpts) bool {
+	if rev != nil {
+		_ = rev.Get()
+	}
+	_ = b.redraw.Get()
+	machines := b.rem.Machines()
+	ids := make([]string, 0, len(machines))
+	labels := map[string]string{}
+	for _, machine := range machines {
+		if opts.approvedOnly {
+			if machine.State != protocol.MachineApproved {
+				continue
+			}
+		} else if machine.State != protocol.MachineApproved && machine.State != protocol.MachinePending {
+			continue
+		}
+		ids = append(ids, machine.ID)
+		state := locales.ProjectBrowseOffline()
+		if machine.State != protocol.MachineApproved {
+			state = locales.ProjectBrowsePending()
+		} else if machine.Online {
+			state = locales.ProjectBrowseOnline()
+		}
+		labels[machine.ID] = machine.Name + " · " + state
+	}
+	if len(ids) == 0 {
+		ui.Column().Style(s.Padding(20, 16), s.Gap(10), s.Align(s.Start)).Children(func() {
+			ui.Text(locales.ProjectBrowseNoMachines()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted))
+			if opts.onNoMachines != nil {
+				opts.onNoMachines()
+			}
+		})
+		return false
+	}
+	ui.Row().Style(s.Padding(12, 16, 8, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.ProjectBrowseMachine()).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.Width(64))
+		ui.Box().Style(s.Width(300)).Children(func() {
+			widget.Choose(b.machine, ids, func(id string) string { return labels[id] }, b.machineChanged)
+		})
+		machine := b.machineValue()
+		if machine.State != protocol.MachineApproved {
+			ui.Text(locales.ProjectBrowseApprovalRequired()).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
+		} else if !machine.Online {
+			ui.Text(locales.ProjectBrowseOffline()).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
+		}
+	})
+	ui.Row().Style(s.Gap(10), s.Padding(0, 16, 10, 16), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.ProjectBrowsePlaces()).Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.TextMuted), s.Width(64))
+		place := func(label, path string, svg *ui.SVG) {
+			selected := path == b.cwd.Get()
+			button := ui.ButtonBase().Label(label).Style(
+				s.Height(28), s.Padding(0, 9), s.Gap(6), s.Radius(7), s.Align(s.Center),
+				s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if selected {
+						return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+					}
+					return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+				}),
+			).Children(func() {
+				ui.Icon(svg).Style(s.Width(14), s.Height(14))
+				ui.Text(label).Style(theme.FontSize(12), s.SingleLine(true))
+			})
+			button.OnClick(func() { b.place(path) })
+		}
+		machine := b.machineValue()
+		place(locales.ProjectBrowseHome(), "~", icon.Folder)
+		place(locales.ProjectBrowseFileSystem(), "/", icon.Machine)
+		for _, path := range b.recent.Machines[machine.ID] {
+			place(locales.ProjectBrowseRecent(pathLeaf(path)), path, icon.Reload)
+		}
+	})
+	ui.Row().Style(s.Padding(0, 16, 8, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
+		back := widget.IconButton(icon.ArrowLeft, locales.ProjectBrowseBack(), b.back)
+		back.Disabled(len(b.history) == 0)
+		forward := widget.IconButton(icon.ArrowRight, locales.ProjectBrowseForward(), b.forward)
+		forward.Disabled(len(b.future) == 0)
+		up := widget.IconButton(icon.ArrowDown, locales.ProjectBrowseUp(), b.up)
+		up.Style(s.Rotate(180))
+		up.Disabled(b.cwd.Peek() == "/" || b.cwd.Peek() == "~")
+		ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted))
+		ui.Row().Style(s.Gap(2), s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Ellipsis("…")).Children(func() {
+			for _, segment := range browserSegments(browserVisiblePath(b.machineValue(), b.cwd.Get())) {
+				segment := segment
+				if segment.label == "…" {
+					ui.Text(segment.label).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
+					continue
+				}
+				button := ui.ButtonBase().Label(segment.label).Style(s.Height(24), s.Padding(0, 4), s.Radius(5), s.NoShrink(true), s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+				})).Children(func() {
+					ui.Text(segment.label).Style(s.Font("monospace"), theme.FontSize(12), s.SingleLine(true))
+				})
+				button.OnClick(func() { b.navigate(segment.path) })
+			}
+		})
+		ui.Spacer()
+		ui.ButtonBase().Label(locales.ProjectBrowseShowHidden()).Style(s.Height(26), s.Padding(0, 8), s.Radius(6), s.TextColor(theme.TextMuted)).Children(func() {
+			ui.Text(func() string {
+				if b.hidden.Get() {
+					return locales.ProjectBrowseHideHidden()
+				}
+				return locales.ProjectBrowseShowHidden()
+			}).Style(theme.FontSize(12))
+		}).OnClick(func() { b.setHidden(!b.hidden.Peek()) })
+		widget.IconButton(icon.Reload, locales.Refresh(), func() { b.load(false) })
+	})
+	ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
+	status := b.status.Get()
+	if status == browserOffline || status == browserSlow {
+		msg := locales.ProjectBrowseOfflineCache()
+		if status == browserSlow {
+			msg = locales.ProjectBrowseStillLoading()
+		}
+		ui.Row().Style(s.Padding(8, 16), s.Gap(8), s.Background(theme.For().Attention.Alpha(0.1))).Children(func() {
+			ui.Text(msg).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
+		})
+	}
+	if status == browserPending || status == browserDenied || status == browserNotFound {
+		message := locales.ProjectBrowseApprovalDetail()
+		if status == browserDenied {
+			message = locales.ProjectBrowseDenied()
+		}
+		if status == browserNotFound {
+			message = locales.ProjectBrowseNotFound()
+		}
+		ui.Text(message).Style(theme.FontSize(12), s.TextColor(theme.For().Attention), s.Padding(10, 16))
+	}
+	scrollAttrs := []s.Attr{s.MinHeight(120), s.Padding(6, 16)}
+	if opts.listHeight != nil {
+		scrollAttrs = append(scrollAttrs, s.Height(func() s.Length { return s.Px(opts.listHeight()) }))
+	} else {
+		scrollAttrs = append(scrollAttrs, s.Height(300))
+	}
+	ui.ScrollView().Style(scrollAttrs...).Children(func() {
+		entries := b.entries.Get()
+		if b.loading.Get() && len(entries) == 0 {
+			ui.Text(locales.ProjectBrowseLoading()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.Padding(16))
+		} else if len(entries) == 0 && status == browserReady {
+			ui.Text(locales.ProjectBrowseEmpty()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.Padding(16))
+		} else {
+			for i, entry := range entries {
+				idx, entry := i, entry
+				path := joinRemotePath(b.cwd.Peek(), entry.Name)
+				ui.Row().Key(path).Style(
+					s.Height(32), s.Radius(7), s.Align(s.Center), s.Padding(0, 4, 0, 0),
+					s.Dynamic(func() s.Attr {
+						pal := theme.For()
+						if b.selected.Get() == path {
+							return s.Background(pal.RowSelected)
+						}
+						return s.Hover(s.Background(pal.RowHover))
+					}),
+				).Children(func() {
+					row := ui.ButtonBase().Key("pick-"+path).Label(entry.Name).Role(ui.RoleOption).AccessSelected(func() bool { return b.selected.Get() == path }).Style(
+						s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(0, 6, 0, 10), s.Gap(8), s.Align(s.Center),
+						s.Background(s.Transparent),
+					).Children(func() {
+						ui.Icon(icon.Folder).Style(s.Width(15), s.Height(15), s.TextColor(theme.TextMuted), s.NoShrink(true))
+						ui.Text(entry.Name).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+					})
+					row.OnClick(func() { b.choose(idx) })
+					row.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Kind == ui.PointerPress && ev.Clicks >= 2 {
+							b.choose(idx)
+							b.enterSelection()
+						}
+					})
+					openBtn := ui.ButtonBase().Key("open-"+path).Label(locales.ProjectBrowseOpen(entry.Name)).Tooltip(locales.ProjectBrowseOpen(entry.Name)).Style(
+						s.Width(24), s.Height(24), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							return s.Of(s.TextColor(pal.TextFaint), s.Hover(s.Background(pal.Text.Alpha(0.08)), s.TextColor(pal.Text)))
+						}),
+					).Children(func() {
+						ui.Icon(icon.Chevron).Style(s.Width(11), s.Height(11))
+					})
+					openBtn.OnClick(func() { b.navigate(path) })
+				})
+			}
+			if b.hasMore.Get() {
+				widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, b.loading.Get, func() { b.load(true) }).Style(s.Margin(0, 0, 0, 4))
+			}
+		}
+	})
+	return true
+}
+
 func (b *folderBrowser) View() {
 	ui.DialogBase(b.open, func(backdrop, panel ui.Element) {
+		b.ctx = ui.Current()
+		ui.OnCleanup(func() { b.ctx = nil })
+		rev := widget.Track(b.rem)
+
 		backdrop.Style(s.Background(theme.Overlay))
 		panel.Label(locales.ProjectBrowseTitle()).Style(
 			s.Width(720), s.MaxHeight(700), s.Radius(16), s.Background(theme.Popover), s.Overflow(s.Clip), theme.Floating(),
@@ -507,160 +771,9 @@ func (b *folderBrowser) View() {
 		})
 		ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 		ui.Dynamic(func() {
-			_ = b.redraw.Get()
-			machines := b.rem.Machines()
-			ids := make([]string, 0, len(machines))
-			labels := map[string]string{}
-			for _, machine := range machines {
-				if machine.State != protocol.MachineApproved && machine.State != protocol.MachinePending {
-					continue
-				}
-				ids = append(ids, machine.ID)
-				state := locales.ProjectBrowseOffline()
-				if machine.State != protocol.MachineApproved {
-					state = locales.ProjectBrowsePending()
-				} else if machine.Online {
-					state = locales.ProjectBrowseOnline()
-				}
-				labels[machine.ID] = machine.Name + " · " + state
-			}
-			if len(ids) == 0 {
-				ui.Text(locales.ProjectBrowseNoMachines()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.Padding(16))
+			if !b.renderBody(rev, browserBodyOpts{}) {
 				return
 			}
-			ui.Row().Style(s.Padding(12, 16, 8, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.ProjectBrowseMachine()).Style(theme.FontSize(12), s.TextColor(theme.TextMuted), s.Width(72))
-				ui.Box().Style(s.Width(300)).Children(func() {
-					widget.Choose(b.machine, ids, func(id string) string { return labels[id] }, b.machineChanged)
-				})
-				machine := b.machineValue()
-				if machine.State != protocol.MachineApproved {
-					ui.Text(locales.ProjectBrowseApprovalRequired()).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
-				} else if !machine.Online {
-					ui.Text(locales.ProjectBrowseOffline()).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
-				}
-			})
-			ui.Row().Style(s.Gap(12), s.Padding(0, 16, 10, 16), s.Align(s.Center)).Children(func() {
-				ui.Text(locales.ProjectBrowsePlaces()).Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.TextMuted), s.Width(72))
-				place := func(label, path string, svg *ui.SVG) {
-					selected := path == b.cwd.Get()
-					button := ui.ButtonBase().Label(label).Style(
-						s.Height(28), s.Padding(0, 9), s.Gap(6), s.Radius(7), s.Align(s.Center),
-						s.Dynamic(func() s.Attr {
-							pal := theme.For()
-							if selected {
-								return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
-							}
-							return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
-						}),
-					).Children(func() {
-						ui.Icon(svg).Style(s.Width(14), s.Height(14))
-						ui.Text(label).Style(theme.FontSize(12), s.SingleLine(true))
-					})
-					button.OnClick(func() { b.place(path) })
-				}
-				machine := b.machineValue()
-				place(locales.ProjectBrowseHome(), "~", icon.Folder)
-				place(locales.ProjectBrowseFileSystem(), "/", icon.Machine)
-				for _, path := range b.recent.Machines[machine.ID] {
-					place(locales.ProjectBrowseRecent(pathLeaf(path)), path, icon.Reload)
-				}
-			})
-			ui.Row().Style(s.Padding(0, 16, 8, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
-				back := widget.IconButton(icon.ArrowLeft, locales.ProjectBrowseBack(), b.back)
-				back.Disabled(len(b.history) == 0)
-				forward := widget.IconButton(icon.ArrowRight, locales.ProjectBrowseForward(), b.forward)
-				forward.Disabled(len(b.future) == 0)
-				up := widget.IconButton(icon.ArrowDown, locales.ProjectBrowseUp(), b.up)
-				up.Style(s.Rotate(180))
-				up.Disabled(b.cwd.Peek() == "/" || b.cwd.Peek() == "~")
-				ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted))
-				ui.Row().Style(s.Gap(2), s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Ellipsis("…")).Children(func() {
-					for _, segment := range browserSegments(browserVisiblePath(b.machineValue(), b.cwd.Get())) {
-						segment := segment
-						if segment.label == "…" {
-							ui.Text(segment.label).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
-							continue
-						}
-						button := ui.ButtonBase().Label(segment.label).Style(s.Height(24), s.Padding(0, 4), s.Radius(5), s.NoShrink(true), s.Dynamic(func() s.Attr {
-							pal := theme.For()
-							return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
-						})).Children(func() {
-							ui.Text(segment.label).Style(s.Font("monospace"), theme.FontSize(12), s.SingleLine(true))
-						})
-						button.OnClick(func() { b.navigate(segment.path) })
-					}
-				})
-				ui.Spacer()
-				ui.ButtonBase().Label(locales.ProjectBrowseShowHidden()).Style(s.Height(26), s.Padding(0, 8), s.Radius(6), s.TextColor(theme.TextMuted)).Children(func() {
-					ui.Text(func() string {
-						if b.hidden.Get() {
-							return locales.ProjectBrowseHideHidden()
-						}
-						return locales.ProjectBrowseShowHidden()
-					}).Style(theme.FontSize(12))
-				}).OnClick(func() { b.setHidden(!b.hidden.Peek()) })
-				widget.IconButton(icon.Reload, locales.Refresh(), func() { b.load(false) })
-			})
-			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
-			status := b.status.Get()
-			if status == browserOffline || status == browserSlow {
-				ui.Row().Style(s.Padding(8, 16), s.Gap(8), s.Background(theme.For().Attention.Alpha(0.1))).Children(func() {
-					ui.Text(func() string {
-						if status == browserSlow {
-							return locales.ProjectBrowseStillLoading()
-						}
-						return locales.ProjectBrowseOfflineCache()
-					}).Style(theme.FontSize(12), s.TextColor(theme.For().Attention))
-				})
-			}
-			if status == browserPending || status == browserDenied || status == browserNotFound {
-				message := locales.ProjectBrowseApprovalDetail()
-				if status == browserDenied {
-					message = locales.ProjectBrowseDenied()
-				}
-				if status == browserNotFound {
-					message = locales.ProjectBrowseNotFound()
-				}
-				ui.Text(message).Style(theme.FontSize(12), s.TextColor(theme.For().Attention), s.Padding(10, 16))
-			}
-			ui.ScrollView().Style(s.Height(300), s.MinHeight(120), s.Padding(6, 16)).Children(func() {
-				entries := b.entries.Get()
-				if b.loading.Get() && len(entries) == 0 {
-					ui.Text(locales.ProjectBrowseLoading()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.Padding(16))
-				} else if len(entries) == 0 && status == browserReady {
-					ui.Text(locales.ProjectBrowseEmpty()).Style(theme.FontSize(13), s.TextColor(theme.TextMuted), s.Padding(16))
-				} else {
-					for i, entry := range entries {
-						idx, entry := i, entry
-						path := joinRemotePath(b.cwd.Peek(), entry.Name)
-						row := ui.ButtonBase().Key(path).Label(entry.Name).Role(ui.RoleOption).AccessSelected(func() bool { return b.selected.Get() == path }).Style(
-							s.Height(32), s.Padding(0, 10), s.Gap(8), s.Radius(7), s.Align(s.Center),
-							s.Dynamic(func() s.Attr {
-								pal := theme.For()
-								if b.selected.Get() == path {
-									return s.Background(pal.RowSelected)
-								}
-								return s.Hover(s.Background(pal.RowHover))
-							}),
-						).Children(func() {
-							ui.Icon(icon.Folder).Style(s.Width(15), s.Height(15), s.TextColor(theme.TextMuted))
-							ui.Text(entry.Name).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
-							ui.Icon(icon.Chevron).Style(s.Width(11), s.Height(11), s.TextColor(theme.TextFaint))
-						})
-						row.OnClick(func() { b.choose(idx) })
-						row.OnPointer(func(ev ui.PointerEvent) {
-							if ev.Kind == ui.PointerPress && ev.Clicks >= 2 {
-								b.choose(idx)
-								b.enterSelection()
-							}
-						})
-					}
-					if b.hasMore.Get() {
-						widget.Button(locales.ProjectBrowseLoadMore(), widget.PlainButton, b.loading.Get, func() { b.load(true) }).Style(s.Margin(0, 0, 0, 4))
-					}
-				}
-			})
 			ui.Row().Style(s.Padding(8, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					if b.selected.Get() != "" {

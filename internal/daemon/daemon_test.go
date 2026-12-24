@@ -115,7 +115,7 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	updated := initial
 	updated.Runtimes.Config["agy"] = localconfig.RuntimeConfig{
 		Binary: bin,
-		Proxy:  "socks5://u:p@10.12.200.130:8504",
+		Env:    map[string]string{"HTTPS_PROXY": "http://127.0.0.1:7890"},
 	}
 	if err := p.Save(updated); err != nil {
 		t.Fatal(err)
@@ -132,21 +132,114 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	if err != nil || !probe.OK {
 		t.Fatalf("Probe = %+v, err = %v", probe, err)
 	}
-	want := "socks5://u:p@10.12.200.130:8504|localhost,127.0.0.1,::1,10.0.1.5"
+	want := "http://127.0.0.1:7890|localhost,127.0.0.1,::1,10.0.1.5"
 	if probe.Version != want {
 		t.Fatalf("Version = %q, want %q", probe.Version, want)
 	}
 
 	bad := updated
-	bad.Runtimes.Config["agy"] = localconfig.RuntimeConfig{Binary: bin, Proxy: "ftp://bad"}
+	bad.Runtimes.Config["agy"] = localconfig.RuntimeConfig{Binary: bin, Env: map[string]string{"BAD KEY": "1"}}
 	if err := p.Save(bad); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "runtimes.config.agy.proxy") {
+	if err := d.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "runtimes.config.agy.env") {
 		t.Fatalf("reload(invalid) = %v", err)
 	}
 	agyRT2, _ := agent.Find(d.currentRuntimes(), protocol.KindAgy)
 	if probe2, _ := agyRT2.Probe(t.Context()); probe2.Version != want {
 		t.Fatalf("after failed reload, Version = %q, want %q", probe2.Version, want)
+	}
+}
+
+func TestGetAndUpdateRuntimeConfig(t *testing.T) {
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(k, "")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "fake-agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$HTTPS_PROXY|$CUSTOM_ENV|$NO_PROXY\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := localconfig.Paths{Dir: dir}
+	initial := localconfig.Config{
+		Backend: localconfig.Backend{URL: "http://10.0.1.5:8740"},
+		Runtimes: localconfig.Runtimes{
+			Config: map[string]localconfig.RuntimeConfig{
+				"agy": {Binary: bin},
+			},
+		},
+	}
+	if err := p.Save(initial); err != nil {
+		t.Fatal(err)
+	}
+	eff, err := p.LoadEffective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := buildRuntimes(eff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d := &Daemon{paths: p, cfg: eff, runtimes: ds, log: log}
+	d.conn = conn.New(eff.Backend.URL, "tok", d.hello, log)
+
+	got, err := d.GetRuntimeConfigs(t.Context())
+	if err != nil {
+		t.Fatalf("GetRuntimeConfigs: %v", err)
+	}
+	if got.Runtimes[protocol.KindAgy].Binary != bin {
+		t.Fatalf("initial binary = %q, want %q", got.Runtimes[protocol.KindAgy].Binary, bin)
+	}
+
+	res, err := d.UpdateRuntimeConfig(t.Context(), protocol.UpdateRuntimeConfigRequest{
+		Runtime: protocol.KindAgy,
+		Binary:  bin,
+		Env: map[string]string{
+			"HTTPS_PROXY": "http://127.0.0.1:7890",
+			"CUSTOM_ENV":  "hello",
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateRuntimeConfig: %v", err)
+	}
+	if res.Runtime != protocol.KindAgy || res.Config.Env["CUSTOM_ENV"] != "hello" {
+		t.Fatalf("UpdateRuntimeConfig response = %+v", res)
+	}
+	var agyProbe protocol.RuntimeProbe
+	for _, pr := range res.Runtimes {
+		if pr.Kind == protocol.KindAgy {
+			agyProbe = pr
+		}
+	}
+	wantVer := "http://127.0.0.1:7890|hello|localhost,127.0.0.1,::1,10.0.1.5"
+	if !agyProbe.OK || agyProbe.Version != wantVer {
+		t.Fatalf("agy probe = %+v, want version %q", agyProbe, wantVer)
+	}
+
+	if _, err := d.UpdateRuntimeConfig(t.Context(), protocol.UpdateRuntimeConfigRequest{
+		Runtime: protocol.KindAgy,
+	}); err != nil {
+		t.Fatalf("clear agy: %v", err)
+	}
+	after, err := d.GetRuntimeConfigs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Runtimes) != 0 {
+		t.Fatalf("after clear, runtimes = %+v, want empty", after.Runtimes)
+	}
+
+	if _, err := d.UpdateRuntimeConfig(t.Context(), protocol.UpdateRuntimeConfigRequest{
+		Runtime: "unknown-rt",
+		Env:     map[string]string{"A": "1"},
+	}); err == nil {
+		t.Fatal("expected error for unknown runtime")
+	}
+	if _, err := d.UpdateRuntimeConfig(t.Context(), protocol.UpdateRuntimeConfigRequest{
+		Runtime: protocol.KindAgy,
+		Env:     map[string]string{"A=B": "1"},
+	}); err == nil {
+		t.Fatal("expected error for invalid env key")
 	}
 }

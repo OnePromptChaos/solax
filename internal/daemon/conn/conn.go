@@ -366,7 +366,11 @@ func mergeLiveEvent(prev *protocol.Event, next protocol.Event) (protocol.Event, 
 }
 
 func (c *Conn) Refresh(ctx context.Context) error {
-	return c.enqueueRaw(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: c.hello(ctx).Runtimes})
+	return c.RefreshRuntimes(c.hello(ctx).Runtimes)
+}
+
+func (c *Conn) RefreshRuntimes(runtimes []protocol.RuntimeProbe) error {
+	return c.enqueueRaw(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: runtimes})
 }
 
 func (c *Conn) enqueueRaw(method string, params any) error {

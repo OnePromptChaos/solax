@@ -33,13 +33,15 @@ func TestShots(t *testing.T) {
 				cn.sh.OpenSession("tsk_1")
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
 			},
-			"new-session":        func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
-			"new-session-picker": func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
-			"settings":           func(cn *connector) { cn.sh.Open(route.Settings) },
-			"settings-server":    func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsServer)) },
-			"settings-machines":  func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsMachines)) },
-			"settings-bots":      func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsBots)) },
-			"settings-projects":  func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"new-session":           func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
+			"new-session-picker":    func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
+			"settings":              func(cn *connector) { cn.sh.Open(route.Settings) },
+			"settings-server":       func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsServer)) },
+			"settings-machines":     func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsMachines)) },
+			"settings-bots":         func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsBots)) },
+			"settings-projects":     func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"settings-projects-add": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"add-project":           func(cn *connector) { cn.sh.OpenSession("tsk_3") },
 			"settings-workflows": func(cn *connector) {
 				cn.sh.Open(route.SettingsSection(route.SettingsWorkflows))
 			},
@@ -89,6 +91,12 @@ func TestShots(t *testing.T) {
 				}
 				tt.Type("bots")
 				return nil
+			},
+			"add-project": func(_ *connector, tt *ui.Tester) error {
+				return tt.Click(locales.ProjectAddOn("AustiedeMacBook-Pro.local"))
+			},
+			"settings-projects-add": func(_ *connector, tt *ui.Tester) error {
+				return tt.Click(locales.NewProject())
 			},
 		}
 		for page, setup := range shots {

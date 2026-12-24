@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
-	"github.com/austiecodes/solax/internal/netproxy"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -251,7 +251,7 @@ func tryRuntimes() ([]agent.Runtime, error) {
 		return nil, err
 	}
 	var bypass []string
-	if h := netproxy.BypassHost(cfg.Backend.URL); h != "" {
+	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
 		bypass = []string{h}
 	}
 	return runtime.Build(runtime.Options{

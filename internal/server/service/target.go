@@ -78,8 +78,23 @@ func resolveTaskTarget(ctx context.Context, tx *model.Queries, a model.Actor, ta
 		t.Kind, t.Runtime = protocol.TargetDirect, target.Runtime
 	}
 
+	switch {
+	case t.HasBot:
+		t.Machine, err = tx.GetMachine(ctx, t.Bot.MachineID)
+	case target.Machine != "":
+		t.Machine, err = resolveMachine(ctx, tx, a, target.Machine)
+	}
+	if err != nil {
+		return t, p, err
+	}
+	if t.Machine.ID != "" {
+		if err = owned(a, t.Machine.OwnerID); err != nil {
+			return t, p, err
+		}
+	}
+
 	if strings.TrimSpace(projectRef) != "" {
-		p, err = resolveProjectRef(ctx, tx, a, projectRef)
+		p, err = resolveProjectRefOnMachine(ctx, tx, a, projectRef, t.Machine.ID)
 		if err != nil {
 			return t, p, err
 		}
@@ -87,19 +102,18 @@ func resolveTaskTarget(ctx context.Context, tx *model.Queries, a model.Actor, ta
 			return t, p, err
 		}
 	}
-	switch {
-	case t.HasBot:
-		t.Machine, err = tx.GetMachine(ctx, t.Bot.MachineID)
-	case p.ID != "" && target.Machine == "":
-		t.Machine, err = tx.GetMachine(ctx, p.MachineID)
-	default:
-		t.Machine, err = resolveMachine(ctx, tx, a, target.Machine)
-	}
-	if err != nil {
-		return t, p, err
-	}
-	if err = owned(a, t.Machine.OwnerID); err != nil {
-		return t, p, err
+	if t.Machine.ID == "" {
+		if p.ID != "" {
+			t.Machine, err = tx.GetMachine(ctx, p.MachineID)
+		} else {
+			t.Machine, err = resolveMachine(ctx, tx, a, target.Machine)
+		}
+		if err != nil {
+			return t, p, err
+		}
+		if err = owned(a, t.Machine.OwnerID); err != nil {
+			return t, p, err
+		}
 	}
 	if p.ID != "" && p.MachineID != t.Machine.ID {
 		return t, p, fmt.Errorf("%w: project %q is on another machine", errs.ErrInvalid, p.Name)

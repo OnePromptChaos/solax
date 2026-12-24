@@ -66,6 +66,8 @@ func New(secret []byte, log *slog.Logger) *App {
 
 	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
 	service.SetSessionConfig = h.SetConfigOption
+	service.GetRuntimeConfigs = h.GetRuntimeConfigs
+	service.UpdateRuntimeConfig = h.UpdateRuntimeConfig
 	service.ListDirectories = h.ListDirectories
 	service.ReadFile = h.ReadFile
 	service.GitStatus = h.GitStatus

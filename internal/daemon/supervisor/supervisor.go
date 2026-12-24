@@ -38,6 +38,11 @@ type LSPProvider interface {
 	Diagnostics(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error)
 }
 
+type RuntimeConfigProvider interface {
+	GetRuntimeConfigs(ctx context.Context) (protocol.MachineRuntimeConfigs, error)
+	UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error)
+}
+
 type Config struct {
 	Runtimes       []agent.Runtime
 	LookupRuntimes func() []agent.Runtime
@@ -46,6 +51,7 @@ type Config struct {
 	Env            func(e protocol.SessionStart) map[string]string
 	Workspace      func(ctx context.Context, w protocol.Workspace) (string, error)
 	LSP            LSPProvider
+	RuntimeConfigs RuntimeConfigProvider
 	SendTimeout    time.Duration
 	AwaitLimit     time.Duration
 	Send           func(ctx context.Context, event protocol.Event) error

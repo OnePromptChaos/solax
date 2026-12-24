@@ -100,15 +100,17 @@ func TestRuntimesConfigRoundTripAndValidate(t *testing.T) {
 		Backend: Backend{URL: "http://10.0.1.5:8740"},
 		Runtimes: Runtimes{
 			ClaudeCompatible: []string{"mycc"},
-			Proxy:            "http://127.0.0.1:7890",
 			Config: map[string]RuntimeConfig{
 				"agy": {
 					Binary: "~/bin/agy-wrap",
-					Proxy:  "socks5://user:pass@10.12.200.130:8504",
-					Env:    map[string]string{"NO_PROXY": "10.0.0.0/8", "CUSTOM": "1"},
+					Env: map[string]string{
+						"HTTPS_PROXY": "http://127.0.0.1:7890",
+						"NO_PROXY":    "10.0.0.0/8",
+						"CUSTOM":      "1",
+					},
 				},
 				"claude": {
-					Proxy: "direct",
+					Env: map[string]string{"HTTPS_PROXY": ""},
 				},
 			},
 		},
@@ -124,21 +126,22 @@ func TestRuntimesConfigRoundTripAndValidate(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	agy := got.Runtimes.Resolve("agy")
-	if agy.Binary != "~/bin/agy-wrap" || agy.Proxy != "socks5://user:pass@10.12.200.130:8504" || agy.Env["NO_PROXY"] != "10.0.0.0/8" {
+	if agy.Binary != "~/bin/agy-wrap" || agy.Env["HTTPS_PROXY"] != "http://127.0.0.1:7890" || agy.Env["NO_PROXY"] != "10.0.0.0/8" {
 		t.Fatalf("Resolve(agy) = %+v", agy)
 	}
-	if cl := got.Runtimes.Resolve("claude"); cl.Proxy != "direct" {
-		t.Fatalf("Resolve(claude) = %+v, want direct", cl)
+	if cl := got.Runtimes.Resolve("claude"); len(cl.Env) != 1 || cl.Env["HTTPS_PROXY"] != "" {
+		t.Fatalf("Resolve(claude) = %+v, want empty HTTPS_PROXY override", cl)
 	}
-	if cx := got.Runtimes.Resolve("codex"); cx.Proxy != "http://127.0.0.1:7890" {
-		t.Fatalf("Resolve(codex) = %+v, want default proxy", cx)
+	if cx := got.Runtimes.Resolve("codex"); !cx.IsZero() {
+		t.Fatalf("Resolve(codex) = %+v, want zero", cx)
 	}
 
 	bad := []Runtimes{
-		{Proxy: "ftp://bad"},
-		{Config: map[string]RuntimeConfig{"BAD": {Proxy: "http://127.0.0.1:7890"}}},
-		{Config: map[string]RuntimeConfig{"agy": {Proxy: "socks4://127.0.0.1:1080"}}},
+		{Config: map[string]RuntimeConfig{"BAD": {Binary: "/bin/x"}}},
+		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"": "1"}}}},
 		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A=B": "1"}}}},
+		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A B": "1"}}}},
+		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A": "x\x00y"}}}},
 	}
 	for _, r := range bad {
 		if err := r.Validate(); err == nil {

@@ -67,7 +67,7 @@ func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.
 		if err != nil {
 			return err
 		}
-		if err := freeProjectName(ctx, tx, a.OwnerID, name, ""); err != nil {
+		if err := freeProjectName(ctx, tx, a.OwnerID, m.ID, m.Name, name, ""); err != nil {
 			return err
 		}
 		now := clock()
@@ -92,14 +92,17 @@ func folderPath(p string) (string, error) {
 	return "", fmt.Errorf("%w: project folder %q: want an absolute path or one that starts with ~/", errs.ErrInvalid, p)
 }
 
-func freeProjectName(ctx context.Context, db *model.Queries, owner, name, self string) error {
-	p, err := db.GetProjectByName(ctx, owner, name)
+func freeProjectName(ctx context.Context, db *model.Queries, owner, machineID, machineName, name, self string) error {
+	p, err := db.GetProjectByName(ctx, owner, machineID, name)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
 	case p.ID != self:
+		if machineName != "" {
+			return fmt.Errorf("%w: project %q already exists on machine %q", errs.ErrConflict, name, machineName)
+		}
 		return fmt.Errorf("%w: project %q exists", errs.ErrConflict, name)
 	}
 	return nil
@@ -120,7 +123,13 @@ func UpdateProject(ctx context.Context, a model.Actor, ref string, patch Project
 			if !projectName.MatchString(name) {
 				return fmt.Errorf("%w: project name must match %s", errs.ErrInvalid, projectName)
 			}
-			if err := freeProjectName(ctx, tx, a.OwnerID, name, p.ID); err != nil {
+			machineName := ""
+			if p.MachineID != "" {
+				if m, err := tx.GetMachine(ctx, p.MachineID); err == nil {
+					machineName = m.Name
+				}
+			}
+			if err := freeProjectName(ctx, tx, a.OwnerID, p.MachineID, machineName, name, p.ID); err != nil {
 				return err
 			}
 			p.Name = name
@@ -205,6 +214,10 @@ func ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error)
 }
 
 func resolveProjectRef(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Project, error) {
+	return resolveProjectRefOnMachine(ctx, db, a, ref, "")
+}
+
+func resolveProjectRefOnMachine(ctx context.Context, db *model.Queries, a model.Actor, ref, machineID string) (model.Project, error) {
 	ref = strings.TrimSpace(ref)
 	matches, err := db.FindProjects(ctx, a.OwnerID, ref)
 	if err != nil {
@@ -214,10 +227,39 @@ func resolveProjectRef(ctx context.Context, db *model.Queries, a model.Actor, re
 	case 0:
 		return model.Project{}, fmt.Errorf("project %q: %w", ref, errs.ErrNotFound)
 	case 1:
-		return matches[0], nil
-	default:
+		return matches[0].Project, nil
+	}
+	hasIDMatch := false
+	for _, match := range matches {
+		if match.Project.ID == ref {
+			hasIDMatch = true
+			break
+		}
+	}
+	if hasIDMatch {
 		return model.Project{}, fmt.Errorf("%w: project %q matches both a name and an ID", errs.ErrInvalid, ref)
 	}
+	if machineID != "" {
+		var scoped []model.FindProjectsRow
+		for _, match := range matches {
+			if match.Project.MachineID == machineID {
+				scoped = append(scoped, match)
+			}
+		}
+		if len(scoped) == 1 {
+			return scoped[0].Project, nil
+		}
+	}
+	choices := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if match.MachineName != "" {
+			choices = append(choices, fmt.Sprintf("%q (%s)", match.MachineName, match.Project.ID))
+		} else {
+			choices = append(choices, match.Project.ID)
+		}
+	}
+	return model.Project{}, fmt.Errorf("%w: project %q exists on multiple machines. Use a project ID from %s",
+		errs.ErrInvalid, ref, strings.Join(choices, ", "))
 }
 
 func taskWorkspace(ctx context.Context, db *model.Queries, j model.Task) (protocol.Workspace, error) {
@@ -238,6 +280,9 @@ func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, machin
 	}
 	taken := make(map[string]bool, 2*len(all))
 	for _, p := range all {
+		if p.MachineID != machineID {
+			continue
+		}
 		taken[p.Name] = true
 		if p.Kind == model.SourceManaged {
 			taken[p.Path] = true

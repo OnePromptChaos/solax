@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1017,4 +1018,57 @@ func TestVSCodeTopChromeVisual(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestAddProjectFromSidebarAndSettingsNeverOpensTab(t *testing.T) {
+	cn := sampleConnector(t)
+	cn.sh.OpenSession("tsk_3")
+	wantTabs := []string{route.Task("tsk_3")}
+
+	tt := ui.NewTester(cn.sh.View, 1360, 860)
+	defer tt.Close()
+	tt.Frame()
+
+	mustClick(t, tt, locales.ProjectAddOn("AustiedeMacBook-Pro.local"))
+	if !tt.HasText(locales.ProjectBrowsePlaces()) || !tt.HasText(locales.ProjectAdd()) {
+		t.Fatalf("sidebar machine add did not open Add Project dialog: %q", tt.Texts())
+	}
+	if cn.sh.Location() != route.Task("tsk_3") || !slices.Equal(cn.sh.Tabs(), wantTabs) {
+		t.Fatalf("sidebar machine add changed route/tabs: loc=%q tabs=%q", cn.sh.Location(), cn.sh.Tabs())
+	}
+	mustClick(t, tt, locales.Cancel())
+	if tt.HasText(locales.ProjectBrowsePlaces()) {
+		t.Fatal("Cancel did not close Add Project dialog")
+	}
+
+	cn.sh.Open(route.SettingsSection(route.SettingsProjects))
+	tt.Frame()
+	if !cn.settings.PeekOpen() {
+		t.Fatal("expected Settings modal to be open")
+	}
+	mustClick(t, tt, locales.NewProject())
+	if !tt.HasText(locales.ProjectBrowsePlaces()) || !cn.settings.PeekOpen() {
+		t.Fatalf("Settings -> Projects add: dialog=%v settingsOpen=%v", tt.HasText(locales.ProjectBrowsePlaces()), cn.settings.PeekOpen())
+	}
+	if cn.sh.Location() != route.Task("tsk_3") || !slices.Equal(cn.sh.Tabs(), wantTabs) {
+		t.Fatalf("Settings -> Projects add opened a tab: loc=%q tabs=%q", cn.sh.Location(), cn.sh.Tabs())
+	}
+	mustClick(t, tt, locales.Cancel())
+	if !cn.settings.PeekOpen() {
+		t.Fatal("closing Add Project dialog should leave Settings modal open")
+	}
+
+	cn.sh.Open(route.SettingsSection(route.SettingsMachines))
+	tt.Frame()
+	mustClick(t, tt, "AustiedeMacBook-Pro.local")
+	mustClick(t, tt, locales.NewProjectHere())
+	if !tt.HasText(locales.ProjectBrowsePlaces()) || !cn.settings.PeekOpen() {
+		t.Fatalf("Settings -> Machines add: dialog=%v settingsOpen=%v", tt.HasText(locales.ProjectBrowsePlaces()), cn.settings.PeekOpen())
+	}
+	if cn.sh.Location() != route.Task("tsk_3") || !slices.Equal(cn.sh.Tabs(), wantTabs) {
+		t.Fatalf("Settings -> Machines add opened a tab: loc=%q tabs=%q", cn.sh.Location(), cn.sh.Tabs())
+	}
+	mustClick(t, tt, locales.Cancel())
+
+	checkClean(t, tt)
 }

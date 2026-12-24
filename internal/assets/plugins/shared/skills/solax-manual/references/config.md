@@ -6,7 +6,7 @@ The setup commands on this page are for the user. In a project or child session,
 
 | Path | Purpose |
 | --- | --- |
-| `~/.solax/config.toml` | Backend URL, machine name, state dir, `runtimes` settings (`claude_compatible`, `proxy`, `config`), CLI language (mode `0600`) |
+| `~/.solax/config.toml` | Backend URL, machine name, state dir, `runtimes` settings (`claude_compatible`, `config`), CLI language (mode `0600`) |
 | `~/.solax/credentials.toml` | Client token, machine ID, machine token (mode `0600`) |
 | `~/.solax/state/` | Daemon state, per-session logs/dirs, released prompts and plugins (`state/assets/`) |
 | `~/.solax/projects/` | Managed project folders created for ad-hoc tasks |
@@ -26,12 +26,13 @@ state_dir = "~/.solax/state"
 
 [runtimes]
 claude_compatible = ["mycc"]
-proxy = ""
 
 [runtimes.config.agy]
-proxy = "socks5://user:pass@10.12.200.130:8504"
+binary = "~/bin/agy-wrap"
 
 [runtimes.config.agy.env]
+HTTP_PROXY = "http://127.0.0.1:7890"
+HTTPS_PROXY = "http://127.0.0.1:7890"
 NO_PROXY = "10.0.0.0/8"
 ```
 
@@ -55,8 +56,7 @@ solax config                                         # show effective config (to
 solax set backend --url https://solax.example.com    # set server URL
 echo "$TOKEN" | solax set backend --url URL --token-stdin
 solax set machine --name dev-box                     # set machine name (reload daemon after)
-solax set runtime agy --proxy socks5://host:1080     # set per-runtime proxy, binary, or env (reload daemon after)
-solax set runtime default --proxy http://host:7890   # set default proxy for all runtimes
+solax set runtime agy --env HTTPS_PROXY=http://127.0.0.1:7890 --binary ~/bin/agy-wrap  # set per-runtime env or binary (reload daemon after)
 solax set lang en                                    # en | zh-Hans | auto
 ```
 
@@ -81,4 +81,5 @@ solax server token revoke <token-id>
   Select System to use the macOS appearance. Set the font size from 11 to 18 pt.
   Select Reset to restore 12 pt. For the language, select System, English or Simplified Chinese.
 - **Projects** lets you start a session with any ready coding runtime on the project machine. In the CLI, use `solax chat --project demo` for the first ready runtime or add `--runtime claude` to select one.
+- **Settings → Machines** lets you inspect each machine and expand any coding runtime to edit its startup environment variables and binary path directly on that machine's daemon (saved to `config.toml` and reloaded automatically).
 - **Settings → Bots** lets you save a runtime, model, effort, session limit (default 4), description, and instructions. Bots are optional. Use `solax bot add`, `solax bot list`, `solax bot edit`, and `solax bot rm` in the CLI. Start a bot session with `solax chat --project demo --bot reviewer`.

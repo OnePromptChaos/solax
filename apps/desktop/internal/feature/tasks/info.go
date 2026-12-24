@@ -233,7 +233,7 @@ func projectOf(j protocol.Task, projects []protocol.Project) (protocol.Project, 
 		}
 	}
 	for _, pr := range projects {
-		if j.Project != "" && pr.Name == j.Project {
+		if j.Project != "" && pr.Name == j.Project && (j.MachineID == "" || pr.MachineID == "" || pr.MachineID == j.MachineID) {
 			return pr, true
 		}
 	}

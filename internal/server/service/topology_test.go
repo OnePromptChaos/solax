@@ -818,3 +818,74 @@ func TestProjectAndMachineNamesWithIDPrefixes(t *testing.T) {
 	_, err = service.CreateProject(ctx, e.human, spec)
 	is(t, err, errs.ErrInvalid)
 }
+
+func TestProjectNameUniquePerMachine(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	mac := e.machine(t, "mac", '1')
+	dgx := e.machine(t, "dgx", '2')
+
+	p1, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "solax", Machine: mac.ID, Path: "~/codes/solax"})
+	if err != nil {
+		t.Fatalf("create on mac: %v", err)
+	}
+	p2, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "solax", Machine: dgx.ID, Path: "/srv/solax"})
+	if err != nil {
+		t.Fatalf("create same name on dgx: %v", err)
+	}
+	if p1.ID == p2.ID {
+		t.Fatal("projects share ID")
+	}
+
+	_, err = service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "solax", Machine: mac.ID, Path: "~/other"})
+	is(t, err, errs.ErrConflict)
+
+	_, err = service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "web", Machine: mac.ID, Path: "~/codes/web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p3, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "api", Machine: dgx.ID, Path: "/srv/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.UpdateProject(ctx, e.human, p3.ID, service.ProjectPatch{Name: new("solax")})
+	is(t, err, errs.ErrConflict)
+	if renamed, err := service.UpdateProject(ctx, e.human, p3.ID, service.ProjectPatch{Name: new("web")}); err != nil || renamed.Name != "web" {
+		t.Fatalf("rename p3 to web on dgx = %+v, %v", renamed, err)
+	}
+
+	_, err = service.UpdateProject(ctx, e.human, "solax", service.ProjectPatch{Description: new("ambiguous")})
+	is(t, err, errs.ErrInvalid)
+	if err == nil || !strings.Contains(err.Error(), p1.ID) || !strings.Contains(err.Error(), p2.ID) {
+		t.Fatalf("ambiguous update error = %v, want both project IDs", err)
+	}
+	if got, err := service.UpdateProject(ctx, e.human, p2.ID, service.ProjectPatch{Description: new("gpu")}); err != nil || got.Description != "gpu" {
+		t.Fatalf("update by ID = %+v, %v", got, err)
+	}
+
+	dgxBot, err := service.CreateBot(ctx, e.human, service.BotSpec{Machine: dgx.ID, Name: "dgx-coder", Runtime: protocol.KindPi})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sidBot, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: dgxBot.ID, Project: "solax"})
+	if err != nil {
+		t.Fatalf("bot session on dgx: %v", err)
+	}
+	if d, err := model.Read.GetACPDraft(ctx, e.owner.ID, sidBot); err != nil || d.ProjectID != p2.ID || d.MachineID != dgx.ID {
+		t.Fatalf("bot draft = %+v, %v; want project %s on %s", d, err, p2.ID, dgx.ID)
+	}
+	sidDirect, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Machine: mac.ID, Runtime: protocol.KindPi, Project: "solax"})
+	if err != nil {
+		t.Fatalf("direct session on mac: %v", err)
+	}
+	if d, err := model.Read.GetACPDraft(ctx, e.owner.ID, sidDirect); err != nil || d.ProjectID != p1.ID || d.MachineID != mac.ID {
+		t.Fatalf("direct draft = %+v, %v; want project %s on %s", d, err, p1.ID, mac.ID)
+	}
+	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Runtime: protocol.KindPi, Project: "solax"})
+	is(t, err, errs.ErrInvalid)
+	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: dgxBot.ID, Project: p1.ID})
+	is(t, err, errs.ErrInvalid)
+	if err == nil || !strings.Contains(err.Error(), "another machine") {
+		t.Fatalf("cross-machine error = %v", err)
+	}
+}

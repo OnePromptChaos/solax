@@ -53,7 +53,7 @@ func TestAllBuiltinBinary(t *testing.T) {
 	}
 }
 
-func TestBuildRuntimeOverridesAndProxy(t *testing.T) {
+func TestBuildRuntimeOverrides(t *testing.T) {
 	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
 		t.Setenv(k, "")
 	}
@@ -61,7 +61,7 @@ func TestBuildRuntimeOverridesAndProxy(t *testing.T) {
 	agyBin := filepath.Join(dir, "custom-agy")
 	script := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"--version\" ]; then echo \"agy:$HTTPS_PROXY|$NO_PROXY|$CUSTOM\"; exit 0; fi\n" +
-		"if [ \"$1\" = \"models\" ]; then printf 'm1\\tModel %s\\n' \"$ALL_PROXY\"; exit 0; fi\n" +
+		"if [ \"$1\" = \"models\" ]; then printf 'm1\\tModel %s\\n' \"$HTTPS_PROXY\"; exit 0; fi\n" +
 		"exit 1\n"
 	if err := os.WriteFile(agyBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -74,16 +74,18 @@ func TestBuildRuntimeOverridesAndProxy(t *testing.T) {
 	ds, err := Build(Options{
 		Bypass: []string{"10.0.1.5"},
 		Runtimes: localconfig.Runtimes{
-			Proxy: "http://127.0.0.1:7890",
 			Config: map[string]localconfig.RuntimeConfig{
 				"agy": {
 					Binary: agyBin,
-					Proxy:  "socks5://user:pass@10.12.200.130:8504",
-					Env:    map[string]string{"CUSTOM": "ok", "NO_PROXY": "10.0.0.0/8"},
+					Env: map[string]string{
+						"HTTPS_PROXY": "http://127.0.0.1:7890",
+						"CUSTOM":      "ok",
+						"NO_PROXY":    "10.0.0.0/8",
+					},
 				},
 				"claude": {
 					Binary: claudeBin,
-					Proxy:  "direct",
+					Env:    map[string]string{"HTTPS_PROXY": ""},
 				},
 			},
 		},
@@ -100,11 +102,11 @@ func TestBuildRuntimeOverridesAndProxy(t *testing.T) {
 	if err != nil || !p.OK {
 		t.Fatalf("agy Probe = %+v, err = %v", p, err)
 	}
-	wantVer := "agy:socks5://user:pass@10.12.200.130:8504|localhost,127.0.0.1,::1,10.0.1.5,10.0.0.0/8|ok"
+	wantVer := "agy:http://127.0.0.1:7890|localhost,127.0.0.1,::1,10.0.1.5,10.0.0.0/8|ok"
 	if p.Version != wantVer {
 		t.Fatalf("agy Version = %q, want %q", p.Version, wantVer)
 	}
-	if len(p.Models) != 1 || p.Models[0].Name != "Model socks5://user:pass@10.12.200.130:8504" {
+	if len(p.Models) != 1 || p.Models[0].Name != "Model http://127.0.0.1:7890" {
 		t.Fatalf("agy Models = %+v", p.Models)
 	}
 
@@ -117,11 +119,11 @@ func TestBuildRuntimeOverridesAndProxy(t *testing.T) {
 		t.Fatalf("claude Probe = %+v, err = %v", cp, err)
 	}
 	if cp.Version != "cl:" {
-		t.Fatalf("claude Version = %q, want empty proxy under direct", cp.Version)
+		t.Fatalf("claude Version = %q, want empty HTTPS_PROXY", cp.Version)
 	}
 
 	if _, err := Build(Options{Runtimes: localconfig.Runtimes{
-		Config: map[string]localconfig.RuntimeConfig{"unknown-rt": {Proxy: "direct"}},
+		Config: map[string]localconfig.RuntimeConfig{"unknown-rt": {Binary: "/bin/x"}},
 	}}); err == nil || !strings.Contains(err.Error(), "unknown runtime") {
 		t.Fatalf("Build(unknown runtime) = %v, want unknown runtime error", err)
 	}
