@@ -666,10 +666,6 @@ func (s *session) ensureThreadForTurn(ctx context.Context) (string, error) {
 	return s.rebindThread(ctx, true)
 }
 
-// rebindThread switches the active thread to apply changes that turn/start
-// cannot express directly (such as changing modelProvider, clearing sticky
-// effort when config.toml has no default, or resetting model when default is
-// unknown). Caller must hold s.send.
 func (s *session) rebindThread(ctx context.Context, allowResumeFallback bool) (string, error) {
 	s.mu.Lock()
 	th := s.thread
@@ -793,10 +789,6 @@ func (s *session) startTurn(ctx context.Context, th string, items []map[string]a
 	return nil
 }
 
-// SetConfig updates the session's model or effort for subsequent turns.
-// When resetting to runtime defaults or migrating across model providers, it
-// uses explicit config defaults on turn/start or forks the thread cleanly so
-// conversation history is preserved.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -1041,7 +1033,6 @@ func writeProfileConfig(dir string, config []byte) error {
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
 	}
-	// Rename replaces old profile symlinks without writing to the original config.
 	return os.Rename(f.Name(), filepath.Join(dir, "config.toml"))
 }
 

@@ -55,7 +55,6 @@ func (p *Page) View(r *ui.Route) {
 			s.Padding(40, 28, 56, 28),
 		).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(420), s.Align(s.Center), s.Gap(24)).Children(func() {
-				// Brand emblem + concise welcome copy.
 				ui.Column().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 					ui.Box().Style(
 						s.Width(44), s.Height(44), s.Radius(12),
@@ -85,7 +84,6 @@ func (p *Page) View(r *ui.Route) {
 					})
 				})
 
-				// Primary actions (at most 2 clean buttons).
 				ui.Dynamic(func() {
 					st := state.Get()
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -106,7 +104,6 @@ func (p *Page) View(r *ui.Route) {
 					})
 				})
 
-				// Subtle keyboard shortcut reference.
 				run := func(id string) func() {
 					if p.acts.Run == nil {
 						return nil
@@ -120,7 +117,6 @@ func (p *Page) View(r *ui.Route) {
 					shortcutRow("settings.open", func() { p.acts.Open(route.Settings) })
 				})
 
-				// Quiet pending-machine nudge, shown only when a machine waits for approval.
 				ui.Show(func() bool { return state.Get().pending > 0 }, func() {
 					ui.ButtonBase().Key("home-pending").Label(locales.HomeReviewInSettings()).Style(
 						s.Padding(7, 12), s.Radius(8), s.Gap(8), s.Align(s.Center),

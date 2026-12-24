@@ -283,9 +283,6 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 	return agent.Accepted{}, nil
 }
 
-// maybeGenerateTitleLocked requests an automatic title through Claude Code's
-// generate_session_title control request because sdk-cli headless mode
-// suppresses built-in background title generation.
 func (s *session) maybeGenerateTitleLocked(raw string) {
 	if s.exited || s.titleDone || s.titlePending {
 		return
@@ -484,8 +481,6 @@ func isUnsupportedControlError(msg string) bool {
 	return strings.Contains(low, "unsupported") || strings.Contains(low, "unknown") || strings.Contains(low, "unrecognized")
 }
 
-// SetConfig applies a live model or effort update through Claude Code's
-// stream-json control_request protocol (set_model and apply_flag_settings).
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()

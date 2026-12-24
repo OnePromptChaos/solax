@@ -1,8 +1,5 @@
-// Package command holds the slash commands that runtimes and Solax offer, and
-// the rules to parse, match and suggest them.
 package command
 
-// Source tells where a command comes from.
 type Source string
 
 const (
@@ -12,7 +9,6 @@ const (
 	SourceSkill     Source = "skill"
 )
 
-// Scope limits which agents can run a command.
 type Scope string
 
 const (

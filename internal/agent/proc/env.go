@@ -12,27 +12,12 @@ import (
 	"github.com/austiecodes/solax/internal/netproxy"
 )
 
-// Env holds runtime-level proxy and environment settings applied to both probe
-// commands and started agent subprocesses.
 type Env struct {
 	Proxy  string
 	Bypass []string
 	Vars   map[string]string
 }
 
-// Build merges base environment entries with runtime proxy settings, runtime
-// Vars, and per-session extra entries.
-//
-// Precedence (lowest to highest):
-//  1. base (typically os.Environ())
-//  2. Proxy expansion (or proxy removal when Proxy is "direct")
-//  3. Vars (runtime config env)
-//  4. extra (per-session env such as SOLAX_* and CODEX_HOME)
-//
-// When a proxy is active (via Proxy or via a proxy endpoint var in Vars),
-// NO_PROXY and no_proxy always include loopback addresses, Bypass hosts,
-// SOLAX_SERVER's host (when present in extra), and any existing or configured
-// NO_PROXY entries.
 func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 	out := dedupEnv(base)
 
@@ -87,8 +72,6 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 
 	if proxyActive || varsSetProxy {
 		if !proxyActive {
-			// Proxy was configured directly via Vars; prepend loopback + bypass
-			// and keep existing base NO_PROXY entries too.
 			merged := append([]string{}, netproxy.DefaultNoProxy...)
 			merged = append(merged, bypass...)
 			merged = append(merged, baseNoProxy...)
@@ -109,8 +92,6 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 	return out, nil
 }
 
-// Lookup returns the effective value of key from extra, then e.Vars, then the
-// current process environment.
 func (e Env) Lookup(key string, extra map[string]string) string {
 	if v, ok := extra[key]; ok {
 		return v
@@ -121,8 +102,6 @@ func (e Env) Lookup(key string, extra map[string]string) string {
 	return os.Getenv(key)
 }
 
-// Version runs binary with args (defaulting to ["--version"]) under e and
-// returns the first trimmed line of combined output.
 func (e Env) Version(ctx context.Context, binary string, args ...string) (string, error) {
 	if args == nil {
 		args = []string{"--version"}
@@ -141,7 +120,6 @@ func (e Env) Version(ctx context.Context, binary string, args ...string) (string
 	return line, nil
 }
 
-// Output runs binary with args under e and returns its combined stdout and stderr.
 func (e Env) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	cmd, err := e.command(ctx, binary, args...)
 	if err != nil {
@@ -150,7 +128,6 @@ func (e Env) Output(ctx context.Context, binary string, args ...string) ([]byte,
 	return cmd.CombinedOutput()
 }
 
-// Stdout runs binary with args under e and returns its stdout.
 func (e Env) Stdout(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	cmd, err := e.command(ctx, binary, args...)
 	if err != nil {

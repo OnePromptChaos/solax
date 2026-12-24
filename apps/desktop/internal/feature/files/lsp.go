@@ -50,8 +50,8 @@ type lspFlatSymbol struct {
 	container string
 	kind      int
 	depth     int
-	line      int // 1-based
-	col       int // 1-based rune column
+	line      int
+	col       int
 }
 
 type lspDiagItem struct {
@@ -59,8 +59,8 @@ type lspDiagItem struct {
 	source   string
 	code     string
 	message  string
-	line     int // 1-based
-	col      int // 1-based rune column
+	line     int
+	col      int
 }
 
 type lspPickerState struct {
@@ -77,8 +77,6 @@ type lspPickerState struct {
 	diagnostics []lspDiagItem
 }
 
-// byteColToUTF16 converts a UTF-8 byte offset within line into a zero-based
-// UTF-16 code unit offset as required by the Language Server Protocol.
 func byteColToUTF16(line string, byteCol int) int {
 	if byteCol <= 0 {
 		return 0
@@ -100,8 +98,6 @@ func byteColToUTF16(line string, byteCol int) int {
 	return units
 }
 
-// utf16ColToByteCol converts a zero-based UTF-16 code unit offset within line
-// into a valid UTF-8 byte offset, clamped to line bounds.
 func utf16ColToByteCol(line string, utf16Col int) int {
 	if utf16Col <= 0 {
 		return 0
@@ -120,15 +116,11 @@ func utf16ColToByteCol(line string, utf16Col int) int {
 	return len(line)
 }
 
-// utf16ColToRuneCol converts a zero-based UTF-16 code unit offset within line
-// into a zero-based rune index.
 func utf16ColToRuneCol(line string, utf16Col int) int {
 	byteCol := utf16ColToByteCol(line, utf16Col)
 	return utf8.RuneCountInString(line[:byteCol])
 }
 
-// byteOffsetToLSPPosition converts a buffer byte offset into a zero-based LSP
-// line and UTF-16 character position. Out-of-range offsets are clamped.
 func byteOffsetToLSPPosition(buf *editor.Buffer, offset int) protocol.LSPPosition {
 	if buf == nil || buf.LineCount() == 0 {
 		return protocol.LSPPosition{}
@@ -148,8 +140,6 @@ func byteOffsetToLSPPosition(buf *editor.Buffer, offset int) protocol.LSPPositio
 	}
 }
 
-// lspPositionToByteOffset converts a zero-based LSP line and UTF-16 character
-// position into a UTF-8 byte offset within buf. Out-of-range values are clamped.
 func lspPositionToByteOffset(buf *editor.Buffer, pos protocol.LSPPosition) int {
 	if buf == nil || buf.LineCount() == 0 {
 		return 0
@@ -165,7 +155,6 @@ func lspPositionToByteOffset(buf *editor.Buffer, pos protocol.LSPPosition) int {
 	return buf.Offset(editor.Pos{Line: pos.Line, Col: byteCol})
 }
 
-// lspRangeToByteRange converts an LSP range into clamped UTF-8 byte offsets.
 func lspRangeToByteRange(buf *editor.Buffer, r protocol.LSPRange) (start, end int) {
 	start = lspPositionToByteOffset(buf, r.Start)
 	end = lspPositionToByteOffset(buf, r.End)
@@ -317,8 +306,6 @@ func (p *Page) diagnosticsSummary(machineID, path string) (errors, warnings, inf
 	return entry.errors, entry.warnings, entry.info, len(entry.diagnostics)
 }
 
-// fetchDiagnostics requests LSP diagnostics for a loaded text file in the
-// background. Missing language servers or errors degrade silently.
 func (p *Page) fetchDiagnostics(machineID, path string) {
 	path = cleanRemotePath(path)
 	if machineID == "" || path == "" {
@@ -824,8 +811,6 @@ func (p *Page) jumpToLSPLocation(paneKey, machineID string, inPanel bool, loc pr
 	if targetPath == "" {
 		return
 	}
-	// Reuse the current pane's path spelling (such as "~/...") when LSP returns
-	// the expanded absolute path for the same open file.
 	if ctx, ok := p.paneCtx[resolved]; ok && ctx.machineID == machineID {
 		if doc, exists := p.fileCache[fileKey{machineID: machineID, path: ctx.filePath}]; exists {
 			if cleanRemotePath(doc.result.AbsolutePath) == targetPath {
@@ -917,7 +902,7 @@ func flattenDocumentSymbols(buf *editor.Buffer, syms []protocol.LSPDocumentSymbo
 
 type symbolKindMeta struct {
 	badge string
-	cat   uint8 // 0=muted, 1=accent(type), 2=success(func), 3=attention(var/field)
+	cat   uint8
 }
 
 func lspSymbolKindMeta(kind int) symbolKindMeta {

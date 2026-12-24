@@ -16,8 +16,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The fixtures in legacy/testdata hold the same session line by line: in v1
-// and in the first ACP layout.
 func TestMigrateConvertsSessionEvents(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "solax.db")
@@ -109,13 +107,8 @@ func TestMigrateConvertsSessionEvents(t *testing.T) {
 	}
 }
 
-// A database at version 22 holds the events that migration 21 wrote in the
-// layout of commit c41c0d5. Migration 23 converts them to the current layout.
 func TestMigrateReconvertsSessionEvents(t *testing.T) {
 	ctx := context.Background()
-	// stored numbers the events of a fixture as migration 21 stored them: an
-	// event with the seq of the event before it moves it and the later
-	// events up by one.
 	stored := func(name string) []EventPayload {
 		var evs []EventPayload
 		var prev, shift uint64
@@ -181,8 +174,6 @@ func fixture(t *testing.T, name string) [][]byte {
 	return bytes.Split(bytes.TrimSpace(b), []byte("\n"))
 }
 
-// sessionEvents returns the events of a session without the session ID, so
-// that the events of two sessions compare.
 func sessionEvents(t *testing.T, id string) []EventPayload {
 	t.Helper()
 	evs, err := Read.ListSessionEvents(context.Background(), id, 0, 1000)

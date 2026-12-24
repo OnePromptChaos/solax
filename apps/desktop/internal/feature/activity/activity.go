@@ -378,8 +378,6 @@ func tip(it work.Item) string {
 	return taskTip(*it.Task)
 }
 
-// NeedsYouStrip renders a quiet triage section at the top of the Explorer
-// sidebar ONLY when workflows or failed tasks need user attention.
 func (sb *Sidebar) NeedsYouStrip(shown func(loc string) bool) {
 	remRev := widget.Track(sb.rem)
 	inbRev := widget.Track(sb.inb)

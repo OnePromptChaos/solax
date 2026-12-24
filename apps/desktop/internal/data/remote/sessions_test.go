@@ -254,7 +254,6 @@ func TestMessagePatches(t *testing.T) {
 
 func TestRetractedMessageAndThoughtClearLiveStreams(t *testing.T) {
 	h := &history{}
-	// Case 1: provisional agent_message retracted by ClearAgentMessage on </think> split.
 	h.add(ev(1, protocol.MessageStart("m1")))
 	h.add(ev(0, protocol.MessageChunk("m1", "leaked thought")))
 	if len(h.streams()) != 1 {
@@ -269,7 +268,6 @@ func TestRetractedMessageAndThoughtClearLiveStreams(t *testing.T) {
 		t.Fatalf("cleared agent message retained content: %+v", h.events[0])
 	}
 
-	// Case 2: speculative agent_thought retracted by ClearAgentThought stays in place with null content.
 	h.add(ev(4, protocol.ThoughtStart("m2")))
 	h.add(ev(0, protocol.ThoughtChunk("m2", "plain answer")))
 	h.add(ev(5, protocol.ClearAgentThought("m2")))
@@ -296,7 +294,6 @@ func TestRepositionedUserMessageMovesAfterPreviousReply(t *testing.T) {
 	h.add(ev(1, protocol.UserMessage("m1", "Q1")))
 	h.add(ev(2, protocol.UserMessage("m2", "Q2")))
 	h.add(ev(3, protocol.AgentMessage("a1", "A1")))
-	// Server re-emits m2 at consumption time after A1.
 	h.add(ev(4, protocol.UserMessage("m2", "Q2")))
 	h.add(ev(5, protocol.AgentMessage("a2", "A2")))
 

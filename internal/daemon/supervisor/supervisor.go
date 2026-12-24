@@ -29,7 +29,6 @@ const (
 	defaultAwaitLimit  = 5 * time.Minute
 )
 
-// LSPProvider handles remote language server queries on the daemon machine.
 type LSPProvider interface {
 	Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
 	References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
@@ -43,14 +42,14 @@ type Config struct {
 	Runtimes       []agent.Runtime
 	LookupRuntimes func() []agent.Runtime
 	Prompt         func(role protocol.SessionRole) (string, error)
-	Plugin      func(kind protocol.Kind) string
-	Env         func(e protocol.SessionStart) map[string]string
-	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
-	LSP         LSPProvider
-	SendTimeout time.Duration
-	AwaitLimit  time.Duration
-	Send        func(ctx context.Context, event protocol.Event) error
-	Log         *slog.Logger
+	Plugin         func(kind protocol.Kind) string
+	Env            func(e protocol.SessionStart) map[string]string
+	Workspace      func(ctx context.Context, w protocol.Workspace) (string, error)
+	LSP            LSPProvider
+	SendTimeout    time.Duration
+	AwaitLimit     time.Duration
+	Send           func(ctx context.Context, event protocol.Event) error
+	Log            *slog.Logger
 }
 
 type pendingStart struct {
@@ -68,16 +67,11 @@ type Supervisor struct {
 	seqs     map[string]uint64
 }
 
-// awaiting tells what a session must report before it takes the next input.
 type awaiting uint8
 
 const (
 	awaitNothing awaiting = iota
-	// awaitTurn waits for the turn of a prompt to start.
 	awaitTurn
-	// awaitEnd waits for the turn of a slash command or of a handled input
-	// to end. No input steers into a command, and an input after a handled one
-	// does not see the turn that the handled input already ended as running.
 	awaitEnd
 )
 

@@ -210,8 +210,6 @@ func collapseAgyModels(raw []rawAgyModel) agyModelCatalog {
 	}
 }
 
-// composeLaunchModel strips a conflicting -<level> suffix when an explicit
-// effort overrides it so agy CLI does not ignore the model flag.
 func composeLaunchModel(modelID, effort string) string {
 	if effort == "" {
 		return modelID

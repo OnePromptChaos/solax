@@ -248,7 +248,6 @@ func parseGitStatusV2(raw []byte, out *protocol.GitStatusResult) {
 				out.Behind, _ = strconv.Atoi(strings.TrimPrefix(fields[1], "-"))
 			}
 		case strings.HasPrefix(tok, "1 "):
-			// 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
 			parts := strings.SplitN(tok, " ", 9)
 			if len(parts) < 9 || len(parts[1]) < 2 {
 				continue
@@ -261,7 +260,6 @@ func parseGitStatusV2(raw []byte, out *protocol.GitStatusResult) {
 				appendStatusChange(out, protocol.GitFileChange{Path: path, Status: string(xy[1]), Staged: false})
 			}
 		case strings.HasPrefix(tok, "2 "):
-			// 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
 			parts := strings.SplitN(tok, " ", 10)
 			var orig string
 			if i+1 < len(tokens) {
@@ -279,7 +277,6 @@ func parseGitStatusV2(raw []byte, out *protocol.GitStatusResult) {
 				appendStatusChange(out, protocol.GitFileChange{Path: path, Status: string(xy[1]), Staged: false})
 			}
 		case strings.HasPrefix(tok, "u "):
-			// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 			parts := strings.SplitN(tok, " ", 11)
 			if len(parts) < 11 {
 				continue
@@ -342,7 +339,6 @@ func gitNumstat(ctx context.Context, root string, staged bool) map[string]numsta
 		}
 		path := parts[2]
 		if path == "" && i+2 < len(tokens) {
-			// Rename record: "<add>\t<del>\t\0<old>\0<new>\0"
 			path = string(tokens[i+2])
 			i += 2
 		}

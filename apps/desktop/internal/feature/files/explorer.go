@@ -334,7 +334,7 @@ func (p *Page) treeRowView(row treeRow) {
 		switch row.kind {
 		case treeRowDir:
 			dirPath := row.path
-			btn := ui.ButtonBase().Key("btn-" + row.key).Label(row.name).Tooltip(dirPath).Style(
+			btn := ui.ButtonBase().Key("btn-"+row.key).Label(row.name).Tooltip(dirPath).Style(
 				s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 6, 0, 4), s.Gap(5), s.Radius(5), s.Align(s.Center),
 				s.Dynamic(func() s.Attr {
 					return s.Hover(s.Background(theme.For().RowHover))
@@ -359,7 +359,7 @@ func (p *Page) treeRowView(row treeRow) {
 
 		case treeRowFile:
 			filePath := row.path
-			btn := ui.ButtonBase().Key("btn-" + row.key).Label(row.name).Tooltip(filePath).Style(
+			btn := ui.ButtonBase().Key("btn-"+row.key).Label(row.name).Tooltip(filePath).Style(
 				s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(0, 6, 0, 19), s.Gap(5), s.Radius(5), s.Align(s.Center),
 				s.Dynamic(func() s.Attr {
 					return s.Hover(s.Background(theme.For().RowHover))

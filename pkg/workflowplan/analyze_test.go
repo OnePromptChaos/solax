@@ -49,31 +49,25 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 	if len(plan.Steps) != 5 {
 		t.Fatalf("steps = %d, want 5: %+v", len(plan.Steps), plan.Steps)
 	}
-	// Task 1: coder
 	if plan.Steps[0].Kind != KindTask || plan.Steps[0].Bot != "coder" || plan.Steps[0].LoopID == "" {
 		t.Errorf("step[0] = %+v", plan.Steps[0])
 	}
-	// Task 2: reviewer with VERDICT schema
 	if plan.Steps[1].Kind != KindTask || plan.Steps[1].Bot != "reviewer" || plan.Steps[1].SchemaName != "VERDICT" ||
 		!slices.Equal(plan.Steps[1].SchemaFields, []string{"pass", "issues"}) {
 		t.Errorf("step[1] = %+v", plan.Steps[1])
 	}
-	// Reply 1: inherits coder from code.id
 	if plan.Steps[2].Kind != KindReply || plan.Steps[2].Bot != "coder" || plan.Steps[2].ReplyTo != plan.Steps[0].ID {
 		t.Errorf("step[2] = %+v", plan.Steps[2])
 	}
-	// Reply 2: inherits reviewer from review.id and VERDICT schema
 	if plan.Steps[3].Kind != KindReply || plan.Steps[3].Bot != "reviewer" || plan.Steps[3].ReplyTo != plan.Steps[1].ID || plan.Steps[3].SchemaName != "VERDICT" {
 		t.Errorf("step[3] = %+v", plan.Steps[3])
 	}
-	// Ask gate: conditional with ["keep", "drop"]
 	ask := plan.Steps[4]
 	if ask.Kind != KindAsk || !ask.Conditional || ask.CondLabel != "!review.data.pass" ||
 		!slices.Equal(ask.Options, []string{"keep", "drop"}) || ask.LoopID != "" {
 		t.Errorf("step[4] = %+v", ask)
 	}
 
-	// Single merged loop "fix" with maxRounds = 5
 	if len(plan.Loops) != 1 {
 		t.Fatalf("loops = %+v, want 1", plan.Loops)
 	}
@@ -82,13 +76,11 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 		t.Errorf("loop = %+v", loop)
 	}
 
-	// Crew roster: coder (1 task, 1 reply), reviewer (1 task, 1 reply)
 	if len(plan.Crew) != 2 || plan.Crew[0].Bot != "coder" || plan.Crew[0].TaskCount != 1 || plan.Crew[0].Replies != 1 ||
 		plan.Crew[1].Bot != "reviewer" || plan.Crew[1].TaskCount != 1 || plan.Crew[1].Replies != 1 {
 		t.Errorf("crew = %+v", plan.Crew)
 	}
 
-	// Typed args with default extracted from `args.maxRounds ?? 5`
 	if len(plan.Args) != 3 {
 		t.Fatalf("args = %+v, want 3", plan.Args)
 	}
@@ -98,12 +90,10 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 		t.Errorf("args = %+v", plan.Args)
 	}
 
-	// Stats
 	if plan.Stats.Steps != 5 || plan.Stats.Tasks != 2 || plan.Stats.Loops != 1 || plan.Stats.Gates != 1 || plan.Stats.SchemaSteps != 2 {
 		t.Errorf("stats = %+v", plan.Stats)
 	}
 
-	// Loop-back edge exists
 	hasLoopBack := false
 	for _, e := range plan.Edges {
 		if e.Kind == EdgeLoopBack && e.From == plan.Steps[3].ID && e.To == plan.Steps[2].ID {
@@ -238,7 +228,6 @@ export async function run(wf, args) {
 		t.Errorf("step[4] = %+v", plan.Steps[4])
 	}
 
-	// Verify fan-out / fan-in edges: step_1 -> step_2, step_1 -> step_3, step_2 -> step_4, step_3 -> step_4, step_4 -> step_5
 	wantEdges := [][2]string{
 		{"step_1", "step_2"},
 		{"step_1", "step_3"},
@@ -255,7 +244,6 @@ export async function run(wf, args) {
 		}
 	}
 
-	// ConnectedPath for step_2 includes step_1 (upstream), step_2, step_4, step_5 (downstream), NOT step_3.
 	pathSteps, _ := plan.ConnectedPath("step_2")
 	if !pathSteps["step_1"] || !pathSteps["step_2"] || !pathSteps["step_4"] || !pathSteps["step_5"] || pathSteps["step_3"] {
 		t.Errorf("ConnectedPath(step_2) = %v", pathSteps)

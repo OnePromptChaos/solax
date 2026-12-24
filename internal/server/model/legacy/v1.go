@@ -73,8 +73,6 @@ type toolCall struct {
 	Files    []fileChange    `json:"files"`
 }
 
-// updates returns the start of the item, or the item when it is done. The
-// current layout does not store the start of a plan or a user message.
 func (it item) updates(done bool) ([]acp.SessionUpdate, error) {
 	var u acp.SessionUpdate
 	switch {
@@ -169,8 +167,6 @@ type turn struct {
 	Usage *usage `json:"usage"`
 }
 
-// end returns the state update that ends the turn. A turn without an answer
-// keeps no answer, so that a task keeps the last agent message as its result.
 func (t turn) end() acp.SessionUpdate {
 	usage := t.Usage.counts()
 	switch t.Status {

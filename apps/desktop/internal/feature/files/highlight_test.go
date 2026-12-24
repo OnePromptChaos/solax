@@ -67,33 +67,24 @@ func TestHighlightTokenizeLanguagesAndMultilineState(t *testing.T) {
 			t.Fatalf("lang = %v, want Go", ft.lang)
 		}
 
-		// Line 1: "package main" -> keyword "package".
 		if !hasTokenKind(ft.lineTokens[1], files[0].lines[1].text, syntax.TokenKeyword, "package") {
 			t.Fatalf("missing Go keyword token on line 1: %+v", ft.lineTokens[1])
 		}
-		// Line 3: "still old comment" -> comment state carried from line 2.
 		if !hasTokenKind(ft.oldTokens[3], files[0].lines[3].text, syntax.TokenComment, "still old comment") {
 			t.Fatalf("missing carried old-side multiline comment token: %+v", ft.oldTokens[3])
 		}
-		// Line 6: "still new comment" -> comment state carried from line 5.
 		if !hasTokenKind(ft.newTokens[6], files[0].lines[6].text, syntax.TokenComment, "still new comment") {
 			t.Fatalf("missing carried new-side multiline comment token: %+v", ft.newTokens[6])
 		}
-		// Line 8: func, int, return (keyword/type), 42 (number), // done (comment).
 		l8 := files[0].lines[8].text
 		if !hasTokenKind(ft.newTokens[8], l8, syntax.TokenKeyword, "func") ||
 			!hasTokenKind(ft.newTokens[8], l8, syntax.TokenNumber, "42") ||
 			!hasTokenKind(ft.newTokens[8], l8, syntax.TokenComment, "// done") {
 			t.Fatalf("expected keyword, number, and comment on Go line 8: %+v", ft.newTokens[8])
 		}
-		// Line 9: string literal.
 		if !hasTokenKind(ft.newTokens[9], files[0].lines[9].text, syntax.TokenString, `"hello"`) {
 			t.Fatalf("missing Go string token on line 9: %+v", ft.newTokens[9])
 		}
-		// Second hunk resets state so hunk 1's unclosed block comment does not leak.
-		// Inside hunk 2, old side enters block comment while new side stays normal.
-		// Line 14 ("return 7") is a context line after an unclosed old comment:
-		// oldTokens should be comment, while newTokens should have keyword + number.
 		l14 := files[0].lines[14].text
 		if !hasTokenKind(ft.oldTokens[14], l14, syntax.TokenComment, "return 7") {
 			t.Fatalf("expected old-side context line to remain in comment: %+v", ft.oldTokens[14])
@@ -341,11 +332,11 @@ func TestCodeLineSpansMergeAndUTF8Safety(t *testing.T) {
 	t.Run("defensively clamps mid-rune and out-of-bounds offsets", func(t *testing.T) {
 		line := `fmt.Println("你好世界")`
 		badToks := []syntax.Token{
-			{End: 14, Kind: syntax.TokenKeyword}, // inside multi-byte '你'
-			{End: 999, Kind: syntax.TokenString}, // past end of line
+			{End: 14, Kind: syntax.TokenKeyword},
+			{End: 999, Kind: syntax.TokenString},
 		}
 		badInline := []byteRange{
-			{start: 14, end: 17}, // both mid-rune
+			{start: 14, end: 17},
 		}
 		spans := codeLineSpans(line, badToks, badInline, inlineBg, edTheme)
 		var joined strings.Builder
@@ -462,12 +453,10 @@ func TestDiffViewSyntaxHighlightSmokeAndThemeSwitch(t *testing.T) {
 		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
 	}
 
-	// Unified mode renders syntax-highlighted Go + UTF-8 lines.
 	waitText(`func greet() string { return "你好世界" }`)
 	waitText(`func greet() string { return "你他世界" }`)
 	waitText(`const retries = 3 // max attempts`)
 
-	// Switch theme and dark mode while unified rows are mounted; rendered pixels update reactively.
 	lightImg := tt.Image().Pix
 	lightSnap := append([]byte(nil), lightImg...)
 	theme.Set(theme.VSCode)
@@ -486,14 +475,12 @@ func TestDiffViewSyntaxHighlightSmokeAndThemeSwitch(t *testing.T) {
 		t.Fatal("expected Light -> Dark switch to recolor diff pixels")
 	}
 
-	// Switch to split mode; paired deleted/added cells render with inline ranges.
 	if err := tt.Click(locales.GitDiffSplit()); err != nil {
 		t.Fatal(err)
 	}
 	waitText(`func greet() string { return "你好世界" }`)
 	waitText(`func greet() string { return "你他世界" }`)
 
-	// Switch back to GitHub Light while split rows are mounted.
 	darkSplitSnap := append([]byte(nil), tt.Image().Pix...)
 	theme.Set(theme.GitHub)
 	tt.SetDark(false)
@@ -505,6 +492,5 @@ func TestDiffViewSyntaxHighlightSmokeAndThemeSwitch(t *testing.T) {
 		t.Fatal("expected Dark -> Light switch to recolor split diff pixels")
 	}
 
-	// Zero MyGo reactivity warnings (Untracked, StaticEffects, OwnedWrites).
 	checkFilesClean(t, tt)
 }

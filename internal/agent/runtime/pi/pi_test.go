@@ -563,25 +563,20 @@ done
 		t.Fatal("pi session does not implement agent.Configurable")
 	}
 
-	// Switch model by id (resolved via get_available_models).
 	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "max" {
 		t.Fatalf("SetConfig(model, gpt-5.4) = %+v, %v", got, err)
 	}
-	// Unknown model fails with ErrInvalid.
 	if _, err := cfg.SetConfig(ctx, "model", "nonexistent-model"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("unknown model err = %v, want ErrInvalid", err)
 	}
-	// Switch thinking level to low.
 	got, err = cfg.SetConfig(ctx, "effort", "low")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "low" {
 		t.Fatalf("SetConfig(effort, low) = %+v, %v", got, err)
 	}
-	// Bogus thinking level fails with ErrInvalid instead of silently clamping.
 	if _, err := cfg.SetConfig(ctx, "effort", "bogus"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
 	}
-	// Resetting model and effort with empty string restores recorded startup defaults.
 	got, err = cfg.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "zai/glm-5.4" {
 		t.Fatalf("reset model = %+v, %v", got, err)

@@ -65,8 +65,6 @@ const (
 	PushWorkflow        = "workflow"
 )
 
-// SessionConfigNote carries an updated session config option list to open
-// desktop connections watching the session.
 type SessionConfigNote struct {
 	SessionID     string
 	RootID        string

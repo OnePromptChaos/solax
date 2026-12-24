@@ -174,8 +174,6 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 func (c *connection) publishBatch(batch []change) error {
 	for i := 0; i < len(batch); i++ {
 		ch := batch[i]
-		// Coalesce consecutive reliable RuntimeEvent triggers for the same session
-		// into a single DB snapshot refresh.
 		if note, ok := ch.value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) != protocol.ChannelLive {
 			for i+1 < len(batch) {
 				next, ok := batch[i+1].value.(service.RuntimeEvent)

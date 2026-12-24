@@ -57,7 +57,6 @@ type diagCacheEntry struct {
 	seq         uint64
 }
 
-// client manages one running language server child process.
 type client struct {
 	spec    clientSpec
 	cmd     *exec.Cmd
@@ -130,7 +129,6 @@ func startClient(ctx context.Context, spec clientSpec) (*client, error) {
 		return nil, fmt.Errorf("start %s: %w", spec.serverName, err)
 	}
 
-	// Close child pipe ends in parent so EOF reaches readers when the child exits.
 	_ = stdinR.Close()
 	_ = stdoutW.Close()
 	_ = stderrW.Close()
@@ -161,7 +159,6 @@ func startClient(ctx context.Context, spec clientSpec) (*client, error) {
 	return c, nil
 }
 
-// Alive reports whether the language server process and transport are active.
 func (c *client) Alive() bool {
 	select {
 	case <-c.tr.Done():
@@ -173,12 +170,10 @@ func (c *client) Alive() bool {
 	}
 }
 
-// Done closes when the transport closes.
 func (c *client) Done() <-chan struct{} {
 	return c.tr.Done()
 }
 
-// Close shuts down the language server cleanly and forces exit if needed.
 func (c *client) Close() error {
 	c.closeOnce.Do(func() {
 		if c.Alive() {
@@ -441,7 +436,6 @@ func (c *client) pullDiagnostics(ctx context.Context, uri, key string, changed b
 		c.storeDiagnostics(key, diags, report.ResultID)
 		return slices.Clone(diags), true, nil
 	default:
-		// Accept servers that return items without setting kind.
 		if report.Items != nil {
 			diags := convertDiagnostics(report.Items)
 			c.storeDiagnostics(key, diags, report.ResultID)
@@ -737,7 +731,6 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 	return env
 }
 
-// ensureChildPATH appends the server binary directory and existing common tool directories to PATH.
 func ensureChildPATH(env []string, binPath string) []string {
 	pathIdx := -1
 	var currentPath string
@@ -828,8 +821,6 @@ func canonicalDiagKey(rawURI string) string {
 	}
 	return filepath.Clean(p)
 }
-
-// --- LSP wire types and response parsers ---
 
 type lspInitializeResult struct {
 	Capabilities struct {
@@ -1044,7 +1035,6 @@ type lspSymbolEntry struct {
 	SelectionRange *lspRange        `json:"selectionRange,omitempty"`
 	Children       []lspSymbolEntry `json:"children,omitempty"`
 
-	// SymbolInformation fields.
 	ContainerName string `json:"containerName,omitempty"`
 	Location      *struct {
 		URI   string   `json:"uri"`

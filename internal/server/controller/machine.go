@@ -60,7 +60,6 @@ func MachineGitDiff(c *gin.Context) {
 	reply(c, http.StatusOK, diff, err)
 }
 
-// MachineLSPDefinition handles go-to-definition requests for a machine.
 func MachineLSPDefinition(c *gin.Context) {
 	var req protocol.LSPPositionRequest
 	c.Header("Cache-Control", "no-store")
@@ -72,7 +71,6 @@ func MachineLSPDefinition(c *gin.Context) {
 	reply(c, http.StatusOK, res, err)
 }
 
-// MachineLSPReferences handles symbol reference requests for a machine.
 func MachineLSPReferences(c *gin.Context) {
 	var req protocol.LSPPositionRequest
 	c.Header("Cache-Control", "no-store")
@@ -84,7 +82,6 @@ func MachineLSPReferences(c *gin.Context) {
 	reply(c, http.StatusOK, res, err)
 }
 
-// MachineLSPImplementation handles symbol implementation requests for a machine.
 func MachineLSPImplementation(c *gin.Context) {
 	var req protocol.LSPPositionRequest
 	c.Header("Cache-Control", "no-store")
@@ -96,7 +93,6 @@ func MachineLSPImplementation(c *gin.Context) {
 	reply(c, http.StatusOK, res, err)
 }
 
-// MachineLSPHover handles hover documentation requests for a machine.
 func MachineLSPHover(c *gin.Context) {
 	var req protocol.LSPPositionRequest
 	c.Header("Cache-Control", "no-store")
@@ -108,7 +104,6 @@ func MachineLSPHover(c *gin.Context) {
 	reply(c, http.StatusOK, res, err)
 }
 
-// MachineLSPSymbols handles document symbol requests for a machine.
 func MachineLSPSymbols(c *gin.Context) {
 	var req protocol.LSPDocumentRequest
 	c.Header("Cache-Control", "no-store")
@@ -120,7 +115,6 @@ func MachineLSPSymbols(c *gin.Context) {
 	reply(c, http.StatusOK, res, err)
 }
 
-// MachineLSPDiagnostics handles document diagnostic requests for a machine.
 func MachineLSPDiagnostics(c *gin.Context) {
 	var req protocol.LSPDocumentRequest
 	c.Header("Cache-Control", "no-store")

@@ -148,8 +148,6 @@ func Claim(ctx context.Context, d Delivery) (bool, error) {
 	return err == nil, err
 }
 
-// Held reports whether the inputs of d are still claimed. Stop releases
-// the claim while the session starts.
 func Held(ctx context.Context, d Delivery) (bool, error) {
 	n, err := model.Read.CountHeldInputs(ctx, d.Input.Ref(), d.InputIDs)
 	return n > 0 && n == int64(len(d.InputIDs)), model.DBError(err)
@@ -191,9 +189,6 @@ func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t reso
 	return ens, nil
 }
 
-// Delivered records a delivery. It reports stopped when Stop released the
-// claim while the input was on the way, so the caller must interrupt the
-// turn.
 func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	var post afterCommit
 	err = model.Atomic(ctx, func(tx *model.Queries) error {

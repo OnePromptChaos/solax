@@ -112,7 +112,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Offline approved machine returns 503.
 	if _, err := c.MachineLSPDefinition(ctx, reg.MachineID, protocol.LSPPositionRequest{Path: "~/repo/main.go", Line: 1, Character: 2}); status(t, err) != http.StatusServiceUnavailable {
 		t.Fatalf("offline machine status = %v, want 503", err)
 	}
@@ -184,7 +183,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		t.Fatalf("diagnostics = %+v, %v, req=%+v", got, err, gotDiagReq)
 	}
 
-	// Verify Cache-Control: no-store header on all LSP routes.
 	for _, path := range []string{"definition", "references", "implementation", "hover", "symbols", "diagnostics"} {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v1/machines/"+reg.MachineID+"/lsp/"+path, strings.NewReader(`{"path":"~/repo/main.go","line":0,"character":0}`))
 		if err != nil {
@@ -205,7 +203,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		}
 	}
 
-	// Verify 32 KiB body size limit via MaxBytesReader.
 	hugeBody := `{"path":"/` + strings.Repeat("a", 33<<10) + `"}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/v1/machines/"+reg.MachineID+"/lsp/symbols", strings.NewReader(hugeBody))
 	if err != nil {
@@ -222,7 +219,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		t.Fatalf("oversized body status = %d, want 400", resp.StatusCode)
 	}
 
-	// Auth and machine state checks.
 	if _, err := client.New(srv.URL, "sxc_bad").MachineLSPDefinition(ctx, reg.MachineID, posReq); status(t, err) != http.StatusUnauthorized {
 		t.Fatalf("bad token status = %v, want 401", err)
 	}
@@ -243,7 +239,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		t.Fatalf("missing machine status = %v, want 404", err)
 	}
 
-	// Validation checks.
 	for _, tc := range []struct {
 		name string
 		call func() error
@@ -276,7 +271,6 @@ func TestMachineLSPRoutes(t *testing.T) {
 		})
 	}
 
-	// Service error status mapping.
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -414,7 +408,6 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 		<-daemonDone
 	}()
 
-	// Wait until the daemon connects and marks the machine online.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		ms, err := c.Machines(ctx)
@@ -450,7 +443,6 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 		t.Fatalf("e2e diagnostics = %+v, %v", res, err)
 	}
 
-	// Verify end-to-end error mapping across supervisor -> ACP-RPC -> hub -> HTTP.
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -470,7 +462,6 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 	}
 	provider.setErr(nil)
 
-	// Verify a daemon with nil LSPProvider returns 200 OK with Available: false.
 	machineToken2, _ := auth.NewToken(auth.PrefixMachine)
 	reg2, err := c.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "no-lsp-box", TokenHash: auth.Hash(machineToken2)})
 	if err != nil {
@@ -514,7 +505,6 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 		t.Fatalf("nil provider hover = %+v, %v; want Available=false", res, err)
 	}
 
-	// Verify a machine without an absolute Home rejects ~/ paths with 503.
 	machineToken3, _ := auth.NewToken(auth.PrefixMachine)
 	reg3, err := c.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "no-home-box", TokenHash: auth.Hash(machineToken3)})
 	if err != nil {

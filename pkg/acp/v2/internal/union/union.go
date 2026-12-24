@@ -1,6 +1,3 @@
-// Package union recognizes the alternatives of the generated raw ACP unions
-// (unions that are not discriminated objects). It is a runtime dependency of
-// the generated schema packages, internal so that it can change with them.
 package union
 
 import (
@@ -14,38 +11,31 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/zod"
 )
 
-// Rule describes when a JSON payload is one alternative of a raw union.
 type Rule struct {
-	Null     bool           // the payload must be JSON null
-	NonNull  bool           // the payload must not be null or empty
-	Required []string       // object members that must be present
-	NotNull  []string       // object members that must not be null when present
-	Tags     []Tag          // literal members the object must carry, sorted by name
-	Literal  jsontext.Value // scalar literal the whole payload must equal
+	Null     bool
+	NonNull  bool
+	Required []string
+	NotNull  []string
+	Tags     []Tag
+	Literal  jsontext.Value
 }
 
-// Tag is an object member whose value must equal a literal.
 type Tag struct {
 	Name  string
 	Value jsontext.Value
 }
 
-// Rules maps each alternative Go type of a union to the rules under which a
-// payload is that alternative; a payload matches if any rule matches.
 type Rules map[reflect.Type][]Rule
 
-// Group is one entry of a Rules table, built with Alt.
 type Group struct {
 	Type  reflect.Type
 	Rules []Rule
 }
 
-// Alt groups the rules under which a payload is a T.
 func Alt[T any](rules ...Rule) Group {
 	return Group{Type: reflect.TypeFor[T](), Rules: rules}
 }
 
-// Table builds a Rules table from its groups.
 func Table(groups ...Group) Rules {
 	rules := make(Rules, len(groups))
 	for _, g := range groups {
@@ -54,7 +44,6 @@ func Table(groups ...Group) Rules {
 	return rules
 }
 
-// payload parses the object members of a JSON value at most once.
 type payload struct {
 	raw    jsontext.Value
 	fields map[string]jsontext.Value
@@ -116,8 +105,6 @@ func anyMatch(rules []Rule, p *payload) bool {
 	return false
 }
 
-// As decodes raw as T with opts once one of T's rules in the union's table
-// accepts it.
 func As[T any](union string, rules Rules, raw jsontext.Value, opts ...json.Options) (T, error) {
 	var out T
 	if !anyMatch(rules[reflect.TypeFor[T]()], &payload{raw: raw}) {
@@ -133,9 +120,6 @@ func As[T any](union string, rules Rules, raw jsontext.Value, opts ...json.Optio
 	return out, nil
 }
 
-// New encodes value and checks the result is an alternative of the union.
-// Object alternatives marshal their own literal members, so a zero-valued
-// struct still produces its alternative.
 func New[T any](union string, rules Rules, value T) (jsontext.Value, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -154,7 +138,6 @@ func New[T any](union string, rules Rules, value T) (jsontext.Value, error) {
 	return nil, fmt.Errorf("%s: %v is not a valid %T alternative", union, value, value)
 }
 
-// tagReader is a pooled decoder for ReadTag, reset onto each payload.
 type tagReader struct {
 	buf bytes.Buffer
 	dec jsontext.Decoder
@@ -162,28 +145,18 @@ type tagReader struct {
 
 var tagReaders = sync.Pool{New: func() any { return new(tagReader) }}
 
-// maxPooledTag is the largest buffer a tagReader returns to the pool with.
 const maxPooledTag = 64 << 10
 
-// ReadTag reads the string discriminator member tag of the JSON object raw
-// without decoding the other members. present is false when the member is
-// absent or null; any other non-string value is an error. raw must already
-// have been read by a jsontext.Decoder with the same opts, which rejected
-// duplicate names unless opts allow them: then the scan goes on to the last
-// tag member, which wins as when unmarshaling, and otherwise stops at the
-// first.
 func ReadTag(raw jsontext.Value, tag string, opts ...jsontext.Options) (value string, present bool, err error) {
 	r := tagReaders.Get().(*tagReader)
 	defer func() {
 		if r.buf.Cap() > maxPooledTag {
-			return // keep one large payload from pinning its buffer
+			return
 		}
 		r.buf.Reset()
 		r.dec.Reset(&r.buf)
 		tagReaders.Put(r)
 	}()
-	// Only the options that change how the object scans are honoured:
-	// options from a decoder inside an unmarshal call would forbid Reset.
 	var dup, invalid bool
 	for _, o := range opts {
 		if v, ok := json.GetOption(o, jsontext.AllowDuplicateNames); ok {
@@ -230,8 +203,6 @@ func ReadTag(raw jsontext.Value, tag string, opts ...jsontext.Options) (value st
 	return value, present, nil
 }
 
-// isName reports whether the quoted member name is name, without allocating
-// unless the name is escaped.
 func isName(quoted jsontext.Value, name string) bool {
 	if bytes.IndexByte(quoted, '\\') < 0 {
 		return string(quoted[1:len(quoted)-1]) == name
@@ -239,7 +210,6 @@ func isName(quoted jsontext.Value, name string) bool {
 	return zod.Unquote(quoted) == name
 }
 
-// SpliceTag writes payload as an object with the discriminator as its first member.
 func SpliceTag(enc *jsontext.Encoder, tag, value string, payload any) error {
 	raw, err := json.Marshal(payload, enc.Options())
 	if err != nil {
@@ -264,9 +234,6 @@ func SpliceTag(enc *jsontext.Encoder, tag, value string, payload any) error {
 	return enc.WriteValue(out)
 }
 
-// Unmarshalers returns an option with the unmarshalers in opts and us, so
-// that a decode keeps the unmarshalers of its caller and also decodes the
-// union interfaces that us holds.
 func Unmarshalers(opts json.Options, us *json.Unmarshalers) json.Options {
 	if have, ok := json.GetOption(opts, json.WithUnmarshalers); ok && have != nil && have != us {
 		us = json.JoinUnmarshalers(have, us)
@@ -274,8 +241,6 @@ func Unmarshalers(opts json.Options, us *json.Unmarshalers) json.Options {
 	return json.WithUnmarshalers(us)
 }
 
-// UnspliceTag checks the discriminator, removes it and decodes the rest into
-// payload, a union interface that us decodes.
 func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any, us *json.Unmarshalers) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
@@ -290,7 +255,7 @@ func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any, us *json
 	}
 	rest := make([]byte, 0, len(raw))
 	rest = append(rest, '{')
-	var got []byte // copied: the decoder reuses its buffer
+	var got []byte
 	for in.PeekKind() != '}' {
 		tok, err := in.ReadToken()
 		if err != nil {
@@ -302,7 +267,7 @@ func UnspliceTag(dec *jsontext.Decoder, tag, value string, payload any, us *json
 			return err
 		}
 		if name == tag {
-			got = append(got[:0], member...) // last one wins, as with duplicate names allowed
+			got = append(got[:0], member...)
 			continue
 		}
 		if len(rest) > 1 {

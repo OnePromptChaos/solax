@@ -36,16 +36,11 @@ type PageSpec struct {
 	Actions   func()
 	Wide      bool
 
-	// Parent names the page above this one. The header shows it as a back
-	// link that runs ToParent.
 	Parent   string
 	ToParent func()
-	// Lead shows before the title, as the Emblem of an item page.
-	Lead func()
-	// Facts shows under the title in place of Sub.
-	Facts func()
-	// Float shows over the bottom of the page, as a SaveBar.
-	Float func()
+	Lead     func()
+	Facts    func()
+	Float    func()
 }
 
 func (p PageSpec) titleText() func() string {
@@ -106,8 +101,6 @@ func ShowPage(p PageSpec, body func()) {
 	}
 }
 
-// EmbeddedPage renders a page's breadcrumb, header, sections, and optional
-// inline save bar inside an outer scroll container such as the Settings tab.
 func EmbeddedPage(p PageSpec, body func()) {
 	ui.Column().Key("embedded-page").Style(s.Grow(1), s.MinWidth(0), s.Gap(24)).Children(func() {
 		if p.Parent != "" {
@@ -345,11 +338,10 @@ type SectionSpec struct {
 	Count     string
 	CountFunc func() string
 	Desc      string
-	// Note shows under the card, for one help line that its rows share.
-	Note    string
-	Lead    func()
-	Actions func()
-	Footer  func()
+	Note      string
+	Lead      func()
+	Actions   func()
+	Footer    func()
 }
 
 func Section(key string, spec SectionSpec, body func()) {
@@ -404,8 +396,6 @@ func Section(key string, spec SectionSpec, body func()) {
 	})
 }
 
-// Card is the rounded box of a Section or a Group, with a line between its
-// rows.
 func Card(body func()) ui.Element {
 	return ui.Column().Dividers(s.Rule{Width: 1, Color: s.Palette.Border}).Style(
 		s.Radius(12), s.BorderWidth(1), s.BorderColor(theme.Divider),

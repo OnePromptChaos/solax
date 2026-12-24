@@ -73,7 +73,6 @@ func TestJumpStackPushTruncatesForwardAndDeduplicates(t *testing.T) {
 	locB := JumpLocation{MachineID: "m1", Path: "/b.go", Line: 20, Col: 1}
 	locC := JumpLocation{MachineID: "m1", Path: "/c.go", Line: 30, Col: 1}
 
-	// Empty machine or path entries are ignored.
 	js.Push(JumpLocation{})
 	js.Push(JumpLocation{MachineID: "m1"})
 	js.Push(JumpLocation{Path: "/a.go"})
@@ -81,12 +80,10 @@ func TestJumpStackPushTruncatesForwardAndDeduplicates(t *testing.T) {
 		t.Fatal("invalid entries were pushed")
 	}
 
-	// Consecutive identical (MachineID, Path, Line) entries are deduplicated.
 	js.Push(locA)
 	js.Push(JumpLocation{MachineID: "m1", Path: "/a.go", Line: 10, Col: 9})
 	js.Push(locB)
 
-	// Back once to populate forward stack, then Push truncates forward.
 	if got, ok := js.Back(locC); !ok || got != locB {
 		t.Fatalf("Back = (%+v, %v), want locB", got, ok)
 	}
@@ -99,7 +96,6 @@ func TestJumpStackPushTruncatesForwardAndDeduplicates(t *testing.T) {
 		t.Fatal("Push did not truncate forward history")
 	}
 
-	// Only /d.go and deduplicated /a.go remain in back history.
 	if got, ok := js.Back(locC); !ok || got.Path != "/d.go" {
 		t.Fatalf("Back 1 = (%+v, %v), want /d.go", got, ok)
 	}
@@ -110,7 +106,6 @@ func TestJumpStackPushTruncatesForwardAndDeduplicates(t *testing.T) {
 		t.Fatal("duplicate /a.go:10 entry was not deduplicated")
 	}
 
-	// Forward deduplicates identical cur values pushed by Back.
 	if got, ok := js.Forward(locA); !ok || got != locC {
 		t.Fatalf("Forward = (%+v, %v), want locC", got, ok)
 	}
@@ -151,7 +146,6 @@ func TestJumpStackCapAndClear(t *testing.T) {
 	if changes != 1 {
 		t.Fatalf("Clear OnChange calls = %d, want 1", changes)
 	}
-	// Clearing an already empty stack is a no-op.
 	js.Clear()
 	if changes != 1 {
 		t.Fatalf("second Clear OnChange calls = %d, want 1", changes)

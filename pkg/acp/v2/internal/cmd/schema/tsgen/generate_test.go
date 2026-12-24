@@ -63,7 +63,6 @@ func TestGeneratedWireTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No validators, so no zod file; the other kinds are all present.
 	want := []string{"methods.gen.go", "enums.gen.go", "types.gen.go", "unions.gen.go"}
 	if len(a) != len(want) {
 		t.Fatalf("generated %d files, want %v", len(a), want)
@@ -87,11 +86,6 @@ func TestGeneratedWireTypes(t *testing.T) {
 	}
 }
 
-// TestNoNumberedTypes guards the pinned schemas against types told apart by a
-// number or a Variant suffix (MCPServerHTTP2, MCPServerHTTPVariant beside
-// MCPServerHTTP): the generator should either reuse the existing type or name
-// the difference. It also makes a change in which types are taken over by a
-// union visible, since that renames them.
 func TestNoNumberedTypes(t *testing.T) {
 	declared := regexp.MustCompile(`(?m)^type (\w+)`)
 	const version = "v2"
@@ -155,9 +149,6 @@ func TestName(t *testing.T) {
 	}
 }
 
-// writeFixture writes generated files plus a go.mod that resolves the shared
-// runtimes through this repository. The module path sits under schema/, like
-// the real schema packages, so the fixture may import schema/internal.
 func writeFixture(t *testing.T, dir string, files Files, tests []byte) {
 	t.Helper()
 	repo, err := filepath.Abs("../../../../../../..")

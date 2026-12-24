@@ -12,16 +12,12 @@ const (
 	ConfigEffort acp.SessionConfigID = "effort"
 )
 
-// ModelOption reports the model of a session as an ACP config_option_update
-// with one select option in the model category.
 func ModelOption(model string) acp.SessionUpdate {
 	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: []acp.SessionConfigOption{
 		selectOption(ConfigModel, "Model", acp.SessionConfigOptionCategoryModel, model, nil),
 	}}
 }
 
-// ConfigOptionUpdate reports the non-empty model and effort of a runtime
-// session as an ACP config_option_update.
 func ConfigOptionUpdate(model, effort string) acp.SessionUpdate {
 	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: ConfigOptions(model, effort)}
 }
@@ -169,8 +165,6 @@ var effortRank = map[string]int{
 	"persistent": 8,
 }
 
-// OrderEfforts returns levels sorted from weakest to strongest while
-// preserving the relative order of unknown effort names.
 func OrderEfforts(levels []string) []string {
 	if len(levels) <= 1 {
 		return slices.Clone(levels)
@@ -208,10 +202,6 @@ func ModelEfforts(kind Kind, models []ModelInfo, modelID string) []string {
 	return kind.EffortLevels()
 }
 
-// ReconcileEffort checks whether effort is supported by modelID in models.
-// When the model advertises a restricted effort list that excludes effort, it
-// steps down to the nearest lower supported level (or the lowest supported
-// level if none is lower). Unknown or unrestricted models keep effort as-is.
 func ReconcileEffort(models []ModelInfo, modelID, effort string) (string, bool) {
 	effort = strings.TrimSpace(effort)
 	if effort == "" {
@@ -248,8 +238,6 @@ func configMeta(override bool, def string) acp.Meta {
 	return m
 }
 
-// MergeConfigOptions overlays updated options onto base by ConfigID, keeping
-// the order of base and appending new options from overlay.
 func MergeConfigOptions(base, overlay []acp.SessionConfigOption) []acp.SessionConfigOption {
 	if len(overlay) == 0 {
 		return base
@@ -283,22 +271,16 @@ func MergeConfigOptions(base, overlay []acp.SessionConfigOption) []acp.SessionCo
 	return out
 }
 
-// ModelOf returns the current value of the first select option in the model
-// category, and false if u has none.
 func ModelOf(u acp.SessionUpdateConfigOptionUpdate) (string, bool) {
 	v, _, _, ok := ConfigOptionOf(u.ConfigOptions, acp.SessionConfigOptionCategoryModel)
 	return v, ok
 }
 
-// EffortOf returns the current value of the first select option in the
-// thought_level category, and false if u has none.
 func EffortOf(u acp.SessionUpdateConfigOptionUpdate) (string, bool) {
 	v, _, _, ok := ConfigOptionOf(u.ConfigOptions, acp.SessionConfigOptionCategoryThoughtLevel)
 	return v, ok
 }
 
-// ConfigOptionOf returns the current value and optional Solax config metadata
-// of the first select option in category cat.
 func ConfigOptionOf(opts []acp.SessionConfigOption, cat acp.SessionConfigOptionCategory) (value string, meta ACPConfig, hasMeta bool, ok bool) {
 	for _, o := range opts {
 		s, isSel := o.(acp.SessionConfigOptionSelect)

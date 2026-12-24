@@ -109,9 +109,6 @@ type sessionProject struct {
 	connected bool
 }
 
-// NewSessionView renders a direct conversation canvas in the Center Pane so
-// users start chatting immediately with any machine runtime or optional bot
-// without going through a modal dialog.
 func (p *Page) NewSessionView(r *ui.Route) {
 	r.Title(locales.ProjectNewSession())
 	rt := widget.Router()
@@ -204,7 +201,6 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		return sessionOptions(targetProj.Get().Project, p.rem.Machines(), p.rem.Bots())
 	}, slices.Equal)
 
-	// Automatically pick the first ready direct runtime (or first available option).
 	type optSync struct {
 		rev uint64
 		cur string
@@ -301,7 +297,6 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 	}
 
 	ui.Column().Key("new-session-page").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		// Upper empty conversation canvas.
 		ui.ScrollView().Key("new-session-canvas").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.MinHeight(s.Percent(100)),
@@ -367,14 +362,12 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 			})
 		})
 
-		// Error notice above composer when launch fails.
 		ui.Show(failed.Get, func() {
 			ui.Row().Style(s.Justify(s.Center), s.Padding(0, widget.Gutter, 8, widget.Gutter), s.NoShrink(true)).Children(func() {
 				ui.Text(locales.ProjectSessionFailed()).Style(theme.FontSize(12.5), s.TextColor(theme.Danger))
 			})
 		})
 
-		// Direct chat composer (matches widget.Composer visual language).
 		ui.Row().Key("new-session-composer").Style(
 			s.Justify(s.Center), s.Padding(0, widget.Gutter, 16, widget.Gutter), s.NoShrink(true),
 		).Children(func() {
@@ -431,7 +424,6 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 				in.AutoFocus()
 
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8, 8, 12)).Children(func() {
-					// Left: Runtime/Bot picker pill + Project picker pill + Machine indicator.
 					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
 						p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
 						p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
@@ -446,7 +438,6 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 
 					ui.Spacer()
 
-					// Right: separate Model and Effort pickers + round Send button.
 					widget.SessionConfigChip(widget.SessionConfigSpec{
 						Model: func() widget.RuntimeModel {
 							sel := selected.Get()

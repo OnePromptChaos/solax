@@ -183,7 +183,6 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
 		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
 		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
-		// j/k navigate when the filter input does not hold text focus.
 		ui.Shortcut(0, ui.KeyJ, func() { move(1) })
 		ui.Shortcut(0, ui.KeyK, func() { move(-1) })
 		ui.Shortcut(0, ui.KeyEnter, chooseCurrent)
@@ -195,7 +194,6 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 			theme.Floating(),
 		)
 
-		// Modal title bar with match count and close button.
 		ui.Row().Key("lsp-picker-header").Style(
 			s.Height(38), s.NoShrink(true), s.Padding(0, 10, 0, 14), s.Gap(8), s.Align(s.Center),
 			s.Background(theme.Panel),
@@ -235,7 +233,6 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 		})
 		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
 
-		// Live filter input.
 		placeholderFn := func() string {
 			switch p.lspPicker.Get().kind {
 			case lspPickerSymbols:
@@ -267,7 +264,6 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 		})
 		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
 
-		// Results list.
 		ui.ScrollView().Key("lsp-picker-results").Style(s.Grow(1), s.MinHeight(0), s.Padding(6)).Children(func() {
 			ui.Dynamic(func() {
 				list := rows.Get()
@@ -311,7 +307,6 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 			})
 		})
 
-		// Footer keyboard hints.
 		ui.Row().Style(
 			s.Height(32), s.NoShrink(true), s.Padding(0, 14), s.Gap(14), s.Align(s.Center),
 			s.Background(theme.Panel), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
@@ -394,7 +389,7 @@ func lspSymbolRowContent(sym lspFlatSymbol, queryActive bool) {
 		} else {
 			ui.Spacer()
 		}
-		ui.Text(":" + strconv.Itoa(sym.line)).Style(
+		ui.Text(":"+strconv.Itoa(sym.line)).Style(
 			s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint),
 			s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 		)

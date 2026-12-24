@@ -509,7 +509,6 @@ func toolOutput(call acp.SessionUpdateToolCallUpdate) string {
 	return strings.TrimSpace(protocol.ToolText(call.Content.Or(nil)))
 }
 
-// fileChanges returns the changes in the diffs of a tool call.
 func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 	var out []acp.DiffChange
 	for _, c := range call.Content.Or(nil) {
@@ -526,7 +525,6 @@ func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 	return out
 }
 
-// changedPath returns the path of the file after the change c.
 func changedPath(c acp.DiffChange) acp.AbsolutePath {
 	switch v := c.(type) {
 	case acp.DiffChangeAdd:
@@ -541,7 +539,6 @@ func changedPath(c acp.DiffChange) acp.AbsolutePath {
 	return ""
 }
 
-// changeLine describes the change c, for example "modify /src/main.go".
 func changeLine(c acp.DiffChange) string {
 	if m, ok := c.(acp.DiffChangeMove); ok {
 		return c.Tag() + " " + string(m.OldPath) + " → " + string(m.Path)

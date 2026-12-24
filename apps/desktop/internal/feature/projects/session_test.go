@@ -40,7 +40,6 @@ func (h *harness) checkStart(t *testing.T, enabled bool) {
 func TestProjectSessionPicker(t *testing.T) {
 	snap := sessionSample()
 	h := open(t, snap, route.NewSessionIn("prj_1"))
-	// Direct runtime claude is selected automatically; send stays disabled until text is entered.
 	if !h.tt.HasText("claude") || !h.tt.HasText("solax") {
 		t.Fatalf("direct new-session view missing runtime or project: %q", h.tt.Texts())
 	}
@@ -49,7 +48,6 @@ func TestProjectSessionPicker(t *testing.T) {
 	h.tt.Type("Review the patch")
 	h.checkStart(t, true)
 
-	// Open the inline target popover and inspect ready runtimes + machine bots.
 	h.click(t, "claude · 2.1.0")
 	botCoder := locales.SessionBotTag() + " · Coder (codex)"
 	botPlanner := locales.SessionBotTag() + " · Planner (pi)"
@@ -76,7 +74,6 @@ func TestProjectSessionPicker(t *testing.T) {
 	other.MachineID = "mac_2"
 	h.p.rem.UpsertBot(other)
 	h.tt.Frame()
-	// Moving the selected bot off mac_1 falls back to the first ready direct runtime.
 	h.checkStart(t, true)
 	h.click(t, "claude · 2.1.0")
 	h.click(t, botCoder)
@@ -157,7 +154,6 @@ func TestProjectSessionSubmitDirectRuntime(t *testing.T) {
 		t.Fatalf("completion opened %v", h.opened)
 	}
 
-	// Plain Enter submits immediately just like an active conversation composer.
 	finish = nil
 	h.click(t, locales.ProjectSessionPrompt())
 	h.tt.Type("Review")
@@ -202,7 +198,6 @@ func TestProjectSessionCodeQuotes(t *testing.T) {
 		EndLine:   2,
 		Text:      "- item",
 	}
-	// Attach to prj_1 (with duplicate ignored) and to "" (outside-project fallback).
 	h.p.AttachQuote("prj_1", q1)
 	h.p.AttachQuote("prj_1", q1)
 	h.p.AttachQuote("", q2)
@@ -223,17 +218,14 @@ func TestProjectSessionCodeQuotes(t *testing.T) {
 	if !h.tt.HasText("main.go:5-9") || !h.tt.HasText("notes.md:2") {
 		t.Fatalf("missing quote chips in new session composer: %q", h.tt.Texts())
 	}
-	// Send is enabled even with empty draft when quotes are attached.
 	h.checkStart(t, true)
 
-	// Clicking chip opens file tab at start line.
 	h.click(t, "main.go:5-9")
 	wantLoc := route.FileTabAt("mac_1", "/repo/main.go", 5, 1)
 	if !slices.Equal(openedTabs, []string{wantLoc}) {
 		t.Fatalf("openedTabs = %v, want [%q]", openedTabs, wantLoc)
 	}
 
-	// Remove second chip and submit with only q1 attached.
 	h.click(t, locales.Close()+" notes.md:2")
 	if h.tt.HasText("notes.md:2") || !h.tt.HasText("main.go:5-9") {
 		t.Fatalf("unexpected chips after remove: %q", h.tt.Texts())
@@ -254,7 +246,6 @@ func TestProjectSessionCodeQuotes(t *testing.T) {
 	}
 	h.checkStart(t, false)
 
-	// Live attach while mounted updates chips and Reset() clears them.
 	h.p.AttachQuote("prj_1", q1)
 	h.tt.Frame()
 	if !h.tt.HasText("main.go:5-9") {
@@ -308,12 +299,10 @@ func TestProjectSessionModelAndEffortSelection(t *testing.T) {
 		})
 	}, 900, 640)
 
-	// Separate Model and Effort pickers are available immediately on a direct runtime.
 	if !h.tt.HasText(locales.FieldModel()) || !h.tt.HasText(locales.FieldEffort()) {
 		t.Fatalf("missing separate model and effort triggers: %q", h.tt.Texts())
 	}
 
-	// Pick Effort independently before picking a model.
 	h.click(t, locales.FieldEffort())
 	if !h.tt.HasText("xhigh") {
 		t.Fatalf("effort popover missing agy levels: %q", h.tt.Texts())
@@ -323,7 +312,6 @@ func TestProjectSessionModelAndEffortSelection(t *testing.T) {
 		t.Fatalf("effort chip did not update to xhigh: %q", h.tt.Texts())
 	}
 
-	// Pick Gemini Neon; xhigh is supported so it remains selected.
 	h.click(t, locales.FieldModel())
 	if !h.tt.HasText("Gemini Neon") || !h.tt.HasText("Claude Opus 5.5") {
 		t.Fatalf("model popover missing agy models: %q", h.tt.Texts())
@@ -333,14 +321,12 @@ func TestProjectSessionModelAndEffortSelection(t *testing.T) {
 		t.Fatalf("expected Gemini Neon + xhigh, got: %q", h.tt.Texts())
 	}
 
-	// Switch to Claude Opus 5.5 (efforts: low/medium/high); xhigh steps down to high.
 	h.click(t, "Gemini Neon")
 	h.click(t, "Claude Opus 5.5")
 	if !h.tt.HasText("Claude Opus 5.5") || !h.tt.HasText("high") {
 		t.Fatalf("expected Claude Opus 5.5 + reconciled high, got: %q", h.tt.Texts())
 	}
 
-	// Submit carries both the chosen model and effort overrides.
 	h.click(t, locales.ProjectSessionPrompt())
 	h.tt.Type("Ship it")
 	h.click(t, locales.ProjectSessionStart())
@@ -352,14 +338,12 @@ func TestProjectSessionModelAndEffortSelection(t *testing.T) {
 		t.Fatalf("submitted = %+v", submitted)
 	}
 
-	// Switching to a different target clears previous model/effort overrides.
 	h.click(t, "agy · 1.5.30")
 	h.click(t, "codex · 0.48.0")
 	if !h.tt.HasText(locales.FieldModel()) || !h.tt.HasText(locales.FieldEffort()) {
 		t.Fatalf("switching target did not clear overrides: %q", h.tt.Texts())
 	}
 
-	// Selecting a bot shows its defaults and allows overriding only effort.
 	h.click(t, "codex · 0.48.0")
 	h.click(t, locales.SessionBotTag()+" · Planner (pi)")
 	if !h.tt.HasText("planner-model") || !h.tt.HasText("high") {

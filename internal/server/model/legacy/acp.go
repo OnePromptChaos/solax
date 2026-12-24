@@ -9,7 +9,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// The _meta keys of the first ACP layout that the current layout does not use.
 const (
 	metaItem      = "solax.dev/item"
 	metaSession   = "solax.dev/session"
@@ -28,12 +27,8 @@ var acpLifecycle = map[string]protocol.LifecycleKind{
 	"exited":  protocol.LifecycleExited,
 }
 
-// commandDone ended a slash command that ran without the model, before such a
-// command ran as a turn.
 const commandDone = "_solax/command_completed"
 
-// fromACP returns u, an update in an ACP layout of an earlier version or in
-// the current layout, in the current layout.
 func fromACP(u acp.SessionUpdate) []acp.SessionUpdate {
 	if protocol.ChannelOf(u) == protocol.ChannelLive {
 		return nil
@@ -89,9 +84,6 @@ func lifecycleKind(m acp.Meta) protocol.LifecycleKind {
 	return acpLifecycle[name]
 }
 
-// fromState drops the permission requests of the first ACP layout and the
-// facts that it kept about the end of a turn: the reason of an interrupt, the
-// code of an error and the cost.
 func fromState(u acp.SessionUpdate, s acp.SessionUpdateStateUpdate) []acp.SessionUpdate {
 	switch state := s.Value.(type) {
 	case acp.StateUpdateRequiresAction:
@@ -116,7 +108,6 @@ func fromState(u acp.SessionUpdate, s acp.SessionUpdateStateUpdate) []acp.Sessio
 	return []acp.SessionUpdate{u}
 }
 
-// without returns m without key, and nil when m has no other key.
 func without(m acp.Meta, key string) acp.Meta {
 	delete(m, key)
 	if len(m) == 0 {
@@ -139,10 +130,6 @@ func withoutCost(u *acp.Usage) *acp.Usage {
 	return u
 }
 
-// fromCustom drops the end of a slash command that ran without the model: no
-// turn holds it, and the state before it was idle. It writes the lifecycle
-// updates of commit c41c0d5 again without the members that moved: the model
-// becomes a config option before the update, and the caps go.
 func fromCustom(u acp.SessionUpdate, c acp.SessionUpdateCustom) []acp.SessionUpdate {
 	if c.SessionUpdate == commandDone {
 		return nil

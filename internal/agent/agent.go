@@ -23,14 +23,11 @@ type Session interface {
 	Close(ctx context.Context) error
 }
 
-// SessionConfig describes the effective model and effort of a live runtime session.
 type SessionConfig struct {
 	Model  string
 	Effort string
 }
 
-// Configurable is an optional interface implemented by sessions that can apply
-// per-session model or effort changes after startup.
 type Configurable interface {
 	SetConfig(ctx context.Context, configID, value string) (SessionConfig, error)
 }
@@ -63,9 +60,6 @@ type Probe struct {
 	Models   []protocol.ModelInfo
 }
 
-// Accepted tells how a session took an input. Handled means that the runtime
-// ran the input itself, without the model, and that its turn ended before Send
-// returned.
 type Accepted struct {
 	Emulated  bool
 	Duplicate bool

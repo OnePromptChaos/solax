@@ -209,8 +209,6 @@ type Task struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
-// TargetLabel returns the display name of the task target: the bot name for
-// bot tasks, or the runtime kind for direct runtime tasks.
 func (j Task) TargetLabel() string {
 	if j.TargetKind == TargetBot && j.Bot != "" {
 		return j.Bot
@@ -230,7 +228,6 @@ func TaskCode(number int, fallback string) string {
 
 func (j Task) Code() string { return TaskCode(j.Number, j.ID) }
 
-// Label puts the task number before text. It returns text for an unnumbered task.
 func (j Task) Label(text string) string {
 	if j.Number <= 0 {
 		return text

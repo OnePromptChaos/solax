@@ -1,5 +1,3 @@
-// Emission of tagged and raw unions.
-
 package tsgen
 
 import (
@@ -13,35 +11,30 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsdef"
 )
 
-// Doc lines of the JSON v2 methods generated types implement.
 const (
 	marshalDoc   = "// MarshalJSONTo implements [json.MarshalerTo].\n"
 	unmarshalDoc = "// UnmarshalJSONFrom implements [json.UnmarshalerFrom].\n"
 )
 
-// memberKind is how a tagged-union member is represented in Go.
 type memberKind int
 
 const (
-	memberLiteral memberKind = iota // object fixing the tag to a literal: a variant struct
-	memberNested                    // union payload with a literal tag: a variant wrapping the payload
-	memberCustom                    // object catch-all for other tags: a variant keeping every member
-	memberOpen                      // catch-all that is not one object: decoded as the Unknown variant
-	memberDefault                   // object without the tag: decoded when the tag is absent
+	memberLiteral memberKind = iota
+	memberNested
+	memberCustom
+	memberOpen
+	memberDefault
 )
 
-// taggedMember is one alternative of a discriminated object union.
 type taggedMember struct {
 	kind   memberKind
-	object *tsdef.Type // expanded object shape of literal, custom and default members
-	nested string      // TypeScript name of a nested member's union payload
-	base   string      // TypeScript name of the object a literal member extends: Base & { tag: "x" }
-	ref    string      // TypeScript name of a default member that is a plain reference
-	value  string      // quoted tag literal of literal and nested members
+	object *tsdef.Type
+	nested string
+	base   string
+	ref    string
+	value  string
 }
 
-// tagIntersection recognizes `Ref & { tag: "literal" }`, returning the
-// reference and the tag member.
 func (g *generator) tagIntersection(m *tsdef.Type) (string, tsdef.Field, bool) {
 	if m.Kind != tsdef.KindIntersection || len(m.Members) != 2 {
 		return "", tsdef.Field{}, false
@@ -60,24 +53,19 @@ func (g *generator) tagIntersection(m *tsdef.Type) (string, tsdef.Field, bool) {
 	return "", tsdef.Field{}, false
 }
 
-// stringLiteral reports whether t is a string literal type.
 func stringLiteral(t *tsdef.Type) bool {
 	k, _ := literals(t)
 	return t.Kind == tsdef.KindLiteral && k == "string"
 }
 
-// taggedShape is a union member as tagged() sees it before a tag is chosen.
 type taggedShape struct {
-	expanded    *tsdef.Type // object or union expansion; nil for nested members
-	base, ref   string      // see taggedMember
+	expanded    *tsdef.Type
+	base, ref   string
 	nested      string
 	nestedTag   string
 	nestedValue string
 }
 
-// tagged recognizes unions discriminated by one string member: each known
-// member fixes it to a distinct literal, at most one catch-all accepts any
-// other value, and at most one member without the tag is the default.
 func (g *generator) tagged(t *tsdef.Type) (tag string, members []taggedMember, ok bool, err error) {
 	if len(t.Members) < 2 {
 		return "", nil, false, nil
@@ -87,8 +75,6 @@ func (g *generator) tagged(t *tsdef.Type) (tag string, members []taggedMember, o
 	for _, m := range t.Members {
 		base, tagField, intersection := g.tagIntersection(m)
 		if intersection {
-			// `Ref & { tag: "literal" }` where Ref expands to a union cannot be
-			// flattened into one struct without losing its variants.
 			if target, err := g.expand(&tsdef.Type{Kind: tsdef.KindRef, Name: base}, map[string]bool{}); err == nil && target.Kind == tsdef.KindUnion {
 				shapes = append(shapes, taggedShape{nested: base, nestedTag: tagField.Name, nestedValue: tagField.Type.Literal})
 				candidates[tagField.Name] = true
@@ -126,8 +112,6 @@ func (g *generator) tagged(t *tsdef.Type) (tag string, members []taggedMember, o
 	return "", nil, false, nil
 }
 
-// classify maps each shape to a member kind for one candidate tag, reporting
-// false when the shapes do not form a union discriminated by it.
 func classify(tag string, shapes []taggedShape) ([]taggedMember, bool) {
 	var members []taggedMember
 	seen := map[string]bool{}
@@ -151,8 +135,6 @@ func classify(tag string, shapes []taggedShape) ([]taggedMember, bool) {
 			case field == nil:
 				m = taggedMember{kind: memberDefault, object: sh.expanded, ref: sh.ref}
 			case field.Optional && field.Type.Kind == tsdef.KindNull:
-				// `tag?: null` admits only an absent tag, as decoding
-				// treats null: the member is the default without it.
 				m = taggedMember{kind: memberDefault, object: withoutField(sh.expanded, tag)}
 			case field.Optional:
 				return nil, false
@@ -180,8 +162,6 @@ func classify(tag string, shapes []taggedShape) ([]taggedMember, bool) {
 	return members, len(seen) > 0 && catchAll <= 1 && defaults <= 1
 }
 
-// catchAllObjects reports whether every member of u is an object catch-all
-// for tag: tag is a required string beside an index signature.
 func catchAllObjects(u *tsdef.Type, tag string) bool {
 	for _, m := range u.Members {
 		if !isCatchAll(m, tag) {
@@ -191,15 +171,11 @@ func catchAllObjects(u *tsdef.Type, tag string) bool {
 	return true
 }
 
-// isCatchAll reports whether object t is a catch-all for tag: tag is a
-// required string beside an index signature.
 func isCatchAll(t *tsdef.Type, tag string) bool {
 	f := t.Field(tag)
 	return t.Kind == tsdef.KindObject && t.Element != nil && f != nil && !f.Optional && f.Type.Kind == tsdef.KindString
 }
 
-// lowerFirst turns an exported name into an unexported one, lowering a
-// leading initialism as a whole: MCPServer becomes mcpServer, not mCPServer.
 func lowerFirst(s string) string {
 	r := []rune(s)
 	n := 0
@@ -207,7 +183,7 @@ func lowerFirst(s string) string {
 		n++
 	}
 	if n > 1 && n < len(r) && unicode.IsLower(r[n]) {
-		n-- // the last capital starts the next word: HTTPHeader -> httpHeader
+		n--
 	}
 	for i := range max(n, 1) {
 		r[i] = unicode.ToLower(r[i])
@@ -215,19 +191,11 @@ func lowerFirst(s string) string {
 	return string(r)
 }
 
-// openTags records a tagged union whose Zod rule must let unknown tags through
-// to the Unknown variant.
 type openTags struct {
 	tag    string
 	values []string
 }
 
-// taggedUnion emits a sealed interface that each variant implements. Each
-// variant writes its own discriminator: literal members are structs whose tag
-// is implied by the Go type, nested members wrap their union payload, the
-// object catch-all keeps the tag as a field, and the default member has none.
-// Unknown tags go to the catch-all, else to the default variant, else to a
-// generated Unknown variant that keeps the JSON as received.
 func (g *generator) taggedUnion(name, sdkDoc, tag string, members []taggedMember) error {
 	p, err := g.planTagged(name, tag, members)
 	if err != nil {
@@ -236,22 +204,19 @@ func (g *generator) taggedUnion(name, sdkDoc, tag string, members []taggedMember
 	return g.printTagged(p, sdkDoc)
 }
 
-// taggedPlan is a tagged union with every Go name chosen and reserved, which
-// printTagged turns into declarations without further decisions.
 type taggedPlan struct {
 	name, tag, marker string
 	unmarshalFn       string
 	members           []taggedMember
-	variantNames      []string      // per member; "" for open members
-	schemaNamed       []bool        // per member: the variant is a type the schema names and reserves
-	absorbed          []*absorption // per member: the schema type a literal variant took over
-	defaultIndex      int           // the member decoded when the tag is absent, or -1
-	unknown           string        // the generated Unknown variant, or ""
-	fallback          string        // the variant unrecognized tags decode as
-	variants          []string      // every variant type, in declaration order
+	variantNames      []string
+	schemaNamed       []bool
+	absorbed          []*absorption
+	defaultIndex      int
+	unknown           string
+	fallback          string
+	variants          []string
 }
 
-// planTagged names a tagged union's declarations and reserves the names.
 func (g *generator) planTagged(name, tag string, members []taggedMember) (*taggedPlan, error) {
 	marker := lowerFirst(name) + "Variant"
 	unmarshalFn := "unmarshal" + name
@@ -260,7 +225,7 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 	}
 	g.unmarshalers = append(g.unmarshalers, "json.UnmarshalFromFunc("+unmarshalFn+")")
 	variantNames := make([]string, len(members))
-	schemaNamed := make([]bool, len(members)) // the variant is a type the schema names and reserves
+	schemaNamed := make([]bool, len(members))
 	absorbed := make([]*absorption, len(members))
 	custom, open, defaultIndex := -1, false, -1
 	known := openTags{tag: tag}
@@ -274,9 +239,6 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 			continue
 		case memberDefault:
 			defaultIndex = i
-			// The schema type itself can be the default variant when nothing
-			// else refers to it: the variant methods leave its JSON unchanged,
-			// since the default variant has no tag.
 			if _, ok := g.soleStruct(m.ref); ok {
 				variantNames[i], schemaNamed[i] = Name(m.ref), true
 				continue
@@ -295,7 +257,6 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 			}
 		}
 		if g.names[variantNames[i]] {
-			// An unrelated schema type already has the name.
 			variantNames[i] += "Variant"
 		}
 	}
@@ -306,7 +267,6 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 			unknown += "Variant"
 		}
 		if !open {
-			// The SDK rejects unknown tags here; let them through to Unknown.
 			g.openTags[name] = known
 		}
 	}
@@ -345,7 +305,6 @@ func (g *generator) planTagged(name, tag string, members []taggedMember) (*tagge
 	}, nil
 }
 
-// printTagged writes the declarations p planned.
 func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 	name, tag, marker, unmarshalFn := p.name, p.tag, p.marker, p.unmarshalFn
 	members, variantNames, absorbed, defaultIndex := p.members, p.variantNames, p.absorbed, p.defaultIndex
@@ -366,11 +325,8 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 	}
 	g.write("tag, present, err := union.ReadTag(raw, %q, dec.Options()); if err != nil { return fmt.Errorf(\"%s: %%w\", err) }\n", tag, name)
 	if defaultIndex >= 0 {
-		// A missing tag selects the default variant, so absent is told from empty.
 		g.write("if !present { %sreturn nil }\n", decode(variantNames[defaultIndex]))
 	} else {
-		// Without a default variant, a missing tag is malformed rather than
-		// a variant this SDK does not know, as the schema's validation says.
 		g.write("if !present { return errors.New(%q) }\n", fmt.Sprintf("%s: missing %q member", name, tag))
 	}
 	g.write("switch tag {\n")
@@ -382,8 +338,6 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 	if fallback == unknown {
 		g.write("default: *out = %s{Raw: raw.Clone()}\n", unknown)
 	} else {
-		// As in the SDK, an unrecognized tag does not stop a payload that
-		// fits the catch-all or default variant.
 		g.write("default: %s", decode(fallback))
 	}
 	g.write("}\nreturn nil\n}\n")
@@ -423,8 +377,6 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 			g.write("func (v %s) Tag() string { return v.%s }\n", vname, Name(tag))
 		case memberDefault:
 			if p.schemaNamed[i] {
-				// The schema's own type is the variant; it is declared with the
-				// other object types and gains the variant methods here.
 				g.write("\n")
 			} else {
 				g.write("// %s is the %s variant without a %q member.\n", vname, name, tag)
@@ -449,8 +401,6 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 		case memberLiteral:
 			variantDoc := fmt.Sprintf("%s is the %s variant with %s %s.", vname, name, tag, m.value)
 			if a := absorbed[i]; a != nil {
-				// The variant took over the schema type it extends: it keeps
-				// that type's comment and inherits its Zod rule, with the tag.
 				g.write("%s", doc(vname, g.docs[m.base], variantDoc))
 				a.variant = vname
 			} else {
@@ -474,9 +424,6 @@ func (g *generator) printTagged(p *taggedPlan, sdkDoc string) error {
 	return nil
 }
 
-// soleStruct reports whether the schema type ref is an object struct that only
-// one reference in the schema uses, returning its expansion. A tagged union
-// can take such a type over as one of its variants.
 func (g *generator) soleStruct(ref string) (*tsdef.Type, bool) {
 	if g.refs[ref] != 1 {
 		return nil, false
@@ -485,8 +432,6 @@ func (g *generator) soleStruct(ref string) (*tsdef.Type, bool) {
 	return t, err == nil && f == formStruct
 }
 
-// tagClash reports a variant struct that would declare a field named Tag
-// beside its Tag method.
 func tagClash(variant string, object *tsdef.Type, skip string) error {
 	for _, f := range object.Fields {
 		if f.Name != skip && Name(f.Name) == "Tag" {
@@ -496,18 +441,14 @@ func tagClash(variant string, object *tsdef.Type, skip string) error {
 	return nil
 }
 
-// absorption records a schema type that a tagged union took over as the
-// variant for one of its tags.
 type absorption struct {
-	base    string // TypeScript name of the absorbed type
-	union   string // Go name of the union
-	tag     string // the union's tag member
-	value   string // quoted tag literal
-	variant string // Go name of the variant, set when the union is emitted
+	base    string
+	union   string
+	tag     string
+	value   string
+	variant string
 }
 
-// absorbedBy returns the absorption of base by union's variant for value, or
-// nil when there is none.
 func (g *generator) absorbedBy(base, union, value string) *absorption {
 	if a := g.absorbed[Name(base)]; a != nil && a.base == base && a.union == union && a.value == value {
 		return a
@@ -515,11 +456,6 @@ func (g *generator) absorbedBy(base, union, value string) *absorption {
 	return nil
 }
 
-// planVariants finds, before anything is emitted, the schema types that
-// tagged unions take over as variants: Base in `Base & { tag: "x" }` when
-// nothing else refers to Base. The variant keeps its usual name, which is often
-// Base's own (MCPServer + "http" = MCPServerHTTP); either way Base is not
-// declared a second time with the same members.
 func (g *generator) planVariants() error {
 	for _, d := range g.pending {
 		f, t, err := g.form(d.Type)
@@ -546,10 +482,6 @@ func (g *generator) planVariants() error {
 	return nil
 }
 
-// memberLabel names a union alternative for generated identifiers. Objects
-// are named by their literal members; an object without any is "Custom" when
-// it is a catch-all with an index signature and otherwise unnamed (""), left
-// for [labelUnions] to name by its members.
 func (g *generator) memberLabel(m, expanded *tsdef.Type) (string, error) {
 	switch m.Kind {
 	case tsdef.KindRef:
@@ -602,11 +534,6 @@ func (g *generator) memberLabel(m, expanded *tsdef.Type) (string, error) {
 	return "Variant", nil
 }
 
-// labelUnions completes the labels of union members: an unnamed object is
-// named by the required members no other member declares, and members that
-// share a label get the members that set them apart within that group
-// appended (Form, Form -> FormSession, FormRequest). Only if that is not
-// enough does a position number break the tie.
 func labelUnions(labels []string, expanded []*tsdef.Type) {
 	all := make([]int, len(labels))
 	for i := range all {
@@ -632,8 +559,6 @@ func labelUnions(labels []string, expanded []*tsdef.Type) {
 	}
 	used := map[string]bool{}
 	for i := range labels {
-		// The numbered label can itself be taken, by an earlier member
-		// labelled Form3 for instance; count on until one is free.
 		if base := labels[i]; used[base] {
 			for n := i + 1; used[labels[i]]; n++ {
 				labels[i] = base + strconv.Itoa(n)
@@ -643,9 +568,6 @@ func labelUnions(labels []string, expanded []*tsdef.Type) {
 	}
 }
 
-// fieldsLabel names member i by its required members that no other member of
-// group declares. An id member names what it identifies: sessionId gives
-// Session, since a type named …SessionID reads as an identifier.
 func fieldsLabel(i int, group []int, expanded []*tsdef.Type) string {
 	if expanded[i].Kind != tsdef.KindObject {
 		return ""
@@ -664,7 +586,6 @@ func fieldsLabel(i int, group []int, expanded []*tsdef.Type) string {
 	return label.String()
 }
 
-// declaredByOther reports whether a member of group other than i declares field.
 func declaredByOther(field string, i int, group []int, expanded []*tsdef.Type) bool {
 	for _, j := range group {
 		if j == i || expanded[j].Kind != tsdef.KindObject {
@@ -692,12 +613,7 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 			return err
 		}
 	}
-	// One rule per alternative, grouped by the canonical Go type so aliases of
-	// the same type become one type-set term.
 	var terms []string
-	// A type set cannot list an interface with methods, so a raw union with
-	// a union interface among its alternatives takes any T, and As and New
-	// check T against the rules alone.
 	interfaces := false
 	asOpts := ""
 	rules := map[string][]string{}
@@ -733,8 +649,6 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 			rules[key] = append(rules[key], rule)
 		}
 	}
-	// The zero value holds no payload. It encodes as null where null is one
-	// of the alternatives, and otherwise fails to encode.
 	empty := fmt.Sprintf("errors.New(%q)", name+": no value set; use New"+name)
 	zeroDoc := "The zero value holds no payload: an omitzero field omits it, and encoding it\nanywhere else fails."
 	if g.acceptsNull(t, map[string]bool{}) {
@@ -770,7 +684,6 @@ func (g *generator) union(name, sdkDoc string, t *tsdef.Type) error {
 	return nil
 }
 
-// altRule renders the union.Rule literal that recognizes one union alternative.
 func (g *generator) altRule(expanded *tsdef.Type) string {
 	var parts []string
 	if expanded.Kind == tsdef.KindNull {
@@ -809,22 +722,15 @@ func (g *generator) altRule(expanded *tsdef.Type) string {
 	return "union.Rule{" + strings.Join(parts, ", ") + "}"
 }
 
-// isAbsorbed reports whether the schema type with the given Go name was taken
-// over by a tagged union, which declares it.
 func (g *generator) isAbsorbed(goName string) bool {
 	return g.absorbed[goName] != nil
 }
 
-// taggedWire returns the generic wire type and decoder for variants tagged
-// by the member tag, declaring them once per tag name. The wire type puts
-// the tag beside a variant's own fields, which have no methods so that
-// encoding them does not recurse.
 func (g *generator) taggedWire(tag string) (wire, decode string) {
 	g.wires[tag] = true
 	return lowerFirst(Name(tag)) + "Tagged", "unmarshal" + Name(tag) + "Tagged"
 }
 
-// emitTaggedWires writes the declarations taggedWire promised.
 func (g *generator) emitTaggedWires() {
 	if len(g.wires) == 0 {
 		return
@@ -842,7 +748,6 @@ func (g *generator) emitTaggedWires() {
 	}
 }
 
-// withoutField returns object t without its member name.
 func withoutField(t *tsdef.Type, name string) *tsdef.Type {
 	out := *t
 	out.Fields = slices.DeleteFunc(slices.Clone(t.Fields), func(f tsdef.Field) bool { return f.Name == name })

@@ -42,7 +42,6 @@ type ACP struct {
 }
 
 func (c *Client) wsHTTPClient() *http.Client {
-	// Never inherit a non-zero http.Client.Timeout onto a long-lived WebSocket connection.
 	if c.HTTP != nil && c.HTTP.Transport != nil {
 		return &http.Client{Transport: c.HTTP.Transport}
 	}

@@ -96,8 +96,6 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-// ArchivedListView renders the read-only archived chats list inside the
-// Settings Editor Tab.
 func (p *Page) ArchivedListView() {
 	rev := widget.Track(p.rem)
 	widget.EmbeddedPage(widget.PageSpec{

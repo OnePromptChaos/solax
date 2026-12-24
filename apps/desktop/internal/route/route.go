@@ -95,7 +95,6 @@ func lastPart(path, prefix string) (string, bool) {
 
 func Bot(id string) string { return "/bots?id=" + url.QueryEscape(id) }
 
-// NewBotOn is the form for a new bot, with machine picked.
 func NewBotOn(machine string) string { return NewBot + "&machine=" + url.QueryEscape(machine) }
 
 func NewSessionIn(projectID string) string {
@@ -173,7 +172,6 @@ func FileTab(machine, path string) string {
 	return FileTabAt(machine, path, 0, 0)
 }
 
-// FileTabAt builds a file tab route with optional 1-based line and column query values.
 func FileTabAt(machine, path string, line, col int) string {
 	q := url.Values{}
 	if machine != "" {
@@ -202,7 +200,6 @@ func ParseFileTab(loc string) (machine, path string, ok bool) {
 	return u.Query().Get("machine"), u.Query().Get("path"), true
 }
 
-// ParseFileTabAt parses a file tab route with optional 1-based line and column query values.
 func ParseFileTabAt(loc string) (machine, path string, line, col int, ok bool) {
 	u, err := url.Parse(loc)
 	if err != nil || u.Path != File {

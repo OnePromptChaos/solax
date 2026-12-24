@@ -16,8 +16,6 @@ type RuntimeModel struct {
 	EffortOverride bool
 }
 
-// TaskModel returns the runtime, model, and effort for the given task session,
-// including whether either value overrides the target's default config.
 func (s *State) TaskModel(j protocol.Task) RuntimeModel {
 	rt := s.TaskRuntime(j)
 	var defModel, defEffort string
@@ -27,7 +25,6 @@ func (s *State) TaskModel(j protocol.Task) RuntimeModel {
 	return s.modelFor(rt, defModel, defEffort, s.key("task", j.ID, j.SessionID))
 }
 
-// TaskModels returns the probed models for the task's runtime on its machine.
 func (s *State) TaskModels(j protocol.Task) []protocol.ModelInfo {
 	rt := s.TaskRuntime(j)
 	if rt == "" {
@@ -39,7 +36,6 @@ func (s *State) TaskModels(j protocol.Task) []protocol.ModelInfo {
 	return s.RuntimeModels(j.MachineID, j.Machine, rt)
 }
 
-// RuntimeModels returns the probed model catalog for kind on the named machine.
 func (s *State) RuntimeModels(machineID, machineName string, kind protocol.Kind) []protocol.ModelInfo {
 	if kind == "" {
 		return nil
@@ -69,7 +65,6 @@ func (s *State) RuntimeModels(machineID, machineName string, kind protocol.Kind)
 	return nil
 }
 
-// CanConfigureTask reports whether the user can change model or effort for j.
 func (s *State) CanConfigureTask(j protocol.Task) bool {
 	if j.ID == "" || j.State == protocol.TaskCancelled {
 		return false
@@ -81,7 +76,6 @@ func (s *State) CanConfigureTask(j protocol.Task) bool {
 	return s.TaskAccess(j).CanPrompt
 }
 
-// modelFor merges session-reported config with the target's default config.
 func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string) RuntimeModel {
 	m := RuntimeModel{
 		Runtime:       runtime,

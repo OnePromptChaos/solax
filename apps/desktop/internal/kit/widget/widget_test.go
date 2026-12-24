@@ -121,7 +121,6 @@ func TestComposerStop(t *testing.T) {
 	}
 	draft.Set("also do this")
 	tt.Frame()
-	// Stop stays reachable alongside Send even when a draft is present.
 	if err := tt.Click("Stop"); err != nil || stops != 2 {
 		t.Fatalf("click Stop with non-empty draft: err %v, stops %d", err, stops)
 	}
@@ -444,7 +443,6 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	// Model popover closes after picking a model; open the separate Effort picker.
 	if err := tt.Click("low"); err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +457,6 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 	if len(applied) != 2 || applied[0] != [2]string{"model", "gpt-6-sol"} || applied[1] != [2]string{"effort", "high"} {
 		t.Fatalf("applied = %+v", applied)
 	}
-	// Reset model and effort independently from their respective popovers.
 	if err := tt.Click("GPT-6 Sol"); err != nil {
 		t.Fatal(err)
 	}

@@ -22,8 +22,6 @@ type routing struct {
 	Reminders []string  `json:"reminders,omitzero"`
 }
 
-// Prompt returns a prompt request with text and images. ref becomes the
-// idempotency key, so that a session can drop an input that it already took.
 func Prompt(text, ref string, images ...acp.ContentBlockImage) acp.PromptRequest {
 	var req acp.PromptRequest
 	if text != "" || len(images) == 0 {
@@ -50,8 +48,6 @@ func (in Input) Images() []acp.ContentBlockImage {
 	return images
 }
 
-// Ref returns the reference of the input batch that the server delivered. It
-// travels as the idempotency key of the prompt.
 func (in Input) Ref() string {
 	if in.IdempotencyKey == nil {
 		return ""

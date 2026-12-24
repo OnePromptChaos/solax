@@ -82,10 +82,6 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 	return composerToolbar{info: info, layout: layout, open: open, config: config}
 }
 
-// MetaFooter renders a responsive read-only metadata bar (target, project,
-// machine on the left; runtime model/effort on the right). When width is tight
-// it hides machine then project behind a ⋯ drawer and shortens long model IDs
-// so items never collide or overlap.
 func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
 	info := ui.NewMemo(func() ComposerContext {
 		if context == nil {

@@ -21,7 +21,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// TestHelperFakeLSPServer acts as a fake stdio LSP server when invoked by tests.
 func TestHelperFakeLSPServer(t *testing.T) {
 	if os.Getenv("SOLAX_FAKE_LSP") != "1" {
 		return
@@ -141,7 +140,6 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 			continue
 		}
 
-		// Handle client replies to server-initiated requests.
 		if msg.Method == "" && len(msg.ID) > 0 {
 			key := string(bytes.TrimSpace(msg.ID))
 			mu.Lock()
@@ -185,7 +183,6 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 			})
 
 		case "initialized":
-			// Issue server->client requests with both string and integer IDs.
 			cfgCh := sendServerRequest(json.RawMessage(`"cfg-1"`), "workspace/configuration", map[string]any{
 				"items": []map[string]any{
 					{"section": "fake.mode"},
@@ -269,7 +266,6 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 			var result any
 			switch p.Position.Line {
 			case 0:
-				// Single Location object.
 				result = map[string]any{
 					"uri": p.TextDocument.URI,
 					"range": map[string]any{
@@ -278,7 +274,6 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 					},
 				}
 			case 1:
-				// Array of Location.
 				result = []map[string]any{
 					{
 						"uri": p.TextDocument.URI,
@@ -289,7 +284,6 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 					},
 				}
 			case 2:
-				// Array of LocationLink; client should pick targetSelectionRange.
 				result = []map[string]any{
 					{
 						"targetUri": p.TextDocument.URI,
@@ -390,13 +384,11 @@ func runFakeLSPServer(in io.Reader, out io.Writer) {
 						}
 					}
 				case 6:
-					// Delay slightly based on character to force out-of-order replies.
 					time.Sleep(time.Duration(30-p.Position.Character*5) * time.Millisecond)
 					result = map[string]any{
 						"contents": fmt.Sprintf("char=%d", p.Position.Character),
 					}
 				case 7:
-					// Wait briefly for server->client request goroutine to finish.
 					deadline := time.Now().Add(time.Second)
 					for time.Now().Before(deadline) {
 						mu.Lock()
@@ -564,7 +556,6 @@ func writeFakeServerConfig(t *testing.T, dir string, idleTimeout string, extraEn
 func TestConfigDefaultsAndOverrides(t *testing.T) {
 	dir := t.TempDir()
 
-	// Missing config file uses built-in defaults without error.
 	cfg := LoadConfig(filepath.Join(dir, "missing.json"), testLogger())
 	if cfg.IdleTimeout != 15*time.Minute {
 		t.Fatalf("IdleTimeout = %v, want 15m", cfg.IdleTimeout)
@@ -589,7 +580,6 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		}
 	}
 
-	// Verify candidate fallback resolution order for TypeScript and Python.
 	tsSrv, _ := cfg.ServerForPath("app.ts")
 	bin, args, name, ok := tsSrv.ResolveCommand(func(cmd string) (string, error) {
 		if cmd == "typescript-language-server" {
@@ -612,7 +602,6 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("python fallback resolve = (%q, %v), want pylsp", name, ok)
 	}
 
-	// Malformed JSON falls back to built-in defaults.
 	badPath := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(badPath, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
@@ -622,7 +611,6 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		t.Fatal("malformed config did not fall back to defaults")
 	}
 
-	// Valid overrides: custom idle timeout, override built-in, disable built-in, add custom language.
 	overridePath := filepath.Join(dir, "lsp.json")
 	overrideJSON := `{
 		"idle_timeout": "5m",
@@ -667,7 +655,6 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 
 func TestFindWorkspaceRootAndURI(t *testing.T) {
 	root := t.TempDir()
-	// Create .git at top, go.mod in nested module, and nested source file.
 	subMod := filepath.Join(root, "apps", "svc")
 	srcDir := filepath.Join(subMod, "internal", "pkg")
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
@@ -681,13 +668,11 @@ func TestFindWorkspaceRootAndURI(t *testing.T) {
 	}
 	srcFile := filepath.Join(srcDir, "a.go")
 
-	// go.mod has priority over .git.
 	got := findWorkspaceRoot(srcFile, []string{"go.work", "go.mod", ".git"})
 	if got != subMod {
 		t.Fatalf("root = %q, want %q", got, subMod)
 	}
 
-	// Adding go.work at top makes go.work take priority over nested go.mod.
 	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte("go 1.24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -696,13 +681,11 @@ func TestFindWorkspaceRootAndURI(t *testing.T) {
 		t.Fatalf("root with go.work = %q, want %q", got, root)
 	}
 
-	// Fallback to file directory when no marker exists.
 	got = findWorkspaceRoot(srcFile, []string{"nonexistent.marker"})
 	if got != srcDir {
 		t.Fatalf("fallback root = %q, want %q", got, srcDir)
 	}
 
-	// URI round-trip with spaces, special chars, and unicode.
 	specialPath := "/tmp/my workspace/file#1 100% 中文.go"
 	uri := pathToURI(specialPath)
 	if !strings.HasPrefix(uri, "file:///") || strings.Contains(uri, " ") || strings.Contains(uri, "#") {
@@ -713,7 +696,6 @@ func TestFindWorkspaceRootAndURI(t *testing.T) {
 		t.Fatalf("uriToPath(%q) = (%q, %v), want %q", uri, roundTrip, ok, specialPath)
 	}
 
-	// Windows file URI handling.
 	winPath, ok := uriToPath("file:///C:/Users/dev/main.go")
 	if !ok || winPath != filepath.Clean(filepath.FromSlash("C:/Users/dev/main.go")) {
 		t.Fatalf("windows uriToPath = (%q, %v)", winPath, ok)
@@ -721,19 +703,16 @@ func TestFindWorkspaceRootAndURI(t *testing.T) {
 }
 
 func TestTransportFramingErrors(t *testing.T) {
-	// Valid frame with extra headers and case-insensitive Content-Length.
 	raw := "\r\ncontent-type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length: 13\r\n\r\n{\"hello\":123}"
 	body, err := readFramedMessage(bufio.NewReader(strings.NewReader(raw)))
 	if err != nil || string(body) != `{"hello":123}` {
 		t.Fatalf("readFramedMessage = (%q, %v)", string(body), err)
 	}
 
-	// Missing Content-Length header.
 	if _, err := readFramedMessage(bufio.NewReader(strings.NewReader("X-Test: 1\r\n\r\n{}"))); err == nil {
 		t.Fatal("expected error for missing Content-Length")
 	}
 
-	// Invalid Content-Length.
 	if _, err := readFramedMessage(bufio.NewReader(strings.NewReader("Content-Length: -5\r\n\r\n"))); err == nil {
 		t.Fatal("expected error for negative Content-Length")
 	}
@@ -775,7 +754,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 
 	ctx := t.Context()
 
-	// Concurrent cold-start requests must start only ONE server process and match out-of-order responses.
 	var wg sync.WaitGroup
 	errsCh := make(chan error, 5)
 	for i := range 5 {
@@ -806,7 +784,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("server started %d times, want 1 (%q)", len(lines), string(startsRaw))
 	}
 
-	// Verify server->client request handling (workspace/configuration, registerCapability, workDoneProgress, applyEdit).
 	srvReqHover, err := mgr.Hover(ctx, protocol.LSPPositionRequest{Path: samplePath, Line: 7, Character: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -816,7 +793,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("server request replies = %q, want %q", srvReqHover.Markdown, wantSummary)
 	}
 
-	// Definition: single Location, []Location, []LocationLink, and null.
 	def0, err := mgr.Definition(ctx, protocol.LSPPositionRequest{Path: samplePath, Line: 0, Character: 0})
 	if err != nil || !def0.Available || len(def0.Locations) != 1 || def0.Locations[0].Preview != "line zero definition" {
 		t.Fatalf("def0 = %+v, err=%v", def0, err)
@@ -834,7 +810,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("defNull = %+v, err=%v", defNull, err)
 	}
 
-	// References with include_declaration false vs true.
 	refsNoDecl, err := mgr.References(ctx, protocol.LSPPositionRequest{Path: samplePath, Line: 0, Character: 0, IncludeDeclaration: false})
 	if err != nil || len(refsNoDecl.Locations) != 1 || refsNoDecl.Locations[0].Preview != "line one ref" {
 		t.Fatalf("refsNoDecl = %+v, err=%v", refsNoDecl, err)
@@ -844,13 +819,11 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("refsWithDecl = %+v, err=%v", refsWithDecl, err)
 	}
 
-	// Implementation.
 	implRes, err := mgr.Implementation(ctx, protocol.LSPPositionRequest{Path: samplePath, Line: 0, Character: 0})
 	if err != nil || len(implRes.Locations) != 1 || implRes.Locations[0].Preview != "line three impl" {
 		t.Fatalf("impl = %+v, err=%v", implRes, err)
 	}
 
-	// Hover formats: MarkupContent, MarkedString, []MarkedString, string, null.
 	for _, tc := range []struct {
 		line     int
 		want     string
@@ -871,7 +844,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		}
 	}
 
-	// DocumentSymbols: hierarchical DocumentSymbol AND flat SymbolInformation.
 	hierRes, err := mgr.DocumentSymbols(ctx, protocol.LSPDocumentRequest{Path: samplePath})
 	if err != nil || len(hierRes.Symbols) != 1 || hierRes.Symbols[0].Name != "Service" || len(hierRes.Symbols[0].Children) != 1 || hierRes.Symbols[0].Children[0].Name != "Start" {
 		t.Fatalf("hierarchical symbols = %+v, err=%v", hierRes, err)
@@ -881,7 +853,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("flat symbols = %+v, err=%v", flatRes, err)
 	}
 
-	// Document sync check: didOpen once, touch without content change does NOT send didChange, content edit DOES send didChange.
 	sync1, err := mgr.Hover(ctx, protocol.LSPPositionRequest{Path: tsPath, Line: 5, Character: 0})
 	if err != nil || sync1.Markdown != "open=1 change=0 ver=1 lang=typescript" {
 		t.Fatalf("sync1 = %q, err=%v", sync1.Markdown, err)
@@ -902,7 +873,6 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 		t.Fatalf("sync3 after content edit = %q, err=%v", sync3.Markdown, err)
 	}
 
-	// Close shuts down the server cleanly.
 	if err := mgr.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -918,7 +888,6 @@ func TestManagerDiagnosticsPushAndPull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Push publishDiagnostics mode (open -> warning, edit -> error with int code).
 	pushCfg := writeFakeServerConfig(t, t.TempDir(), "15m", nil, nil)
 	pushMgr := NewManager(Options{ConfigPath: pushCfg, DiagWaitTimeout: 500 * time.Millisecond, Log: testLogger()})
 	defer pushMgr.Close()
@@ -936,7 +905,6 @@ func TestManagerDiagnosticsPushAndPull(t *testing.T) {
 		t.Fatalf("push diag 2 after edit = %+v, err=%v", res2, err)
 	}
 
-	// 2. Pull textDocument/diagnostic mode (full then unchanged).
 	pullCfg := writeFakeServerConfig(t, t.TempDir(), "15m", map[string]string{
 		"SOLAX_FAKE_LSP_PULL": "1",
 	}, nil)
@@ -947,7 +915,6 @@ func TestManagerDiagnosticsPushAndPull(t *testing.T) {
 	if err != nil || !pull1.Available || len(pull1.Diagnostics) != 1 || pull1.Diagnostics[0].Code != "PULL01" || pull1.Diagnostics[0].Message != "pull diagnostic #1" {
 		t.Fatalf("pull diag 1 = %+v, err=%v", pull1, err)
 	}
-	// Second call sends previousResultId and server responds "unchanged", returning cached diagnostic.
 	pull2, err := pullMgr.Diagnostics(t.Context(), protocol.LSPDocumentRequest{Path: filePath})
 	if err != nil || len(pull2.Diagnostics) != 1 || pull2.Diagnostics[0].Message != "pull diagnostic #1" {
 		t.Fatalf("pull diag 2 (unchanged) = %+v, err=%v", pull2, err)
@@ -991,7 +958,6 @@ func TestManagerIdleEviction(t *testing.T) {
 		t.Fatalf("expected clean exit marker on idle eviction: %v", err)
 	}
 
-	// Next request transparently restarts a fresh server.
 	h, err := mgr.Hover(t.Context(), protocol.LSPPositionRequest{Path: filePath, Line: 3, Character: 0})
 	if err != nil || !h.Available || h.Markdown != "plain hover string" {
 		t.Fatalf("hover after eviction = %+v, err=%v", h, err)
@@ -1014,7 +980,6 @@ func TestManagerCrashRecovery(t *testing.T) {
 	mgr := NewManager(Options{ConfigPath: cfgPath, Log: testLogger()})
 	defer mgr.Close()
 
-	// Definition crashes the first server process mid-flight; manager must restart and succeed.
 	res, err := mgr.Definition(t.Context(), protocol.LSPPositionRequest{Path: filePath, Line: 0, Character: 0})
 	if err != nil || !res.Available || len(res.Locations) != 1 || res.Locations[0].Preview != "func Recover() {}" {
 		t.Fatalf("definition after crash recovery = %+v, err=%v", res, err)
@@ -1103,15 +1068,12 @@ func TestDefaultLookPathFallbackAndChildPATH(t *testing.T) {
 	t.Setenv("GOPATH", goPath1+string(filepath.ListSeparator)+goPath2)
 	t.Setenv("HOME", fakeHome)
 
-	// Priority: $GOPATH/bin wins over $HOME/go/bin.
 	if got, err := defaultLookPath("dup-lsp"); err != nil || got != gopath1Bin {
 		t.Fatalf("defaultLookPath(dup-lsp) = (%q, %v), want %q", got, err, gopath1Bin)
 	}
-	// Multi-entry GOPATH second bin works.
 	if got, err := defaultLookPath("second-gopath-lsp"); err != nil || got != gopath2Bin {
 		t.Fatalf("defaultLookPath(second-gopath-lsp) = (%q, %v), want %q", got, err, gopath2Bin)
 	}
-	// $HOME/go/bin, $HOME/.cargo/bin, and $HOME/.local/bin all resolve.
 	for _, tc := range []struct {
 		name string
 		want string
@@ -1125,7 +1087,6 @@ func TestDefaultLookPathFallbackAndChildPATH(t *testing.T) {
 		}
 	}
 
-	// Non-executable files, directories, and explicit path names are rejected.
 	if _, err := defaultLookPath("not-exec-lsp"); err == nil {
 		t.Fatal("expected error for non-executable file")
 	}
@@ -1136,7 +1097,6 @@ func TestDefaultLookPathFallbackAndChildPATH(t *testing.T) {
 		t.Fatal("expected error for relative path with separator")
 	}
 
-	// ServerConfig.ResolveCommand(nil) uses defaultLookPath fallback.
 	srv := ServerConfig{
 		Language:   "go",
 		Candidates: [][]string{{"missing-bin"}, {"home-go-lsp", "--stdio"}},
@@ -1146,7 +1106,6 @@ func TestDefaultLookPathFallbackAndChildPATH(t *testing.T) {
 		t.Fatalf("ResolveCommand(nil) = (%q, %v, %q, %v)", bin, args, name, ok)
 	}
 
-	// Child process PATH includes binPath dir and existing common toolchain dirs.
 	ws := t.TempDir()
 	filePath := filepath.Join(ws, "path.fake")
 	if err := os.WriteFile(filePath, []byte("x\n"), 0o644); err != nil {
@@ -1194,7 +1153,6 @@ func TestManagerGracefulDegradationAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate no binaries installed on PATH.
 	mgr := NewManager(Options{
 		Log:      testLogger(),
 		LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
@@ -1203,7 +1161,6 @@ func TestManagerGracefulDegradationAndValidation(t *testing.T) {
 
 	ctx := t.Context()
 
-	// Missing binary returns Available:false with err==nil across all methods.
 	if res, err := mgr.Definition(ctx, protocol.LSPPositionRequest{Path: goFile}); err != nil || res.Available {
 		t.Fatalf("Definition missing binary = (%+v, %v), want Available:false, err:nil", res, err)
 	}
@@ -1223,12 +1180,10 @@ func TestManagerGracefulDegradationAndValidation(t *testing.T) {
 		t.Fatalf("Diagnostics missing binary = (%+v, %v)", res, err)
 	}
 
-	// Unconfigured extension returns Available:false with err==nil.
 	if res, err := mgr.Hover(ctx, protocol.LSPPositionRequest{Path: unknownFile}); err != nil || res.Available {
 		t.Fatalf("unknown extension = (%+v, %v), want Available:false, err:nil", res, err)
 	}
 
-	// Invalid paths and negative positions return errs.ErrInvalid.
 	if _, err := mgr.Definition(ctx, protocol.LSPPositionRequest{Path: "relative/main.go"}); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("relative path err = %v, want ErrInvalid", err)
 	}
@@ -1281,7 +1236,6 @@ func main() {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	// Hover on greet call at line 10 (0-based), character 14.
 	hover, err := mgr.Hover(ctx, protocol.LSPPositionRequest{Path: mainPath, Line: 10, Character: 14})
 	if err != nil {
 		t.Fatalf("gopls Hover: %v", err)
@@ -1290,7 +1244,6 @@ func main() {
 		t.Fatalf("unexpected gopls Hover: %+v", hover)
 	}
 
-	// Definition on greet call jumps to line 5.
 	def, err := mgr.Definition(ctx, protocol.LSPPositionRequest{Path: mainPath, Line: 10, Character: 14})
 	if err != nil {
 		t.Fatalf("gopls Definition: %v", err)
@@ -1299,7 +1252,6 @@ func main() {
 		t.Fatalf("unexpected gopls Definition: %+v", def)
 	}
 
-	// References on greet includes call site and declaration.
 	refs, err := mgr.References(ctx, protocol.LSPPositionRequest{Path: mainPath, Line: 5, Character: 6, IncludeDeclaration: true})
 	if err != nil {
 		t.Fatalf("gopls References: %v", err)
@@ -1308,7 +1260,6 @@ func main() {
 		t.Fatalf("unexpected gopls References: %+v", refs)
 	}
 
-	// DocumentSymbols returns greet and main.
 	syms, err := mgr.DocumentSymbols(ctx, protocol.LSPDocumentRequest{Path: mainPath})
 	if err != nil {
 		t.Fatalf("gopls DocumentSymbols: %v", err)
@@ -1317,7 +1268,6 @@ func main() {
 		t.Fatalf("unexpected gopls DocumentSymbols: %+v", syms)
 	}
 
-	// Introduce a compile error and verify diagnostics report it.
 	brokenGo := strings.Replace(mainGo, `greet("solax")`, `greet(123)`, 1)
 	if err := os.WriteFile(mainPath, []byte(brokenGo), 0o644); err != nil {
 		t.Fatal(err)

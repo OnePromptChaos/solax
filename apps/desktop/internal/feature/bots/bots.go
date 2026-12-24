@@ -268,7 +268,6 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-// EmbeddedView renders Bots management inside the VS Code Settings Editor Tab.
 func (p *Page) EmbeddedView() {
 	rev := widget.Track(p.rem)
 	p.watchSync(rev, p.embID.Get, func() { p.embID.Set("") })

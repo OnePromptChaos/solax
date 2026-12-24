@@ -97,8 +97,6 @@ type ACPAnswerResult struct {
 	Error      string `json:"error,omitzero"`
 }
 
-// ACPConfig describes whether a session config option overrides the target
-// default, and records that default value.
 type ACPConfig struct {
 	Override bool   `json:"override,omitzero"`
 	Default  string `json:"default,omitzero"`

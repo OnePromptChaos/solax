@@ -42,7 +42,6 @@ func TestNumericHints(t *testing.T) {
 }
 
 func TestNumericHintsRejectUnpairedInteger(t *testing.T) {
-	// The rule says integer, but the type has no number for it to reach.
 	_, err := hinted(t, `export type Request = {count: string};`, `export const zRequest = z.object({count: z.int()});`)
 	if err == nil || !strings.Contains(err.Error(), "zRequest") {
 		t.Fatalf("want an unpaired integer error naming zRequest, got %v", err)

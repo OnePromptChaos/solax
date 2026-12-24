@@ -129,7 +129,6 @@ func (p *Page) List(r *ui.Route) {
 	p.list(false)
 }
 
-// EmbeddedView renders Workflows management inside the VS Code Settings Editor Tab.
 func (p *Page) EmbeddedView() {
 	p.list(true)
 }

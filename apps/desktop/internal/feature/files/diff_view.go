@@ -450,7 +450,6 @@ func (p *Page) diffHeaderBar(snap diffHeaderSnap, sideFileRel *ui.Memo[string]) 
 		})
 
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true), s.MinWidth(0)).Children(func() {
-			// Staged vs Working Tree toggle.
 			inlineModeSwitch("diff-stage",
 				locales.GitWorkingTree(), func() bool { return !staged }, func() {
 					if staged && p.openTab != nil {
@@ -464,13 +463,11 @@ func (p *Page) diffHeaderBar(snap diffHeaderSnap, sideFileRel *ui.Memo[string]) 
 				},
 			)
 
-			// Unified vs Split view toggle.
 			inlineModeSwitch("diff-layout",
 				locales.GitDiffUnified(), func() bool { return p.diffMode.Get() != "split" }, func() { p.diffMode.Set("unified") },
 				locales.GitDiffSplit(), func() bool { return p.diffMode.Get() == "split" }, func() { p.diffMode.Set("split") },
 			)
 
-			// Side-by-side File toggle.
 			sideToggle := ui.ButtonBase().Key("diff-side-toggle").
 				Label(locales.FilesSideBySide()).
 				Tooltip(locales.FilesSideBySide()).

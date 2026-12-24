@@ -72,7 +72,6 @@ func TestFormatCodeQuotes(t *testing.T) {
 		t.Fatalf("single quote =\n%s\nwant:\n%s", single, wantSingle)
 	}
 
-	// Code containing triple backticks gets a four-backtick fence.
 	backticks := FormatCodeQuotes([]CodeQuote{
 		{
 			RelPath:   "doc.md",
@@ -136,7 +135,6 @@ func TestComposerWithCodeQuotes(t *testing.T) {
 		t.Fatalf("missing quote chip in composer: %q", tt.Texts())
 	}
 
-	// Clicking chip opens quote location without triggering remove.
 	if err := tt.Click("main.go:12-28"); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +143,6 @@ func TestComposerWithCodeQuotes(t *testing.T) {
 		t.Fatalf("opened=%+v removed=%v", opened, removed)
 	}
 
-	// Send is enabled even with empty draft when a quote is attached.
 	if a, ok := tt.AccessNamed(locales.Send()); !ok || a.Disabled {
 		t.Fatalf("send button should be enabled with quote attached: %+v", a)
 	}
@@ -157,7 +154,6 @@ func TestComposerWithCodeQuotes(t *testing.T) {
 		t.Fatalf("send with quotes only: sent=%q, want [\"\"]", sent)
 	}
 
-	// Removing the chip disables send when draft is empty.
 	if err := tt.Click(locales.Close() + " main.go:12-28"); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +164,6 @@ func TestComposerWithCodeQuotes(t *testing.T) {
 	if a, ok := tt.AccessNamed(locales.Send()); !ok || !a.Disabled {
 		t.Fatalf("send button should disable once last quote is removed: %+v", a)
 	}
-	// Pressing Enter with empty draft and no quotes does not send.
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if len(sent) != 1 {

@@ -12,8 +12,6 @@ import (
 	grammar "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
-// ParseDir reads declarations and protocol constants from a SDK schema directory.
-// Zod and guard implementation files are not type declaration inputs.
 func ParseDir(dir string) (*Schema, error) {
 	result := &Schema{}
 	for _, name := range []string{"types.gen.ts", "index.ts"} {
@@ -48,8 +46,6 @@ func ParseDir(dir string) (*Schema, error) {
 	return result, nil
 }
 
-// Parse extracts exported type aliases and literal constants, ignoring imports,
-// re-exports and private implementation declarations.
 func Parse(filename string, source []byte) (*Schema, error) {
 	p := ts.NewParser()
 	defer p.Close()
@@ -79,8 +75,6 @@ func Parse(filename string, source []byte) (*Schema, error) {
 				switch decl.Kind() {
 				case "type_alias_declaration":
 					if decl.ChildByFieldName("type_parameters") != nil {
-						// Generic aliases are type-level tools, not wire types;
-						// only the brands r.typ sees through are expected.
 						if name := decl.ChildByFieldName("name").Utf8Text(source); !brands[name] {
 							return nil, r.fail(decl, "unsupported generic type "+name)
 						}
@@ -149,12 +143,8 @@ func doc(s string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// brands are generic aliases that only mark a type for the TypeScript
-// compiler: UnknownVariant<T> brands a received catch-all variant. On the
-// wire each is T.
 var brands = map[string]bool{"UnknownVariant": true}
 
-// primitives maps TypeScript's predefined types to their kinds.
 var primitives = map[string]Kind{
 	"string": KindString, "number": KindNumber, "boolean": KindBoolean,
 	"unknown": KindUnknown, "never": KindNever, "any": KindAny,
@@ -192,8 +182,6 @@ func (r reader) typ(n *ts.Node) (*Type, error) {
 			return nil, r.fail(n, "unsupported literal")
 		}
 	case "template_literal_type":
-		// A pattern such as `_${string}` narrows a string for the compiler;
-		// the wire value is a string, and Zod rules say what it accepts.
 		t.Kind = KindString
 	case "union_type", "intersection_type":
 		t.Kind = KindUnion
@@ -214,10 +202,6 @@ func (r reader) typ(n *ts.Node) (*Type, error) {
 				t.Members = append(t.Members, item)
 			}
 		}
-		// Alternatives that differ only in what the wire cannot tell apart,
-		// such as a branded and an unbranded catch-all, are one alternative.
-		// Bare numbers stay apart until the Zod rules have said which are
-		// integers (an i64 beside an f64); see dedupeUnions.
 		t.Members = distinctMembers(t.Members, bareNumber)
 	case "array_type":
 		t.Kind = KindArray
@@ -329,9 +313,6 @@ func (r reader) constant(n *ts.Node) (Constant, error) {
 	return c, nil
 }
 
-// distinctMembers drops the union alternatives that are the same shape as an
-// earlier one, except those keep reports true for, which are never merged;
-// keep may be nil.
 func distinctMembers(members []*Type, keep func(*Type) bool) []*Type {
 	var distinct []*Type
 	for _, m := range members {
@@ -342,12 +323,8 @@ func distinctMembers(members []*Type, keep func(*Type) bool) []*Type {
 	return distinct
 }
 
-// bareNumber reports whether t is a number no Zod rule has typed yet.
 func bareNumber(t *Type) bool { return t.Kind == KindNumber && t.Number == "" }
 
-// dedupeUnions merges the union alternatives that are still the same shape
-// once numbers have their Go types, such as two bare numbers no integer rule
-// told apart.
 func dedupeUnions(t *Type) {
 	if t == nil {
 		return
@@ -364,7 +341,6 @@ func dedupeUnions(t *Type) {
 	}
 }
 
-// SameShape reports whether a and b describe the same JSON, ignoring docs.
 func SameShape(a, b *Type) bool {
 	if a == nil || b == nil {
 		return a == b

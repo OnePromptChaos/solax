@@ -71,10 +71,10 @@ func (p *Page) Sidebar(shown func(loc string) bool) {
 			machine := m
 			mProjects := byMachine[machine]
 			expanded := func() bool { return !p.collapsedMachines.Has(machine) }
-			ui.Column().Key("machine-" + machine).Style(s.Gap(0), s.NoShrink(true)).Children(func() {
+			ui.Column().Key("machine-"+machine).Style(s.Gap(0), s.NoShrink(true)).Children(func() {
 				p.sideHead(machine, len(mProjects), i == 0, expanded)
 				ui.Show(expanded, func() {
-					ui.Column().Key("mgroup-" + machine).Style(s.Gap(0), s.Padding(3, 0, 6, 0)).Children(func() {
+					ui.Column().Key("mgroup-"+machine).Style(s.Gap(0), s.Padding(3, 0, 6, 0)).Children(func() {
 						for j, pr := range mProjects {
 							p.sideRow(pr, byProject[pr.ID], byParent, j == len(mProjects)-1, shown)
 						}
@@ -107,14 +107,14 @@ const (
 )
 
 var projectAccentPalette = []s.Color{
-	s.Hex("#8b5cf6"), // violet
-	s.Hex("#3b82f6"), // blue
-	s.Hex("#14b8a6"), // teal
-	s.Hex("#22c55e"), // emerald
-	s.Hex("#f97316"), // orange
-	s.Hex("#ec4899"), // pink
-	s.Hex("#eab308"), // amber
-	s.Hex("#06b6d4"), // cyan
+	s.Hex("#8b5cf6"),
+	s.Hex("#3b82f6"),
+	s.Hex("#14b8a6"),
+	s.Hex("#22c55e"),
+	s.Hex("#f97316"),
+	s.Hex("#ec4899"),
+	s.Hex("#eab308"),
+	s.Hex("#06b6d4"),
 }
 
 func projectAccent(name string) s.Color {
@@ -224,7 +224,7 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 			return
 		}
 		hasMore := len(sessions) > sidebarBatch
-		ui.Row().Key("sblock-" + pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+		ui.Row().Key("sblock-"+pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			treeTrunk("ptrunk-"+pr.ID, !lastProject, treeOuterW, treeOuterX)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
 				for i, j := range sessions[:n] {
@@ -241,7 +241,7 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 							p.childExpanded[j.ID] = expanded
 						}
 					}
-					ui.Row().Key("srow-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+					ui.Row().Key("srow-"+j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 						treeBranch("sbr-"+j.ID, isLast, treeInnerW, treeInnerX)
 						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
 							p.sideSession(j, len(kids), expanded, shown)
@@ -250,11 +250,11 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 					if len(kids) > 0 {
 						exp := expanded
 						ui.Show(exp.Get, func() {
-							ui.Row().Key("cblock-" + j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+							ui.Row().Key("cblock-"+j.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 								treeTrunk("ctrunk-"+j.ID, !isLast, treeInnerW, treeInnerX)
 								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
 									for k, ch := range kids {
-										ui.Row().Key("crow-" + ch.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+										ui.Row().Key("crow-"+ch.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 											treeBranch("cbr-"+ch.ID, k == len(kids)-1, treeChildW, treeChildX)
 											ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(1, 0)).Children(func() {
 												p.sideChildSession(ch, shown)
@@ -267,7 +267,7 @@ func (p *Page) sideRow(pr protocol.Project, sessions []protocol.Task, byParent m
 					}
 				}
 				if hasMore {
-					ui.Row().Key("smore-" + pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
+					ui.Row().Key("smore-"+pr.ID).Style(s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 						treeBranch("sbr-more-"+pr.ID, true, treeInnerW, treeInnerX)
 						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 							historyMore(limit, len(sessions), sidebarBatch)

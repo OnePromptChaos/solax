@@ -41,7 +41,6 @@ func TestParseUnifiedDiffAndSplitRows(t *testing.T) {
 		t.Fatalf("parsed = %+v", parsed)
 	}
 	rows := buildSplitRows(parsed[0].lines)
-	// Expected rows: 1 hunk, 1 context, 3 paired del/add rows, 1 context = 6 rows.
 	if len(rows) != 6 || !rows[0].hunk {
 		t.Fatalf("split rows = %+v", rows)
 	}
@@ -110,7 +109,6 @@ func TestProjectTreeRowsFoldersFirstCompactAndGitIndex(t *testing.T) {
 	for _, row := range rows {
 		names = append(names, row.name)
 	}
-	// Folders first: cmd, compacted src/internal, child main.go, then README.md (.env hidden).
 	want := []string{"cmd", "src/internal", "main.go", "README.md"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("rows = %q, want %q", names, want)
@@ -198,7 +196,6 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 		t.Fatalf("timed out waiting for %q; got %q", want, tt.Texts())
 	}
 
-	// 1. Explorer loads remote directory and opens file in tab.
 	expRt := ui.NewRouter(route.Files)
 	expTT := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 720)
 	waitText(expTT, "README.md")
@@ -212,7 +209,6 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 		t.Fatalf("opened tabs = %q", openedTabs)
 	}
 
-	// 2. Changes panel shows branch and modified file, clicking opens diff tab.
 	chgRt := ui.NewRouter(route.Changes)
 	chgTT := ui.NewTester(func() { chgRt.View(func(r *ui.Route) { p.ChangesView(r) }) }, 420, 720)
 	waitText(chgTT, "main")
@@ -226,7 +222,6 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 		t.Fatalf("opened tabs after diff click = %q", openedTabs)
 	}
 
-	// 3. File viewer renders content and switches between preview and source.
 	fileRt := ui.NewRouter(route.FileTab("mch_1", "/repo/README.md"))
 	fileTT := ui.NewTester(func() { fileRt.View(func(r *ui.Route) { p.FileView(r) }) }, 960, 720)
 	waitText(fileTT, "hello")
@@ -235,7 +230,6 @@ func TestExplorerChangesFileAndDiffViews(t *testing.T) {
 	}
 	waitCode(t, drain, fileTT, p, "file-main", "# Solax")
 
-	// 4. Diff viewer renders unified diff and switches to split mode.
 	diffRt := ui.NewRouter(route.DiffTab("mch_1", "/repo", "README.md", false))
 	diffTT := ui.NewTester(func() { diffRt.View(func(r *ui.Route) { p.DiffView(r) }) }, 960, 720)
 	waitText(diffTT, "# Old")
@@ -399,7 +393,6 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 		t.Fatalf("side file rendered before toggle: %q", st.Buffer.String())
 	}
 
-	// Enable side-by-side file pane.
 	if err := tt.Click(locales.FilesSideBySide()); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +401,6 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 		t.Fatalf("diff lines missing beside file: %q", tt.Texts())
 	}
 
-	// Verify left diff sits strictly to the left of right file editor, with no 3rd Read-only bar.
 	diffRect, okDiff := tt.Find("oldAppLine")
 	fileRect, okFile := tt.Find(locales.PromoteToTab())
 	if !okDiff || !okFile || diffRect.X+diffRect.W > fileRect.X {
@@ -418,7 +410,6 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 		t.Fatalf("unexpected legacy Read-only metadata bar rendered: %q", tt.Texts())
 	}
 
-	// Verify draggable split divider resizes panes and double-click resets to 50/50.
 	tt.MoveTo(ui.Point{X: 550, Y: 300})
 	tt.Frame()
 	if got := tt.Cursor(); got != s.CursorResizeColumn {
@@ -435,7 +426,6 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 		t.Fatalf("diffSideRatio after double-click = %v, want 0.5", got)
 	}
 
-	// Verify narrow width wraps header controls without overlap.
 	tt.Resize(540, 720)
 	tt.Frame()
 	stageRect, okStage := tt.Find(locales.GitWorkingTree())
@@ -450,12 +440,10 @@ func TestDiffSideBySideSingleFileFollowAndClose(t *testing.T) {
 	tt.Resize(1100, 720)
 	tt.Frame()
 
-	// Navigating to another single-file diff automatically follows on the right.
 	diffRt.Push(route.DiffTab("mch_1", "/repo", "util.go", false))
 	waitText("newUtilLine")
 	waitCode(t, drain, tt, p, "diff-side", "fullUtilOnlyLine")
 
-	// Closing the embedded side-by-side file pane leaves only the diff.
 	if err := tt.Click(locales.Close()); err != nil {
 		t.Fatal(err)
 	}
@@ -544,13 +532,11 @@ func TestDiffSideBySideAllChangesHeaderPick(t *testing.T) {
 	waitText("alphaNew")
 	waitText("betaNew")
 
-	// Toggling the header button with no file picked defaults to the first non-deleted file (alpha.go).
 	if err := tt.Click(locales.FilesSideBySide()); err != nil {
 		t.Fatal(err)
 	}
 	waitCode(t, drain, tt, p, "diff-side", "alphaFullContent")
 
-	// Clicking the side-file action on beta.go's header switches the right pane to beta.go.
 	if err := tt.Click(locales.FilesOpenSideFile("beta.go")); err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +545,6 @@ func TestDiffSideBySideAllChangesHeaderPick(t *testing.T) {
 		t.Fatalf("all-changes diff missing beside beta.go: %q", tt.Texts())
 	}
 
-	// Embedded header "Open in tab" promotes the side file to a main tab.
 	if err := tt.Click(locales.PromoteToTab()); err != nil {
 		t.Fatal(err)
 	}
@@ -620,7 +605,6 @@ func TestOpenOnRightActions(t *testing.T) {
 
 	wantLoc := route.FileTab("mch_1", "/repo/README.md")
 
-	// ExplorerView "Open on right".
 	expRt := ui.NewRouter(route.Files)
 	expTT := ui.NewTester(func() { expRt.View(func(r *ui.Route) { p.ExplorerView(r) }) }, 420, 720)
 	waitText(expTT, "README.md")
@@ -629,7 +613,6 @@ func TestOpenOnRightActions(t *testing.T) {
 	}
 	checkFilesClean(t, expTT)
 
-	// ChangesView "Open on right".
 	chgRt := ui.NewRouter(route.Changes)
 	chgTT := ui.NewTester(func() { chgRt.View(func(r *ui.Route) { p.ChangesView(r) }) }, 420, 720)
 	waitText(chgTT, "README.md")
@@ -638,7 +621,6 @@ func TestOpenOnRightActions(t *testing.T) {
 	}
 	checkFilesClean(t, chgTT)
 
-	// FileView "Open on right".
 	fileRt := ui.NewRouter(wantLoc)
 	fileTT := ui.NewTester(func() { fileRt.View(func(r *ui.Route) { p.FileView(r) }) }, 960, 720)
 	waitText(fileTT, "Hello")
@@ -713,7 +695,6 @@ func TestFileViewLineColJumpAndJumpStack(t *testing.T) {
 		t.Fatalf("initial line/col jump = (%d, %d, %v), want (4, 2, true)", line, col, ok)
 	}
 
-	// Simulate a definition jump from app.go:4:2 -> util.go:3:6.
 	p.jumpTo("file-main", JumpLocation{MachineID: "mch_1", Path: "/repo/util.go", Line: 3, Col: 6})
 	waitCode(t, drain, tt, p, "file-main", "func helper() int")
 	tt.Frame()
@@ -721,7 +702,6 @@ func TestFileViewLineColJumpAndJumpStack(t *testing.T) {
 		t.Fatalf("after jumpTo = (%d, %d, %v), want (3, 6, true)", line, col, ok)
 	}
 
-	// Header Jump Back button returns to app.go:4:2.
 	if err := tt.Click(locales.FilesJumpBack()); err != nil {
 		t.Fatal(err)
 	}
@@ -731,7 +711,6 @@ func TestFileViewLineColJumpAndJumpStack(t *testing.T) {
 		t.Fatalf("after jump back = (%d, %d, %v), want (4, 2, true)", line, col, ok)
 	}
 
-	// Header Jump Forward button goes back to util.go:3:6.
 	if err := tt.Click(locales.FilesJumpForward()); err != nil {
 		t.Fatal(err)
 	}
@@ -794,7 +773,6 @@ func TestExplorerLiveStreamingPreservesScrollAndOpensClickedFile(t *testing.T) {
 		t.Fatalf("initial file list did not load: %q", tt.Texts())
 	}
 
-	// Scroll down past the first page so file_45.go is squarely inside the viewport (not just overscan).
 	for range 30 {
 		tt.Scroll(ui.Point{X: 180, Y: 220}, 0, 60)
 		tt.Frame()
@@ -807,7 +785,6 @@ func TestExplorerLiveStreamingPreservesScrollAndOpensClickedFile(t *testing.T) {
 		t.Fatalf("failed to scroll file_45.go into viewport; rect=%+v ok=%v visible=%q", rBefore, okBefore, tt.Texts())
 	}
 
-	// Simulate rapid live updates from an active Codex session + unrelated Page bumps.
 	for i := range 20 {
 		rem.UpsertTask(protocol.Task{
 			ID:        "tsk_live",
@@ -820,7 +797,6 @@ func TestExplorerLiveStreamingPreservesScrollAndOpensClickedFile(t *testing.T) {
 		tt.Frame()
 	}
 
-	// Scroll position must remain intact and clicking file_45.go must open file_45.go.
 	rAfter, okAfter := tt.Find("file_45.go")
 	if !okAfter || rAfter != rBefore {
 		t.Fatalf("live streaming moved/reset explorer scroll: before=%+v after=%+v (ok=%v)", rBefore, rAfter, okAfter)
@@ -875,7 +851,6 @@ func TestExplorerKeepsScopeWhenActiveProjectBecomesEmptyOnFileOpen(t *testing.T)
 	var openedTabs []string
 	p := New(rem, nil, func(loc string) {
 		openedTabs = append(openedTabs, loc)
-		// Simulate main route switching to a route with no active project.
 		hasActiveSig.Set(false)
 	}, func() (protocol.Project, bool) {
 		if !hasActiveSig.Get() {
@@ -911,7 +886,6 @@ func TestExplorerKeepsScopeWhenActiveProjectBecomesEmptyOnFileOpen(t *testing.T)
 		tt.Frame()
 	}
 
-	// Scope must stay on solax instead of jumping to Projects()[0] (~/codes).
 	if m, root := p.Scope(); m != "mch_1" || root != "~/codes/OnePromptChaos/solax" {
 		t.Fatalf("scope jumped after file click: (%q, %q), want (mch_1, ~/codes/OnePromptChaos/solax)", m, root)
 	}
@@ -922,7 +896,6 @@ func TestExplorerKeepsScopeWhenActiveProjectBecomesEmptyOnFileOpen(t *testing.T)
 		t.Fatalf("openedTabs = %q, want %q", openedTabs, want)
 	}
 
-	// Explicitly switching to another project still updates unpinned explorer scope.
 	activeSig.Set(codesProj)
 	hasActiveSig.Set(true)
 	waitText("codes-only.txt")
@@ -978,7 +951,6 @@ func TestExplorerSwitchingMachinesSamePathOpensCorrectMachine(t *testing.T) {
 	if err := tt.Click("README.md"); err != nil {
 		t.Fatal(err)
 	}
-	// Switch to mch_2 with the exact same path "~" and click README.md again.
 	expRt.Replace(route.FilesAt("mch_2", "~"))
 	for range 10 {
 		drain()
@@ -1049,7 +1021,6 @@ func TestFileViewSwitchingAcrossTaskTabsDoesNotShowStaleFile(t *testing.T) {
 	}, 960, 640)
 	defer tt.Close()
 
-	// 1. Open alpha.go and capture rendered pixels.
 	waitCode(t, drain, tt, p, "file-main", "AlphaOnlySymbol")
 	tt.Frame()
 	alphaImg := slices.Clone(tt.Image().Pix)
@@ -1057,13 +1028,11 @@ func TestFileViewSwitchingAcrossTaskTabsDoesNotShowStaleFile(t *testing.T) {
 		t.Fatal("expected alpha.go editor to paint pixels")
 	}
 
-	// 2. Switch to a Codex task tab, then open beta.go.
 	rt.Push("/tasks/tsk_1")
 	tt.Frame()
 	rt.Push(route.FileTab("mch_1", "/repo/beta.go"))
 	waitCode(t, drain, tt, p, "file-main", "BetaOnlySymbol")
 
-	// 3. Emit live task updates and page bumps; beta.go must stay displayed.
 	for i := range 10 {
 		rem.UpsertTask(protocol.Task{ID: "tsk_1", Title: fmt.Sprintf("Live %d", i), State: protocol.TaskRunning})
 		p.bump()
@@ -1077,7 +1046,6 @@ func TestFileViewSwitchingAcrossTaskTabsDoesNotShowStaleFile(t *testing.T) {
 		t.Fatal("rendered beta.go image unexpectedly identical to alpha.go")
 	}
 
-	// 4. Navigate back through task tab to alpha.go and emit live updates again.
 	rt.Back()
 	tt.Frame()
 	rt.Back()
@@ -1173,17 +1141,14 @@ func TestUnifiedTwoBarFileHeaderAndConditionalNotice(t *testing.T) {
 	if tt.HasText(locales.ProjectFilesReadOnly()) {
 		t.Fatalf("permanent Read-only metadata bar must be removed: %q", tt.Texts())
 	}
-	// Uniform 22x22 icon buttons for Copy content and Copy path (no bulky text pills).
 	copyPathRect, okPath := tt.Find(locales.FilesCopyPath())
 	copyContentRect, okContent := tt.Find(locales.FilesCopyContent())
 	if !okPath || !okContent || copyPathRect.W != 22 || copyPathRect.H != 22 || copyContentRect.W != 22 || copyContentRect.H != 22 {
 		t.Fatalf("expected uniform 22x22 copy icon buttons: path=%+v content=%+v", copyPathRect, copyContentRect)
 	}
-	// Subtle Diff pill is present and clickable.
 	if _, ok := tt.Find(locales.FilesViewDiff()); !ok {
 		t.Fatalf("expected subtle Diff badge in header: %q", tt.Texts())
 	}
-	// Clicking Copy path copies absolute path and switches label to Copied.
 	if err := tt.Click(locales.FilesCopyPath()); err != nil {
 		t.Fatal(err)
 	}
@@ -1192,7 +1157,6 @@ func TestUnifiedTwoBarFileHeaderAndConditionalNotice(t *testing.T) {
 		t.Fatalf("expected Copied tooltip after clicking Copy path: %q", tt.Texts())
 	}
 
-	// Navigating to a truncated file shows the thin conditional Load more notice bar.
 	rt.Push(route.FileTab("mch_1", "/Users/austie/codes/OnePromptChaos/solax/internal/lsp/manager.go"))
 	waitCode(t, drain, tt, p, "file-main", "type Manager struct")
 	if !tt.HasText(locales.ProjectBrowseLoadMore()) {

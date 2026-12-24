@@ -11,8 +11,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// lookupConversationTitle reads the auto-generated conversation title from the
-// local Antigravity CLI summary database in read-only mode.
 func lookupConversationTitle(ctx context.Context, conversationID string) (string, error) {
 	if strings.TrimSpace(conversationID) == "" {
 		return "", nil

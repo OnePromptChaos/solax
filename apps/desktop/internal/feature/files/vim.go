@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// VimActions connects code navigation keys to host callbacks.
 type VimActions struct {
 	OnDefinition     func(offset int)
 	OnReferences     func(offset int)
@@ -18,20 +17,16 @@ type VimActions struct {
 	OnJumpForward    func()
 }
 
-// VimHandler translates read-only Vim normal-mode keys into editor commands
-// and navigation actions.
 type VimHandler struct {
 	st      *editor.State
 	actions VimActions
 	pending string
 }
 
-// NewVimHandler creates a normal-mode input handler for a read-only editor.
 func NewVimHandler(st *editor.State, actions VimActions) *VimHandler {
 	return &VimHandler{st: st, actions: actions}
 }
 
-// Pending returns the active two-key prefix ("g" or "z"), or empty when idle.
 func (v *VimHandler) Pending() string {
 	if v == nil {
 		return ""
@@ -39,8 +34,6 @@ func (v *VimHandler) Pending() string {
 	return v.pending
 }
 
-// Handle processes editor input events before default editor handling.
-// It returns true when the event is consumed as a Vim command.
 func (v *VimHandler) Handle(ev editor.InputEvent) bool {
 	if v == nil || v.st == nil {
 		return false
@@ -54,7 +47,6 @@ func (v *VimHandler) Handle(ev editor.InputEvent) bool {
 		return false
 	}
 
-	// Never hijack input while a popup or child bar (such as Find) owns focus.
 	if !v.st.Focused() || v.st.PopupShown() {
 		v.pending = ""
 		return false
@@ -78,13 +70,10 @@ func (v *VimHandler) Handle(ev editor.InputEvent) bool {
 }
 
 func (v *VimHandler) handleKeyDown(ev editor.InputEvent) bool {
-	// Ignore standalone modifier key presses so holding Shift between keys
-	// (such as g then O, or z then M) preserves the pending prefix.
 	if ev.Key == ui.KeyUnknown {
 		return false
 	}
 
-	// Always pass Command/Super and Alt shortcuts through to the editor and shell.
 	if ev.Mods&(ui.Super|ui.Alt) != 0 {
 		v.pending = ""
 		return false
@@ -129,7 +118,6 @@ func (v *VimHandler) handleCtrl(key ui.Key) bool {
 		v.halfPage(-1)
 		return true
 	case ui.KeyF:
-		// On non-macOS platforms where ui.Cmd is Ctrl, leave Ctrl+F for Find.
 		if ui.Cmd == ui.Ctrl {
 			return false
 		}

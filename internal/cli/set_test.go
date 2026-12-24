@@ -38,7 +38,6 @@ func TestSetRuntimeAndConfigMasking(t *testing.T) {
 		t.Fatalf("default proxy output leaked or missed redaction: %q", out)
 	}
 
-	// Verify raw config.toml holds the exact unredacted values.
 	p := localconfig.Paths{Dir: home}
 	cfg, err := p.Load()
 	if err != nil {
@@ -52,7 +51,6 @@ func TestSetRuntimeAndConfigMasking(t *testing.T) {
 		t.Fatalf("saved agy config = %+v", rc)
 	}
 
-	// Verify `solax config` text output masks secrets.
 	textOut, err := run(t, "config")
 	if err != nil {
 		t.Fatalf("config: %v", err)
@@ -74,7 +72,6 @@ func TestSetRuntimeAndConfigMasking(t *testing.T) {
 		}
 	}
 
-	// Verify `solax config --json` also masks secrets.
 	jsonOut, err := run(t, "--json", "config")
 	if err != nil {
 		t.Fatalf("config --json: %v", err)
@@ -95,7 +92,6 @@ func TestSetRuntimeAndConfigMasking(t *testing.T) {
 		t.Fatalf("json agy proxy = %q", got)
 	}
 
-	// Clearing all settings prunes the runtime table cleanly.
 	if _, err := run(t, "set", "runtime", "agy", "--clear-proxy", "--clear-binary", "--unset-env", "NO_PROXY", "--unset-env", "API_TOKEN", "--unset-env", "ALL_PROXY"); err != nil {
 		t.Fatalf("clear agy: %v", err)
 	}

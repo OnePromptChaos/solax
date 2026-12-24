@@ -117,7 +117,6 @@ func TestActions(t *testing.T) {
 	if !tt.HasText(locales.SettingsSearchPlaceholder()) || !tt.HasText(locales.Look()) {
 		t.Fatalf("settings modal not shown: %q", tt.Texts())
 	}
-	// Toggling settings.open closes the modal without touching main history.
 	cn.sh.Run("settings.open")
 	tt.Frame()
 	if cn.settings.PeekOpen() || tt.HasText(locales.SettingsSearchPlaceholder()) {
@@ -186,7 +185,6 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 	theme.Set(theme.GitHub)
 
 	cn := sampleConnector(t)
-	// Open multiple workbench tabs before opening Settings so we verify tabs stay untouched.
 	cn.sh.OpenSession("tsk_3")
 	cn.sh.OpenInTab(route.FileTab("mac_1", "~/codes/solax/apps/desktop/main.go"))
 	cn.sh.OpenSession("tsk_1")
@@ -233,10 +231,8 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 		}
 	}
 
-	// Capture default centered floating modal over open workbench tabs.
 	savePNG("SOLAX_SETTINGS_MODAL_SCREENSHOT")
 
-	// Switch sections inside the modal.
 	mustClick(t, tt, locales.NavMachines())
 	settle(tt)
 	if !tt.HasText("build-box") || !tt.HasText(locales.MachinesApproved()) {
@@ -261,7 +257,6 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 		t.Fatalf("archived chats panel missing items: %q", tt.Texts())
 	}
 
-	// Search filters settings inside the modal.
 	mustClick(t, tt, locales.SettingsSearchPlaceholder())
 	tt.Type("machines")
 	settle(tt)
@@ -271,7 +266,6 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 	mustClick(t, tt, locales.ClearFilter())
 	settle(tt)
 
-	// Toggle Expand: modal fills the workbench area between TopBarH and StatusBarH.
 	mustClick(t, tt, locales.SettingsExpand())
 	settle(tt)
 	if !cn.settings.Expanded() {
@@ -285,14 +279,12 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 	}
 	savePNG("SOLAX_SETTINGS_MODAL_EXPANDED_SCREENSHOT")
 
-	// Restore back to centered floating size.
 	mustClick(t, tt, locales.SettingsRestore())
 	settle(tt)
 	if cn.settings.Expanded() {
 		t.Fatal("expected settings modal to restore from expanded")
 	}
 
-	// Close button dismisses the modal; Escape also dismisses when reopened.
 	mustClick(t, tt, locales.Close())
 	tt.MoveTo(ui.Point{})
 	settle(tt)
@@ -442,7 +434,6 @@ func TestSuperchatTracker(t *testing.T) {
 	store.SetProfile("home", "http://home")
 	tr := newSuperchatTracker(rem, store)
 
-	// Opening a child worker records its root superchat and persists to profile store.
 	tr.recordLocation(route.TaskInfo(childA.ID))
 	if got := tr.recent("prj_1"); got != "tsk_a" {
 		t.Fatalf("recent(prj_1) from child = %q, want tsk_a", got)
@@ -451,13 +442,11 @@ func TestSuperchatTracker(t *testing.T) {
 		t.Fatalf("recent(global) = %q, want tsk_a", got)
 	}
 
-	// New tracker instance restores persisted recent superchats across app restart.
 	restarted := newSuperchatTracker(rem, store)
 	if got := restarted.recent("prj_1"); got != "tsk_a" || restarted.recent("") != "tsk_a" {
 		t.Fatalf("restarted tracker lost persisted state: prj_1=%q global=%q", got, restarted.recent(""))
 	}
 
-	// Profile switch reloads that profile's own entries without wiping home's saved data.
 	store.SetProfile("work", "http://work")
 	tr.reload()
 	if got := tr.recent("prj_1"); got != "" || tr.recent("") != "" {
@@ -469,14 +458,12 @@ func TestSuperchatTracker(t *testing.T) {
 		t.Fatalf("home profile did not reload persisted state: got %q, want tsk_a", got)
 	}
 
-	// Cancelled and non-promptable workflow tasks do not overwrite recent superchat.
 	tr.recordTask(cancelled.ID)
 	tr.recordTask(workflowTask.ID)
 	if got := tr.recent("prj_1"); got != "tsk_a" {
 		t.Fatalf("cancelled/workflow overwrote recent(prj_1) = %q", got)
 	}
 
-	// Another project records separately while updating global recent.
 	tr.recordLocation(route.Task(rootB.ID))
 	if got := tr.recent("prj_2"); got != "tsk_b" {
 		t.Fatalf("recent(prj_2) = %q, want tsk_b", got)
@@ -488,7 +475,6 @@ func TestSuperchatTracker(t *testing.T) {
 		t.Fatalf("recent(global) = %q, want tsk_b", got)
 	}
 
-	// Cancelling a previously recorded task invalidates it.
 	rootB.State = protocol.TaskCancelled
 	rem.UpsertTask(rootB)
 	if got := tr.recent("prj_2"); got != "" {
@@ -508,7 +494,6 @@ func TestSuperchatTrackerPreSyncBufferAndTabHydration(t *testing.T) {
 	store.SetProfile("home", "http://home")
 
 	tr := newSuperchatTracker(rem, store)
-	// Record child task before initial remote sync completes; must buffer rather than drop.
 	tr.recordTask("tsk_worker_20")
 
 	rootCodes := protocol.Task{ID: "tsk_17", ProjectID: "prj_codes", TargetKind: protocol.TargetDirect, Runtime: protocol.KindPi, RequestedBy: "human", State: protocol.TaskDone, Title: "hello!", CreatedAt: now}
@@ -516,7 +501,6 @@ func TestSuperchatTrackerPreSyncBufferAndTabHydration(t *testing.T) {
 	rootOther := protocol.Task{ID: "tsk_other", ProjectID: "prj_other", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, RequestedBy: "human", State: protocol.TaskRunning, CreatedAt: now}
 	rem.Seed(remote.Snapshot{Tasks: []protocol.Task{rootCodes, childWorker, rootOther}})
 
-	// Hydrate flushes pending child -> root tsk_17 and fills missing prj_other from open tabs.
 	tr.hydrate([]string{route.Task("tsk_other"), route.FileTab("m1", "~/codes/solax/AGENTS.md")}, route.FileTab("m1", "~/codes/solax/AGENTS.md"))
 	if got := tr.recent("prj_codes"); got != "tsk_17" {
 		t.Fatalf("hydrated recent(prj_codes) = %q, want tsk_17", got)
@@ -528,7 +512,6 @@ func TestSuperchatTrackerPreSyncBufferAndTabHydration(t *testing.T) {
 		t.Fatalf("hydrated global recent = %q, want tsk_17 (pending takes precedence)", got)
 	}
 
-	// Fresh tracker with empty pending hydrates directly from open tabs, with active tab winning global.
 	store2 := local.New("", nil)
 	store2.SetProfile("home", "http://home")
 	tr2 := newSuperchatTracker(rem, store2)
@@ -596,14 +579,12 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 
 	host := makeCodeQuoteHost(cn.rem, recent, tasksPage, projectsPage, sh, openSession)
 
-	// ProjectForFile resolves both tilde and expanded macOS paths.
 	pr, ok := host.ProjectForFile("mac_1", "/Users/austie/codes/solax/apps/desktop/main.go")
 	if !ok || pr.ID != "prj_solax" {
 		t.Fatalf("ProjectForFile = (%+v, %v), want prj_solax", pr, ok)
 	}
 
 	tt := ui.NewTester(sh.View, 1280, 820)
-	// Opening child worker in detail panel updates recent superchat to root task.
 	sh.Open(route.Task("tsk_worker"))
 	settle(tt)
 	if got := host.RecentSuperchat("prj_solax"); got != "tsk_root" {
@@ -619,8 +600,6 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 		EndLine:   25,
 		Text:      "func build() {}",
 	}
-	// AttachToTask opens chat and renders the code quote chip; clicking chip opens file
-	// in the Right Editor Group while keeping the Left Chat Group open beside it.
 	host.AttachToTask("tsk_root", q, true)
 	settle(tt)
 	if sh.Location() != route.Task("tsk_root") || !tt.HasText("main.go:18-25") {
@@ -636,7 +615,6 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 		t.Fatalf("clicking quote chip opened editor=%q main=%q, want editor=%q main=%q", sh.EditorLocation(), sh.Location(), wantFileLoc, route.Task("tsk_root"))
 	}
 
-	// AttachToNewSession opens new session for project with quote chip attached.
 	host.AttachToNewSession("prj_solax", q, true)
 	settle(tt)
 	if sh.Location() != route.NewSessionIn("prj_solax") || !tt.HasText("main.go:18-25") {
@@ -646,7 +624,6 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 		t.Fatalf("ActiveChat on /sessions/new = (%+v, %v), want new session prj_solax", active, ok)
 	}
 
-	// Home route has no active promptable chat.
 	sh.Open(route.Home)
 	settle(tt)
 	if active, ok := host.ActiveChat(); ok {
@@ -797,12 +774,10 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 	tt.SetDark(true)
 	tt.Advance(220 * time.Millisecond)
 
-	// Open Left Chat tabs (T-20 and T-17 active).
 	openSession("tsk_20")
 	openSession("tsk_17")
 	tt.Frame()
 
-	// Open Right Editor Group tabs (wrapped across 2 rows with lsp.go active).
 	for _, fp := range []string{
 		"/Users/austie/codes/OnePromptChaos/solax/daemon.go",
 		"/Users/austie/codes/OnePromptChaos/solax/pi.go",
@@ -829,7 +804,6 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 		t.Fatalf("split workbench did not render expected right file header with diagnostics and active-chat chevron: %q", tt.Texts())
 	}
 
-	// Verify Left Chat Group stays open on the left while Right File Group sits to its right.
 	if sh.Location() != route.Task("tsk_17") {
 		t.Fatalf("left chat location = %q, want %q", sh.Location(), route.Task("tsk_17"))
 	}
@@ -839,7 +813,6 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 		t.Fatalf("expected left chat left of right file editor: chat=%+v file=%+v", chatRect, fileHeaderRect)
 	}
 
-	// Clicking "Add to chat" attaches directly to T-17's composer on the left with zero modal!
 	mustClick(t, tt, locales.FilesQuoteAddToChat())
 	tt.Frame()
 	if tt.HasText(locales.FilesQuoteFilterPlaceholder()) {
@@ -849,7 +822,6 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 		t.Fatalf("expected attached quote chip lsp.go:1 inside left T-17 composer: %q", tt.Texts())
 	}
 
-	// Capture visual screenshot before toggling the chevron picker.
 	tt.MoveTo(ui.Point{X: 10, Y: 700})
 	tt.Advance(220 * time.Millisecond)
 	tt.Frame()
@@ -870,7 +842,6 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 		}
 	}
 
-	// Clicking the chevron opens the picker modal on demand even with T-17 open.
 	mustClick(t, tt, locales.FilesQuoteChooseChat())
 	tt.Frame()
 	if !tt.HasText(locales.FilesQuoteFilterPlaceholder()) {

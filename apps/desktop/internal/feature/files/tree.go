@@ -203,7 +203,6 @@ func projectTreeRows(opts treeOptions) []treeRow {
 			if entry.IsDirectory {
 				label := entry.Name
 				tailPath := fullPath
-				// Compact single-child directory chains (Orca / VS Code Compact Folders).
 				if opts.compactFolders && q == "" {
 					for opts.expanded[tailPath] {
 						childState, loaded := opts.dirCache[dirKey{machineID: opts.machineID, path: tailPath}]

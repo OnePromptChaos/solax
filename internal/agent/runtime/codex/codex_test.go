@@ -19,8 +19,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// startCommands reads the first events of s: the commands that s offers and
-// the start.
 func startCommands(t *testing.T, s agent.Session) []command.Command {
 	t.Helper()
 	e := <-s.Events()
@@ -784,7 +782,6 @@ done
 		}
 	}
 
-	// Clearing explicit model resumes the thread without "model".
 	got, err = cfg.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "xhigh" {
 		t.Fatalf("reset model = %+v, %v", got, err)
@@ -943,7 +940,6 @@ done
 	for !agenttest.TurnEnded(<-s.Events()) {
 	}
 
-	// Resetting both model and effort back to default sends the config/read defaults on turn/start.
 	if got, err := cfg.SetConfig(ctx, "model", ""); err != nil || got.Model != "default-model" {
 		t.Fatalf("reset model = (%+v, %v), want default-model", got, err)
 	}
@@ -1032,7 +1028,6 @@ done
 	for !agenttest.TurnEnded(<-s.Events()) {
 	}
 
-	// Clearing effort when config.toml has no model_reasoning_effort forks the thread.
 	if got, err := cfg.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "" {
 		t.Fatalf("reset effort = (%+v, %v), want empty effort", got, err)
 	}
@@ -1136,12 +1131,10 @@ done
 	}
 	defer s.Close(ctx)
 
-	// Resume detected openai != magpie and forked onto magpie preserving history.
 	if s.Ref().NativeID != "th_fork_1" {
 		t.Fatalf("ref after resume provider migration = %+v, want th_fork_1", s.Ref())
 	}
 
-	// Now simulate config.toml switching provider live while session is running.
 	if err := os.WriteFile(providerFile, []byte("other"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsgen"
 )
 
-// overridesTOML corrects the TypeScript schema where it says less than the
-// protocol means; see the file for what it holds.
-//
 //go:embed overrides.toml
 var overridesTOML []byte
 
@@ -125,20 +122,17 @@ func generate(source, output string, snapshot []result, check bool) error {
 	return nil
 }
 
-// result is one generated file and where it goes.
 type result struct {
 	path string
 	data []byte
 }
 
-// write stages every file next to its destination before renaming any, so a
-// failed write leaves the previous output in place.
 func write(results []result) error {
 	type staged struct{ temp, path string }
 	var pending []staged
 	defer func() {
 		for _, p := range pending {
-			os.Remove(p.temp) // a no-op once renamed
+			os.Remove(p.temp)
 		}
 	}()
 	for _, r := range results {

@@ -358,8 +358,6 @@ func Kbd(keys string) {
 	)
 }
 
-// Stepper picks a number from lo to hi with a minus and a plus button. While
-// busy, both buttons are off.
 func Stepper(value *ui.Signal[int], lo, hi int, busy func() bool, onChange func(int)) ui.Element {
 	step := func(svg *ui.SVG, label string, by int) {
 		off := func() bool {

@@ -6,7 +6,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// tools lists the native items of Codex that are tool calls.
 var tools = agent.Tools{
 	Kinds: map[string]acp.ToolKind{
 		"commandExecution": acp.ToolKindExecute,

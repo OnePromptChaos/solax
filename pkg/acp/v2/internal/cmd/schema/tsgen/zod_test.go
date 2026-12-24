@@ -84,9 +84,6 @@ func TestGeneratedZod(t *testing.T) {
 	}
 }
 
-// The runtime evaluator is in another module, so nothing but this test ties
-// its Kind constants to zodKinds: a kind added on one side only would fail
-// generation or leave the runtime a rule it cannot evaluate.
 func TestZodKindsMatchRuntime(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "../../../../internal/zod/zod.go", nil, 0)
 	if err != nil {

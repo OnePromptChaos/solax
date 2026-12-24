@@ -279,8 +279,6 @@ func (sh *Shell) hasPage(pattern string) bool {
 
 func (sh *Shell) SetChangeCount(fn func() int) { sh.changeCount = fn }
 
-// SetSettingsHandler routes /settings navigations to a floating Settings modal
-// instead of opening a workbench tab.
 func (sh *Shell) SetSettingsHandler(open func(section string), toggle, closeFn func(), isOpen func() bool) {
 	sh.openSettings = open
 	sh.toggleSettings = toggle
@@ -484,7 +482,6 @@ func (sh *Shell) restore() {
 		mainTabs = append(mainTabs, loc)
 	}
 
-	// Migrate legacy /file and /diff tabs out of main into the Right Editor Group.
 	for _, loc := range p.Tabs {
 		if isEditorRoute(loc) {
 			addEditor(loc)

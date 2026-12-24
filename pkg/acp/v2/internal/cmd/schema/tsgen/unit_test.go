@@ -7,7 +7,6 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsdef"
 )
 
-// parseGenerator builds a generator over source without emitting anything.
 func parseGenerator(t *testing.T, source string) *generator {
 	t.Helper()
 	s, err := tsdef.Parse("fixture.ts", []byte(source))
@@ -151,7 +150,6 @@ func TestMetaDoc(t *testing.T) {
 }
 
 func TestLabelUnionsNumbersUniquely(t *testing.T) {
-	// The third member's numbered label, A3, is the first member's own.
 	labels := []string{"A3", "A", "A"}
 	expanded := []*tsdef.Type{{Kind: tsdef.KindString}, {Kind: tsdef.KindString}, {Kind: tsdef.KindString}}
 	labelUnions(labels, expanded)

@@ -117,8 +117,6 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 	}
 	settle()
 
-	// At 320px, project and machine tuck behind the ⋯ details toggle and the
-	// long model ID shortens cleanly with zero overlap against "linus".
 	if !tt.HasText("linus") || tt.HasText("solax") || tt.HasText("AustiedeMacBook-Pro.local") {
 		t.Fatalf("narrow footer leaked project/machine: %q", tt.Texts())
 	}
@@ -134,7 +132,6 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 		t.Fatalf("overlap in narrow footer: agent=%+v model=%+v", agentR, modelR)
 	}
 
-	// Opening the drawer reveals hidden project and machine cleanly.
 	if err := tt.Click(locales.TaskDetailsSection()); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +140,6 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 		t.Fatalf("drawer missing hidden metadata: %q", tt.Texts())
 	}
 
-	// At wide width, all items fit directly with no ⋯ toggle.
 	tt.Resize(760, 400)
 	settle()
 	if !tt.HasText("linus") || !tt.HasText("solax") || !tt.HasText("AustiedeMacBook-Pro.local") || !tt.HasText("remote-magpie/baidu-qianfan/glm-5.4") {

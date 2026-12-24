@@ -78,8 +78,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 	side.tt.Advance(200 * time.Millisecond)
 	side.tt.Frame()
 
-	// Both project button rows and project names must share the exact same X alignment
-	// even though "codes" has sessions (indoor chevron) and "solax" has none (16px spacer).
 	codesBtn, ok := side.tt.AccessByRole(ui.RoleButton, "codes")
 	if !ok {
 		t.Fatal("missing project button for codes")
@@ -104,8 +102,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("project name X misaligned: codes=%v solax=%v", codesText.X, solaxText.X)
 	}
 
-	// Verify the indoor project chevron sits left of the project button inside the pill
-	// and aligns with the level-2 session tree trunk X (outer padding 10 + treeOuterW + treeInnerX).
 	chev, ok := side.tt.AccessByRole(ui.RoleButton, locales.ProjectSessionsCollapse("codes"))
 	if !ok {
 		t.Fatal("missing indoor disclosure button for codes")
@@ -119,8 +115,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("chevron center X = %.2f, want aligned with level-2 trunk X = %.2f (diff=%.2f)", chevCenterX, wantTrunkX, diff)
 	}
 
-	// Verify pixel-level pill left-edge X matches identically between "codes" (with sessions)
-	// and "solax" (no sessions).
 	img := side.tt.Image()
 	bg := img.RGBAAt(2, img.Bounds().Max.Y-2)
 	scanPillLeft := func(startX, midY int) int {
@@ -137,8 +131,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("rendered pill left edge X misaligned: codes=%d solax=%d", codesPillX, solaxPillX)
 	}
 
-	// Verify sessions with child tasks ("Audit remote LSP flow") and without child tasks
-	// ("Fix path normalization") share identical inner button X and title X.
 	parentBtn, ok := side.tt.AccessByRole(ui.RoleButton, "Audit remote LSP flow")
 	if !ok {
 		t.Fatal("missing session button for Audit remote LSP flow")
@@ -162,7 +154,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("session title X misaligned: withChildren=%v noChildren=%v", parentTitle.X, doneTitle.X)
 	}
 
-	// Verify indoor session chevron sits left of the session button and aligns with level-3 child trunk X.
 	sessChev, ok := side.tt.AccessByRole(ui.RoleButton, locales.SessionChildrenCollapse("Audit remote LSP flow"))
 	if !ok {
 		t.Fatal("missing indoor disclosure button for session with child tasks")
@@ -176,7 +167,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("session chevron center X = %.2f, want aligned with level-3 trunk X = %.2f (diff=%.2f)", sessChevCenterX, wantChildTrunkX, diff)
 	}
 
-	// Capture optional dark-theme visual snapshot while expanded with child worker.
 	if outPath := os.Getenv("SOLAX_SIDEBAR_SCREENSHOT"); outPath != "" {
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			t.Fatal(err)
@@ -191,8 +181,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		}
 	}
 
-	// Clicking the session indoor chevron hides child task rows without opening the session,
-	// and clicking again expands them back.
 	side.click(t, locales.SessionChildrenCollapse("Audit remote LSP flow"))
 	if side.tt.HasText("Verify desktop sidebar layout") {
 		t.Fatalf("session collapse chevron did not hide child task: %q", side.tt.Texts())
@@ -208,14 +196,12 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("session expand chevron did not restore child task: %q", side.tt.Texts())
 	}
 
-	// Clicking the session title still opens the session cleanly.
 	side.click(t, "Audit remote LSP flow")
 	side.click(t, "Fix path normalization")
 	if want := []string{"tsk_parent", "tsk_done"}; !slices.Equal(openedSessions, want) {
 		t.Fatalf("openedSessions = %q, want %q", openedSessions, want)
 	}
 
-	// Clicking the project indoor chevron collapses and expands sessions without opening the project.
 	side.click(t, locales.ProjectSessionsCollapse("codes"))
 	if side.tt.HasText("Audit remote LSP flow") || side.tt.HasText("Verify desktop sidebar layout") {
 		t.Fatalf("collapse chevron did not hide sessions: %q", side.tt.Texts())
@@ -228,7 +214,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("expand chevron did not restore sessions: %q", side.tt.Texts())
 	}
 
-	// Clicking the project name opens the project cleanly.
 	side.click(t, "solax")
 	h.tt.Frame()
 	if h.rt.Location() != route.Project("prj_solax") {
@@ -240,7 +225,6 @@ func TestSidebarProjectAlignmentAndIndoorChevron(t *testing.T) {
 		t.Fatalf("clicking codes opened %q, want %q", h.rt.Location(), route.Project("prj_codes"))
 	}
 
-	// Reset restores default expanded state for collapsed sessions.
 	side.click(t, locales.SessionChildrenCollapse("Audit remote LSP flow"))
 	if side.tt.HasText("Verify desktop sidebar layout") {
 		t.Fatal("expected child task hidden before Reset")
@@ -311,7 +295,6 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 	side.tt.Advance(200 * time.Millisecond)
 	side.tt.Frame()
 
-	// Both machines start expanded with accessible Expanded state and full-width toggle headers.
 	cw1Btn, ok := side.tt.AccessByRole(ui.RoleButton, locales.MachineProjectsCollapse("cw1"))
 	if !ok || !cw1Btn.Expanded {
 		t.Fatalf("cw1 machine toggle = (%+v, %v), want expanded", cw1Btn, ok)
@@ -329,7 +312,6 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 		}
 	}
 
-	// Collapse inner project sessions on cw1, then collapse cw1 by clicking its label text.
 	side.click(t, locales.ProjectSessionsCollapse("biu-sa"))
 	if side.tt.HasText("Audit cw1 repo") {
 		t.Fatal("expected biu-sa sessions hidden before collapsing machine")
@@ -367,7 +349,6 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 		}
 	}
 
-	// Re-expanding cw1 restores its projects and preserves the collapsed state of biu-sa sessions.
 	side.click(t, locales.MachineProjectsExpand("cw1"))
 	if !side.tt.HasText("biu-sa") || !side.tt.HasText("biu-sdk") {
 		t.Fatalf("expanding cw1 did not restore projects: %q", side.tt.Texts())
@@ -376,7 +357,6 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 		t.Fatal("re-expanding cw1 should preserve biu-sa collapsed session state")
 	}
 
-	// Collapsed state persists per profile in local.Store.
 	side.click(t, locales.MachineProjectsCollapse("cw2"))
 	if side.tt.HasText("builderFlow") {
 		t.Fatal("expected cw2 projects hidden after collapse")
@@ -386,7 +366,6 @@ func TestSidebarMachineCollapseAndPersistence(t *testing.T) {
 		t.Fatalf("reloaded collapsedMachines = %v, want [cw2]", reloaded.collapsedMachines.PeekKeys())
 	}
 
-	// Switching profiles reloads the other profile's collapsed state cleanly.
 	store.SetProfile("other", "http://other")
 	p.Reset()
 	side.tt.Frame()

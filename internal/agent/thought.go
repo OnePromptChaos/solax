@@ -7,8 +7,6 @@ const (
 	thoughtClose = "</think>"
 )
 
-// ThoughtOpen reports whether the buffered text begins with an opening
-// <think> tag, may still complete one, or definitely does not.
 type ThoughtOpen uint8
 
 const (
@@ -38,9 +36,6 @@ func SplitThought(text string) (thought, answer string, ok bool) {
 	return "", text, false
 }
 
-// SplitExplicitThought splits text only when it begins with an explicit
-// <think> tag. An unclosed <think> block returns the text after <think> as
-// thought with an empty answer.
 func SplitExplicitThought(text string) (thought, answer string, ok bool) {
 	var t InlineThought
 	t.Write(text)
@@ -70,9 +65,6 @@ func (t *InlineThought) OpenState() ThoughtOpen {
 	return ThoughtOpenNo
 }
 
-// StreamThought returns the prefix of an unclosed thought that is safe to
-// stream as a thought chunk. It strips a leading <think> tag and holds back
-// any trailing prefix of </think>.
 func (t *InlineThought) StreamThought() string {
 	if t.OpenState() == ThoughtOpenPending {
 		return ""

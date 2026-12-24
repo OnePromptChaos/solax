@@ -69,11 +69,8 @@ func NewDecoder() *Decoder {
 	}
 }
 
-// ResetInline clears the per-model close-only </think> heuristic (for example
-// after a model switch or /new session reset).
 func (d *Decoder) ResetInline() { d.closeOnly = false }
 
-// NoteTitle records a normalized session title and returns a session_info_update when it changes.
 func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	title := agent.NormalizeTitle(raw)
 	if title == "" || title == d.title {
@@ -83,7 +80,6 @@ func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	return agent.SessionTitle(title)
 }
 
-// ResetTitle clears the last observed session title after a session reset.
 func (d *Decoder) ResetTitle() { d.title = "" }
 
 func (d *Decoder) NoteInput() { d.pending++ }

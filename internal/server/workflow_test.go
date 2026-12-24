@@ -651,7 +651,6 @@ func TestWorkflowPreviewApproveAndReject(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "did: " + userText(text) })
 	r.addBot(t, "coder")
 
-	// Preview flag holds the run in pending state without executing until approved.
 	w, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
 		Preview: true,
 		Args:    json.RawMessage(`{"goal":"initial"}`),
@@ -668,7 +667,6 @@ func TestWorkflowPreviewApproveAndReject(t *testing.T) {
 		t.Fatalf("pending item = %+v, err = %v", item, err)
 	}
 
-	// Approving with overridden args starts execution with the new args.
 	started, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{
 		Args: json.RawMessage(`{"goal":"edited"}`),
 	})
@@ -679,12 +677,10 @@ func TestWorkflowPreviewApproveAndReject(t *testing.T) {
 	if got := string(done.Result); got != `"did: edited"` {
 		t.Fatalf("result = %s, want %q", got, `"did: edited"`)
 	}
-	// Approving an already-started run fails with conflict.
 	if _, err := r.client.ApproveWorkflow(ctx, w.ID, protocol.ApproveWorkflowRequest{}); err == nil {
 		t.Fatal("expected conflict on second approve")
 	}
 
-	// Rejecting a pending run transitions it to cancelled.
 	w2, err := r.client.StartWorkflow(ctx, protocol.StartWorkflowRequest{
 		Preview: true,
 		Source:  `export async function run(wf) { return (await wf.task("coder", "never")).result; }`,

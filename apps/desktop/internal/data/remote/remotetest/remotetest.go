@@ -111,8 +111,6 @@ func LongSession(now time.Time) []protocol.Event {
 	return evs
 }
 
-// Bash returns a Bash tool call with the status. A completed call printed
-// "ok".
 func Bash(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	call := acp.SessionUpdateToolCallUpdate{
 		ToolCallID: acp.ToolCallID(id),

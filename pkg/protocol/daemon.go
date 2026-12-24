@@ -60,7 +60,6 @@ type SessionStart struct {
 	LastSeq       uint64         `json:"last_seq,omitempty"`
 }
 
-// Slot returns the concurrency bucket key on the daemon for s.
 func (s SessionStart) Slot() string {
 	if s.SlotKey != "" {
 		return s.SlotKey

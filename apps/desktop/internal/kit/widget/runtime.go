@@ -145,8 +145,6 @@ func (spec SessionConfigSpec) canEdit(m RuntimeModel) bool {
 	return m.Runtime != "" && spec.Editable != nil && spec.Apply != nil && spec.Editable()
 }
 
-// SessionConfigChip renders separate Model and Effort picker buttons when
-// editable, falling back to a compact read-only runtime/model chip otherwise.
 func SessionConfigChip(spec SessionConfigSpec) {
 	m := ui.NewMemo(spec.Model)
 	modelsOf := func() []protocol.ModelInfo {
@@ -541,8 +539,6 @@ func effortOptionRow(key, label string, active bool, disabled func() bool, onCli
 	})
 }
 
-// ModelField renders a searchable model picker backed by probed runtime models,
-// falling back to a plain text input when no model catalog is available.
 func ModelField(value *ui.Signal[string], models []protocol.ModelInfo, placeholder string) {
 	if len(models) == 0 {
 		TextField(value, placeholder)

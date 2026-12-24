@@ -47,7 +47,6 @@ func TestGitStatusAndDiff(t *testing.T) {
 	runGitTest(t, repo, "add", ".")
 	runGitTest(t, repo, "commit", "-m", "initial")
 
-	// Staged modification on keep.txt, unstaged modification on app.go, plus untracked new file.
 	if err := os.WriteFile(filepath.Join(repo, "keep.txt"), []byte("one\nTWO\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

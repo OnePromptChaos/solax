@@ -441,18 +441,15 @@ func TestSessionTitleEventsAndReset(t *testing.T) {
 		t.Fatalf("update = %+v", evs[0].Update)
 	}
 
-	// Duplicate title is ignored.
 	if evs := decode(`{"type":"ai-title","aiTitle":"Fix auth middleware"}`); len(evs) != 0 {
 		t.Fatalf("duplicate ai-title = %+v, want none", evs)
 	}
 
-	// Custom title updates cleanly.
 	evs = decode(`{"type":"custom-title","customTitle":"Renamed Auth Fix"}`)
 	if len(evs) != 1 || evs[0].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or("") != "Renamed Auth Fix" {
 		t.Fatalf("custom-title = %+v", evs)
 	}
 
-	// Reset clears title dedup so the next session can emit any title.
 	decode(`{"type":"conversation_reset","session_id":"old"}`)
 	decode(`{"type":"system","subtype":"init","session_id":"new"}`)
 	evs = decode(`{"type":"system","subtype":"session_title_changed","title":"Renamed Auth Fix"}`)

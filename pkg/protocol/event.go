@@ -10,9 +10,6 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-// Event is an ACP session update with the coordinates that Solax adds to
-// deliver and replay it. It is encoded as an ACP session/update notification
-// that keeps the coordinates in _meta under "solax.dev/event".
 type Event struct {
 	acp.UpdateSessionNotification
 	Seq    uint64
@@ -24,7 +21,6 @@ func NewEvent(turnID string, update acp.SessionUpdate) Event {
 	return Event{TurnID: turnID, UpdateSessionNotification: acp.UpdateSessionNotification{Update: update}}
 }
 
-// The _meta keys of Solax start with this prefix.
 const metaPrefix = "solax.dev/"
 
 const metaEvent = metaPrefix + "event"
@@ -70,9 +66,6 @@ func (e *Event) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// ChannelOf returns the channel that carries u. Chunks of streamed text go
-// live and are not stored: the complete message that follows them replaces
-// them.
 func ChannelOf(u acp.SessionUpdate) Channel {
 	switch u.(type) {
 	case acp.SessionUpdateAgentMessageChunk, acp.SessionUpdateAgentThoughtChunk, acp.SessionUpdateUserMessageChunk,
@@ -83,8 +76,6 @@ func ChannelOf(u acp.SessionUpdate) Channel {
 	return ChannelReliable
 }
 
-// encode encodes a Solax value for _meta or a custom update. The values are
-// Solax types with plain fields, so an error is a programming error.
 func encode(v any) jsontext.Value {
 	raw, err := jsonv2.Marshal(v, jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
@@ -95,8 +86,6 @@ func encode(v any) jsontext.Value {
 
 func meta(key string, v any) acp.Meta { return acp.Meta{key: encode(v)} }
 
-// readMeta returns the value of a Solax _meta key, and whether m holds a
-// valid one.
 func readMeta[T any](m acp.Meta, key string) (T, bool) {
 	v, ok, err := m.Get[T](key)
 	return v, ok && err == nil

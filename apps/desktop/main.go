@@ -172,8 +172,6 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.Handle("changes.toggle", func() { sh.TogglePanelRoute(route.Changes) })
 	cn.onSwitch(filesPage.Reset)
 
-	// Single clean Explorer sidebar: quiet Needs-you strip (hidden when empty)
-	// above machine-grouped Projects and their Sessions.
 	sh.AddSidebarView(shell.SidebarView{
 		ID:       "projects",
 		Group:    shell.RailWork,
@@ -420,8 +418,6 @@ func (t *superchatTracker) recordTask(id string) {
 	}
 }
 
-// hydrate flushes task IDs recorded before the initial remote sync and fills any
-// missing project or global recent entries from currently open workbench tabs.
 func (t *superchatTracker) hydrate(tabs []string, activeLoc string) {
 	changed := false
 	if len(t.pending) > 0 {
@@ -445,8 +441,6 @@ func (t *superchatTracker) hydrate(tabs []string, activeLoc string) {
 	if activeLoc != "" {
 		locs = append(locs, activeLoc)
 	}
-	// Walk from the active tab backward so the active/most recent open tab wins
-	// when filling missing project or global slots.
 	for i := len(locs) - 1; i >= 0; i-- {
 		id := taskIDFromLocation(locs[i])
 		if id == "" {
@@ -566,9 +560,6 @@ func projectForMachinePath(projects []protocol.Project, machineID, targetPath st
 	return matches[0].ID
 }
 
-// projectsForMachinePath returns every project on machineID whose root encloses
-// targetPath, ordered deepest-first so callers can prefer the primary project
-// and fall back cleanly to the nearest enclosing workspace.
 func projectsForMachinePath(projects []protocol.Project, machineID, targetPath string) []protocol.Project {
 	target := normalizeProjectPath(targetPath)
 	if target == "" {
@@ -594,8 +585,6 @@ func projectsForMachinePath(projects []protocol.Project, machineID, targetPath s
 		if !exact && !relMatch {
 			continue
 		}
-		// Score by true logical depth so a deeper ~/... project always outranks a
-		// shallower /Users/<name>/... enclosing workspace; exact spelling only breaks ties.
 		depth := len(root)
 		if root == "/" {
 			depth = 0

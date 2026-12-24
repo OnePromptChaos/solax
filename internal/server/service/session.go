@@ -187,10 +187,6 @@ func sessionOn(ctx context.Context, db *model.Queries, machineID, sessionID stri
 	return ses, nil
 }
 
-// repositionBatchPrompts moves submit-time user_message events for inputs in
-// the consumed batch to the end of public_events when earlier turn activity
-// already appeared after them. This keeps queued and steered prompts in true
-// conversation order for both live subscribers and future replays.
 func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID string, ses model.Session, ref string) (bool, error) {
 	if ref == "" {
 		return false, nil

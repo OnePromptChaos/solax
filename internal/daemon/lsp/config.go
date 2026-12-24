@@ -16,7 +16,6 @@ import (
 
 const defaultIdleTimeout = 15 * time.Minute
 
-// Config holds the resolved language server registry and idle policy.
 type Config struct {
 	IdleTimeout time.Duration
 	Servers     map[string]ServerConfig
@@ -24,7 +23,6 @@ type Config struct {
 	extIndex map[string]string
 }
 
-// ServerConfig defines one language server entry in the registry.
 type ServerConfig struct {
 	Language              string
 	Candidates            [][]string
@@ -51,7 +49,6 @@ type fileServerConfig struct {
 	Disabled              *bool             `json:"disabled,omitempty"`
 }
 
-// DefaultConfig returns the built-in Neovim lspconfig-style server registry.
 func DefaultConfig() Config {
 	cfg := Config{
 		IdleTimeout: defaultIdleTimeout,
@@ -99,8 +96,6 @@ func DefaultConfig() Config {
 	return cfg
 }
 
-// LoadConfig loads optional JSON overrides from path and merges them with defaults.
-// A missing file returns defaults. A malformed file logs a warning and returns defaults.
 func LoadConfig(path string, log *slog.Logger) Config {
 	return loadConfig(path, defaultIdleTimeout, log)
 }
@@ -185,7 +180,6 @@ func loadConfig(path string, fallbackIdle time.Duration, log *slog.Logger) Confi
 	return cfg
 }
 
-// ServerForPath returns the enabled server config matching the file extension.
 func (c Config) ServerForPath(path string) (ServerConfig, bool) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext == "" {
@@ -202,7 +196,6 @@ func (c Config) ServerForPath(path string) (ServerConfig, bool) {
 	return srv, true
 }
 
-// ResolveCommand finds the first installed server binary in Candidates.
 func (s ServerConfig) ResolveCommand(lookPath func(string) (string, error)) (binPath string, args []string, serverName string, ok bool) {
 	if s.Disabled {
 		return "", nil, "", false
@@ -223,7 +216,6 @@ func (s ServerConfig) ResolveCommand(lookPath func(string) (string, error)) (bin
 	return "", nil, "", false
 }
 
-// defaultLookPath resolves a binary via PATH and common user/system tool directories.
 func defaultLookPath(name string) (string, error) {
 	found, err := exec.LookPath(name)
 	if err == nil {
@@ -241,7 +233,6 @@ func defaultLookPath(name string) (string, error) {
 	return "", err
 }
 
-// commonToolDirs returns standard user and system toolchain directories in priority order.
 func commonToolDirs() []string {
 	var dirs []string
 	seen := make(map[string]bool)
@@ -295,7 +286,6 @@ func isExistingDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// LanguageIDForPath returns the LSP textDocument.languageId for a file path.
 func LanguageIDForPath(serverLang, path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":
@@ -324,7 +314,6 @@ func LanguageIDForPath(serverLang, path string) string {
 func (c *Config) rebuildIndex(userDefined map[string]bool) {
 	c.extIndex = make(map[string]string)
 
-	// Index untouched built-in servers first so user overrides take priority.
 	langs := make([]string, 0, len(c.Servers))
 	for lang := range c.Servers {
 		langs = append(langs, lang)

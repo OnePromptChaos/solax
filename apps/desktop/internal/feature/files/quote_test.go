@@ -36,7 +36,6 @@ func TestExtractCodeQuoteRelPathAndLanguage(t *testing.T) {
 	}, "\n")
 	st := &editor.State{Buffer: editor.NewBuffer(src), ReadOnly: true}
 
-	// 1. Multi-line mid-line selection (lines 3..5).
 	start := strings.Index(src, "func alpha")
 	end := strings.Index(src, "}") + 1
 	st.Select(start, end)
@@ -51,9 +50,7 @@ func TestExtractCodeQuoteRelPathAndLanguage(t *testing.T) {
 		t.Fatalf("multi-line text = %q", q.Text)
 	}
 
-	// 2. Linewise selection ending right after '\n' on line 5 must clamp EndLine to 5 (not 6)
-	// and strip the lone trailing newline.
-	st.Select(start, end+1) // includes '\n' after '}'
+	st.Select(start, end+1)
 	q, ok = extractCodeQuote(st, "mch_1", "~/codes/solax/apps/desktop/main.go", "apps/desktop/main.go")
 	if !ok {
 		t.Fatal("expected quote for linewise selection")
@@ -62,7 +59,6 @@ func TestExtractCodeQuoteRelPathAndLanguage(t *testing.T) {
 		t.Fatalf("linewise clamped quote = %+v (text=%q)", q, q.Text)
 	}
 
-	// 3. Single-line linewise selection ending with '\n' clamps to StartLine == EndLine.
 	line7Start := strings.Index(src, "func beta")
 	line7End := line7Start + len("func beta() int { return 2 }\n")
 	st.Select(line7Start, line7End)
@@ -71,14 +67,12 @@ func TestExtractCodeQuoteRelPathAndLanguage(t *testing.T) {
 		t.Fatalf("single linewise quote = %+v ok=%v", q, ok)
 	}
 
-	// 4. Empty selection (caret only) captures the active cursor line.
 	st.Select(line7Start+5, line7Start+5)
 	q, ok = extractCodeQuote(st, "mch_1", "/repo/main.go", "main.go")
 	if !ok || q.StartLine != 7 || q.EndLine != 7 || q.Text != "func beta() int { return 2 }" {
 		t.Fatalf("caret fallback quote = %+v ok=%v", q, ok)
 	}
 
-	// 5. Relative path normalization across exact, ~/, /Users/, and /home/ spellings.
 	relCases := []struct {
 		root, file, want string
 	}{
@@ -95,7 +89,6 @@ func TestExtractCodeQuoteRelPathAndLanguage(t *testing.T) {
 		}
 	}
 
-	// 6. Language mapping.
 	langCases := map[string]string{
 		"main.go":       "go",
 		"index.ts":      "ts",
@@ -128,19 +121,12 @@ func TestCodeQuoteCandidateOrderingAndFiltering(t *testing.T) {
 	rem, _ := newTestRemote(t, remote.Snapshot{
 		Projects: []protocol.Project{proj, otherProj},
 		Tasks: []protocol.Task{
-			// Newer UpdatedAt than tsk_recent, but NOT the most recently opened superchat.
 			{ID: "tsk_newer", ProjectID: "prj_1", RequestedBy: "human", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, Title: "Newer session", State: protocol.TaskDone, UpdatedAt: now.Add(-1 * time.Minute)},
-			// Older UpdatedAt, but IS the most recently opened superchat -> MUST be index 0!
 			{ID: "tsk_recent", ProjectID: "prj_1", RequestedBy: "human", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Recent superchat", State: protocol.TaskRunning, UpdatedAt: now.Add(-10 * time.Minute)},
-			// Oldest eligible session.
 			{ID: "tsk_older", ProjectID: "prj_1", RequestedBy: "human", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, Title: "Older session", State: protocol.TaskDone, UpdatedAt: now.Add(-30 * time.Minute)},
-			// Child delegated task -> must be filtered out.
 			{ID: "tsk_child", ProjectID: "prj_1", RequestedBy: "delegate", ParentSessionID: "task/tsk_recent", Title: "Worker child", State: protocol.TaskRunning, UpdatedAt: now},
-			// Cancelled session -> must be filtered out.
 			{ID: "tsk_cancelled", ProjectID: "prj_1", RequestedBy: "human", Title: "Cancelled session", State: protocol.TaskCancelled, UpdatedAt: now},
-			// Workflow task -> must be filtered out.
 			{ID: "tsk_wf", ProjectID: "prj_1", RequestedBy: "workflow", WorkflowID: "wfl_1", Title: "Workflow step", State: protocol.TaskDone, UpdatedAt: now},
-			// Another project's session -> excluded when file belongs to prj_1.
 			{ID: "tsk_other", ProjectID: "prj_2", RequestedBy: "human", Title: "Other project chat", State: protocol.TaskDone, UpdatedAt: now},
 		},
 	})
@@ -174,7 +160,6 @@ func TestCodeQuoteCandidateOrderingAndFiltering(t *testing.T) {
 		t.Fatalf("targets[3] = %+v, want New session in solax", targets[3])
 	}
 
-	// File outside any project falls back to all promptable project sessions + global recent.
 	p.quoteHost.RecentSuperchat = func(pid string) string {
 		if pid == "" {
 			return "tsk_other"
@@ -224,8 +209,6 @@ func TestCodeQuoteEnclosingWorkspaceFallbackAndOverride(t *testing.T) {
 		hasProject: true,
 	}
 
-	// 1. Primary project (solax) has 0 sessions -> falls back to nearest enclosing workspace (codes),
-	// defaulting index 0 to codes's recent superchat (tsk_17), with New session in solax last.
 	targets := p.buildCodeQuoteTargets(st, "")
 	if len(targets) != 3 {
 		t.Fatalf("fallback len(targets) = %d, want 3: %+v", len(targets), targets)
@@ -240,7 +223,6 @@ func TestCodeQuoteEnclosingWorkspaceFallbackAndOverride(t *testing.T) {
 		t.Fatalf("targets[2] = %+v, want New session in solax", targets[2])
 	}
 
-	// 2. Once solax has its own superchat, primary project strictly overrides enclosing workspace.
 	rem.UpsertTask(protocol.Task{
 		ID: "tsk_solax_1", ProjectID: "prj_solax", RequestedBy: "human",
 		TargetKind: protocol.TargetDirect, Runtime: protocol.KindAgy,
@@ -344,7 +326,6 @@ func TestCodeQuotePickerTriggersAttachStayAndNewSession(t *testing.T) {
 	st.Select(selStart, selEnd)
 	tt.Frame()
 
-	// 1. Cmd+L opens the picker with recent superchat pre-selected; Enter attaches & opens.
 	tt.Key(ui.Cmd, ui.KeyL)
 	tt.Frame()
 	if !tt.HasText(locales.FilesQuoteAddToChat()) || !tt.HasText("cmd/main.go:3-5") || !tt.HasText(locales.FilesQuoteRecent()) {
@@ -362,7 +343,6 @@ func TestCodeQuotePickerTriggersAttachStayAndNewSession(t *testing.T) {
 		t.Fatal("picker stayed open after Enter")
 	}
 
-	// 2. Works with Vim mode disabled too: Cmd+L -> Down -> Enter picks second superchat.
 	p.vimMode.Set(false)
 	tt.Frame()
 	focusCodeEditor(t, tt, p, "file-main")
@@ -378,8 +358,6 @@ func TestCodeQuotePickerTriggersAttachStayAndNewSession(t *testing.T) {
 		t.Fatalf("Down+Enter call = %+v, want tsk_newer openChat=true", calls)
 	}
 
-	// 3. Header "Add to chat" button opens picker; Shift+Enter attaches with openChat=false
-	// and shows a confirmation notice.
 	if err := tt.Click(locales.FilesQuoteAddToChat()); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +375,6 @@ func TestCodeQuotePickerTriggersAttachStayAndNewSession(t *testing.T) {
 		t.Fatalf("missing confirmation notice %q in %q", wantNotice, tt.Texts())
 	}
 
-	// 4. Right-click context menu lists "Add to chat" and selecting "+ New session" invokes AttachToNewSession.
 	focusCodeEditor(t, tt, p, "file-main")
 	var edBounds ui.Rect
 	for _, a := range tt.AccessAll() {
@@ -420,7 +397,6 @@ func TestCodeQuotePickerTriggersAttachStayAndNewSession(t *testing.T) {
 		t.Fatalf("new session attach call = %+v, want isNew=true prj_1 openChat=true", calls)
 	}
 
-	// 5. Escape dismisses picker cleanly.
 	tt.Key(ui.Cmd, ui.KeyL)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
@@ -517,7 +493,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 	st.Select(selStart, selEnd)
 	tt.Frame()
 
-	// 1. Active left superchat present: chevron button renders and Cmd+L attaches directly with openChat=false (no modal).
 	if _, ok := tt.Find(locales.FilesQuoteChooseChat()); !ok {
 		t.Fatalf("expected chevron picker button when left chat is active: %q", tt.Texts())
 	}
@@ -533,7 +508,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 		t.Fatalf("missing direct-attach confirmation %q in %q", want, tt.Texts())
 	}
 
-	// 2. Shift+Cmd+L always opens the picker modal even while an active left chat is open.
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
 	tt.Frame()
 	if !tt.HasText(locales.FilesQuoteFilterPlaceholder()) {
@@ -542,7 +516,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 3. Clicking the chevron button also opens the picker modal.
 	if err := tt.Click(locales.FilesQuoteChooseChat()); err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +526,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 4. Active left /sessions/new attaches directly via AttachToNewSession with openChat=false.
 	activeSig.Set(ActiveChatTarget{IsNewSession: true, NewProjectID: "prj_1", Title: locales.ProjectNewSession()})
 	tt.Frame()
 	if err := tt.Click(locales.FilesQuoteAddToChat()); err != nil {
@@ -567,7 +539,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 		t.Fatalf("direct new-session call = %+v, want isNew=true prj_1 openChat=false", calls)
 	}
 
-	// 5. Right-click menu offers both Add to chat and Choose another chat… when active chat is present.
 	focusCodeEditor(t, tt, p, "file-main")
 	var edBounds ui.Rect
 	for _, a := range tt.AccessAll() {
@@ -588,7 +559,6 @@ func TestCodeQuoteDirectAttachToActiveChatAndFallbackPicker(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 6. When left group has no active promptable chat, chevron disappears and Cmd+L opens picker modal.
 	hasActiveSig.Set(false)
 	tt.Frame()
 	if _, ok := tt.Find(locales.FilesQuoteChooseChat()); ok {

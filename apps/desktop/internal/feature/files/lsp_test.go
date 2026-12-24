@@ -25,19 +25,14 @@ import (
 )
 
 func TestLSPPositionConversionUTF16AndClamping(t *testing.T) {
-	// Line 0: ASCII ("package main")
-	// Line 1: CJK ("你好世界" — each rune is 3 UTF-8 bytes, 1 UTF-16 code unit)
-	// Line 2: Emoji ("a😀b🚀c" — 😀 and 🚀 are 4 UTF-8 bytes, 2 UTF-16 code units)
-	// Line 3: Empty ("")
-	// Line 4: Tail ("end")
 	src := "package main\n你好世界\na😀b🚀c\n\nend"
 	buf := editor.NewBuffer(src)
 
 	cases := []struct {
 		name string
 		line int
-		col  int // byte col in line
-		utf  int // UTF-16 character offset
+		col  int
+		utf  int
 	}{
 		{"ascii-start", 0, 0, 0},
 		{"ascii-mid", 0, 8, 8},
@@ -71,14 +66,11 @@ func TestLSPPositionConversionUTF16AndClamping(t *testing.T) {
 		})
 	}
 
-	// Mid-surrogate UTF-16 column (character 2 inside "a😀b🚀c") lands on the next
-	// valid UTF-8 rune boundary ('b' at byte col 5) without splitting the rune.
 	line2Start := buf.Offset(editor.Pos{Line: 2, Col: 0})
 	if got := lspPositionToByteOffset(buf, protocol.LSPPosition{Line: 2, Character: 2}); got != line2Start+5 {
 		t.Fatalf("mid-surrogate byte offset = %d, want %d", got, line2Start+5)
 	}
 
-	// Clamping out-of-range offsets and positions.
 	if got := byteOffsetToLSPPosition(buf, -10); got != (protocol.LSPPosition{Line: 0, Character: 0}) {
 		t.Fatalf("negative offset pos = %+v, want {0,0}", got)
 	}
@@ -95,7 +87,6 @@ func TestLSPPositionConversionUTF16AndClamping(t *testing.T) {
 		t.Fatalf("past-EOL char offset = %d, want %d", got, line2Start+len("a😀b🚀c"))
 	}
 
-	// Range conversion clamps reversed end to start.
 	sOff, eOff := lspRangeToByteRange(buf, protocol.LSPRange{
 		Start: protocol.LSPPosition{Line: 2, Character: 3},
 		End:   protocol.LSPPosition{Line: 2, Character: 1},
@@ -104,7 +95,6 @@ func TestLSPPositionConversionUTF16AndClamping(t *testing.T) {
 		t.Fatalf("reversed range = (%d, %d), want (%d, %d)", sOff, eOff, line2Start+5, line2Start+5)
 	}
 
-	// Nil and empty buffers do not panic.
 	if got := byteOffsetToLSPPosition(nil, 5); got != (protocol.LSPPosition{}) {
 		t.Fatalf("nil buffer pos = %+v", got)
 	}
@@ -232,8 +222,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			diagCounts.Add(1)
 			if req.Path == "/repo/app.go" {
-				// Line 2 ("const greeting = \"你好😀\""): warning across "你好😀" (UTF-16 18..22).
-				// Line 9 ("\t_ = helper(greeting)"): error on "helper" (UTF-16 5..11).
 				_ = json.NewEncoder(w).Encode(protocol.LSPDiagnosticsResult{
 					Available: true,
 					Language:  "go",
@@ -414,7 +402,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	tt := ui.NewTester(func() { fileRt.View(func(r *ui.Route) { p.FileView(r) }) }, 1040, 720)
 	defer tt.Close()
 
-	// 1. Opening a text file automatically loads diagnostics and displays summary chips.
 	waitCode(t, drain, tt, p, "file-main", "helper(greeting)")
 	st := p.editors.State("file-main")
 	waitUntil(t, drain, tt, "diagnostics applied", func() bool {
@@ -423,10 +410,8 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 			tt.HasText(locales.FilesDiagWarnings(1))
 	})
 
-	// Verify UTF-16 diagnostic byte ranges on CJK + emoji line ("const greeting = \"你好😀\"").
 	diags := st.Diagnostics()
 	line2Start := st.Buffer.Offset(editor.Pos{Line: 2, Col: 0})
-	// "const greeting = \"" is 18 bytes; "你好😀" is 3+3+4 = 10 bytes.
 	if diags[0].Severity != editor.SeverityWarning || diags[0].Start != line2Start+18 || diags[0].End != line2Start+28 {
 		t.Fatalf("unicode warning range = %+v, want [%d,%d]", diags[0], line2Start+18, line2Start+28)
 	}
@@ -435,7 +420,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		t.Fatalf("error diagnostic = %+v, want [%d,%d]", diags[1], helperOff, helperOff+6)
 	}
 
-	// Clicking the diagnostic chip opens the diagnostics picker and jumps on Enter.
 	if err := tt.Click(locales.FilesDiagErrors(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -447,12 +431,10 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		line, col, ok := p.editors.CursorLocation("file-main")
 		return ok && line == 10 && col == 6 && !tt.HasText(locales.FilesLspDiagnostics())
 	})
-	// Editor State stayed stably mounted across diagnostics load + picker open/close.
 	if p.editors.State("file-main") != st {
 		t.Fatal("editor.State remounted after diagnostics and picker interaction")
 	}
 
-	// 2. Press K (Vim hover) on helper -> calls /lsp/hover and shows hover card.
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(helperOff, helperOff)
 	tt.Frame()
@@ -465,11 +447,9 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		t.Fatalf("hoverReqs = %+v, want line=9 char=5", hoverReqs)
 	}
 	mu.Unlock()
-	// Dismiss hover with Escape.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 3. Single-target gd jumps directly to util.go:4:6 and pushes origin onto JumpStack.
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(helperOff, helperOff)
 	tt.Frame()
@@ -486,7 +466,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	}
 	mu.Unlock()
 
-	// Ctrl-o returns to app.go:10:6 via JumpStack.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(ui.Ctrl, ui.KeyO)
 	waitCode(t, drain, tt, p, "file-main", "helper(greeting)")
@@ -495,7 +474,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		t.Fatalf("after Ctrl-o CursorLocation = (%d, %d, %v), want (10, 6, true)", line, col, ok)
 	}
 
-	// F12 also invokes OnDefinition and jumps directly to util.go:4:6.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(0, ui.KeyF12)
 	waitCode(t, drain, tt, p, "file-main", "func helper(s string) string")
@@ -503,12 +481,10 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	if line, col, ok := p.editors.CursorLocation("file-main"); !ok || line != 4 || col != 6 {
 		t.Fatalf("after F12 CursorLocation = (%d, %d, %v), want (4, 6, true)", line, col, ok)
 	}
-	// Jump back to app.go.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(ui.Ctrl, ui.KeyO)
 	waitCode(t, drain, tt, p, "file-main", "helper(greeting)")
 
-	// 4. Multi-target gr opens References picker, filters, selects item, and jumps via JumpStack.
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(helperOff, helperOff)
 	tt.Frame()
@@ -532,7 +508,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	tt.Key(ui.Ctrl, ui.KeyO)
 	waitCode(t, drain, tt, p, "file-main", "helper(greeting)")
 
-	// 5. Multi-target gi opens Implementations picker, navigates with Ctrl+N, jumps to slow.go.
 	focusCodeEditor(t, tt, p, "file-main")
 	runOff := strings.Index(appSrc, "Run() error")
 	st.Select(runOff, runOff)
@@ -554,7 +529,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	tt.Key(ui.Ctrl, ui.KeyO)
 	waitCode(t, drain, tt, p, "file-main", "helper(greeting)")
 
-	// 6. gO opens Document Symbols outline picker, filters symbols, jumps to symbol line:col.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(0, ui.KeyG)
 	tt.Key(ui.Shift, ui.KeyO)
@@ -563,7 +537,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 	})
 	tt.Type("run")
 	tt.Frame()
-	// Exact match "Run" ranks first (index 0); Down selects "Runner" (line 5, col 6).
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -572,20 +545,17 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		return ok && line == 5 && col == 6 && !tt.HasText(locales.FilesLspOutline())
 	})
 
-	// Clicking the header Outline icon button also opens symbols outline and Esc closes it.
 	if err := tt.Click(locales.FilesOutline()); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, drain, tt, "outline button opened symbols", func() bool {
 		return tt.HasText(locales.FilesLspOutline()) && tt.HasText("greeting")
 	})
-	// Typing j/k while filter input is focused types into the filter (does not move selection).
 	tt.Type("r")
 	tt.Frame()
 	if got := p.lspPickerQuery.Peek(); got != "r" {
 		t.Fatalf("typing into filter input = %q, want %q", got, "r")
 	}
-	// Clear filter, blur input by clicking modal header, then j/k navigate rows.
 	if err := tt.Click(locales.ClearFilter()); err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +579,6 @@ func TestLSPDefinitionHoverReferencesImplementationSymbolsAndDiagnostics(t *test
 		return !tt.HasText(locales.FilesLspOutline())
 	})
 
-	// Backdrop click also dismisses an open picker cleanly.
 	if err := tt.Click(locales.FilesOutline()); err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +654,6 @@ func TestLSPUnavailableDegradesSilentlyAndShowsAutoClearingNoticeOnAction(t *tes
 	waitUntil(t, drain, tt, "background diagnostics settled", func() bool {
 		return diagCalled.Load() == 1
 	})
-	// Opening a file with no LSP server MUST NOT show any notice or error strip.
 	for range 5 {
 		drain()
 		tt.Frame()
@@ -694,7 +662,6 @@ func TestLSPUnavailableDegradesSilentlyAndShowsAutoClearingNoticeOnAction(t *tes
 		t.Fatalf("unexpected notice shown on file open: %q", tt.Texts())
 	}
 
-	// Passive pointer hover (CodeViewCallbacks.OnHover) must also remain silent.
 	st := p.editors.State("file-main")
 	p.requestHover("file-main", editor.HoverRequest{Offset: 0, Version: st.Buffer.Version()})
 	for range 5 {
@@ -706,7 +673,6 @@ func TestLSPUnavailableDegradesSilentlyAndShowsAutoClearingNoticeOnAction(t *tes
 		t.Fatalf("passive hover showed unavailable notice: %q", tt.Texts())
 	}
 
-	// Explicit gd shows clean non-error unavailable notice, which auto-clears cleanly.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(0, ui.KeyG)
 	tt.Key(0, ui.KeyD)
@@ -720,7 +686,6 @@ func TestLSPUnavailableDegradesSilentlyAndShowsAutoClearingNoticeOnAction(t *tes
 		t.Fatalf("notice did not auto-clear after duration: %q", tt.Texts())
 	}
 
-	// Explicit K also shows unavailable notice; Reset clears it cleanly.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(ui.Shift, ui.KeyK)
 	waitUntil(t, drain, tt, "hover unavailable notice shown", func() bool {
@@ -913,7 +878,6 @@ func TestLSPVisualSnapshot(t *testing.T) {
 		return tt.HasText(locales.FilesDiagErrors(2)) && tt.HasText(locales.FilesDiagWarnings(1))
 	})
 
-	// Open the Document Outline picker over the live editor with inline diagnostics.
 	if err := tt.Click(locales.FilesOutline()); err != nil {
 		t.Fatal(err)
 	}
@@ -984,7 +948,7 @@ func TestLSPVisualSnapshot(t *testing.T) {
 func TestLSPEdgeCasesMultiDefTildePathAndEmptyNotices(t *testing.T) {
 	src := "package main\n\nfunc alpha() {}\nfunc beta() { alpha() }\n"
 	var fileReads atomic.Int32
-	var mode atomic.Int32 // 0=multi-def, 1=same-file-abs, 2=empty
+	var mode atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1043,8 +1007,6 @@ func TestLSPEdgeCasesMultiDefTildePathAndEmptyNotices(t *testing.T) {
 	waitCode(t, drain, tt, p, "file-main", "func beta()")
 	readsBefore := fileReads.Load()
 
-	// 1. Multi-target gd opens Definitions picker; selecting same-file entry normalizes
-	// expanded AbsolutePath back to "~/repo/main.go" without triggering a redundant /file fetch.
 	st := focusCodeEditor(t, tt, p, "file-main")
 	callOff := strings.LastIndex(src, "alpha")
 	st.Select(callOff, callOff)
@@ -1063,7 +1025,6 @@ func TestLSPEdgeCasesMultiDefTildePathAndEmptyNotices(t *testing.T) {
 		t.Fatalf("same-file absolute path jump triggered redundant file read: before=%d after=%d", readsBefore, fileReads.Load())
 	}
 
-	// 2. Single-target gd to expanded AbsolutePath also jumps in-place without reload.
 	mode.Store(1)
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(callOff, callOff)
@@ -1078,7 +1039,6 @@ func TestLSPEdgeCasesMultiDefTildePathAndEmptyNotices(t *testing.T) {
 		t.Fatalf("single same-file jump triggered redundant file read: before=%d after=%d", readsBefore, fileReads.Load())
 	}
 
-	// 3. Empty responses show clean notices.
 	mode.Store(2)
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(0, ui.KeyG)
@@ -1155,7 +1115,6 @@ func TestLSPDeclarationFallbackIDEShortcutsAndContextMenu(t *testing.T) {
 			mu.Lock()
 			defReqs = append(defReqs, req)
 			mu.Unlock()
-			// Return the declaration range of helper on line 2 (0-based), chars 5..11.
 			_ = json.NewEncoder(w).Encode(protocol.LSPLocationsResult{
 				Available: true,
 				Language:  "go",
@@ -1250,9 +1209,8 @@ func TestLSPDeclarationFallbackIDEShortcutsAndContextMenu(t *testing.T) {
 	waitCode(t, drain, tt, p, "file-main", "func helper() int")
 	declOff := strings.Index(src, "helper()")
 
-	// 1. F12 / gd / Cmd+Click on the symbol's own declaration falls back to Find References.
 	st := focusCodeEditor(t, tt, p, "file-main")
-	st.Select(declOff+2, declOff+2) // middle of "helper" on line 2
+	st.Select(declOff+2, declOff+2)
 	tt.Frame()
 	tt.Key(0, ui.KeyF12)
 	waitUntil(t, drain, tt, "declaration F12 opened references picker", func() bool {
@@ -1268,11 +1226,9 @@ func TestLSPDeclarationFallbackIDEShortcutsAndContextMenu(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 2. Standard IDE shortcuts work even when Vim mode is disabled.
 	p.vimMode.Set(false)
 	tt.Frame()
 
-	// Shift+F12 -> Find References.
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(declOff, declOff)
 	tt.Frame()
@@ -1285,7 +1241,6 @@ func TestLSPDeclarationFallbackIDEShortcutsAndContextMenu(t *testing.T) {
 		return !tt.HasText(locales.FilesLspReferences())
 	})
 
-	// Cmd+Shift+O -> Document Outline.
 	focusCodeEditor(t, tt, p, "file-main")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyO)
 	waitUntil(t, drain, tt, "Cmd+Shift+O opened outline", func() bool {
@@ -1296,19 +1251,16 @@ func TestLSPDeclarationFallbackIDEShortcutsAndContextMenu(t *testing.T) {
 		return !tt.HasText(locales.FilesLspOutline())
 	})
 
-	// Cmd+F12 -> Go to Implementation (single target jumps directly to impl.go).
 	focusCodeEditor(t, tt, p, "file-main")
 	st.Select(declOff, declOff)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF12)
 	waitCode(t, drain, tt, p, "file-main", "func implTarget()")
-	// Return to app.go via header jump back button.
 	if err := tt.Click(locales.FilesJumpBack()); err != nil {
 		t.Fatal(err)
 	}
 	waitCode(t, drain, tt, p, "file-main", "func helper() int")
 
-	// 3. Right-click context menu lists LSP items and triggers Find References.
 	st = focusCodeEditor(t, tt, p, "file-main")
 	st.Select(declOff, declOff)
 	tt.Frame()

@@ -43,8 +43,6 @@ type harness struct {
 	opened []string
 }
 
-// open shows the page at loc. A task opens in the panel, which the harness
-// records; other locations open in the main router.
 func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Helper()
 	h := &harness{}

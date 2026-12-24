@@ -19,8 +19,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Page shows the machines: a list at /machines and the page of one machine
-// at /machines?id=, or embedded inside Settings → Machines.
 type Page struct {
 	rem     *remote.State
 	confirm *widget.Confirm
@@ -88,7 +86,6 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-// EmbeddedView renders Machines management inside the VS Code Settings Editor Tab.
 func (p *Page) EmbeddedView() {
 	rev := widget.Track(p.rem)
 	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: p.embID.Get()} }, func(sk, _ syncKey) {

@@ -58,11 +58,9 @@ func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
 		is(t, service.SessionEvent(ctx, m.ID, ev), nil)
 	}
 
-	// Start and complete a turn first.
 	emit(taskBefore.SessionID, 1, protocol.Running(protocol.CauseInput))
 	emit(taskBefore.SessionID, 2, protocol.EndTurn("hi there", nil))
 
-	// Blank/whitespace title must not overwrite existing title or emit PushTask.
 	mu.Lock()
 	pushedTasks = nil
 	mu.Unlock()
@@ -73,7 +71,6 @@ func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
 		t.Fatalf("blank title changed task: title=%q pushes=%d", got.Title, len(pushedTasks))
 	}
 
-	// Late title update after TaskDone updates SQLite tasks.title and publishes PushTask.
 	emit(taskBefore.SessionID, 4, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("  Auto   Session\nTitle  ")})
 	got, err = service.Task(ctx, e.human, taskBefore.ID)
 	is(t, err, nil)
@@ -84,7 +81,6 @@ func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
 		t.Fatalf("pushed tasks = %+v, want 1 push with updated title", pushedTasks)
 	}
 
-	// Identical title does not trigger another PushTask.
 	mu.Lock()
 	pushedTasks = nil
 	mu.Unlock()
@@ -93,7 +89,6 @@ func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
 		t.Fatalf("duplicate title triggered %d extra pushes", len(pushedTasks))
 	}
 
-	// Chat session title update persists into chats.title.
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	chatID := "cht_title_1"
 	chatSesID := "ses_chat_title_1"
@@ -139,7 +134,6 @@ func TestLateTitleUpdateAfterDelegateDoneDoesNotRepeatReport(t *testing.T) {
 		t.Fatalf("pending parent inputs after done = %d, want 1", len(pendingBefore))
 	}
 
-	// Late title update after child completion must NOT enqueue a second completion report.
 	p.emit(t, childTask, 3, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("Child Auto Title")})
 	p.checkReports(t, childPubID, "child done")
 	pendingAfter, err := model.Read.ListPendingInputs(ctx, p.root.SessionID)

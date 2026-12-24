@@ -143,7 +143,6 @@ func (p *Page) blueprintPage(spec func() previewSpec, rev *ui.Signal[uint64], rt
 		},
 		Wide: true,
 	}, func() {
-		// Re-analyze when the workflow item or agent list changes.
 		ui.Dynamic(func() {
 			_ = rev.Get()
 			sp := spec()
@@ -199,7 +198,6 @@ func (p *Page) blueprintHero(sp previewSpec, plan workflowplan.Plan, crew crewSu
 		s.Background(theme.Panel), s.Overflow(s.Clip),
 	).Draw(func(pt *ui.Painter, r ui.Rect) {
 		pal := theme.Peek(pt.Theme())
-		// Subtle architectural radial highlight in top-left corner and hairline top bar.
 		pt.FillRadialGradient(r, ui.RadialGradient{
 			Center: ui.Point{X: 0.08, Y: 0},
 			Radius: 0.85,
@@ -265,7 +263,6 @@ func (p *Page) blueprintHero(sp previewSpec, plan workflowplan.Plan, crew crewSu
 			}
 		})
 
-		// Compact tabular telemetry strip along the bottom edge of the hero card.
 		ui.Row().Style(
 			s.Padding(8, 14), s.Gap(12), s.Wrap(true), s.Align(s.Center),
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
@@ -383,7 +380,6 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 	ui.Column().Key("inspector-"+st.ID).Style(
 		s.Padding(14, 16, 16, 16), s.Gap(12), s.Background(theme.Card),
 	).Children(func() {
-		// Inspector header.
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(
 				s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
@@ -420,7 +416,6 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			})
 		})
 
-		// Metadata chips: target live status, project, loop, condition, fan-out, reply link.
 		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if target := stepTargetLabel(st); target != "" {
 				as := p.resolveTarget(st.Bot, st.Runtime, st.Machine, st.DynamicBot || st.DynamicRuntime)
@@ -461,7 +456,6 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			}
 		})
 
-		// Prompt / Question body.
 		if st.Prompt != "" {
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Text(locales.WorkflowPromptLabel()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))
@@ -476,7 +470,6 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			})
 		}
 
-		// Structured JSON schema fields.
 		if st.SchemaName != "" {
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -497,7 +490,6 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 			})
 		}
 
-		// Ask options.
 		if st.Kind == workflowplan.KindAsk && len(st.Options) > 0 {
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Text(locales.WorkflowOptionsLabel()).Style(theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.TextFaint))

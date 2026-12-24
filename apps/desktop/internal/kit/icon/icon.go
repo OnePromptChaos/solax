@@ -27,30 +27,30 @@ var (
 	NavMachines  = load("nav-machines")
 	Brand        = load("solax-mark")
 
-	Sidebar    = load("f7-sidebar-left")
-	Panel      = load("f7-sidebar-right")
-	Back       = load("f7-chevron-left")
-	ArrowLeft  = load("f7-arrow-left")
-	ArrowRight = load("f7-arrow-right")
-	Promote    = load("f7-arrow-up-right")
-	Widen      = load("f7-arrow-up-left-arrow-down-right")
-	Narrow     = load("f7-arrow-down-right-arrow-up-left")
-	Search     = load("f7-search")
-	Return     = load("f7-return")
-	Gear       = load("f7-gear-alt")
-	Reload     = load("f7-arrow-clockwise")
-	Sparkles   = load("f7-sparkles")
-	Chat       = load("f7-chat-bubble")
-	Bell       = load("f7-bell")
-	Play       = load("f7-play")
-	Tasks      = load("f7-list-bullet-indent")
-	Workflow   = load("f7-flowchart")
-	Bot        = load("meteor-terminal")
-	Agent      = Bot
-	Machine    = load("f7-desktopcomputer")
-	Plus       = load("f7-plus")
-	Minus      = load("f7-minus")
-	Close      = load("f7-xmark")
+	Sidebar     = load("f7-sidebar-left")
+	Panel       = load("f7-sidebar-right")
+	Back        = load("f7-chevron-left")
+	ArrowLeft   = load("f7-arrow-left")
+	ArrowRight  = load("f7-arrow-right")
+	Promote     = load("f7-arrow-up-right")
+	Widen       = load("f7-arrow-up-left-arrow-down-right")
+	Narrow      = load("f7-arrow-down-right-arrow-up-left")
+	Search      = load("f7-search")
+	Return      = load("f7-return")
+	Gear        = load("f7-gear-alt")
+	Reload      = load("f7-arrow-clockwise")
+	Sparkles    = load("f7-sparkles")
+	Chat        = load("f7-chat-bubble")
+	Bell        = load("f7-bell")
+	Play        = load("f7-play")
+	Tasks       = load("f7-list-bullet-indent")
+	Workflow    = load("f7-flowchart")
+	Bot         = load("meteor-terminal")
+	Agent       = Bot
+	Machine     = load("f7-desktopcomputer")
+	Plus        = load("f7-plus")
+	Minus       = load("f7-minus")
+	Close       = load("f7-xmark")
 	Folder      = load("f7-folder")
 	GitBranch   = load("git-branch")
 	CollapseAll = load("collapse-all")
@@ -79,12 +79,12 @@ var (
 )
 
 var byAction = map[string]*ui.SVG{
-	"settings.open": Gear,
-	"session.new":   Plus,
-	"nav.home":      Brand,
-	"nav.chat":      Chat,
-	"nav.workflows": Workflow,
-	"nav.bots":      Bot,
+	"settings.open":  Gear,
+	"session.new":    Plus,
+	"nav.home":       Brand,
+	"nav.chat":       Chat,
+	"nav.workflows":  Workflow,
+	"nav.bots":       Bot,
 	"nav.projects":   Folder,
 	"nav.machines":   Machine,
 	"files.toggle":   Folder,

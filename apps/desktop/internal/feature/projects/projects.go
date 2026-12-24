@@ -21,26 +21,24 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Page shows the projects: a list at /projects, the page of one project at
-// /projects?id=, and the form for a new project at /projects?new=1.
 type Page struct {
-	rem            *remote.State
-	store          *local.Store
-	confirm        *widget.Confirm
-	open           func(loc string)
-	openTab        func(loc string)
-	openSession    func(taskID string)
+	rem               *remote.State
+	store             *local.Store
+	confirm           *widget.Confirm
+	open              func(loc string)
+	openTab           func(loc string)
+	openSession       func(taskID string)
 	embNew            *ui.Signal[bool]
 	collapsedMachines *ui.Set[string]
 	sideLimits        map[string]*ui.Signal[int]
-	childExpanded  map[string]*ui.Signal[bool]
-	pendingQuotes  map[string][]widget.CodeQuote
-	quoteRev       *ui.Signal[uint64]
-	quoteSeq       uint64
-	resetSeq       *ui.Signal[int]
-	form           form
-	draft          draft
-	browser        *folderBrowser
+	childExpanded     map[string]*ui.Signal[bool]
+	pendingQuotes     map[string][]widget.CodeQuote
+	quoteRev          *ui.Signal[uint64]
+	quoteSeq          uint64
+	resetSeq          *ui.Signal[int]
+	form              form
+	draft             draft
+	browser           *folderBrowser
 }
 
 type form struct {
@@ -66,8 +64,6 @@ func (f *form) clear() {
 	f.busy.Set(false)
 }
 
-// field is a text of a project as the server has it (base) and as the user
-// edits it (value).
 type field struct{ base, value *ui.Signal[string] }
 
 func newField() field { return field{base: ui.NewSignal(""), value: ui.NewSignal("")} }
@@ -77,7 +73,6 @@ func (f field) set(v string) {
 	f.value.Set(v)
 }
 
-// follow takes a new value from the server unless the user changed the field.
 func (f field) follow(v string) {
 	if f.value.Peek() == f.base.Peek() && f.base.Peek() != v {
 		f.set(v)
@@ -86,7 +81,6 @@ func (f field) follow(v string) {
 
 func (f field) dirty() bool { return f.value.Get() != f.base.Get() }
 
-// draft holds the edits of the project that the page shows.
 type draft struct {
 	project          string
 	name, path, desc field
@@ -154,12 +148,10 @@ func (p *Page) SetOpenSession(open func(taskID string)) {
 	p.openSession = open
 }
 
-// SetOpenTab registers a handler for opening referenced files in a workbench tab.
 func (p *Page) SetOpenTab(fn func(loc string)) {
 	p.openTab = fn
 }
 
-// AttachQuote adds a code reference to the new-session draft for projectID.
 func (p *Page) AttachQuote(projectID string, q widget.CodeQuote) {
 	cur := p.pendingQuotes[projectID]
 	if slices.ContainsFunc(cur, func(existing widget.CodeQuote) bool {
@@ -330,7 +322,6 @@ func (p *Page) View(r *ui.Route) {
 	p.browser.View()
 }
 
-// EmbeddedView renders Projects management inside the VS Code Settings Editor Tab.
 func (p *Page) EmbeddedView() {
 	rev := widget.Track(p.rem)
 	ui.DynamicOn(p.embNew.Get, func(create bool) {

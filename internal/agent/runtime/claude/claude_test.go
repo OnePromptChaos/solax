@@ -202,7 +202,6 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	updates := 0
 	for e := range s.Events() {
 		if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
-			// The first update holds the builtin commands of the start.
 			if updates++; updates == 2 {
 				cmds = command.FromACP(u.AvailableCommands)
 				break
@@ -498,7 +497,6 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 	if err != nil || got.Effort != "max" {
 		t.Fatalf("set effort max = (%+v, %v)", got, err)
 	}
-	// Reset effort restores initial xhigh observed via get_settings before first change.
 	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
 	if err != nil || got.Effort != "xhigh" {
 		t.Fatalf("reset effort = (%+v, %v), want xhigh", got, err)
@@ -632,7 +630,6 @@ func TestAutoTitleControlRequestAndDedup(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	// Substantive prompt triggers generate_session_title control request.
 	if _, err := s.Send(ctx, protocol.Input{
 		Mode:          protocol.ModePrompt,
 		PromptRequest: protocol.Prompt("Investigate why WebSocket drops", "in_1"),
@@ -655,7 +652,6 @@ func TestAutoTitleControlRequestAndDedup(t *testing.T) {
 			t.Fatalf("timed out waiting for title (titles=%v, turnEnded=%v)", titles, turnEnded)
 		}
 	}
-	// Allow control_response to arrive and verify dedup prevents duplicate emission.
 	time.Sleep(50 * time.Millisecond)
 drain:
 	for {

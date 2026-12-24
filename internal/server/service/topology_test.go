@@ -726,7 +726,6 @@ func TestIdleFollowUpIsNotStagedAndSentFollowUpIsNotSteering(t *testing.T) {
 		is(t, service.SessionEvent(ctx, m.ID, ev), nil)
 	}
 
-	// Finish turn one so the session is idle.
 	ds, err := service.PendingDeliveries(ctx)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("first delivery = %+v, %v", ds, err)
@@ -742,8 +741,6 @@ func TestIdleFollowUpIsNotStagedAndSentFollowUpIsNotSteering(t *testing.T) {
 	emit(3, protocol.AgentMessage("a1", "done one"))
 	emit(4, protocol.EndTurn("done one", nil))
 
-	// A new message on an idle session starts a new turn and must never appear in staged/steer inputs,
-	// even while waiting for the daemon over a slow network.
 	_, err = promptTask(ctx, e.human, j.ID, "turn two", "")
 	is(t, err, nil)
 	if ins, err := service.SessionInputs(ctx, e.human, j.SessionID); err != nil || len(ins) != 0 {
@@ -764,8 +761,6 @@ func TestIdleFollowUpIsNotStagedAndSentFollowUpIsNotSteering(t *testing.T) {
 		t.Fatalf("idle follow-up staged after delivery = %+v, %v; want empty", ins, err)
 	}
 
-	// Start turn two and queue a follow-up while running; when turn two ends and the queued follow-up
-	// is delivered to start turn three, it must leave staging rather than flashing as steering.
 	emit(5, protocol.UserMessage(ds[0].InputIDs[0], "turn two"))
 	emit(6, protocol.Running(protocol.CauseInput))
 

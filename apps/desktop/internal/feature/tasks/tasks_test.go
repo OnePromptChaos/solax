@@ -245,8 +245,6 @@ func TestStagingTrayShowsParentAndSteer(t *testing.T) {
 			t.Fatalf("tasks staging tray missing %q: %q", want, f.tt.Texts())
 		}
 	}
-	// The staged message "only look at BiuBot" must appear once (in the tray),
-	// not duplicated as a sent transcript bubble.
 	count := 0
 	for _, txt := range f.tt.Texts() {
 		if txt == "only look at BiuBot" {
@@ -316,7 +314,6 @@ func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
 		t.Fatalf("owned writes: %v", ow)
 	}
 
-	// Read-only workflow child task (no composer) still shows worker info + model/effort in the footer.
 	snap.Tasks[0].WorkflowID = "wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
 	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
@@ -457,14 +454,12 @@ func TestTaskCodeQuotes(t *testing.T) {
 		EndLine:   15,
 		Text:      "func main() {\n\treturn\n}",
 	}
-	// Attach before opening tsk_3; duplicate attach is ignored.
 	f.p.AttachQuote("tsk_3", q)
 	f.p.AttachQuote("tsk_3", q)
 	if got := f.p.drafts["tsk_3"].quotes.Peek(); len(got) != 1 || got[0].ID == "" {
 		t.Fatalf("attached quotes = %+v, want 1 deduplicated quote with ID", got)
 	}
 
-	// Open tsk_3 and verify onOpenTask callback + chip display.
 	f.rt.Replace(route.Task("tsk_3"))
 	f.tt.Frame()
 	if len(viewedTasks) == 0 || viewedTasks[len(viewedTasks)-1] != "tsk_3" {
@@ -474,14 +469,12 @@ func TestTaskCodeQuotes(t *testing.T) {
 		t.Fatalf("missing quote chip in task composer: %q", f.tt.Texts())
 	}
 
-	// Clicking chip opens file tab at start line.
 	f.click(t, "main.go:12-15")
 	wantLoc := route.FileTabAt("mch_1", "/repo/apps/desktop/main.go", 12, 1)
 	if len(openedTabs) != 1 || openedTabs[0] != wantLoc {
 		t.Fatalf("openedTabs = %v, want [%q]", openedTabs, wantLoc)
 	}
 
-	// Navigating away keeps the draft alive because a quote is attached.
 	f.rt.Replace(route.Task("tsk_2"))
 	f.tt.Frame()
 	if f.p.drafts["tsk_3"] == nil {
@@ -493,7 +486,6 @@ func TestTaskCodeQuotes(t *testing.T) {
 		t.Fatalf("quote lost after returning to task: %q", f.tt.Texts())
 	}
 
-	// Sending combines attached quotes and draft text, keeping quotes on error and clearing on success.
 	var sentPayloads []string
 	var nextErr error
 	f.p.sendTask = func(_ protocol.Task, body string, done func(error)) {
@@ -525,7 +517,6 @@ func TestTaskCodeQuotes(t *testing.T) {
 		t.Fatalf("quote chip not cleared after successful send: %q", f.tt.Texts())
 	}
 
-	// Removing chip and Reset() both clear attached quotes cleanly.
 	f.p.AttachQuote("tsk_3", q)
 	f.tt.Frame()
 	if !f.tt.HasText("main.go:12-15") {

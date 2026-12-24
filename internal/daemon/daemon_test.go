@@ -137,7 +137,6 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 		t.Fatalf("Version = %q, want %q", probe.Version, want)
 	}
 
-	// Invalid reload config must fail without replacing active runtimes.
 	bad := updated
 	bad.Runtimes.Config["agy"] = localconfig.RuntimeConfig{Binary: bin, Proxy: "ftp://bad"}
 	if err := p.Save(bad); err != nil {

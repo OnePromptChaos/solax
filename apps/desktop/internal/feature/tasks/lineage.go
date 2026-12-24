@@ -14,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// lineageBar shows a parent-session navigation bar when viewing a delegated child worker.
 func (p *Page) lineageBar(id string, _ *ui.Signal[uint64], task func() protocol.Task) {
 	parent := ui.NewMemo(func() protocol.Task {
 		par, _ := p.rem.ParentTask(task())

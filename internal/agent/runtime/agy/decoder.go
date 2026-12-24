@@ -40,7 +40,6 @@ type queuedInput struct {
 	id, text string
 }
 
-// toolStep collects what the step updates of one tool report.
 type toolStep struct {
 	name     string
 	input    json.RawMessage
@@ -70,7 +69,6 @@ func (d *Decoder) Commands() []command.Command { return slices.Clone(d.cmds) }
 
 func (d *Decoder) Model() string { return d.model }
 
-// NoteTitle records a normalized session title and returns a session_info_update when it changes.
 func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	title := agent.NormalizeTitle(raw)
 	if title == "" || strings.EqualFold(title, "(untitled)") || title == d.title {
@@ -80,7 +78,6 @@ func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	return agent.SessionTitle(title)
 }
 
-// ResetTitle clears the last observed session title after a session reset.
 func (d *Decoder) ResetTitle() { d.title = "" }
 
 func (d *Decoder) NoteInput(id, text string) {
@@ -281,7 +278,6 @@ func (d *Decoder) open() []protocol.Event {
 	return []protocol.Event{d.event(protocol.Running(cause))}
 }
 
-// takeInput reports the next queued input as the message of the user.
 func (d *Decoder) takeInput(turnID string) []protocol.Event {
 	if len(d.inputs) == 0 {
 		return nil
@@ -316,7 +312,6 @@ func (d *Decoder) decodeStep(su stepUpdate) []protocol.Event {
 	return out
 }
 
-// textUpdates builds the updates of one kind of streamed text.
 type textUpdates struct {
 	start       func(id string) acp.SessionUpdate
 	chunk, done func(id, text string) acp.SessionUpdate
@@ -419,7 +414,6 @@ func (d *Decoder) toolCall(idx int, s toolStep, status acp.ToolCallStatus) acp.S
 	return call
 }
 
-// cancelOpenSteps ends the tool steps that are still open when the turn stops.
 func (d *Decoder) cancelOpenSteps() []protocol.Event {
 	var out []protocol.Event
 	for _, idx := range slices.Sorted(maps.Keys(d.steps)) {
@@ -463,8 +457,6 @@ func (d *Decoder) decodeResult(res resultInfo) []protocol.Event {
 	return out
 }
 
-// turnTokens returns the tokens of the turn: Agy reports the counts of the
-// whole process.
 func (d *Decoder) turnTokens(cur usageCounts) agent.Tokens {
 	t := agent.Tokens{
 		Input:     cur.InputTokens - d.cumUsage.InputTokens,

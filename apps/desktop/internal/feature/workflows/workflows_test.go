@@ -260,7 +260,6 @@ func TestSavedWorkflow(t *testing.T) {
 		locales.WorkflowRun(),
 	)
 
-	// Clicking a blueprint node opens the Step Flight-Card Inspector with schema fields and prompt.
 	f.click(t, "Review diff")
 	f.want(t, locales.WorkflowPromptLabel(), locales.WorkflowSchemaLabel(), "VERDICT", "pass", "issues", locales.WorkflowOpenBot())
 	f.click(t, locales.WorkflowClearFocus())
@@ -268,15 +267,12 @@ func TestSavedWorkflow(t *testing.T) {
 		t.Fatalf("inspector stayed open after clear: %q", f.tt.Texts())
 	}
 
-	// Switch to Rail view in Blueprint.
 	f.click(t, locales.WorkflowRail())
 	f.want(t, "Implement changes", "Apply fixes")
 	f.click(t, locales.WorkflowGraph())
 
-	// Scroll down to Launch Console & Script disclosure.
 	f.scrollY(700)
 
-	// Toggle raw Script disclosure.
 	if f.tt.HasText("export async function run") {
 		t.Fatalf("script should start collapsed")
 	}
@@ -284,7 +280,6 @@ func TestSavedWorkflow(t *testing.T) {
 	f.want(t, "export async function run")
 	f.click(t, locales.WorkflowScript())
 
-	// Switch args to JSON and test invalid JSON error reporting.
 	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type("{not json")
@@ -293,7 +288,6 @@ func TestSavedWorkflow(t *testing.T) {
 		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 
-	// Valid form launch attempts to call remote client.
 	f = openSample(t, loc)
 	f.scrollY(700)
 	f.click(t, locales.WorkflowRun())
@@ -348,7 +342,6 @@ func TestPendingWorkflowPreview(t *testing.T) {
 		t.Fatalf("prefilled branch = (%q, %v), want feat/oauth", a.Value, ok)
 	}
 
-	// Transitioning state from pending -> running switches seamlessly to live run view.
 	running := pending
 	running.State = protocol.WorkflowRunning
 	running.UpdatedAt = now.Add(time.Second)

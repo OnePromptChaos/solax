@@ -663,8 +663,6 @@ func blockEqual(a, b Block) bool {
 
 func stepEqual(a, b step) bool { return reflect.DeepEqual(a, b) }
 
-// failed reports whether a tool call failed, was declined or exited with an
-// error.
 func failed(st step) bool {
 	return st.status == acp.ToolCallStatusFailed || st.meta.Declined || (st.meta.ExitCode != nil && *st.meta.ExitCode != 0)
 }
@@ -703,7 +701,6 @@ func localFileMenu(m *ui.Menu, dest string) {
 	m.Item(locales.CopyLocalPath()).OnClick(func() { c.WriteClipboard(path) })
 	if runtime.GOOS == "darwin" {
 		m.Item(locales.RevealLocalFile()).OnClick(func() {
-			// Finder reveals the path. It does not launch the file.
 			go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
 		})
 	}

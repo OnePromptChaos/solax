@@ -49,7 +49,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 	text := "  alpha beta (gamma)\nsecond line\nthird line"
 	tt, st, vim := newVimTestEditor(t, text, VimActions{})
 
-	// l moves right, h moves left.
 	tt.Key(0, ui.KeyL)
 	tt.Key(0, ui.KeyL)
 	if got := st.CursorPos(); got != (editor.Pos{Line: 0, Col: 2}) {
@@ -60,7 +59,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("after h = %+v, want line 0 col 1", got)
 	}
 
-	// w and b move by word.
 	tt.Key(0, ui.KeyW)
 	if st.CursorPos().Col <= 1 {
 		t.Fatalf("w did not advance cursor: %+v", st.CursorPos())
@@ -71,7 +69,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("b did not move backward from col %d: %+v", afterW, st.CursorPos())
 	}
 
-	// $ goes to line end, 0 / ^ go to line start.
 	tt.Key(ui.Shift, ui.Key4)
 	if got := st.CursorPos(); got.Line != 0 || got.Col != len("  alpha beta (gamma)") {
 		t.Fatalf("after $ = %+v, want line 0 end", got)
@@ -85,7 +82,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("after ^ = %+v, want line 0 col 0", got)
 	}
 
-	// % jumps between matching brackets.
 	openParen := strings.IndexByte(text, '(')
 	closeParen := strings.IndexByte(text, ')')
 	st.Select(openParen, openParen)
@@ -95,7 +91,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("after %% from %d got offset %d, want around %d", openParen, got, closeParen)
 	}
 
-	// j moves down, k moves up.
 	st.Select(0, 0)
 	tt.Frame()
 	tt.Key(0, ui.KeyJ)
@@ -107,7 +102,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("after k line = %d, want 0", got.Line)
 	}
 
-	// G moves to document end; gg moves to document start.
 	tt.Key(ui.Shift, ui.KeyG)
 	if got := st.Cursor(); got != st.Buffer.Len() {
 		t.Fatalf("after G offset = %d, want %d", got, st.Buffer.Len())
@@ -125,7 +119,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("after gg offset = %d, want 0", got)
 	}
 
-	// Escape clears pending prefix.
 	tt.Key(0, ui.KeyG)
 	if vim.Pending() != "g" {
 		t.Fatalf("pending = %q, want g", vim.Pending())
@@ -135,7 +128,6 @@ func TestVimBasicMotionsAndDocumentJumps(t *testing.T) {
 		t.Fatalf("pending after Escape = %q, want empty", vim.Pending())
 	}
 
-	// Read-only text stays unchanged.
 	if st.Buffer.String() != text {
 		t.Fatalf("buffer was modified: %q", st.Buffer.String())
 	}
@@ -155,7 +147,6 @@ func TestVimHalfPageAndFullPageScroll(t *testing.T) {
 		t.Fatalf("unexpected visible line span %d..%d", first, last)
 	}
 
-	// Ctrl+d moves down half a page and scrolls.
 	tt.Key(ui.Ctrl, ui.KeyD)
 	downLine := st.CursorPos().Line
 	if downLine != half {
@@ -165,19 +156,16 @@ func TestVimHalfPageAndFullPageScroll(t *testing.T) {
 		t.Fatalf("after Ctrl+d scrollY = %v, want > 0", st.ScrollY())
 	}
 
-	// Second Ctrl+d advances another half page.
 	tt.Key(ui.Ctrl, ui.KeyD)
 	if got := st.CursorPos().Line; got != 2*half {
 		t.Fatalf("after second Ctrl+d line = %d, want %d", got, 2*half)
 	}
 
-	// Ctrl+u moves back up half a page.
 	tt.Key(ui.Ctrl, ui.KeyU)
 	if got := st.CursorPos().Line; got != half {
 		t.Fatalf("after Ctrl+u line = %d, want %d", got, half)
 	}
 
-	// Ctrl+b moves page up; Ctrl+f moves page down (on macOS where ui.Cmd != ui.Ctrl).
 	before := st.CursorPos().Line
 	tt.Key(ui.Ctrl, ui.KeyB)
 	if got := st.CursorPos().Line; got >= before {
@@ -197,24 +185,20 @@ func TestVimFindAndMatchNavigation(t *testing.T) {
 	text := "needle one\nother line\nneedle two\nother line\nneedle three\n"
 	tt, st, _ := newVimTestEditor(t, text, VimActions{})
 
-	// / opens Find bar and moves focus into the Find input without hijacking typing.
 	tt.Key(0, ui.KeySlash)
 	if st.Focused() {
 		t.Fatal("Find bar did not take focus after /")
 	}
-	// Typing j and g inside the Find bar must not trigger Vim motions.
 	tt.Key(0, ui.KeyJ)
 	tt.Type("j")
 	if got := st.FindQuery().Text; !strings.Contains(got, "j") {
 		t.Fatalf("typing inside Find bar was hijacked: query=%q", got)
 	}
-	// Escape closes the Find bar and returns focus to the editor.
 	tt.Key(0, ui.KeyEscape)
 	if !st.Focused() {
 		t.Fatal("editor did not regain focus after closing Find bar")
 	}
 
-	// n and N step forward and backward through matches.
 	st.Select(0, 0)
 	st.SetFindQuery(editor.FindQuery{Text: "needle"})
 	tt.Frame()
@@ -262,28 +246,24 @@ func TestVimNavigationCallbacksAndFallbacks(t *testing.T) {
 	st.Select(18, 18)
 	tt.Frame()
 
-	// gd
 	tt.Key(0, ui.KeyG)
 	tt.Key(0, ui.KeyD)
 	if defOff != 18 {
 		t.Fatalf("gd offset = %d, want 18", defOff)
 	}
 
-	// gr
 	tt.Key(0, ui.KeyG)
 	tt.Key(0, ui.KeyR)
 	if refOff != 18 {
 		t.Fatalf("gr offset = %d, want 18", refOff)
 	}
 
-	// gi
 	tt.Key(0, ui.KeyG)
 	tt.Key(0, ui.KeyI)
 	if implOff != 18 {
 		t.Fatalf("gi offset = %d, want 18", implOff)
 	}
 
-	// gO (with standalone Shift held in between)
 	tt.Key(0, ui.KeyG)
 	tt.HoldModifiers(ui.Shift)
 	tt.Key(ui.Shift, ui.KeyO)
@@ -292,20 +272,17 @@ func TestVimNavigationCallbacksAndFallbacks(t *testing.T) {
 		t.Fatalf("gO symbols=%d pending=%q, want 1 and empty", symbols, vim.Pending())
 	}
 
-	// K
 	tt.Key(ui.Shift, ui.KeyK)
 	if hoverOff != 18 {
 		t.Fatalf("K offset = %d, want 18", hoverOff)
 	}
 
-	// Ctrl+o / Ctrl+i
 	tt.Key(ui.Ctrl, ui.KeyO)
 	tt.Key(ui.Ctrl, ui.KeyI)
 	if jumpBack != 1 || jumpForward != 1 {
 		t.Fatalf("jumpBack=%d jumpForward=%d, want 1 and 1", jumpBack, jumpForward)
 	}
 
-	// Verify fallback to editor.State.OnDefinition and OnHover when VimActions callbacks are nil.
 	var stateDef, stateHover int
 	stateDef, stateHover = -1, -1
 	tt2, st2, _ := newVimTestEditor(t, "package main\nfunc target() {}\n", VimActions{})
@@ -336,7 +313,6 @@ func TestVimFoldAndCenterCommands(t *testing.T) {
 	}
 	tt, st, vim := newVimTestEditor(t, sb.String(), VimActions{})
 
-	// za toggles fold at line 0.
 	st.Select(0, 0)
 	tt.Frame()
 	tt.Key(0, ui.KeyZ)
@@ -348,7 +324,6 @@ func TestVimFoldAndCenterCommands(t *testing.T) {
 		t.Fatalf("za did not fold line 0: folded=%v", st.Folded())
 	}
 
-	// zo unfolds line 0, zc folds it again.
 	tt.Key(0, ui.KeyZ)
 	tt.Key(0, ui.KeyO)
 	if len(st.Folded()) != 0 {
@@ -360,7 +335,6 @@ func TestVimFoldAndCenterCommands(t *testing.T) {
 		t.Fatalf("zc did not fold line 0: folded=%v", st.Folded())
 	}
 
-	// zM folds all, zR unfolds all.
 	tt.Key(0, ui.KeyZ)
 	tt.Key(ui.Shift, ui.KeyM)
 	if len(st.Folded()) < 2 {
@@ -372,7 +346,6 @@ func TestVimFoldAndCenterCommands(t *testing.T) {
 		t.Fatalf("zR did not unfold all: folded=%v", st.Folded())
 	}
 
-	// zz scrolls the cursor line toward the center of the viewport.
 	targetOff := st.Buffer.Offset(editor.Pos{Line: 120, Col: 0})
 	st.Select(targetOff, targetOff)
 	st.ScrollTo(118)
@@ -391,7 +364,6 @@ func TestVimFoldAndCenterCommands(t *testing.T) {
 func TestVimCmdShortcutsPassThrough(t *testing.T) {
 	tt, st, vim := newVimTestEditor(t, "hello world\nsecond line\n", VimActions{})
 
-	// Cmd+C copies the selection natively.
 	st.Select(0, 5)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyC)
@@ -399,7 +371,6 @@ func TestVimCmdShortcutsPassThrough(t *testing.T) {
 		t.Fatalf("Cmd+C clipboard = %q, want %q", got, "hello")
 	}
 
-	// Cmd+F opens the Find bar natively even if a Vim prefix was pending.
 	tt.Key(0, ui.KeyG)
 	if vim.Pending() != "g" {
 		t.Fatalf("pending = %q, want g", vim.Pending())

@@ -81,7 +81,6 @@ type Page struct {
 	openPanel     func(loc string)
 	activeProject func() (protocol.Project, bool)
 
-	// Explorer & Changes shared scope.
 	machineID      string
 	root           string
 	pinned         bool
@@ -90,7 +89,6 @@ type Page struct {
 	filterOpen     *ui.Signal[bool]
 	filterQuery    *ui.Signal[string]
 
-	// Viewer & Diff display preferences.
 	wrapLines     *ui.Signal[bool]
 	mdPreview     *ui.Signal[bool]
 	vimMode       *ui.Signal[bool]
@@ -99,7 +97,6 @@ type Page struct {
 	diffSidePick  *ui.Signal[string]
 	diffSideRatio *ui.Signal[float32]
 
-	// Native code viewer host, jump list, and Vim normal-mode handlers.
 	editors     *CodeViewHost
 	jumps       *JumpStack
 	jumpSeq     *ui.Signal[uint64]
@@ -108,7 +105,6 @@ type Page struct {
 	paneCtx     map[string]paneTarget
 	paneSlots   map[string]string
 
-	// LSP diagnostics cache, active picker modal, and transient notices.
 	diagCache       map[fileKey]diagCacheEntry
 	diagReq         map[fileKey]uint64
 	diagRev         *ui.Signal[uint64]
@@ -121,14 +117,12 @@ type Page struct {
 	lspNotice       *ui.Signal[lspNoticeState]
 	lspNoticeSeq    uint64
 
-	// Code quote picker modal state.
 	quoteHost         CodeQuoteHost
 	quotePicker       *ui.Signal[codeQuotePickerState]
 	quotePickerQuery  *ui.Signal[string]
 	quotePickerIndex  *ui.Signal[int]
 	quotePickerReveal *ui.Signal[uint64]
 
-	// Caches & request generations (mutated on main UI thread).
 	expanded  map[string]bool
 	dirCache  map[dirKey]dirState
 	dirReq    map[dirKey]uint64
@@ -145,52 +139,52 @@ type Page struct {
 
 func New(rem *remote.State, open, openTab func(loc string), activeProject func() (protocol.Project, bool)) *Page {
 	p := &Page{
-		rem:            rem,
-		open:           open,
-		openTab:        openTab,
-		activeProject:  activeProject,
-		showHidden:     ui.NewSignal(true),
-		compactFolders: ui.NewSignal(true),
-		filterOpen:     ui.NewSignal(false),
-		filterQuery:    ui.NewSignal(""),
-		wrapLines:      ui.NewSignal(false),
-		mdPreview:      ui.NewSignal(true),
-		vimMode:        ui.NewSignal(true),
-		diffMode:       ui.NewSignal("unified"),
-		diffSideOpen:   ui.NewSignal(false),
-		diffSidePick:   ui.NewSignal(""),
-		diffSideRatio:  ui.NewSignal(float32(0.5)),
-		editors:         NewCodeViewHost(),
-		jumps:           NewJumpStack(),
-		jumpSeq:         ui.NewSignal(uint64(0)),
-		vimHandlers:     map[string]*vimBinding{},
-		paneCtx:         map[string]paneTarget{},
-		paneSlots:       map[string]string{},
-		diagCache:       map[fileKey]diagCacheEntry{},
-		diagReq:         map[fileKey]uint64{},
-		diagRev:         ui.NewSignal(uint64(0)),
-		lspActionSeq:    map[string]uint64{},
-		lspHoverSeq:     map[string]uint64{},
-		lspPicker:       ui.NewSignalFunc(lspPickerState{}, nil),
-		lspPickerQuery:  ui.NewSignal(""),
-		lspPickerIndex:  ui.NewSignal(0),
+		rem:               rem,
+		open:              open,
+		openTab:           openTab,
+		activeProject:     activeProject,
+		showHidden:        ui.NewSignal(true),
+		compactFolders:    ui.NewSignal(true),
+		filterOpen:        ui.NewSignal(false),
+		filterQuery:       ui.NewSignal(""),
+		wrapLines:         ui.NewSignal(false),
+		mdPreview:         ui.NewSignal(true),
+		vimMode:           ui.NewSignal(true),
+		diffMode:          ui.NewSignal("unified"),
+		diffSideOpen:      ui.NewSignal(false),
+		diffSidePick:      ui.NewSignal(""),
+		diffSideRatio:     ui.NewSignal(float32(0.5)),
+		editors:           NewCodeViewHost(),
+		jumps:             NewJumpStack(),
+		jumpSeq:           ui.NewSignal(uint64(0)),
+		vimHandlers:       map[string]*vimBinding{},
+		paneCtx:           map[string]paneTarget{},
+		paneSlots:         map[string]string{},
+		diagCache:         map[fileKey]diagCacheEntry{},
+		diagReq:           map[fileKey]uint64{},
+		diagRev:           ui.NewSignal(uint64(0)),
+		lspActionSeq:      map[string]uint64{},
+		lspHoverSeq:       map[string]uint64{},
+		lspPicker:         ui.NewSignalFunc(lspPickerState{}, nil),
+		lspPickerQuery:    ui.NewSignal(""),
+		lspPickerIndex:    ui.NewSignal(0),
 		lspPickerReveal:   ui.NewSignal(uint64(0)),
 		lspNotice:         ui.NewSignal(lspNoticeState{}),
 		quotePicker:       ui.NewSignalFunc(codeQuotePickerState{}, nil),
 		quotePickerQuery:  ui.NewSignal(""),
 		quotePickerIndex:  ui.NewSignal(0),
 		quotePickerReveal: ui.NewSignal(uint64(0)),
-		expanded:       map[string]bool{},
-		dirCache:       map[dirKey]dirState{},
-		dirReq:         map[dirKey]uint64{},
-		gitCache:       map[dirKey]gitStatusState{},
-		gitReq:         map[dirKey]uint64{},
-		fileCache:      map[fileKey]fileDocState{},
-		fileReq:        map[fileKey]uint64{},
-		diffCache:      map[diffKey]diffDocState{},
-		diffReq:        map[diffKey]uint64{},
-		slowTimer:      map[string]func(){},
-		rev:            ui.NewSignal(uint64(0)),
+		expanded:          map[string]bool{},
+		dirCache:          map[dirKey]dirState{},
+		dirReq:            map[dirKey]uint64{},
+		gitCache:          map[dirKey]gitStatusState{},
+		gitReq:            map[dirKey]uint64{},
+		fileCache:         map[fileKey]fileDocState{},
+		fileReq:           map[fileKey]uint64{},
+		diffCache:         map[diffKey]diffDocState{},
+		diffReq:           map[diffKey]uint64{},
+		slowTimer:         map[string]func(){},
+		rev:               ui.NewSignal(uint64(0)),
 	}
 	p.jumps.OnChange = p.bump
 	return p
@@ -450,9 +444,6 @@ func (p *Page) scopeWatchMemo(remRev *ui.Signal[uint64], r *ui.Route) *ui.Memo[s
 	})
 }
 
-// resolveScope ensures the explorer has a valid (machineID, root) scope,
-// honoring explicit route overrides first, then user-pinned scope, then the
-// currently active project/session.
 func (p *Page) resolveScope(routeMachine, routeRoot string) {
 	if routeMachine != "" && routeRoot != "" {
 		routeRoot = cleanRemotePath(routeRoot)
@@ -472,9 +463,6 @@ func (p *Page) resolveScope(routeMachine, routeRoot string) {
 			}
 			return
 		}
-		// Keep the current scope if its machine still exists so navigating to a
-		// non-project route (such as a file outside any project) does not jump
-		// the explorer to another project.
 		if p.machineID != "" && p.root != "" {
 			if _, ok := p.machine(p.machineID); ok {
 				p.retryOfflineScope()
@@ -1011,7 +999,6 @@ func (p *Page) codeInputHandler(paneKey string) func(editor.InputEvent) bool {
 		if st == nil {
 			return false
 		}
-		// Standard IDE shortcuts work in both Vim and non-Vim modes.
 		if ev.Kind == editor.InputKeyDown && st.Focused() && !st.PopupShown() {
 			switch {
 			case ev.Key == ui.KeyL && ev.Mods == ui.Cmd:

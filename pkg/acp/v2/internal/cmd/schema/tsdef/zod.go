@@ -13,8 +13,6 @@ import (
 	grammar "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
-// Zod preserves builder order, including default/catch/optional wrappers.
-// Nil Value is JavaScript undefined; JSON null is the literal bytes "null".
 type Zod struct {
 	Kind    string         `json:"kind"`
 	Ref     string         `json:"ref,omitzero"`
@@ -27,12 +25,10 @@ type Zod struct {
 	Tags    []string       `json:"tags,omitzero"`
 	Pattern string         `json:"pattern,omitzero"`
 	Offset  bool           `json:"offset,omitzero"`
-	Loose   bool           `json:"loose,omitzero"` // object: keeps undeclared properties
-	// Keys holds, for exactlyOne, the required keys that select each member.
-	Keys [][]string `json:"keys,omitzero"`
+	Loose   bool           `json:"loose,omitzero"`
+	Keys    [][]string     `json:"keys,omitzero"`
 }
 
-// Children returns the rules nested directly in z.
 func (z *Zod) Children() []*Zod {
 	out := append([]*Zod{z.Inner, z.Key}, z.Members...)
 	for _, f := range z.Fields {
@@ -46,7 +42,6 @@ type ZodField struct {
 	Schema *Zod   `json:"schema"`
 }
 
-// ParseZod recognizes the SDK's Zod subset without executing JavaScript.
 func ParseZod(filename string, source []byte) (map[string]*Zod, error) {
 	p := ts.NewParser()
 	defer p.Close()
@@ -233,14 +228,10 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 				return nil, err
 			}
 		case "wideInt":
-			// An i64/u64 wire integer: whole, but without z.int()'s
-			// safe-integer bound.
 			if err := arity(0, 0); err != nil {
 				return nil, err
 			}
 		case "exactlyOneByRequiredKeys":
-			// oneOf over object variants told apart by which of their
-			// required keys are present.
 			if err := arity(2, 2); err != nil {
 				return nil, err
 			}
@@ -284,8 +275,6 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 				z.Kind = "catch"
 			}
 		case "defaultOnErrorOptionalStringTag":
-			// Drops a tag member that is neither a string nor null before
-			// the union sees it, so a malformed optional tag reads as absent.
 			if err := arity(2, 2); err != nil {
 				return nil, err
 			}
@@ -303,8 +292,6 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 			}
 			z.Kind = "dropMalformedTag"
 		case "forbidKeys":
-			// JSON Schema propertyNames/not: the object carries none of
-			// the keys, whatever their values.
 			if err := arity(2, 2); err != nil {
 				return nil, err
 			}
@@ -320,8 +307,6 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 				return nil, r.fail(args[1], "expected forbidden key names")
 			}
 		case "untaggedFallback":
-			// An untagged union member that a sibling's tag must not select:
-			// reserved lists the tags it rejects, allowed the only ones it takes.
 			if err := arity(3, 3); err != nil {
 				return nil, err
 			}
@@ -356,7 +341,6 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 				z.Tags = tags
 			}
 		case "requireCompanionKey":
-			// JSON Schema if/then: when the key is a string, so is its companion.
 			if err := arity(3, 3); err != nil {
 				return nil, err
 			}
@@ -525,7 +509,6 @@ func (r reader) zod(n *ts.Node) (*Zod, error) {
 	return z, nil
 }
 
-// zodMembers parses a literal array of rules, such as a union's members.
 func (r reader) zodMembers(n *ts.Node, what string) ([]*Zod, error) {
 	if n.Kind() != "array" {
 		return nil, r.fail(n, "expected literal "+what+" array")

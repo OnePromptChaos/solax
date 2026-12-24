@@ -742,13 +742,12 @@ func TestHandleSetConfigOption(t *testing.T) {
 	if err := s.ensure(ctx, protocol.SessionStart{
 		SessionID: "ses_cfg", Bot: "coder", Role: protocol.RoleWorker, Runtime: protocol.KindPi,
 		Workspace: protocol.Workspace{Kind: protocol.WorkspaceLocal, Path: "/tmp"},
-		Model: "m1", Effort: "medium", MaxConcurrent: 1,
+		Model:     "m1", Effort: "medium", MaxConcurrent: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	wait(t, func() bool { return s.States()["ses_cfg"] == protocol.SessionIdle })
 
-	// Verify startup preserved effort alongside model (r.observe merged instead of overwriting).
 	r := s.get("ses_cfg")
 	opts, _ := r.setup()
 	if e, ok := protocol.EffortOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}); !ok || e != "medium" {
@@ -780,7 +779,6 @@ func TestHandleSetConfigOption(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 
-	// Resuming an already-running session with ConfigOptions reconciles live config.
 	resumeRaw, err := json.Marshal(acp.ResumeSessionRequest{
 		SessionID: "ses_cfg",
 		Cwd:       acp.AbsolutePath(r.cwd),

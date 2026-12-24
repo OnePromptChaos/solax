@@ -35,11 +35,11 @@ func TestShots(t *testing.T) {
 			},
 			"new-session":        func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
 			"new-session-picker": func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
-			"settings":          func(cn *connector) { cn.sh.Open(route.Settings) },
-			"settings-server":   func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsServer)) },
-			"settings-machines": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsMachines)) },
-			"settings-bots":     func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsBots)) },
-			"settings-projects": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"settings":           func(cn *connector) { cn.sh.Open(route.Settings) },
+			"settings-server":    func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsServer)) },
+			"settings-machines":  func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsMachines)) },
+			"settings-bots":      func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsBots)) },
+			"settings-projects":  func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
 			"settings-workflows": func(cn *connector) {
 				cn.sh.Open(route.SettingsSection(route.SettingsWorkflows))
 			},

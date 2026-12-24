@@ -404,7 +404,6 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	}
 	s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
 	s.em.Emit(append(agent.SessionReset(s.ref, model, s.dec.Commands()), agent.CommandEnded(call.ID))...)
-	// The next input can start a clean process. Publish the reset first.
 	return agent.Accepted{Handled: true}, nil
 }
 
@@ -422,9 +421,6 @@ func userMessage(in protocol.Input) map[string]any {
 	}
 }
 
-// SetConfig updates the model or effort for this session and recycles the
-// child process cleanly (immediately if idle, or right after the running turn
-// completes) so the next turn resumes with the new flags.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	value = strings.TrimSpace(value)
 	s.mu.Lock()

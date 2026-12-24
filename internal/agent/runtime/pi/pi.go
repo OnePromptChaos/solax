@@ -577,7 +577,6 @@ type setModelData struct {
 	Provider string `json:"provider"`
 }
 
-// SetConfig applies a live model or effort update through pi's RPC commands.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -700,13 +699,11 @@ func readPiDefaultsEnv(base proc.Env, env map[string]string) (provider, model, e
 func (s *session) resolveModel(ctx context.Context, value, curProvider string) (provider, modelID string, err error) {
 	var list availableModelsData
 	if err := s.command(ctx, map[string]any{"type": "get_available_models"}, &list); err == nil && len(list.Models) > 0 {
-		// 1. Exact provider/id match.
 		for _, m := range list.Models {
 			if m.Provider+"/"+m.ID == value {
 				return m.Provider, m.ID, nil
 			}
 		}
-		// 2. Exact id match, preferring the current provider.
 		var firstIdx = -1
 		for i, m := range list.Models {
 			if m.ID == value {
@@ -722,7 +719,6 @@ func (s *session) resolveModel(ctx context.Context, value, curProvider string) (
 			m := list.Models[firstIdx]
 			return m.Provider, m.ID, nil
 		}
-		// 3. Case-insensitive provider/id or id match.
 		for _, m := range list.Models {
 			if strings.EqualFold(m.Provider+"/"+m.ID, value) {
 				return m.Provider, m.ID, nil

@@ -32,7 +32,6 @@ func Init(ctx context.Context, cfg Config, clientName string) (string, error) {
 	return initClient(ctx, cfg, clientName, false)
 }
 
-// RecoverInit issues a token when local bootstrap did not save its first token.
 func RecoverInit(ctx context.Context, cfg Config, clientName string) (string, error) {
 	return initClient(ctx, cfg, clientName, true)
 }
@@ -46,7 +45,6 @@ func initClient(ctx context.Context, cfg Config, clientName string, recoverOwner
 	if err != nil && !(recoverOwner && errors.Is(err, errs.ErrConflict)) {
 		return "", err
 	}
-	// An empty owner ID resolves to the owner that already exists.
 	token, _, err := auth.CreateClient(ctx, owner.ID, clientName)
 	return token, err
 }

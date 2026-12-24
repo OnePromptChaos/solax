@@ -69,14 +69,12 @@ func TestCodeViewReadOnlyGoAndSelection(t *testing.T) {
 		t.Fatalf("visible lines = (%d, %d), want range starting at 0 covering source", first, last)
 	}
 
-	// Verify content is selectable.
 	st.Run(editor.SelectAll)
 	tt.Frame()
 	if got := st.SelectedText(); got != src {
 		t.Fatalf("SelectedText() = %q, want %q", got, src)
 	}
 
-	// Focus the editor and try typing and deleting; read-only buffer must not change.
 	tt.ClickAt(ui.Point{X: 140, Y: 30})
 	tt.Frame()
 	tt.Type("SHOULD_NOT_EDIT")
@@ -133,13 +131,11 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 	}, 720, 320)
 	defer tt.Close()
 
-	// Empty content before remote file finishes loading must not consume the jump.
 	tt.Frame()
 	if gotLine, gotCol, ok := host.CursorLocation("main"); !ok || gotLine != 1 || gotCol != 1 {
 		t.Fatalf("empty buffer CursorLocation = (%d, %d, %v), want (1, 1, true)", gotLine, gotCol, ok)
 	}
 
-	// Content arrives: pending jump to line 2 ("你好世界"), col 3 -> byte col 6.
 	contentSig.Set(fullContent)
 	tt.Frame()
 	st := host.State("main")
@@ -150,7 +146,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("raw UTF-8 CursorPos = %+v, want {Line:1 Col:6}", pos)
 	}
 
-	// Jump to 4-byte emoji line ("a😀b"), col 3 ('b' at byte offset 5).
 	lineSig.Set(3)
 	colSig.Set(3)
 	jumpSeqSig.Set(2)
@@ -162,7 +157,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("raw emoji CursorPos = %+v, want {Line:2 Col:5}", pos)
 	}
 
-	// Jump with col <= 0 clamps to start of line (1-based col 1).
 	lineSig.Set(2)
 	colSig.Set(0)
 	jumpSeqSig.Set(3)
@@ -171,7 +165,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("col=0 CursorLocation = (%d, %d, %v), want (2, 1, true)", gotLine, gotCol, ok)
 	}
 
-	// Jump to empty line with large column clamps safely to col 1.
 	lineSig.Set(4)
 	colSig.Set(50)
 	jumpSeqSig.Set(4)
@@ -180,7 +173,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("empty line CursorLocation = (%d, %d, %v), want (4, 1, true)", gotLine, gotCol, ok)
 	}
 
-	// Out-of-bounds line and column clamp cleanly without panicking.
 	lineSig.Set(9999)
 	colSig.Set(9999)
 	jumpSeqSig.Set(5)
@@ -190,7 +182,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("clamped EOF CursorLocation = (%d, %d, %v), want (%d, 1, true)", gotLine, gotCol, ok, wantLastLine)
 	}
 
-	// Jump to deep line scrolls viewport so the target line is visible.
 	lineSig.Set(80)
 	colSig.Set(5)
 	jumpSeqSig.Set(6)
@@ -207,7 +198,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("line index 79 not in visible range [%d, %d]", first, last)
 	}
 
-	// Moving caret manually and toggling Wrap must NOT snap back to JumpSeq 6.
 	st.GoTo(editor.Pos{Line: 0, Col: 2})
 	tt.Frame()
 	wrapSig.Set(true)
@@ -216,7 +206,6 @@ func TestCodeViewJumpToLineColAndUTF8Clamping(t *testing.T) {
 		t.Fatalf("wrap toggle overwrote manual caret: got (%d, %d, %v), want (1, 3, true)", gotLine, gotCol, ok)
 	}
 
-	// Incrementing JumpSeq with the same (Line, Col) re-executes the jump.
 	jumpSeqSig.Set(7)
 	tt.Frame()
 	if gotLine, gotCol, ok := host.CursorLocation("main"); !ok || gotLine != 80 || gotCol != 5 {
@@ -284,7 +273,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("initial font size = %v, want 11", st.Font.Size)
 	}
 
-	// Toggle wrap and Vim mode.
 	wrapSig.Set(true)
 	vimSig.Set(true)
 	tt.Frame()
@@ -292,7 +280,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("after toggles: wrap=%v cursor=%v noIME=%v", st.SoftWrap, st.CursorShape, st.NoInputMethod)
 	}
 
-	// Append content for the same file path (Load More path uses buf.Reset).
 	sameBuf := st.Buffer
 	contentSig.Set("package app\nfunc Run() {}\nfunc More() {}\n")
 	tt.Frame()
@@ -303,7 +290,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("buffer did not update on content change: %q", st.Buffer.String())
 	}
 
-	// Switch FilePath to an extensionless Python script detected by shebang.
 	filePathSig.Set("/repo/bin/tool")
 	contentSig.Set("#!/usr/bin/env python3\nprint('hello')\n")
 	tt.Frame()
@@ -314,7 +300,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("shebang language = %v, want Python", lang)
 	}
 
-	// Switch Solax theme and font size.
 	ghTheme := st.Theme
 	theme.Set(theme.VSCode)
 	theme.SetFontSize(16)
@@ -329,7 +314,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("font size after BaseFontSize=16 = %v, want 15", st.Font.Size)
 	}
 
-	// Switch window appearance to dark mode and back to GitHub Dark.
 	ctx.SetTheme(ui.DarkTheme())
 	tt.Frame()
 	if st.Theme.Background != s.Hex("#121314") {
@@ -341,7 +325,6 @@ func TestCodeViewFileSwitchWrapVimThemeFontAndReset(t *testing.T) {
 		t.Fatalf("GitHub Dark background = %v, want #0d1117", st.Theme.Background)
 	}
 
-	// Reset clears cached panes and remounts with fresh editor.State instances.
 	oldState := st
 	host.Reset()
 	tt.Frame()
@@ -410,8 +393,6 @@ func TestCodeViewCallbacksLSPAndVimInput(t *testing.T) {
 		t.Fatal("missing editor state")
 	}
 
-	// Focus editor and verify OnInput intercepts Vim keydown (read-only editors
-	// disable text input/IME and route key presses through InputKeyDown).
 	tt.ClickAt(ui.Point{X: 160, Y: 30})
 	tt.Frame()
 	tt.Key(0, ui.KeyJ)
@@ -419,7 +400,6 @@ func TestCodeViewCallbacksLSPAndVimInput(t *testing.T) {
 		t.Fatalf("OnInput events = %+v, want single ui.KeyJ InputKeyDown", inputEvents)
 	}
 
-	// Move caret onto "target" call and verify OnDefinition via F12 and command.
 	wantOff := strings.LastIndex(src, "target")
 	st.Select(wantOff, wantOff)
 	tt.Frame()
@@ -428,7 +408,6 @@ func TestCodeViewCallbacksLSPAndVimInput(t *testing.T) {
 		t.Fatalf("OnDefinition got (st=%v, offset=%d), want (st=%v, offset=%d)", defState, defOffset, st, wantOff)
 	}
 
-	// Verify OnHover via ShowHover command and that ShowHover popup updates cleanly.
 	if !st.Run(editor.ShowHover) {
 		t.Fatal("expected ShowHover command to succeed when OnHover is wired")
 	}
@@ -437,7 +416,6 @@ func TestCodeViewCallbacksLSPAndVimInput(t *testing.T) {
 		t.Fatalf("OnHover got (called=%v, st=%v, req=%+v), want offset=%d", hoverCalled, hoverState, hoverReq, wantOff)
 	}
 
-	// Verify Phase 2 diagnostics attach directly through the cached editor.State.
 	st.SetDiagnostics(st.Buffer.Version(), []editor.Diagnostic{
 		{Start: wantOff, End: wantOff + 6, Severity: editor.SeverityWarning, Message: "deprecated symbol", Source: "gopls"},
 	})
@@ -446,7 +424,6 @@ func TestCodeViewCallbacksLSPAndVimInput(t *testing.T) {
 		t.Fatalf("Diagnostics() = %+v, want 1 warning diagnostic", diags)
 	}
 
-	// Clearing callbacks clears the underlying editor.State hooks as well.
 	callbacksSig.Set(CodeViewCallbacks{})
 	tt.Frame()
 	if st.OnInput != nil || st.OnDefinition != nil || st.OnHover != nil || st.ContextMenu != nil {
@@ -526,11 +503,9 @@ func TestCodeViewRemountInsideOuterDynamic(t *testing.T) {
 		t.Fatal("missing state or buffer")
 	}
 
-	// Move caret to line 3, col 6 ("alpha").
 	st.GoTo(editor.Pos{Line: 2, Col: 5})
 	tt.Frame()
 
-	// Rebuild outer ui.Dynamic twice and confirm state, buffer, caret, and pixels persist.
 	for i := uint64(1); i <= 2; i++ {
 		rev.Set(i)
 		tt.Frame()

@@ -363,8 +363,6 @@ func (p *Peer) Notify(method string, params any) error {
 	return p.SendRaw(data)
 }
 
-// NotifyAsync queues a notification on the FIFO write channel without waiting
-// for the underlying socket write to complete.
 func (p *Peer) NotifyAsync(method string, params any) error {
 	if params == nil {
 		params = struct{}{}

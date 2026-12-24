@@ -63,7 +63,6 @@ func tokenize(src string) []token {
 			i++
 			continue
 		}
-		// Line comment.
 		if c == '/' && i+1 < n && src[i+1] == '/' {
 			i += 2
 			for i < n && src[i] != '\n' {
@@ -71,7 +70,6 @@ func tokenize(src string) []token {
 			}
 			continue
 		}
-		// Block comment.
 		if c == '/' && i+1 < n && src[i+1] == '*' {
 			i += 2
 			for i+1 < n && !(src[i] == '*' && src[i+1] == '/') {
@@ -87,7 +85,6 @@ func tokenize(src string) []token {
 			}
 			continue
 		}
-		// Regex literal heuristic so quotes inside regexes do not desync lexing.
 		if c == '/' && canStartRegex() {
 			start, startLine := i, line
 			i++
@@ -119,7 +116,6 @@ func tokenize(src string) []token {
 			}
 			i = start
 		}
-		// Quoted string.
 		if c == '"' || c == '\'' {
 			start, startLine, quote := i, line, c
 			i++
@@ -154,7 +150,6 @@ func tokenize(src string) []token {
 			out = append(out, token{kind: tokString, val: b.String(), raw: src[start:i], line: startLine})
 			continue
 		}
-		// Template literal with nested ${ ... } support.
 		if c == '`' {
 			start, startLine := i, line
 			val, end, endLine := scanTemplate(src, i, line)
@@ -162,7 +157,6 @@ func tokenize(src string) []token {
 			out = append(out, token{kind: tokTemplate, val: val, raw: src[start:i], line: startLine})
 			continue
 		}
-		// Number literal.
 		if c >= '0' && c <= '9' {
 			start, startLine := i, line
 			i++
@@ -186,7 +180,6 @@ func tokenize(src string) []token {
 			out = append(out, token{kind: tokNumber, val: strings.ReplaceAll(raw, "_", ""), raw: raw, line: startLine})
 			continue
 		}
-		// Identifier.
 		if isIdentStart(src[i:]) {
 			start, startLine := i, line
 			_, sz := utf8.DecodeRuneInString(src[i:])
@@ -203,7 +196,6 @@ func tokenize(src string) []token {
 			out = append(out, token{kind: tokIdent, val: w, raw: w, line: startLine})
 			continue
 		}
-		// Multi-character punctuation.
 		if i+3 <= n {
 			s3 := src[i : i+3]
 			if s3 == "===" || s3 == "!==" || s3 == "..." {
@@ -231,7 +223,7 @@ func tokenize(src string) []token {
 
 func scanTemplate(src string, start, line int) (val string, end, endLine int) {
 	n := len(src)
-	i := start + 1 // skip opening `
+	i := start + 1
 	var b strings.Builder
 	for i < n {
 		c := src[i]
@@ -331,7 +323,6 @@ func isIdentPart(c byte) bool {
 	return c == '_' || c == '$' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
-// extractTemplateExprs returns the raw expressions inside ${...} interpolations of a template literal value.
 func extractTemplateExprs(tmpl string) []string {
 	var out []string
 	for i := 0; i+1 < len(tmpl); i++ {

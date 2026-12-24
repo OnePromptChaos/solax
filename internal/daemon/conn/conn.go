@@ -119,7 +119,6 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 	ready := make(chan struct{})
 	defer c.connected.Store(false)
 
-	// Abort if the server never finishes initialize within readTimeout.
 	initTimer := time.AfterFunc(readTimeout, cancel)
 	defer initTimer.Stop()
 
@@ -301,8 +300,6 @@ func (c *Conn) Send(ctx context.Context, event protocol.Event) error {
 		return nil
 	}
 	c.mu.Lock()
-	// Do not merge into queue[0] while writeLoop is sending it, or popping
-	// queue[0] after SendRaw completes would discard the merged delta.
 	if n := len(c.queue); (n > 1 || (n == 1 && !c.sending)) && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
 		if merged, ok := mergeLiveEvent(c.queue[n-1].event, event); ok {
 			c.queue[n-1].event = &merged

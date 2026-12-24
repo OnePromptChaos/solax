@@ -17,8 +17,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// shell returns a Bash tool call with the status. A completed call printed
-// "ok".
 func shell(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	call := acp.SessionUpdateToolCallUpdate{
 		ToolCallID: acp.ToolCallID(id),
@@ -403,7 +401,6 @@ func TestStagedMessagesUseIDs(t *testing.T) {
 	if len(bs) != 2 || bs[0].key != "user/u1" || bs[1].key != "steps-t1" {
 		t.Fatalf("staged blocks = %+v", bs)
 	}
-	// Task follow-up inputs match by PendingInput.ID even when MessageID is empty.
 	taskEvs := []protocol.Event{
 		event(1, at, protocol.UserMessage("inp_1", "first")),
 		event(2, at, protocol.Running("")),
@@ -553,8 +550,6 @@ func TestUserImageBlocks(t *testing.T) {
 func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 
-	// Reproduces history.patch on a turn where AgentMessage patches MessageStart
-	// in place while AgentThought appends after MessageStart.
 	evs := []protocol.Event{
 		event(1, t0, protocol.UserMessage("u1", "list agents")),
 		event(2, t0, protocol.ThoughtStart("r1")),
@@ -572,7 +567,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("activity after reply = %q, want empty", got)
 	}
 
-	// Thought stays grouped before a subsequent tool call and before the reply.
 	grouped := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r1")),
 		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
@@ -587,7 +581,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("grouped steps = %+v", bs[0].steps)
 	}
 
-	// A follow-up message sent during thinking does not push the thought after it.
 	followUp := []protocol.Event{
 		event(1, t0, protocol.UserMessage("u1", "first")),
 		event(2, t0, protocol.ThoughtStart("r1")),
@@ -600,7 +593,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("follow-up kinds = %v, want %v", got, want)
 	}
 
-	// An orphaned ThoughtStart (for example, pi inline text with no </think>) is pruned.
 	orphan := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("m3")),
 		event(2, t0.Add(time.Second), protocol.AgentMessage("m3", "No tag here.")),
@@ -610,7 +602,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("orphan kinds = %v, want %v", got, want)
 	}
 
-	// An orphaned ThoughtStart before a tool call does not pollute the group key.
 	orphanBeforeTool := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r0")),
 		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
@@ -620,7 +611,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("orphan before tool = %+v", bs)
 	}
 
-	// A null content patch clears an earlier thought and prunes its group.
 	cleared := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r1")),
 		event(2, t0.Add(time.Second), protocol.AgentThought("r1", "draft")),
@@ -677,7 +667,6 @@ func TestTaskBlocksShowsUnreportedRunningWorkerInChronologicalOrder(t *testing.T
 	}, protocol.ChildState(protocol.TaskRunning, ""))
 	sub.Title = optional.Of("Implement backend and frontend changes")
 	evs := []protocol.Event{
-		// Replay emits SubagentUpdate before history events.
 		event(0, t0.Add(time.Minute), sub),
 		event(1, t0, protocol.UserMessage("u1", "dispatch a worker")),
 		event(2, t0.Add(10*time.Second), protocol.AgentMessage("a1", "Dispatching T-115 now.")),

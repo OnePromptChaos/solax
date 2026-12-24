@@ -2,12 +2,11 @@ package files
 
 const maxJumpHistory = 100
 
-// JumpLocation identifies a file position in the global jump history.
 type JumpLocation struct {
 	MachineID string
 	Path      string
-	Line      int // 1-based
-	Col       int // 1-based
+	Line      int
+	Col       int
 	InPanel   bool
 }
 
@@ -19,7 +18,6 @@ func (l JumpLocation) sameSpot(other JumpLocation) bool {
 	return l.MachineID == other.MachineID && l.Path == other.Path && l.Line == other.Line
 }
 
-// JumpStack stores back and forward jump locations for code navigation.
 type JumpStack struct {
 	OnChange func()
 
@@ -27,14 +25,10 @@ type JumpStack struct {
 	forward []JumpLocation
 }
 
-// NewJumpStack returns an empty jump history stack.
 func NewJumpStack() *JumpStack {
 	return &JumpStack{}
 }
 
-// Push records loc in the back history and clears any forward entries.
-// Empty locations are ignored. Consecutive entries at the same machine, path,
-// and line are deduplicated.
 func (j *JumpStack) Push(loc JumpLocation) {
 	if !loc.valid() {
 		return
@@ -53,7 +47,6 @@ func (j *JumpStack) Push(loc JumpLocation) {
 	j.notify()
 }
 
-// Back saves cur to the forward stack and pops the previous jump location.
 func (j *JumpStack) Back(cur JumpLocation) (JumpLocation, bool) {
 	if len(j.back) == 0 {
 		return JumpLocation{}, false
@@ -68,7 +61,6 @@ func (j *JumpStack) Back(cur JumpLocation) (JumpLocation, bool) {
 	return target, true
 }
 
-// Forward saves cur to the back stack and pops the next forward location.
 func (j *JumpStack) Forward(cur JumpLocation) (JumpLocation, bool) {
 	if len(j.forward) == 0 {
 		return JumpLocation{}, false
@@ -83,17 +75,14 @@ func (j *JumpStack) Forward(cur JumpLocation) (JumpLocation, bool) {
 	return target, true
 }
 
-// CanBack reports whether a previous jump location is available.
 func (j *JumpStack) CanBack() bool {
 	return len(j.back) > 0
 }
 
-// CanForward reports whether a forward jump location is available.
 func (j *JumpStack) CanForward() bool {
 	return len(j.forward) > 0
 }
 
-// Clear removes all back and forward jump entries.
 func (j *JumpStack) Clear() {
 	if len(j.back) == 0 && len(j.forward) == 0 {
 		return

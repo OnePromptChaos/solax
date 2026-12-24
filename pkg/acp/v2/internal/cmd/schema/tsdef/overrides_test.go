@@ -55,7 +55,6 @@ func TestTristateOverrides(t *testing.T) {
 	if !schema.Types[0].Type.Fields[0].Tristate {
 		t.Fatal("title not marked tristate")
 	}
-	// Each version checks its own list.
 	if _, err := o.Apply(schema, "v1"); err == nil {
 		t.Fatal("v1 accepted a member it lacks")
 	}

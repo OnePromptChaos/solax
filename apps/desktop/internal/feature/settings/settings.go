@@ -127,7 +127,6 @@ func (p *Page) Reset() {
 	p.profileRev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
-// Open shows the floating Settings modal and selects section when provided.
 func (p *Page) Open(section string) {
 	if section != "" {
 		p.selectSection(section)
@@ -135,7 +134,6 @@ func (p *Page) Open(section string) {
 	p.open.Set(true)
 }
 
-// Toggle opens or closes the floating Settings modal.
 func (p *Page) Toggle() {
 	if p.open.Peek() {
 		p.Close()
@@ -144,19 +142,15 @@ func (p *Page) Toggle() {
 	p.Open("")
 }
 
-// Close hides the floating Settings modal and clears the search query.
 func (p *Page) Close() {
 	p.open.Set(false)
 	p.query.Set("")
 }
 
-// IsOpen reports whether the Settings modal is open, tracking reactive updates.
 func (p *Page) IsOpen() bool { return p.open.Get() }
 
-// PeekOpen reports whether the Settings modal is open without reactive tracking.
 func (p *Page) PeekOpen() bool { return p.open.Peek() }
 
-// Expanded reports whether the Settings modal fills the workbench area.
 func (p *Page) Expanded() bool { return p.expanded.Peek() }
 
 func (p *Page) selectSection(sec string) {
@@ -244,8 +238,6 @@ func (p *Page) View(r *ui.Route) {
 	p.settingsBody(rev, rt, false)
 }
 
-// ModalView renders Settings as a VS Code-style floating centered dialog over
-// the workbench, with an expand toggle that fills the full workbench area.
 func (p *Page) ModalView() {
 	c := ui.Current()
 	winSize := c.Size()
@@ -318,7 +310,6 @@ func (p *Page) ModalView() {
 			}),
 		)
 
-		// Floating Settings header bar: Gear icon + title on left, Expand + Close on right.
 		ui.Row().Key("settings-modal-header").Style(
 			s.Height(42), s.NoShrink(true), s.Padding(0, 10, 0, 16), s.Gap(8), s.Align(s.Center),
 			s.Background(theme.Chrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
@@ -615,7 +606,7 @@ func (p *Page) serverView(rev *ui.Signal[uint64]) {
 		return strings.TrimSpace(p.name.Get()) != "" && strings.TrimSpace(p.server.Get()) != ""
 	}
 	widget.Section("server", widget.SectionSpec{
-		Title: locales.SettingsServer(),
+		Title:   locales.SettingsServer(),
 		Actions: func() { p.connChip(rev) },
 		Footer: func() {
 			widget.Button(locales.SaveConnect(), widget.PrimaryButton, func() bool { return !ready() }, p.save)

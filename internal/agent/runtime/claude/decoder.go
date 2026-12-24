@@ -92,7 +92,6 @@ func (d *Decoder) Busy() bool { return d.turn != "" }
 
 func (d *Decoder) TurnID() string { return d.turn }
 
-// NoteTitle records a normalized session title and returns a session_info_update when it changes.
 func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	title := agent.NormalizeTitle(raw)
 	if title == "" || title == d.title {
@@ -412,7 +411,6 @@ func (d *Decoder) addUsage(u *usage) {
 	})
 }
 
-// cancelOpenCalls ends the tool calls that are still open when the turn stops.
 func (d *Decoder) cancelOpenCalls() []protocol.Event {
 	var out []protocol.Event
 	for _, id := range slices.Sorted(maps.Keys(d.calls)) {

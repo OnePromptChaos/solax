@@ -14,19 +14,17 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
 
-// CodeQuote represents a selected code reference attached to a composer draft.
 type CodeQuote struct {
 	ID        string
 	MachineID string
 	FilePath  string
 	RelPath   string
 	Language  string
-	StartLine int // 1-based inclusive
-	EndLine   int // 1-based inclusive
+	StartLine int
+	EndLine   int
 	Text      string
 }
 
-// DisplayPath returns RelPath when non-empty, or FilePath otherwise.
 func (q CodeQuote) DisplayPath() string {
 	if p := strings.TrimSpace(q.RelPath); p != "" {
 		return p
@@ -34,7 +32,6 @@ func (q CodeQuote) DisplayPath() string {
 	return strings.TrimSpace(q.FilePath)
 }
 
-// Label returns a short chip label with the file basename and optional line range.
 func (q CodeQuote) Label() string {
 	disp := q.DisplayPath()
 	name := disp
@@ -68,7 +65,6 @@ func formatLineSuffix(base string, startLine, endLine int) string {
 	return fmt.Sprintf("%s:%d", base, startLine)
 }
 
-// FormatCodeQuotes renders attached code quotes as fenced Markdown blocks before body.
 func FormatCodeQuotes(quotes []CodeQuote, body string) string {
 	trimmed := strings.TrimSpace(body)
 	if len(quotes) == 0 {
@@ -157,7 +153,6 @@ func quotePreview(text string, maxLines int) string {
 	return out
 }
 
-// CodeQuoteStrip renders a wrapping row of attached code reference chips inside a composer.
 func CodeQuoteStrip(quotes func() []CodeQuote, onOpen func(CodeQuote), onRemove func(id string)) {
 	if quotes == nil {
 		return
@@ -201,7 +196,7 @@ func codeQuoteChip(q CodeQuote, onOpen func(CodeQuote), onRemove func(id string)
 				}),
 			)
 		}
-		openBtn := ui.ButtonBase().Key("quote-open-"+q.ID).Label(label).Tooltip(tip).Style(openAttrs...)
+		openBtn := ui.ButtonBase().Key("quote-open-" + q.ID).Label(label).Tooltip(tip).Style(openAttrs...)
 		if onOpen != nil {
 			openBtn.OnClick(func() { onOpen(q) })
 		}

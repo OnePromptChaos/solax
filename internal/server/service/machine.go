@@ -424,7 +424,6 @@ func prepareLSPMachine(ctx context.Context, a model.Actor, machineID, rawPath st
 	return m.ID, path, nil
 }
 
-// MachineLSPDefinition validates access and queries go-to-definition on a machine.
 func MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	var empty protocol.LSPLocationsResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
@@ -435,7 +434,6 @@ func MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, 
 	return LSPDefinition(ctx, id, req)
 }
 
-// MachineLSPReferences validates access and queries symbol references on a machine.
 func MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	var empty protocol.LSPLocationsResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
@@ -446,7 +444,6 @@ func MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, 
 	return LSPReferences(ctx, id, req)
 }
 
-// MachineLSPImplementation validates access and queries symbol implementations on a machine.
 func MachineLSPImplementation(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	var empty protocol.LSPLocationsResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
@@ -457,7 +454,6 @@ func MachineLSPImplementation(ctx context.Context, a model.Actor, machineID stri
 	return LSPImplementation(ctx, id, req)
 }
 
-// MachineLSPHover validates access and queries hover documentation on a machine.
 func MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
 	var empty protocol.LSPHoverResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
@@ -468,7 +464,6 @@ func MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req p
 	return LSPHover(ctx, id, req)
 }
 
-// MachineLSPSymbols validates access and queries document symbols on a machine.
 func MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
 	var empty protocol.LSPSymbolsResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
@@ -479,7 +474,6 @@ func MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req
 	return LSPSymbols(ctx, id, req)
 }
 
-// MachineLSPDiagnostics validates access and queries file diagnostics on a machine.
 func MachineLSPDiagnostics(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
 	var empty protocol.LSPDiagnosticsResult
 	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)

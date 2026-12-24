@@ -116,9 +116,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	})
 	d.sup = supervisor.New(ctx, supervisor.Config{
 		LookupRuntimes: d.currentRuntimes,
-		Prompt:   func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
-		Plugin:   func(kind protocol.Kind) string { return assets.Plugin(d.assets, kind) },
-		Env:      d.sessionEnv,
+		Prompt:         func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
+		Plugin:         func(kind protocol.Kind) string { return assets.Plugin(d.assets, kind) },
+		Env:            d.sessionEnv,
 		Workspace: workspace.Sources{
 			protocol.WorkspaceLocal:   workspace.Local{Expand: localconfig.ExpandHome},
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},

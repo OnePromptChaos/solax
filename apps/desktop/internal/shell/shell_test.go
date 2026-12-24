@@ -312,7 +312,6 @@ func TestSingleDeduplicatedSettingsTab(t *testing.T) {
 
 func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
 	store := profileStore()
-	// Persist legacy /settings location and tab to confirm SetSettingsHandler strips them cleanly.
 	store.WriteProfile(placeSection, place{
 		Location: route.Settings,
 		Tabs:     []string{route.Settings, route.Projects},
@@ -336,21 +335,18 @@ func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// Opening /settings?section=machines routes to modal without changing location or tabs.
 	sh.Open(route.SettingsSection(route.SettingsMachines))
 	tt.Frame()
 	if !openSig.Peek() || lastSection != route.SettingsMachines || sh.Location() != route.Projects || !slices.Equal(sh.Tabs(), []string{route.Projects}) {
 		t.Fatalf("modal open state mismatch: open=%v sec=%q loc=%q tabs=%q", openSig.Peek(), lastSection, sh.Location(), sh.Tabs())
 	}
 
-	// Opening a non-settings route auto-closes the Settings modal.
 	sh.Open(route.Workflows)
 	tt.Frame()
 	if openSig.Peek() || sh.Location() != route.Workflows {
 		t.Fatalf("opening non-settings route did not auto-close modal: open=%v loc=%q", openSig.Peek(), sh.Location())
 	}
 
-	// settings.open toggles the modal on and off.
 	sh.Run("settings.open")
 	tt.Frame()
 	if !openSig.Peek() {
@@ -1053,7 +1049,6 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 	tt := ui.NewTester(sh.View, 1360, 860)
 	tt.Frame()
 
-	// Normal sh.Open on /file opens in the Right Editor Group without touching Left Group.
 	notesLoc := route.FileTab("mch_1", "/repo/notes.md")
 	sh.Open(notesLoc)
 	tt.Frame()
@@ -1064,7 +1059,6 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 		t.Fatal("sh.Open(/file) unexpectedly opened the right panel")
 	}
 
-	// Open /diff in the Right Editor Group and /file in the Right Detail Panel simultaneously.
 	diffLoc := route.DiffTab("mch_1", "/repo", "app.go", false)
 	fileLoc := route.FileTab("mch_1", "/repo/app.go")
 	sh.OpenInTab(diffLoc)
@@ -1081,7 +1075,6 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 		t.Fatalf("expected /diff in editor group and /file with app.go pill in panel: %q", tt.Texts())
 	}
 
-	// Switch right panel to Files and then back via the app.go mode pill.
 	if err := tt.Click(locales.PanelFiles()); err != nil {
 		t.Fatal(err)
 	}
@@ -1097,7 +1090,6 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 		t.Fatalf("clicking app.go pill failed: editor=%q panel=(%q, %v)", sh.EditorLocation(), loc, shown)
 	}
 
-	// Promote /file from the right panel into the Right Editor Group.
 	if err := tt.Click(locales.PromoteToTab()); err != nil {
 		t.Fatal(err)
 	}
@@ -1147,14 +1139,12 @@ func TestFileTabReusesSlotAcrossLineJumps(t *testing.T) {
 		t.Fatalf("editor=%q main=%q mainTabs=%q, want editor=%q main=/home", sh.EditorLocation(), sh.Location(), sh.Tabs(), fileALine42)
 	}
 
-	// Same path on another machine keeps its own tab slot.
 	sh.Open(fileAOtherMachine)
 	tt.Frame()
 	if want := []string{fileALine42, fileB, fileAOtherMachine}; !slices.Equal(sh.EditorTabs(), want) {
 		t.Fatalf("editor tabs with second machine = %q, want %q", sh.EditorTabs(), want)
 	}
 
-	// Closing with the base file route matches the line-qualified tab.
 	sh.Open(fileALine42)
 	tt.Frame()
 	sh.CloseTab(fileA)
@@ -1172,7 +1162,6 @@ func TestComputeTabRowsPacking(t *testing.T) {
 	tabs := []string{"t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"}
 	widths := []float32{140, 140, 140, 110, 120, 110, 100, 100, 110, 130}
 
-	// Narrow bar packs all 10 tabs cleanly across multiple rows without dropping any.
 	lay := computeTabRows(520, tabs, widths, true)
 	if len(lay.rows) < 2 {
 		t.Fatalf("expected multi-row packing at 520px, got %d row(s): %+v", len(lay.rows), lay.rows)
@@ -1185,19 +1174,16 @@ func TestComputeTabRowsPacking(t *testing.T) {
 		t.Fatalf("packed indices = %v, want 0..9", seen)
 	}
 
-	// Wide bar keeps all tabs on 1 row with room for the trailing '+' button.
 	wide := computeTabRows(2200, tabs, widths, true)
 	if len(wide.rows) != 1 || wide.actionOwnRow {
 		t.Fatalf("expected 1 row with inline action at 2200px: %+v", wide)
 	}
 
-	// When the last row is full, actionOwnRow flips true so '+' never clips.
 	full := computeTabRows(300, []string{"a", "b"}, []float32{140, 140}, true)
 	if len(full.rows) != 1 || !full.actionOwnRow {
 		t.Fatalf("expected actionOwnRow=true when last row is full: %+v", full)
 	}
 
-	// Fallback width (0) produces valid rows containing all tabs.
 	zero := computeTabRows(0, tabs, widths, true)
 	if len(zero.rows) == 0 {
 		t.Fatalf("expected non-empty rows on 0-width fallback: %+v", zero)
@@ -1239,7 +1225,6 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 	tt.SetDark(true)
 	tt.Advance(220 * time.Millisecond)
 
-	// Open a Left Group tab so its trailing '+' button is also rendered.
 	sh.Open(route.Projects)
 	names := []string{
 		"daemon.go",
@@ -1256,12 +1241,10 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 	for _, name := range names {
 		sh.Open(route.FileTab("m1", "/repo/"+name))
 	}
-	// Make a mid-row tab active so inactive tabs appear on both sides.
 	sh.Open(route.FileTab("m1", "/repo/AGENTS.md"))
 	tt.Frame()
 	tt.Frame()
 
-	// All 10 editor tabs must be visible immediately across multiple rows.
 	var minY, maxY float32 = 1e9, -1
 	for _, name := range names {
 		r, ok := tt.Find(name)
@@ -1279,7 +1262,6 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		t.Fatalf("expected 10 editor tabs to wrap onto multiple rows: minY=%.1f maxY=%.1f", minY, maxY)
 	}
 
-	// Left Group trailing '+' button works while Right Editor Group is open.
 	newRect, okNew := tt.Find(locales.ProjectNewSession())
 	if !okNew || newRect.W <= 0 || newRect.X+newRect.W > 1120 {
 		t.Fatalf("left group trailing + button misplaced: rect=%+v", newRect)
@@ -1291,13 +1273,11 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		t.Fatalf("newTabClicks = %d, want 1", newTabClicks)
 	}
 
-	// Right Editor Group trailing Close button sits on or below the last wrapped row.
 	closeGroupRect, okCloseGroup := tt.Find(locales.Close())
 	if !okCloseGroup || closeGroupRect.W <= 0 || closeGroupRect.X+closeGroupRect.W > 1120 || closeGroupRect.Y < maxY-4 {
 		t.Fatalf("editor group close button misplaced: rect=%+v maxY=%.1f", closeGroupRect, maxY)
 	}
 
-	// Locate the inactive tab "daemon.go" and its close button slot.
 	daemonRect, ok := tt.Find("daemon.go")
 	if !ok {
 		t.Fatal("daemon.go tab missing")
@@ -1315,7 +1295,6 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		t.Fatalf("could not locate close button for daemon.go (daemonRect=%+v)", daemonRect)
 	}
 
-	// Helper counting non-uniform pixels inside a rect to verify close-icon visibility.
 	rectContrast := func(r ui.Rect) int {
 		img := tt.Image()
 		x0 := max(int(r.X)+3, img.Bounds().Min.X)
@@ -1338,14 +1317,12 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		return diff
 	}
 
-	// Resting inactive tab must hide its '×' button (zero ink inside close slot).
 	tt.MoveTo(ui.Point{X: 10, Y: 600})
 	tt.Frame()
 	if c := rectContrast(closeRect); c != 0 {
 		t.Fatalf("resting inactive tab close button should be invisible, got %d differing pixels", c)
 	}
 
-	// Hovering the inactive tab label reveals '×' with zero layout shift.
 	tt.MoveTo(ui.Point{X: daemonRect.X + daemonRect.W/2, Y: daemonRect.Y + daemonRect.H/2})
 	tt.Frame()
 	daemonRectHovered, _ := tt.Find("daemon.go")
@@ -1356,7 +1333,6 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		t.Fatalf("expected close icon to appear when hovering inactive tab label")
 	}
 
-	// Moving onto the close button keeps '×' visible and clicking closes daemon.go.
 	tt.MoveTo(ui.Point{X: closeRect.X + closeRect.W/2, Y: closeRect.Y + closeRect.H/2})
 	tt.Frame()
 	if c := rectContrast(closeRect); c == 0 {
@@ -1392,7 +1368,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	defer tt.Close()
 	settle(tt)
 
-	// Open two non-editor tabs on the Left Group.
 	sh.Open(route.Projects)
 	sh.OpenSession("tsk_1")
 	settle(tt)
@@ -1400,7 +1375,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 		t.Fatalf("initial split state: main=%q editor=%q editorTabs=%q", sh.Location(), sh.EditorLocation(), sh.EditorTabs())
 	}
 
-	// Open /file and /diff into the Right Editor Group; Left Group stays undisturbed.
 	fileA := route.FileTab("m1", "/repo/main.go")
 	diffA := route.DiffTab("m1", "/repo", "main.go", false)
 	sh.Open(fileA)
@@ -1418,7 +1392,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 		t.Fatalf("expected OnRoute edge for editor route %q, got %q", fileA, edges)
 	}
 
-	// Opening a second editor tab pushes onto editor history; nav.back / nav.forward navigate editor while active.
 	sh.Open(diffA)
 	settle(tt)
 	if sh.EditorLocation() != diffA || sh.activeGroup.Peek() != groupEditor {
@@ -1435,14 +1408,12 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 		t.Fatalf("nav.forward in editor group: editor=%q", sh.EditorLocation())
 	}
 
-	// tab.close while activeGroup == editor closes the active editor tab, not main.
 	sh.Run("tab.close")
 	settle(tt)
 	if sh.EditorLocation() != fileA || !slices.Equal(sh.EditorTabs(), []string{fileA}) || sh.Location() != route.Task("tsk_1") {
 		t.Fatalf("tab.close in editor: editor=%q tabs=%q main=%q", sh.EditorLocation(), sh.EditorTabs(), sh.Location())
 	}
 
-	// Clicking inside Left Group switches activeGroup back to main without closing Right Editor Group.
 	mainRect, ok := tt.Find("page /tasks/tsk_1")
 	if !ok {
 		t.Fatal("left pane content not found")
@@ -1452,14 +1423,12 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	if sh.activeGroup.Peek() != groupMain {
 		t.Fatalf("clicking left pane set activeGroup=%q, want main", sh.activeGroup.Peek())
 	}
-	// nav.back now navigates main history while keeping Right Editor Group open.
 	sh.Run("nav.back")
 	settle(tt)
 	if sh.Location() != route.Projects || sh.EditorLocation() != fileA {
 		t.Fatalf("nav.back in main group: main=%q editor=%q", sh.Location(), sh.EditorLocation())
 	}
 
-	// Clicking inside Right Editor Group activates it again; Close button collapses the group in 1 click.
 	edRect, ok := tt.Find("page /file")
 	if !ok {
 		t.Fatal("editor pane content not found")
@@ -1480,7 +1449,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 		t.Fatalf("main location changed after CloseEditorGroup: %q", sh.Location())
 	}
 
-	// Closing the last editor tab via CloseTab also auto-collapses the editor group.
 	sh.Open(fileA)
 	settle(tt)
 	sh.CloseTab(fileA)
@@ -1489,7 +1457,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 		t.Fatalf("closing last editor tab did not collapse: editor=%q tabs=%q active=%q", sh.EditorLocation(), sh.EditorTabs(), sh.activeGroup.Peek())
 	}
 
-	// SwitchProfile resets and restores both groups cleanly.
 	sh.Open(fileA)
 	settle(tt)
 	store.SetProfile("other", "http://other.local")
@@ -1503,7 +1470,6 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 }
 
 func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
-	// Verify ratio clamping and responsive split width math.
 	if got := clampEditorRatio(0); got != defaultEditorRatio {
 		t.Fatalf("clampEditorRatio(0) = %v, want %v", got, defaultEditorRatio)
 	}
@@ -1523,7 +1489,6 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 		t.Fatalf("narrow editorWidth(403, 0.70) = %v, want 200 (half-split)", got)
 	}
 
-	// Legacy place with /file active in Location and mixed Tabs migrates cleanly into EditorTabs.
 	fileLoc := route.FileTab("m1", "/repo/main.go")
 	diffLoc := route.DiffTab("m1", "/repo", "main.go", false)
 	taskLoc := route.Task("tsk_7")
@@ -1540,7 +1505,6 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 		t.Fatalf("migrated editor = %q tabs = %q, want %q / [%q %q]", sh.EditorLocation(), sh.EditorTabs(), fileLoc, fileLoc, diffLoc)
 	}
 
-	// Legacy place with only an editor tab falls main back to /home.
 	onlyEditorStore := profileStore()
 	onlyEditorStore.WriteProfile(placeSection, place{
 		Location: fileLoc,
@@ -1551,7 +1515,6 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 		t.Fatalf("only-editor migration: main=%q tabs=%q editor=%q", shOnly.Location(), shOnly.Tabs(), shOnly.EditorLocation())
 	}
 
-	// Dragging editor-resize updates and persists EditorRatio; double-click resets to 0.50.
 	sh.toggleSidebar()
 	sh.Add(Main, route.File, sample("File"))
 	sh.Add(Detail, "/tasks/{id}", sample("Task"))
@@ -1574,13 +1537,11 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 	if dragged <= defaultEditorRatio || dragged > maxEditorRatio {
 		t.Fatalf("ratio after dragging left = %v, want in (%v, %v]", dragged, defaultEditorRatio, maxEditorRatio)
 	}
-	// Reload from store to confirm EditorRatio persisted.
 	reloaded := newShell(store)
 	if reloaded.editorRatio.Peek() != dragged {
 		t.Fatalf("persisted EditorRatio = %v, want %v", reloaded.editorRatio.Peek(), dragged)
 	}
 
-	// Double-clicking the divider resets EditorRatio to 0.50.
 	newW := editorWidth(centerW, dragged)
 	seamX = winW - stagePad - newW - paneGap/2
 	tt.ClickCount(ui.Point{X: seamX, Y: 300}, 2)

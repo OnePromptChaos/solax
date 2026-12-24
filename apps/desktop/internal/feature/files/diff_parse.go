@@ -162,7 +162,6 @@ func parseDiffGitPaths(line string) (oldPath, newPath string) {
 }
 
 func parseHunkHeader(line string) (oldStart, newStart int) {
-	// Format: @@ -oldStart[,oldLen] +newStart[,newLen] @@ ...
 	rest := strings.TrimPrefix(line, "@@ ")
 	end := strings.Index(rest, " @@")
 	if end >= 0 {

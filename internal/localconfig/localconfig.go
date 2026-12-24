@@ -70,16 +70,12 @@ type RuntimeConfig struct {
 
 var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-// ValidRuntimeName reports whether name is a valid runtime identifier.
 func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
 
-// IsZero reports whether c carries no overrides.
 func (c RuntimeConfig) IsZero() bool {
 	return strings.TrimSpace(c.Binary) == "" && strings.TrimSpace(c.Proxy) == "" && len(c.Env) == 0
 }
 
-// Resolve returns the effective configuration for the named runtime, falling
-// back to the default runtimes.proxy when the runtime sets no proxy of its own.
 func (r Runtimes) Resolve(kind string) RuntimeConfig {
 	rc := r.Config[kind]
 	out := RuntimeConfig{
@@ -95,7 +91,6 @@ func (r Runtimes) Resolve(kind string) RuntimeConfig {
 	return out
 }
 
-// Validate checks default and per-runtime proxy and environment settings.
 func (r Runtimes) Validate() error {
 	if err := netproxy.Validate(r.Proxy); err != nil {
 		return fmt.Errorf("runtimes.proxy: %w", err)

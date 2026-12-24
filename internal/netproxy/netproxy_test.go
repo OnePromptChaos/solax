@@ -75,13 +75,13 @@ func TestRedact(t *testing.T) {
 
 func TestBypassHost(t *testing.T) {
 	cases := map[string]string{
-		"":                             "",
-		"http://127.0.0.1:8740":        "127.0.0.1",
-		"https://solax.internal:8443":  "solax.internal",
-		"http://10.0.1.5:8740/api/v1":  "10.0.1.5",
-		"http://[::1]:8740":            "::1",
-		"10.0.1.5:8740":                "10.0.1.5",
-		"://bad":                       "",
+		"":                            "",
+		"http://127.0.0.1:8740":       "127.0.0.1",
+		"https://solax.internal:8443": "solax.internal",
+		"http://10.0.1.5:8740/api/v1": "10.0.1.5",
+		"http://[::1]:8740":           "::1",
+		"10.0.1.5:8740":               "10.0.1.5",
+		"://bad":                      "",
 	}
 	for in, want := range cases {
 		if got := BypassHost(in); got != want {

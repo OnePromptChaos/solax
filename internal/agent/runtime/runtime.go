@@ -17,7 +17,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Options configures the set of agent runtimes constructed for a machine.
 type Options struct {
 	StateDir string
 	Runtimes localconfig.Runtimes

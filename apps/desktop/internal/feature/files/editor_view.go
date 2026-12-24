@@ -12,9 +12,6 @@ import (
 
 const defaultCodeViewKey = "default"
 
-// CodeViewCallbacks groups optional editor and LSP interaction callbacks.
-// Phase 1 uses OnInput (for Vim mode) and ContextMenu; Phase 2 connects
-// OnDefinition, OnHover, and diagnostics directly through editor.State.
 type CodeViewCallbacks struct {
 	OnInput      func(ev editor.InputEvent) bool
 	OnDefinition func(st *editor.State, offset int)
@@ -22,23 +19,20 @@ type CodeViewCallbacks struct {
 	ContextMenu  func(m *ui.Menu)
 }
 
-// CodeViewSpec configures a read-only native code editor pane.
 type CodeViewSpec struct {
-	Key       string            // unique pane instance key, e.g. "file-main#1"
-	Slot      string            // optional logical slot alias, e.g. "file-main" or "diff-side"
-	MachineID string            // remote machine ID so identical paths on different machines reset state
-	FilePath  string            // remote file path for syntax language detection
-	Content   string            // text content
-	Wrap      bool              // soft wrap toggle
-	VimMode   bool              // when true, uses block cursor and disables IME
-	Line      int               // 1-based target line to jump to (0 = no jump)
-	Col       int               // 1-based target column in runes (0 = start of line)
-	JumpSeq   uint64            // increments when caller requests an explicit jump
-	Callbacks CodeViewCallbacks // optional input, LSP, and context menu hooks
+	Key       string
+	Slot      string
+	MachineID string
+	FilePath  string
+	Content   string
+	Wrap      bool
+	VimMode   bool
+	Line      int
+	Col       int
+	JumpSeq   uint64
+	Callbacks CodeViewCallbacks
 }
 
-// CodeViewHost caches and reuses read-only editor states by pane key across
-// frames so scroll position, selection, and syntax state remain stable.
 type CodeViewHost struct {
 	panes map[string]*codeViewPane
 	slots map[string]string
@@ -72,7 +66,6 @@ type codeViewMountKey struct {
 	key string
 }
 
-// NewCodeViewHost returns a new CodeViewHost with an empty pane cache.
 func NewCodeViewHost() *CodeViewHost {
 	return &CodeViewHost{
 		panes: map[string]*codeViewPane{},
@@ -108,8 +101,6 @@ func (h *CodeViewHost) pane(key string) *codeViewPane {
 	return p
 }
 
-// State returns the cached editor.State for key or logical slot, or nil if no
-// pane exists yet.
 func (h *CodeViewHost) State(key string) *editor.State {
 	if h == nil || h.panes == nil {
 		return nil
@@ -126,7 +117,6 @@ func (h *CodeViewHost) State(key string) *editor.State {
 	return nil
 }
 
-// Delete removes a single cached pane and any slot alias referencing it.
 func (h *CodeViewHost) Delete(key string) {
 	if h == nil {
 		return
@@ -140,8 +130,6 @@ func (h *CodeViewHost) Delete(key string) {
 	}
 }
 
-// CursorLocation returns the 1-based line and rune column of the active caret
-// in pane key. It returns ok=false when the pane does not exist.
 func (h *CodeViewHost) CursorLocation(key string) (line, col int, ok bool) {
 	st := h.State(key)
 	if st == nil || st.Buffer == nil {
@@ -159,8 +147,6 @@ func (h *CodeViewHost) CursorLocation(key string) (line, col int, ok bool) {
 	return lineIdx + 1, runeCol + 1, true
 }
 
-// Reset drops all cached editor panes so the next render starts with fresh
-// buffers, selections, and scroll state (for example, on server switch).
 func (h *CodeViewHost) Reset() {
 	if h == nil {
 		return
@@ -174,9 +160,6 @@ func (h *CodeViewHost) Reset() {
 	h.gen.Update(func(n uint64) uint64 { return n + 1 })
 }
 
-// View renders a read-only native code editor configured by spec inside a
-// flexible container. Reactive signals read inside spec are tracked and synced
-// into the retained editor.State without remounting the editor.
 func (h *CodeViewHost) View(spec func() CodeViewSpec) {
 	if h == nil || spec == nil {
 		return
@@ -197,7 +180,6 @@ func (h *CodeViewHost) View(spec func() CodeViewSpec) {
 		}
 	}, nil)
 
-	// Keep the cached editor.State synced before mount and on every tracked update.
 	ui.WatchFunc(snap.Get, func(cur, _ codeViewSnapshot) {
 		h.syncPane(cur)
 	}, nil)
@@ -364,8 +346,6 @@ func runeColToByteCol(line string, runeCol int) int {
 	return len(line)
 }
 
-// codeEditorTheme builds an editor.Theme that aligns with Solax's GitHub and
-// VS Code palettes in both light and dark modes.
 func codeEditorTheme(pal *theme.Palette, base *ui.Theme) *editor.Theme {
 	if base == nil {
 		if pal != nil && pal.Dark {
@@ -407,8 +387,6 @@ func codeEditorTheme(pal *theme.Palette, base *ui.Theme) *editor.Theme {
 	ct.Deleted = pal.Danger
 	ct.Modified = pal.Accent
 
-	// Apply VS Code syntax token hues when using the VS Code palette; GitHub
-	// palettes keep DefaultTheme's Primer Light/Dark syntax token colors.
 	isVSCode := pal.Card == s.Hex("#121314") || pal.Chrome == s.Hex("#fafafd")
 	if isVSCode {
 		tok := func(k editor.TokenKind, hex string) { ct.Tokens[k].Color = s.Hex(hex) }

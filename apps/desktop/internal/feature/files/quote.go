@@ -20,8 +20,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// ActiveChatTarget describes the promptable chat or draft session currently open
-// in the left workbench group for one-click direct code-quote attachment.
 type ActiveChatTarget struct {
 	TaskID       string
 	NewProjectID string
@@ -30,8 +28,6 @@ type ActiveChatTarget struct {
 	Runtime      protocol.Kind
 }
 
-// CodeQuoteHost connects the file viewer's "Add to chat" workflow to project
-// lookup, active-chat detection, recent superchat tracking, and composer attachment.
 type CodeQuoteHost struct {
 	ProjectForFile     func(machineID, filePath string) (protocol.Project, bool)
 	ProjectsForFile    func(machineID, filePath string) []protocol.Project
@@ -66,8 +62,6 @@ type codeQuoteTarget struct {
 	score         int
 }
 
-// SetCodeQuoteHost configures the host callbacks used to attach code snippets
-// from the file viewer to project superchats.
 func (p *Page) SetCodeQuoteHost(h CodeQuoteHost) {
 	p.quoteHost = h
 }
@@ -76,8 +70,6 @@ func (p *Page) canAttachCodeQuote() bool {
 	return p.quoteHost.AttachToTask != nil || p.quoteHost.AttachToNewSession != nil
 }
 
-// extractCodeQuote extracts the active editor selection as a CodeQuote, or falls
-// back to the current cursor line when the selection is empty.
 func extractCodeQuote(st *editor.State, machineID, filePath, relPath string) (widget.CodeQuote, bool) {
 	if st == nil || st.Buffer == nil || filePath == "" {
 		return widget.CodeQuote{}, false
@@ -97,8 +89,6 @@ func extractCodeQuote(st *editor.State, machineID, filePath, relPath string) (wi
 		startLine = startPos.Line + 1
 		endLine = endPos.Line + 1
 		snippet = buf.Slice(startOff, endOff)
-		// Linewise selections ending right after '\n' place endPos at Col 0 of the
-		// following line; clamp EndLine back to the last included line.
 		if endPos.Col == 0 && endPos.Line > startPos.Line {
 			endLine = endPos.Line
 			snippet = strings.TrimSuffix(snippet, "\n")
@@ -334,8 +324,6 @@ func (p *Page) extractPaneQuote(paneKey string) (string, widget.CodeQuote, []pro
 	return resolved, q, projects, true
 }
 
-// addCodeQuoteToActiveOrPick attaches the selection directly to the active
-// left-pane chat when one is open, or opens the target picker modal otherwise.
 func (p *Page) addCodeQuoteToActiveOrPick(paneKey string) {
 	if !p.canAttachCodeQuote() {
 		return
@@ -429,15 +417,12 @@ func (p *Page) buildCodeQuoteTargets(st codeQuotePickerState, query string) []co
 	var fromWorkspace string
 
 	if len(projects) > 0 {
-		// 1. Prefer the primary project's own root superchats strictly when present.
 		eligible = promptableFor(primaryID)
 		if len(eligible) > 0 {
 			if p.quoteHost.RecentSuperchat != nil {
 				recentID = p.quoteHost.RecentSuperchat(primaryID)
 			}
 		} else {
-			// 2. When the primary project has 0 sessions, fall back to the nearest
-			// enclosing workspace project (deepest-first) that has eligible superchats.
 			for _, enc := range projects[1:] {
 				encSessions := promptableFor(enc.ID)
 				if len(encSessions) == 0 {
@@ -634,7 +619,6 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			s.Overflow(s.Clip), theme.Floating(),
 		)
 
-		// Unified compact top header + single recessed quote snippet card.
 		ui.Row().Key("code-quote-header").Style(
 			s.NoShrink(true), s.Padding(11, 10, 8, 14), s.Gap(7), s.Align(s.Center),
 		).Children(func() {
@@ -703,7 +687,6 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			})
 		})
 
-		// Seamless filter input row.
 		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(func() s.Color {
 			return theme.For().Divider.Alpha(0.7)
 		}))
@@ -744,7 +727,6 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			return theme.For().Divider.Alpha(0.45)
 		}))
 
-		// Target superchats list.
 		ui.ScrollView().Key("code-quote-results").Style(s.Grow(1), s.MinHeight(0), s.Padding(6)).Children(func() {
 			ui.Dynamic(func() {
 				st := p.quotePicker.Get()
@@ -822,7 +804,6 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			})
 		})
 
-		// Slim balanced footer: quiet key hints + compact 26px buttons.
 		ui.Row().Key("code-quote-footer").Style(
 			s.Height(38), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
 			s.Background(theme.Panel), s.BorderWidth(1, 0, 0, 0),

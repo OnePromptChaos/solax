@@ -42,14 +42,12 @@ func TestParseAgyModelsCollapsesFamilies(t *testing.T) {
 	if got[0].ID != "gemini-4-neon" || got[0].Name != "Gemini Neon" || !slices.Equal(got[0].Efforts, []string{"low", "medium", "high", "xhigh"}) {
 		t.Fatalf("got[0] = %+v", got[0])
 	}
-	// Base model listed alongside -low keeps both entries separate.
 	if got[1].ID != "gemini-3.5-flash" || len(got[1].Efforts) != 0 {
 		t.Fatalf("got[1] = %+v", got[1])
 	}
 	if got[2].ID != "gemini-3.5-flash-low" || len(got[2].Efforts) != 0 {
 		t.Fatalf("got[2] = %+v", got[2])
 	}
-	// Non-level and single-level entries stay as-is.
 	if got[3].ID != "gemini-pro-orchestrator-neon" || got[3].Name != "Orchestrator (Neon)" {
 		t.Fatalf("got[3] = %+v", got[3])
 	}
@@ -59,7 +57,6 @@ func TestParseAgyModelsCollapsesFamilies(t *testing.T) {
 	if got[5].ID != "claude-opus-5-5" || got[5].Name != "Claude Opus 5.5" || !slices.Equal(got[5].Efforts, []string{"medium", "high"}) {
 		t.Fatalf("got[5] = %+v", got[5])
 	}
-	// Colon gateway variants collapse with or without a base entry.
 	if got[6].ID != "magpie/copilot/gemini-4-neon" || !slices.Equal(got[6].Efforts, []string{"low", "high"}) {
 		t.Fatalf("got[6] = %+v", got[6])
 	}
@@ -67,8 +64,6 @@ func TestParseAgyModelsCollapsesFamilies(t *testing.T) {
 		t.Fatalf("got[7] = %+v", got[7])
 	}
 
-	// Launch resolution: hyphen families pass --model family --effort level;
-	// conflicting leveled ID strips suffix; colon families resolve to family:level.
 	if m, e := cat.resolveLaunch("gemini-4-neon", "xhigh"); m != "gemini-4-neon" || e != "xhigh" {
 		t.Fatalf("resolveLaunch hyphen family = (%q, %q)", m, e)
 	}
@@ -79,7 +74,6 @@ func TestParseAgyModelsCollapsesFamilies(t *testing.T) {
 		t.Fatalf("resolveLaunch colon variant = (%q, %q)", m, e)
 	}
 
-	// Reported init model splits back into family + effort.
 	if m, e := cat.normalizeReported("gemini-4-neon-xhigh", ""); m != "gemini-4-neon" || e != "xhigh" {
 		t.Fatalf("normalizeReported hyphen = (%q, %q)", m, e)
 	}

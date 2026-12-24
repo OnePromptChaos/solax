@@ -27,7 +27,6 @@ type Decoder struct {
 
 func NewDecoder() *Decoder { return &Decoder{} }
 
-// NoteTitle records a normalized session title and returns a session_info_update when it changes.
 func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	title := agent.NormalizeTitle(raw)
 	if title == "" || title == d.title {
@@ -37,7 +36,6 @@ func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
 	return agent.SessionTitle(title)
 }
 
-// ResetTitle clears the last observed session title after a session reset.
 func (d *Decoder) ResetTitle() { d.title = "" }
 
 func (d *Decoder) NotePrompt(id, text string) {
@@ -253,8 +251,6 @@ type item struct {
 	Query     string          `json:"query"`
 }
 
-// update maps a native item to an ACP update. done tells whether the item
-// completed or only started.
 func update(it item, done bool) (acp.SessionUpdate, bool) {
 	switch it.Type {
 	case "agentMessage":

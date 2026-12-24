@@ -26,24 +26,24 @@ type fileTarget struct {
 }
 
 type fileHeaderSnap struct {
-	machineID    string
-	machineName  string
-	online       bool
-	filePath     string
-	absPath      string
-	docKind      string
-	mimeType     string
-	size         int64
-	permissions  string
-	hasMeta      bool
-	hasContent   bool
-	mdPreviewOn  bool
-	canBack      bool
-	canForward   bool
-	hasDiff      bool
-	diffRoot     string
-	diffRel      string
-	diffStaged   bool
+	machineID     string
+	machineName   string
+	online        bool
+	filePath      string
+	absPath       string
+	docKind       string
+	mimeType      string
+	size          int64
+	permissions   string
+	hasMeta       bool
+	hasContent    bool
+	mdPreviewOn   bool
+	canBack       bool
+	canForward    bool
+	hasDiff       bool
+	diffRoot      string
+	diffRel       string
+	diffStaged    bool
 	diagErrors    int
 	diagWarnings  int
 	diagInfo      int
@@ -86,8 +86,6 @@ func parsePositiveQuery(v string) int {
 }
 
 func (p *Page) FileView(r *ui.Route) {
-	// Drop backgrounded main file pages when leaving /file so kept-alive router
-	// pages never hold extra editors or compete over file state.
 	r.KeepAlive(false)
 	remRev := widget.Track(p.rem)
 	c := ui.Current()
@@ -201,7 +199,6 @@ func (p *Page) FileView(r *ui.Route) {
 				isMD := isMarkdownPath(snap.filePath) && snap.docKind == "text"
 				isCode := snap.docKind == "text" && (!isMarkdownPath(snap.filePath) || !snap.mdPreviewOn)
 
-				// Quiet VS Code-style single-row breadcrumb + borderless ghost action bar.
 				ui.Row().Key("file-header").Style(
 					s.MinHeight(28), s.Padding(2, 10), s.Gap(6),
 					s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
@@ -481,8 +478,6 @@ func fileMetadataTooltip(snap fileHeaderSnap) string {
 	return path + "\n" + strings.Join(parts, " · ")
 }
 
-// compactPathCrumbs keeps the trailing parent folders and filename visible so
-// deep remote paths never push the file name off-screen.
 func compactPathCrumbs(crumbs []pathCrumb, maxItems int) []pathCrumb {
 	if maxItems < 1 || len(crumbs) <= maxItems {
 		return crumbs
@@ -700,8 +695,6 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 		}
 	})
 
-	// Conditional offline/truncated notice stays reactive in its own strip so
-	// the native code editor below never remounts on unrelated rev updates.
 	ui.Dynamic(func() {
 		snap := noticeSnap.Get()
 		if !snap.show {
@@ -863,7 +856,7 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 }
 
 func diagSummaryChip(key, label, display string, mark widget.Mark, onClick func()) {
-	ui.ButtonBase().Key(key).Label(label).Tooltip(label + " — " + locales.FilesLspDiagnostics()).Style(
+	ui.ButtonBase().Key(key).Label(label).Tooltip(label+" — "+locales.FilesLspDiagnostics()).Style(
 		s.Padding(2, 6), s.Radius(5), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()

@@ -350,13 +350,10 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 	is(t, err, nil)
 	pubID := protocol.PublicSessionID("task", root.ID)
 
-	// Runtime reports model="zai/glm-5.4" and effort="max" at seq=2.
 	ev := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
 	ev.SessionID, ev.Seq = acp.SessionID(root.SessionID), 2
 	is(t, service.SessionEvent(ctx, m.ID, ev), nil)
 
-	// Override model while stopped, then reset model to empty (""):
-	// stale runtime model at seq=2 is invalidated, while runtime effort="max" stays intact.
 	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "opus")
 	is(t, err, nil)
 	opts, err := service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
@@ -368,7 +365,6 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("after model reset: effort=%q meta=%+v ok=%v (want preserved runtime effort max)", ef, eMeta, ok)
 	}
 
-	// A fresher runtime event at seq=3 supersedes model_seq=2.
 	ev2 := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
 	ev2.SessionID, ev2.Seq = acp.SessionID(root.SessionID), 3
 	is(t, service.SessionEvent(ctx, m.ID, ev2), nil)
@@ -381,8 +377,6 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("after fresh runtime event: model=%q, want zai/glm-5.4", mv)
 	}
 
-	// Live session forwards resolved effective value to SetSessionConfig hook:
-	// ErrInvalid aborts DB write; ErrUnsupported still persists override for next start.
 	ses, err := model.Read.GetSession(ctx, root.SessionID)
 	is(t, err, nil)
 	ses.Live = true
@@ -444,7 +438,6 @@ func TestACPSetupInitialModelAndEffort(t *testing.T) {
 	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
 	is(t, err, nil)
 
-	// Workflows reject model or effort overrides.
 	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{
 		Kind: "workflow", Source: "export async function run() {}", Model: "gemini-4-neon",
 	})

@@ -20,24 +20,18 @@ const (
 	maxInlineDiffBytes   = 2000
 )
 
-// byteRange marks a half-open UTF-8 byte span [start, end) inside one line.
 type byteRange struct {
 	start int
 	end   int
 }
 
-// diffFileTokens stores pre-tokenized syntax runs for one parsed diff file.
 type diffFileTokens struct {
-	lang *syntax.Language
-	// lineTokens stores tokens for unified view indexed by diffFile.lines.
+	lang       *syntax.Language
 	lineTokens [][]syntax.Token
-	// oldTokens stores old-side tokens for context and deleted lines.
-	oldTokens [][]syntax.Token
-	// newTokens stores new-side tokens for context and added lines.
-	newTokens [][]syntax.Token
+	oldTokens  [][]syntax.Token
+	newTokens  [][]syntax.Token
 }
 
-// diffCellHighlight stores syntax tokens and inline diff ranges for one code cell.
 type diffCellHighlight struct {
 	toks   []syntax.Token
 	inline []byteRange
@@ -101,8 +95,6 @@ func resolveDiffLanguage(f diffFile) *syntax.Language {
 	return nil
 }
 
-// tokenizeDiffFile tokenizes old-side and new-side lines of f with independent
-// lexer states, resetting both states at each hunk boundary.
 func tokenizeDiffFile(f diffFile) diffFileTokens {
 	lang := resolveDiffLanguage(f)
 	if lang == nil || lang.Tokenizer == nil || f.binary || len(f.lines) == 0 {
@@ -120,11 +112,9 @@ func tokenizeDiffFile(f diffFile) diffFileTokens {
 	for i, dl := range f.lines {
 		switch dl.kind {
 		case diffLineHunk:
-			// Hunks skip omitted lines, so start each hunk in the initial state.
 			oldState = 0
 			newState = 0
 		case diffLineMeta:
-			// Metadata lines do not belong to either version of the file.
 		case diffLineContext:
 			if len(dl.text) > maxTokenizeLineBytes {
 				oldState, newState = 0, 0
@@ -167,9 +157,6 @@ func tokenizeDiffFile(f diffFile) diffFileTokens {
 	return out
 }
 
-// inlineDiffRanges computes word-aware changed byte spans for a paired deleted
-// and added line. It runs in O(n) time and keeps all offsets on UTF-8 rune
-// boundaries.
 func inlineDiffRanges(oldText, newText string) (oldRanges, newRanges []byteRange) {
 	if oldText == newText || oldText == "" || newText == "" {
 		return nil, nil
@@ -199,7 +186,6 @@ func inlineDiffRanges(oldText, newText string) (oldRanges, newRanges []byteRange
 		newEnd -= w2
 	}
 
-	// Snap the start back to an identifier boundary when a word was split.
 	if prefix > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(oldText[:prefix])
 		if isIdentRune(prev) && (startsWithIdent(oldText[prefix:oldEnd]) || startsWithIdent(newText[prefix:newEnd])) {
@@ -213,7 +199,6 @@ func inlineDiffRanges(oldText, newText string) (oldRanges, newRanges []byteRange
 		}
 	}
 
-	// Snap the end forward to an identifier boundary when a word was split.
 	if oldEnd < len(oldText) && newEnd < len(newText) {
 		next, _ := utf8.DecodeRuneInString(oldText[oldEnd:])
 		if isIdentRune(next) && (endsWithIdent(oldText[prefix:oldEnd]) || endsWithIdent(newText[prefix:newEnd])) {
@@ -228,7 +213,6 @@ func inlineDiffRanges(oldText, newText string) (oldRanges, newRanges []byteRange
 		}
 	}
 
-	// Skip inline highlight when the two lines share no non-space context.
 	if strings.TrimSpace(oldText[:prefix]) == "" && strings.TrimSpace(oldText[oldEnd:]) == "" {
 		return nil, nil
 	}
@@ -265,7 +249,6 @@ func isIdentRune(r rune) bool {
 	if r < 128 {
 		return false
 	}
-	// Keep each CJK character as its own boundary so Chinese edits stay tight.
 	if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
 		return false
 	}
@@ -418,8 +401,6 @@ func appendInt(dst []byte, n int) []byte {
 	return append(dst, tmp[i:]...)
 }
 
-// codeLineSpans merges syntax tokens and inline diff background ranges into
-// ui.Span runs. Concatenating the returned Span.Text values always equals line.
 func codeLineSpans(line string, toks []syntax.Token, inline []byteRange, inlineBg s.Color, edTheme *editor.Theme) []ui.Span {
 	n := len(line)
 	if n == 0 {

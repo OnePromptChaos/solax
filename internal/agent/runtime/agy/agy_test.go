@@ -272,13 +272,11 @@ func TestBuildArgsIncludesEffortAndSetConfigRespawns(t *testing.T) {
 		}
 	}
 
-	// Run one turn to capture native conversation ID "conv-fake".
 	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("first", "in_1")}); err != nil {
 		t.Fatal(err)
 	}
 	waitTurnEnd(false)
 
-	// Change model and effort while idle; next turn respawns with --conversation conv-fake and new flags.
 	cfg := sess.(agent.Configurable)
 	if got, err := cfg.SetConfig(ctx, "model", "m2"); err != nil || got.Model != "m2" || got.Effort != "low" {
 		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
@@ -321,7 +319,6 @@ func TestAgyConversationSummariesDBLookupAndRetry(t *testing.T) {
 	}
 	defer db.Close()
 
-	// Verify read-only query returns empty when untitled, and title once populated.
 	if got, err := queryConversationTitleDB(t.Context(), dbPath, "conv-fake"); err != nil || got != "" {
 		t.Fatalf("initial DB lookup = (%q, %v), want empty", got, err)
 	}
@@ -405,7 +402,6 @@ func TestAgyTitleLookupResetGenerationGuard(t *testing.T) {
 		t.Fatal("timed out waiting for first lookup to start")
 	}
 
-	// Reset while the first lookup is still unwinding, then start a new turn.
 	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "in_2")}); err != nil {
 		t.Fatal(err)
 	}

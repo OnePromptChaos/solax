@@ -107,17 +107,16 @@ func TestFileTabAt(t *testing.T) {
 	if m, p, line, col, ok := ParseFileTabAt(locFull); !ok || m != "m1" || p != "/repo/dir with space/a#1?x=2.go" || line != 42 || col != 7 {
 		t.Fatalf("ParseFileTabAt(%q) = (%q, %q, %d, %d, %v)", locFull, m, p, line, col, ok)
 	}
-	// ParseFileTab stays backwards-compatible when line and col are present.
 	if m, p, ok := ParseFileTab(locFull); !ok || m != "m1" || p != "/repo/dir with space/a#1?x=2.go" {
 		t.Fatalf("ParseFileTab(%q) = (%q, %q, %v)", locFull, m, p, ok)
 	}
 
 	for _, tc := range []struct {
-		loc         string
-		machine     string
-		path        string
-		line, col   int
-		ok          bool
+		loc       string
+		machine   string
+		path      string
+		line, col int
+		ok        bool
 	}{
 		{"/file", "", "", 0, 0, true},
 		{"/file?machine=m1&path=/a.go&line=abc&col=-5", "m1", "/a.go", 0, 0, true},

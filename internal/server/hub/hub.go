@@ -546,7 +546,6 @@ func callLSP[T any](ctx context.Context, h *Hub, machineID, method, rawPath stri
 	return out, nil
 }
 
-// LSPDefinition queries go-to-definition results from a connected machine.
 func (h *Hub) LSPDefinition(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPDefinition, req.Path, func(path string) any {
 		req.Path = path
@@ -554,7 +553,6 @@ func (h *Hub) LSPDefinition(ctx context.Context, machineID string, req protocol.
 	})
 }
 
-// LSPReferences queries symbol references from a connected machine.
 func (h *Hub) LSPReferences(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPReferences, req.Path, func(path string) any {
 		req.Path = path
@@ -562,7 +560,6 @@ func (h *Hub) LSPReferences(ctx context.Context, machineID string, req protocol.
 	})
 }
 
-// LSPImplementation queries symbol implementations from a connected machine.
 func (h *Hub) LSPImplementation(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPImplementation, req.Path, func(path string) any {
 		req.Path = path
@@ -570,7 +567,6 @@ func (h *Hub) LSPImplementation(ctx context.Context, machineID string, req proto
 	})
 }
 
-// LSPHover queries hover documentation from a connected machine.
 func (h *Hub) LSPHover(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
 	return callLSP[protocol.LSPHoverResult](ctx, h, machineID, acprpc.LSPHover, req.Path, func(path string) any {
 		req.Path = path
@@ -578,7 +574,6 @@ func (h *Hub) LSPHover(ctx context.Context, machineID string, req protocol.LSPPo
 	})
 }
 
-// LSPSymbols queries document symbols from a connected machine.
 func (h *Hub) LSPSymbols(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
 	return callLSP[protocol.LSPSymbolsResult](ctx, h, machineID, acprpc.LSPDocumentSymbols, req.Path, func(path string) any {
 		req.Path = path
@@ -586,7 +581,6 @@ func (h *Hub) LSPSymbols(ctx context.Context, machineID string, req protocol.LSP
 	})
 }
 
-// LSPDiagnostics queries file diagnostics from a connected machine.
 func (h *Hub) LSPDiagnostics(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
 	return callLSP[protocol.LSPDiagnosticsResult](ctx, h, machineID, acprpc.LSPDiagnostics, req.Path, func(path string) any {
 		req.Path = path
@@ -694,8 +688,6 @@ func (h *Hub) SetConfigOption(ctx context.Context, machineID, sessionID, configI
 	return res.ConfigOptions, nil
 }
 
-// SyncConfig reconciles desired model and effort onto an already-live daemon
-// session when the live state is unknown (such as after reconnect) or drifted.
 func (h *Hub) SyncConfig(ctx context.Context, machineID, sessionID, model, effort string, syncModel, syncEffort bool) error {
 	c, err := h.connection(machineID)
 	if err != nil {

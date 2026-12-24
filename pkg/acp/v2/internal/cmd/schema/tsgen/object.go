@@ -1,5 +1,3 @@
-// Emission of object types as Go structs.
-
 package tsgen
 
 import (
@@ -9,10 +7,6 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsdef"
 )
 
-// structType emits a struct declaration, omitting the JSON member named skip
-// (used for union discriminators that are implied by the Go type). A struct
-// with a union field decodes it itself, so that a plain json.Unmarshal
-// works; a variant with a skipped tag does so in its own decoder.
 func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 	if len(t.Fields) == 0 {
 		expr, err := g.expr(t, name+"Value")
@@ -49,8 +43,6 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		}
 		tag := f.Name
 		text := fieldDoc(f.Comment)
-		// The extensibility spec reserves _meta on every message; one shared
-		// type gives it Set/Get helpers in every version.
 		meta := func() {
 			if f.Name == "_meta" && expr == "map[string]jsontext.Value" {
 				expr, g.usesMeta = "Meta", true
@@ -59,15 +51,10 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		}
 		if f.Tristate {
 			meta()
-			// Absent and null mean different things here, which no Go
-			// zero value can carry for both.
 			g.write("%s%s optional.Value[%s] `json:%q`\n", comment(text), field, expr, tag+",omitzero")
 			continue
 		}
 		if f.Optional {
-			// omitzero already distinguishes nil collections from empty ones, so
-			// optional slices and maps do not need a pointer. Optional null and
-			// absence share the nil representation.
 			if collection(strings.TrimPrefix(expr, "*")) || kind != noUnion {
 				expr = strings.TrimPrefix(expr, "*")
 			} else if !strings.HasPrefix(expr, "*") && expr != "jsontext.Value" {
@@ -97,8 +84,6 @@ func (g *generator) structType(name string, t *tsdef.Type, skip string) error {
 		}
 	}
 	if len(fixed) > 0 {
-		// The literal members are part of the wire shape, so a zero value still
-		// encodes as this type and raw-union constructors need no splicing.
 		set := strings.Join(fixed, "")
 		g.write("// MarshalJSONTo encodes v with its literal members fixed.\n")
 		g.write("func (v %s) MarshalJSONTo(enc *jsontext.Encoder) error { %stype plain %s; return json.MarshalEncode(enc, plain(v)) }\n", name, set, name)

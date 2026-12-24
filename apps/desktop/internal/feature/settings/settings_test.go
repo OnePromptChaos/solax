@@ -111,13 +111,11 @@ func TestSectionsAndPanels(t *testing.T) {
 		t.Fatalf("the title was not read again: %q", tt.Texts())
 	}
 
-	// Switch to embedded Bots panel via TOC.
 	click(t, tt, locales.NavBots())
 	if !tt.HasText("bots embedded panel") {
 		t.Fatalf("TOC did not open bots panel: %q", tt.Texts())
 	}
 
-	// Search filters TOC and jumps to matching panel.
 	click(t, tt, locales.SettingsSearchPlaceholder())
 	tt.Type("persona")
 	tt.Frame()
@@ -272,7 +270,6 @@ func TestModalViewOpenExpandSearchAndClose(t *testing.T) {
 		t.Fatalf("Open(bots) failed: open=%v selected=%d texts=%q", p.PeekOpen(), selectedBots, tt.Texts())
 	}
 
-	// Expand fills workbench between modalTopInset and modalBottomInset.
 	click(t, tt, locales.SettingsExpand())
 	if !p.Expanded() {
 		t.Fatal("expected modal expanded after click")
@@ -281,19 +278,16 @@ func TestModalViewOpenExpandSearchAndClose(t *testing.T) {
 	if wExp != 1280-2*modalSideInset || hExp != 860-modalTopInset-modalBottomInset {
 		t.Fatalf("expanded dimensions = (%v, %v), want (%v, %v)", wExp, hExp, 1280-2*modalSideInset, 860-modalTopInset-modalBottomInset)
 	}
-	// Narrow window clamps safely without overflowing.
 	wSmall, hSmall := modalDimensions(ui.Size{Width: 500, Height: 400}, false)
 	if wSmall > 500-32 || hSmall > 400-32 {
 		t.Fatalf("narrow window dimensions overflowed: (%v, %v)", wSmall, hSmall)
 	}
 
-	// Restore returns to floating mode.
 	click(t, tt, locales.SettingsRestore())
 	if p.Expanded() {
 		t.Fatal("expected modal restored after click")
 	}
 
-	// Query clears on Close via Escape.
 	click(t, tt, locales.SettingsSearchPlaceholder())
 	tt.Type("persona")
 	tt.Frame()
@@ -306,7 +300,6 @@ func TestModalViewOpenExpandSearchAndClose(t *testing.T) {
 		t.Fatalf("Escape did not close and clear query: open=%v query=%q", p.PeekOpen(), p.query.Peek())
 	}
 
-	// Toggle opens and closes cleanly.
 	p.Toggle()
 	tt.Frame()
 	if !p.PeekOpen() {

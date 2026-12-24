@@ -8,10 +8,6 @@ import (
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 )
 
-// Lifecycle reports a change of the native session that ACP has no session
-// update for: it started, changed, was replaced or exited. It is encoded as a
-// custom session update; ACP reserves tags that start with "_" for such
-// updates.
 type Lifecycle struct {
 	Kind     LifecycleKind `json:"-"`
 	Ref      *SessionRef   `json:"ref,omitzero"`
@@ -19,7 +15,6 @@ type Lifecycle struct {
 	Reason   string        `json:"reason,omitzero"`
 }
 
-// LifecycleKind is the tag of a Lifecycle update.
 type LifecycleKind string
 
 const (
@@ -42,7 +37,6 @@ func (l Lifecycle) Update() acp.SessionUpdate {
 	return acp.SessionUpdateCustom{SessionUpdate: string(l.Kind), AdditionalProperties: members}
 }
 
-// LifecycleOf returns the Lifecycle in u, and false if u is not one.
 func LifecycleOf(u acp.SessionUpdate) (Lifecycle, bool) {
 	c, ok := u.(acp.SessionUpdateCustom)
 	if !ok || !strings.HasPrefix(c.SessionUpdate, lifecyclePrefix) {

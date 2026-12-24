@@ -1087,8 +1087,6 @@ func TestDesktopLiveSessionConfigRecyclesOnUnsupported(t *testing.T) {
 		return idle && len(r.fake.Starts()) == 1
 	})
 
-	// Switching model when live SetConfig is unsupported recycles the idle session
-	// so the next prompt resumes with the new model instead of running the old one.
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: session, ConfigID: "model", Value: "switched-model",
 	}); err != nil {
@@ -1169,8 +1167,6 @@ func TestDesktopDeliveryReconcilesDriftedLiveConfig(t *testing.T) {
 		return idle && len(r.fake.Starts()) == 1
 	})
 
-	// First SetConfigOption call fails transiently with ErrUnavailable on the live daemon;
-	// delivery must reconcile the drifted model before executing the next prompt.
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: session, ConfigID: "model", Value: "reconciled-model",
 	}); err != nil {

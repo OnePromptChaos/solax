@@ -35,11 +35,9 @@ func TestPinnedSDKGeneration(t *testing.T) {
 	if err := run(append(args, "-check")); err != nil {
 		t.Fatal(err)
 	}
-	// Every checked-in schema file, and no other, is the generator's output.
 	if err := run([]string{"-source", source, "-out", "../../..", "-check"}); err != nil {
 		t.Fatal(err)
 	}
-	// A second run leaves unchanged files alone.
 	unchanged := filepath.Join(output, "enums.gen.go")
 	past := time.Unix(1_000_000_000, 0)
 	if err := os.Chtimes(unchanged, past, past); err != nil {
@@ -99,10 +97,6 @@ func TestNoPartialOutputOnParseFailure(t *testing.T) {
 	}
 }
 
-// TestTristateMatchesRustSchema checks overrides.toml's tristate lists against
-// the members the protocol's Rust schema declares MaybeUndefined, when the
-// reference checkout is present. Raw JSON members (Value) keep null on their
-// own and are not listed.
 func TestTristateMatchesRustSchema(t *testing.T) {
 	src := "../../../reference/agent-client-protocol/agent-client-protocol-schema/src"
 	if _, err := os.Stat(src); err != nil {
@@ -149,7 +143,6 @@ func TestTristateMatchesRustSchema(t *testing.T) {
 	}
 }
 
-// camel turns a Rust snake_case member into its serde camelCase name.
 func camel(s string) string {
 	parts := strings.Split(s, "_")
 	for i := 1; i < len(parts); i++ {

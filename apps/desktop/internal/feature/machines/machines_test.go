@@ -39,8 +39,6 @@ type harness struct {
 	tt *ui.Tester
 }
 
-// open shows the page at loc. Pages of other features open as text, so a
-// test can see where a click went.
 func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 	t.Helper()
 	h := &harness{}

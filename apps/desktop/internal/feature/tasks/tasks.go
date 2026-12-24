@@ -63,12 +63,10 @@ func (p *Page) Reset() {
 	p.stopSeq.Update(func(n int) int { return n + 1 })
 }
 
-// SetOpenTab registers a handler for opening referenced files in a workbench tab.
 func (p *Page) SetOpenTab(fn func(loc string)) {
 	p.openTab = fn
 }
 
-// SetOnOpenTask registers a callback invoked when a task view becomes active.
 func (p *Page) SetOnOpenTask(fn func(taskID string)) {
 	p.onOpenTask = fn
 }
@@ -86,7 +84,6 @@ func (p *Page) ensureDraft(taskID string) *composerState {
 	return d
 }
 
-// AttachQuote adds a code reference to a task composer draft, skipping exact duplicates.
 func (p *Page) AttachQuote(taskID string, q widget.CodeQuote) {
 	if taskID == "" {
 		return

@@ -205,7 +205,6 @@ func TestSendPreservesChunksWhileHeadInFlight(t *testing.T) {
 		t.Fatal("first write did not start")
 	}
 
-	// Send additional chunks while queue[0] is in flight.
 	for i, part := range []string{"ui-1815` ", "本地 `8", "bb3110`"} {
 		if err := c.Send(ctx, chunk(uint64(i+2), part)); err != nil {
 			t.Fatal(err)
@@ -306,7 +305,6 @@ func TestWriteLoopFailureClearsSendingState(t *testing.T) {
 	_ = pw.Close()
 	<-served
 
-	// After a failed write, queue[0] is no longer in flight and may coalesce with new chunks.
 	ev2 := protocol.NewEvent("turn_1", protocol.MessageChunk("msg_1", "b"))
 	ev2.SessionID, ev2.Seq = "ses_1", 2
 	if err := c.Send(ctx, ev2); err != nil {

@@ -26,7 +26,6 @@ const (
 	maxPreviewRunes     = 200
 )
 
-// Options configures a Manager instance.
 type Options struct {
 	ConfigPath      string
 	IdleTimeout     time.Duration
@@ -52,7 +51,6 @@ type pendingClient struct {
 	err  error
 }
 
-// Manager pools language server child processes by workspace root and language.
 type Manager struct {
 	cfg             Config
 	diagWaitTimeout time.Duration
@@ -71,7 +69,6 @@ type Manager struct {
 	reapDone chan struct{}
 }
 
-// NewManager creates a language server manager with lazy process pooling.
 func NewManager(opts Options) *Manager {
 	log := opts.Log
 	if log == nil {
@@ -109,7 +106,6 @@ func NewManager(opts Options) *Manager {
 	return m
 }
 
-// Definition finds target definitions for a symbol at the requested position.
 func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	if err := validatePositionRequest(req); err != nil {
 		return protocol.LSPLocationsResult{}, err
@@ -135,7 +131,6 @@ func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionReques
 	return out, err
 }
 
-// References finds all references to a symbol at the requested position.
 func (m *Manager) References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	if err := validatePositionRequest(req); err != nil {
 		return protocol.LSPLocationsResult{}, err
@@ -161,7 +156,6 @@ func (m *Manager) References(ctx context.Context, req protocol.LSPPositionReques
 	return out, err
 }
 
-// Implementation finds implementations of a symbol at the requested position.
 func (m *Manager) Implementation(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 	if err := validatePositionRequest(req); err != nil {
 		return protocol.LSPLocationsResult{}, err
@@ -187,7 +181,6 @@ func (m *Manager) Implementation(ctx context.Context, req protocol.LSPPositionRe
 	return out, err
 }
 
-// Hover returns hover documentation for a symbol at the requested position.
 func (m *Manager) Hover(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
 	if err := validatePositionRequest(req); err != nil {
 		return protocol.LSPHoverResult{}, err
@@ -213,7 +206,6 @@ func (m *Manager) Hover(ctx context.Context, req protocol.LSPPositionRequest) (p
 	return out, err
 }
 
-// DocumentSymbols returns the outline symbol tree for a document.
 func (m *Manager) DocumentSymbols(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
 	if err := validateDocumentRequest(req); err != nil {
 		return protocol.LSPSymbolsResult{}, err
@@ -238,7 +230,6 @@ func (m *Manager) DocumentSymbols(ctx context.Context, req protocol.LSPDocumentR
 	return out, err
 }
 
-// Diagnostics returns cached or pulled diagnostics for a document.
 func (m *Manager) Diagnostics(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
 	if err := validateDocumentRequest(req); err != nil {
 		return protocol.LSPDiagnosticsResult{}, err
@@ -263,14 +254,12 @@ func (m *Manager) Diagnostics(ctx context.Context, req protocol.LSPDocumentReque
 	return out, err
 }
 
-// ActiveCount returns the number of pooled language server processes.
 func (m *Manager) ActiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.clients)
 }
 
-// Close shuts down all running language server processes and stops idle reaping.
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	if m.closed {
@@ -554,8 +543,6 @@ func validatePath(path string) error {
 	return nil
 }
 
-// findWorkspaceRoot locates the nearest parent directory matching the ordered root markers.
-// It falls back to the file's parent directory when no marker exists.
 func findWorkspaceRoot(filePath string, markers []string) string {
 	startDir := filepath.Clean(filepath.Dir(filePath))
 	for _, marker := range markers {
@@ -574,7 +561,6 @@ func findWorkspaceRoot(filePath string, markers []string) string {
 	return startDir
 }
 
-// pathToURI converts an absolute OS file path to a file:// URI.
 func pathToURI(path string) string {
 	slash := filepath.ToSlash(filepath.Clean(path))
 	if !strings.HasPrefix(slash, "/") {
@@ -583,7 +569,6 @@ func pathToURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: slash}).String()
 }
 
-// uriToPath converts a file:// URI to an OS file path.
 func uriToPath(rawURI string) (string, bool) {
 	u, err := url.Parse(rawURI)
 	if err != nil || !strings.EqualFold(u.Scheme, "file") {
@@ -606,7 +591,6 @@ func isASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
-// populateLocationPreviews fills each location's Preview with the trimmed line at Range.Start.Line.
 func populateLocationPreviews(locs []protocol.LSPLocation) {
 	if len(locs) == 0 {
 		return

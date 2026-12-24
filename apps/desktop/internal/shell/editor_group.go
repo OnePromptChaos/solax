@@ -30,9 +30,6 @@ func clampEditorRatio(r float32) float32 {
 	return min(max(r, minEditorRatio), maxEditorRatio)
 }
 
-// editorWidth returns the pixel width of the Right Editor Group inside centerW.
-// Both split panes keep at least minSplitPaneWidth when centerW allows, or split
-// evenly when centerW is narrow.
 func editorWidth(centerW, ratio float32) float32 {
 	if centerW <= paneGap {
 		return 0
@@ -45,7 +42,6 @@ func editorWidth(centerW, ratio float32) float32 {
 	return min(max(wanted, minSplitPaneWidth), avail-minSplitPaneWidth)
 }
 
-// editorGroup holds the router and tab strip of the Right Editor Group.
 type editorGroup struct {
 	router *ui.Signal[*ui.Router]
 	tabs   *ui.Signal[[]string]
@@ -90,16 +86,12 @@ func (g *editorGroup) clear() {
 	g.gen.Update(func(n int) int { return n + 1 })
 }
 
-// EditorTabs returns a copy of the tabs open in the Right Editor Group.
 func (sh *Shell) EditorTabs() []string { return slices.Clone(sh.editor.tabs.Peek()) }
 
-// EditorLocation returns the active route of the Right Editor Group without tracking.
 func (sh *Shell) EditorLocation() string { return sh.editor.peekLocation() }
 
-// EditorLocationTracked returns the active route of the Right Editor Group reactively.
 func (sh *Shell) EditorLocationTracked() string { return sh.editor.location() }
 
-// CloseEditorGroup closes all tabs in the Right Editor Group and collapses it.
 func (sh *Shell) CloseEditorGroup() {
 	if !sh.editor.peekHasTabs() && sh.editor.router.Peek() == nil {
 		sh.activeGroup.Set(groupMain)

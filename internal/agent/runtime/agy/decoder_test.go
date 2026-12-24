@@ -103,7 +103,6 @@ func TestDecodeTitleEvents(t *testing.T) {
 		t.Fatalf("title = %q", got)
 	}
 
-	// Duplicate title is ignored.
 	if evs, err := d.Decode([]byte(`{"event":"title_update","conversation_id":"conv-1","title":"Streamed Agy Title"}`)); err != nil || len(evs) != 0 {
 		t.Fatalf("duplicate title_update = (%+v, %v), want none", evs, err)
 	}

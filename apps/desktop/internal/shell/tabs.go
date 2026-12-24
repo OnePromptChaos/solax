@@ -65,8 +65,6 @@ func estimateTabWidth(title string, measure func(string) float32) float32 {
 	return w
 }
 
-// computeTabRows packs tabs left-to-right into wrapped rows that fit within barW
-// without clipping any tab, and reports whether a trailing action icon fits on the last row.
 func computeTabRows(barW float32, tabs []string, widths []float32, hasAction bool) tabBarRows {
 	n := len(tabs)
 	if n == 0 {
@@ -120,8 +118,6 @@ func isSingletonTab(p string) bool {
 	return p == route.Settings || p == route.NewSession
 }
 
-// tabKey returns the canonical identity of a tab slot so singleton routes and
-// file routes at different line or column positions reuse the same tab.
 func tabKey(loc string) string {
 	p := pathOf(loc)
 	if isSingletonTab(p) {
@@ -658,8 +654,6 @@ func chatTabInfo(ch protocol.Chat) tabInfo {
 	return tabInfo{title: title, svg: icon.Chat}
 }
 
-// fileExtIconColor returns a subtle theme-safe tint for common source file
-// extensions so wrapped file tabs scan quickly like VS Code.
 func fileExtIconColor(fp string) func(*theme.Palette) s.Color {
 	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
 	case ".go":

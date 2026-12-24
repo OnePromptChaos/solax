@@ -161,7 +161,6 @@ func (p *Page) ChangesView(r *ui.Route) {
 			if !snap.hasScope {
 				return
 			}
-			// Branch & action toolbar.
 			ui.Row().Key("git-toolbar").Style(
 				s.Height(32), s.Padding(0, 6, 0, 10), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
 			).Children(func() {

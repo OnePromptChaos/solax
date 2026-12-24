@@ -19,7 +19,6 @@ const (
 	rpcErrMethodNotFound = -32601
 )
 
-// ErrClientClosed reports that the language server transport has closed.
 var ErrClientClosed = errors.New("language server closed")
 
 type rpcError struct {
@@ -79,7 +78,6 @@ type rpcResult struct {
 type notificationHandler func(method string, params json.RawMessage)
 type requestHandler func(ctx context.Context, method string, params json.RawMessage) (any, *rpcError)
 
-// transport implements framed JSON-RPC 2.0 messaging over stdio streams.
 type transport struct {
 	rc      io.ReadCloser
 	r       *bufio.Reader
@@ -120,12 +118,10 @@ func newTransport(r io.ReadCloser, w io.WriteCloser, onNotification notification
 	return t
 }
 
-// Done closes when the transport stops reading from the server.
 func (t *transport) Done() <-chan struct{} {
 	return t.closed
 }
 
-// Call sends a JSON-RPC request and waits for the matching response.
 func (t *transport) Call(ctx context.Context, method string, params any, out any) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -172,7 +168,6 @@ func (t *transport) Call(ctx context.Context, method string, params any, out any
 		return t.getCloseErr()
 	case <-ctx.Done():
 		t.removePending(id)
-		// Send a best-effort cancel notification without blocking cancellation.
 		select {
 		case <-t.closed:
 		default:
@@ -184,7 +179,6 @@ func (t *transport) Call(ctx context.Context, method string, params any, out any
 	}
 }
 
-// Notify sends a JSON-RPC notification that expects no response.
 func (t *transport) Notify(method string, params any) error {
 	select {
 	case <-t.closed:
@@ -205,7 +199,6 @@ func (t *transport) Notify(method string, params any) error {
 	return nil
 }
 
-// Close closes the writer stream and wakes all pending callers.
 func (t *transport) Close() error {
 	t.fail(ErrClientClosed)
 	var err error
@@ -217,7 +210,6 @@ func (t *transport) Close() error {
 	return err
 }
 
-// closeReader closes the underlying reader stream once.
 func (t *transport) closeReader() {
 	t.rOnce.Do(func() {
 		if t.rc != nil {
@@ -245,7 +237,6 @@ func (t *transport) readLoop() {
 func (t *transport) dispatch(msg rpcEnvelope) {
 	hasID := len(msg.ID) > 0 && !bytes.Equal(bytes.TrimSpace(msg.ID), []byte("null"))
 
-	// Response to a client request.
 	if msg.Method == "" && hasID {
 		id, err := strconv.ParseInt(strings.TrimSpace(string(msg.ID)), 10, 64)
 		if err != nil {
@@ -263,7 +254,6 @@ func (t *transport) dispatch(msg rpcEnvelope) {
 		return
 	}
 
-	// Server-to-client request.
 	if msg.Method != "" && hasID {
 		id := json.RawMessage(bytes.Clone(msg.ID))
 		params := json.RawMessage(bytes.Clone(msg.Params))
@@ -271,7 +261,6 @@ func (t *transport) dispatch(msg rpcEnvelope) {
 		return
 	}
 
-	// Server-to-client notification.
 	if msg.Method != "" && t.onNotification != nil {
 		t.onNotification(msg.Method, msg.Params)
 	}
@@ -354,7 +343,6 @@ func (t *transport) getCloseErr() error {
 	return ErrClientClosed
 }
 
-// readFramedMessage reads one Content-Length framed JSON-RPC payload.
 func readFramedMessage(r *bufio.Reader) ([]byte, error) {
 	contentLength := -1
 	sawHeader := false
@@ -370,7 +358,6 @@ func readFramedMessage(r *bufio.Reader) ([]byte, error) {
 		trimmed := strings.TrimRight(line, "\r\n")
 		if trimmed == "" {
 			if !sawHeader {
-				// Ignore stray blank lines between frames.
 				continue
 			}
 			break

@@ -46,14 +46,14 @@ type State struct {
 	OnSynced     func(first bool)
 	OnError      func(error)
 
-	post    func(func())
-	client  *client.Client
-	link    *connection
-	ctx     context.Context
-	cancel  context.CancelFunc
-	drop    context.CancelFunc
-	conn    Conn
-	data    data
+	post        func(func())
+	client      *client.Client
+	link        *connection
+	ctx         context.Context
+	cancel      context.CancelFunc
+	drop        context.CancelFunc
+	conn        Conn
+	data        data
 	nextSub     uint64
 	subs        []subscription
 	liveTimer   *time.Timer
