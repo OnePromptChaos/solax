@@ -7,7 +7,7 @@ func TestOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := ParseOverrides([]byte("numbers:\n  Usage.total: uint64\n  Usage.cached: int64\n  Id: int64\n  Missing.field: uint64\n"))
+	o, err := ParseOverrides([]byte("[numbers]\n\"Usage.total\" = \"uint64\"\n\"Usage.cached\" = \"int64\"\nId = \"int64\"\n\"Missing.field\" = \"uint64\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,12 @@ func TestOverrides(t *testing.T) {
 			t.Errorf("%s: applied to a string, an object or an integer already typed", key)
 		}
 	}
-	for _, bad := range []string{"numbers:\n  Usage.total: float32\n", "numbers:\n  .total: uint64\n", "numbers:\n  Usage.: uint64\n", "strings: {}\n"} {
+	for _, bad := range []string{
+		"[numbers]\n\"Usage.total\" = \"float32\"\n",
+		"[numbers]\n\".total\" = \"uint64\"\n",
+		"[numbers]\n\"Usage.\" = \"uint64\"\n",
+		"[strings]\n",
+	} {
 		if _, err := ParseOverrides([]byte(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}

@@ -14,11 +14,11 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsgen"
 )
 
-// overridesYAML corrects the TypeScript schema where it says less than the
+// overridesTOML corrects the TypeScript schema where it says less than the
 // protocol means; see the file for what it holds.
 //
-//go:embed overrides.yaml
-var overridesYAML []byte
+//go:embed overrides.toml
+var overridesTOML []byte
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -57,7 +57,7 @@ func run(args []string) error {
 }
 
 func generate(source, output string, snapshot []result, check bool) error {
-	overrides, err := tsdef.ParseOverrides(overridesYAML)
+	overrides, err := tsdef.ParseOverrides(overridesTOML)
 	if err != nil {
 		return err
 	}

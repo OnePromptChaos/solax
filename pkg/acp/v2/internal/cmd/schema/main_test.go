@@ -99,7 +99,7 @@ func TestNoPartialOutputOnParseFailure(t *testing.T) {
 	}
 }
 
-// TestTristateMatchesRustSchema checks overrides.yaml's tristate lists against
+// TestTristateMatchesRustSchema checks overrides.toml's tristate lists against
 // the members the protocol's Rust schema declares MaybeUndefined, when the
 // reference checkout is present. Raw JSON members (Value) keep null on their
 // own and are not listed.
@@ -108,7 +108,7 @@ func TestTristateMatchesRustSchema(t *testing.T) {
 	if _, err := os.Stat(src); err != nil {
 		t.Skip("no reference checkout")
 	}
-	overrides, err := tsdef.ParseOverrides(overridesYAML)
+	overrides, err := tsdef.ParseOverrides(overridesTOML)
 	if err != nil {
 		t.Fatal(err)
 	}
