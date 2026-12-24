@@ -46,9 +46,10 @@ type Conn struct {
 
 	connected atomic.Bool
 
-	mu    sync.Mutex
-	queue []queuedItem
-	wake  chan struct{}
+	mu      sync.Mutex
+	queue   []queuedItem
+	sending bool
+	wake    chan struct{}
 }
 
 func New(server, token string, hello func(ctx context.Context) protocol.MachineInfo, log *slog.Logger) *Conn {
@@ -220,6 +221,11 @@ func (c *Conn) initializeResult(ctx context.Context, msg acprpc.Message) (acp.In
 }
 
 func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
+	defer func() {
+		c.mu.Lock()
+		c.sending = false
+		c.mu.Unlock()
+	}()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -229,6 +235,7 @@ func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
 		var has bool
 		if len(c.queue) > 0 {
 			item = c.queue[0]
+			c.sending = true
 			has = true
 		}
 		c.mu.Unlock()
@@ -252,6 +259,7 @@ func (c *Conn) writeLoop(ctx context.Context, peer *acprpc.Peer) error {
 			return err
 		}
 		c.mu.Lock()
+		c.sending = false
 		c.queue[0] = queuedItem{}
 		c.queue = c.queue[1:]
 		if len(c.queue) == 0 {
@@ -290,7 +298,9 @@ func (c *Conn) Send(ctx context.Context, event protocol.Event) error {
 		return nil
 	}
 	c.mu.Lock()
-	if n := len(c.queue); n > 0 && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
+	// Do not merge into queue[0] while writeLoop is sending it, or popping
+	// queue[0] after SendRaw completes would discard the merged delta.
+	if n := len(c.queue); (n > 1 || (n == 1 && !c.sending)) && protocol.ChannelOf(event.Update) == protocol.ChannelLive {
 		if merged, ok := mergeLiveEvent(c.queue[n-1].event, event); ok {
 			c.queue[n-1].event = &merged
 			c.mu.Unlock()
