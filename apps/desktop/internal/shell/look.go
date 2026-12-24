@@ -32,6 +32,7 @@ type look struct {
 	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
 	SidebarHidden bool    `json:"sidebarHidden,omitempty"`
 	PanelWidth    float32 `json:"panelWidth,omitempty"`
+	EditorRatio   float32 `json:"editorRatio,omitempty"`
 	ActiveView    string  `json:"activeView,omitempty"`
 }
 
@@ -47,6 +48,7 @@ func loadLook(store *local.Store) look {
 		l.PanelWidth = defaultPanel
 	}
 	l.PanelWidth = max(l.PanelWidth, minPanel)
+	l.EditorRatio = clampEditorRatio(l.EditorRatio)
 	if !theme.Valid(l.Theme) {
 		l.Theme = theme.Default
 	}
@@ -63,6 +65,7 @@ func (sh *Shell) syncLookSignals() {
 	sh.sidebarWidth.Set(sh.look.SidebarWidth)
 	sh.sidebarHidden.Set(sh.look.SidebarHidden)
 	sh.panelWidthSig.Set(sh.look.PanelWidth)
+	sh.editorRatio.Set(clampEditorRatio(sh.look.EditorRatio))
 	if sh.look.ActiveView != "" {
 		sh.activeView.Set(sh.look.ActiveView)
 	}

@@ -7428,6 +7428,42 @@ func (msgs Messages) FilesQuoteAddToChatTip() string {
 	return Catalog.Format(msgs.locale, "filesQuoteAddToChatTip", nil)
 }
 
+// FilesQuoteAddToNamed says "Add to \"{title}\" (⌘L)"
+// in the language the app shows.
+func FilesQuoteAddToNamed(title string) string {
+	return Catalog.Say("filesQuoteAddToNamed", map[string]any{"title": title})
+}
+
+// FilesQuoteAddToNamed says "Add to \"{title}\" (⌘L)"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteAddToNamed(title string) string {
+	return Catalog.Format(msgs.locale, "filesQuoteAddToNamed", map[string]any{"title": title})
+}
+
+// FilesQuoteChooseChat says "Choose another chat…"
+// in the language the app shows.
+func FilesQuoteChooseChat() string {
+	return Catalog.Say("filesQuoteChooseChat", nil)
+}
+
+// FilesQuoteChooseChat says "Choose another chat…"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteChooseChat() string {
+	return Catalog.Format(msgs.locale, "filesQuoteChooseChat", nil)
+}
+
+// FilesQuoteChooseChatTip says "Choose another chat… (⇧⌘L)"
+// in the language the app shows.
+func FilesQuoteChooseChatTip() string {
+	return Catalog.Say("filesQuoteChooseChatTip", nil)
+}
+
+// FilesQuoteChooseChatTip says "Choose another chat… (⇧⌘L)"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteChooseChatTip() string {
+	return Catalog.Format(msgs.locale, "filesQuoteChooseChatTip", nil)
+}
+
 // FilesQuoteFilterPlaceholder says "Filter chats…"
 // in the language the app shows.
 func FilesQuoteFilterPlaceholder() string {
@@ -7488,13 +7524,13 @@ func (msgs Messages) FilesQuoteAddStay() string {
 	return Catalog.Format(msgs.locale, "filesQuoteAddStay", nil)
 }
 
-// FilesQuoteAddOpen says "Add & open chat"
+// FilesQuoteAddOpen says "Add & open"
 // in the language the app shows.
 func FilesQuoteAddOpen() string {
 	return Catalog.Say("filesQuoteAddOpen", nil)
 }
 
-// FilesQuoteAddOpen says "Add & open chat"
+// FilesQuoteAddOpen says "Add & open"
 // in the language of msgs.
 func (msgs Messages) FilesQuoteAddOpen() string {
 	return Catalog.Format(msgs.locale, "filesQuoteAddOpen", nil)
@@ -7510,6 +7546,54 @@ func FilesQuoteAddedTo(ref string, target string) string {
 // in the language of msgs.
 func (msgs Messages) FilesQuoteAddedTo(ref string, target string) string {
 	return Catalog.Format(msgs.locale, "filesQuoteAddedTo", map[string]any{"ref": ref, "target": target})
+}
+
+// FilesQuoteFromWorkspace says "From workspace · {name}"
+// in the language the app shows.
+func FilesQuoteFromWorkspace(name string) string {
+	return Catalog.Say("filesQuoteFromWorkspace", map[string]any{"name": name})
+}
+
+// FilesQuoteFromWorkspace says "From workspace · {name}"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteFromWorkspace(name string) string {
+	return Catalog.Format(msgs.locale, "filesQuoteFromWorkspace", map[string]any{"name": name})
+}
+
+// FilesQuoteNoSessions says "No open chats in {name} yet."
+// in the language the app shows.
+func FilesQuoteNoSessions(name string) string {
+	return Catalog.Say("filesQuoteNoSessions", map[string]any{"name": name})
+}
+
+// FilesQuoteNoSessions says "No open chats in {name} yet."
+// in the language of msgs.
+func (msgs Messages) FilesQuoteNoSessions(name string) string {
+	return Catalog.Format(msgs.locale, "filesQuoteNoSessions", map[string]any{"name": name})
+}
+
+// FilesQuoteKeyOpen says "Open"
+// in the language the app shows.
+func FilesQuoteKeyOpen() string {
+	return Catalog.Say("filesQuoteKeyOpen", nil)
+}
+
+// FilesQuoteKeyOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteKeyOpen() string {
+	return Catalog.Format(msgs.locale, "filesQuoteKeyOpen", nil)
+}
+
+// FilesQuoteKeyStay says "Stay"
+// in the language the app shows.
+func FilesQuoteKeyStay() string {
+	return Catalog.Say("filesQuoteKeyStay", nil)
+}
+
+// FilesQuoteKeyStay says "Stay"
+// in the language of msgs.
+func (msgs Messages) FilesQuoteKeyStay() string {
+	return Catalog.Format(msgs.locale, "filesQuoteKeyStay", nil)
 }
 
 // GitChangesTitle says "Changes"
@@ -7750,42 +7834,6 @@ func GitStatusTruncated() string {
 // in the language of msgs.
 func (msgs Messages) GitStatusTruncated() string {
 	return Catalog.Format(msgs.locale, "gitStatusTruncated", nil)
-}
-
-// TabsShowAll says "Show all {n} tabs"
-// in the language the app shows.
-func TabsShowAll(n int) string {
-	return Catalog.Say("tabsShowAll", map[string]any{"n": n})
-}
-
-// TabsShowAll says "Show all {n} tabs"
-// in the language of msgs.
-func (msgs Messages) TabsShowAll(n int) string {
-	return Catalog.Format(msgs.locale, "tabsShowAll", map[string]any{"n": n})
-}
-
-// TabsCollapse says "Collapse tabs to one row"
-// in the language the app shows.
-func TabsCollapse() string {
-	return Catalog.Say("tabsCollapse", nil)
-}
-
-// TabsCollapse says "Collapse tabs to one row"
-// in the language of msgs.
-func (msgs Messages) TabsCollapse() string {
-	return Catalog.Format(msgs.locale, "tabsCollapse", nil)
-}
-
-// TabsFold says "Fold"
-// in the language the app shows.
-func TabsFold() string {
-	return Catalog.Say("tabsFold", nil)
-}
-
-// TabsFold says "Fold"
-// in the language of msgs.
-func (msgs Messages) TabsFold() string {
-	return Catalog.Format(msgs.locale, "tabsFold", nil)
 }
 
 // FilesDiffShort says "Diff"

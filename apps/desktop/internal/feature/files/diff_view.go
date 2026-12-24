@@ -878,7 +878,7 @@ func formatDiffLineNum(n int) string {
 
 func inlineModeSwitch(key, leftLabel string, leftActive func() bool, onLeft func(), rightLabel string, rightActive func() bool, onRight func()) {
 	ui.Row().Key(key).Style(
-		s.Padding(2), s.Gap(2), s.Radius(6), s.Background(theme.Chip), s.NoShrink(true), s.Align(s.Center),
+		s.Padding(1), s.Gap(1), s.Radius(5), s.Background(theme.Chip), s.NoShrink(true), s.Align(s.Center),
 	).Children(func() {
 		segBtn(key+"-l", leftLabel, leftActive, onLeft)
 		segBtn(key+"-r", rightLabel, rightActive, onRight)

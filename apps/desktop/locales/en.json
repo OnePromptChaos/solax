@@ -1155,6 +1155,9 @@
   "filesLspError": "Language server request failed.",
   "filesQuoteAddToChat": "Add to chat",
   "filesQuoteAddToChatTip": "Add selection to chat (⌘L)",
+  "filesQuoteAddToNamed": "Add to \"{title}\" (⌘L)",
+  "filesQuoteChooseChat": "Choose another chat…",
+  "filesQuoteChooseChatTip": "Choose another chat… (⇧⌘L)",
   "filesQuoteFilterPlaceholder": "Filter chats…",
   "filesQuoteNoMatches": "No matching chats.",
   "filesQuoteRecent": "Recent",
@@ -1167,8 +1170,12 @@
     }
   },
   "filesQuoteAddStay": "Add & stay",
-  "filesQuoteAddOpen": "Add & open chat",
+  "filesQuoteAddOpen": "Add & open",
   "filesQuoteAddedTo": "Added {ref} to {target}.",
+  "filesQuoteFromWorkspace": "From workspace · {name}",
+  "filesQuoteNoSessions": "No open chats in {name} yet.",
+  "filesQuoteKeyOpen": "Open",
+  "filesQuoteKeyStay": "Stay",
   "gitChangesTitle": "Changes",
   "gitStagedChanges": "Staged Changes",
   "gitWorkingChanges": "Changes",
@@ -1189,16 +1196,6 @@
   "gitStaged": "Staged",
   "gitUntracked": "Untracked",
   "gitStatusTruncated": "Showing the first 1,000 changed files.",
-  "tabsShowAll": "Show all {n} tabs",
-  "@tabsShowAll": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "tabsCollapse": "Collapse tabs to one row",
-  "tabsFold": "Fold",
   "filesDiffShort": "Diff",
   "@sessionCount": {
     "placeholders": {

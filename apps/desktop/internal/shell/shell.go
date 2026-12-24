@@ -68,14 +68,17 @@ type page struct {
 }
 
 type placeKey struct {
-	Location string
-	Detail   string
+	Location       string
+	Detail         string
+	EditorLocation string
 }
 
 type place struct {
-	Location string   `json:"location,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Tabs     []string `json:"tabs,omitempty"`
+	Location       string   `json:"location,omitempty"`
+	Detail         string   `json:"detail,omitempty"`
+	Tabs           []string `json:"tabs,omitempty"`
+	EditorLocation string   `json:"editorLocation,omitempty"`
+	EditorTabs     []string `json:"editorTabs,omitempty"`
 }
 
 type Shell struct {
@@ -83,18 +86,19 @@ type Shell struct {
 	inb   *inbox.State
 	store *local.Store
 
-	win          *mygo.Window
-	main         *ui.Signal[*ui.Router]
-	tabs         *ui.Signal[[]string]
-	tabsExpanded *ui.Signal[bool]
-	promoted     map[string]bool
+	win         *mygo.Window
+	main        *ui.Signal[*ui.Router]
+	tabs        *ui.Signal[[]string]
+	editor      editorGroup
+	activeGroup *ui.Signal[string]
+	promoted    map[string]bool
 	onNewTab    func()
 	changeCount func() int
 	gen         *ui.Signal[int]
-	last     place
-	errLoc   string
-	banner   *ui.Signal[string]
-	focused  bool
+	last        place
+	errLoc      string
+	banner      *ui.Signal[string]
+	focused     bool
 
 	panel panel
 
@@ -105,6 +109,7 @@ type Shell struct {
 	sidebarWidth  *ui.Signal[float32]
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
+	editorRatio   *ui.Signal[float32]
 	activeView    *ui.Signal[string]
 	lang          string
 	langSig       *ui.Signal[string]
@@ -132,7 +137,8 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		rem: rem, inb: inb, store: store, focused: true, badge: -1,
 		main:          ui.NewSignal[*ui.Router](nil),
 		tabs:          ui.NewSignalFunc([]string(nil), slices.Equal),
-		tabsExpanded:  ui.NewSignal(false),
+		editor:        newEditorGroup(),
+		activeGroup:   ui.NewSignal(groupMain),
 		promoted:      map[string]bool{},
 		gen:           ui.NewSignal(0),
 		banner:        ui.NewSignal(""),
@@ -144,6 +150,7 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		sidebarWidth:  ui.NewSignal(l.SidebarWidth),
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
+		editorRatio:   ui.NewSignal(l.EditorRatio),
 		activeView:    ui.NewSignal(l.ActiveView),
 		langSig:       ui.NewSignal(""),
 		handlers:      map[string]func(){},
@@ -163,11 +170,35 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 	sh.Handle("nav.home", func() { sh.Open(route.Home) })
 	sh.Handle("sidebar.toggle", sh.toggleSidebar)
 	sh.Handle("panel.toggle", sh.togglePanel)
-	sh.Handle("tab.close", func() { sh.CloseTab(sh.Location()) })
+	sh.Handle("tab.close", func() {
+		if sh.activeGroup.Peek() == groupEditor {
+			if loc := sh.EditorLocation(); loc != "" {
+				sh.CloseTab(loc)
+				return
+			}
+		}
+		sh.CloseTab(sh.Location())
+	})
 	sh.Handle("theme.toggle", sh.toggleDark)
 	sh.Handle("data.reload", sh.rem.Reload)
-	sh.Handle("nav.back", func() { sh.main.Peek().Back() })
-	sh.Handle("nav.forward", func() { sh.main.Peek().Forward() })
+	sh.Handle("nav.back", func() {
+		if sh.activeGroup.Peek() == groupEditor {
+			if rt := sh.editor.router.Peek(); rt != nil && rt.CanGoBack() {
+				rt.Back()
+				return
+			}
+		}
+		sh.main.Peek().Back()
+	})
+	sh.Handle("nav.forward", func() {
+		if sh.activeGroup.Peek() == groupEditor {
+			if rt := sh.editor.router.Peek(); rt != nil && rt.CanGoForward() {
+				rt.Forward()
+				return
+			}
+		}
+		sh.main.Peek().Forward()
+	})
 	return sh
 }
 
@@ -340,10 +371,15 @@ func (sh *Shell) Open(loc string) {
 	if sh.closeSettings != nil {
 		sh.closeSettings()
 	}
+	if isEditorRoute(loc) {
+		sh.openEditor(loc, false)
+		return
+	}
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
 		return
 	}
+	sh.activeGroup.Set(groupMain)
 	sh.main.Peek().Push(loc)
 }
 
@@ -369,10 +405,15 @@ func (sh *Shell) Replace(loc string) {
 	if sh.closeSettings != nil {
 		sh.closeSettings()
 	}
+	if isEditorRoute(loc) {
+		sh.openEditor(loc, true)
+		return
+	}
 	if sh.paneOf(loc) == Detail {
 		sh.panel.open(loc)
 		return
 	}
+	sh.activeGroup.Set(groupMain)
 	sh.main.Peek().Replace(loc)
 }
 
@@ -418,18 +459,77 @@ func (sh *Shell) paneOf(loc string) Pane {
 func (sh *Shell) restore() {
 	var p place
 	sh.store.ReadProfile(placeSection, &p)
-	if p.Location == "" || pathOf(p.Location) == route.Chat || (sh.openSettings != nil && pathOf(p.Location) == route.Settings) {
-		p.Location = route.Home
-	}
 	clear(sh.promoted)
-	tabs := slices.DeleteFunc(slices.Clone(p.Tabs), func(loc string) bool {
-		path := pathOf(loc)
-		return path == "" || path == route.Chat || path == route.Home || (sh.openSettings != nil && path == route.Settings)
-	})
-	if pathOf(p.Location) != route.Home && !slices.Contains(tabs, p.Location) {
-		tabs = append(tabs, p.Location)
+
+	var mainTabs, editorTabs []string
+	addEditor := func(loc string) {
+		if !isEditorRoute(loc) {
+			return
+		}
+		if idx := slices.IndexFunc(editorTabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
+			editorTabs[idx] = loc
+			return
+		}
+		editorTabs = append(editorTabs, loc)
 	}
-	for _, loc := range tabs {
+	addMain := func(loc string) {
+		path := pathOf(loc)
+		if path == "" || path == route.Chat || path == route.Home || (sh.openSettings != nil && path == route.Settings) {
+			return
+		}
+		if idx := slices.IndexFunc(mainTabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
+			mainTabs[idx] = loc
+			return
+		}
+		mainTabs = append(mainTabs, loc)
+	}
+
+	// Migrate legacy /file and /diff tabs out of main into the Right Editor Group.
+	for _, loc := range p.Tabs {
+		if isEditorRoute(loc) {
+			addEditor(loc)
+		} else {
+			addMain(loc)
+		}
+	}
+	for _, loc := range p.EditorTabs {
+		addEditor(loc)
+	}
+
+	editorLoc := ""
+	if isEditorRoute(p.EditorLocation) {
+		editorLoc = p.EditorLocation
+	}
+	mainLoc := p.Location
+	if isEditorRoute(mainLoc) {
+		addEditor(mainLoc)
+		if editorLoc == "" {
+			editorLoc = mainLoc
+		}
+		if len(mainTabs) > 0 {
+			mainLoc = mainTabs[len(mainTabs)-1]
+		} else {
+			mainLoc = route.Home
+		}
+	}
+	if mainLoc == "" || pathOf(mainLoc) == route.Chat || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
+		mainLoc = route.Home
+	}
+	if pathOf(mainLoc) != route.Home {
+		addMain(mainLoc)
+	}
+	if editorLoc != "" {
+		addEditor(editorLoc)
+	} else if len(editorTabs) > 0 {
+		editorLoc = editorTabs[len(editorTabs)-1]
+	}
+	if len(mainTabs) > maxTabs {
+		mainTabs = mainTabs[len(mainTabs)-maxTabs:]
+	}
+	if len(editorTabs) > maxTabs {
+		editorTabs = editorTabs[len(editorTabs)-maxTabs:]
+	}
+	for _, loc := range mainTabs {
 		path := pathOf(loc)
 		if _, ok := route.TaskID(path); ok {
 			sh.promoted[path] = true
@@ -437,8 +537,16 @@ func (sh *Shell) restore() {
 			sh.promoted[path] = true
 		}
 	}
-	sh.tabs.Set(tabs)
-	sh.main.Set(newRouter(p.Location))
+	sh.tabs.Set(mainTabs)
+	sh.main.Set(newRouter(mainLoc))
+	if editorLoc != "" {
+		sh.editor.tabs.Set(editorTabs)
+		sh.editor.router.Set(newRouter(editorLoc))
+		sh.editor.gen.Update(func(n int) int { return n + 1 })
+	} else {
+		sh.editor.clear()
+	}
+	sh.activeGroup.Set(groupMain)
 	sh.panel.clear()
 	if p.Detail != "" {
 		sh.panel.open(p.Detail)
@@ -447,7 +555,12 @@ func (sh *Shell) restore() {
 
 func (sh *Shell) persistPlace() {
 	cur := sh.last
+	if cur.Location == "" {
+		cur.Location = sh.Location()
+	}
 	cur.Tabs = slices.Clone(sh.tabs.Peek())
+	cur.EditorLocation = sh.EditorLocation()
+	cur.EditorTabs = slices.Clone(sh.editor.tabs.Peek())
 	sh.store.WriteProfile(placeSection, cur)
 }
 
@@ -456,7 +569,6 @@ func (sh *Shell) SwitchProfile() {
 		sh.closeSettings()
 	}
 	sh.banner.Set("")
-	sh.tabsExpanded.Set(false)
 	sh.errLoc, sh.last = "", place{}
 	sh.restore()
 	sh.gen.Update(func(n int) int { return n + 1 })
@@ -471,25 +583,38 @@ func (sh *Shell) Update(fn func()) {
 }
 
 func (sh *Shell) handleRoute(cur placeKey) {
-	if cur.Location == sh.last.Location && cur.Detail == sh.last.Detail {
+	if cur.Location == sh.last.Location && cur.Detail == sh.last.Detail && cur.EditorLocation == sh.last.EditorLocation {
 		return
 	}
 	prev := sh.last
 	sh.syncTab(cur.Location)
-	next := place{Location: cur.Location, Detail: cur.Detail, Tabs: slices.Clone(sh.tabs.Peek())}
+	if cur.EditorLocation != "" {
+		sh.syncEditorTab(cur.EditorLocation)
+	}
+	next := place{
+		Location:       cur.Location,
+		Detail:         cur.Detail,
+		Tabs:           slices.Clone(sh.tabs.Peek()),
+		EditorLocation: cur.EditorLocation,
+		EditorTabs:     slices.Clone(sh.editor.tabs.Peek()),
+	}
 	sh.last = next
 	sh.store.WriteProfile(placeSection, next)
 	if sh.focused {
 		sh.markRead()
 	}
-	if cur.Location == prev.Location {
-		return
+	if cur.Location != prev.Location {
+		if cur.Location != sh.errLoc {
+			sh.banner.Set("")
+			sh.errLoc = ""
+		}
+		for _, fn := range sh.edges {
+			fn(cur.Location)
+		}
 	}
-	if cur.Location != sh.errLoc {
-		sh.banner.Set("")
-		sh.errLoc = ""
-	}
-	for _, fn := range sh.edges {
-		fn(cur.Location)
+	if cur.EditorLocation != prev.EditorLocation && cur.EditorLocation != "" {
+		for _, fn := range sh.edges {
+			fn(cur.EditorLocation)
+		}
 	}
 }

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"log"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -63,16 +66,19 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	rem.OnRunStopped = sh.RunStopped
 	rem.OnRunPending = func(w protocol.Workflow) { sh.Open(route.Workflow(w.ID)) }
 	rem.OnChanged = sh.DataChanged
-	rem.OnSynced = sh.TasksSynced
 	rem.OnError = func(err error) {
 		if !errors.Is(err, remote.ErrStale) {
 			sh.ReportError(shell.ErrorText(err))
 		}
 	}
 	confirm := &widget.Confirm{}
-	recent := newSuperchatTracker(rem)
-	cn.onSwitch(recent.reset)
+	recent := newSuperchatTracker(rem, store)
+	cn.onSwitch(recent.reload)
 	sh.OnRoute(recent.recordLocation)
+	rem.OnSynced = func(first bool) {
+		sh.TasksSynced(first)
+		recent.hydrate(sh.Tabs(), sh.Location())
+	}
 
 	openSession := func(taskID string) {
 		recent.recordTask(taskID)
@@ -88,6 +94,9 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	activeProject := func() (protocol.Project, bool) {
 		id := activeProjectFor(sh.LocationTracked())
 		if id == "" {
+			id = activeProjectFor(sh.EditorLocationTracked())
+		}
+		if id == "" {
 			return protocol.Project{}, false
 		}
 		for _, pr := range rem.Projects() {
@@ -98,7 +107,11 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		return protocol.Project{}, false
 	}
 	newSession := func() {
-		projectsPage.NewSession(activeProjectFor(sh.Location()))
+		id := activeProjectFor(sh.Location())
+		if id == "" {
+			id = activeProjectFor(sh.EditorLocation())
+		}
+		projectsPage.NewSession(id)
 	}
 	addProject := func() {
 		sh.Open(route.NewProject)
@@ -250,16 +263,39 @@ func makeCodeQuoteHost(
 ) files.CodeQuoteHost {
 	return files.CodeQuoteHost{
 		ProjectForFile: func(machineID, filePath string) (protocol.Project, bool) {
-			id := projectForMachinePath(rem.Projects(), machineID, filePath)
-			if id == "" {
+			matches := projectsForMachinePath(rem.Projects(), machineID, filePath)
+			if len(matches) == 0 {
 				return protocol.Project{}, false
 			}
-			for _, pr := range rem.Projects() {
-				if pr.ID == id {
-					return pr, true
-				}
+			return matches[0], true
+		},
+		ProjectsForFile: func(machineID, filePath string) []protocol.Project {
+			return projectsForMachinePath(rem.Projects(), machineID, filePath)
+		},
+		ActiveChat: func() (files.ActiveChatTarget, bool) {
+			loc := sh.LocationTracked()
+			u, err := url.Parse(loc)
+			if err != nil {
+				return files.ActiveChatTarget{}, false
 			}
-			return protocol.Project{}, false
+			if id, ok := route.TaskID(u.Path); ok {
+				if j, ok := rem.Task(id); ok && rem.TaskAccess(j).CanPrompt && j.State != protocol.TaskCancelled {
+					return files.ActiveChatTarget{
+						TaskID:  j.ID,
+						Title:   cmp.Or(j.Title, j.Code(), locales.SessionUntitled()),
+						Runtime: rem.TaskRuntime(j),
+					}, true
+				}
+				return files.ActiveChatTarget{}, false
+			}
+			if u.Path == route.NewSession {
+				return files.ActiveChatTarget{
+					IsNewSession: true,
+					NewProjectID: route.NewSessionProject(loc),
+					Title:        locales.ProjectNewSession(),
+				}, true
+			}
+			return files.ActiveChatTarget{}, false
 		},
 		RecentSuperchat: recent.recent,
 		AttachToTask: func(taskID string, quote widget.CodeQuote, openChat bool) {
@@ -277,55 +313,204 @@ func makeCodeQuoteHost(
 	}
 }
 
-type superchatTracker struct {
-	rem    *remote.State
-	byProj map[string]string
-	global string
+const recentSuperchatsSection = "recent_superchats"
+
+type persistedRecentSuperchats struct {
+	ByProject map[string]string `json:"byProject,omitempty"`
+	Global    string            `json:"global,omitempty"`
 }
 
-func newSuperchatTracker(rem *remote.State) *superchatTracker {
-	return &superchatTracker{rem: rem, byProj: map[string]string{}}
+type superchatTracker struct {
+	rem     *remote.State
+	store   *local.Store
+	byProj  map[string]string
+	global  string
+	pending []string
+}
+
+func newSuperchatTracker(rem *remote.State, store *local.Store) *superchatTracker {
+	t := &superchatTracker{rem: rem, store: store, byProj: map[string]string{}}
+	t.reload()
+	return t
+}
+
+func (t *superchatTracker) reload() {
+	clear(t.byProj)
+	t.global = ""
+	t.pending = nil
+	if t.store == nil {
+		return
+	}
+	var saved persistedRecentSuperchats
+	t.store.ReadProfile(recentSuperchatsSection, &saved)
+	for pid, tid := range saved.ByProject {
+		if pid != "" && tid != "" {
+			t.byProj[pid] = tid
+		}
+	}
+	t.global = saved.Global
 }
 
 func (t *superchatTracker) reset() {
 	clear(t.byProj)
 	t.global = ""
+	t.pending = nil
+	t.persist()
+}
+
+func (t *superchatTracker) persist() {
+	if t.store == nil {
+		return
+	}
+	var byProj map[string]string
+	if len(t.byProj) > 0 {
+		byProj = maps.Clone(t.byProj)
+	}
+	t.store.WriteProfile(recentSuperchatsSection, persistedRecentSuperchats{
+		ByProject: byProj,
+		Global:    t.global,
+	})
+}
+
+func (t *superchatTracker) bufferPending(id string) {
+	if id == "" {
+		return
+	}
+	if i := slices.Index(t.pending, id); i >= 0 {
+		t.pending = slices.Delete(t.pending, i, i+1)
+	}
+	t.pending = append(t.pending, id)
+	if len(t.pending) > 32 {
+		t.pending = t.pending[len(t.pending)-32:]
+	}
 }
 
 func (t *superchatTracker) recordLocation(loc string) {
-	u, err := url.Parse(loc)
-	if err != nil {
-		return
-	}
-	if id, ok := route.TaskID(u.Path); ok {
+	if id := taskIDFromLocation(loc); id != "" {
 		t.recordTask(id)
 	}
+}
+
+func taskIDFromLocation(loc string) string {
+	u, err := url.Parse(loc)
+	if err != nil {
+		return ""
+	}
+	id, ok := route.TaskID(u.Path)
+	if !ok {
+		return ""
+	}
+	return id
 }
 
 func (t *superchatTracker) recordTask(id string) {
 	if id == "" {
 		return
 	}
+	root, status := t.resolveRoot(id)
+	if status == rootMissing {
+		t.bufferPending(id)
+		return
+	}
+	if status != rootReady {
+		return
+	}
+	if t.setRecent(root, false) {
+		t.persist()
+	}
+}
+
+// hydrate flushes task IDs recorded before the initial remote sync and fills any
+// missing project or global recent entries from currently open workbench tabs.
+func (t *superchatTracker) hydrate(tabs []string, activeLoc string) {
+	changed := false
+	if len(t.pending) > 0 {
+		pending := t.pending
+		t.pending = nil
+		for _, id := range pending {
+			if root, status := t.resolveRoot(id); status == rootReady {
+				if t.setRecent(root, false) {
+					changed = true
+				}
+			}
+		}
+	}
+
+	locs := make([]string, 0, len(tabs)+1)
+	for _, tab := range tabs {
+		if tab != "" && tab != activeLoc {
+			locs = append(locs, tab)
+		}
+	}
+	if activeLoc != "" {
+		locs = append(locs, activeLoc)
+	}
+	// Walk from the active tab backward so the active/most recent open tab wins
+	// when filling missing project or global slots.
+	for i := len(locs) - 1; i >= 0; i-- {
+		id := taskIDFromLocation(locs[i])
+		if id == "" {
+			continue
+		}
+		if root, status := t.resolveRoot(id); status == rootReady {
+			if t.setRecent(root, true) {
+				changed = true
+			}
+		}
+	}
+	if changed {
+		t.persist()
+	}
+}
+
+type rootResolveStatus uint8
+
+const (
+	rootInvalid rootResolveStatus = iota
+	rootMissing
+	rootReady
+)
+
+func (t *superchatTracker) resolveRoot(id string) (protocol.Task, rootResolveStatus) {
 	cur, ok := t.rem.Task(id)
 	if !ok {
-		return
+		return protocol.Task{}, rootMissing
 	}
 	seen := map[string]bool{cur.ID: true}
 	for cur.ParentSessionID != "" {
 		parent, ok := t.rem.ParentTask(cur)
-		if !ok || seen[parent.ID] {
-			return
+		if !ok {
+			return protocol.Task{}, rootMissing
+		}
+		if seen[parent.ID] {
+			return protocol.Task{}, rootInvalid
 		}
 		seen[parent.ID] = true
 		cur = parent
 	}
 	if !t.promptableRoot(cur) {
-		return
+		return protocol.Task{}, rootInvalid
 	}
-	if cur.ProjectID != "" {
-		t.byProj[cur.ProjectID] = cur.ID
+	return cur, rootReady
+}
+
+func (t *superchatTracker) setRecent(root protocol.Task, fillOnly bool) bool {
+	changed := false
+	if root.ProjectID != "" {
+		if !fillOnly || t.recent(root.ProjectID) == "" {
+			if t.byProj[root.ProjectID] != root.ID {
+				t.byProj[root.ProjectID] = root.ID
+				changed = true
+			}
+		}
 	}
-	t.global = cur.ID
+	if !fillOnly || t.recent("") == "" {
+		if t.global != root.ID {
+			t.global = root.ID
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (t *superchatTracker) promptableRoot(j protocol.Task) bool {
@@ -374,13 +559,27 @@ func projectIDForLocation(loc string, projects []protocol.Project, taskByID func
 }
 
 func projectForMachinePath(projects []protocol.Project, machineID, targetPath string) string {
-	target := normalizeProjectPath(targetPath)
-	if target == "" {
+	matches := projectsForMachinePath(projects, machineID, targetPath)
+	if len(matches) == 0 {
 		return ""
 	}
+	return matches[0].ID
+}
+
+// projectsForMachinePath returns every project on machineID whose root encloses
+// targetPath, ordered deepest-first so callers can prefer the primary project
+// and fall back cleanly to the nearest enclosing workspace.
+func projectsForMachinePath(projects []protocol.Project, machineID, targetPath string) []protocol.Project {
+	target := normalizeProjectPath(targetPath)
+	if target == "" {
+		return nil
+	}
 	targetRel, targetHasHome := stripHomePrefix(target)
-	bestID := ""
-	bestScore := -1
+	type scoredProject struct {
+		proj  protocol.Project
+		score int
+	}
+	var scored []scoredProject
 	for _, pr := range projects {
 		if pr.MachineID != machineID {
 			continue
@@ -389,25 +588,37 @@ func projectForMachinePath(projects []protocol.Project, machineID, targetPath st
 		if root == "" {
 			continue
 		}
-		if pathWithinRoot(target, root) {
-			score := len(root) + 1000
-			if score > bestScore {
-				bestID = pr.ID
-				bestScore = score
-			}
+		exact := pathWithinRoot(target, root)
+		rootRel, rootHasHome := stripHomePrefix(root)
+		relMatch := targetHasHome && rootHasHome && pathWithinRelative(targetRel, rootRel)
+		if !exact && !relMatch {
 			continue
 		}
-		if targetHasHome {
-			if rootRel, ok := stripHomePrefix(root); ok && pathWithinRelative(targetRel, rootRel) {
-				score := len(rootRel)
-				if score > bestScore {
-					bestID = pr.ID
-					bestScore = score
-				}
-			}
+		// Score by true logical depth so a deeper ~/... project always outranks a
+		// shallower /Users/<name>/... enclosing workspace; exact spelling only breaks ties.
+		depth := len(root)
+		if root == "/" {
+			depth = 0
+		} else if rootHasHome {
+			depth = len(rootRel) + 10
 		}
+		score := depth * 2
+		if exact {
+			score++
+		}
+		scored = append(scored, scoredProject{proj: pr, score: score})
 	}
-	return bestID
+	if len(scored) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(scored, func(a, b scoredProject) int {
+		return b.score - a.score
+	})
+	out := make([]protocol.Project, len(scored))
+	for i, sp := range scored {
+		out[i] = sp.proj
+	}
+	return out
 }
 
 func pathWithinRoot(target, root string) bool {

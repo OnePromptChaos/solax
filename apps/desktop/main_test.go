@@ -1,27 +1,35 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/actions"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -430,15 +438,35 @@ func TestSuperchatTracker(t *testing.T) {
 	workflowTask := protocol.Task{ID: "tsk_wf", ProjectID: "prj_1", WorkflowID: "wfl_1", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, State: protocol.TaskRunning, CreatedAt: now}
 	rem.Seed(remote.Snapshot{Tasks: []protocol.Task{rootA, childA, rootB, cancelled, workflowTask}})
 
-	tr := newSuperchatTracker(rem)
+	store := local.New("", nil)
+	store.SetProfile("home", "http://home")
+	tr := newSuperchatTracker(rem, store)
 
-	// Opening a child worker records its root superchat.
+	// Opening a child worker records its root superchat and persists to profile store.
 	tr.recordLocation(route.TaskInfo(childA.ID))
 	if got := tr.recent("prj_1"); got != "tsk_a" {
 		t.Fatalf("recent(prj_1) from child = %q, want tsk_a", got)
 	}
 	if got := tr.recent(""); got != "tsk_a" {
 		t.Fatalf("recent(global) = %q, want tsk_a", got)
+	}
+
+	// New tracker instance restores persisted recent superchats across app restart.
+	restarted := newSuperchatTracker(rem, store)
+	if got := restarted.recent("prj_1"); got != "tsk_a" || restarted.recent("") != "tsk_a" {
+		t.Fatalf("restarted tracker lost persisted state: prj_1=%q global=%q", got, restarted.recent(""))
+	}
+
+	// Profile switch reloads that profile's own entries without wiping home's saved data.
+	store.SetProfile("work", "http://work")
+	tr.reload()
+	if got := tr.recent("prj_1"); got != "" || tr.recent("") != "" {
+		t.Fatalf("work profile leaked home state: prj_1=%q global=%q", got, tr.recent(""))
+	}
+	store.SetProfile("home", "http://home")
+	tr.reload()
+	if got := tr.recent("prj_1"); got != "tsk_a" {
+		t.Fatalf("home profile did not reload persisted state: got %q, want tsk_a", got)
 	}
 
 	// Cancelled and non-promptable workflow tasks do not overwrite recent superchat.
@@ -473,6 +501,59 @@ func TestSuperchatTracker(t *testing.T) {
 	}
 }
 
+func TestSuperchatTrackerPreSyncBufferAndTabHydration(t *testing.T) {
+	now := time.Now()
+	rem := remote.New(func(fn func()) { fn() })
+	store := local.New("", nil)
+	store.SetProfile("home", "http://home")
+
+	tr := newSuperchatTracker(rem, store)
+	// Record child task before initial remote sync completes; must buffer rather than drop.
+	tr.recordTask("tsk_worker_20")
+
+	rootCodes := protocol.Task{ID: "tsk_17", ProjectID: "prj_codes", TargetKind: protocol.TargetDirect, Runtime: protocol.KindPi, RequestedBy: "human", State: protocol.TaskDone, Title: "hello!", CreatedAt: now}
+	childWorker := protocol.Task{ID: "tsk_worker_20", ProjectID: "prj_codes", ParentSessionID: "task/tsk_17", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, RequestedBy: "delegate", State: protocol.TaskDone, CreatedAt: now}
+	rootOther := protocol.Task{ID: "tsk_other", ProjectID: "prj_other", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, RequestedBy: "human", State: protocol.TaskRunning, CreatedAt: now}
+	rem.Seed(remote.Snapshot{Tasks: []protocol.Task{rootCodes, childWorker, rootOther}})
+
+	// Hydrate flushes pending child -> root tsk_17 and fills missing prj_other from open tabs.
+	tr.hydrate([]string{route.Task("tsk_other"), route.FileTab("m1", "~/codes/solax/AGENTS.md")}, route.FileTab("m1", "~/codes/solax/AGENTS.md"))
+	if got := tr.recent("prj_codes"); got != "tsk_17" {
+		t.Fatalf("hydrated recent(prj_codes) = %q, want tsk_17", got)
+	}
+	if got := tr.recent("prj_other"); got != "tsk_other" {
+		t.Fatalf("hydrated recent(prj_other) = %q, want tsk_other", got)
+	}
+	if got := tr.recent(""); got != "tsk_17" {
+		t.Fatalf("hydrated global recent = %q, want tsk_17 (pending takes precedence)", got)
+	}
+
+	// Fresh tracker with empty pending hydrates directly from open tabs, with active tab winning global.
+	store2 := local.New("", nil)
+	store2.SetProfile("home", "http://home")
+	tr2 := newSuperchatTracker(rem, store2)
+	tr2.hydrate([]string{route.Task("tsk_other"), route.Task("tsk_worker_20")}, route.Task("tsk_worker_20"))
+	if got := tr2.recent("prj_codes"); got != "tsk_17" {
+		t.Fatalf("tab-hydrated recent(prj_codes) = %q, want tsk_17", got)
+	}
+	if got := tr2.recent(""); got != "tsk_17" {
+		t.Fatalf("tab-hydrated global recent = %q, want tsk_17 (active tab wins)", got)
+	}
+}
+
+func TestProjectsForMachinePathDeepestFirst(t *testing.T) {
+	projs := []protocol.Project{
+		{ID: "prj_home", Name: "home", MachineID: "m1", Path: "~"},
+		{ID: "prj_codes", Name: "codes", MachineID: "m1", Path: "/Users/austie/codes"},
+		{ID: "prj_solax", Name: "solax", MachineID: "m1", Path: "~/codes/OnePromptChaos/solax"},
+		{ID: "prj_other_machine", Name: "solax-remote", MachineID: "m2", Path: "~/codes/OnePromptChaos/solax"},
+	}
+	got := projectsForMachinePath(projs, "m1", "/Users/austie/codes/OnePromptChaos/solax/.dockerignore")
+	if len(got) != 3 || got[0].ID != "prj_solax" || got[1].ID != "prj_codes" || got[2].ID != "prj_home" {
+		t.Fatalf("projectsForMachinePath = %+v, want [prj_solax, prj_codes, prj_home]", got)
+	}
+}
+
 func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 	cn := testConnector(t)
 	now := time.Now()
@@ -492,8 +573,9 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 	}
 	cn.rem.Seed(snap)
 
-	sh := shell.New(cn.rem, cn.inb, local.New("", nil))
-	recent := newSuperchatTracker(cn.rem)
+	store := local.New("", nil)
+	sh := shell.New(cn.rem, cn.inb, store)
+	recent := newSuperchatTracker(cn.rem, store)
 	sh.OnRoute(recent.recordLocation)
 	openSession := func(id string) {
 		recent.recordTask(id)
@@ -537,17 +619,21 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 		EndLine:   25,
 		Text:      "func build() {}",
 	}
-	// AttachToTask opens chat and renders the code quote chip; clicking chip opens file tab.
+	// AttachToTask opens chat and renders the code quote chip; clicking chip opens file
+	// in the Right Editor Group while keeping the Left Chat Group open beside it.
 	host.AttachToTask("tsk_root", q, true)
 	settle(tt)
 	if sh.Location() != route.Task("tsk_root") || !tt.HasText("main.go:18-25") {
 		t.Fatalf("AttachToTask: loc=%q texts=%q", sh.Location(), tt.Texts())
 	}
+	if active, ok := host.ActiveChat(); !ok || active.TaskID != "tsk_root" || active.IsNewSession {
+		t.Fatalf("ActiveChat on task = (%+v, %v), want tsk_root", active, ok)
+	}
 	mustClick(t, tt, "main.go:18-25")
 	settle(tt)
 	wantFileLoc := route.FileTabAt("mac_1", q.FilePath, 18, 1)
-	if sh.Location() != wantFileLoc {
-		t.Fatalf("clicking quote chip opened %q, want %q", sh.Location(), wantFileLoc)
+	if sh.EditorLocation() != wantFileLoc || sh.Location() != route.Task("tsk_root") {
+		t.Fatalf("clicking quote chip opened editor=%q main=%q, want editor=%q main=%q", sh.EditorLocation(), sh.Location(), wantFileLoc, route.Task("tsk_root"))
 	}
 
 	// AttachToNewSession opens new session for project with quote chip attached.
@@ -556,5 +642,408 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 	if sh.Location() != route.NewSessionIn("prj_solax") || !tt.HasText("main.go:18-25") {
 		t.Fatalf("AttachToNewSession: loc=%q texts=%q", sh.Location(), tt.Texts())
 	}
+	if active, ok := host.ActiveChat(); !ok || !active.IsNewSession || active.NewProjectID != "prj_solax" {
+		t.Fatalf("ActiveChat on /sessions/new = (%+v, %v), want new session prj_solax", active, ok)
+	}
+
+	// Home route has no active promptable chat.
+	sh.Open(route.Home)
+	settle(tt)
+	if active, ok := host.ActiveChat(); ok {
+		t.Fatalf("ActiveChat on /home = (%+v, true), want false", active)
+	}
 	checkClean(t, tt)
+}
+
+func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
+	t.Cleanup(func() { theme.Set(theme.Default) })
+	theme.Set(theme.VSCode)
+
+	lspSrc := strings.Join([]string{
+		"package files",
+		"",
+		"import (",
+		"\t\"context\"",
+		"\t\"unicode/utf16\"",
+		")",
+		"",
+		"// requestDefinition resolves the symbol under the cursor via remote LSP.",
+		"func (p *Page) requestDefinition(paneKey string, offset int) {",
+		"\tdoc := p.activeDocument(paneKey)",
+		"\tpos := byteOffsetToUTF16(doc.content, offset)",
+		"\tp.rem.DoQuiet(context.Background(), pos)",
+		"}",
+		"",
+		"func byteOffsetToUTF16(src string, offset int) int {",
+		"\tvar col int",
+		"\tfor _, r := range src[:offset] {",
+		"\t\tcol += len(utf16.Encode([]rune{r}))",
+		"\t}",
+		"\treturn col",
+		"}",
+		"",
+	}, "\n")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go",
+				Kind:         "text",
+				MimeType:     "text/x-go",
+				Size:         14540,
+				Permissions:  "-rw-r--r--",
+				Content:      lspSrc,
+			})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{
+				IsRepo: true,
+				Root:   "/Users/austie/codes/OnePromptChaos/solax",
+				Branch: "feat/bots-direct-sessions-workbench",
+				Changes: []protocol.GitFileChange{
+					{Path: "apps/desktop/internal/feature/files/lsp.go", Status: "M", Additions: 18, Deletions: 4},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/lsp/diagnostics"):
+			_ = json.NewEncoder(w).Encode(protocol.LSPDiagnosticsResult{
+				Available: true,
+				Language:  "go",
+				Server:    "gopls",
+				Diagnostics: []protocol.LSPDiagnostic{
+					{
+						Severity: 1,
+						Message:  "undefined: p.activeDocument",
+						Range:    protocol.LSPRange{Start: protocol.LSPPosition{Line: 9, Character: 8}, End: protocol.LSPPosition{Line: 9, Character: 24}},
+					},
+					{
+						Severity: 2,
+						Message:  "context.Background could be replaced by pane ctx",
+						Range:    protocol.LSPRange{Start: protocol.LSPPosition{Line: 11, Character: 15}, End: protocol.LSPPosition{Line: 11, Character: 35}},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	queue := make(chan func(), 128)
+	rem := remote.New(func(fn func()) { queue <- fn })
+	defer rem.Disconnect()
+	now := time.Now()
+	rem.Seed(remote.Snapshot{
+		Client: client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{
+			ID: "mch_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true,
+			Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, Version: "2.1.0", OK: true}},
+		}},
+		Projects: []protocol.Project{{
+			ID: "prj_1", Name: "solax", MachineID: "mch_1", Machine: "AustiedeMacBook-Pro.local",
+			Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true,
+		}},
+		Tasks: []protocol.Task{
+			{ID: "tsk_17", Number: 17, ProjectID: "prj_1", Project: "solax", RequestedBy: "human", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, Title: "Phase 2 remote LSP", State: protocol.TaskDone, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)},
+			{ID: "tsk_20", Number: 20, ProjectID: "prj_1", Project: "solax", RequestedBy: "human", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, Title: "Audit workbench tabs", State: protocol.TaskDone, CreatedAt: now.Add(-20 * time.Minute), UpdatedAt: now.Add(-5 * time.Minute)},
+		},
+	})
+	drain := func() {
+		for {
+			select {
+			case fn := <-queue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+
+	store := local.New("", nil)
+	store.SetProfile("local", srv.URL)
+	sh := shell.New(rem, inbox.New(store), store)
+	recent := newSuperchatTracker(rem, store)
+	sh.OnRoute(recent.recordLocation)
+	openSession := func(id string) {
+		recent.recordTask(id)
+		sh.OpenSession(id)
+	}
+	confirm := &widget.Confirm{}
+	projectsPage := projects.New(rem, confirm, sh.Open, store)
+	projectsPage.SetOpenSession(openSession)
+	projectsPage.SetOpenTab(sh.OpenInTab)
+	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	tasksPage.SetOpenTab(sh.OpenInTab)
+	tasksPage.SetOnOpenTask(recent.recordTask)
+	filesPage := files.New(rem, sh.Open, sh.OpenInTab, func() (protocol.Project, bool) {
+		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}, true
+	})
+	filesPage.SetOpenPanel(sh.OpenPanel)
+	filesPage.SetCodeQuoteHost(makeCodeQuoteHost(rem, recent, tasksPage, projectsPage, sh, openSession))
+
+	sh.AddSidebarView(shell.SidebarView{
+		ID: "projects", Group: shell.RailWork, Action: "nav.projects", Icon: icon.Folder,
+		View: func(shown func(string) bool) { projectsPage.Sidebar(shown) },
+	})
+	sh.Add(shell.Main, route.Home, func(*ui.Route) { ui.Text("Home") })
+	sh.Add(shell.Main, route.Projects, projectsPage.View)
+	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
+	sh.Add(shell.Main, route.File, filesPage.FileView)
+	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
+	sh.OnNewTab(func() { sh.Open(route.NewSessionIn("prj_1")) })
+
+	tt := ui.NewTester(sh.View, 1360, 740)
+	defer tt.Close()
+	tt.SetDark(true)
+	tt.Advance(220 * time.Millisecond)
+
+	// Open Left Chat tabs (T-20 and T-17 active).
+	openSession("tsk_20")
+	openSession("tsk_17")
+	tt.Frame()
+
+	// Open Right Editor Group tabs (wrapped across 2 rows with lsp.go active).
+	for _, fp := range []string{
+		"/Users/austie/codes/OnePromptChaos/solax/daemon.go",
+		"/Users/austie/codes/OnePromptChaos/solax/pi.go",
+		"/Users/austie/codes/OnePromptChaos/solax/README.md",
+		"/Users/austie/codes/OnePromptChaos/solax/AGENTS.md",
+		"/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go",
+		"/Users/austie/codes/OnePromptChaos/solax/server.go",
+		"/Users/austie/codes/OnePromptChaos/solax/codex.go",
+	} {
+		sh.OpenInTab(route.FileTab("mch_1", fp))
+	}
+	sh.OpenInTab(route.FileTab("mch_1", "/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go"))
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if _, okErr := tt.Find(locales.FilesDiagErrors(1)); okErr && tt.HasText("lsp.go") && tt.HasText(locales.FilesQuoteAddToChat()) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, okErr := tt.Find(locales.FilesDiagErrors(1)); !okErr || !tt.HasText(locales.FilesQuoteChooseChat()) {
+		t.Fatalf("split workbench did not render expected right file header with diagnostics and active-chat chevron: %q", tt.Texts())
+	}
+
+	// Verify Left Chat Group stays open on the left while Right File Group sits to its right.
+	if sh.Location() != route.Task("tsk_17") {
+		t.Fatalf("left chat location = %q, want %q", sh.Location(), route.Task("tsk_17"))
+	}
+	chatRect, okChat := tt.Find("T-17 · Phase 2 remote LSP")
+	fileHeaderRect, okFile := tt.Find(locales.FilesQuoteAddToChat())
+	if !okChat || !okFile || chatRect.X >= fileHeaderRect.X {
+		t.Fatalf("expected left chat left of right file editor: chat=%+v file=%+v", chatRect, fileHeaderRect)
+	}
+
+	// Clicking "Add to chat" attaches directly to T-17's composer on the left with zero modal!
+	mustClick(t, tt, locales.FilesQuoteAddToChat())
+	tt.Frame()
+	if tt.HasText(locales.FilesQuoteFilterPlaceholder()) {
+		t.Fatal("Add to chat unexpectedly opened modal when T-17 is open on the left")
+	}
+	if !tt.HasText("lsp.go:1") {
+		t.Fatalf("expected attached quote chip lsp.go:1 inside left T-17 composer: %q", tt.Texts())
+	}
+
+	// Capture visual screenshot before toggling the chevron picker.
+	tt.MoveTo(ui.Point{X: 10, Y: 700})
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if outPath := os.Getenv("SOLAX_SPLIT_WORKBENCH_SHOT"); outPath != "" {
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(outPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Clicking the chevron opens the picker modal on demand even with T-17 open.
+	mustClick(t, tt, locales.FilesQuoteChooseChat())
+	tt.Frame()
+	if !tt.HasText(locales.FilesQuoteFilterPlaceholder()) {
+		t.Fatal("chevron button did not open Choose-another-chat picker")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	checkClean(t, tt)
+}
+
+func TestVSCodeTopChromeVisual(t *testing.T) {
+	outPath := os.Getenv("SOLAX_VSCODE_CHROME_SHOT")
+	if outPath == "" {
+		t.Skip("set SOLAX_VSCODE_CHROME_SHOT to capture VS Code top chrome screenshot")
+	}
+
+	lspSrc := strings.Join([]string{
+		"package files",
+		"",
+		"import (",
+		"\t\"context\"",
+		"\t\"unicode/utf16\"",
+		")",
+		"",
+		"// requestDefinition resolves the symbol under the cursor via remote LSP.",
+		"func (p *Page) requestDefinition(paneKey string, offset int) {",
+		"\tdoc := p.activeDocument(paneKey)",
+		"\tpos := byteOffsetToUTF16(doc.content, offset)",
+		"\tp.rem.DoQuiet(context.Background(), pos)",
+		"}",
+		"",
+		"func byteOffsetToUTF16(src string, offset int) int {",
+		"\tvar col int",
+		"\tfor _, r := range src[:offset] {",
+		"\t\tcol += len(utf16.Encode([]rune{r}))",
+		"\t}",
+		"\treturn col",
+		"}",
+		"",
+	}, "\n")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/file"):
+			_ = json.NewEncoder(w).Encode(protocol.FileReadResult{
+				AbsolutePath: "/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go",
+				Kind:         "text",
+				MimeType:     "text/x-go",
+				Size:         14540,
+				Permissions:  "-rw-r--r--",
+				Content:      lspSrc,
+			})
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			_ = json.NewEncoder(w).Encode(protocol.GitStatusResult{
+				IsRepo: true,
+				Root:   "/Users/austie/codes/OnePromptChaos/solax",
+				Branch: "feat/bots-direct-sessions-workbench",
+				Changes: []protocol.GitFileChange{
+					{Path: "apps/desktop/internal/feature/files/lsp.go", Status: "M", Additions: 18, Deletions: 4},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/lsp/diagnostics"):
+			_ = json.NewEncoder(w).Encode(protocol.LSPDiagnosticsResult{
+				Available: true,
+				Language:  "go",
+				Server:    "gopls",
+				Diagnostics: []protocol.LSPDiagnostic{
+					{
+						Severity: 1,
+						Message:  "undefined: p.activeDocument",
+						Range:    protocol.LSPRange{Start: protocol.LSPPosition{Line: 9, Character: 8}, End: protocol.LSPPosition{Line: 9, Character: 24}},
+					},
+					{
+						Severity: 2,
+						Message:  "context.Background could be replaced by pane ctx",
+						Range:    protocol.LSPRange{Start: protocol.LSPPosition{Line: 11, Character: 15}, End: protocol.LSPPosition{Line: 11, Character: 35}},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	queue := make(chan func(), 64)
+	rem := remote.New(func(fn func()) { queue <- fn })
+	defer rem.Disconnect()
+	rem.Seed(remote.Snapshot{
+		Client:   client.New(srv.URL, "tok"),
+		Machines: []protocol.Machine{{ID: "mch_1", Name: "AustiedeMacBook-Pro.local", State: protocol.MachineApproved, Online: true}},
+		Projects: []protocol.Project{{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}},
+	})
+	drain := func() {
+		for {
+			select {
+			case fn := <-queue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+
+	store := local.New("", nil)
+	store.SetProfile("local", srv.URL)
+	sh := shell.New(rem, inbox.New(store), store)
+	sh.AddSidebarView(shell.SidebarView{
+		ID: "projects", Group: shell.RailWork, Action: "nav.projects", Icon: icon.Folder,
+		View: func(func(string) bool) { ui.Text("solax") },
+	})
+	p := files.New(rem, sh.OpenPanel, sh.OpenInTab, func() (protocol.Project, bool) {
+		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}, true
+	})
+	p.SetOpenPanel(sh.OpenPanel)
+	p.SetCodeQuoteHost(files.CodeQuoteHost{
+		AttachToTask: func(string, widget.CodeQuote, bool) {},
+	})
+	sh.Add(shell.Main, route.Home, func(r *ui.Route) { ui.Text("Home") })
+	sh.Add(shell.Main, route.File, p.FileView)
+	sh.OnNewTab(func() {})
+
+	tt := ui.NewTester(sh.View, 1180, 660)
+	defer tt.Close()
+	theme.Set(theme.VSCode)
+	tt.SetDark(true)
+	tt.Advance(220 * time.Millisecond)
+
+	for _, fp := range []string{
+		"/Users/austie/codes/OnePromptChaos/solax/daemon.go",
+		"/Users/austie/codes/OnePromptChaos/solax/pi.go",
+		"/Users/austie/codes/OnePromptChaos/solax/README.md",
+		"/Users/austie/codes/OnePromptChaos/solax/auth.go",
+		"/Users/austie/codes/OnePromptChaos/solax/owner.sql.go",
+		"/Users/austie/codes/OnePromptChaos/solax/conn.go",
+		"/Users/austie/codes/OnePromptChaos/solax/setup.go",
+		"/Users/austie/codes/OnePromptChaos/solax/config.json",
+		"/Users/austie/codes/OnePromptChaos/solax/AGENTS.md",
+		"/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go",
+		"/Users/austie/codes/OnePromptChaos/solax/server.go",
+		"/Users/austie/codes/OnePromptChaos/solax/codex.go",
+	} {
+		sh.OpenInTab(route.FileTab("mch_1", fp))
+	}
+	sh.OpenInTab(route.FileTab("mch_1", "/Users/austie/codes/OnePromptChaos/solax/apps/desktop/internal/feature/files/lsp.go"))
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		drain()
+		tt.Frame()
+		if tt.HasText(locales.FilesDiagErrors(1)) && tt.HasText("14.2 KiB") {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	tt.MoveTo(ui.Point{X: 10, Y: 600})
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, tt.Image()); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

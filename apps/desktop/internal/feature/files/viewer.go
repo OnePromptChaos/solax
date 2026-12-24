@@ -44,10 +44,12 @@ type fileHeaderSnap struct {
 	diffRoot     string
 	diffRel      string
 	diffStaged   bool
-	diagErrors   int
-	diagWarnings int
-	diagInfo     int
-	diagTotal    int
+	diagErrors    int
+	diagWarnings  int
+	diagInfo      int
+	diagTotal     int
+	activeChat    ActiveChatTarget
+	hasActiveChat bool
 }
 
 type fileNoticeSnap struct {
@@ -142,205 +144,266 @@ func (p *Page) FileView(r *ui.Route) {
 		kind := classifyFileBody(t.machineID, t.filePath, doc, mdPreviewOn)
 		diffRoot, diffRel, diffStaged, hasDiff := p.gitChangeForFile(t.machineID, t.filePath)
 		dErr, dWarn, dInfo, dTotal := p.diagnosticsSummary(t.machineID, t.filePath)
+		var activeChat ActiveChatTarget
+		var hasActiveChat bool
+		if p.quoteHost.ActiveChat != nil {
+			_ = remRev.Get()
+			activeChat, hasActiveChat = p.quoteHost.ActiveChat()
+		}
 		return fileHeaderSnap{
-			machineID:    t.machineID,
-			machineName:  ms.name,
-			online:       ms.online,
-			filePath:     t.filePath,
-			absPath:      doc.result.AbsolutePath,
-			docKind:      doc.result.Kind,
-			mimeType:     doc.result.MimeType,
-			size:         doc.result.Size,
-			permissions:  doc.result.Permissions,
-			hasMeta:      kind != bodyEmpty && kind != bodyStatus,
-			hasContent:   doc.content != "",
-			mdPreviewOn:  mdPreviewOn,
-			canBack:      p.jumps.CanBack(),
-			canForward:   p.jumps.CanForward(),
-			hasDiff:      hasDiff,
-			diffRoot:     diffRoot,
-			diffRel:      diffRel,
-			diffStaged:   diffStaged,
-			diagErrors:   dErr,
-			diagWarnings: dWarn,
-			diagInfo:     dInfo,
-			diagTotal:    dTotal,
+			machineID:     t.machineID,
+			machineName:   ms.name,
+			online:        ms.online,
+			filePath:      t.filePath,
+			absPath:       doc.result.AbsolutePath,
+			docKind:       doc.result.Kind,
+			mimeType:      doc.result.MimeType,
+			size:          doc.result.Size,
+			permissions:   doc.result.Permissions,
+			hasMeta:       kind != bodyEmpty && kind != bodyStatus,
+			hasContent:    doc.content != "",
+			mdPreviewOn:   mdPreviewOn,
+			canBack:       p.jumps.CanBack(),
+			canForward:    p.jumps.CanForward(),
+			hasDiff:       hasDiff,
+			diffRoot:      diffRoot,
+			diffRel:       diffRel,
+			diffStaged:    diffStaged,
+			diagErrors:    dErr,
+			diagWarnings:  dWarn,
+			diagInfo:      dInfo,
+			diagTotal:     dTotal,
+			activeChat:    activeChat,
+			hasActiveChat: hasActiveChat,
 		}
 	})
 
 	ui.Column().Key("file-viewer-tab").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-		ui.Dynamic(func() {
-			snap := headerSnap.Get()
-			if snap.machineID == "" || snap.filePath == "" {
-				return
-			}
-			isMD := isMarkdownPath(snap.filePath) && snap.docKind == "text"
-			isCode := snap.docKind == "text" && (!isMarkdownPath(snap.filePath) || !snap.mdPreviewOn)
+		headerHost := ui.Column().Key("file-header-host").Style(s.NoShrink(true), s.Align(s.Stretch))
+		headerSize := headerHost.Size()
+		headerHost.Children(func() {
+			ui.Dynamic(func() {
+				snap := headerSnap.Get()
+				if snap.machineID == "" || snap.filePath == "" {
+					return
+				}
+				w := headerSize.Get().Width
+				compactMachine := w > 0 && w < 740
+				compactDiags := w > 0 && w < 640
+				showSize := w == 0 || w >= 620
+				maxCrumbs := 3
+				if w > 0 && w < 600 {
+					maxCrumbs = 2
+				}
+				if w > 0 && w < 460 {
+					maxCrumbs = 1
+				}
+				isMD := isMarkdownPath(snap.filePath) && snap.docKind == "text"
+				isCode := snap.docKind == "text" && (!isMarkdownPath(snap.filePath) || !snap.mdPreviewOn)
 
-			// Compact single-row breadcrumb + unified 24px action bar.
-			ui.Row().Key("file-header").Style(
-				s.MinHeight(34), s.Padding(4, 10), s.Gap(8),
-				s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
-				s.Background(theme.Card),
-			).Children(func() {
-				ui.Row().Style(s.Grow(1), s.MinWidth(120), s.Gap(6), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-					if snap.canBack || snap.canForward {
-						ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-							jumpNavButton("jump-back", icon.ArrowLeft, locales.FilesJumpBack(), snap.canBack, func() {
-								p.jumpBack(paneKey)
-							})
-							jumpNavButton("jump-fwd", icon.ArrowRight, locales.FilesJumpForward(), snap.canForward, func() {
-								p.jumpForward(paneKey)
-							})
-						})
-					}
-
-					machineName := snap.machineName
-					if machineName == "" {
-						machineName = snap.machineID
-					}
-					mark := widget.MarkQuiet
-					if snap.online {
-						mark = widget.MarkGood
-					}
-					ui.Row().Tooltip(machineName).Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(112)).Children(func() {
-						widget.Dot(mark)
-						ui.Text(machineName).Style(
-							theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
-							s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
-						)
-					})
-
-					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-						crumbs := compactPathCrumbs(pathCrumbs(snap.filePath), 3)
-						fileTip := fileMetadataTooltip(snap)
-						if len(crumbs) > 1 {
-							ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
-								for i, cr := range crumbs[:len(crumbs)-1] {
-									if i > 0 {
-										ui.Text("›").Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
-									}
-									targetDir := cr.path
-									ui.ButtonBase().Key("crumb-"+cr.label+"-"+targetDir).Label(cr.label).Tooltip(targetDir).Style(
-										s.Height(22), s.MaxWidth(96), s.Padding(0, 4), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
-										s.Dynamic(func() s.Attr {
-											pal := theme.For()
-											return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
-										}),
-									).Children(func() {
-										ui.Text(cr.label).Style(s.Font("monospace"), theme.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-									}).OnClick(func() { p.revealFolder(snap.machineID, targetDir) })
-								}
-								ui.Text("›").Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
+				// Quiet VS Code-style single-row breadcrumb + borderless ghost action bar.
+				ui.Row().Key("file-header").Style(
+					s.MinHeight(28), s.Padding(2, 10), s.Gap(6),
+					s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
+					s.Background(theme.Card),
+				).Children(func() {
+					ui.Row().Style(s.Grow(1), s.MinWidth(96), s.Gap(6), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
+						if snap.canBack || snap.canForward {
+							ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+								jumpNavButton("jump-back", icon.ArrowLeft, locales.FilesJumpBack(), snap.canBack, func() {
+									p.jumpBack(paneKey)
+								})
+								jumpNavButton("jump-fwd", icon.ArrowRight, locales.FilesJumpForward(), snap.canForward, func() {
+									p.jumpForward(paneKey)
+								})
 							})
 						}
-						if len(crumbs) > 0 {
-							last := crumbs[len(crumbs)-1]
-							ui.Text(last.label).Tooltip(fileTip).Style(
-								s.Font("monospace"), theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text),
-								s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(180), s.NoShrink(true),
+
+						machineName := snap.machineName
+						if machineName == "" {
+							machineName = snap.machineID
+						}
+						mark := widget.MarkQuiet
+						if snap.online {
+							mark = widget.MarkGood
+						}
+						ui.Row().Tooltip(machineName).Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(112)).Children(func() {
+							widget.Dot(mark)
+							if !compactMachine {
+								ui.Text(machineName).Style(
+									theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
+									s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+								)
+							}
+						})
+
+						ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
+							crumbs := compactPathCrumbs(pathCrumbs(snap.filePath), maxCrumbs)
+							fileTip := fileMetadataTooltip(snap)
+							if len(crumbs) > 1 {
+								ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center), s.Overflow(s.ClipX)).Children(func() {
+									for i, cr := range crumbs[:len(crumbs)-1] {
+										if i > 0 {
+											ui.Text("›").Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
+										}
+										targetDir := cr.path
+										ui.ButtonBase().Key("crumb-"+cr.label+"-"+targetDir).Label(cr.label).Tooltip(targetDir).Style(
+											s.Height(22), s.MaxWidth(96), s.Padding(0, 4), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
+											s.Dynamic(func() s.Attr {
+												pal := theme.For()
+												return s.Of(s.TextColor(pal.TextMuted), s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)))
+											}),
+										).Children(func() {
+											ui.Text(cr.label).Style(s.Font("monospace"), theme.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+										}).OnClick(func() { p.revealFolder(snap.machineID, targetDir) })
+									}
+									ui.Text("›").Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.NoShrink(true))
+								})
+							}
+							if len(crumbs) > 0 {
+								last := crumbs[len(crumbs)-1]
+								ui.Text(last.label).Tooltip(fileTip).Style(
+									s.Font("monospace"), theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Text),
+									s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(180), s.NoShrink(true),
+								)
+							}
+						})
+
+						if snap.hasMeta && showSize {
+							ui.Text(formatBytes(snap.size)).Tooltip(fileMetadataTooltip(snap)).Style(
+								s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint),
+								s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true), s.Margin(0, 2, 0, 4),
 							)
 						}
+
+						if snap.hasMeta && snap.docKind == "text" && snap.diagTotal > 0 {
+							openDiags := func() {
+								p.openDiagnosticsPicker(paneKey, snap.machineID, snap.filePath, inPanel)
+							}
+							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+								if snap.diagErrors > 0 {
+									disp := locales.FilesDiagErrors(snap.diagErrors)
+									if compactDiags {
+										disp = strconv.Itoa(snap.diagErrors)
+									}
+									diagSummaryChip("diag-errors", locales.FilesDiagErrors(snap.diagErrors), disp, widget.MarkBad, openDiags)
+								}
+								if snap.diagWarnings > 0 {
+									disp := locales.FilesDiagWarnings(snap.diagWarnings)
+									if compactDiags {
+										disp = strconv.Itoa(snap.diagWarnings)
+									}
+									diagSummaryChip("diag-warnings", locales.FilesDiagWarnings(snap.diagWarnings), disp, widget.MarkWarn, openDiags)
+								}
+								if snap.diagErrors == 0 && snap.diagWarnings == 0 && snap.diagInfo > 0 {
+									disp := locales.FilesDiagInfo(snap.diagInfo)
+									if compactDiags {
+										disp = strconv.Itoa(snap.diagInfo)
+									}
+									diagSummaryChip("diag-info", locales.FilesDiagInfo(snap.diagInfo), disp, widget.MarkAccent, openDiags)
+								}
+							})
+						}
 					})
 
-					if snap.hasMeta {
-						ui.Text(formatBytes(snap.size)).Tooltip(fileMetadataTooltip(snap)).Style(
-							s.Font("monospace"), theme.FontSize(11), s.TextColor(theme.TextFaint),
-							s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true), s.Margin(0, 2, 0, 4),
-						)
-					}
-
-					if snap.hasMeta && snap.docKind == "text" && snap.diagTotal > 0 {
-						openDiags := func() {
-							p.openDiagnosticsPicker(paneKey, snap.machineID, snap.filePath, inPanel)
+					ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						hasContextGroup := false
+						if isMD {
+							hasContextGroup = true
+							inlineModeSwitch("md-mode",
+								locales.FilesPreview(), p.mdPreview.Get, func() { p.mdPreview.Set(true) },
+								locales.FilesSource(), func() bool { return !p.mdPreview.Get() }, func() { p.mdPreview.Set(false) },
+							)
 						}
-						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-							if snap.diagErrors > 0 {
-								diagSummaryChip("diag-errors", locales.FilesDiagErrors(snap.diagErrors), widget.MarkBad, openDiags)
+						if isCode && p.canAttachCodeQuote() {
+							hasContextGroup = true
+							addTip := locales.FilesQuoteAddToChatTip()
+							if snap.hasActiveChat && snap.activeChat.Title != "" {
+								addTip = locales.FilesQuoteAddToNamed(snap.activeChat.Title)
 							}
-							if snap.diagWarnings > 0 {
-								diagSummaryChip("diag-warnings", locales.FilesDiagWarnings(snap.diagWarnings), widget.MarkWarn, openDiags)
-							}
-							if snap.diagErrors == 0 && snap.diagWarnings == 0 && snap.diagInfo > 0 {
-								diagSummaryChip("diag-info", locales.FilesDiagInfo(snap.diagInfo), widget.MarkAccent, openDiags)
-							}
-						})
-					}
-				})
+							if inPanel {
+								fileIconButton("add-to-chat", icon.Chat, addTip, false, func() {
+									p.addCodeQuoteToActiveOrPick(paneKey)
+								})
+							} else {
+								ui.Row().Style(s.Gap(0), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+									ui.ButtonBase().Key("add-to-chat").Label(locales.FilesQuoteAddToChat()).Tooltip(addTip).Style(
+										s.Height(22), s.Padding(0, 6), s.Gap(4), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
+										s.Dynamic(func() s.Attr {
+											pal := theme.For()
+											return s.Of(
+												s.Background(s.Transparent),
+												s.TextColor(pal.Accent),
+												s.Hover(s.Background(pal.RowHover)),
+											)
+										}),
+									).Children(func() {
+										ui.Icon(icon.Chat).Style(s.Width(12), s.Height(12), s.NoShrink(true))
+										ui.Text(locales.FilesQuoteAddToChat()).Style(theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
+									}).OnClick(func() { p.addCodeQuoteToActiveOrPick(paneKey) })
 
-				ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					hasContextGroup := false
-					if isMD {
-						hasContextGroup = true
-						inlineModeSwitch("md-mode",
-							locales.FilesPreview(), p.mdPreview.Get, func() { p.mdPreview.Set(true) },
-							locales.FilesSource(), func() bool { return !p.mdPreview.Get() }, func() { p.mdPreview.Set(false) },
-						)
-					}
-					if isCode && p.canAttachCodeQuote() {
-						hasContextGroup = true
-						if inPanel {
-							fileIconButton("add-to-chat", icon.Chat, locales.FilesQuoteAddToChatTip(), false, func() {
-								p.openCodeQuotePicker(paneKey)
+									if snap.hasActiveChat {
+										ui.ButtonBase().Key("add-to-chat-pick").Label(locales.FilesQuoteChooseChat()).Tooltip(locales.FilesQuoteChooseChatTip()).Style(
+											s.Width(18), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+											s.Dynamic(func() s.Attr {
+												pal := theme.For()
+												return s.Of(
+													s.Background(s.Transparent),
+													s.TextColor(pal.TextMuted),
+													s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+												)
+											}),
+										).Children(func() {
+											ui.Icon(icon.Chevron).Style(s.Width(9), s.Height(9), s.Rotate(90))
+										}).OnClick(func() { p.openCodeQuotePicker(paneKey) })
+									}
+								})
+							}
+						}
+						if snap.hasDiff {
+							hasContextGroup = true
+							fileDiffBadge(func() {
+								p.openDiff(snap.machineID, snap.diffRoot, snap.diffRel, snap.diffStaged)
 							})
-						} else {
-							ui.ButtonBase().Key("add-to-chat").Label(locales.FilesQuoteAddToChat()).Tooltip(locales.FilesQuoteAddToChatTip()).Style(
-								s.Height(24), s.Padding(0, 8), s.Gap(5), s.Radius(5), s.Align(s.Center), s.NoShrink(true),
-								s.Dynamic(func() s.Attr {
-									pal := theme.For()
-									return s.Of(
-										s.Background(pal.Accent.Alpha(0.14)),
-										s.TextColor(pal.Accent),
-										s.Hover(s.Background(pal.Accent.Alpha(0.24))),
-									)
-								}),
-							).Children(func() {
-								ui.Icon(icon.Chat).Style(s.Width(12), s.Height(12), s.NoShrink(true))
-								ui.Text(locales.FilesQuoteAddToChat()).Style(theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
-							}).OnClick(func() { p.openCodeQuotePicker(paneKey) })
 						}
-					}
-					if snap.hasDiff {
-						hasContextGroup = true
-						fileDiffBadge(func() {
-							p.openDiff(snap.machineID, snap.diffRoot, snap.diffRel, snap.diffStaged)
-						})
-					}
 
-					if isCode {
+						if isCode {
+							if hasContextGroup {
+								toolbarDivider()
+							}
+							fileIconButton("outline", icon.Tasks, locales.FilesOutline(), false, func() {
+								p.requestSymbols(paneKey)
+							})
+							fileIconButton("find", icon.Search, locales.FilesFind(), false, func() {
+								if st := p.editors.State(paneKey); st != nil {
+									st.Run(editor.Find)
+								}
+							})
+							miniToggle("wrap-toggle", locales.FilesWrap(), locales.FilesWrap(), p.wrapLines.Get, func() {
+								p.wrapLines.Set(!p.wrapLines.Peek())
+							})
+							hasContextGroup = true
+						}
+
 						if hasContextGroup {
 							toolbarDivider()
 						}
-						fileIconButton("outline", icon.Tasks, locales.FilesOutline(), false, func() {
-							p.requestSymbols(paneKey)
+						p.fileCopyToolbar(snap.machineID, snap.filePath, snap.absPath, snap.docKind, snap.hasContent, copied, copyText, inPanel)
+						fileIconButton("reveal", icon.Folder, locales.FilesReveal(), false, func() {
+							p.revealFolder(snap.machineID, parentRemotePath(snap.filePath))
 						})
-						fileIconButton("find", icon.Search, locales.FilesFind(), false, func() {
-							if st := p.editors.State(paneKey); st != nil {
-								st.Run(editor.Find)
-							}
-						})
-						miniToggle("wrap-toggle", locales.FilesWrap(), locales.FilesWrap(), p.wrapLines.Get, func() {
-							p.wrapLines.Set(!p.wrapLines.Peek())
-						})
-						hasContextGroup = true
-					}
-
-					if hasContextGroup {
-						toolbarDivider()
-					}
-					p.fileCopyToolbar(snap.machineID, snap.filePath, snap.absPath, snap.docKind, snap.hasContent, copied, copyText, inPanel)
-					fileIconButton("reveal", icon.Folder, locales.FilesReveal(), false, func() {
-						p.revealFolder(snap.machineID, parentRemotePath(snap.filePath))
+						if !inPanel && p.openPanel != nil {
+							fileIconButton("open-right", icon.Panel, locales.FilesOpenOnRight(), false, func() {
+								p.openFileInPanel(snap.machineID, snap.filePath)
+							})
+						}
+						fileIconButton("reload", icon.Reload, locales.Refresh(), false, func() { p.loadFile(snap.machineID, snap.filePath, false) })
 					})
-					if !inPanel && p.openPanel != nil {
-						fileIconButton("open-right", icon.Panel, locales.FilesOpenOnRight(), false, func() {
-							p.openFileInPanel(snap.machineID, snap.filePath)
-						})
-					}
-					fileIconButton("reload", icon.Reload, locales.Refresh(), false, func() { p.loadFile(snap.machineID, snap.filePath, false) })
 				})
+				ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(func() s.Color {
+					return theme.For().Divider.Alpha(0.6)
+				}))
 			})
-			ui.Box().Style(s.Height(1), s.Background(theme.Divider), s.NoShrink(true))
 		})
 
 		p.fileContentArea(paneKey, paneSlot, inPanel, r.Active, target)
@@ -349,12 +412,14 @@ func (p *Page) FileView(r *ui.Route) {
 }
 
 func toolbarDivider() {
-	ui.Box().Style(s.Width(1), s.Height(14), s.Margin(0, 2), s.Background(theme.Divider), s.NoShrink(true))
+	ui.Box().Style(s.Width(1), s.Height(12), s.Margin(0, 2), s.NoShrink(true), s.Background(func() s.Color {
+		return theme.For().Divider.Alpha(0.6)
+	}))
 }
 
 func fileIconButton[L ui.StringValue](key string, svg *ui.SVG, label L, highlighted bool, onClick func()) {
 	ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
-		s.Width(24), s.Height(24), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if highlighted {
@@ -375,13 +440,13 @@ func fileIconButton[L ui.StringValue](key string, svg *ui.SVG, label L, highligh
 
 func fileDiffBadge(onClick func()) {
 	ui.ButtonBase().Key("view-diff").Label(locales.FilesViewDiff()).Tooltip(locales.FilesViewDiff()).Style(
-		s.Height(24), s.Padding(0, 7), s.Gap(4), s.Radius(5), s.Align(s.Center), s.NoShrink(true),
+		s.Height(22), s.Padding(0, 6), s.Gap(4), s.Radius(4), s.Align(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			return s.Of(
-				s.Background(pal.Attention.Alpha(0.14)),
+				s.Background(s.Transparent),
 				s.TextColor(pal.Attention),
-				s.Hover(s.Background(pal.Attention.Alpha(0.24))),
+				s.Hover(s.Background(pal.RowHover)),
 			)
 		}),
 	).Children(func() {
@@ -419,8 +484,11 @@ func fileMetadataTooltip(snap fileHeaderSnap) string {
 // compactPathCrumbs keeps the trailing parent folders and filename visible so
 // deep remote paths never push the file name off-screen.
 func compactPathCrumbs(crumbs []pathCrumb, maxItems int) []pathCrumb {
-	if maxItems < 2 || len(crumbs) <= maxItems {
+	if maxItems < 1 || len(crumbs) <= maxItems {
 		return crumbs
+	}
+	if maxItems == 1 {
+		return crumbs[len(crumbs)-1:]
 	}
 	tail := crumbs[len(crumbs)-(maxItems-1):]
 	hiddenParent := crumbs[len(crumbs)-maxItems]
@@ -535,7 +603,7 @@ func (p *Page) fileCopyToolbar(machineID, filePath, absPath, docKind string, has
 
 func fileIconButtonDynamic[L ui.StringValue](key string, svg *ui.SVG, label L, highlighted func() bool, onClick func()) {
 	ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
-		s.Width(24), s.Height(24), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			if highlighted != nil && highlighted() {
@@ -724,8 +792,13 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 				off := st.Cursor()
 				if p.canAttachCodeQuote() {
 					m.Item(locales.FilesQuoteAddToChat()).Shortcut(ui.Cmd, ui.KeyL).OnClick(func() {
-						p.openCodeQuotePicker(paneKey)
+						p.addCodeQuoteToActiveOrPick(paneKey)
 					})
+					if _, hasActive := p.peekActiveChat(); hasActive {
+						m.Item(locales.FilesQuoteChooseChat()).Shortcut(ui.Cmd|ui.Shift, ui.KeyL).OnClick(func() {
+							p.openCodeQuotePicker(paneKey)
+						})
+					}
 					m.Separator()
 				}
 				m.Item(locales.FilesLspFindReferences()).Shortcut(ui.Shift, ui.KeyF12).OnClick(func() {
@@ -789,9 +862,9 @@ func (p *Page) fileContentArea(paneKey, paneSlot string, inPanel bool, active fu
 	p.codeQuoteOverlay(paneKey)
 }
 
-func diagSummaryChip(key, label string, mark widget.Mark, onClick func()) {
-	ui.ButtonBase().Key(key).Label(label).Tooltip(locales.FilesLspDiagnostics()).Style(
-		s.Padding(2, 7), s.Radius(6), s.Align(s.Center), s.Gap(5), s.NoShrink(true),
+func diagSummaryChip(key, label, display string, mark widget.Mark, onClick func()) {
+	ui.ButtonBase().Key(key).Label(label).Tooltip(label + " — " + locales.FilesLspDiagnostics()).Style(
+		s.Padding(2, 6), s.Radius(5), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
 			col := mark.Color(pal)
@@ -805,7 +878,7 @@ func diagSummaryChip(key, label string, mark widget.Mark, onClick func()) {
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(func() s.Color {
 			return mark.Color(theme.For())
 		}))
-		ui.Text(label).Style(theme.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true))
+		ui.Text(display).Style(theme.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.SingleLine(true))
 	}).OnClick(onClick)
 }
 

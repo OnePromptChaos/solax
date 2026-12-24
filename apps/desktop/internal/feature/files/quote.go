@@ -20,10 +20,22 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+// ActiveChatTarget describes the promptable chat or draft session currently open
+// in the left workbench group for one-click direct code-quote attachment.
+type ActiveChatTarget struct {
+	TaskID       string
+	NewProjectID string
+	IsNewSession bool
+	Title        string
+	Runtime      protocol.Kind
+}
+
 // CodeQuoteHost connects the file viewer's "Add to chat" workflow to project
-// lookup, recent superchat tracking, and session composer attachment.
+// lookup, active-chat detection, recent superchat tracking, and composer attachment.
 type CodeQuoteHost struct {
 	ProjectForFile     func(machineID, filePath string) (protocol.Project, bool)
+	ProjectsForFile    func(machineID, filePath string) []protocol.Project
+	ActiveChat         func() (ActiveChatTarget, bool)
 	RecentSuperchat    func(projectID string) string
 	AttachToTask       func(taskID string, quote widget.CodeQuote, openChat bool)
 	AttachToNewSession func(projectID string, quote widget.CodeQuote, openChat bool)
@@ -35,20 +47,23 @@ type codeQuotePickerState struct {
 	paneKey    string
 	quote      widget.CodeQuote
 	project    protocol.Project
+	projects   []protocol.Project
 	hasProject bool
 }
 
 type codeQuoteTarget struct {
-	key       string
-	isNew     bool
-	taskID    string
-	projectID string
-	title     string
-	subtitle  string
-	state     string
-	when      string
-	isRecent  bool
-	score     int
+	key           string
+	isNew         bool
+	taskID        string
+	projectID     string
+	title         string
+	subtitle      string
+	runtime       protocol.Kind
+	state         string
+	when          string
+	isRecent      bool
+	fromWorkspace string
+	score         int
 }
 
 // SetCodeQuoteHost configures the host callbacks used to attach code snippets
@@ -261,18 +276,52 @@ func snippetPreviewLines(snippet string, maxLines int) ([]string, bool) {
 	return out, truncated
 }
 
-func (p *Page) openCodeQuotePicker(paneKey string) {
-	if !p.canAttachCodeQuote() {
-		return
+func (p *Page) peekActiveChat() (ActiveChatTarget, bool) {
+	if p.quoteHost.ActiveChat == nil {
+		return ActiveChatTarget{}, false
 	}
+	type res struct {
+		tgt ActiveChatTarget
+		ok  bool
+	}
+	got := ui.Untrack(func() res {
+		tgt, ok := p.quoteHost.ActiveChat()
+		return res{tgt: tgt, ok: ok}
+	})
+	if !got.ok {
+		return ActiveChatTarget{}, false
+	}
+	if got.tgt.IsNewSession {
+		if p.quoteHost.AttachToNewSession == nil {
+			return ActiveChatTarget{}, false
+		}
+		return got.tgt, true
+	}
+	if got.tgt.TaskID == "" || p.quoteHost.AttachToTask == nil {
+		return ActiveChatTarget{}, false
+	}
+	return got.tgt, true
+}
+
+func (p *Page) extractPaneQuote(paneKey string) (string, widget.CodeQuote, []protocol.Project, bool) {
 	resolved, ctx, st, ok := p.paneLSPContext(paneKey)
 	if !ok {
-		return
+		return "", widget.CodeQuote{}, nil, false
+	}
+	var projects []protocol.Project
+	if p.quoteHost.ProjectsForFile != nil {
+		projects = p.quoteHost.ProjectsForFile(ctx.machineID, ctx.filePath)
 	}
 	var proj protocol.Project
 	var hasProj bool
-	if p.quoteHost.ProjectForFile != nil {
+	if len(projects) > 0 {
+		proj = projects[0]
+		hasProj = true
+	} else if p.quoteHost.ProjectForFile != nil {
 		proj, hasProj = p.quoteHost.ProjectForFile(ctx.machineID, ctx.filePath)
+		if hasProj {
+			projects = []protocol.Project{proj}
+		}
 	}
 	relPath := cleanRemotePath(ctx.filePath)
 	if hasProj && proj.Path != "" {
@@ -280,7 +329,46 @@ func (p *Page) openCodeQuotePicker(paneKey string) {
 	}
 	q, ok := extractCodeQuote(st, ctx.machineID, ctx.filePath, relPath)
 	if !ok {
+		return "", widget.CodeQuote{}, nil, false
+	}
+	return resolved, q, projects, true
+}
+
+// addCodeQuoteToActiveOrPick attaches the selection directly to the active
+// left-pane chat when one is open, or opens the target picker modal otherwise.
+func (p *Page) addCodeQuoteToActiveOrPick(paneKey string) {
+	if !p.canAttachCodeQuote() {
 		return
+	}
+	if tgt, ok := p.peekActiveChat(); ok {
+		resolved, q, _, ok := p.extractPaneQuote(paneKey)
+		if !ok {
+			return
+		}
+		if tgt.IsNewSession {
+			p.quoteHost.AttachToNewSession(tgt.NewProjectID, q, false)
+		} else {
+			p.quoteHost.AttachToTask(tgt.TaskID, q, false)
+		}
+		targetName := cmp.Or(tgt.Title, locales.SessionUntitled())
+		p.showLSPNotice(resolved, locales.FilesQuoteAddedTo(q.Label(), targetName))
+		return
+	}
+	p.openCodeQuotePicker(paneKey)
+}
+
+func (p *Page) openCodeQuotePicker(paneKey string) {
+	if !p.canAttachCodeQuote() {
+		return
+	}
+	resolved, q, projects, ok := p.extractPaneQuote(paneKey)
+	if !ok {
+		return
+	}
+	var proj protocol.Project
+	hasProj := len(projects) > 0
+	if hasProj {
+		proj = projects[0]
 	}
 
 	p.clearLSPNotice(resolved)
@@ -294,6 +382,7 @@ func (p *Page) openCodeQuotePicker(paneKey string) {
 		paneKey:    resolved,
 		quote:      q,
 		project:    proj,
+		projects:   projects,
 		hasProject: hasProj,
 	})
 }
@@ -312,26 +401,70 @@ func (p *Page) closeCodeQuotePicker(paneKey string) {
 
 func (p *Page) buildCodeQuoteTargets(st codeQuotePickerState, query string) []codeQuoteTarget {
 	query = strings.TrimSpace(query)
-	projectID := ""
-	if st.hasProject {
-		projectID = st.project.ID
+	projects := st.projects
+	if len(projects) == 0 && st.hasProject {
+		projects = []protocol.Project{st.project}
+	}
+	primaryID := ""
+	if len(projects) > 0 {
+		primaryID = projects[0].ID
 	}
 
-	var recentID string
-	if p.quoteHost.RecentSuperchat != nil {
-		recentID = p.quoteHost.RecentSuperchat(projectID)
-		if recentID == "" && !st.hasProject {
-			recentID = p.quoteHost.RecentSuperchat("")
+	promptableFor := func(projectID string) []protocol.Task {
+		if p.quoteHost.AttachToTask == nil {
+			return nil
 		}
-	}
-
-	var eligible []protocol.Task
-	if p.quoteHost.AttachToTask != nil {
+		var out []protocol.Task
 		for _, j := range p.rem.ProjectSessions(projectID) {
 			if j.ParentSessionID != "" || j.State == protocol.TaskCancelled || !p.rem.TaskAccess(j).CanPrompt {
 				continue
 			}
-			eligible = append(eligible, j)
+			out = append(out, j)
+		}
+		return out
+	}
+
+	var eligible []protocol.Task
+	var recentID string
+	var fromWorkspace string
+
+	if len(projects) > 0 {
+		// 1. Prefer the primary project's own root superchats strictly when present.
+		eligible = promptableFor(primaryID)
+		if len(eligible) > 0 {
+			if p.quoteHost.RecentSuperchat != nil {
+				recentID = p.quoteHost.RecentSuperchat(primaryID)
+			}
+		} else {
+			// 2. When the primary project has 0 sessions, fall back to the nearest
+			// enclosing workspace project (deepest-first) that has eligible superchats.
+			for _, enc := range projects[1:] {
+				encSessions := promptableFor(enc.ID)
+				if len(encSessions) == 0 {
+					continue
+				}
+				eligible = encSessions
+				fromWorkspace = cmp.Or(enc.Name, enc.ID)
+				if p.quoteHost.RecentSuperchat != nil {
+					recentID = p.quoteHost.RecentSuperchat(enc.ID)
+					if recentID == "" {
+						if globalID := p.quoteHost.RecentSuperchat(""); globalID != "" {
+							for _, j := range encSessions {
+								if j.ID == globalID {
+									recentID = globalID
+									break
+								}
+							}
+						}
+					}
+				}
+				break
+			}
+		}
+	} else {
+		eligible = promptableFor("")
+		if p.quoteHost.RecentSuperchat != nil {
+			recentID = p.quoteHost.RecentSuperchat("")
 		}
 	}
 
@@ -350,14 +483,16 @@ func (p *Page) buildCodeQuoteTargets(st codeQuotePickerState, query string) []co
 			when = text.Since(at)
 		}
 		return codeQuoteTarget{
-			key:       "qtask-" + j.ID,
-			taskID:    j.ID,
-			projectID: j.ProjectID,
-			title:     title,
-			subtitle:  sub,
-			state:     string(j.State),
-			when:      when,
-			isRecent:  recent,
+			key:           "qtask-" + j.ID,
+			taskID:        j.ID,
+			projectID:     j.ProjectID,
+			title:         title,
+			subtitle:      sub,
+			runtime:       p.rem.TaskRuntime(j),
+			state:         string(j.State),
+			when:          when,
+			isRecent:      recent,
+			fromWorkspace: fromWorkspace,
 		}
 	}
 
@@ -383,9 +518,9 @@ func (p *Page) buildCodeQuoteTargets(st codeQuotePickerState, query string) []co
 			newTitle = locales.ProjectSessionHere(st.project.Name)
 		}
 		ordered = append(ordered, codeQuoteTarget{
-			key:       "qnew-" + projectID,
+			key:       "qnew-" + primaryID,
 			isNew:     true,
-			projectID: projectID,
+			projectID: primaryID,
 			title:     newTitle,
 		})
 	}
@@ -396,7 +531,7 @@ func (p *Page) buildCodeQuoteTargets(st codeQuotePickerState, query string) []co
 
 	var filtered []codeQuoteTarget
 	for _, tgt := range ordered {
-		hay := tgt.title + " " + tgt.subtitle + " " + tgt.taskID
+		hay := tgt.title + " " + tgt.subtitle + " " + tgt.taskID + " " + tgt.fromWorkspace
 		if tgt.isNew {
 			hay += " new session"
 		}
@@ -494,60 +629,63 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 
 		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(64, 16, 24, 16))
 		panel.Key("code-quote-panel").Label(locales.FilesQuoteAddToChat()).Style(
-			s.Width(s.Fill), s.MaxWidth(580), s.MaxHeight(520), s.Radius(12),
-			s.Background(theme.Popover), s.Overflow(s.Clip),
-			theme.Floating(),
+			s.Width(s.Fill), s.MaxWidth(480), s.MaxHeight(440), s.Radius(10),
+			s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(theme.Divider),
+			s.Overflow(s.Clip), theme.Floating(),
 		)
 
-		// Header: chat icon + title + optional project chip + close button.
+		// Unified compact top header + single recessed quote snippet card.
 		ui.Row().Key("code-quote-header").Style(
-			s.Height(40), s.NoShrink(true), s.Padding(0, 10, 0, 14), s.Gap(8), s.Align(s.Center),
-			s.Background(theme.Panel),
+			s.NoShrink(true), s.Padding(11, 10, 8, 14), s.Gap(7), s.Align(s.Center),
 		).Children(func() {
 			ui.Icon(icon.Chat).Style(s.Width(13), s.Height(13), s.TextColor(theme.Accent), s.NoShrink(true))
-			ui.Text(locales.FilesQuoteAddToChat()).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(locales.FilesQuoteAddToChat()).Style(theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true))
 			ui.Dynamic(func() {
 				st := p.quotePicker.Get()
 				if st.hasProject && st.project.Name != "" {
-					widget.Chip(st.project.Name, widget.MarkQuiet)
+					ui.Text(st.project.Name).Style(
+						theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
+						s.Padding(1, 6), s.Radius(5), s.Background(theme.Chip), s.SingleLine(true), s.NoShrink(true),
+					)
 				}
 			})
 			ui.Spacer()
 			subtleIconButton("code-quote-close", icon.Close, locales.Close(), closeModal)
 		})
-		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
 
-		// Code snippet preview card.
 		ui.Dynamic(func() {
 			st := p.quotePicker.Get()
 			q := st.quote
 			if q.FilePath == "" {
 				return
 			}
-			lines, truncated := snippetPreviewLines(q.Text, 4)
+			lines, truncated := snippetPreviewLines(q.Text, 3)
 			count := quoteLineCount(q)
+			extColor := quoteFileIconColor(q.FilePath)
 			ui.Column().Key("code-quote-preview").Style(
-				s.NoShrink(true), s.Padding(10, 14), s.Gap(6),
-				s.Background(theme.Chrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+				s.NoShrink(true), s.Margin(0, 12, 10, 12), s.Padding(8, 10), s.Gap(4), s.Radius(7),
+				s.Background(theme.Card), s.BorderWidth(1),
+				s.Dynamic(func() s.Attr { return s.BorderColor(theme.For().Divider.Alpha(0.75)) }),
 			).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					ui.Icon(icon.Doc).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted), s.NoShrink(true))
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Icon(icon.Doc).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(func() s.Color {
+						if extColor != nil {
+							return extColor(theme.For())
+						}
+						return theme.For().TextMuted
+					}))
 					ui.Text(quoteDisplayRef(q)).Style(
-						s.Font("monospace"), theme.FontSize(11.5), s.FontWeight(600), s.TextColor(theme.Text),
+						s.Font("monospace"), theme.FontSize(11.5), s.FontWeight(500), s.TextColor(theme.Text),
 						s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 					)
 					if count > 0 {
 						ui.Text(locales.FilesQuoteLineCount(count)).Style(
-							theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextMuted),
-							s.FontFeatures("tnum"), s.Padding(1, 6), s.Radius(5), s.Background(theme.Chip),
+							theme.FontSize(10.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
 							s.SingleLine(true), s.NoShrink(true),
 						)
 					}
 				})
-				ui.Column().Style(
-					s.Padding(7, 10), s.Gap(2), s.Radius(6),
-					s.Background(theme.Card), s.BorderWidth(1), s.BorderColor(theme.Divider),
-				).Children(func() {
+				ui.Column().Style(s.Gap(1), s.MinWidth(0)).Children(func() {
 					for i, line := range lines {
 						displayLine := line
 						if displayLine == "" {
@@ -565,11 +703,14 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			})
 		})
 
-		// Filter input with Enter (add & open) and Shift+Enter (add & stay).
+		// Seamless filter input row.
+		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(func() s.Color {
+			return theme.For().Divider.Alpha(0.7)
+		}))
 		ui.Row().Key("code-quote-filter").Style(
-			s.Height(40), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
+			s.Height(34), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
 		).Children(func() {
-			ui.Icon(icon.Search).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextFaint), s.NoShrink(true))
+			ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			in := ui.TextInputBase(p.quotePickerQuery).
 				Placeholder(locales.FilesQuoteFilterPlaceholder()).
 				OnChange(func() {
@@ -590,7 +731,7 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 					return false
 				}).
 				OnSubmit(func() { submitCurrent(true) })
-			in.Key("code-quote-input").Label(locales.FilesQuoteFilterPlaceholder()).AutoFocus().Style(s.Grow(1), s.MinWidth(0), theme.FontSize(13))
+			in.Key("code-quote-input").Label(locales.FilesQuoteFilterPlaceholder()).AutoFocus().Style(s.Grow(1), s.MinWidth(0), theme.FontSize(12.5))
 			ui.Show(func() bool { return p.quotePickerQuery.Get() != "" }, func() {
 				subtleIconButton("code-quote-clear", icon.Close, locales.ClearFilter(), func() {
 					p.quotePickerQuery.Set("")
@@ -599,28 +740,72 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 				})
 			})
 		})
-		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(theme.Divider))
+		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(func() s.Color {
+			return theme.For().Divider.Alpha(0.45)
+		}))
 
 		// Target superchats list.
 		ui.ScrollView().Key("code-quote-results").Style(s.Grow(1), s.MinHeight(0), s.Padding(6)).Children(func() {
 			ui.Dynamic(func() {
+				st := p.quotePicker.Get()
+				query := strings.TrimSpace(p.quotePickerQuery.Get())
 				list := targets.Get()
 				if len(list) == 0 {
 					ui.Row().Style(s.Padding(16, 12), s.Justify(s.Center)).Children(func() {
-						ui.Text(locales.FilesQuoteNoMatches()).Style(theme.FontSize(12.5), s.TextColor(theme.TextFaint))
+						ui.Text(locales.FilesQuoteNoMatches()).Style(theme.FontSize(12), s.TextColor(theme.TextFaint))
 					})
 					return
 				}
+
+				hasTaskRows := false
+				for _, tgt := range list {
+					if !tgt.isNew {
+						hasTaskRows = true
+						break
+					}
+				}
+				if !hasTaskRows && query == "" && st.hasProject && st.project.Name != "" {
+					ui.Row().Style(s.Padding(4, 10, 6, 10)).Children(func() {
+						ui.Text(locales.FilesQuoteNoSessions(st.project.Name)).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true))
+					})
+				}
+
+				shownWorkspaceHeader := false
+				seenTask := false
 				for i, tgt := range list {
 					idx, cur := i, tgt
+					if !cur.isNew && cur.fromWorkspace != "" && !shownWorkspaceHeader {
+						shownWorkspaceHeader = true
+						ui.Row().Style(s.Padding(3, 10, 4, 10)).Children(func() {
+							ui.Text(locales.FilesQuoteFromWorkspace(cur.fromWorkspace)).Style(
+								theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint), s.SingleLine(true),
+							)
+						})
+					}
+					if cur.isNew && seenTask {
+						ui.Box().Style(s.Height(1), s.Margin(4, 8), s.NoShrink(true), s.Background(func() s.Color {
+							return theme.For().Divider.Alpha(0.55)
+						}))
+					}
+					if !cur.isNew {
+						seenTask = true
+					}
+
 					el := ui.ButtonBase().Key(cur.key).Label(cur.title).Style(
-						s.Width(s.Fill), s.Radius(7), s.Align(s.Stretch),
+						s.Width(s.Fill), s.Radius(7), s.Align(s.Stretch), s.BorderWidth(1),
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
 							if p.quotePickerIndex.Get() == idx {
-								return s.Background(pal.RowSelected)
+								return s.Of(
+									s.Background(pal.Accent.Alpha(0.13)),
+									s.BorderColor(pal.Accent.Alpha(0.28)),
+								)
 							}
-							return s.Of(s.Background(s.Transparent), s.Hover(s.Background(pal.RowHover)))
+							return s.Of(
+								s.Background(s.Transparent),
+								s.BorderColor(s.Transparent),
+								s.Hover(s.Background(pal.RowHover)),
+							)
 						}),
 					)
 					ui.Effect(func() {
@@ -631,23 +816,24 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 					})
 					el.OnClick(func() { attachTarget(cur, true) })
 					el.Children(func() {
-						codeQuoteTargetRow(cur)
+						codeQuoteTargetRow(cur, func() bool { return p.quotePickerIndex.Get() == idx })
 					})
 				}
 			})
 		})
 
-		// Footer: keyboard hints + Add & stay / Add & open chat buttons.
+		// Slim balanced footer: quiet key hints + compact 26px buttons.
 		ui.Row().Key("code-quote-footer").Style(
-			s.Height(42), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
-			s.Background(theme.Panel), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
+			s.Height(38), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
+			s.Background(theme.Panel), s.BorderWidth(1, 0, 0, 0),
+			s.Dynamic(func() s.Attr { return s.BorderColor(theme.For().Divider.Alpha(0.6)) }),
 		).Children(func() {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 				for _, k := range [][2]string{
-					{"↑↓", locales.PaletteMove()},
-					{"⇧↩", locales.FilesQuoteAddStay()},
+					{"↵", locales.FilesQuoteKeyOpen()},
+					{"⇧↵", locales.FilesQuoteKeyStay()},
 				} {
-					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 						widget.Kbd(k[0])
 						ui.Text(k[1]).Style(theme.FontSize(11), s.TextColor(theme.TextFaint), s.SingleLine(true))
 					})
@@ -655,42 +841,115 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			})
 			ui.Spacer()
 			noTargets := func() bool { return len(targets.Get()) == 0 }
-			widget.Button(locales.FilesQuoteAddStay(), widget.PlainButton, noTargets, func() {
+			quoteFooterButton("code-quote-stay", locales.FilesQuoteAddStay(), false, noTargets, func() {
 				submitCurrent(false)
 			})
-			widget.Button(locales.FilesQuoteAddOpen(), widget.PrimaryButton, noTargets, func() {
+			quoteFooterButton("code-quote-open", locales.FilesQuoteAddOpen(), true, noTargets, func() {
 				submitCurrent(true)
 			})
 		})
 	})
 }
 
-func codeQuoteTargetRow(tgt codeQuoteTarget) {
+func quoteFooterButton(key, label string, primary bool, disabled func() bool, onClick func()) {
+	ui.ButtonBase().Key(key).Label(label).Disabled(disabled).Style(
+		s.Height(26), s.Padding(0, 10), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Disabled(s.Opacity(0.45)),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if primary {
+				return s.Of(
+					s.Background(pal.Accent),
+					s.TextColor(pal.OnSolid),
+					s.Hover(s.Background(pal.Accent.Alpha(0.88))),
+				)
+			}
+			return s.Of(
+				s.Background(pal.Control),
+				s.BorderWidth(1), s.BorderColor(pal.Divider),
+				s.TextColor(pal.Text),
+				s.Hover(s.Background(pal.ControlHover)),
+			)
+		}),
+	).Children(func() {
+		ui.Text(label).Style(theme.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
+	}).OnClick(onClick)
+}
+
+func codeQuoteTargetRow(tgt codeQuoteTarget, selected func() bool) {
 	if tgt.isNew {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(34), s.Padding(6, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(icon.Plus).Style(s.Width(13), s.Height(13), s.TextColor(theme.Accent), s.NoShrink(true))
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(32), s.Padding(5, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon.Plus).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(func() s.Color {
+				pal := theme.For()
+				if selected() {
+					return pal.Accent
+				}
+				return pal.TextMuted
+			}))
 			ui.Text(tgt.title).Style(
-				theme.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.Accent),
-				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				theme.FontSize(12), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				s.TextColor(func() s.Color {
+					pal := theme.For()
+					if selected() {
+						return pal.Text
+					}
+					return pal.TextMuted
+				}),
 			)
 		})
 		return
 	}
-	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(40), s.Padding(6, 10), s.Gap(9), s.Align(s.Center)).Children(func() {
-		widget.StatusIcon(tgt.state, false, 12)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(36), s.Padding(6, 10), s.Gap(9), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Icon(icon.Runtime(tgt.runtime)).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+				pal := theme.For()
+				if selected() {
+					return pal.Text
+				}
+				return pal.TextMuted
+			}))
+			if tgt.state == string(protocol.TaskRunning) || tgt.state == string(protocol.TaskQueued) || tgt.state == string(protocol.TaskFailed) {
+				isFailed := tgt.state == string(protocol.TaskFailed)
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Right(-1), s.Bottom(-1),
+					s.Width(6), s.Height(6), s.Radius(3),
+					s.BorderWidth(1), s.BorderColor(theme.Popover),
+					s.Background(func() s.Color {
+						pal := theme.For()
+						if isFailed {
+							return pal.Danger
+						}
+						return pal.Success
+					}),
+				)
+			}
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 				ui.Text(tgt.title).Style(
 					theme.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.Text),
 					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
 				if tgt.isRecent {
-					widget.Chip(locales.FilesQuoteRecent(), widget.MarkAccent)
+					ui.Text(locales.FilesQuoteRecent()).Style(
+						theme.FontSize(10), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true),
+						s.Padding(1, 5), s.Radius(4),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							return s.Of(s.Background(pal.Accent.Alpha(0.12)), s.TextColor(pal.Accent))
+						}),
+					)
+				}
+				if tgt.fromWorkspace != "" {
+					ui.Text(tgt.fromWorkspace).Style(
+						theme.FontSize(10), s.FontWeight(500), s.SingleLine(true), s.NoShrink(true),
+						s.Padding(1, 5), s.Radius(4), s.Background(theme.Chip), s.TextColor(theme.TextMuted),
+					)
 				}
 			})
 			if tgt.subtitle != "" {
 				ui.Text(tgt.subtitle).Style(
-					theme.FontSize(11), s.TextColor(theme.TextMuted),
+					theme.FontSize(11), s.TextColor(theme.TextFaint),
 					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 				)
 			}
@@ -702,4 +961,36 @@ func codeQuoteTargetRow(tgt codeQuoteTarget) {
 			)
 		}
 	})
+}
+
+func quoteFileIconColor(fp string) func(*theme.Palette) s.Color {
+	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
+	case ".go":
+		return func(pal *theme.Palette) s.Color {
+			if pal.Dark {
+				return s.Hex("#4ec9e1")
+			}
+			return s.Hex("#007d9c")
+		}
+	case ".md", ".markdown":
+		return func(pal *theme.Palette) s.Color { return pal.Accent }
+	case ".json", ".yaml", ".yml", ".toml":
+		return func(pal *theme.Palette) s.Color { return pal.Attention }
+	case ".ts", ".tsx":
+		return func(pal *theme.Palette) s.Color {
+			if pal.Dark {
+				return s.Hex("#60a5fa")
+			}
+			return s.Hex("#2563eb")
+		}
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return func(pal *theme.Palette) s.Color {
+			if pal.Dark {
+				return s.Hex("#e5c07b")
+			}
+			return s.Hex("#a16207")
+		}
+	default:
+		return nil
+	}
 }

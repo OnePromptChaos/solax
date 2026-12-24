@@ -42,10 +42,20 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 			s.Align(s.Center), s.Gap(6), s.NoShrink(true),
 		).Children(func() {
 			sh.historyBtn(icon.ArrowLeft, "nav.back", func() bool {
+				if sh.activeGroup.Get() == groupEditor {
+					if rt := sh.editor.router.Get(); rt != nil && rt.CanGoBack() {
+						return true
+					}
+				}
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoBack()
 			})
 			sh.historyBtn(icon.ArrowRight, "nav.forward", func() bool {
+				if sh.activeGroup.Get() == groupEditor {
+					if rt := sh.editor.router.Get(); rt != nil && rt.CanGoForward() {
+						return true
+					}
+				}
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoForward()
 			})

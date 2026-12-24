@@ -1016,6 +1016,11 @@ func (p *Page) codeInputHandler(paneKey string) func(editor.InputEvent) bool {
 			switch {
 			case ev.Key == ui.KeyL && ev.Mods == ui.Cmd:
 				if p.canAttachCodeQuote() {
+					p.addCodeQuoteToActiveOrPick(paneKey)
+					return true
+				}
+			case ev.Key == ui.KeyL && ev.Mods == ui.Cmd|ui.Shift:
+				if p.canAttachCodeQuote() {
 					p.openCodeQuotePicker(paneKey)
 					return true
 				}

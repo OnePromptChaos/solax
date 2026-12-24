@@ -1173,11 +1173,11 @@ func TestUnifiedTwoBarFileHeaderAndConditionalNotice(t *testing.T) {
 	if tt.HasText(locales.ProjectFilesReadOnly()) {
 		t.Fatalf("permanent Read-only metadata bar must be removed: %q", tt.Texts())
 	}
-	// Uniform 24x24 icon buttons for Copy content and Copy path (no bulky text pills).
+	// Uniform 22x22 icon buttons for Copy content and Copy path (no bulky text pills).
 	copyPathRect, okPath := tt.Find(locales.FilesCopyPath())
 	copyContentRect, okContent := tt.Find(locales.FilesCopyContent())
-	if !okPath || !okContent || copyPathRect.W != 24 || copyPathRect.H != 24 || copyContentRect.W != 24 || copyContentRect.H != 24 {
-		t.Fatalf("expected uniform 24x24 copy icon buttons: path=%+v content=%+v", copyPathRect, copyContentRect)
+	if !okPath || !okContent || copyPathRect.W != 22 || copyPathRect.H != 22 || copyContentRect.W != 22 || copyContentRect.H != 22 {
+		t.Fatalf("expected uniform 22x22 copy icon buttons: path=%+v content=%+v", copyPathRect, copyContentRect)
 	}
 	// Subtle Diff pill is present and clickable.
 	if _, ok := tt.Find(locales.FilesViewDiff()); !ok {
