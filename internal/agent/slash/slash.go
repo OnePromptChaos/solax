@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
@@ -65,7 +64,7 @@ func (r Router) Parse(id string, in protocol.Input) (Call, error) {
 	}, nil
 }
 
-func (r Router) Dispatch(ctx context.Context, id string, in protocol.Input, em *proc.Emitter, markSeen func(string)) (agent.Accepted, error) {
+func (r Router) Dispatch(ctx context.Context, id string, in protocol.Input, em *agent.Emitter, markSeen func(string)) (agent.Accepted, error) {
 	call, err := r.Parse(id, in)
 	if err != nil {
 		return agent.Accepted{}, err
@@ -107,7 +106,7 @@ func Terminal(name, desc string) command.Command {
 	}
 }
 
-func Settle(em *proc.Emitter, id string, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
+func Settle(em *agent.Emitter, id string, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
 	em.Emit(protocol.NewEvent(id, protocol.Notice(severity, code, msg)), agent.CommandEnded(id))
 	return agent.Accepted{Handled: true}
 }

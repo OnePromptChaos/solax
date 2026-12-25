@@ -1,21 +1,21 @@
-package agent
+package pi
 
 import "strings"
 
 const (
-	thoughtOpen  = "<think>"
-	thoughtClose = "</think>"
+	thoughtOpenTag  = "<think>"
+	thoughtCloseTag = "</think>"
 )
 
-type ThoughtOpen uint8
+type thoughtOpen uint8
 
 const (
-	ThoughtOpenPending ThoughtOpen = iota
-	ThoughtOpenYes
-	ThoughtOpenNo
+	thoughtOpenPending thoughtOpen = iota
+	thoughtOpenYes
+	thoughtOpenNo
 )
 
-type InlineThought struct {
+type inlineThought struct {
 	text   strings.Builder
 	line   int
 	fence  bool
@@ -23,57 +23,57 @@ type InlineThought struct {
 	closed bool
 }
 
-func SplitThought(text string) (thought, answer string, ok bool) {
-	var t InlineThought
+func splitThought(text string) (thought, answer string, ok bool) {
+	var t inlineThought
 	t.Write(text)
 	if thought, answer, ok := t.Parts(); ok {
 		return thought, answer, true
 	}
-	if t.OpenState() == ThoughtOpenYes {
+	if t.OpenState() == thoughtOpenYes {
 		trimmed := strings.TrimLeft(text, " \t\r\n")
-		return strings.TrimSpace(trimmed[len(thoughtOpen):]), "", true
+		return strings.TrimSpace(trimmed[len(thoughtOpenTag):]), "", true
 	}
 	return "", text, false
 }
 
-func SplitExplicitThought(text string) (thought, answer string, ok bool) {
-	var t InlineThought
+func splitExplicitThought(text string) (thought, answer string, ok bool) {
+	var t inlineThought
 	t.Write(text)
-	if t.OpenState() != ThoughtOpenYes {
+	if t.OpenState() != thoughtOpenYes {
 		return "", text, false
 	}
 	if thought, answer, ok := t.Parts(); ok {
 		return thought, answer, true
 	}
 	trimmed := strings.TrimLeft(text, " \t\r\n")
-	return strings.TrimSpace(trimmed[len(thoughtOpen):]), "", true
+	return strings.TrimSpace(trimmed[len(thoughtOpenTag):]), "", true
 }
 
-func (t *InlineThought) Text() string { return t.text.String() }
+func (t *inlineThought) Text() string { return t.text.String() }
 
-func (t *InlineThought) OpenState() ThoughtOpen {
+func (t *inlineThought) OpenState() thoughtOpen {
 	s := strings.TrimLeft(t.text.String(), " \t\r\n")
 	if s == "" {
-		return ThoughtOpenPending
+		return thoughtOpenPending
 	}
-	if strings.HasPrefix(s, thoughtOpen) {
-		return ThoughtOpenYes
+	if strings.HasPrefix(s, thoughtOpenTag) {
+		return thoughtOpenYes
 	}
-	if len(s) < len(thoughtOpen) && strings.HasPrefix(thoughtOpen, s) {
-		return ThoughtOpenPending
+	if len(s) < len(thoughtOpenTag) && strings.HasPrefix(thoughtOpenTag, s) {
+		return thoughtOpenPending
 	}
-	return ThoughtOpenNo
+	return thoughtOpenNo
 }
 
-func (t *InlineThought) StreamThought() string {
-	if t.OpenState() == ThoughtOpenPending {
+func (t *inlineThought) StreamThought() string {
+	if t.OpenState() == thoughtOpenPending {
 		return ""
 	}
 	s := strings.TrimLeft(t.text.String(), " \t\r\n")
-	if strings.HasPrefix(s, thoughtOpen) {
-		s = strings.TrimLeft(s[len(thoughtOpen):], " \t\r\n")
+	if strings.HasPrefix(s, thoughtOpenTag) {
+		s = strings.TrimLeft(s[len(thoughtOpenTag):], " \t\r\n")
 	}
-	return s[:len(s)-tailPrefix(s, thoughtClose)]
+	return s[:len(s)-tailPrefix(s, thoughtCloseTag)]
 }
 
 func tailPrefix(s, tag string) int {
@@ -85,7 +85,7 @@ func tailPrefix(s, tag string) int {
 	return 0
 }
 
-func (t *InlineThought) Write(s string) {
+func (t *inlineThought) Write(s string) {
 	t.text.WriteString(s)
 	if t.closed {
 		return
@@ -116,14 +116,14 @@ func (t *InlineThought) Write(s string) {
 	}
 }
 
-func (t *InlineThought) Parts() (thought, answer string, ok bool) {
+func (t *inlineThought) Parts() (thought, answer string, ok bool) {
 	all := t.text.String()
 	if !t.closed {
 		return "", all, false
 	}
 	thought = strings.TrimLeft(all[:t.at], " \t\r\n")
-	thought = strings.TrimSpace(strings.TrimPrefix(thought, thoughtOpen))
-	answer = strings.TrimLeft(all[t.at+len(thoughtClose):], "\r\n")
+	thought = strings.TrimSpace(strings.TrimPrefix(thought, thoughtOpenTag))
+	answer = strings.TrimLeft(all[t.at+len(thoughtCloseTag):], "\r\n")
 	return thought, answer, true
 }
 
@@ -153,7 +153,7 @@ func closeAt(line string) int {
 				return -1
 			}
 			i = j + n - 1
-		case strings.HasPrefix(line[i:], thoughtClose):
+		case strings.HasPrefix(line[i:], thoughtCloseTag):
 			return i
 		}
 	}

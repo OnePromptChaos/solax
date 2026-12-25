@@ -1,19 +1,19 @@
-package codex
+package agent
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
-func skills(plugin string) string {
+func PluginSkills(plugin string) string {
 	if plugin == "" {
 		return ""
 	}
 	files, _ := filepath.Glob(filepath.Join(plugin, "skills", "*", "SKILL.md"))
-	sort.Strings(files)
+	slices.Sort(files)
 	var b strings.Builder
 	for _, f := range files {
 		text, err := os.ReadFile(f)

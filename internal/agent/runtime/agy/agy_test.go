@@ -277,11 +277,10 @@ func TestBuildArgsIncludesEffortAndSetConfigRespawns(t *testing.T) {
 	}
 	waitTurnEnd(false)
 
-	cfg := sess.(agent.Configurable)
-	if got, err := cfg.SetConfig(ctx, "model", "m2"); err != nil || got.Model != "m2" || got.Effort != "low" {
+	if got, err := sess.SetConfig(ctx, "model", "m2"); err != nil || got.Model != "m2" || got.Effort != "low" {
 		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
 	}
-	if got, err := cfg.SetConfig(ctx, "effort", "high"); err != nil || got.Model != "m2" || got.Effort != "high" {
+	if got, err := sess.SetConfig(ctx, "effort", "high"); err != nil || got.Model != "m2" || got.Effort != "high" {
 		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
 	}
 	if _, err := sess.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("second", "in_2")}); err != nil {

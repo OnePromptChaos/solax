@@ -111,3 +111,39 @@ func TestBuildRuntimeOverrides(t *testing.T) {
 		t.Fatalf("Build(unknown runtime) = %v, want unknown runtime error", err)
 	}
 }
+
+func TestBuildForkUsesClaudePlugin(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	forkBin := filepath.Join(dir, "mycc")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"" + argsFile + "\"\ncat >/dev/null\n"
+	if err := os.WriteFile(forkBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ds, err := Build(Options{
+		Runtimes: localconfig.Runtimes{ClaudeCompatible: []string{forkBin}},
+		Plugin:   func(k protocol.Kind) string { return "/plugins/" + string(k) },
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	fork, err := agent.Find(ds, "mycc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := fork.Start(t.Context(), agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sess.Close(t.Context())
+	for range sess.Events() {
+	}
+	b, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "--plugin-dir /plugins/claude") {
+		t.Fatalf("fork args = %q, want --plugin-dir /plugins/claude", string(b))
+	}
+}

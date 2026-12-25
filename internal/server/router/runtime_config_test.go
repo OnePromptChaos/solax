@@ -203,7 +203,7 @@ func TestMachineRuntimeConfigEndToEnd(t *testing.T) {
 	}, nil)
 	oldCtx, stopOld := context.WithCancel(ctx)
 	oldDone := make(chan error, 1)
-	go func() { oldDone <- oldConn.Run(oldCtx, oldSup) }()
+	go func() { oldDone <- oldConn.Run(oldCtx, oldSup.Handle) }()
 	defer func() {
 		stopOld()
 		<-oldDone

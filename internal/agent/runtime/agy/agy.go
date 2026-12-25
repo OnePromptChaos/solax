@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -66,6 +65,7 @@ var terminalCommands = []command.Command{
 type Config struct {
 	Binary           string
 	StateDir         string
+	Plugin           string
 	Env              proc.Env
 	TitleLookup      func(ctx context.Context, conversationID string) (string, error)
 	TitleRetryDelays []time.Duration
@@ -114,7 +114,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err != nil {
 		return nil, err
 	}
-	roleDir, tempDir, err := prepareRoleDir(sdir.Path, spec)
+	roleDir, tempDir, err := prepareRoleDir(sdir.Path, spec.Instructions, d.cfg.Plugin)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		catalog:          cat,
 		roleDir:          roleDir,
 		tempDir:          tempDir,
-		em:               proc.NewEmitter(spec.SessionID),
+		em:               agent.NewEmitter(spec.SessionID),
 		log:              logw,
 		titleLookup:      lookup,
 		titleRetryDelays: delays,
@@ -159,6 +159,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if err := s.spawnLocked(resumeID); err != nil {
 		s.mu.Unlock()
 		s.em.Close()
+		s.closeLog()
 		s.cleanupTemp()
 		return nil, err
 	}
@@ -180,8 +181,9 @@ type session struct {
 	catalog          agyModelCatalog
 	roleDir          string
 	tempDir          string
-	em               *proc.Emitter
-	log              io.Writer
+	em               *agent.Emitter
+	log              io.WriteCloser
+	logOnce          sync.Once
 	titleLookup      func(ctx context.Context, conversationID string) (string, error)
 	titleRetryDelays []time.Duration
 	bgWG             sync.WaitGroup
@@ -472,6 +474,7 @@ func (s *session) Close(ctx context.Context) error {
 		s.bgWG.Wait()
 		s.em.Emit(agent.SessionExited(ref, 0, "closed"))
 		s.em.Close()
+		s.closeLog()
 	}
 	var err error
 	if p != nil {
@@ -538,6 +541,10 @@ func (s *session) runTitleLookup(ctx context.Context, cancel context.CancelFunc,
 		}
 		return
 	}
+}
+
+func (s *session) closeLog() {
+	s.logOnce.Do(func() { _ = s.log.Close() })
 }
 
 func (s *session) cleanupTemp() {
@@ -634,11 +641,12 @@ func (s *session) pump(gen int, p *proc.Proc) {
 	s.bgWG.Wait()
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, reason))...)
 	s.em.Close()
+	s.closeLog()
 }
 
-func prepareRoleDir(sessionPath string, spec agent.SessionSpec) (roleDir, tempDir string, err error) {
-	instr := strings.TrimSpace(spec.Instructions + pluginSkillsText(spec.Plugin))
-	if instr == "" && spec.Plugin == "" {
+func prepareRoleDir(sessionPath, instructions, plugin string) (roleDir, tempDir string, err error) {
+	instr := strings.TrimSpace(instructions + agent.PluginSkills(plugin))
+	if instr == "" && plugin == "" {
 		return "", "", nil
 	}
 	if sessionPath != "" {
@@ -656,8 +664,8 @@ func prepareRoleDir(sessionPath string, spec agent.SessionSpec) (roleDir, tempDi
 		}
 		return "", "", err
 	}
-	if spec.Plugin != "" {
-		srcSkills := filepath.Join(spec.Plugin, "skills")
+	if plugin != "" {
+		srcSkills := filepath.Join(plugin, "skills")
 		dstSkills := filepath.Join(roleDir, ".agents", "skills")
 		_ = copyDir(srcSkills, dstSkills)
 	}
@@ -670,24 +678,6 @@ func prepareRoleDir(sessionPath string, spec agent.SessionSpec) (roleDir, tempDi
 		}
 	}
 	return roleDir, tempDir, nil
-}
-
-func pluginSkillsText(plugin string) string {
-	if plugin == "" {
-		return ""
-	}
-	files, _ := filepath.Glob(filepath.Join(plugin, "skills", "*", "SKILL.md"))
-	sort.Strings(files)
-	var b strings.Builder
-	for _, f := range files {
-		text, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		fmt.Fprintf(&b, "\n\n# Skill %s\n\nThe files of this skill are in %s. Read them when the skill tells you to.\n\n%s",
-			filepath.Base(filepath.Dir(f)), filepath.Dir(f), strings.TrimSpace(string(text)))
-	}
-	return b.String()
 }
 
 func copyDir(src, dst string) error {

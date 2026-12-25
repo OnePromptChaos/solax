@@ -57,6 +57,7 @@ type Config struct {
 	Kind         protocol.Kind
 	Binary       string
 	StateDir     string
+	Plugin       string
 	Env          proc.Env
 	InlinePrompt bool
 }
@@ -76,8 +77,6 @@ func New(cfg Config) *Runtime {
 }
 
 func (d *Runtime) Kind() protocol.Kind { return d.cfg.Kind }
-
-func (*Runtime) PluginKind() protocol.Kind { return protocol.KindClaude }
 
 func (d *Runtime) Fingerprint() string {
 	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.claude/settings.json")
@@ -117,8 +116,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Effort != "" {
 		args = append(args, "--effort", spec.Effort)
 	}
-	if spec.Plugin != "" {
-		args = append(args, "--plugin-dir", spec.Plugin)
+	if d.cfg.Plugin != "" {
+		args = append(args, "--plugin-dir", d.cfg.Plugin)
 	}
 	dir, err := proc.NewSessionDir(d.cfg.StateDir, spec.SessionID)
 	if err != nil {
@@ -139,6 +138,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 
 	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
+		_ = logw.Close()
 		return nil, err
 	}
 	dec := NewDecoder()
@@ -151,7 +151,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		ref:                protocol.SessionRef{Kind: d.cfg.Kind, NativeID: native},
 		p:                  p,
 		w:                  framing.NewWriter(p.Stdin),
-		em:                 proc.NewEmitter(spec.SessionID),
+		em:                 agent.NewEmitter(spec.SessionID),
 		dec:                dec,
 		seen:               map[string]bool{},
 		waiting:            map[string]chan controlResp{},
@@ -181,8 +181,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 type session struct {
 	p   *proc.Proc
 	w   *framing.Writer
-	em  *proc.Emitter
-	log io.Writer
+	em  *agent.Emitter
+	log io.WriteCloser
 
 	cfgMu sync.Mutex
 	bgWG  sync.WaitGroup
@@ -665,6 +665,7 @@ func (s *session) pump() {
 	}
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, reason))...)
 	s.em.Close()
+	_ = s.log.Close()
 }
 
 const rootRefusal = "--dangerously-skip-permissions cannot be used with root/sudo privileges"

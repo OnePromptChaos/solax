@@ -53,6 +53,7 @@ const startTimeout = 30 * time.Second
 type Config struct {
 	Binary   string
 	StateDir string
+	Plugin   string
 	Env      proc.Env
 }
 
@@ -113,19 +114,20 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		}
 		args = append(args, "--append-system-prompt", f)
 	}
-	if spec.Plugin != "" {
-		args = append(args, "-e", spec.Plugin)
+	if d.cfg.Plugin != "" {
+		args = append(args, "-e", d.cfg.Plugin)
 	}
 
 	logw := dir.Log()
 	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
+		_ = logw.Close()
 		return nil, err
 	}
 	dec := NewDecoder()
 	dec.Run = agent.NewRun()
 	s := &session{
-		p: p, w: framing.NewWriter(p.Stdin), em: proc.NewEmitter(spec.SessionID), log: logw,
+		p: p, w: framing.NewWriter(p.Stdin), em: agent.NewEmitter(spec.SessionID), log: logw,
 		dec: dec, waiting: map[string]chan response{}, seen: map[string]bool{},
 	}
 	go s.pump()
@@ -247,8 +249,8 @@ type session struct {
 	ref protocol.SessionRef
 	p   *proc.Proc
 	w   *framing.Writer
-	em  *proc.Emitter
-	log io.Writer
+	em  *agent.Emitter
+	log io.WriteCloser
 
 	send sync.Mutex
 
@@ -794,6 +796,7 @@ func (s *session) pump() {
 	s.mu.Unlock()
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, proc.LastLine(s.p.StderrTail())))...)
 	s.em.Close()
+	_ = s.log.Close()
 }
 
 type uiRequest struct {

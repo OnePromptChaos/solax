@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -251,12 +250,8 @@ func tryRuntimes() ([]agent.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	var bypass []string
-	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
-		bypass = []string{h}
-	}
 	return runtime.Build(runtime.Options{
-		Runtimes: cfg.Runtimes,
-		Bypass:   bypass,
+		Runtimes:   cfg.Runtimes,
+		BackendURL: cfg.Backend.URL,
 	})
 }

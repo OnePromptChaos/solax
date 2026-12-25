@@ -47,7 +47,7 @@ const (
 )
 
 type textBlock struct {
-	thought agent.InlineThought
+	thought inlineThought
 	mode    streamMode
 	opened  bool
 	split   bool
@@ -310,7 +310,7 @@ func (d *Decoder) textDelta(idx int, id, delta string) []protocol.Event {
 	b := d.textBlock(idx)
 	b.thought.Write(delta)
 	open := b.thought.OpenState()
-	if open == agent.ThoughtOpenYes {
+	if open == thoughtOpenYes {
 		b.opened = true
 	}
 	thought, answer, closed := b.thought.Parts()
@@ -319,9 +319,9 @@ func (d *Decoder) textDelta(idx int, id, delta string) []protocol.Event {
 		switch b.mode {
 		case streamPending:
 			switch open {
-			case agent.ThoughtOpenPending:
+			case thoughtOpenPending:
 				return nil
-			case agent.ThoughtOpenYes:
+			case thoughtOpenYes:
 				b.mode = streamThought
 				out = append(out, d.event(protocol.ThoughtStart(id)))
 			default:
@@ -370,9 +370,9 @@ func (d *Decoder) textDone(idx int, id, text string) []protocol.Event {
 		ok              bool
 	)
 	if idx == 0 {
-		thought, answer, ok = agent.SplitThought(text)
+		thought, answer, ok = splitThought(text)
 	} else {
-		thought, answer, ok = agent.SplitExplicitThought(text)
+		thought, answer, ok = splitExplicitThought(text)
 	}
 	var out []protocol.Event
 	if !ok {
@@ -515,10 +515,10 @@ func stepAnswer(m *message) string {
 		case "text":
 			t := b.Text
 			if i == 0 {
-				if _, answer, ok := agent.SplitThought(t); ok {
+				if _, answer, ok := splitThought(t); ok {
 					t = answer
 				}
-			} else if _, answer, ok := agent.SplitExplicitThought(t); ok {
+			} else if _, answer, ok := splitExplicitThought(t); ok {
 				t = answer
 			}
 			if t != "" {

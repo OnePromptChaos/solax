@@ -1,4 +1,4 @@
-package session
+package supervisor
 
 import (
 	"reflect"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestMachineTransitions(t *testing.T) {
-	m := NewMachine()
+	m := newStateMachine()
 	started := protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()
 	running := protocol.Running(protocol.CauseInput)
 	steps := []struct {
@@ -49,7 +49,7 @@ func TestMachineTransitions(t *testing.T) {
 }
 
 func TestQueueDedup(t *testing.T) {
-	q := NewQueue()
+	q := newInputQueue()
 	for _, in := range []protocol.Input{
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "bat_1")},
@@ -71,7 +71,7 @@ func TestQueueDedup(t *testing.T) {
 }
 
 func TestQueueConcurrent(t *testing.T) {
-	q := NewQueue()
+	q := newInputQueue()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -93,7 +93,7 @@ func TestQueueConcurrent(t *testing.T) {
 }
 
 func TestQueueNextBoundaries(t *testing.T) {
-	q := NewQueue()
+	q := newInputQueue()
 	for _, in := range []protocol.Input{
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("a", "r1")},
 		{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("b", "r2")},

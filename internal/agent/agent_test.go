@@ -12,6 +12,7 @@ import (
 type fakeRuntime struct{ kind protocol.Kind }
 
 func (d fakeRuntime) Kind() protocol.Kind                  { return d.kind }
+func (d fakeRuntime) Fingerprint() string                  { return "" }
 func (d fakeRuntime) Probe(context.Context) (Probe, error) { return Probe{OK: true}, nil }
 func (d fakeRuntime) Start(context.Context, SessionSpec) (Session, error) {
 	return nil, nil

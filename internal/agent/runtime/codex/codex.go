@@ -60,6 +60,7 @@ const (
 type Config struct {
 	Binary   string
 	StateDir string
+	Plugin   string
 	Env      proc.Env
 }
 
@@ -101,13 +102,14 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	logw := dir.Log()
 	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: []string{"app-server"}, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: env, Stderr: logw})
 	if err != nil {
+		_ = logw.Close()
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
 		}
 		return nil, err
 	}
 	s := &session{
-		p: p, em: proc.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, spec: spec, tempDir: tempDir,
+		p: p, em: agent.NewEmitter(spec.SessionID), dec: NewDecoder(), log: logw, plugin: d.cfg.Plugin, spec: spec, tempDir: tempDir,
 		kick: make(chan struct{}, 1), done: make(chan struct{}),
 		seen: map[string]bool{}, skills: map[string]string{}, cmds: command.Merge(builtinCommands, terminalCommands),
 	}
@@ -159,7 +161,11 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if hasTitle {
 		s.em.Emit(titleEv)
 	}
-	go s.refresh()
+	s.bgWG.Add(1)
+	go func() {
+		defer s.bgWG.Done()
+		s.refresh()
+	}()
 	return s, nil
 }
 
@@ -268,7 +274,7 @@ func (s *session) startThread(ctx context.Context, spec agent.SessionSpec, model
 	if effort != "" {
 		params["config"] = map[string]any{"model_reasoning_effort": effort}
 	}
-	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
+	if instr := spec.Instructions + agent.PluginSkills(s.plugin); instr != "" {
 		params["developerInstructions"] = instr
 	}
 	if err := s.peer.call(ctx, "thread/start", params, &res); err != nil {
@@ -298,7 +304,7 @@ func (s *session) forkThread(ctx context.Context, threadID string, spec agent.Se
 	if effort != "" {
 		params["config"] = map[string]any{"model_reasoning_effort": effort}
 	}
-	if instr := spec.Instructions + skills(spec.Plugin); instr != "" {
+	if instr := spec.Instructions + agent.PluginSkills(s.plugin); instr != "" {
 		params["developerInstructions"] = instr
 	}
 	if err := s.peer.call(ctx, "thread/fork", params, &res); err != nil {
@@ -412,12 +418,14 @@ func fullAccess() map[string]any {
 type session struct {
 	p       *proc.Proc
 	peer    *peer
-	em      *proc.Emitter
-	log     io.Writer
+	em      *agent.Emitter
+	log     io.WriteCloser
+	plugin  string
 	spec    agent.SessionSpec
 	tempDir string
 
 	send sync.Mutex
+	bgWG sync.WaitGroup
 	kick chan struct{}
 	done chan struct{}
 
@@ -1145,6 +1153,7 @@ func (s *session) run() {
 	}
 	close(s.done)
 	code, _ := s.p.Wait()
+	s.bgWG.Wait()
 	s.mu.Lock()
 	ref, turn := s.ref, s.turn
 	s.turn = ""
@@ -1155,4 +1164,5 @@ func (s *session) run() {
 	}
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, proc.LastLine(s.p.StderrTail())))...)
 	s.em.Close()
+	_ = s.log.Close()
 }

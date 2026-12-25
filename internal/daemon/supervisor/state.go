@@ -1,4 +1,4 @@
-package session
+package supervisor
 
 import (
 	"sync"
@@ -8,29 +8,29 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type Machine struct {
+type stateMachine struct {
 	mu         sync.Mutex
 	state      protocol.SessionState
 	foreground acp.StateUpdate
 }
 
-func NewMachine() *Machine {
-	return &Machine{state: protocol.SessionStarting}
+func newStateMachine() *stateMachine {
+	return &stateMachine{state: protocol.SessionStarting}
 }
 
-func (m *Machine) State() protocol.SessionState {
+func (m *stateMachine) State() protocol.SessionState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
 }
 
-func (m *Machine) Snapshot() (protocol.SessionState, acp.StateUpdate) {
+func (m *stateMachine) Snapshot() (protocol.SessionState, acp.StateUpdate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state, m.foreground
 }
 
-func (m *Machine) Apply(e protocol.Event) (protocol.SessionState, error) {
+func (m *stateMachine) Apply(e protocol.Event) (protocol.SessionState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

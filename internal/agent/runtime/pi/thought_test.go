@@ -1,4 +1,4 @@
-package agent
+package pi
 
 import (
 	"strings"
@@ -28,9 +28,9 @@ func TestSplitThought(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			th, ans, ok := SplitThought(tt.in)
+			th, ans, ok := splitThought(tt.in)
 			if th != tt.thought || ans != tt.answer || ok != tt.ok {
-				t.Fatalf("SplitThought(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.in, th, ans, ok, tt.thought, tt.answer, tt.ok)
+				t.Fatalf("splitThought(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.in, th, ans, ok, tt.thought, tt.answer, tt.ok)
 			}
 		})
 	}
@@ -47,9 +47,9 @@ func TestSplitExplicitThought(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			th, ans, ok := SplitExplicitThought(tt.in)
+			th, ans, ok := splitExplicitThought(tt.in)
 			if th != tt.thought || ans != tt.answer || ok != tt.ok {
-				t.Fatalf("SplitExplicitThought(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.in, th, ans, ok, tt.thought, tt.answer, tt.ok)
+				t.Fatalf("splitExplicitThought(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.in, th, ans, ok, tt.thought, tt.answer, tt.ok)
 			}
 		})
 	}
@@ -58,7 +58,7 @@ func TestSplitExplicitThought(t *testing.T) {
 func TestInlineThoughtOpenStateAndStreamThought(t *testing.T) {
 	text := " \n<think>\nPlan <check> it.</think>\n\nHi"
 	for size := 1; size <= len(text); size++ {
-		var it InlineThought
+		var it inlineThought
 		var prev string
 		for i := 0; i < len(text); i += size {
 			it.Write(text[i:min(i+size, len(text))])
@@ -87,7 +87,7 @@ func TestInlineThoughtOpenStateAndStreamThought(t *testing.T) {
 func TestInlineThoughtStreams(t *testing.T) {
 	text := "The user asks.\n```\n</think>\n```\nCheck `x`.</think>\n\nThe answer."
 	for size := 1; size <= len(text); size++ {
-		var it InlineThought
+		var it inlineThought
 		for i := 0; i < len(text); i += size {
 			it.Write(text[i:min(i+size, len(text))])
 		}
@@ -99,7 +99,7 @@ func TestInlineThoughtStreams(t *testing.T) {
 }
 
 func TestInlineThoughtAnswerGrows(t *testing.T) {
-	var it InlineThought
+	var it inlineThought
 	var prev string
 	for _, s := range []string{"Plan.</th", "ink>", "\n", "\n", "Hel", "lo"} {
 		it.Write(s)

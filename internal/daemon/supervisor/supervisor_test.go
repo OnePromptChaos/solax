@@ -16,7 +16,6 @@ import (
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/internal/agent/runtime/claude"
 	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -241,16 +240,7 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
-type claudeFork struct {
-	*claude.Runtime
-	fake *agenttest.FakeRuntime
-}
-
-func (d claudeFork) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
-	return d.fake.Start(ctx, spec)
-}
-
-func TestSessionPlugins(t *testing.T) {
+func TestSessionPrompts(t *testing.T) {
 	dir := t.TempDir()
 	if err := assets.Release(dir); err != nil {
 		t.Fatal(err)
@@ -258,15 +248,8 @@ func TestSessionPlugins(t *testing.T) {
 	for _, kind := range append(slices.Clone(protocol.BuiltinKinds), "mycc") {
 		t.Run(string(kind), func(t *testing.T) {
 			fake := &agenttest.FakeRuntime{KindV: kind}
-			var driver agent.Runtime = fake
-			bundle := kind
-			if kind == "mycc" {
-				driver = claudeFork{claude.New(claude.Config{Kind: kind, InlinePrompt: true}), fake}
-				bundle = protocol.KindClaude
-			}
 			s := New(t.Context(), Config{
-				Runtimes: []agent.Runtime{driver}, Send: (&sink{}).Send,
-				Plugin: func(k protocol.Kind) string { return assets.Plugin(dir, k) },
+				Runtimes: []agent.Runtime{fake}, Send: (&sink{}).Send,
 				Prompt: func(role protocol.SessionRole) (string, error) { return assets.Prompt(dir, role) },
 			})
 			defer s.Shutdown(t.Context())
@@ -279,9 +262,6 @@ func TestSessionPlugins(t *testing.T) {
 					t.Fatal(err)
 				}
 				spec := fake.Starts()[i]
-				if spec.Plugin == "" || spec.Plugin != assets.Plugin(dir, bundle) {
-					t.Errorf("%s plugin = %q, want bundle %s", role, spec.Plugin, bundle)
-				}
 				want, err := assets.Prompt(dir, role)
 				if err != nil || spec.Instructions != strings.TrimSpace(want) {
 					t.Errorf("unexpected prompt for %s, err = %v", role, err)

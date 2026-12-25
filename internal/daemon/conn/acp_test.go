@@ -1,4 +1,4 @@
-package conn
+package conn_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
+	"github.com/austiecodes/solax/internal/daemon/conn"
 	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -29,13 +30,13 @@ func daemonLink(t *testing.T) (*websocket.Conn, *agenttest.FakeRuntime) {
 	}))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	cn := New(srv.URL, "test", func(context.Context) protocol.MachineInfo {
+	cn := conn.New(srv.URL, "test", func(context.Context) protocol.MachineInfo {
 		return protocol.MachineInfo{MachineID: "mch_test", Home: "/home/test", DataDir: "/home/test/.solax", DaemonVersion: "1"}
 	}, nil)
 	fake := &agenttest.FakeRuntime{KindV: protocol.KindPi}
 	sup := supervisor.New(ctx, supervisor.Config{Runtimes: []agent.Runtime{fake}, Send: cn.Send})
 	done := make(chan error, 1)
-	go func() { done <- cn.session(ctx, sup) }()
+	go func() { done <- cn.Run(ctx, sup.Handle) }()
 	t.Cleanup(func() { cancel(); <-done; _ = sup.Shutdown(context.Background()) })
 	select {
 	case ws := <-accepted:

@@ -104,7 +104,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		}.Prepare,
 		Send: cn.Send, Log: log,
 	})
-	go cn.Run(ctx, sup)
+	go cn.Run(ctx, sup.Handle)
 	r.wire = desktopClient(t, r, client.ACPHandlers{})
 
 	waitFor(t, "daemon online", func() bool { return cn.Connected() })

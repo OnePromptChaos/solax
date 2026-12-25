@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +15,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/auth"
+	"github.com/austiecodes/solax/internal/daemon"
 	"github.com/austiecodes/solax/internal/daemon/conn"
-	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server"
@@ -24,6 +26,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/router"
 	"github.com/austiecodes/solax/internal/server/service"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -296,73 +299,85 @@ func TestMachineLSPRoutes(t *testing.T) {
 	}
 }
 
-type stubLSPProvider struct {
+type stubLSPHandler struct {
 	mu      sync.Mutex
 	paths   []string
 	nextErr error
 }
 
-func (p *stubLSPProvider) record(path string) error {
+func (p *stubLSPHandler) record(path string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.paths = append(p.paths, path)
 	return p.nextErr
 }
 
-func (p *stubLSPProvider) setErr(err error) {
+func (p *stubLSPHandler) setErr(err error) {
 	p.mu.Lock()
 	p.nextErr = err
 	p.mu.Unlock()
 }
 
-func (p *stubLSPProvider) Definition(_ context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPLocationsResult{}, err
+func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+	switch msg.Method {
+	case acprpc.LSPDefinition:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+		}
+		if err := p.record(req.Path); err != nil {
+			return nil, daemon.LSPError(err)
+		}
+		return protocol.LSPLocationsResult{
+			Available: true,
+			Language:  "go",
+			Server:    "gopls",
+			Locations: []protocol.LSPLocation{{Path: req.Path, Range: protocol.LSPRange{Start: protocol.LSPPosition{Line: req.Line, Character: req.Character}}}},
+		}, nil
+	case acprpc.LSPReferences, acprpc.LSPImplementation:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+		}
+		if err := p.record(req.Path); err != nil {
+			return nil, daemon.LSPError(err)
+		}
+		return protocol.LSPLocationsResult{Available: true, Language: "go", Server: "gopls", Locations: []protocol.LSPLocation{{Path: req.Path}}}, nil
+	case acprpc.LSPHover:
+		var req protocol.LSPPositionRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+		}
+		if err := p.record(req.Path); err != nil {
+			return nil, daemon.LSPError(err)
+		}
+		return protocol.LSPHoverResult{Available: true, Language: "go", Server: "gopls", Markdown: req.Path}, nil
+	case acprpc.LSPDocumentSymbols:
+		var req protocol.LSPDocumentRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+		}
+		if err := p.record(req.Path); err != nil {
+			return nil, daemon.LSPError(err)
+		}
+		return protocol.LSPSymbolsResult{Available: true, Language: "go", Server: "gopls", Symbols: []protocol.LSPDocumentSymbol{{Name: req.Path, Kind: 12}}}, nil
+	case acprpc.LSPDiagnostics:
+		var req protocol.LSPDocumentRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+		}
+		if err := p.record(req.Path); err != nil {
+			return nil, daemon.LSPError(err)
+		}
+		return protocol.LSPDiagnosticsResult{Available: true, Language: "go", Server: "gopls", Diagnostics: []protocol.LSPDiagnostic{{Severity: 2, Message: req.Path}}}, nil
+	case acp.AgentMethodsSessionList:
+		return acp.ListSessionsResponse{}, nil
+	default:
+		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
 	}
-	return protocol.LSPLocationsResult{
-		Available: true,
-		Language:  "go",
-		Server:    "gopls",
-		Locations: []protocol.LSPLocation{{Path: req.Path, Range: protocol.LSPRange{Start: protocol.LSPPosition{Line: req.Line, Character: req.Character}}}},
-	}, nil
 }
 
-func (p *stubLSPProvider) References(_ context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPLocationsResult{}, err
-	}
-	return protocol.LSPLocationsResult{Available: true, Language: "go", Server: "gopls", Locations: []protocol.LSPLocation{{Path: req.Path}}}, nil
-}
-
-func (p *stubLSPProvider) Implementation(_ context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPLocationsResult{}, err
-	}
-	return protocol.LSPLocationsResult{Available: true, Language: "go", Server: "gopls", Locations: []protocol.LSPLocation{{Path: req.Path}}}, nil
-}
-
-func (p *stubLSPProvider) Hover(_ context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPHoverResult{}, err
-	}
-	return protocol.LSPHoverResult{Available: true, Language: "go", Server: "gopls", Markdown: req.Path}, nil
-}
-
-func (p *stubLSPProvider) DocumentSymbols(_ context.Context, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPSymbolsResult{}, err
-	}
-	return protocol.LSPSymbolsResult{Available: true, Language: "go", Server: "gopls", Symbols: []protocol.LSPDocumentSymbol{{Name: req.Path, Kind: 12}}}, nil
-}
-
-func (p *stubLSPProvider) Diagnostics(_ context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-	if err := p.record(req.Path); err != nil {
-		return protocol.LSPDiagnosticsResult{}, err
-	}
-	return protocol.LSPDiagnosticsResult{Available: true, Language: "go", Server: "gopls", Diagnostics: []protocol.LSPDiagnostic{{Severity: 2, Message: req.Path}}}, nil
-}
-
-func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
+func TestMachineLSPEndToEndHubAndDaemon(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -392,20 +407,14 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	provider := &stubLSPProvider{}
-	sup := supervisor.New(ctx, supervisor.Config{
-		LSP:  provider,
-		Send: func(context.Context, protocol.Event) error { return nil },
-	})
-	defer func() { _ = sup.Shutdown(context.Background()) }()
-
+	provider := &stubLSPHandler{}
 	daemonConn := conn.New(srv.URL, machineToken, func(context.Context) protocol.MachineInfo {
 		return protocol.MachineInfo{MachineID: reg.MachineID, Home: "/Users/dev"}
 	}, nil)
 	daemonCtx, stopDaemon := context.WithCancel(ctx)
 	daemonDone := make(chan error, 1)
 	go func() {
-		daemonDone <- daemonConn.Run(daemonCtx, sup)
+		daemonDone <- daemonConn.Run(daemonCtx, provider.handle)
 	}()
 	defer func() {
 		stopDaemon()
@@ -471,17 +480,19 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sup2 := supervisor.New(ctx, supervisor.Config{
-		Send: func(context.Context, protocol.Event) error { return nil },
-	})
-	defer func() { _ = sup2.Shutdown(context.Background()) }()
+	noLSP := &daemon.Daemon{}
 	daemonConn2 := conn.New(srv.URL, machineToken2, func(context.Context) protocol.MachineInfo {
 		return protocol.MachineInfo{MachineID: reg2.MachineID, Home: "/Users/dev"}
 	}, nil)
 	daemonCtx2, stopDaemon2 := context.WithCancel(ctx)
 	daemonDone2 := make(chan error, 1)
 	go func() {
-		daemonDone2 <- daemonConn2.Run(daemonCtx2, sup2)
+		daemonDone2 <- daemonConn2.Run(daemonCtx2, func(ctx context.Context, msg acprpc.Message, notify func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+			if msg.Method == acp.AgentMethodsSessionList {
+				return acp.ListSessionsResponse{}, nil
+			}
+			return noLSP.HandleRPC(ctx, msg, notify)
+		})
 	}()
 	defer func() {
 		stopDaemon2()
@@ -514,18 +525,13 @@ func TestMachineLSPEndToEndHubAndSupervisor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sup3 := supervisor.New(ctx, supervisor.Config{
-		LSP:  provider,
-		Send: func(context.Context, protocol.Event) error { return nil },
-	})
-	defer func() { _ = sup3.Shutdown(context.Background()) }()
 	daemonConn3 := conn.New(srv.URL, machineToken3, func(context.Context) protocol.MachineInfo {
 		return protocol.MachineInfo{MachineID: reg3.MachineID}
 	}, nil)
 	daemonCtx3, stopDaemon3 := context.WithCancel(ctx)
 	daemonDone3 := make(chan error, 1)
 	go func() {
-		daemonDone3 <- daemonConn3.Run(daemonCtx3, sup3)
+		daemonDone3 <- daemonConn3.Run(daemonCtx3, provider.handle)
 	}()
 	defer func() {
 		stopDaemon3()

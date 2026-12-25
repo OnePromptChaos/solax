@@ -3,7 +3,6 @@ package supervisor
 import (
 	"testing"
 
-	"github.com/austiecodes/solax/internal/agent/session"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -17,20 +16,20 @@ func TestRoute(t *testing.T) {
 		}
 		return c
 	}
-	starting := func() *session.Machine { return session.NewMachine() }
-	idle := func() *session.Machine {
-		m := session.NewMachine()
+	starting := func() *stateMachine { return newStateMachine() }
+	idle := func() *stateMachine {
+		m := newStateMachine()
 		m.Apply(protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
 		return m
 	}
-	busy := func() *session.Machine {
+	busy := func() *stateMachine {
 		m := idle()
 		m.Apply(protocol.NewEvent("t1", protocol.Running("")))
 		return m
 	}
 	cases := []struct {
 		name      string
-		state     *session.Machine
+		state     *stateMachine
 		await     awaiting
 		queued    int
 		caps      protocol.Caps
@@ -61,7 +60,7 @@ func TestRoute(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := &running{state: c.state, await: c.await, caps: c.caps, queue: session.NewQueue()}
+			r := &running{state: c.state, await: c.await, caps: c.caps, queue: newInputQueue()}
 			for range c.queued {
 				r.queue.Push(protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("queued", "")})
 			}

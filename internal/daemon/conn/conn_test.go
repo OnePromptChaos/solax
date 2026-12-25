@@ -15,7 +15,6 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
-	"github.com/austiecodes/solax/internal/daemon/supervisor"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -62,7 +61,7 @@ func TestDeadLinkEnds(t *testing.T) {
 	short(t)
 	c := newConn(server(t, false, nil))
 	errc := make(chan error, 1)
-	go func() { errc <- c.session(t.Context(), supervisor.New(t.Context(), supervisor.Config{})) }()
+	go func() { errc <- c.session(t.Context(), nil) }()
 	select {
 	case err := <-errc:
 		if err == nil {
@@ -79,7 +78,7 @@ func TestLiveLinkStays(t *testing.T) {
 	c := newConn(server(t, true, closed))
 	ctx, cancel := context.WithCancel(context.Background())
 	errc := make(chan error, 1)
-	go func() { errc <- c.session(ctx, supervisor.New(ctx, supervisor.Config{})) }()
+	go func() { errc <- c.session(ctx, nil) }()
 	select {
 	case err := <-errc:
 		t.Fatalf("live session ended: %v", err)

@@ -99,7 +99,7 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ds, err := buildRuntimes(eff)
+	ds, err := buildRuntimes(eff, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestGetAndUpdateRuntimeConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ds, err := buildRuntimes(eff)
+	ds, err := buildRuntimes(eff, "")
 	if err != nil {
 		t.Fatal(err)
 	}

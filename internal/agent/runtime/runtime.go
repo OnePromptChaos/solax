@@ -18,14 +18,26 @@ import (
 )
 
 type Options struct {
-	StateDir string
-	Runtimes localconfig.Runtimes
-	Bypass   []string
+	StateDir   string
+	Runtimes   localconfig.Runtimes
+	BackendURL string
+	Bypass     []string
+	Plugin     func(protocol.Kind) string
 }
 
 func Build(opts Options) ([]agent.Runtime, error) {
 	if err := opts.Runtimes.Validate(); err != nil {
 		return nil, err
+	}
+	bypass := slices.Clone(opts.Bypass)
+	if h := proc.BypassHost(opts.BackendURL); h != "" {
+		bypass = append(bypass, h)
+	}
+	plugin := func(k protocol.Kind) string {
+		if opts.Plugin == nil {
+			return ""
+		}
+		return opts.Plugin(k)
 	}
 	sub := func(k protocol.Kind) string {
 		if opts.StateDir == "" {
@@ -40,7 +52,7 @@ func Build(opts Options) ([]agent.Runtime, error) {
 			bin = fallbackBin
 		}
 		return bin, proc.Env{
-			Bypass: slices.Clone(opts.Bypass),
+			Bypass: slices.Clone(bypass),
 			Vars:   rc.Env,
 		}
 	}
@@ -89,14 +101,14 @@ func Build(opts Options) ([]agent.Runtime, error) {
 	agyBin, agyEnv := resolve(protocol.KindAgy, "")
 
 	ds := []agent.Runtime{
-		pi.New(pi.Config{Binary: piBin, StateDir: sub(protocol.KindPi), Env: piEnv}),
-		codex.New(codex.Config{Binary: codexBin, StateDir: sub(protocol.KindCodex), Env: codexEnv}),
-		claude.New(claude.Config{Binary: clBin, StateDir: sub(protocol.KindClaude), Env: clEnv}),
-		agy.New(agy.Config{Binary: agyBin, StateDir: sub(protocol.KindAgy), Env: agyEnv}),
+		pi.New(pi.Config{Binary: piBin, StateDir: sub(protocol.KindPi), Plugin: plugin(protocol.KindPi), Env: piEnv}),
+		codex.New(codex.Config{Binary: codexBin, StateDir: sub(protocol.KindCodex), Plugin: plugin(protocol.KindCodex), Env: codexEnv}),
+		claude.New(claude.Config{Binary: clBin, StateDir: sub(protocol.KindClaude), Plugin: plugin(protocol.KindClaude), Env: clEnv}),
+		agy.New(agy.Config{Binary: agyBin, StateDir: sub(protocol.KindAgy), Plugin: plugin(protocol.KindAgy), Env: agyEnv}),
 	}
 	for _, f := range forkSpecs {
 		bin, env := resolve(f.kind, f.bin)
-		ds = append(ds, claude.New(claude.Config{Kind: f.kind, Binary: bin, StateDir: sub(f.kind), Env: env, InlinePrompt: true}))
+		ds = append(ds, claude.New(claude.Config{Kind: f.kind, Binary: bin, StateDir: sub(f.kind), Plugin: plugin(protocol.KindClaude), Env: env, InlinePrompt: true}))
 	}
 	return ds, nil
 }
