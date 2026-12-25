@@ -8,11 +8,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/feature/workflows/workflowplan"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/workflowplan"
 )
 
 const (

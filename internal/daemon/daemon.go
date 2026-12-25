@@ -247,7 +247,7 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	if !localconfig.ValidRuntimeName(kind) {
 		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, req.Runtime)
 	}
-	rc := localconfig.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
+	rc := protocol.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
 	if len(req.Env) > 0 {
 		rc.Env = make(map[string]string, len(req.Env))
 		for k, v := range req.Env {
@@ -268,7 +268,7 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	if err != nil {
 		return protocol.UpdateRuntimeConfigResponse{}, err
 	}
-	nextConfig := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config)+1)
+	nextConfig := make(map[string]protocol.RuntimeConfig, len(cfg.Runtimes.Config)+1)
 	maps.Copy(nextConfig, cfg.Runtimes.Config)
 	if rc.IsZero() {
 		delete(nextConfig, kind)

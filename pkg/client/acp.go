@@ -12,9 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
-	"github.com/austiecodes/solax/internal/buildinfo"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -110,7 +109,7 @@ func (c *Client) DialACP(ctx context.Context, h ACPHandlers) (*ACP, error) {
 	defer cancel()
 	req := acp.InitializeRequest{
 		ProtocolVersion: acp.CurrentProtocolVersion,
-		Info:            acp.Implementation{Name: cmp.Or(h.Name, "solax-desktop"), Version: cmp.Or(h.Version, buildinfo.Effective())},
+		Info:            acp.Implementation{Name: cmp.Or(h.Name, "solax-desktop"), Version: cmp.Or(h.Version, "dev")},
 		Capabilities:    caps,
 	}
 	if err := a.peer.Call(setup, acp.AgentMethodsInitialize, req, &a.Agent); err != nil {

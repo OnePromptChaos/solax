@@ -7,12 +7,12 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 

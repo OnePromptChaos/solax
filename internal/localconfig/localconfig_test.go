@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestWithDefaultsExpandsHome(t *testing.T) {
@@ -100,7 +102,7 @@ func TestRuntimesConfigRoundTripAndValidate(t *testing.T) {
 		Backend: Backend{URL: "http://10.0.1.5:8740"},
 		Runtimes: Runtimes{
 			ClaudeCompatible: []string{"mycc"},
-			Config: map[string]RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {
 					Binary: "~/bin/agy-wrap",
 					Env: map[string]string{
@@ -137,11 +139,11 @@ func TestRuntimesConfigRoundTripAndValidate(t *testing.T) {
 	}
 
 	bad := []Runtimes{
-		{Config: map[string]RuntimeConfig{"BAD": {Binary: "/bin/x"}}},
-		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"": "1"}}}},
-		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A=B": "1"}}}},
-		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A B": "1"}}}},
-		{Config: map[string]RuntimeConfig{"agy": {Env: map[string]string{"A": "x\x00y"}}}},
+		{Config: map[string]protocol.RuntimeConfig{"BAD": {Binary: "/bin/x"}}},
+		{Config: map[string]protocol.RuntimeConfig{"agy": {Env: map[string]string{"": "1"}}}},
+		{Config: map[string]protocol.RuntimeConfig{"agy": {Env: map[string]string{"A=B": "1"}}}},
+		{Config: map[string]protocol.RuntimeConfig{"agy": {Env: map[string]string{"A B": "1"}}}},
+		{Config: map[string]protocol.RuntimeConfig{"agy": {Env: map[string]string{"A": "x\x00y"}}}},
 	}
 	for _, r := range bad {
 		if err := r.Validate(); err == nil {

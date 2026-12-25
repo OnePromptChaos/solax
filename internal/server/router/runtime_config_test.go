@@ -77,7 +77,7 @@ func TestMachineRuntimeConfigEndToEnd(t *testing.T) {
 		Backend: localconfig.Backend{URL: srv.URL},
 		Machine: localconfig.Machine{Name: "dev-box"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy":    {Binary: fakeAgy},
 				"pi":     {Binary: missing},
 				"codex":  {Binary: missing},

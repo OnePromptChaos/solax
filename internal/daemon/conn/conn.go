@@ -14,9 +14,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/buildinfo"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -219,7 +220,7 @@ func (c *Conn) initializeResult(ctx context.Context, msg acprpc.Message) (acp.In
 			SystemPrompt: &acp.SessionSystemPromptCapabilities{},
 		}},
 	}
-	if err := result.Meta.Set(acprpc.MachineKey, hello); err != nil {
+	if err := result.Meta.Set(daemonrpc.MachineKey, hello); err != nil {
 		return acp.InitializeResponse{}, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
 	}
 	return result, nil
@@ -377,7 +378,7 @@ func (c *Conn) Refresh(ctx context.Context) error {
 }
 
 func (c *Conn) RefreshRuntimes(runtimes []protocol.RuntimeProbe) error {
-	return c.enqueueRaw(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: runtimes})
+	return c.enqueueRaw(daemonrpc.RuntimesChanged, protocol.MachineInfo{Runtimes: runtimes})
 }
 
 func (c *Conn) enqueueRaw(method string, params any) error {

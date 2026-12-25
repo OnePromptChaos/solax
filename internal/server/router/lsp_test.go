@@ -15,11 +15,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/daemon"
 	"github.com/austiecodes/solax/internal/daemon/conn"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/desktop"
@@ -27,6 +27,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/router"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -320,7 +321,7 @@ func (p *stubLSPHandler) setErr(err error) {
 
 func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
 	switch msg.Method {
-	case acprpc.LSPDefinition:
+	case daemonrpc.LSPDefinition:
 		var req protocol.LSPPositionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
@@ -334,7 +335,7 @@ func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(ac
 			Server:    "gopls",
 			Locations: []protocol.LSPLocation{{Path: req.Path, Range: protocol.LSPRange{Start: protocol.LSPPosition{Line: req.Line, Character: req.Character}}}},
 		}, nil
-	case acprpc.LSPReferences, acprpc.LSPImplementation:
+	case daemonrpc.LSPReferences, daemonrpc.LSPImplementation:
 		var req protocol.LSPPositionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
@@ -343,7 +344,7 @@ func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(ac
 			return nil, daemon.LSPError(err)
 		}
 		return protocol.LSPLocationsResult{Available: true, Language: "go", Server: "gopls", Locations: []protocol.LSPLocation{{Path: req.Path}}}, nil
-	case acprpc.LSPHover:
+	case daemonrpc.LSPHover:
 		var req protocol.LSPPositionRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
@@ -352,7 +353,7 @@ func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(ac
 			return nil, daemon.LSPError(err)
 		}
 		return protocol.LSPHoverResult{Available: true, Language: "go", Server: "gopls", Markdown: req.Path}, nil
-	case acprpc.LSPDocumentSymbols:
+	case daemonrpc.LSPDocumentSymbols:
 		var req protocol.LSPDocumentRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
@@ -361,7 +362,7 @@ func (p *stubLSPHandler) handle(_ context.Context, msg acprpc.Message, _ func(ac
 			return nil, daemon.LSPError(err)
 		}
 		return protocol.LSPSymbolsResult{Available: true, Language: "go", Server: "gopls", Symbols: []protocol.LSPDocumentSymbol{{Name: req.Path, Kind: 12}}}, nil
-	case acprpc.LSPDiagnostics:
+	case daemonrpc.LSPDiagnostics:
 		var req protocol.LSPDocumentRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}

@@ -8,10 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -26,7 +27,7 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, invalid
 		}
-		start, err := acprpc.ParseStart(req, "")
+		start, err := daemonrpc.ParseStart(req, "")
 		if err != nil {
 			return nil, invalid
 		}
@@ -61,7 +62,7 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 				return nil, sessionError(id, ErrUnknownSession)
 			}
 			setup := acp.NewSessionRequest{Cwd: req.Cwd, Meta: req.Meta, SystemPrompt: req.SystemPrompt, ConfigOptions: req.ConfigOptions, AdditionalDirectories: req.AdditionalDirectories, MCPServers: req.MCPServers}
-			start, err := acprpc.ParseStart(setup, req.SessionID)
+			start, err := daemonrpc.ParseStart(setup, req.SessionID)
 			if err != nil {
 				return nil, invalid
 			}

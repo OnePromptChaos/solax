@@ -57,7 +57,7 @@ func TestBuildRuntimeOverrides(t *testing.T) {
 	ds, err := Build(Options{
 		Bypass: []string{"10.0.1.5"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {
 					Binary: agyBin,
 					Env: map[string]string{
@@ -106,7 +106,7 @@ func TestBuildRuntimeOverrides(t *testing.T) {
 	}
 
 	if _, err := Build(Options{Runtimes: localconfig.Runtimes{
-		Config: map[string]localconfig.RuntimeConfig{"unknown-rt": {Binary: "/bin/x"}},
+		Config: map[string]protocol.RuntimeConfig{"unknown-rt": {Binary: "/bin/x"}},
 	}}); err == nil || !strings.Contains(err.Error(), "unknown runtime") {
 		t.Fatalf("Build(unknown runtime) = %v, want unknown runtime error", err)
 	}

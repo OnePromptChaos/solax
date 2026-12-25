@@ -104,6 +104,9 @@ func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, 
 		}
 	}
 	if err := cfg.Validate(); err != nil {
+		if errors.Is(err, localconfig.ErrNoBackend) {
+			return 0, errors.New(T(`no backend: run "solax set backend --url URL"`))
+		}
 		return 0, err
 	}
 	creds, err := p.LoadCredentials()

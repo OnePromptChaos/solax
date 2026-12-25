@@ -1,5 +1,7 @@
 package protocol
 
+import "strings"
+
 type Kind string
 
 const (
@@ -59,8 +61,12 @@ type Caps struct {
 }
 
 type RuntimeConfig struct {
-	Binary string            `json:"binary,omitempty"`
-	Env    map[string]string `json:"env,omitempty"`
+	Binary string            `toml:"binary,omitempty" json:"binary,omitempty"`
+	Env    map[string]string `toml:"env,omitempty" json:"env,omitempty"`
+}
+
+func (c RuntimeConfig) IsZero() bool {
+	return strings.TrimSpace(c.Binary) == "" && len(c.Env) == 0
 }
 
 type MachineRuntimeConfigs struct {

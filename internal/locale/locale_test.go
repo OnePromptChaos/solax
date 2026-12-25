@@ -46,7 +46,7 @@ func TestTranslationsKeepVerbs(t *testing.T) {
 }
 
 func TestCLIMessagesTranslated(t *testing.T) {
-	dirs := []string{"../cli", "../localconfig"}
+	dirs := []string{"../cli"}
 	tmpl := regexp.MustCompile(`\{\{Tf? "((?:[^"\\]|\\.)*)"`)
 	n := 0
 	for _, dir := range dirs {

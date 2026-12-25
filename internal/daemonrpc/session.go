@@ -1,4 +1,4 @@
-package acprpc
+package daemonrpc
 
 import (
 	"fmt"

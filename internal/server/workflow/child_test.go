@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	"github.com/austiecodes/solax/internal/workflowrunner"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 )
 
 func TestMain(m *testing.M) {

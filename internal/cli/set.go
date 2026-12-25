@@ -15,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func setCmd() *cobra.Command {
@@ -196,7 +197,7 @@ Run "solax daemon reload" after changing runtime settings.`),
 				}
 			} else {
 				if cfg.Runtimes.Config == nil {
-					cfg.Runtimes.Config = map[string]localconfig.RuntimeConfig{}
+					cfg.Runtimes.Config = map[string]protocol.RuntimeConfig{}
 				}
 				cfg.Runtimes.Config[kind] = rc
 			}
@@ -305,7 +306,7 @@ func redactConfig(cfg localconfig.Config) localconfig.Config {
 	if len(cfg.Runtimes.Config) == 0 {
 		return cfg
 	}
-	redacted := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config))
+	redacted := make(map[string]protocol.RuntimeConfig, len(cfg.Runtimes.Config))
 	for name, rc := range cfg.Runtimes.Config {
 		if len(rc.Env) > 0 {
 			env := make(map[string]string, len(rc.Env))

@@ -125,7 +125,7 @@ func TestTryRuntimesUsesConfigTOML(t *testing.T) {
 	if err := p.Save(localconfig.Config{
 		Backend: localconfig.Backend{URL: "http://10.0.1.5:8740"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {
 					Binary: bin,
 					Env:    map[string]string{"HTTPS_PROXY": "http://127.0.0.1:7890"},

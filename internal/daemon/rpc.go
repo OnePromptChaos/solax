@@ -7,10 +7,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -20,13 +21,13 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected a request ID except for session/cancel"}
 	}
 	switch msg.Method {
-	case acprpc.GetRuntimeConfigs:
+	case daemonrpc.GetRuntimeConfigs:
 		res, err := d.GetRuntimeConfigs(ctx)
 		if err == nil {
 			return res, nil
 		}
 		return nil, runtimeConfigError(err)
-	case acprpc.UpdateRuntimeConfig:
+	case daemonrpc.UpdateRuntimeConfig:
 		var req protocol.UpdateRuntimeConfigRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil || strings.TrimSpace(string(req.Runtime)) == "" {
 			return nil, invalid
@@ -36,7 +37,7 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 			return res, nil
 		}
 		return nil, runtimeConfigError(err)
-	case acprpc.ListDirectories:
+	case daemonrpc.ListDirectories:
 		var req protocol.DirectoryRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, invalid
@@ -50,11 +51,11 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 		case errors.Is(err, context.Canceled):
 			return nil, &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "Directory request cancelled"}
 		case errors.Is(err, os.ErrPermission):
-			return nil, &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+			return nil, &acprpc.Error{Code: daemonrpc.ReadFilePermissionDenied, Message: "Permission denied"}
 		default:
 			return nil, &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "Cannot read the directory"}
 		}
-	case acprpc.ReadFile:
+	case daemonrpc.ReadFile:
 		var req protocol.FileReadRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, invalid
@@ -64,7 +65,7 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 			return file, nil
 		}
 		return nil, readFileError(err)
-	case acprpc.GitStatus:
+	case daemonrpc.GitStatus:
 		var req protocol.GitStatusRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, invalid
@@ -74,7 +75,7 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 			return status, nil
 		}
 		return nil, readFileError(err)
-	case acprpc.GitDiff:
+	case daemonrpc.GitDiff:
 		var req protocol.GitDiffRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
 			return nil, invalid
@@ -84,27 +85,27 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 			return diff, nil
 		}
 		return nil, readFileError(err)
-	case acprpc.LSPDefinition:
+	case daemonrpc.LSPDefinition:
 		return handlePositionLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 			return d.lsp.Definition(ctx, req)
 		})
-	case acprpc.LSPReferences:
+	case daemonrpc.LSPReferences:
 		return handlePositionLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 			return d.lsp.References(ctx, req)
 		})
-	case acprpc.LSPImplementation:
+	case daemonrpc.LSPImplementation:
 		return handlePositionLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
 			return d.lsp.Implementation(ctx, req)
 		})
-	case acprpc.LSPHover:
+	case daemonrpc.LSPHover:
 		return handlePositionLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
 			return d.lsp.Hover(ctx, req)
 		})
-	case acprpc.LSPDocumentSymbols:
+	case daemonrpc.LSPDocumentSymbols:
 		return handleDocumentLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
 			return d.lsp.DocumentSymbols(ctx, req)
 		})
-	case acprpc.LSPDiagnostics:
+	case daemonrpc.LSPDiagnostics:
 		return handleDocumentLSP(ctx, msg, invalid, d.lsp != nil, func(req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
 			return d.lsp.Diagnostics(ctx, req)
 		})
@@ -178,9 +179,9 @@ func readFileError(err error) *acprpc.Error {
 	case errors.Is(err, errs.ErrNotFound):
 		return &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "File not found"}
 	case errors.Is(err, workspace.ErrFilePermission):
-		return &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+		return &acprpc.Error{Code: daemonrpc.ReadFilePermissionDenied, Message: "Permission denied"}
 	case errors.Is(err, workspace.ErrFileDirectory):
-		return &acprpc.Error{Code: acprpc.ReadFileDirectory, Message: "Path is a directory"}
+		return &acprpc.Error{Code: daemonrpc.ReadFileDirectory, Message: "Path is a directory"}
 	default:
 		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "Cannot read the file"}
 	}
@@ -195,9 +196,9 @@ func LSPError(err error) *acprpc.Error {
 	case errors.Is(err, errs.ErrNotFound) || errors.Is(err, os.ErrNotExist):
 		return &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "File not found"}
 	case errors.Is(err, errs.ErrForbidden) || errors.Is(err, os.ErrPermission) || errors.Is(err, workspace.ErrFilePermission):
-		return &acprpc.Error{Code: acprpc.ReadFilePermissionDenied, Message: "Permission denied"}
+		return &acprpc.Error{Code: daemonrpc.ReadFilePermissionDenied, Message: "Permission denied"}
 	case errors.Is(err, workspace.ErrFileDirectory):
-		return &acprpc.Error{Code: acprpc.ReadFileDirectory, Message: "Path is a directory"}
+		return &acprpc.Error{Code: daemonrpc.ReadFileDirectory, Message: "Path is a directory"}
 	default:
 		return &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: "LSP request failed"}
 	}

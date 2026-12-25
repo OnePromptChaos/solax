@@ -13,8 +13,10 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+var ErrNoBackend = errors.New(`no backend: run "solax set backend --url URL"`)
 
 const EnvHome = "SOLAX_HOME"
 
@@ -56,13 +58,8 @@ type Config struct {
 }
 
 type Runtimes struct {
-	ClaudeCompatible []string                 `toml:"claude_compatible,omitempty" json:"claude_compatible,omitempty"`
-	Config           map[string]RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
-}
-
-type RuntimeConfig struct {
-	Binary string            `toml:"binary,omitempty" json:"binary,omitempty"`
-	Env    map[string]string `toml:"env,omitempty" json:"env,omitempty"`
+	ClaudeCompatible []string                          `toml:"claude_compatible,omitempty" json:"claude_compatible,omitempty"`
+	Config           map[string]protocol.RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
 }
 
 var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -77,13 +74,9 @@ func ValidEnvValue(value string) bool {
 	return !strings.ContainsRune(value, '\x00')
 }
 
-func (c RuntimeConfig) IsZero() bool {
-	return strings.TrimSpace(c.Binary) == "" && len(c.Env) == 0
-}
-
-func (r Runtimes) Resolve(kind string) RuntimeConfig {
+func (r Runtimes) Resolve(kind string) protocol.RuntimeConfig {
 	rc := r.Config[kind]
-	out := RuntimeConfig{
+	out := protocol.RuntimeConfig{
 		Binary: strings.TrimSpace(rc.Binary),
 	}
 	if len(rc.Env) > 0 {
@@ -177,7 +170,7 @@ func ExpandHome(p string) string {
 
 func (c Config) Validate() error {
 	if c.Backend.URL == "" {
-		return errors.New(locale.T(`no backend: run "solax set backend --url URL"`))
+		return ErrNoBackend
 	}
 	return c.Runtimes.Validate()
 }

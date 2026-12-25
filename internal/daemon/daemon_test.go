@@ -61,7 +61,7 @@ func TestSessionEnvPreservesRuntimePath(t *testing.T) {
 		cfg: localconfig.Config{
 			Backend: localconfig.Backend{URL: "http://127.0.0.1:8740"},
 			Runtimes: localconfig.Runtimes{
-				Config: map[string]localconfig.RuntimeConfig{
+				Config: map[string]protocol.RuntimeConfig{
 					"agy": {Env: map[string]string{"PATH": "/custom/bin:/usr/bin"}},
 				},
 			},
@@ -87,7 +87,7 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	initial := localconfig.Config{
 		Backend: localconfig.Backend{URL: "http://10.0.1.5:8740"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {Binary: bin},
 			},
 		},
@@ -113,7 +113,7 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	d.conn = conn.New(eff.Backend.URL, "tok", d.hello, log)
 
 	updated := initial
-	updated.Runtimes.Config["agy"] = localconfig.RuntimeConfig{
+	updated.Runtimes.Config["agy"] = protocol.RuntimeConfig{
 		Binary: bin,
 		Env:    map[string]string{"HTTPS_PROXY": "http://127.0.0.1:7890"},
 	}
@@ -138,7 +138,7 @@ func TestReloadUpdatesRuntimes(t *testing.T) {
 	}
 
 	bad := updated
-	bad.Runtimes.Config["agy"] = localconfig.RuntimeConfig{Binary: bin, Env: map[string]string{"BAD KEY": "1"}}
+	bad.Runtimes.Config["agy"] = protocol.RuntimeConfig{Binary: bin, Env: map[string]string{"BAD KEY": "1"}}
 	if err := p.Save(bad); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestGetAndUpdateRuntimeConfig(t *testing.T) {
 	initial := localconfig.Config{
 		Backend: localconfig.Backend{URL: "http://10.0.1.5:8740"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {Binary: bin},
 			},
 		},

@@ -10,10 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/daemon/workspace"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -34,8 +35,8 @@ func TestReadFileError(t *testing.T) {
 	}{
 		{name: "invalid", err: errs.ErrInvalid, code: acp.ErrorCodeInvalidParams},
 		{name: "missing", err: errs.ErrNotFound, code: acp.ErrorCodeResourceNotFound},
-		{name: "permission", err: workspace.ErrFilePermission, code: acprpc.ReadFilePermissionDenied},
-		{name: "directory", err: workspace.ErrFileDirectory, code: acprpc.ReadFileDirectory},
+		{name: "permission", err: workspace.ErrFilePermission, code: daemonrpc.ReadFilePermissionDenied},
+		{name: "directory", err: workspace.ErrFileDirectory, code: daemonrpc.ReadFileDirectory},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := readFileError(tt.err)
@@ -60,12 +61,12 @@ func TestHandleRPCNilLSPReturnsUnavailable(t *testing.T) {
 		params jsontext.Value
 		want   any
 	}{
-		{method: acprpc.LSPDefinition, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
-		{method: acprpc.LSPReferences, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
-		{method: acprpc.LSPImplementation, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
-		{method: acprpc.LSPHover, params: posParams, want: protocol.LSPHoverResult{Available: false}},
-		{method: acprpc.LSPDocumentSymbols, params: docParams, want: protocol.LSPSymbolsResult{Available: false}},
-		{method: acprpc.LSPDiagnostics, params: docParams, want: protocol.LSPDiagnosticsResult{Available: false}},
+		{method: daemonrpc.LSPDefinition, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
+		{method: daemonrpc.LSPReferences, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
+		{method: daemonrpc.LSPImplementation, params: posParams, want: protocol.LSPLocationsResult{Available: false}},
+		{method: daemonrpc.LSPHover, params: posParams, want: protocol.LSPHoverResult{Available: false}},
+		{method: daemonrpc.LSPDocumentSymbols, params: docParams, want: protocol.LSPSymbolsResult{Available: false}},
+		{method: daemonrpc.LSPDiagnostics, params: docParams, want: protocol.LSPDiagnosticsResult{Available: false}},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			res, rpcErr := d.HandleRPC(ctx, acprpc.Message{
@@ -92,13 +93,13 @@ func TestHandleRPCLSPValidationAndErrors(t *testing.T) {
 		method string
 		params jsontext.Value
 	}{
-		{name: "bad json", method: acprpc.LSPDefinition, params: jsontext.Value(`{"line":"bad"}`)},
-		{name: "empty path", method: acprpc.LSPDefinition, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: " ", Line: 0, Character: 0})},
-		{name: "long path", method: acprpc.LSPHover, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/" + strings.Repeat("a", 4096), Line: 0, Character: 0})},
-		{name: "negative line", method: acprpc.LSPReferences, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/a.go", Line: -1, Character: 0})},
-		{name: "negative character", method: acprpc.LSPImplementation, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/a.go", Line: 0, Character: -1})},
-		{name: "doc empty path", method: acprpc.LSPDocumentSymbols, params: mustRPCParams(t, protocol.LSPDocumentRequest{Path: ""})},
-		{name: "doc long path", method: acprpc.LSPDiagnostics, params: mustRPCParams(t, protocol.LSPDocumentRequest{Path: "/" + strings.Repeat("a", 4096)})},
+		{name: "bad json", method: daemonrpc.LSPDefinition, params: jsontext.Value(`{"line":"bad"}`)},
+		{name: "empty path", method: daemonrpc.LSPDefinition, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: " ", Line: 0, Character: 0})},
+		{name: "long path", method: daemonrpc.LSPHover, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/" + strings.Repeat("a", 4096), Line: 0, Character: 0})},
+		{name: "negative line", method: daemonrpc.LSPReferences, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/a.go", Line: -1, Character: 0})},
+		{name: "negative character", method: daemonrpc.LSPImplementation, params: mustRPCParams(t, protocol.LSPPositionRequest{Path: "/a.go", Line: 0, Character: -1})},
+		{name: "doc empty path", method: daemonrpc.LSPDocumentSymbols, params: mustRPCParams(t, protocol.LSPDocumentRequest{Path: ""})},
+		{name: "doc long path", method: daemonrpc.LSPDiagnostics, params: mustRPCParams(t, protocol.LSPDocumentRequest{Path: "/" + strings.Repeat("a", 4096)})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, rpcErr := d.HandleRPC(ctx, acprpc.Message{
@@ -122,10 +123,10 @@ func TestHandleRPCLSPValidationAndErrors(t *testing.T) {
 		{name: "invalid", err: errs.ErrInvalid, code: acp.ErrorCodeInvalidParams},
 		{name: "not found", err: errs.ErrNotFound, code: acp.ErrorCodeResourceNotFound},
 		{name: "os not exist", err: os.ErrNotExist, code: acp.ErrorCodeResourceNotFound},
-		{name: "forbidden", err: errs.ErrForbidden, code: acprpc.ReadFilePermissionDenied},
-		{name: "os permission", err: os.ErrPermission, code: acprpc.ReadFilePermissionDenied},
-		{name: "file permission", err: workspace.ErrFilePermission, code: acprpc.ReadFilePermissionDenied},
-		{name: "directory", err: workspace.ErrFileDirectory, code: acprpc.ReadFileDirectory},
+		{name: "forbidden", err: errs.ErrForbidden, code: daemonrpc.ReadFilePermissionDenied},
+		{name: "os permission", err: os.ErrPermission, code: daemonrpc.ReadFilePermissionDenied},
+		{name: "file permission", err: workspace.ErrFilePermission, code: daemonrpc.ReadFilePermissionDenied},
+		{name: "directory", err: workspace.ErrFileDirectory, code: daemonrpc.ReadFileDirectory},
 		{name: "internal", err: errors.New("server crashed"), code: acp.ErrorCodeInternalError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
