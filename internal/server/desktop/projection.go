@@ -16,6 +16,7 @@ import (
 )
 
 type sessionNode struct {
+	target     protocol.ACPObject
 	ID         string
 	OwnerID    string
 	ParentID   string
@@ -31,14 +32,14 @@ type sessionNode struct {
 	Events     []protocol.Event
 }
 
-func sessionInfo(s model.PublicSession) (acp.SessionInfo, error) {
-	object := protocol.ACPObject{
-		Kind: s.Kind, ID: s.ObjectID, ParentID: s.ParentID, RootID: s.RootID,
-		RuntimeID: s.RuntimeID, ProjectID: s.ProjectID, Default: s.IsDefault, ReadOnly: s.ReadOnly,
-		Busy: s.Busy, Queued: s.Queued,
-	}
+func sessionInfo(s model.PublicSession, object protocol.ACPObject) (acp.SessionInfo, error) {
+	object.Kind, object.ID = s.Kind, s.ObjectID
+	object.ParentID, object.RootID = s.ParentID, s.RootID
+	object.RuntimeID, object.ProjectID = s.RuntimeID, s.ProjectID
+	object.Default, object.ReadOnly, object.Busy, object.Queued = s.IsDefault, s.ReadOnly, s.Busy, s.Queued
 	if s.Kind == "task" {
 		object.Code = protocol.TaskCode(int(s.Number), "")
+		object.State, object.CreatedAt = s.State, s.CreatedAt
 	}
 	at := s.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	info := acp.SessionInfo{SessionID: acp.SessionID(s.ID), Cwd: acp.AbsolutePath(s.Cwd), Title: &s.Title, UpdatedAt: &at}
@@ -75,7 +76,7 @@ func listSessionRoots(ctx context.Context, owner, parentID string, req acp.ListS
 		return out, model.DBError(err)
 	}
 	if len(rows) > rootsPerPage {
-		last := rows[rootsPerPage-1]
+		last := rows[rootsPerPage-1].PublicSession
 		raw, err := json.Marshal(rootCursor{last.UpdatedAt.UTC(), last.ID})
 		if err != nil {
 			return out, err
@@ -86,8 +87,11 @@ func listSessionRoots(ctx context.Context, owner, parentID string, req acp.ListS
 	}
 	out.Sessions = make([]acp.SessionInfo, len(rows))
 	for i, row := range rows {
-		row.ParentID, row.RootID = "", row.ID
-		if out.Sessions[i], err = sessionInfo(row); err != nil {
+		s := row.PublicSession
+		s.ParentID, s.RootID = "", s.ID
+		obj := protocol.ACPObject{TargetKind: protocol.TargetKind(row.TargetKind), BotID: row.BotID, Bot: row.BotName,
+			MachineID: row.MachineID, Machine: row.MachineName, Runtime: protocol.Kind(row.Runtime), RequestedBy: row.RequestedBy}
+		if out.Sessions[i], err = sessionInfo(s, obj); err != nil {
 			return out, err
 		}
 	}
@@ -155,8 +159,35 @@ func backgroundChildren(rows []model.PublicTreeRow) map[string][]acp.BackgroundW
 	return children
 }
 
-func project(row model.PublicSession, bg []acp.BackgroundWork) (sessionNode, error) {
-	info, err := sessionInfo(row)
+func project(ctx context.Context, tx *model.Queries, row model.PublicSession, bg []acp.BackgroundWork, target protocol.ACPObject) (sessionNode, error) {
+	if row.Kind == "task" && target.TargetKind == "" {
+		j, err := tx.GetTask(ctx, row.ObjectID)
+		if err != nil {
+			return sessionNode{}, err
+		}
+		target = protocol.ACPObject{TargetKind: j.TargetKind, BotID: string(j.BotID), MachineID: j.MachineID, Runtime: j.Runtime, RequestedBy: string(j.RequestedBy)}
+	}
+	if target.MachineID != "" && target.Machine == "" {
+		m, err := tx.GetMachine(ctx, target.MachineID)
+		if err != nil {
+			return sessionNode{}, err
+		}
+		if m.OwnerID != row.OwnerID {
+			return sessionNode{}, errs.ErrNotFound
+		}
+		target.Machine = m.Name
+	}
+	if target.BotID != "" && target.Bot == "" {
+		b, err := tx.GetBot(ctx, target.BotID)
+		if err != nil {
+			return sessionNode{}, err
+		}
+		if b.MachineID != target.MachineID {
+			return sessionNode{}, errs.ErrNotFound
+		}
+		target.Bot = b.Name
+	}
+	info, err := sessionInfo(row, target)
 	if err != nil {
 		return sessionNode{}, err
 	}
@@ -166,7 +197,7 @@ func project(row model.PublicSession, bg []acp.BackgroundWork) (sessionNode, err
 	return sessionNode{
 		ID: row.ID, OwnerID: row.OwnerID, ParentID: row.ParentID, RootID: row.RootID,
 		RuntimeID: row.RuntimeID, Kind: row.Kind, ObjectID: row.ObjectID, ReadOnly: row.ReadOnly,
-		Info: info, State: foreground(row, bg), Background: bg,
+		target: target, Info: info, State: foreground(row, bg), Background: bg,
 	}, nil
 }
 
@@ -187,7 +218,7 @@ func getSessionNode(ctx context.Context, owner, parentID, id string) (sessionNod
 		}
 		for _, row := range rows {
 			if row.PublicSession.ID == id {
-				node, err = project(row.PublicSession, backgroundChildren(rows)[id])
+				node, err = project(ctx, tx, row.PublicSession, backgroundChildren(rows)[id], protocol.ACPObject{})
 				return err
 			}
 		}

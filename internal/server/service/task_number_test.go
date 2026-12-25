@@ -12,7 +12,7 @@ import (
 func TestTaskNumberDispatchAndLookup(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 
 	j1, err := dispatchTask(ctx, e.human, "coder", "", "first task")
 	if err != nil {

@@ -26,8 +26,8 @@ func (p *Page) panelMetaBar(task func() protocol.Task) {
 			j := task()
 			widget.StatusIcon(string(j.State), false, 11)
 			parts := []string{}
-			if j.Agent != "" {
-				parts = append(parts, j.Agent)
+			if label := p.rem.TaskTargetLabel(j); label != "" {
+				parts = append(parts, label)
 			}
 			if j.Project != "" {
 				parts = append(parts, j.Project)
@@ -63,9 +63,10 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 		ui.Column().Style(s.Padding(12, 16, 24, 16), s.Gap(16)).Children(func() {
 			ui.Dynamic(func() {
 				j := task()
-				ag, hasAg := p.rem.TaskAgent(j)
+				bot, hasBot := p.rem.TaskBot(j)
+				rt := p.rem.TaskRuntime(j)
 				proj, hasProj := projectOf(j, p.rem.Projects())
-				mac, hasMac := machineOf(ag, p.rem.Machines())
+				mac, hasMac := p.rem.TaskMachine(j)
 				rm := p.rem.TaskModel(j)
 
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -113,12 +114,18 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 					copy string
 				}
 				var rows []kv
-				if j.Agent != "" {
-					val := j.Agent
-					if hasAg && ag.Runtime != "" {
-						val += " · " + string(ag.Runtime)
+				if label := p.rem.TaskTargetLabel(j); label != "" {
+					val := label
+					if hasBot && rt != "" {
+						val += " · " + string(rt)
+					} else if !hasBot && j.TargetKind == protocol.TargetDirect {
+						val += " · " + locales.SessionDirectTag()
 					}
-					rows = append(rows, kv{k: locales.TaskFieldAgent(), v: val})
+					key := locales.TaskFieldTarget()
+					if hasBot {
+						key = locales.TaskFieldBot()
+					}
+					rows = append(rows, kv{k: key, v: val})
 				}
 				if rm.Model != "" {
 					val := rm.Model
@@ -141,8 +148,10 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 				if hasMac {
 					_, status := widget.OnOff(mac.Online)
 					rows = append(rows, kv{k: locales.TaskFieldMachine(), v: mac.Name + " · " + status})
-				} else if hasAg && ag.Machine != "" {
-					rows = append(rows, kv{k: locales.TaskFieldMachine(), v: ag.Machine})
+				} else if j.Machine != "" {
+					rows = append(rows, kv{k: locales.TaskFieldMachine(), v: j.Machine})
+				} else if hasBot && bot.Machine != "" {
+					rows = append(rows, kv{k: locales.TaskFieldMachine(), v: bot.Machine})
 				}
 				if !j.CreatedAt.IsZero() {
 					when := j.CreatedAt.Local().Format("3:04 PM")
@@ -199,7 +208,7 @@ func (p *Page) infoView(id string, task, peekTask func() protocol.Task) {
 								p.open(route.Task(id))
 							}
 						})
-						if j.State == protocol.TaskRunning && p.rem.TaskAccess(j).CanStop {
+						if j.State.Active() && p.rem.TaskAccess(j).CanStop {
 							widget.Button(locales.Stop(), widget.DangerButton, false, func() {
 								p.interrupt(peekTask())
 							})
@@ -224,23 +233,9 @@ func projectOf(j protocol.Task, projects []protocol.Project) (protocol.Project, 
 		}
 	}
 	for _, pr := range projects {
-		if j.Project != "" && pr.Name == j.Project {
+		if j.Project != "" && pr.Name == j.Project && (j.MachineID == "" || pr.MachineID == "" || pr.MachineID == j.MachineID) {
 			return pr, true
 		}
 	}
 	return protocol.Project{}, false
-}
-
-func machineOf(ag protocol.Agent, machines []protocol.Machine) (protocol.Machine, bool) {
-	for _, m := range machines {
-		if ag.MachineID != "" && m.ID == ag.MachineID {
-			return m, true
-		}
-	}
-	for _, m := range machines {
-		if ag.Machine != "" && m.Name == ag.Machine {
-			return m, true
-		}
-	}
-	return protocol.Machine{}, false
 }

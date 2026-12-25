@@ -129,14 +129,14 @@ func iconState(state string) string {
 func kindIcon(kind string) *ui.SVG {
 	switch kind {
 	case "task":
-		return icon.Agent
+		return icon.Bot
 	case "reply":
 		return icon.Reply
 	case "ask":
 		return icon.Question
 	case "sleep":
 		return icon.Clock
-	case "agents":
+	case "bots":
 		return icon.People
 	case "recall":
 		return icon.Book

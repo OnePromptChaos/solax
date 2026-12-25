@@ -6,31 +6,19 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/pelletier/go-toml/v2"
 )
 
-// Overrides are corrections the generator applies to the TypeScript schema
-// where it says less than the protocol means.
 type Overrides struct {
-	// Numbers gives the Go type of numbers the TypeScript schema leaves
-	// unconstrained, keyed in TypeScript names by "Type.member" for a member,
-	// or by "Type" for a definition that is itself a number or has one number
-	// alternative: the protocol's Rust schema declares them integers.
-	Numbers map[string]string `yaml:"numbers"`
-	// Tristate lists, per schema version, the optional nullable members
-	// where absent and null mean different things, as "Type.member" in
-	// TypeScript names: the protocol's Rust schema declares them
-	// MaybeUndefined.
-	Tristate map[string][]string `yaml:"tristate"`
+	Numbers  map[string]string   `toml:"numbers"`
+	Tristate map[string][]string `toml:"tristate"`
 }
 
-// numberTypes are the Go types a number override may choose.
 var numberTypes = []string{"int32", "int64", "uint32", "uint64"}
 
-// ParseOverrides reads overrides from YAML, rejecting unknown keys and types.
 func ParseOverrides(data []byte) (*Overrides, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
 	var o Overrides
 	if err := dec.Decode(&o); err != nil {
 		return nil, fmt.Errorf("overrides: %w", err)
@@ -53,11 +41,6 @@ func ParseOverrides(data []byte) (*Overrides, error) {
 	return &o, nil
 }
 
-// Apply applies the overrides to schema, the given version of the protocol,
-// and returns the keys of the number overrides that named something in it;
-// every tristate member listed for the version must exist. A schema version need not have every overridden name,
-// but one it has must be a number or a union with exactly one number, and one
-// the Zod schema has not already made an integer.
 func (o *Overrides) Apply(schema *Schema, version string) (map[string]bool, error) {
 	defs := map[string]*Type{}
 	for _, d := range schema.Types {
@@ -113,8 +96,6 @@ func (o *Overrides) Apply(schema *Schema, version string) (map[string]bool, erro
 	return applied, nil
 }
 
-// numberMember returns t when it is a number, or its one number alternative
-// when it is a union.
 func numberMember(t *Type) *Type {
 	if t.Kind == KindNumber {
 		return t

@@ -15,18 +15,23 @@ import (
 type Snapshot struct {
 	Chats     []protocol.Chat
 	Tasks     []protocol.Task
-	Agents    []protocol.Agent
+	Bots      []protocol.Bot
 	Projects  []protocol.Project
 	Machines  []protocol.Machine
 	Workflows protocol.WorkflowList
 
 	Items    map[string]protocol.WorkflowItem
 	Sessions map[string]Session
+	Client   *client.Client
 	roots    []acp.SessionInfo
 }
 
 func (s *State) Seed(snap Snapshot) {
 	s.reset(Conn{State: Connected})
+	if snap.Client != nil {
+		s.client = snap.Client
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
 	s.fill(snap)
 	d := &s.data
 	for ref, it := range snap.Items {
@@ -87,21 +92,8 @@ func read(ctx context.Context, c *client.Client, wire *client.ACP) (Snapshot, er
 	if s.Tasks, err = c.Tasks(ctx, 100); err != nil {
 		return s, err
 	}
-	if s.Agents, err = c.Agents(ctx); err != nil {
+	if s.Bots, err = c.Bots(ctx); err != nil {
 		return s, err
-	}
-	hasChat := slices.ContainsFunc(s.roots, func(info acp.SessionInfo) bool {
-		obj, ok, _ := info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-		return ok && obj.Kind == "chat"
-	})
-	if !hasChat && slices.ContainsFunc(s.Agents, func(a protocol.Agent) bool { return a.Role == "super" }) {
-		ch, err := wire.DefaultChat(ctx)
-		if err != nil {
-			return s, err
-		}
-		if ch.ID != "" {
-			s.Chats = append(s.Chats, ch)
-		}
 	}
 	if s.Projects, err = c.Projects(ctx); err != nil {
 		return s, err
@@ -151,7 +143,7 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 			}
 		}
 		for _, w := range d.workflows.Runs {
-			if w.State == protocol.WorkflowWaiting {
+			if w.State == protocol.WorkflowWaiting && !s.WorkflowReadOnly(w) {
 				s.openWorkflow(w)
 			}
 		}
@@ -161,19 +153,25 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 
 func (s *State) fill(snap Snapshot) {
 	d := &s.data
-	d.chats, d.agents, d.projects, d.machines = snap.Chats, snap.Agents, snap.Projects, snap.Machines
-	d.firstChat = ""
+	d.chats, d.bots, d.projects, d.machines = snap.Chats, snap.Bots, snap.Projects, snap.Machines
+	clear(d.projectRoots)
 	for _, info := range snap.roots {
 		obj, ok, err := info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
 		if err != nil || !ok || obj.ID == "" {
 			continue
 		}
 		id := string(info.SessionID)
+		if info.Archived != nil && *info.Archived {
+			obj.ReadOnly = true
+		}
 		d.bind(id, obj)
 		d.cwds[id] = info.Cwd
+		if obj.Kind == "task" && obj.ParentID == "" && obj.RootID == id && !obj.ReadOnly {
+			d.indexListedTask(info, obj)
+		}
 		if obj.Kind == "chat" {
 			if _, ok := s.Chat(obj.ID); !ok {
-				ch := protocol.Chat{ID: obj.ID, SessionID: obj.RuntimeID, Busy: obj.Busy, Queued: obj.Queued}
+				ch := protocol.Chat{ID: obj.ID, SessionID: obj.RuntimeID}
 				if info.Title != nil {
 					ch.Title = *info.Title
 				}
@@ -188,6 +186,12 @@ func (s *State) fill(snap Snapshot) {
 	d.tasks, d.workflows, d.loaded = snap.Tasks, snap.Workflows, true
 	for _, j := range d.tasks {
 		delete(d.extra, j.ID)
+		d.indexProjectTask(j)
+	}
+	for id, e := range d.extra {
+		if _, listed := d.projectRoots[id]; listed && e.found() {
+			d.indexProjectTask(e.value)
+		}
 	}
 }
 
@@ -265,11 +269,6 @@ func (s *State) afterSync(fn func()) {
 
 func (s *State) apply(p protocol.Push) {
 	switch p.Event {
-	case "super.chat":
-		var ch protocol.Chat
-		if json.Unmarshal(p.Payload, &ch) == nil {
-			s.UpsertChat(ch)
-		}
 	case "task":
 		var j protocol.Task
 		if json.Unmarshal(p.Payload, &j) == nil {
@@ -285,7 +284,7 @@ func (s *State) apply(p protocol.Push) {
 		if json.Unmarshal(p.Payload, &n) == nil {
 			s.sessionInputs(n)
 		}
-	case "agents.changed", "projects.changed", "machines.changed":
+	case "bots.changed", "projects.changed", "machines.changed":
 		s.ReloadSetup()
 	}
 }

@@ -62,7 +62,7 @@ func TestReplayAndLive(t *testing.T) {
 	if n := sv.count(acp.AgentMethodsSessionResume); n != 1 {
 		t.Fatalf("resume calls %d", n)
 	}
-	block := sv.hold("/v1/agents")
+	block := sv.hold("/v1/bots")
 	defer block()
 	s.Reload()
 	for _, e := range []protocol.Event{
@@ -128,7 +128,7 @@ func TestReplayDuringAStream(t *testing.T) {
 	}
 }
 
-func TestSuperAndTaskCommands(t *testing.T) {
+func TestTaskCommands(t *testing.T) {
 	s := New(func(fn func()) { fn() })
 	probeCmds := []command.Command{
 		{Name: "new", Scope: command.ScopeSuper},
@@ -139,17 +139,18 @@ func TestSuperAndTaskCommands(t *testing.T) {
 		ID: "mac_1", Name: "mac",
 		Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true, Commands: probeCmds}},
 	}}
-	s.data.agents = []protocol.Agent{
-		{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindClaude, MachineID: "mac_1"},
-		{ID: "a_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
+	s.data.bots = []protocol.Bot{
+		{ID: "b_sup", Name: "solax", Runtime: protocol.KindClaude, MachineID: "mac_1"},
+		{ID: "b_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
 	}
 
-	if got := s.SuperCommands(protocol.Chat{}); len(got) != 3 || got[0].Name != "new" {
-		t.Fatalf("SuperCommands from probe = %+v, want 3 commands", got)
-	}
-	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
+	task := protocol.Task{ID: "tsk_1", TargetKind: protocol.TargetBot, BotID: "b_wrk", Bot: "coder", SessionID: "ses_w"}
 	if got := s.TaskCommands(task); len(got) != 2 || got[0].Name != "compact" || got[1].Name != "vim" {
 		t.Fatalf("TaskCommands from probe = %+v, want compact and vim without super command", got)
+	}
+	direct := protocol.Task{ID: "tsk_2", TargetKind: protocol.TargetDirect, MachineID: "mac_1", Runtime: protocol.KindClaude, SessionID: "ses_d"}
+	if got := s.TaskCommands(direct); len(got) != 2 || got[0].Name != "compact" {
+		t.Fatalf("direct TaskCommands from probe = %+v", got)
 	}
 
 	ses := s.addSession("ses_w")
@@ -164,17 +165,17 @@ func TestSuperAndTaskCommands(t *testing.T) {
 	}
 }
 
-func TestChatAndTaskModel(t *testing.T) {
+func TestSessionAndTaskModel(t *testing.T) {
 	s := New(func(fn func()) { fn() })
-	s.data.agents = []protocol.Agent{
-		{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
-		{ID: "a_wrk", Name: "coder", Runtime: protocol.KindPi, Options: map[string]any{"thinking": "low"}},
+	s.data.bots = []protocol.Bot{
+		{ID: "b_sup", Name: "solax", Runtime: protocol.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
+		{ID: "b_wrk", Name: "coder", Runtime: protocol.KindPi, Options: map[string]any{"thinking": "low"}},
 	}
-	chat := protocol.Chat{ID: "c1", SessionID: "ses_s"}
+	primary := protocol.Task{ID: "main", TargetKind: protocol.TargetBot, BotID: "b_sup", SessionID: "ses_s"}
 
 	want := RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high", DefaultModel: "opus", DefaultEffort: "high"}
-	if got := s.ChatModel(chat); got != want {
-		t.Fatalf("ChatModel before the session reports = %+v, want %+v", got, want)
+	if got := s.TaskModel(primary); got != want {
+		t.Fatalf("TaskModel before the session reports = %+v, want %+v", got, want)
 	}
 
 	sup := s.addSession("ses_s")
@@ -182,8 +183,8 @@ func TestChatAndTaskModel(t *testing.T) {
 	sup.add(ev(1, protocol.ModelOption("claude-opus-5-5")))
 	sup.add(ev(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
 	want.Model = "claude-opus-5-5"
-	if got := s.ChatModel(chat); got != want {
-		t.Fatalf("ChatModel after the session reports = %+v, want %+v", got, want)
+	if got := s.TaskModel(primary); got != want {
+		t.Fatalf("TaskModel after the session reports = %+v, want %+v", got, want)
 	}
 
 	sup.setEvents([]protocol.Event{
@@ -196,13 +197,13 @@ func TestChatAndTaskModel(t *testing.T) {
 		t.Fatalf("reloaded session model = %q, want the latest one", got)
 	}
 
-	task := protocol.Task{ID: "tsk_1", AgentID: "a_wrk", Agent: "coder", SessionID: "ses_w"}
+	task := protocol.Task{ID: "tsk_1", TargetKind: protocol.TargetBot, BotID: "b_wrk", Bot: "coder", SessionID: "ses_w"}
 	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: protocol.KindPi, Effort: "low", DefaultEffort: "low"}); got != want {
 		t.Fatalf("TaskModel = %+v, want %+v", got, want)
 	}
-	gone := protocol.Task{ID: "tsk_2", Agent: "removed", SessionID: "ses_s"}
+	gone := protocol.Task{ID: "tsk_2", TargetKind: protocol.TargetBot, Bot: "removed", SessionID: "ses_s"}
 	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
-		t.Fatalf("TaskModel of a removed agent = %+v, want %+v", got, want)
+		t.Fatalf("TaskModel of a removed bot = %+v, want %+v", got, want)
 	}
 
 	s.data.machines = []protocol.Machine{{
@@ -212,22 +213,26 @@ func TestChatAndTaskModel(t *testing.T) {
 			{Kind: protocol.KindClaude, OK: true, Models: []protocol.ModelInfo{{ID: "opus", Name: "Opus 5.5"}}},
 		},
 	}}
-	s.data.agents[0].MachineID = "mac_1"
-	s.data.agents[1].MachineID = "mac_1"
-	if got := s.ChatModels(chat); len(got) != 1 || got[0].ID != "opus" {
-		t.Fatalf("ChatModels = %+v", got)
+	s.data.bots[0].MachineID = "mac_1"
+	s.data.bots[1].MachineID = "mac_1"
+	if got := s.TaskModels(primary); len(got) != 1 || got[0].ID != "opus" {
+		t.Fatalf("TaskModels = %+v", got)
 	}
 	if got := s.TaskModels(task); len(got) != 1 || got[0].ID != "zai/glm-5.4" {
 		t.Fatalf("TaskModels = %+v", got)
 	}
-	if !s.CanConfigureChat(chat) {
-		t.Fatalf("claude super agent should be live-configurable")
+	direct := protocol.Task{ID: "tsk_d", TargetKind: protocol.TargetDirect, MachineID: "mac_1", Runtime: protocol.KindClaude}
+	if got := s.TaskModels(direct); len(got) != 1 || got[0].ID != "opus" {
+		t.Fatalf("direct TaskModels = %+v", got)
+	}
+	if !s.CanConfigureTask(primary) || !s.CanConfigureTask(direct) {
+		t.Fatalf("claude project session should be live-configurable")
 	}
 	if !s.CanConfigureTask(task) {
 		t.Fatalf("pi worker task should be live-configurable")
 	}
-	s.data.agents[0].Runtime = protocol.Kind("custom")
-	if s.CanConfigureChat(chat) {
+	s.data.bots[0].Runtime = protocol.Kind("custom")
+	if s.CanConfigureTask(primary) {
 		t.Fatalf("unknown runtime should not be live-configurable")
 	}
 }
@@ -249,7 +254,6 @@ func TestMessagePatches(t *testing.T) {
 
 func TestRetractedMessageAndThoughtClearLiveStreams(t *testing.T) {
 	h := &history{}
-	// Case 1: provisional agent_message retracted by ClearAgentMessage on </think> split.
 	h.add(ev(1, protocol.MessageStart("m1")))
 	h.add(ev(0, protocol.MessageChunk("m1", "leaked thought")))
 	if len(h.streams()) != 1 {
@@ -264,7 +268,6 @@ func TestRetractedMessageAndThoughtClearLiveStreams(t *testing.T) {
 		t.Fatalf("cleared agent message retained content: %+v", h.events[0])
 	}
 
-	// Case 2: speculative agent_thought retracted by ClearAgentThought stays in place with null content.
 	h.add(ev(4, protocol.ThoughtStart("m2")))
 	h.add(ev(0, protocol.ThoughtChunk("m2", "plain answer")))
 	h.add(ev(5, protocol.ClearAgentThought("m2")))
@@ -291,7 +294,6 @@ func TestRepositionedUserMessageMovesAfterPreviousReply(t *testing.T) {
 	h.add(ev(1, protocol.UserMessage("m1", "Q1")))
 	h.add(ev(2, protocol.UserMessage("m2", "Q2")))
 	h.add(ev(3, protocol.AgentMessage("a1", "A1")))
-	// Server re-emits m2 at consumption time after A1.
 	h.add(ev(4, protocol.UserMessage("m2", "Q2")))
 	h.add(ev(5, protocol.AgentMessage("a2", "A2")))
 
@@ -320,10 +322,10 @@ func TestRepositionedUserMessageMovesAfterPreviousReply(t *testing.T) {
 func TestSessionCap(t *testing.T) {
 	s := New(newLoop(t).post)
 	s.Seed(Snapshot{
-		Agents: []protocol.Agent{{ID: "a0", Role: "super", SessionID: "sup"}},
-		Tasks:  []protocol.Task{{ID: "t", State: "running", SessionID: "act"}},
+		Chats: []protocol.Chat{{ID: "c1", SessionID: "archive"}},
+		Tasks: []protocol.Task{{ID: "t", State: "running", SessionID: "act"}},
 	})
-	s.addSession("sup")
+	s.addSession("archive")
 	s.addSession("act")
 	s.addSession("slow").queue.start()
 	for i := range maxSessions - 3 {
@@ -331,22 +333,22 @@ func TestSessionCap(t *testing.T) {
 	}
 	has := func(id string) bool { return s.data.sessions[id] != nil }
 	s.addSession("n1")
-	if !has("sup") || !has("act") || !has("slow") || has("s0") || !has("n1") || len(s.data.sessions) != maxSessions {
+	if has("archive") || !has("act") || !has("slow") || !has("s0") || !has("n1") || len(s.data.sessions) != maxSessions {
 		t.Fatalf("after first eviction %d sessions, s0 %v", len(s.data.sessions), has("s0"))
 	}
 	s.data.tick++
 	s.data.sessions["s1"].used = s.data.tick
 	s.addSession("n2")
-	if !has("s1") || has("s2") || !has("n2") {
+	if !has("s1") || has("s0") || !has("n2") {
 		t.Fatalf("eviction did not follow recency")
 	}
 }
 
 func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
-		sv.snap.Agents = []protocol.Agent{
-			{ID: "a_sup", Name: "solax", Role: "super", Runtime: protocol.KindCodex, MachineID: "mac_1", SessionID: "ses_s"},
-			{ID: "a_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
+		sv.snap.Bots = []protocol.Bot{
+			{ID: "b_sup", Name: "solax", Runtime: protocol.KindCodex, MachineID: "mac_1", SessionID: "ses_s"},
+			{ID: "b_wrk", Name: "coder", Runtime: protocol.KindClaude, MachineID: "mac_1"},
 		}
 		sv.snap.Machines = []protocol.Machine{{
 			ID: "mac_1", Name: "mac",
@@ -363,10 +365,13 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 	})
 	s, l, _ := connected(t, sv)
 
-	if !s.SuperCanSteer() {
-		t.Fatal("SuperCanSteer = false, want true for codex")
+	if !s.TaskCanSteer(protocol.Task{TargetKind: protocol.TargetBot, BotID: "b_sup"}) {
+		t.Fatal("TaskCanSteer = false, want true for codex")
 	}
-	if s.TaskCanSteer(protocol.Task{ID: "t1", AgentID: "a_wrk", SessionID: "ses_1"}) {
+	if !s.TaskCanSteer(protocol.Task{TargetKind: protocol.TargetDirect, MachineID: "mac_1", Runtime: protocol.KindCodex}) {
+		t.Fatal("direct codex TaskCanSteer = false, want true")
+	}
+	if s.TaskCanSteer(protocol.Task{ID: "t1", TargetKind: protocol.TargetBot, BotID: "b_wrk", SessionID: "ses_1"}) {
 		t.Fatal("TaskCanSteer = true, want false for claude probe without steer")
 	}
 
@@ -405,22 +410,19 @@ func TestChatMessagesLoadPerChat(t *testing.T) {
 	c1, _ := s.Chat("c1")
 	c2, _ := s.Chat("c2")
 	l.until("chat c1", func() bool { return s.ChatSession(c1).MessageCount() == 2 })
-	if got := s.CachedChatMessageCount(c1); got != 2 {
+	if got := s.Session("chat/c1").MessageCount(); got != 2 {
 		t.Fatalf("cached message count for c1 = %d, want 2", got)
 	}
-	if got := s.CachedChatMessageCount(c2); got != 0 {
+	if got := s.Session("chat/c2").MessageCount(); got != 0 {
 		t.Fatalf("cached message count for c2 = %d, want 0", got)
 	}
 	if s.data.sessions["chat/c2"] != nil {
 		t.Fatal("opening c1 loaded c2")
 	}
-	if ch, _ := s.Chat("c1"); !ch.Busy {
-		t.Fatal("active chat reported as idle")
+	if ch, _ := s.Chat("c1"); ch.Busy {
+		t.Fatal("historical running events set a live status")
 	}
 	s.update(inSession("chat/c1", ev(0, turnEnd)))
-	if ch, _ := s.Chat("c1"); ch.Busy {
-		t.Fatal("finished chat reported as busy")
-	}
 	s.update(chatEvent("c1", "m4", 4))
 	s.update(chatEvent("c1", "m4", 4))
 	l.until("chat c2", func() bool { return s.ChatSession(c2).MessageCount() == 1 })
@@ -437,39 +439,14 @@ func TestChatMessagesLoadPerChat(t *testing.T) {
 func TestServerWithoutChats(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
 
-		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Name: "solax", Role: "super", SessionID: "ses_s"}}
+		sv.snap.Bots = []protocol.Bot{{ID: "b_sup", Name: "solax", SessionID: "ses_s"}}
 	})
 	s, _, _ := connected(t, sv)
 	if !s.Loaded() || s.Conn().Err != nil {
 		t.Fatalf("loaded %v conn %+v, want a loaded server without chats", s.Loaded(), s.Conn())
 	}
-	if ch, ok := s.DefaultChat(); !ok || ch.ID != "c_default" || ch.SessionID != "ses_s" {
-		t.Fatalf("default chat = %+v, %v", ch, ok)
-	}
-	sv.with(func() {
-		if len(sv.setup) != 1 || !sv.setup[0].Default || sv.setup[0].Kind != "chat" {
-			t.Errorf("expected a default session request, got %+v", sv.setup)
-		}
-	})
-}
-
-func TestCreateChatOnce(t *testing.T) {
-	sv := newServer(t, func(sv *server) {
-		sv.snap.Agents = []protocol.Agent{{ID: "a_sup", Role: "super", SessionID: "ses_s"}}
-	})
-	s, l, _ := connected(t, sv)
-	before := sv.count(acp.AgentMethodsSessionNew)
-	release := sv.hold(acp.AgentMethodsSessionNew)
-	var created []string
-	s.CreateChat(func(c protocol.Chat) { created = append(created, c.ID) })
-	s.CreateChat(func(c protocol.Chat) { created = append(created, c.ID) })
-	release()
-	l.until("chat created", func() bool { return !s.CreatingChat() })
-	if n := sv.count(acp.AgentMethodsSessionNew) - before; n != 1 || !slices.Equal(created, []string{"c_new"}) {
-		t.Fatalf("requests %d, created %v; want one chat", n, created)
-	}
-	if chats := s.Chats(); len(chats) != 2 {
-		t.Fatalf("chats = %+v, want default and new chat", chats)
+	if len(s.Chats()) != 0 || sv.count(acp.AgentMethodsSessionNew) != 0 {
+		t.Fatalf("empty archive created a default session: %+v", s.Chats())
 	}
 }
 

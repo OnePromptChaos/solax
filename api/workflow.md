@@ -52,10 +52,17 @@ role. A repeat of the same step reuses its result or pending effect.
 | `_solax/dispatch` | Create a task and its initial input. Return a receipt after commit. |
 | `_solax/reply` | Queue a follow-up for a finished task owned by this run. |
 | `_solax/await` | Wait for the stored outcome of the named step. Only the session ID and step key are required. |
-| `_solax/agents` | Return a snapshot of the owner's worker agents. |
+| `_solax/bots` | Return a snapshot of the owner's configured bots for `wf.bots()`. |
 | `_solax/recall` | Look up an object by explicit type and ID. |
 | `_solax/sleep` | Wait for the stored UTC wake time. |
 | `elicitation/create` | Store a form question. The step fields are in `_meta["solax.dev/step"]`. Wait for a committed answer. |
+
+For `wf.task(target, prompt, opts)`, the runner sends a bot name or ID
+in `bot`, or a coding runtime in `runtime` with an optional `machine`.
+The `project` field selects the folder and its machine. A direct task
+without a project needs a machine. The outcome identifies the target
+with `targetKind`, `bot`, and `runtime`. Use `bot`, `machine`, `project`,
+or `message` for the type in `_solax/recall`.
 
 The server currently allows 16 active runs and four concurrent script
 checks. A run has up to six hours, 200 distinct steps and eight active
@@ -79,7 +86,7 @@ result. They can differ.
 | Response | Release order |
 | --- | --- |
 | Dispatch or reply receipt | None. The script is still waiting for the turn. |
-| Await, agents, recall or sleep result | `result.order` |
+| Await, bots, recall, or sleep result | `result.order` |
 | Accepted question | `result._meta["solax.dev/order"]` |
 | Stored step failure | `error.data.order` |
 

@@ -53,7 +53,7 @@ func machineCmd(g *globals) *cobra.Command {
 			}
 			return g.print(cmd.OutOrStdout(), ms, func(w io.Writer) {
 				tw := table(w)
-				fmt.Fprintln(tw, T("ID\tNAME\tSTATE\tONLINE\tAGENT CLIS"))
+				fmt.Fprintln(tw, T("ID\tNAME\tSTATE\tONLINE\tRUNTIMES"))
 				for _, m := range ms {
 					var found []string
 					for _, d := range m.Runtimes {
@@ -71,11 +71,11 @@ func machineCmd(g *globals) *cobra.Command {
 }
 
 func recallCmd(g *globals) *cobra.Command {
-	kinds := []string{"agent", "machine", "project", "message"}
+	kinds := []string{"bot", "machine", "project", "message"}
 	cmd := &cobra.Command{
 		Use:     "recall",
 		Short:   T("Show an object and related IDs. Select one object type."),
-		Example: "  solax recall --agent agt_123",
+		Example: "  solax recall --bot bot_123",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var kind, id string

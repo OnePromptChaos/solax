@@ -194,7 +194,7 @@ func AnswerWorkflow(ctx context.Context, a model.Actor, id string, r protocol.An
 	var w model.Workflow
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
-		if w, err = ownedWorkflow(ctx, tx, a, id); err != nil {
+		if w, err = writableWorkflow(ctx, tx, a, id); err != nil {
 			return err
 		}
 		if err := activeRun(w); err != nil {
@@ -237,7 +237,7 @@ func AnswerWorkflow(ctx context.Context, a model.Actor, id string, r protocol.An
 }
 
 type TaskCall struct {
-	Agent   string
+	Target  TaskTarget
 	Project string
 	TaskID  string
 	Text    string
@@ -272,7 +272,7 @@ func StartTaskStep(ctx context.Context, generation int64, st model.WorkflowStep,
 	switch {
 	case st.Kind == "task" && in.TaskID == "":
 		st.TargetID = model.NewID(model.PrefixTask)
-	case st.Kind == "reply" && in.TaskID != "" && in.Agent == "" && in.Project == "":
+	case st.Kind == "reply" && in.TaskID != "" && in.Target == (TaskTarget{}) && in.Project == "":
 		st.TargetID = in.TaskID
 	default:
 		return fmt.Errorf("%w: invalid task step %q", errs.ErrInvalid, st.Key)
@@ -286,7 +286,7 @@ func StartTaskStep(ctx context.Context, generation int64, st model.WorkflowStep,
 		}
 		a := WorkflowActor(w)
 		if st.Kind == "task" {
-			j, launched, err := dispatch(ctx, tx, a, in.Agent, in.Project, in.Text, nil, st.TargetID, st.InputID, "", "")
+			j, launched, err := dispatch(ctx, tx, a, in.Target, in.Project, in.Text, nil, st.TargetID, st.InputID, "", "")
 			if err != nil {
 				return err
 			}
@@ -330,7 +330,7 @@ func matchStepTurn(ctx context.Context, tx *model.Queries, taskID string, ev pro
 	return turnID != "" && turnID == ev.TurnID, err
 }
 
-func finishTaskStep(ctx context.Context, tx *model.Queries, j *model.Task, ag model.Agent, post *afterCommit) error {
+func finishTaskStep(ctx context.Context, tx *model.Queries, j *model.Task, target resolvedTarget, post *afterCommit) error {
 	st, err := tx.PendingTaskStep(ctx, j.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -342,7 +342,11 @@ func finishTaskStep(ctx context.Context, tx *model.Queries, j *model.Task, ag mo
 	if err != nil {
 		return err
 	}
-	out := workflowrpc.TaskOutcome{ID: j.ID, SessionID: "task/" + j.ID, Agent: ag.Name, Project: p.Name, State: j.State, Result: j.Result, Error: j.Error}
+	out := workflowrpc.TaskOutcome{
+		ID: j.ID, SessionID: protocol.PublicSessionID("task", j.ID),
+		TargetKind: j.TargetKind, Bot: target.Bot.Name, Runtime: j.Runtime, Project: p.Name,
+		State: j.State, Result: j.Result, Error: j.Error,
+	}
 	if len(out.Result) > resultClip {
 		out.Result = strings.ToValidUTF8(out.Result[:resultClip], "") + "…"
 	}

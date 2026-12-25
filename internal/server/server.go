@@ -32,7 +32,6 @@ func Init(ctx context.Context, cfg Config, clientName string) (string, error) {
 	return initClient(ctx, cfg, clientName, false)
 }
 
-// RecoverInit issues a token when local bootstrap did not save its first token.
 func RecoverInit(ctx context.Context, cfg Config, clientName string) (string, error) {
 	return initClient(ctx, cfg, clientName, true)
 }
@@ -46,7 +45,6 @@ func initClient(ctx context.Context, cfg Config, clientName string, recoverOwner
 	if err != nil && !(recoverOwner && errors.Is(err, errs.ErrConflict)) {
 		return "", err
 	}
-	// An empty owner ID resolves to the owner that already exists.
 	token, _, err := auth.CreateClient(ctx, owner.ID, clientName)
 	return token, err
 }
@@ -68,6 +66,18 @@ func New(secret []byte, log *slog.Logger) *App {
 
 	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
 	service.SetSessionConfig = h.SetConfigOption
+	service.GetRuntimeConfigs = h.GetRuntimeConfigs
+	service.UpdateRuntimeConfig = h.UpdateRuntimeConfig
+	service.ListDirectories = h.ListDirectories
+	service.ReadFile = h.ReadFile
+	service.GitStatus = h.GitStatus
+	service.GitDiff = h.GitDiff
+	service.LSPDefinition = h.LSPDefinition
+	service.LSPReferences = h.LSPReferences
+	service.LSPImplementation = h.LSPImplementation
+	service.LSPHover = h.LSPHover
+	service.LSPSymbols = h.LSPSymbols
+	service.LSPDiagnostics = h.LSPDiagnostics
 	service.Online, service.Disconnect = h.Online, h.Disconnect
 	service.Publish = d.Publish
 	service.IssueToken = auth.IssueToken

@@ -12,6 +12,7 @@ import (
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
@@ -41,7 +42,7 @@ type calls struct {
 	useLocal, checked int
 }
 
-func open(t *testing.T, st *profile.Store) (*Page, *calls, *ui.Tester) {
+func open(t *testing.T, st *profile.Store, loc ...string) (*Page, *calls, *ui.Tester) {
 	t.Helper()
 	k := &calls{}
 	errText := func(err error) string {
@@ -55,7 +56,12 @@ func open(t *testing.T, st *profile.Store) (*Page, *calls, *ui.Tester) {
 		UseLocal:      func() { k.useLocal++ },
 		CheckLocal:    func() { k.checked++ },
 	})
-	rt := ui.NewRouter(route.Settings)
+	startLoc := route.SettingsSection(route.SettingsServer)
+	if len(loc) > 0 && loc[0] != "" {
+		startLoc = loc[0]
+	}
+	rt := ui.NewRouter(startLoc)
+	rt.Transition = ui.PageNone
 	tt := ui.NewTester(func() {
 		rt.View(func(r *ui.Route) { p.View(r) })
 	}, 1240, 1400)
@@ -67,6 +73,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 }
 
 func value(t *testing.T, tt *ui.Tester, field string) string {
@@ -78,15 +85,23 @@ func value(t *testing.T, tt *ui.Tester, field string) string {
 	return a.Value
 }
 
-func TestSections(t *testing.T) {
-	p, _, tt := open(t, store(t))
+func TestSectionsAndPanels(t *testing.T) {
+	p, _, tt := open(t, store(t), route.Settings)
 	title := ui.NewSignal("First")
 	p.AddSection("one", title.Get, func() { ui.Text("row one") })
 	p.AddSection("two", func() string { return "Second" }, func() { ui.Text("row two") })
+	p.AddPanel(Panel{
+		ID:       route.SettingsBots,
+		Group:    GroupWorkspace,
+		Icon:     icon.Bot,
+		Title:    locales.NavBots,
+		Keywords: func() string { return "persona custom instructions" },
+		View:     func() { ui.Text("bots embedded panel") },
+	})
 	tt.Frame()
 	texts := tt.Texts()
 	at := func(s string) int { return slices.Index(texts, s) }
-	order := []int{at("First"), at("row one"), at("Second"), at("row two"), at(locales.ThisMac()), at(locales.SettingsServer())}
+	order := []int{at("First"), at("row one"), at("Second"), at("row two")}
 	if slices.Contains(order, -1) || !slices.IsSorted(order) {
 		t.Fatalf("sections out of order %v: %q", order, texts)
 	}
@@ -94,6 +109,18 @@ func TestSections(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Premier") || tt.HasText("First") {
 		t.Fatalf("the title was not read again: %q", tt.Texts())
+	}
+
+	click(t, tt, locales.NavBots())
+	if !tt.HasText("bots embedded panel") {
+		t.Fatalf("TOC did not open bots panel: %q", tt.Texts())
+	}
+
+	click(t, tt, locales.SettingsSearchPlaceholder())
+	tt.Type("persona")
+	tt.Frame()
+	if !tt.HasText("bots embedded panel") || tt.HasText(locales.SettingsServerProfiles()) {
+		t.Fatalf("search did not filter panels: %q", tt.Texts())
 	}
 }
 
@@ -127,7 +154,7 @@ func TestSave(t *testing.T) {
 	for h := range hits {
 		got = append(got, h)
 	}
-	if !slices.Equal(got, []string{"/healthz Bearer sxc_1", "/v1/agents Bearer sxc_1"}) {
+	if !slices.Equal(got, []string{"/healthz Bearer sxc_1", "/v1/bots Bearer sxc_1"}) {
 		t.Fatalf("server saw %q", got)
 	}
 
@@ -210,5 +237,81 @@ func TestReset(t *testing.T) {
 	tt.Frame()
 	if p.token.Peek() != "" || value(t, tt, nameField) != "work" || value(t, tt, urlField) != "http://work" {
 		t.Fatalf("after Reset: form %q %q token %q", value(t, tt, nameField), value(t, tt, urlField), p.token.Peek())
+	}
+}
+
+func TestModalViewOpenExpandSearchAndClose(t *testing.T) {
+	st := store(t, profile.Profile{Name: "home", Server: "http://home"})
+	p := New(remote.New(func(fn func()) { fn() }), st, func(err error) string { return "" }, Actions{})
+	selectedBots := 0
+	p.AddPanel(Panel{
+		ID:       route.SettingsBots,
+		Group:    GroupWorkspace,
+		Icon:     icon.Bot,
+		Title:    locales.NavBots,
+		Keywords: func() string { return "persona instructions" },
+		OnSelect: func() { selectedBots++ },
+		View:     func() { ui.Text("bots modal panel") },
+	})
+
+	tt := ui.NewTester(func() {
+		ui.Text("background workbench")
+		p.ModalView()
+	}, 1280, 860)
+	defer tt.Close()
+
+	if p.PeekOpen() || tt.HasText(locales.SettingsSearchPlaceholder()) {
+		t.Fatalf("modal should start closed: open=%v texts=%q", p.PeekOpen(), tt.Texts())
+	}
+
+	p.Open(route.SettingsBots)
+	tt.Frame()
+	if !p.PeekOpen() || selectedBots != 1 || !tt.HasText("bots modal panel") {
+		t.Fatalf("Open(bots) failed: open=%v selected=%d texts=%q", p.PeekOpen(), selectedBots, tt.Texts())
+	}
+
+	click(t, tt, locales.SettingsExpand())
+	if !p.Expanded() {
+		t.Fatal("expected modal expanded after click")
+	}
+	wExp, hExp := modalDimensions(ui.Size{Width: 1280, Height: 860}, true)
+	if wExp != 1280-2*modalSideInset || hExp != 860-modalTopInset-modalBottomInset {
+		t.Fatalf("expanded dimensions = (%v, %v), want (%v, %v)", wExp, hExp, 1280-2*modalSideInset, 860-modalTopInset-modalBottomInset)
+	}
+	wSmall, hSmall := modalDimensions(ui.Size{Width: 500, Height: 400}, false)
+	if wSmall > 500-32 || hSmall > 400-32 {
+		t.Fatalf("narrow window dimensions overflowed: (%v, %v)", wSmall, hSmall)
+	}
+
+	click(t, tt, locales.SettingsRestore())
+	if p.Expanded() {
+		t.Fatal("expected modal restored after click")
+	}
+
+	click(t, tt, locales.SettingsSearchPlaceholder())
+	tt.Type("persona")
+	tt.Frame()
+	if p.query.Peek() != "persona" {
+		t.Fatalf("query = %q, want persona", p.query.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if p.PeekOpen() || p.query.Peek() != "" {
+		t.Fatalf("Escape did not close and clear query: open=%v query=%q", p.PeekOpen(), p.query.Peek())
+	}
+
+	p.Toggle()
+	tt.Frame()
+	if !p.PeekOpen() {
+		t.Fatal("Toggle did not open modal")
+	}
+	p.Toggle()
+	tt.Frame()
+	if p.PeekOpen() {
+		t.Fatal("Toggle did not close modal")
+	}
+
+	if u, se, ow := tt.Untracked(), tt.StaticEffects(), tt.OwnedWrites(); len(u)+len(se)+len(ow) > 0 {
+		t.Fatalf("modal reactive issues: untracked=%v static=%v owned=%v", u, se, ow)
 	}
 }

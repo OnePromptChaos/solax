@@ -20,7 +20,7 @@ import (
 
 var (
 	ErrUnknownSession = errors.New("unknown session")
-	ErrAgentBusy      = errors.New("agent busy")
+	ErrAgentBusy      = errors.New("session limit reached")
 )
 
 const (
@@ -29,21 +29,38 @@ const (
 	defaultAwaitLimit  = 5 * time.Minute
 )
 
+type LSPProvider interface {
+	Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	Implementation(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
+	Hover(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error)
+	DocumentSymbols(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error)
+	Diagnostics(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error)
+}
+
+type RuntimeConfigProvider interface {
+	GetRuntimeConfigs(ctx context.Context) (protocol.MachineRuntimeConfigs, error)
+	UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error)
+}
+
 type Config struct {
-	Runtimes    []agent.Runtime
-	Prompt      func(role protocol.SessionRole) (string, error)
-	Plugin      func(kind protocol.Kind) string
-	Env         func(e protocol.SessionStart) map[string]string
-	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
-	SendTimeout time.Duration
-	AwaitLimit  time.Duration
-	Send        func(ctx context.Context, event protocol.Event) error
-	Log         *slog.Logger
+	Runtimes       []agent.Runtime
+	LookupRuntimes func() []agent.Runtime
+	Prompt         func(role protocol.SessionRole) (string, error)
+	Plugin         func(kind protocol.Kind) string
+	Env            func(e protocol.SessionStart) map[string]string
+	Workspace      func(ctx context.Context, w protocol.Workspace) (string, error)
+	LSP            LSPProvider
+	RuntimeConfigs RuntimeConfigProvider
+	SendTimeout    time.Duration
+	AwaitLimit     time.Duration
+	Send           func(ctx context.Context, event protocol.Event) error
+	Log            *slog.Logger
 }
 
 type pendingStart struct {
-	agent string
-	done  chan struct{}
+	slot string
+	done chan struct{}
 }
 
 type Supervisor struct {
@@ -56,16 +73,11 @@ type Supervisor struct {
 	seqs     map[string]uint64
 }
 
-// awaiting tells what a session must report before it takes the next input.
 type awaiting uint8
 
 const (
 	awaitNothing awaiting = iota
-	// awaitTurn waits for the turn of a prompt to start.
 	awaitTurn
-	// awaitEnd waits for the turn of a slash command or of a handled input
-	// to end. No input steers into a command, and an input after a handled one
-	// does not see the turn that the handled input already ended as running.
 	awaitEnd
 )
 
@@ -73,10 +85,9 @@ type running struct {
 	id      string
 	cwd     string
 	options []acp.SessionConfigOption
-	agent   string
+	slot    string
 	sess    agent.Session
 	caps    protocol.Caps
-	super   bool
 
 	emit      sync.Mutex
 	mu        sync.Mutex
@@ -136,6 +147,13 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 	return errors.Join(out...)
 }
 
+func (s *Supervisor) runtimes() []agent.Runtime {
+	if s.cfg.LookupRuntimes != nil {
+		return s.cfg.LookupRuntimes()
+	}
+	return s.cfg.Runtimes
+}
+
 func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error {
 	s.mu.Lock()
 	if _, ok := s.sessions[e.SessionID]; ok {
@@ -154,26 +172,27 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 		}
 		return nil
 	}
+	slot := e.Slot()
 	limit := max(e.MaxConcurrent, 1)
-	for s.agentCount(e.Agent) >= limit {
-		candidates := s.evictionCandidates(e.Agent, e.Role == protocol.RoleSuper)
+	for s.slotCount(slot) >= limit {
+		candidates := s.evictionCandidates(slot)
 		s.mu.Unlock()
 		victim := idlest(candidates)
 		if victim == nil {
-			return fmt.Errorf("%w: %w: %s (max %d)", errs.ErrUnavailable, ErrAgentBusy, e.Agent, limit)
+			return fmt.Errorf("%w: %w: %s (max %d)", errs.ErrUnavailable, ErrAgentBusy, slot, limit)
 		}
 		if !victim.beginEviction() {
 			s.mu.Lock()
 			continue
 		}
-		s.cfg.Log.Info("evicting idle session", "session", victim.id, "agent", e.Agent)
+		s.cfg.Log.Info("evicting idle session", "session", victim.id, "slot", slot, "bot", e.Bot, "runtime", e.Runtime)
 		if err := s.evict(ctx, victim); err != nil {
 			return err
 		}
 		s.mu.Lock()
 	}
 	done := make(chan struct{})
-	s.starting[e.SessionID] = pendingStart{agent: e.Agent, done: done}
+	s.starting[e.SessionID] = pendingStart{slot: slot, done: done}
 	s.seqs[e.SessionID] = max(s.seqs[e.SessionID], e.LastSeq)
 	s.mu.Unlock()
 	defer func() {
@@ -183,7 +202,7 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 		close(done)
 	}()
 
-	drv, err := agent.Find(s.cfg.Runtimes, e.Runtime)
+	drv, err := agent.Find(s.runtimes(), e.Runtime)
 	if err != nil {
 		return err
 	}
@@ -204,8 +223,12 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 	if s.cfg.Env != nil {
 		spec.Env = s.cfg.Env(e)
 	}
-	if s.cfg.Plugin != nil && e.Role == protocol.RoleSuper {
-		spec.Plugin = s.cfg.Plugin(e.Runtime)
+	if s.cfg.Plugin != nil {
+		kind := drv.Kind()
+		if p, ok := drv.(interface{ PluginKind() protocol.Kind }); ok {
+			kind = p.PluginKind()
+		}
+		spec.Plugin = s.cfg.Plugin(kind)
 	}
 	sess, err := drv.Start(ctx, spec)
 	if err != nil && e.Resume != nil {
@@ -216,13 +239,13 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 	if err != nil {
 		return err
 	}
-	r := &running{id: e.SessionID, cwd: dir, options: e.ConfigOptions(), agent: e.Agent, sess: sess, caps: sess.Caps(), super: e.Role == protocol.RoleSuper,
+	r := &running{id: e.SessionID, cwd: dir, options: e.ConfigOptions(), slot: slot, sess: sess, caps: sess.Caps(),
 		state: session.NewMachine(), queue: session.NewQueue(), active: time.Now(), done: make(chan struct{})}
 	s.mu.Lock()
 	s.sessions[e.SessionID] = r
 	s.mu.Unlock()
 	go s.pump(r)
-	s.cfg.Log.Info("session started", "session", e.SessionID, "agent", e.Agent, "runtime", e.Runtime, "role", e.Role)
+	s.cfg.Log.Info("session started", "session", e.SessionID, "slot", slot, "bot", e.Bot, "runtime", e.Runtime, "role", e.Role)
 	return nil
 }
 
@@ -308,11 +331,8 @@ func (r *running) native(mode protocol.InputMode) bool {
 }
 
 func (r *running) permit(in protocol.Input) error {
-	if r.super {
-		return nil
-	}
 	if c, ok := command.SuperOnly(r.cmds, in.Text()); ok {
-		return fmt.Errorf("%w: /%s is only for the Super Agent", errs.ErrForbidden, c.Name)
+		return fmt.Errorf("%w: /%s is unavailable in this session", errs.ErrForbidden, c.Name)
 	}
 	return nil
 }
@@ -502,9 +522,9 @@ func (s *Supervisor) expire(r *running) {
 		r.mu.Unlock()
 		return
 	}
-	s.cfg.Log.Warn("agent did not answer; stop waiting", "session", r.id, "limit", s.cfg.AwaitLimit)
+	s.cfg.Log.Warn("the runtime did not respond in time", "session", r.id, "limit", s.cfg.AwaitLimit)
 	r.await = awaitNothing
-	out := []protocol.Event{notice(r.id, acp.NoticeSeverityWarning, "no_reply", fmt.Sprintf("no reply from the agent for %s; solax stops waiting for it", s.cfg.AwaitLimit))}
+	out := []protocol.Event{notice(r.id, acp.NoticeSeverityWarning, "no_reply", fmt.Sprintf("The runtime did not respond within %s. Solax stopped waiting.", s.cfg.AwaitLimit))}
 	if r.idle() {
 		out = append(out, s.flush(r)...)
 	}
@@ -533,25 +553,25 @@ func notice(sessionID string, severity acp.NoticeSeverity, code, msg string) pro
 	return e
 }
 
-func (s *Supervisor) agentCount(agent string) int {
+func (s *Supervisor) slotCount(slot string) int {
 	n := 0
 	for _, r := range s.sessions {
-		if r.agent == agent {
+		if r.slot == slot {
 			n++
 		}
 	}
 	for _, p := range s.starting {
-		if p.agent == agent {
+		if p.slot == slot {
 			n++
 		}
 	}
 	return n
 }
 
-func (s *Supervisor) evictionCandidates(agent string, super bool) []*running {
+func (s *Supervisor) evictionCandidates(slot string) []*running {
 	var out []*running
 	for _, r := range s.sessions {
-		if r.agent == agent && r.super == super {
+		if r.slot == slot {
 			out = append(out, r)
 		}
 	}

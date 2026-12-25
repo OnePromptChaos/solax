@@ -16,43 +16,26 @@ type RuntimeModel struct {
 	EffortOverride bool
 }
 
-// ChatModel returns the runtime, model, and effort for the given chat session,
-// including whether either value overrides the Super Agent's default config.
-func (s *State) ChatModel(ch protocol.Chat) RuntimeModel {
-	ag, ok := s.SuperAgent()
-	if !ok {
-		return RuntimeModel{}
-	}
-	s.ChatSession(ch)
-	return s.modelFor(ag, s.key("chat", ch.ID, ch.SessionID))
-}
-
-// TaskModel returns the runtime, model, and effort for the given task session,
-// including whether either value overrides the task agent's default config.
 func (s *State) TaskModel(j protocol.Task) RuntimeModel {
-	ag, _ := s.TaskAgent(j)
-	return s.modelFor(ag, s.key("task", j.ID, j.SessionID))
-}
-
-// ChatModels returns the probed models for the Super Agent's runtime on its machine.
-func (s *State) ChatModels(_ protocol.Chat) []protocol.ModelInfo {
-	ag, ok := s.SuperAgent()
-	if !ok {
-		return nil
+	rt := s.TaskRuntime(j)
+	var defModel, defEffort string
+	if b, ok := s.TaskBot(j); ok {
+		defModel, defEffort = b.Model, Effort(b)
 	}
-	return s.RuntimeModels(ag.MachineID, ag.Machine, ag.Runtime)
+	return s.modelFor(rt, defModel, defEffort, s.key("task", j.ID, j.SessionID))
 }
 
-// TaskModels returns the probed models for the task agent's runtime on its machine.
 func (s *State) TaskModels(j protocol.Task) []protocol.ModelInfo {
-	ag, ok := s.TaskAgent(j)
-	if !ok {
+	rt := s.TaskRuntime(j)
+	if rt == "" {
 		return nil
 	}
-	return s.RuntimeModels(ag.MachineID, ag.Machine, ag.Runtime)
+	if m, ok := s.TaskMachine(j); ok {
+		return s.RuntimeModels(m.ID, m.Name, rt)
+	}
+	return s.RuntimeModels(j.MachineID, j.Machine, rt)
 }
 
-// RuntimeModels returns the probed model catalog for kind on the named machine.
 func (s *State) RuntimeModels(machineID, machineName string, kind protocol.Kind) []protocol.ModelInfo {
 	if kind == "" {
 		return nil
@@ -82,30 +65,20 @@ func (s *State) RuntimeModels(machineID, machineName string, kind protocol.Kind)
 	return nil
 }
 
-// CanConfigureChat reports whether the user can change model or effort for ch.
-func (s *State) CanConfigureChat(ch protocol.Chat) bool {
-	ag, ok := s.SuperAgent()
-	return ok && ch.ID != "" && ag.Runtime.SupportsSessionConfig()
-}
-
-// CanConfigureTask reports whether the user can change model or effort for j.
 func (s *State) CanConfigureTask(j protocol.Task) bool {
 	if j.ID == "" || j.State == protocol.TaskCancelled {
 		return false
 	}
-	ag, ok := s.TaskAgent(j)
-	if !ok || !ag.Runtime.SupportsSessionConfig() {
+	rt := s.TaskRuntime(j)
+	if !rt.SupportsSessionConfig() {
 		return false
 	}
 	return s.TaskAccess(j).CanPrompt
 }
 
-// modelFor merges session-reported config with the agent's default config.
-// A session of a different runtime belongs to a former agent and is ignored.
-func (s *State) modelFor(ag protocol.Agent, sessionID string) RuntimeModel {
-	defModel, defEffort := ag.Model, Effort(ag)
+func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string) RuntimeModel {
 	m := RuntimeModel{
-		Runtime:       ag.Runtime,
+		Runtime:       runtime,
 		Model:         defModel,
 		Effort:        defEffort,
 		DefaultModel:  defModel,
@@ -141,14 +114,14 @@ func (s *State) modelFor(ag protocol.Agent, sessionID string) RuntimeModel {
 	return m
 }
 
-func Effort(a protocol.Agent) string {
-	if a.Effort != "" {
-		return a.Effort
+func Effort(b protocol.Bot) string {
+	if b.Effort != "" {
+		return b.Effort
 	}
-	if v, ok := a.Options["effort"].(string); ok && v != "" {
+	if v, ok := b.Options["effort"].(string); ok && v != "" {
 		return v
 	}
-	if v, ok := a.Options["thinking"].(string); ok && v != "" {
+	if v, ok := b.Options["thinking"].(string); ok && v != "" {
 		return v
 	}
 	return ""

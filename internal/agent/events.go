@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"strings"
+	"unicode"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
@@ -11,20 +12,14 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// SessionStarted reports a started session, after the commands and the model
-// of the session: when a consumer sees the start, it already knows them.
 func SessionStarted(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
 	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &ref}, model, cmds)
 }
 
-// SessionReset reports that the runtime replaced its native session, after
-// the commands and the model of the new session.
 func SessionReset(ref protocol.SessionRef, model string, cmds []command.Command) []protocol.Event {
 	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleReset, Ref: &ref}, model, cmds)
 }
 
-// SessionUpdated reports the model and the native session after one of them
-// changed.
 func SessionUpdated(ref protocol.SessionRef, model string) []protocol.Event {
 	return withSetup(protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref}, model, nil)
 }
@@ -33,21 +28,47 @@ func SessionExited(ref protocol.SessionRef, code int, reason string) protocol.Ev
 	return lifecycle(protocol.Lifecycle{Kind: protocol.LifecycleExited, Ref: &ref, ExitCode: &code, Reason: reason})
 }
 
-// CommandStarted starts the turn of a slash command that a runtime runs
-// without the model. id is the ID of the command input; it is also the ID of
-// the turn. End the turn with CommandEnded.
 func CommandStarted(id, text string) []protocol.Event {
 	return []protocol.Event{protocol.NewEvent(id, protocol.Running(protocol.CauseInput)), protocol.NewEvent(id, protocol.UserMessage(id, text))}
 }
 
-// CommandEnded ends the turn of the slash command id.
 func CommandEnded(id string) protocol.Event {
 	return protocol.NewEvent(id, protocol.EndCommand())
 }
 
-// Commands reports the commands that a session offers.
 func Commands(cmds []command.Command) protocol.Event {
 	return protocol.NewEvent("", command.Update(cmds))
+}
+
+const maxSessionTitleRunes = 200
+
+func NormalizeTitle(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff' {
+			return ' '
+		}
+		return r
+	}, raw)
+	fields := strings.Fields(cleaned)
+	if len(fields) == 0 {
+		return ""
+	}
+	title := strings.Join(fields, " ")
+	runes := []rune(title)
+	if len(runes) > maxSessionTitleRunes {
+		title = strings.TrimSpace(string(runes[:maxSessionTitleRunes]))
+	}
+	return title
+}
+
+func SessionTitle(raw string) (protocol.Event, bool) {
+	title := NormalizeTitle(raw)
+	if title == "" {
+		return protocol.Event{}, false
+	}
+	return protocol.NewEvent("", acp.SessionUpdateSessionInfoUpdate{
+		Title: optional.Of(title),
+	}), true
 }
 
 func withSetup(l protocol.Lifecycle, model string, cmds []command.Command) []protocol.Event {
@@ -63,15 +84,11 @@ func withSetup(l protocol.Lifecycle, model string, cmds []command.Command) []pro
 
 func lifecycle(l protocol.Lifecycle) protocol.Event { return protocol.NewEvent("", l.Update()) }
 
-// Tools maps the native tools of a runtime to ACP tool kinds. Classes marks
-// the tools that ACP has no kind for.
 type Tools struct {
 	Kinds   map[string]acp.ToolKind
 	Classes map[string]protocol.ToolClass
 }
 
-// Call starts an ACP tool call of the native tool name. m holds the facts that
-// ACP has no field for; Call adds the class of the tool.
 func (t Tools) Call(id, name string, input json.RawMessage, m protocol.ToolMeta) acp.SessionUpdateToolCallUpdate {
 	kind, ok := t.Kinds[name]
 	if !ok {
@@ -93,7 +110,6 @@ func (t Tools) Call(id, name string, input json.RawMessage, m protocol.ToolMeta)
 	return call
 }
 
-// Tokens counts the tokens of a turn.
 type Tokens struct {
 	Input, Output, CacheRead, CacheWrite int64
 }
@@ -105,7 +121,6 @@ func (t *Tokens) Add(u Tokens) {
 	t.CacheWrite += u.CacheWrite
 }
 
-// Usage returns the counts as ACP usage, or nil when t counts nothing.
 func (t Tokens) Usage() *acp.Usage {
 	if t == (Tokens{}) {
 		return nil

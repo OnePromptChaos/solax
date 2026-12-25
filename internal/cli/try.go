@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/agent"
+	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -27,7 +28,7 @@ func tryCmd(g *globals) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "try <pi|codex|claude|agy> <prompt>",
-		Short: T("Run one local agent session and print its unified events"),
+		Short: T("Run a local coding runtime and print its session events"),
 		Example: `  solax try claude "list the files here"
   solax try codex --dir ~/src/app "run the tests" --json
   solax try agy "explain this folder"
@@ -89,8 +90,8 @@ func tryCmd(g *globals) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&dir, "dir", "", T("working folder of the agent (default: current folder)"))
-	f.StringVar(&model, "model", "", T("model of the agent"))
+	f.StringVar(&dir, "dir", "", T("working folder of the runtime (default: current folder)"))
+	f.StringVar(&model, "model", "", T("model for the runtime"))
 	f.StringVar(&instructions, "instructions", "", T("text appended to the system prompt"))
 	f.StringArrayVar(&follow, "follow-up", nil, T("another prompt, sent after the previous turn ends (repeatable)"))
 	f.BoolVar(&raw, "deltas", false, T("also print streamed deltas"))
@@ -249,5 +250,12 @@ func tryRuntimes() ([]agent.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return runtime.All("", cfg.Runtimes.ClaudeCompatible...)
+	var bypass []string
+	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
+		bypass = []string{h}
+	}
+	return runtime.Build(runtime.Options{
+		Runtimes: cfg.Runtimes,
+		Bypass:   bypass,
+	})
 }

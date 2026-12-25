@@ -8,10 +8,12 @@ package model
 import (
 	"context"
 	"time"
+
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const getTask = `-- name: GetTask :one
-SELECT id, owner_id, agent_id, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number FROM tasks WHERE id = ?
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE id = ?
 `
 
 func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
@@ -20,7 +22,10 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerID,
-		&i.AgentID,
+		&i.TargetKind,
+		&i.BotID,
+		&i.MachineID,
+		&i.Runtime,
 		&i.SessionID,
 		&i.RequestedBy,
 		&i.Title,
@@ -35,12 +40,13 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.ProjectID,
 		&i.ChatID,
 		&i.Number,
+		&i.ParentSessionID,
 	)
 	return i, err
 }
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT id, owner_id, agent_id, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number FROM tasks WHERE owner_id = ? AND number > 0 AND number = ?
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND number > 0 AND number = ?
 `
 
 func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number int) (Task, error) {
@@ -49,7 +55,10 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number in
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerID,
-		&i.AgentID,
+		&i.TargetKind,
+		&i.BotID,
+		&i.MachineID,
+		&i.Runtime,
 		&i.SessionID,
 		&i.RequestedBy,
 		&i.Title,
@@ -64,16 +73,19 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number in
 		&i.ProjectID,
 		&i.ChatID,
 		&i.Number,
+		&i.ParentSessionID,
 	)
 	return i, err
 }
 
-const listTasks = `-- name: ListTasks :many
-SELECT id, owner_id, agent_id, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+const listChildTasks = `-- name: ListChildTasks :many
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND parent_session_id = ?
+  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate') AND workflow_id = ''
+ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
-func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listTasks, ownerID, limit)
+func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSessionID string, limit int64) ([]Task, error) {
+	rows, err := q.db.QueryContext(ctx, listChildTasks, ownerID, parentSessionID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +96,10 @@ func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerID,
-			&i.AgentID,
+			&i.TargetKind,
+			&i.BotID,
+			&i.MachineID,
+			&i.Runtime,
 			&i.SessionID,
 			&i.RequestedBy,
 			&i.Title,
@@ -99,6 +114,56 @@ func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([
 			&i.ProjectID,
 			&i.ChatID,
 			&i.Number,
+			&i.ParentSessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTasks = `-- name: ListTasks :many
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+`
+
+func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([]Task, error) {
+	rows, err := q.db.QueryContext(ctx, listTasks, ownerID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Task
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.TargetKind,
+			&i.BotID,
+			&i.MachineID,
+			&i.Runtime,
+			&i.SessionID,
+			&i.RequestedBy,
+			&i.Title,
+			&i.Prompt,
+			&i.State,
+			&i.Result,
+			&i.Error,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TurnBy,
+			&i.WorkflowID,
+			&i.ProjectID,
+			&i.ChatID,
+			&i.Number,
+			&i.ParentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -114,7 +179,7 @@ func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([
 }
 
 const listWorkflowTasks = `-- name: ListWorkflowTasks :many
-SELECT id, owner_id, agent_id, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number FROM tasks WHERE workflow_id = ? ORDER BY created_at, id
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE workflow_id = ? ORDER BY created_at, id
 `
 
 func (q *Queries) ListWorkflowTasks(ctx context.Context, workflowID string) ([]Task, error) {
@@ -129,7 +194,10 @@ func (q *Queries) ListWorkflowTasks(ctx context.Context, workflowID string) ([]T
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerID,
-			&i.AgentID,
+			&i.TargetKind,
+			&i.BotID,
+			&i.MachineID,
+			&i.Runtime,
 			&i.SessionID,
 			&i.RequestedBy,
 			&i.Title,
@@ -144,6 +212,7 @@ func (q *Queries) ListWorkflowTasks(ctx context.Context, workflowID string) ([]T
 			&i.ProjectID,
 			&i.ChatID,
 			&i.Number,
+			&i.ParentSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -171,40 +240,47 @@ func (q *Queries) NextTaskNumber(ctx context.Context, ownerID string) (int64, er
 }
 
 const saveTask = `-- name: SaveTask :exec
-INSERT INTO tasks (id, owner_id, agent_id, session_id, requested_by, title, prompt, state,
-                   result, error, created_at, updated_at, turn_by, workflow_id, project_id,
-                   chat_id, number)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO tasks (id, owner_id, target_kind, bot_id, machine_id, runtime, session_id,
+                   requested_by, title, prompt, state, result, error, created_at, updated_at,
+                   turn_by, workflow_id, project_id, chat_id, number, parent_session_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   turn_by = excluded.turn_by, state = excluded.state, result = excluded.result,
   error = excluded.error, title = excluded.title, updated_at = excluded.updated_at
 `
 
 type SaveTaskParams struct {
-	ID          string
-	OwnerID     string
-	AgentID     string
-	SessionID   string
-	RequestedBy AuthorKind
-	Title       string
-	Prompt      string
-	State       TaskState
-	Result      string
-	Error       string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	TurnBy      AuthorKind
-	WorkflowID  string
-	ProjectID   string
-	ChatID      string
-	Number      int
+	ID              string
+	OwnerID         string
+	TargetKind      protocol.TargetKind
+	BotID           OptionalID
+	MachineID       string
+	Runtime         protocol.Kind
+	SessionID       string
+	RequestedBy     AuthorKind
+	Title           string
+	Prompt          string
+	State           TaskState
+	Result          string
+	Error           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	TurnBy          AuthorKind
+	WorkflowID      string
+	ProjectID       string
+	ChatID          string
+	Number          int
+	ParentSessionID string
 }
 
 func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 	_, err := q.db.ExecContext(ctx, saveTask,
 		arg.ID,
 		arg.OwnerID,
-		arg.AgentID,
+		arg.TargetKind,
+		arg.BotID,
+		arg.MachineID,
+		arg.Runtime,
 		arg.SessionID,
 		arg.RequestedBy,
 		arg.Title,
@@ -219,6 +295,7 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.ProjectID,
 		arg.ChatID,
 		arg.Number,
+		arg.ParentSessionID,
 	)
 	return err
 }

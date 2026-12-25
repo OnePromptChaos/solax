@@ -15,8 +15,8 @@ func TestRelease(t *testing.T) {
 		t.Fatalf("Release: %v", err)
 	}
 	for _, p := range []string{
+		filepath.Join("prompts", "interactive.md"),
 		filepath.Join("prompts", "worker.md"),
-		filepath.Join("prompts", "super.md"),
 	} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
 			t.Errorf("%s: %v", p, err)
@@ -33,29 +33,31 @@ func TestPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for role, want := range map[protocol.SessionRole]string{
-		protocol.RoleWorker: "Role: Solax agent",
-		protocol.RoleSuper:  "solax-manual",
+		protocol.RoleInteractive: "Role: Solax project session",
+		protocol.RoleWorker:      "Role: Solax worker",
 	} {
 		got, err := Prompt(dir, role)
 		if err != nil {
 			t.Fatalf("%s: %v", role, err)
 		}
-		if !strings.Contains(got, want) {
-			t.Errorf("%s prompt does not mention %q:\n%s", role, want, got)
+		for _, text := range []string{want, "solax machine list", "solax task send --runtime <runtime>", "solax bot list", "solax task send <bot-id>"} {
+			if !strings.Contains(got, text) {
+				t.Errorf("%s prompt does not mention %q:\n%s", role, text, got)
+			}
 		}
 	}
 	got, err := Prompt(dir, "bogus")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "Role: Solax agent") {
+	if !strings.Contains(got, "Role: Solax worker") || !strings.Contains(got, "Do not delegate tasks") {
 		t.Errorf("unknown role did not fall back to worker:\n%s", got)
 	}
 }
 
 func TestReleasePlugins(t *testing.T) {
 	dir := t.TempDir()
-	stale := filepath.Join(dir, PluginsDir, "pi", "skills", "old", "SKILL.md")
+	stale := filepath.Join(dir, PluginsDir, "pi", "skills", "solax-manual", "references", "agents.md")
 	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -77,10 +79,11 @@ func TestReleasePlugins(t *testing.T) {
 			filepath.Join("skills", "solax-workflow", "SKILL.md"),
 			filepath.Join("skills", "solax-workflow", "references", "workflow.d.ts"),
 			filepath.Join("skills", "solax-manual", "SKILL.md"),
-			filepath.Join("skills", "solax-manual", "references", "agents.md"),
+			filepath.Join("skills", "solax-manual", "references", "bots.md"),
 			filepath.Join("skills", "solax-manual", "references", "machines.md"),
 			filepath.Join("skills", "solax-manual", "references", "projects.md"),
 			filepath.Join("skills", "solax-manual", "references", "config.md"),
+			filepath.Join("skills", "solax-dev-isolation", "SKILL.md"),
 		} {
 			if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 				t.Errorf("%s: %s: %v", kind, p, err)
@@ -93,7 +96,7 @@ func TestReleasePlugins(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, PluginsDir, sharedPlugin)); !os.IsNotExist(err) {
 		t.Errorf("shared is a source folder, not a plugin: %v", err)
 	}
-	if got := Plugin(dir, "mycc"); got != "" {
-		t.Errorf("a Claude fork got plugin %q, want none", got)
+	if got := Plugin(dir, "unknown"); got != "" {
+		t.Errorf("an unknown runtime got plugin %q, want none", got)
 	}
 }

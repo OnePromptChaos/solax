@@ -1,29 +1,39 @@
-# Projects configuration
+# Projects
 
-## What a project is
+A project is a folder on one machine. Sessions in the same project share the files in that folder. Each session has a separate conversation.
 
-A project is a folder on one machine where worker agents execute tasks. Agents and projects are separate: multiple agents on the same machine can work in the same project.
+## Start or resume a session
 
-## Machine affinity rule
+In Desktop, select the project and choose **New session**. Select a ready coding runtime on the project machine or an optional bot from **Settings → Bots**.
 
-- Every local project belongs to a single machine.
-- A task in a project MUST use an agent on the **same machine** as that project.
-- If the user asks to work on a project on machine B, pick an agent on machine B (or create a worker agent on machine B with `solax agent add ... --machine <B>` if none fits).
+```sh
+solax project list
+solax machine list
+solax chat --project demo
+solax chat --project demo --runtime pi
+solax chat --project demo --bot reviewer
+solax chat --session T-12
+```
 
-## Local projects vs managed projects
+The user can specify a project name or ID. The CLI selects the first ready runtime on the project machine unless the user specifies `--runtime` or `--bot`. Choose only one. To resume a session that you started, use `--session` alone with the public task session ID, task ID, or task number.
 
-1. **Local project** (`kind: local`): an existing folder registered by the user.
-   ```bash
-   solax project add app ~/src/app --machine mac --desc "Go API and React UI"
-   solax project edit app --desc "New description" --folder ~/code/app --name webapp
-   solax project rm app     # removes registration only; files and past tasks stay
-   ```
-   Only the user (client token or Desktop) can add, edit, or remove projects. The Super Agent can list them with `solax project list`.
-2. **Managed project** (`kind: managed`): created automatically when `solax task send <agent> "<prompt>"` (or `wf.task`) omits `--project`.
-   - Solax creates a fresh folder under `~/.solax/projects/` on the agent's machine.
-   - `solax task send` prints the generated project name; `wf.task` returns it as `outcome.project`.
-   - Pass that project name to subsequent tasks that must share the same files.
+## Choose a target for a task
 
-## Super Agent workspace
+- Use `solax machine list` for coding runtimes or `solax bot list` for bots. Choose a target on the project machine.
+- In a project session, use `solax task send --runtime <runtime> "<prompt>"` or `solax task send <bot-id> "<prompt>"` to delegate in the same folder.
+- For another project, pass `--project <project-id>`. The project selects the machine for a direct task. Any explicit `--machine` must match it.
+- In a workflow, pass `{ project: "demo" }` as the third argument to each `wf.task` that needs this folder.
 
-The Super Agent runs in `~/.solax/super` on its own machine. It does not share project directories with worker agents and must not edit project files directly.
+## Local projects
+
+A user can register an existing folder, update its registration, or remove it. Removing a registration keeps the files and past tasks.
+
+```sh
+solax project add app ~/src/app --machine mac --desc "Go API and React UI"
+solax project edit app --desc "New description" --folder ~/code/app --name webapp
+solax project rm webapp
+```
+
+## Managed projects
+
+When a user runs `solax task send` outside a project session without `--project`, Solax creates a folder under `~/.solax/projects/` on the target machine. A bot selects its own machine. A direct task uses `--machine` or the local machine. A workflow task without `opts.project` also gets a managed project. Its result includes `outcome.project`.

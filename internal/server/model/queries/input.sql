@@ -17,16 +17,11 @@ ORDER BY created_at, rowid;
 -- name: ListStagedInputs :many
 SELECT * FROM inputs
 WHERE session_id = ? AND consumed = 0 AND system = 0 AND mode NOT IN ('note', 'prompt')
+  AND (sent = 0 OR mode = 'steer')
 ORDER BY created_at, rowid;
 
 -- name: HasActiveInput :one
 SELECT EXISTS (SELECT 1 FROM inputs WHERE session_id = ? AND consumed = 0 AND mode != 'note');
-
--- name: ChatInputActivity :one
-SELECT EXISTS (SELECT 1 FROM inputs a WHERE a.session_id = sqlc.arg(session_id)
-               AND consumed = 0 AND sent = 1 AND mode != 'note') AS sent,
-       EXISTS (SELECT 1 FROM inputs b WHERE b.session_id = sqlc.arg(session_id)
-               AND consumed = 0 AND sent = 0 AND mode != 'note') AS queued;
 
 -- name: MarkInputsSent :exec
 UPDATE inputs SET sent = 1 WHERE id IN (sqlc.slice('ids'));
@@ -57,14 +52,6 @@ SELECT COUNT(*) FROM inputs WHERE batch = ? AND sent = 0 AND id IN (sqlc.slice('
 
 -- name: MarkClaimSent :execrows
 UPDATE inputs SET sent = 1 WHERE batch = ? AND sent = 0 AND id IN (sqlc.slice('ids'));
-
--- name: DeletePendingUserInputs :many
-DELETE FROM inputs WHERE session_id = ? AND sent = 0 AND system = 0 AND mode != 'note'
-RETURNING message_id;
-
--- name: ReleasePendingInputs :exec
-UPDATE inputs SET batch = '', mode = CASE WHEN system = 1 THEN 'note' ELSE mode END
-WHERE session_id = ? AND sent = 0;
 
 -- name: ListPendingSessions :many
 SELECT session_id FROM inputs WHERE sent = 0 AND mode != 'note'

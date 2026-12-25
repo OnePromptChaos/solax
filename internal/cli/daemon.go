@@ -29,7 +29,7 @@ func daemonCmd(g *globals) *cobra.Command {
 		daemonStartCmd(g),
 		daemonStopCmd(),
 		daemonRestartCmd(g),
-		daemonCtlCmd("reload", T("Reload config.yaml and probe the agent CLIs again"), func(ctx context.Context, c *daemon.Client, _ io.Writer) error {
+		daemonCtlCmd("reload", T("Reload config.toml and probe the agent CLIs again"), func(ctx context.Context, c *daemon.Client, _ io.Writer) error {
 			return c.Reload(ctx)
 		}),
 		daemonStatusCmd(g),

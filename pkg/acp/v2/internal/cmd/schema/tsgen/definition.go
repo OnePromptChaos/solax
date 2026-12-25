@@ -1,5 +1,3 @@
-// Emission of top-level definitions: aliases, enums and intersection expansion.
-
 package tsgen
 
 import (
@@ -21,28 +19,23 @@ func (g *generator) add(name string, t *tsdef.Type) string {
 	return name
 }
 
-// form is how definition() emits a top-level definition.
 type form int
 
 const (
-	formEnum     form = iota // literal union: named scalar with constants
-	formOpenEnum             // literal union that also admits its base type
-	formNamed                // distinct scalar type, e.g. SessionID string
-	formStruct               // object with fields
-	formUnion                // tagged union interface or raw union
-	formAlias                // type X = expr
+	formEnum form = iota
+	formOpenEnum
+	formNamed
+	formStruct
+	formUnion
+	formAlias
 )
 
-// formed is a memoized result of [generator.form].
 type formed struct {
 	form form
 	t    *tsdef.Type
 	err  error
 }
 
-// form classifies t, expanding intersections first. It is the single source
-// for both emission and canonical's alias following, and it is asked about
-// the same types repeatedly, so results are kept per type.
 func (g *generator) form(t *tsdef.Type) (form, *tsdef.Type, error) {
 	if r, ok := g.forms[t]; ok {
 		return r.form, r.t, r.err
@@ -69,7 +62,7 @@ func (g *generator) classifyForm(t *tsdef.Type) (form, *tsdef.Type, error) {
 	switch t.Kind {
 	case tsdef.KindObject:
 		if len(t.Fields) == 0 {
-			return formAlias, t, nil // records alias map[string]T
+			return formAlias, t, nil
 		}
 		return formStruct, t, nil
 	case tsdef.KindUnion:
@@ -83,8 +76,6 @@ func (g *generator) classifyForm(t *tsdef.Type) (form, *tsdef.Type, error) {
 	return formAlias, t, nil
 }
 
-// aliasDefinition reports whether definition() emits d as "type X = ..."
-// rather than as a distinct named type.
 func (g *generator) aliasDefinition(d *tsdef.Type) bool {
 	f, _, err := g.form(d)
 	return err == nil && f == formAlias
@@ -92,7 +83,7 @@ func (g *generator) aliasDefinition(d *tsdef.Type) bool {
 
 func (g *generator) definition(d tsdef.Definition) error {
 	if g.isAbsorbed(d.Name) {
-		return nil // declared by the tagged union that took it over as a variant
+		return nil
 	}
 	f, t, err := g.form(d.Type)
 	if err != nil {
@@ -136,8 +127,6 @@ func (g *generator) definition(d tsdef.Definition) error {
 		return err
 	}
 	if f == formNamed {
-		// Distinct identifier types (SessionID vs ToolCallID) cannot be mixed
-		// up, and they can carry their own Zod unmarshaler.
 		g.write("type %s %s\n", d.Name, expr)
 		return nil
 	}
@@ -145,15 +134,11 @@ func (g *generator) definition(d tsdef.Definition) error {
 	return nil
 }
 
-// alias emits "type name = expr" and records it so Zod rules skip the alias:
-// it shares a reflect.Type with expr.
 func (g *generator) alias(name, expr string) {
 	g.aliases[name] = true
 	g.write("type %s = %s\n", name, expr)
 }
 
-// enum emits a documented named scalar type with one constant per literal. Open enums
-// also accept values outside the listed constants.
 func (g *generator) enum(typeName, sdkDoc, kind string, members []*tsdef.Type, open bool) error {
 	var note string
 	if open {
@@ -174,7 +159,7 @@ func (g *generator) enum(typeName, sdkDoc, kind string, members []*tsdef.Type, o
 		}
 		name := typeName + Name(label)
 		if override, ok := literalNames[typeName][value]; ok {
-			name = typeName + override // used as written
+			name = typeName + override
 		}
 		if g.names[name] {
 			return fmt.Errorf("enum constant collision %s", name)
@@ -191,7 +176,6 @@ func (g *generator) enum(typeName, sdkDoc, kind string, members []*tsdef.Type, o
 	return nil
 }
 
-// expand distributes intersections over unions and merges object members.
 func (g *generator) expand(t *tsdef.Type, seen map[string]bool) (*tsdef.Type, error) {
 	if t.Kind == tsdef.KindRef {
 		if seen[t.Name] {
@@ -257,9 +241,6 @@ func (g *generator) expand(t *tsdef.Type, seen map[string]bool) (*tsdef.Type, er
 						if old.Name == f.Name {
 							found = true
 							f.Optional = f.Optional && old.Optional
-							// The narrower of the two types is kept, as a
-							// literal narrows a string or a string narrows
-							// string | null.
 							switch {
 							case within(f.Type, old.Type):
 							case within(old.Type, f.Type):
@@ -294,9 +275,6 @@ func (g *generator) reserve(name string) error {
 	return nil
 }
 
-// within reports whether every value of narrow is a value of wide, for the
-// shapes intersections meet: literals within their primitive, and types
-// within a union that lists them or their primitive.
 func within(narrow, wide *tsdef.Type) bool {
 	switch {
 	case tsdef.SameShape(narrow, wide):

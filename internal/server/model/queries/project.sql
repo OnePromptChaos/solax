@@ -2,13 +2,15 @@
 SELECT * FROM projects WHERE id = ?;
 
 -- name: GetProjectByName :one
-SELECT * FROM projects WHERE owner_id = ? AND name = ? AND deleted = 0;
+SELECT * FROM projects WHERE owner_id = ? AND machine_id = ? AND name = ? AND deleted = 0;
 
 -- name: FindProjects :many
-SELECT * FROM projects
-WHERE owner_id = sqlc.arg(owner_id) AND deleted = 0
-  AND (id = sqlc.arg(ref) OR name = sqlc.arg(ref))
-LIMIT 2;
+SELECT sqlc.embed(p), CAST(COALESCE(m.name, '') AS TEXT) AS machine_name
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = sqlc.arg(owner_id) AND p.deleted = 0
+  AND (p.id = sqlc.arg(ref) OR p.name = sqlc.arg(ref))
+ORDER BY machine_name, p.id;
 
 -- name: ListProjects :many
 SELECT * FROM projects WHERE owner_id = ? AND deleted = 0 ORDER BY name, id;

@@ -11,31 +11,39 @@ import (
 )
 
 const findProjects = `-- name: FindProjects :many
-SELECT id, owner_id, name, description, kind, machine_id, path, deleted, created_at FROM projects
-WHERE owner_id = ?1 AND deleted = 0
-  AND (id = ?2 OR name = ?2)
-LIMIT 2
+SELECT p.id, p.owner_id, p.name, p.description, p.kind, p.machine_id, p.path, p.deleted, p.created_at, CAST(COALESCE(m.name, '') AS TEXT) AS machine_name
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = ?1 AND p.deleted = 0
+  AND (p.id = ?2 OR p.name = ?2)
+ORDER BY machine_name, p.id
 `
 
-func (q *Queries) FindProjects(ctx context.Context, ownerID string, ref string) ([]Project, error) {
+type FindProjectsRow struct {
+	Project     Project
+	MachineName string
+}
+
+func (q *Queries) FindProjects(ctx context.Context, ownerID string, ref string) ([]FindProjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, findProjects, ownerID, ref)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Project
+	var items []FindProjectsRow
 	for rows.Next() {
-		var i Project
+		var i FindProjectsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.Name,
-			&i.Description,
-			&i.Kind,
-			&i.MachineID,
-			&i.Path,
-			&i.Deleted,
-			&i.CreatedAt,
+			&i.Project.ID,
+			&i.Project.OwnerID,
+			&i.Project.Name,
+			&i.Project.Description,
+			&i.Project.Kind,
+			&i.Project.MachineID,
+			&i.Project.Path,
+			&i.Project.Deleted,
+			&i.Project.CreatedAt,
+			&i.MachineName,
 		); err != nil {
 			return nil, err
 		}
@@ -72,11 +80,11 @@ func (q *Queries) GetProject(ctx context.Context, id string) (Project, error) {
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, owner_id, name, description, kind, machine_id, path, deleted, created_at FROM projects WHERE owner_id = ? AND name = ? AND deleted = 0
+SELECT id, owner_id, name, description, kind, machine_id, path, deleted, created_at FROM projects WHERE owner_id = ? AND machine_id = ? AND name = ? AND deleted = 0
 `
 
-func (q *Queries) GetProjectByName(ctx context.Context, ownerID string, name string) (Project, error) {
-	row := q.db.QueryRowContext(ctx, getProjectByName, ownerID, name)
+func (q *Queries) GetProjectByName(ctx context.Context, ownerID string, machineID string, name string) (Project, error) {
+	row := q.db.QueryRowContext(ctx, getProjectByName, ownerID, machineID, name)
 	var i Project
 	err := row.Scan(
 		&i.ID,

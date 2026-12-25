@@ -16,3 +16,4 @@ The marks of the agent runtimes identify the runtime only. They are trademarks o
 - `simple-icons-claude.svg`: the Claude mark from [Simple Icons](https://simpleicons.org) (CC0-1.0), for Claude Code.
 - `devicon-plain-codex.svg`: the Codex mark from [Devicon](https://devicon.dev) (MIT), for Codex.
 - `pidev-pi.svg`: the pi mark from the favicon of [pi.dev](https://pi.dev), in one color (`currentColor`), for pi.
+- `antigravity-agy.svg`: the Antigravity floating-arch mark in one color (`currentColor`), for agy.

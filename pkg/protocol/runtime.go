@@ -1,6 +1,5 @@
 package protocol
 
-// Kind names an agent runtime that a daemon can start.
 type Kind string
 
 const (
@@ -12,8 +11,6 @@ const (
 
 var BuiltinKinds = []Kind{KindPi, KindCodex, KindClaude, KindAgy}
 
-// SupportsSessionConfig reports whether a runtime supports changing model and
-// effort within an existing session.
 func (k Kind) SupportsSessionConfig() bool {
 	switch k {
 	case KindPi, KindCodex, KindAgy, KindClaude:
@@ -23,7 +20,6 @@ func (k Kind) SupportsSessionConfig() bool {
 	}
 }
 
-// EffortLevels returns the supported effort or thinking levels for k, in order.
 func (k Kind) EffortLevels() []string {
 	switch k {
 	case KindPi:
@@ -37,8 +33,6 @@ func (k Kind) EffortLevels() []string {
 	}
 }
 
-// SessionRef locates the native session of a runtime, so that a daemon can
-// resume it.
 type SessionRef struct {
 	Kind     Kind   `json:"kind"`
 	NativeID string `json:"native_id"`
@@ -54,7 +48,6 @@ const (
 	SessionExited   SessionState = "exited"
 )
 
-// InputMode tells a session how to take an input while it works.
 type InputMode string
 
 const (
@@ -66,8 +59,27 @@ const (
 	ModeCommand   InputMode = "command"
 )
 
-// Caps lists what a runtime does natively. Solax emulates an input mode that
-// is not native.
 type Caps struct {
 	Native map[InputMode]bool `json:"native"`
+}
+
+type RuntimeConfig struct {
+	Binary string            `json:"binary,omitempty"`
+	Env    map[string]string `json:"env,omitempty"`
+}
+
+type MachineRuntimeConfigs struct {
+	Runtimes map[Kind]RuntimeConfig `json:"runtimes"`
+}
+
+type UpdateRuntimeConfigRequest struct {
+	Runtime Kind              `json:"runtime,omitempty"`
+	Binary  string            `json:"binary,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+type UpdateRuntimeConfigResponse struct {
+	Runtime  Kind           `json:"runtime"`
+	Config   RuntimeConfig  `json:"config"`
+	Runtimes []RuntimeProbe `json:"runtimes"`
 }

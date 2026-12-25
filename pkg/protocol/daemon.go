@@ -36,13 +36,16 @@ type RuntimeProbe struct {
 type SessionRole string
 
 const (
-	RoleWorker SessionRole = "worker"
-	RoleSuper  SessionRole = "super"
+	RoleWorker      SessionRole = "worker"
+	RoleInteractive SessionRole = "interactive"
 )
 
 type SessionStart struct {
 	SessionID     string         `json:"requestedId,omitzero"`
-	Agent         string         `json:"agent"`
+	TargetKind    TargetKind     `json:"target_kind,omitempty"`
+	Bot           string         `json:"bot,omitempty"`
+	BotID         string         `json:"bot_id,omitempty"`
+	SlotKey       string         `json:"slot_key,omitempty"`
 	Role          SessionRole    `json:"role"`
 	Task          string         `json:"task,omitempty"`
 	AgentToken    string         `json:"agent_token"`
@@ -55,6 +58,19 @@ type SessionStart struct {
 	Instructions  string         `json:"-"`
 	MaxConcurrent int            `json:"max_concurrent,omitempty"`
 	LastSeq       uint64         `json:"last_seq,omitempty"`
+}
+
+func (s SessionStart) Slot() string {
+	if s.SlotKey != "" {
+		return s.SlotKey
+	}
+	if s.BotID != "" {
+		return "bot:" + s.BotID
+	}
+	if s.Bot != "" {
+		return "bot:" + s.Bot
+	}
+	return "direct:" + string(s.Runtime)
 }
 
 type Channel string
@@ -75,7 +91,6 @@ type WorkspaceKind string
 const (
 	WorkspaceLocal   WorkspaceKind = "local"
 	WorkspaceManaged WorkspaceKind = "managed"
-	WorkspaceSuper   WorkspaceKind = "super"
 )
 
 const ManagedRoot = "~/.solax/projects"

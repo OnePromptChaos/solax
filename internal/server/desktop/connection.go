@@ -45,6 +45,12 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 	if !ready {
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
 	}
+	if c.actor.Kind == model.AuthorDelegate {
+		parent, err := service.DelegationParent(ctx, model.Read, c.actor)
+		if err != nil || parent != c.parent {
+			return nil, rpcError("", errs.ErrForbidden)
+		}
+	}
 	switch m.Method {
 	case acp.AgentMethodsSessionList:
 		if m.Params == nil {
@@ -105,12 +111,6 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 			return nil, invalid("Invalid session/set_config_option parameters")
 		}
 		return c.setConfigOption(ctx, string(opt.SessionID), string(opt.ConfigID), string(opt.Value))
-	case acp.AgentMethodsSessionSetTitle:
-		req, err := acp.Decode[acp.SetSessionTitleRequest](m.Params)
-		if err != nil || req.SessionID == "" {
-			return nil, invalid("Invalid session title")
-		}
-		return c.rename(ctx, string(req.SessionID), req.Title)
 	case acp.AgentMethodsSessionPrompt:
 		req, err := acp.Decode[acp.PromptRequest](m.Params)
 		if err != nil || req.SessionID == "" || len(req.Prompt) == 0 {
@@ -183,7 +183,6 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 		Capabilities: &acp.AgentCapabilities{Session: &acp.SessionCapabilities{
 			Prompt:  &acp.PromptCapabilities{Image: &acp.PromptImageCapabilities{}},
 			Status:  &acp.SessionStatusCapabilities{},
-			Title:   &acp.SessionTitleCapabilities{},
 			Options: &acp.SessionOptionsCapabilities{},
 		}},
 	}
@@ -208,9 +207,6 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 				c.watch[row.SessionID] = uint64(row.High)
 			}
 		}
-	}
-	if c.parent != "" {
-		res.Capabilities.Session.Title = nil
 	}
 	_ = res.Capabilities.Meta.Set(protocol.ACPDesktopKey, protocol.ACPDesktop{Version: protocol.ACPDesktopVersion, Watch: c.watch != nil})
 	c.initialized = true
@@ -243,7 +239,7 @@ func rpcError(id string, err error) *acprpc.Error {
 	case errors.Is(err, errs.ErrInvalid), errors.Is(err, errs.ErrConflict):
 		return invalid(err.Error())
 	case errors.Is(err, errs.ErrUnavailable):
-		return &acprpc.Error{Code: acprpc.AgentBusy, Message: "Agent unavailable"}
+		return &acprpc.Error{Code: acprpc.AgentBusy, Message: "Runtime unavailable"}
 	case errors.Is(err, context.Canceled):
 		return &acprpc.Error{Code: acp.ErrorCodeRequestCancelled, Message: "Request cancelled"}
 	default:

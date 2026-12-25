@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
@@ -22,8 +22,7 @@ func daemonLink(t *testing.T) (*websocket.Conn, *agenttest.FakeRuntime) {
 	t.Helper()
 	accepted := make(chan *websocket.Conn, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var up websocket.Upgrader
-		ws, err := up.Upgrade(w, r, nil)
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err == nil {
 			accepted <- ws
 		}
@@ -40,8 +39,7 @@ func daemonLink(t *testing.T) (*websocket.Conn, *agenttest.FakeRuntime) {
 	t.Cleanup(func() { cancel(); <-done; _ = sup.Shutdown(context.Background()) })
 	select {
 	case ws := <-accepted:
-		t.Cleanup(func() { ws.Close() })
-		_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+		t.Cleanup(func() { _ = ws.CloseNow() })
 		return ws, fake
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
@@ -51,14 +49,18 @@ func daemonLink(t *testing.T) (*websocket.Conn, *agenttest.FakeRuntime) {
 
 func sendRPC(t *testing.T, ws *websocket.Conn, raw string) {
 	t.Helper()
-	if err := ws.WriteMessage(websocket.TextMessage, []byte(raw)); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := ws.Write(ctx, websocket.MessageText, []byte(raw)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func readRPC(t *testing.T, ws *websocket.Conn) acprpc.Message {
 	t.Helper()
-	_, data, err := ws.ReadMessage()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, data, err := ws.Read(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +99,7 @@ func TestACPSession(t *testing.T) {
 	if err != nil || resp.ProtocolVersion != 2 || resp.Capabilities == nil || resp.Capabilities.Session == nil || resp.Capabilities.Session.Status == nil {
 		t.Fatalf("initialize = %+v, %v", resp, err)
 	}
-	sendRPC(t, ws, `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/src","_meta":{"solax.dev/session":{"requestedId":"ses_chat","agent":"coder","runtime":"pi","role":"worker","workspace":{"kind":"local"},"last_seq":45}}}}`)
+	sendRPC(t, ws, `{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/src","_meta":{"solax.dev/session":{"requestedId":"ses_chat","target_kind":"bot","bot":"coder","bot_id":"bot_1","slot_key":"bot:bot_1","runtime":"pi","role":"worker","workspace":{"kind":"local"},"last_seq":45}}}}`)
 	var seq uint64 = 45
 	var echoes int
 	var ended bool

@@ -69,28 +69,28 @@ func TestSplit(t *testing.T) {
 	}
 }
 
-func TestByAgent(t *testing.T) {
+func TestByTarget(t *testing.T) {
 	now := time.Now()
 	tasks := []protocol.Task{
-		{ID: "t1", AgentID: "a_coder", Agent: "coder", ProjectID: "p1", State: "running", CreatedAt: now},
-		{ID: "t2", AgentID: "a_rev", Agent: "reviewer", ProjectID: "p1", State: "done", CreatedAt: now.Add(-time.Minute)},
-		{ID: "k1", AgentID: "a_coder", Agent: "coder", ProjectID: "p2", WorkflowID: "w1", State: "done", CreatedAt: now.Add(-2 * time.Minute)},
-		{ID: "k2", Agent: "legacy", ProjectID: "p2", State: "done", CreatedAt: now.Add(-3 * time.Minute)},
+		{ID: "t1", TargetKind: protocol.TargetBot, BotID: "b_coder", Bot: "coder", ProjectID: "p1", State: "running", CreatedAt: now},
+		{ID: "t2", TargetKind: protocol.TargetBot, BotID: "b_rev", Bot: "reviewer", ProjectID: "p1", State: "done", CreatedAt: now.Add(-time.Minute)},
+		{ID: "k1", TargetKind: protocol.TargetBot, BotID: "b_coder", Bot: "coder", ProjectID: "p2", WorkflowID: "w1", State: "done", CreatedAt: now.Add(-2 * time.Minute)},
+		{ID: "k2", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, MachineID: "mac_1", ProjectID: "p2", State: "done", CreatedAt: now.Add(-3 * time.Minute)},
 	}
 	runs := []protocol.Workflow{{ID: "w1", State: "done", CreatedAt: now.Add(-2 * time.Minute)}}
 	l := Split(tasks, runs, func(string) bool { return false })
 
-	byCoder := l.ByAgent("a_coder", "coder")
+	byCoder := l.ByTarget("b_coder", "coder")
 	if got := ids(byCoder.Working); !slices.Equal(got, []string{"t1"}) {
 		t.Fatalf("coder working = %q", got)
 	}
 	if got := ids(byCoder.Ended); !slices.Equal(got, []string{"w1"}) {
 		t.Fatalf("coder ended = %q", got)
 	}
-	if got := ids(l.In("p1").ByAgent("a_rev", "reviewer").Ended); !slices.Equal(got, []string{"t2"}) {
+	if got := ids(l.In("p1").ByTarget("b_rev", "reviewer").Ended); !slices.Equal(got, []string{"t2"}) {
 		t.Fatalf("p1 + reviewer = %q", got)
 	}
-	if got := ids(l.ByAgent("", "legacy").Ended); !slices.Equal(got, []string{"k2"}) {
-		t.Fatalf("legacy by name = %q", got)
+	if got := ids(l.ByTarget("", "claude").Ended); !slices.Equal(got, []string{"k2"}) {
+		t.Fatalf("direct runtime by label = %q", got)
 	}
 }

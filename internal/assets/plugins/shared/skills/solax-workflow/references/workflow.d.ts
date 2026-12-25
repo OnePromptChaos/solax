@@ -17,21 +17,22 @@ interface WorkflowMeta {
 }
 
 interface Workflow {
-  /** Lists the worker agents and whether they are online. */
-  agents(): Promise<AgentInfo[]>;
+  /** Lists the configured bots and their availability. */
+  bots(): Promise<BotInfo[]>;
 
   recall(type: RecalledObject["type"], id: string): Promise<RecalledObject>;
 
   /**
-   * Starts a task in a new session of an agent and waits until its turn
-   * ends. Throws when the task fails or is cancelled, unless
-   * opts.failOnError is false.
+   * Use a bot name or ID, { bot }, or { runtime, machine? }.
+   * A project selects its machine. A bot selects its own machine.
+   * Waits for the first turn in a new session. A failure or cancellation
+   * throws unless opts.failOnError is false.
    */
-  task(agent: string, prompt: string, opts?: TaskOpts): Promise<TaskOutcome>;
+  task(target: string | { bot?: string; runtime?: string; machine?: string }, prompt: string, opts?: TaskOpts): Promise<TaskOutcome>;
 
   /**
    * Sends a follow-up to a finished task of this run in the same session and waits
-   * until that turn ends. The agent keeps its context.
+   * until that turn ends. The session keeps its context.
    */
   reply(taskId: string, text: string, opts?: TaskOpts): Promise<TaskOutcome>;
 
@@ -76,9 +77,9 @@ interface Workflow {
 
 interface TaskOpts {
   /**
-   * A JSON Schema with { type: "object" } at its root. The agent must end
-   * its answer with a matching JSON object; TaskOutcome.data holds it. The
-   * server asks the agent again up to 2 times when it does not match.
+   * A JSON Schema with { type: "object" } at its root. The answer must end
+   * with a matching JSON object. TaskOutcome.data holds the object.
+   * The server requests up to two corrections if validation fails.
    * Known keywords: type, properties, required, items, enum,
    * additionalProperties.
    */
@@ -96,15 +97,17 @@ interface TaskOpts {
 interface TaskOutcome {
   id: string;              // tsk_...
   sessionId: string;       // opaque public task session ID
-  agent: string;
+  targetKind?: "direct" | "bot";
+  bot?: string;
+  runtime?: string;
   project: string;         // the project the task works in
   state: "done" | "failed" | "cancelled";
-  result: string;          // the last message of the agent (up to 16 KiB)
+  result: string;          // the last task message (up to 16 KiB)
   data?: any;              // the checked JSON, when opts.schema is set
   error?: string;
 }
 
-interface AgentInfo {
+interface BotInfo {
   id: string;
   name: string;
   machineId: string;
@@ -116,7 +119,7 @@ interface AgentInfo {
 
 interface RecalledObject {
   id: string;
-  type: "agent" | "machine" | "project" | "message";
+  type: "bot" | "machine" | "project" | "message";
   summary: string;
   links?: Record<string, string>;  // relation -> ID
 }

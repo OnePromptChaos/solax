@@ -36,12 +36,10 @@ func TestZodSDKReference(t *testing.T) {
 	}
 }
 
-// A tagged union with a custom payload member sends an unknown tag to that
-// member and a known one only to its own member.
 func TestZodTaggedUnionCustomPayload(t *testing.T) {
 	cases := []struct {
 		input string
-		want  string // the normalized output, or "" when rejected
+		want  string
 	}{
 		{`{"type":"text","text":"hi"}`, `{"type":"text","text":"hi"}`},
 		{`{"type":"text","text":1}`, ""},

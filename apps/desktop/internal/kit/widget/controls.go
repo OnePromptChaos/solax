@@ -112,6 +112,38 @@ func TextField(value *ui.Signal[string], placeholder string) *ui.TextInputElemen
 	return in
 }
 
+func AutocompleteField(value *ui.Signal[string], placeholder string, suggestions *ui.Signal[[]string]) *ui.TextInputElement {
+	var in *ui.TextInputElement
+	frame := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(controlH+2), s.Align(s.Center))
+	frame.Children(func() {
+		combo := ui.ComboboxBase(value)
+		in = combo.Input.Placeholder(placeholder)
+		in.Label(placeholder).Style(
+			s.Grow(1), s.MinWidth(0), s.AlignSelf(s.Stretch), s.Padding(0, 10), theme.FontSize(13),
+		)
+		combo.Popup(func(panel ui.Element) {
+			panel.Style(
+				s.Margin(4, 0, 0, 0), s.Padding(4), s.Radius(10), s.Background(theme.Popover),
+				theme.Floating(),
+			)
+			ui.For(suggestions, func(v string) string { return v }, func(v string) {
+				item := combo.Item(v).Style(
+					s.Height(28), s.Padding(0, 10), s.Radius(6), s.Align(s.Center), s.TextColor(theme.Text),
+					s.Dynamic(func() s.Attr {
+						pal := theme.For()
+						return s.Hover(s.Background(pal.RowSelected))
+					}),
+				)
+				item.Children(func() {
+					ui.Text(v).Style(theme.FontSize(13), s.Font("monospace"), s.SingleLine(true))
+				})
+			})
+		})
+	})
+	styleFieldFrame(frame)
+	return in
+}
+
 func TextArea(value *ui.Signal[string], placeholder string, h float32) *ui.TextAreaElement {
 	var in *ui.TextAreaElement
 	frame := ui.Column().Style(s.Grow(1), s.MinWidth(0))
@@ -326,8 +358,6 @@ func Kbd(keys string) {
 	)
 }
 
-// Stepper picks a number from lo to hi with a minus and a plus button. While
-// busy, both buttons are off.
 func Stepper(value *ui.Signal[int], lo, hi int, busy func() bool, onChange func(int)) ui.Element {
 	step := func(svg *ui.SVG, label string, by int) {
 		off := func() bool {

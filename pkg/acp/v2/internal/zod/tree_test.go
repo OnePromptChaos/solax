@@ -14,8 +14,6 @@ var treeSamples = []string{
 	`[1,"two",{"three":3},[4],true,null]`,
 }
 
-// A parsed tree encodes back to the same JSON, and finds every member of
-// an object, indexed or not.
 func TestTreeRoundTrip(t *testing.T) {
 	var many strings.Builder
 	many.WriteString("{")
@@ -47,7 +45,6 @@ func TestTreeRoundTrip(t *testing.T) {
 	}
 }
 
-// A built node, which has no text of its own, encodes from its members.
 func TestTreeEncodeBuilt(t *testing.T) {
 	inner := parseTree([]byte(`[1, 2]`))
 	built := newObject([]member{{"a\"", inner}, {"b", &node{kind: '[', elements: []*node{inner}}}})

@@ -69,12 +69,14 @@ func TestPagesInChinese(t *testing.T) {
 		loc  string
 		want []string
 	}{
-		{route.Chat, []string{"Solax 尚未设置", "工作流", "机器"}},
+		{route.Home, []string{"连接到 Solax 服务器", "打开设置"}},
+		{route.Sessions, []string{"会话", "新建会话", "搜索会话、目标或项目"}},
 		{route.Workflows, []string{"还没有工作流", "工作流"}},
-		{route.Agents, []string{"还没有 Agent。", "新建 Agent"}},
+		{route.Bots, []string{"还没有 Bot。", "新建 Bot"}},
 		{route.Projects, []string{"还没有项目。", "新建项目"}},
 		{route.Machines, []string{"还没有机器", "添加机器", "刷新"}},
-		{route.Settings, []string{"外观", "字号", "12", "重置", "语言", "跟随系统", "保存并连接"}},
+		{route.Settings, []string{"搜索设置", "外观", "字号", "12", "重置", "语言", "跟随系统"}},
+		{route.SettingsSection(route.SettingsServer), []string{"服务器与配置", "保存并连接"}},
 		{route.Task("tsk_1"), []string{"无法连接服务器", "打开设置"}},
 	} {
 		t.Run(tc.loc, func(t *testing.T) {
@@ -104,18 +106,21 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		click string
 		want  []string
 	}{
-		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "对话", "超级对话", "工作区", "全部", "需要你处理", "等你回答", "进行中", "今天", "详情", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
-		{"agents", func(cn *connector) { cn.sh.Replace(route.Agents) }, "", []string{"执行 Agent", "模型", "运行中", "空闲"}},
-		{"agent", func(cn *connector) { cn.sh.Replace(route.Agent("a1")) }, "", []string{"在线", "当前", "并发上限", "运行时默认值", "设为 Solax", "派活依据", "指令", "删除 coder"}},
-		{"new-agent", func(cn *connector) { cn.sh.Replace(route.Agents) }, "新建 Agent", []string{"新建 Agent", "名称", "运行位置", "运行时", "描述", "指令", "添加 Agent"}},
+		{"home", func(cn *connector) { cn.sh.Replace(route.Home) }, "", []string{"Solax", "新建会话", "添加项目", "前往设置审批"}},
+		{"archive", func(cn *connector) { cn.sh.Replace(route.ChatPath("cht_main")) }, "", []string{"已归档 · 只读", "新建会话"}},
+		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "需要你处理", "等你回答", "详情", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
+		{"bots", func(cn *connector) { cn.sh.Replace(route.Bots) }, "", []string{"新建 Bot", "模型", "运行中", "reviewer"}},
+		{"bot", func(cn *connector) { cn.sh.Replace(route.Bot("b1")) }, "", []string{"在线", "当前", "并发上限", "运行时默认值", "描述", "指令", "删除 coder"}},
+		{"new-bot", func(cn *connector) { cn.sh.Replace(route.Bots) }, "新建 Bot", []string{"新建 Bot", "名称", "运行位置", "运行时", "描述", "指令", "添加 Bot"}},
 		{"workflows", func(cn *connector) { cn.sh.Replace(route.Workflows) }, "", []string{"运行记录", "已保存", "提问", "等待中"}},
 		{"workflow-run", func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) }, "", []string{"工作流提问", "进度", "图", "轨道", "2/3 轮", "日志", "脚本", "取消工作流"}},
 		{"workflow-gone", func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_9")) }, "", []string{"找不到工作流", "wfl_9"}},
-		{"projects", func(cn *connector) { cn.sh.Replace(route.Projects) }, "", []string{"目录", "任务", "由 Solax 创建", "没有描述", "1 个运行中"}},
-		{"project", func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) }, "", []string{"在线", "当前", "名称", "目录", "描述", "删除 solax"}},
+		{"projects", func(cn *connector) { cn.sh.Replace(route.Projects) }, "", []string{"目录", "会话", "由 Solax 创建", "没有描述", "1 个运行中"}},
+		{"project", func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) }, "", []string{"在线", "会话", "名称", "目录", "描述", "新建会话", "删除 solax"}},
 		{"machines", func(cn *connector) { cn.sh.Replace(route.Machines) }, "", []string{"build-box 请求加入", "审批", "已批准", "最近在线", "添加机器"}},
-		{"machine", func(cn *connector) { cn.sh.Replace(route.Machine("mac_1")) }, "", []string{"在线", "就绪", "不可用", "在此新建 Agent", "吊销这台机器"}},
-		{"settings", func(cn *connector) { cn.sh.Replace(route.Settings) }, "", []string{"外观", "语言", "保存并连接"}},
+		{"machine", func(cn *connector) { cn.sh.Replace(route.Machine("mac_1")) }, "", []string{"在线", "就绪", "不可用", "在此新建 Bot", "吊销这台机器"}},
+		{"settings", func(cn *connector) { cn.sh.Replace(route.Settings) }, "", []string{"搜索设置", "外观", "语言", "机器", "Bot"}},
+		{"settings-server", func(cn *connector) { cn.sh.Replace(route.SettingsSection(route.SettingsServer)) }, "", []string{"服务器与配置", "保存并连接"}},
 		{"palette", func(cn *connector) { cn.sh.Run("palette.open") }, "", []string{"搜索", "移动", "打开", "关闭"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

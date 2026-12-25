@@ -74,22 +74,22 @@ func (it Item) In(project string) bool {
 	return slices.ContainsFunc(it.Tasks, func(j protocol.Task) bool { return j.ProjectID == project })
 }
 
-func TaskMatchesAgent(j protocol.Task, agentID, agentName string) bool {
-	if agentID == "" && agentName == "" {
+func TaskMatchesTarget(j protocol.Task, botID, label string) bool {
+	if botID == "" && label == "" {
 		return true
 	}
-	if agentID != "" && j.AgentID != "" {
-		return j.AgentID == agentID
+	if botID != "" && j.BotID != "" {
+		return j.BotID == botID
 	}
-	return agentName != "" && j.Agent == agentName
+	return label != "" && j.TargetLabel() == label
 }
 
-func (it Item) ByAgent(agentID, agentName string) bool {
-	if agentID == "" && agentName == "" {
+func (it Item) ByTarget(botID, label string) bool {
+	if botID == "" && label == "" {
 		return true
 	}
 	match := func(j protocol.Task) bool {
-		return TaskMatchesAgent(j, agentID, agentName)
+		return TaskMatchesTarget(j, botID, label)
 	}
 	if it.Run == nil {
 		return match(*it.Task)
@@ -150,14 +150,14 @@ func (l Lists) In(project string) Lists {
 	return Lists{Needs: keep(l.Needs), Working: keep(l.Working), Ended: keep(l.Ended)}
 }
 
-func (l Lists) ByAgent(agentID, agentName string) Lists {
-	if agentID == "" && agentName == "" {
+func (l Lists) ByTarget(botID, label string) Lists {
+	if botID == "" && label == "" {
 		return l
 	}
 	keep := func(items []Item) []Item {
 		var out []Item
 		for _, it := range items {
-			if it.ByAgent(agentID, agentName) {
+			if it.ByTarget(botID, label) {
 				out = append(out, it)
 			}
 		}

@@ -7,11 +7,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// ChildUpdate returns a system chat message of an earlier version as the
-// ACP update of the current version. Earlier versions reported the state of
-// a task or a workflow only as text, for example
-// "[task tsk_1 T-12] agent coder: done" or
-// "[workflow wfl_1] release: asks: Ship it?". ok is false for other text.
 func ChildUpdate(text string) (u acp.SessionUpdate, ok bool) {
 	rest, ok := strings.CutPrefix(text, "[")
 	if !ok {

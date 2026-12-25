@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -12,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/agent"
@@ -89,19 +90,20 @@ func (l *desktopLog) snapshot() []protocol.Event {
 func TestDesktopNegotiation(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" })
 	header := http.Header{"Authorization": {"Bearer " + r.client.Token}}
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(r.url, "http")+protocol.ACPPath, header)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(r.url, "http")+protocol.ACPPath, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ws.Close()
-	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer ws.CloseNow()
 	send := func(message string) acprpc.Message {
 		t.Helper()
-		if err := ws.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+		if err := ws.Write(ctx, websocket.MessageText, []byte(message)); err != nil {
 			t.Fatal(err)
 		}
-		kind, data, err := ws.ReadMessage()
-		if err != nil || kind != websocket.TextMessage {
+		kind, data, err := ws.Read(ctx)
+		if err != nil || kind != websocket.MessageText {
 			t.Fatalf("frame type %d, %v", kind, err)
 		}
 		m, bad := acprpc.Decode(data)
@@ -124,16 +126,16 @@ func TestDesktopNegotiation(t *testing.T) {
 	if m := send(init); m.Err == nil || m.Err.Code != acp.ErrorCodeInvalidRequest {
 		t.Fatal("duplicate initialize accepted")
 	}
-	if m := send(`{"jsonrpc":"2.0","id":"missing","method":"session/status","params":{"sessionId":"chat/missing"}}`); m.Err == nil || m.Err.Code != acp.ErrorCodeResourceNotFound {
+	if m := send(`{"jsonrpc":"2.0","id":"missing","method":"session/status","params":{"sessionId":"task/missing"}}`); m.Err == nil || m.Err.Code != acp.ErrorCodeResourceNotFound {
 		t.Fatalf("missing session = %+v", m)
 	}
 	if m := send(`{"jsonrpc":"2.0","id":"unknown","method":"_solax/dispatch","params":{}}`); m.Err == nil || m.Err.Code != acp.ErrorCodeMethodNotFound {
 		t.Fatal("accepted private runner method")
 	}
-	if err := ws.WriteMessage(websocket.BinaryMessage, []byte(init)); err != nil {
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte(init)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ws.ReadMessage(); err == nil {
+	if _, _, err := ws.Read(ctx); err == nil {
 		t.Fatal("accepted a binary frame")
 	}
 }
@@ -141,7 +143,7 @@ func TestDesktopNegotiation(t *testing.T) {
 func TestDesktopTaskReconnect(t *testing.T) {
 	ctx := t.Context()
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "echo: " + text })
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "coder")
 	bad, _ := auth.NewToken(auth.PrefixMachine)
 	if _, err := r.client.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "other", TokenHash: auth.Hash(bad)}); err != nil {
 		t.Fatal(err)
@@ -150,15 +152,15 @@ func TestDesktopTaskReconnect(t *testing.T) {
 		t.Fatal("machine token accepted")
 	}
 	first := desktopClient(t, r, client.ACPHandlers{})
-	if first.Agent.Capabilities.Session.Status == nil || first.Agent.Capabilities.Session.Title == nil {
-		t.Fatalf("missing capabilities: %+v", first.Agent)
+	if first.Agent.Capabilities.Session.Status == nil || first.Agent.Capabilities.Session.Title != nil {
+		t.Fatalf("unexpected capabilities: %+v", first.Agent)
 	}
 	req := acp.NewSessionRequest{Cwd: "/"}
-	_ = req.Meta.Set(protocol.ACPSetupKey, map[string]string{"kind": "task", "agent": "coder", "ownerId": "other"})
+	_ = req.Meta.Set(protocol.ACPSetupKey, map[string]string{"kind": "task", "bot": "coder", "ownerId": "other"})
 	if _, err := first.New(ctx, req); err == nil {
 		t.Fatal("accepted owner override")
 	}
-	id := newDesktopSession(t, first, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	id := newDesktopSession(t, first, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -258,32 +260,29 @@ func TestDesktopTaskReconnect(t *testing.T) {
 	}
 }
 
-func TestDesktopChatChildren(t *testing.T) {
+func TestDesktopProjectChildren(t *testing.T) {
 	ctx := t.Context()
 	token := make(chan string, 1)
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
-		if spec.Env["SOLAX_TASK"] == "" && userText(text) == "delegate" {
+		if userText(text) == "delegate" {
 			token <- spec.Env["SOLAX_TOKEN"]
 			me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
-			if _, err := me.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "write tests"}); err != nil {
+			if _, err := me.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "write tests"}); err != nil {
 				return err.Error()
 			}
 		}
 		return "ok"
 	})
-	r.addAgent(t, "router", true)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "router")
+	r.addBot(t, "coder")
 	var log desktopLog
 	c := desktopClient(t, r, client.ACPHandlers{Update: log.add, Push: func(p protocol.Push) {
 		if p.Event == service.RuntimeUpdate || p.Event == "super.message" || p.Event == "session.event" {
 			t.Errorf("duplicate transcript push: %s", p.Event)
 		}
 	}})
-	id := newDesktopSession(t, c, protocol.ACPSetup{Kind: "chat", Title: "Initial"})
-	if res, err := c.SetTitle(ctx, id, "Renamed"); err != nil || res.Title != "Renamed" {
-		t.Fatalf("title = %v, %v", res, err)
-	}
-	if _, err := c.Prompt(ctx, desktopPrompt(id, "delegate", "chat-1")); err != nil {
+	id := newDesktopSession(t, c, protocol.ACPSetup{Kind: "task", Bot: "router"})
+	if _, err := c.Prompt(ctx, desktopPrompt(id, "delegate", "first")); err != nil {
 		t.Fatal(err)
 	}
 	var child acp.SessionID
@@ -301,23 +300,23 @@ func TestDesktopChatChildren(t *testing.T) {
 		}
 		return false
 	})
-	super := client.New(r.url, <-token)
-	if _, err := super.DialACP(ctx, client.ACPHandlers{Watch: true}); err == nil {
-		t.Fatal("Super token subscribed to owner-wide watch")
+	delegate := client.New(r.url, <-token)
+	if _, err := delegate.DialACP(ctx, client.ACPHandlers{Watch: true}); err == nil {
+		t.Fatal("delegate token subscribed to owner-wide watch")
 	}
-	scoped, err := super.DialACP(ctx, client.ACPHandlers{})
+	scoped, err := delegate.DialACP(ctx, client.ACPHandlers{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scoped.Close()
 	if _, err := scoped.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/"}); err == nil {
-		t.Fatal("Super token opened parent chat")
+		t.Fatal("delegate token opened the parent session")
 	}
 	if list, err := scoped.List(ctx, acp.ListSessionsRequest{}); err != nil || len(list.Sessions) != 1 || list.Sessions[0].SessionID != child {
-		t.Fatalf("Super session list = %+v, %v", list, err)
+		t.Fatalf("delegate session list = %+v, %v", list, err)
 	}
 	if _, err := scoped.New(ctx, acp.NewSessionRequest{Cwd: "/"}); err == nil {
-		t.Fatal("Super token created a chat")
+		t.Fatal("delegate token created a session without a target")
 	}
 	if _, err := scoped.Resume(ctx, acp.ResumeSessionRequest{SessionID: child, Cwd: "/"}); err != nil {
 		t.Fatal(err)
@@ -499,24 +498,27 @@ func TestDesktopCloseWithWaitingChild(t *testing.T) {
 	ctx := t.Context()
 	tokens := make(chan string, 1)
 	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		if strings.Contains(text, "[workflow ") {
+			return "received question"
+		}
 		if userText(text) == "start workflow" {
 			tokens <- spec.Env["SOLAX_TOKEN"]
 		}
 		return "ok"
 	})
-	r.addAgent(t, "router", true)
+	r.addBot(t, "router")
 	c, forms, _ := desktopForms(t, r)
-	id := newDesktopSession(t, c, protocol.ACPSetup{Kind: "chat"})
-	if _, err := c.Prompt(ctx, desktopPrompt(id, "start workflow", "chat-1")); err != nil {
+	id := newDesktopSession(t, c, protocol.ACPSetup{Kind: "task", Bot: "router"})
+	if _, err := c.Prompt(ctx, desktopPrompt(id, "start workflow", "first")); err != nil {
 		t.Fatal(err)
 	}
-	super := client.New(r.url, receiveDesktop(t, tokens))
-	run, err := super.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `export async function run(wf){return wf.ask("Proceed?")}`})
+	delegate := client.New(r.url, receiveDesktop(t, tokens))
+	run, err := delegate.StartWorkflow(ctx, protocol.StartWorkflowRequest{Source: `export async function run(wf){return wf.ask("Proceed?")}`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if run.State != protocol.WorkflowPending {
-		t.Fatalf("super workflow state = %q, want pending", run.State)
+		t.Fatalf("delegated workflow state = %q, want pending", run.State)
 	}
 	if _, err := r.client.ApproveWorkflow(ctx, run.ID, protocol.ApproveWorkflowRequest{}); err != nil {
 		t.Fatal(err)
@@ -539,6 +541,18 @@ func TestDesktopCloseWithWaitingChild(t *testing.T) {
 	if f.req.SessionID != child {
 		t.Fatal("changed child ID")
 	}
+	waitFor(t, "parent received the question and completed its turn", func() bool {
+		status, err := c.Status(ctx, id)
+		if err != nil || status.State.Tag() != "idle" {
+			return false
+		}
+		obj, _, err := status.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+		if err != nil {
+			return false
+		}
+		parent, err := r.client.Task(ctx, obj.ID)
+		return err == nil && parent.Result == "received question"
+	})
 	if err := c.CloseSession(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +561,7 @@ func TestDesktopCloseWithWaitingChild(t *testing.T) {
 	if childStatus, err := c.Status(ctx, child); err != nil || childStatus.Status != acp.SessionStatusSaved || childStatus.State.Tag() != "idle" {
 		t.Fatalf("child status after close: %+v, %v", childStatus, err)
 	}
-	if _, err := c.Prompt(ctx, desktopPrompt(id, "test", "chat-2")); err == nil {
+	if _, err := c.Prompt(ctx, desktopPrompt(id, "test", "second")); err == nil {
 		t.Fatal("prompt accepted on a closed root")
 	}
 	var history desktopLog
@@ -560,7 +574,7 @@ func TestDesktopCloseWithWaitingChild(t *testing.T) {
 			t.Fatalf("history without replayFrom: %+v", e)
 		}
 	}
-	if _, err := resumed.Prompt(ctx, desktopPrompt(id, "continue", "chat-2")); err != nil {
+	if _, err := resumed.Prompt(ctx, desktopPrompt(id, "continue", "second")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -622,8 +636,8 @@ func TestRemovedSessionRoutes(t *testing.T) {
 
 func TestDesktopImagePrompts(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "saw image" })
-	r.addAgent(t, "super", true)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "planner")
+	r.addBot(t, "coder")
 	wire := desktopClient(t, r, client.ACPHandlers{})
 	if wire.Agent.Capabilities == nil || wire.Agent.Capabilities.Session == nil ||
 		wire.Agent.Capabilities.Session.Prompt == nil || wire.Agent.Capabilities.Session.Prompt.Image == nil {
@@ -632,24 +646,22 @@ func TestDesktopImagePrompts(t *testing.T) {
 	ctx := t.Context()
 	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
 
-	// Invalid image blocks are rejected.
-	chat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Vision"})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
 	badKey := acp.IdempotencyKey("bad-img")
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
-		SessionID: chat, IdempotencyKey: &badKey,
+		SessionID: session, IdempotencyKey: &badKey,
 		Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: "text/plain", Data: "YWJj"}},
 	}); err == nil {
 		t.Fatal("accepted non-image mime type")
 	}
 	badB64 := acp.IdempotencyKey("bad-b64")
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
-		SessionID: chat, IdempotencyKey: &badB64,
+		SessionID: session, IdempotencyKey: &badB64,
 		Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: "image/png", Data: "not-base64!!!"}},
 	}); err == nil {
 		t.Fatal("accepted invalid base64")
 	}
 
-	// Workflow runs reject image prompts.
 	wf := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "workflow", Source: `export async function run() { return "ok" }`})
 	wfKey := acp.IdempotencyKey("wf-img")
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
@@ -660,8 +672,7 @@ func TestDesktopImagePrompts(t *testing.T) {
 	}
 	_ = wire.CloseSession(ctx, wf)
 
-	// Task accepts text + image, delivers image to runtime, and preserves image on replay.
-	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	taskKey := acp.IdempotencyKey("task-img")
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
 		SessionID: task, IdempotencyKey: &taskKey,
@@ -693,35 +704,34 @@ func TestDesktopImagePrompts(t *testing.T) {
 		t.Fatalf("task replay missing image block: %+v", replay)
 	}
 
-	// Chat accepts image-only prompt and preserves image on replay.
-	chatKey := acp.IdempotencyKey("chat-img")
+	imageKey := acp.IdempotencyKey("image-only")
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
-		SessionID: chat, IdempotencyKey: &chatKey,
+		SessionID: session, IdempotencyKey: &imageKey,
 		Prompt: []acp.ContentBlock{img},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	chatReplay, err := r.replay(ctx, chat)
+	imageReplay, err := r.replay(ctx, session)
 	if err != nil {
 		t.Fatal(err)
 	}
-	foundChatImg := false
-	for _, e := range chatReplay {
+	foundImage := false
+	for _, e := range imageReplay {
 		if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
 			if reflect.DeepEqual(protocol.Images(u.Content.Or(nil)), []acp.ContentBlockImage{img}) {
-				foundChatImg = true
+				foundImage = true
 			}
 		}
 	}
-	if !foundChatImg {
-		t.Fatalf("chat replay missing image block: %+v", chatReplay)
+	if !foundImage {
+		t.Fatalf("session replay missing image block: %+v", imageReplay)
 	}
 }
 
 func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "ok" })
-	r.addAgent(t, "super", true)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "planner")
+	r.addBot(t, "coder")
 	var log desktopLog
 	wire := desktopClient(t, r, client.ACPHandlers{Update: log.add})
 	if wire.Agent.Capabilities == nil || wire.Agent.Capabilities.Session == nil || wire.Agent.Capabilities.Session.Options == nil {
@@ -729,26 +739,24 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	}
 	ctx := t.Context()
 
-	// Sessionless options call succeeds.
 	if _, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/"}); err != nil {
 		t.Fatal(err)
 	}
-	// Unknown session returns resource not found (-32002).
-	missing := acp.SessionID("chat/missing")
+
+	missing := acp.SessionID("task/missing")
 	if _, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &missing}); err == nil {
 		t.Fatal("accepted unknown session in session/options")
 	}
 
-	// Open a chat and set model + effort via session/set_config_option.
-	chat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Config"})
-	otherChat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Default"})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+	otherSession := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
 	var peerLog desktopLog
 	peer := desktopClient(t, r, client.ACPHandlers{Update: peerLog.add})
-	if _, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: chat, Cwd: "/"}); err != nil {
+	if _, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: session, Cwd: "/"}); err != nil {
 		t.Fatal(err)
 	}
 	setModel, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "model", Value: "claude-sonnet-4-6",
+		SessionID: session, ConfigID: "model", Value: "claude-sonnet-4-6",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -757,7 +765,7 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 		t.Fatalf("set model = %q meta=%+v hasMeta=%v ok=%v, opts = %+v", model, meta, hasMeta, ok, setModel.ConfigOptions)
 	}
 	setEffort, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "effort", Value: "high",
+		SessionID: session, ConfigID: "effort", Value: "high",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -768,10 +776,10 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	if eff, meta, hasMeta, ok := protocol.ConfigOptionOf(setEffort.ConfigOptions, acp.SessionConfigOptionCategoryThoughtLevel); !ok || !hasMeta || eff != "high" || !meta.Override {
 		t.Fatalf("set effort = %q meta=%+v hasMeta=%v ok=%v", eff, meta, hasMeta, ok)
 	}
-	waitFor(t, "config_option_update delivered to open chat and peer", func() bool {
+	waitFor(t, "config_option_update delivered to open session and peer", func() bool {
 		has := func(l *desktopLog) bool {
 			for _, e := range l.snapshot() {
-				if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok && e.SessionID == chat {
+				if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok && e.SessionID == session {
 					m, mOK := protocol.ModelOf(u)
 					ef, eOK := protocol.EffortOf(u)
 					if mOK && m == "claude-sonnet-4-6" && eOK && ef == "high" {
@@ -784,43 +792,40 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 		return has(&log) && has(&peerLog)
 	})
 
-	// Changing a chat's config does not mutate the agent default or another chat.
-	agents, err := r.client.Agents(ctx)
+	bots, err := r.client.Bots(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ag := range agents {
-		if ag.Name == "super" && (ag.Model != "" || ag.Effort != "") {
-			t.Fatalf("super agent default was mutated: model=%q effort=%q", ag.Model, ag.Effort)
+	for _, ag := range bots {
+		if ag.Name == "planner" && (ag.Model != "" || ag.Effort != "") {
+			t.Fatalf("planner default was mutated: model=%q effort=%q", ag.Model, ag.Effort)
 		}
 	}
-	otherOpts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &otherChat})
+	otherOpts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &otherSession})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m, meta, _, _ := protocol.ConfigOptionOf(otherOpts.ConfigOptions, acp.SessionConfigOptionCategoryModel); m != "" || meta.Override {
-		t.Fatalf("other chat inherited first chat override: model=%q meta=%+v", m, meta)
+		t.Fatalf("other session inherited first session override: model=%q meta=%+v", m, meta)
 	}
 
-	// session/options and session/resume reflect updated per-session configuration.
-	opts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &chat})
+	opts, err := wire.Options(ctx, acp.SessionOptionsRequest{Cwd: "/", SessionID: &session})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts.ConfigOptions}); !ok || model != "claude-sonnet-4-6" || len(opts.ConfigOptions) != 2 {
-		t.Fatalf("chat options = %+v", opts)
+		t.Fatalf("session options = %+v", opts)
 	}
-	resumed, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: chat, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
+	resumed, err := peer.Resume(ctx, acp.ResumeSessionRequest{SessionID: session, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if model, ok := protocol.ModelOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: resumed.ConfigOptions}); !ok || model != "claude-sonnet-4-6" {
-		t.Fatalf("resumed chat options = %+v", resumed.ConfigOptions)
+		t.Fatalf("resumed session options = %+v", resumed.ConfigOptions)
 	}
 
-	// Clearing with empty value resets the session override back to agent default.
 	cleared, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "model", Value: "",
+		SessionID: session, ConfigID: "model", Value: "",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -829,8 +834,7 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 		t.Fatalf("cleared model = %q meta=%+v ok=%v", m, meta, ok)
 	}
 
-	// Task draft supports session/options and session/set_config_option without mutating agent default.
-	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: task, ConfigID: "model", Value: "gpt-5.4",
 	}); err != nil {
@@ -851,20 +855,19 @@ func TestDesktopSessionOptionsAndConfig(t *testing.T) {
 	if eff, ok := protocol.EffortOf(acp.SessionUpdateConfigOptionUpdate{ConfigOptions: taskOpts.ConfigOptions}); !ok || eff != "xhigh" {
 		t.Fatalf("task effort = %q (%v), opts = %+v", eff, ok, taskOpts)
 	}
-	agents, err = r.client.Agents(ctx)
+	bots, err = r.client.Bots(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ag := range agents {
+	for _, ag := range bots {
 		if ag.Name == "coder" && (ag.Model != "" || ag.Effort != "") {
-			t.Fatalf("coder agent default was mutated by task draft: model=%q effort=%q", ag.Model, ag.Effort)
+			t.Fatalf("coder bot default was mutated by task draft: model=%q effort=%q", ag.Model, ag.Effort)
 		}
 	}
 	_ = wire.CloseSession(ctx, task)
 
-	// Invalid config ID and workflow sessions are rejected.
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "unknown", Value: "x",
+		SessionID: session, ConfigID: "unknown", Value: "x",
 	}); err == nil {
 		t.Fatal("accepted unknown configId")
 	}
@@ -889,36 +892,35 @@ func TestDesktopPerSessionConfigDeliveredToRuntime(t *testing.T) {
 		return "done"
 	})
 	ctx := t.Context()
-	r.addAgent(t, "super", true)
-	r.addAgent(t, "coder", false)
-	if _, err := r.client.UpdateAgent(ctx, "super", protocol.UpdateAgentRequest{
-		Model: new("default-super-model"), Effort: new("medium"),
+	r.addBot(t, "planner")
+	r.addBot(t, "coder")
+	if _, err := r.client.UpdateBot(ctx, "planner", protocol.UpdateBotRequest{
+		Model: new("default-planner-model"), Effort: new("medium"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.client.UpdateAgent(ctx, "coder", protocol.UpdateAgentRequest{
+	if _, err := r.client.UpdateBot(ctx, "coder", protocol.UpdateBotRequest{
 		Model: new("default-coder-model"), Effort: new("low"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	wire := desktopClient(t, r, client.ACPHandlers{})
-	chatA := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Custom"})
-	chatB := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Default"})
+	sessionA := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+	sessionB := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
 
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chatA, ConfigID: "model", Value: "override-model",
+		SessionID: sessionA, ConfigID: "model", Value: "override-model",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chatA, ConfigID: "effort", Value: "high",
+		SessionID: sessionA, ConfigID: "effort", Value: "high",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Task draft with overrides carries them into its runtime session spec.
-	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	task := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
 		SessionID: task, ConfigID: "model", Value: "task-override-model",
 	}); err != nil {
@@ -930,7 +932,7 @@ func TestDesktopPerSessionConfigDeliveredToRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, id := range []acp.SessionID{chatA, chatB, task} {
+	for _, id := range []acp.SessionID{sessionA, sessionB, task} {
 		if _, err := wire.Prompt(ctx, acp.PromptRequest{
 			SessionID: id,
 			Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "hello"}},
@@ -952,7 +954,7 @@ func TestDesktopPerSessionConfigDeliveredToRuntime(t *testing.T) {
 		switch {
 		case spec.Model == "override-model" && spec.Effort == "high":
 			sawA = true
-		case spec.Model == "default-super-model" && spec.Effort == "medium":
+		case spec.Model == "default-planner-model" && spec.Effort == "medium":
 			sawB = true
 		case spec.Model == "task-override-model" && spec.Effort == "xhigh":
 			sawTask = true
@@ -987,22 +989,22 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	r.addAgent(t, "super", true)
-	if _, err := r.client.UpdateAgent(ctx, "super", protocol.UpdateAgentRequest{
+	r.addBot(t, "planner")
+	if _, err := r.client.UpdateBot(ctx, "planner", protocol.UpdateBotRequest{
 		Model: new("default-model"), Effort: new("medium"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	wire := desktopClient(t, r, client.ACPHandlers{})
-	chat := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "chat", Title: "Live"})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
 	if _, err := wire.Prompt(ctx, acp.PromptRequest{
-		SessionID: chat,
+		SessionID: session,
 		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "boot"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "chat session live and idle", func() bool {
-		st, err := wire.Status(ctx, chat)
+	waitFor(t, "session live and idle", func() bool {
+		st, err := wire.Status(ctx, session)
 		if err != nil {
 			return false
 		}
@@ -1010,9 +1012,8 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 		return idle && len(r.fake.Starts()) == 1
 	})
 
-	// Valid live update reaches daemon and updates session without touching agent default.
 	res, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "model", Value: "live-model",
+		SessionID: session, ConfigID: "model", Value: "live-model",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1021,13 +1022,13 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 		t.Fatalf("live model = %q meta=%+v ok=%v", m, meta, ok)
 	}
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "effort", Value: "high",
+		SessionID: session, ConfigID: "effort", Value: "high",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Resetting model to "" forwards resolved agent default ("default-model") to daemon.
+
 	resetRes, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "model", Value: "",
+		SessionID: session, ConfigID: "model", Value: "",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1035,9 +1036,9 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 	if m, meta, _, ok := protocol.ConfigOptionOf(resetRes.ConfigOptions, acp.SessionConfigOptionCategoryModel); !ok || m != "default-model" || meta.Override {
 		t.Fatalf("reset live model = %q meta=%+v ok=%v", m, meta, ok)
 	}
-	// Invalid model from daemon fails cleanly and preserves current session config.
+
 	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
-		SessionID: chat, ConfigID: "model", Value: "invalid-model",
+		SessionID: session, ConfigID: "model", Value: "invalid-model",
 	}); err == nil {
 		t.Fatal("accepted invalid-model rejected by daemon")
 	}
@@ -1048,5 +1049,145 @@ func TestDesktopLiveSessionConfigForwardsToDaemon(t *testing.T) {
 	want := []string{"model=live-model", "effort=high", "model=default-model", "model=invalid-model"}
 	if !slices.Equal(gotCalls, want) {
 		t.Fatalf("daemon SetConfig calls = %v, want %v", gotCalls, want)
+	}
+}
+
+func TestDesktopLiveSessionConfigRecyclesOnUnsupported(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		replies []string
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		mu.Lock()
+		replies = append(replies, text+"@"+spec.Model)
+		mu.Unlock()
+		return "ok:" + spec.Model
+	}, func(f *agenttest.FakeRuntime) {
+		f.SetConfig = func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			return agent.SessionConfig{}, errors.ErrUnsupported
+		}
+	})
+	ctx := t.Context()
+	r.addBot(t, "planner")
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "first"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first turn idle", func() bool {
+		st, err := wire.Status(ctx, session)
+		if err != nil {
+			return false
+		}
+		_, idle := st.State.(acp.StateUpdateIdle)
+		return idle && len(r.fake.Starts()) == 1
+	})
+
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: session, ConfigID: "model", Value: "switched-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "continue"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second turn ran with switched model", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(replies) == 2
+	})
+	mu.Lock()
+	gotReplies := slices.Clone(replies)
+	mu.Unlock()
+	if want := []string{"first@", "continue@switched-model"}; !slices.Equal(gotReplies, want) {
+		t.Fatalf("replies = %v, want %v", gotReplies, want)
+	}
+	starts := r.fake.Starts()
+	if len(starts) != 2 || starts[1].Model != "switched-model" || starts[1].Resume == nil {
+		t.Fatalf("starts = %+v, want 2 starts with second resuming switched-model", starts)
+	}
+}
+
+func TestDesktopDeliveryReconcilesDriftedLiveConfig(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		failOnce = true
+		active   = "initial-model"
+		events   []string
+	)
+	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
+		mu.Lock()
+		events = append(events, "prompt:"+text+"@"+active)
+		mu.Unlock()
+		return "ok"
+	}, func(f *agenttest.FakeRuntime) {
+		f.SetConfig = func(sessionID, configID, value string) (agent.SessionConfig, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if failOnce {
+				failOnce = false
+				return agent.SessionConfig{}, errs.ErrUnavailable
+			}
+			if configID == "model" {
+				active = value
+			}
+			events = append(events, "set:"+configID+"="+value)
+			return agent.SessionConfig{Model: active}, nil
+		}
+	})
+	ctx := t.Context()
+	r.addBot(t, "planner")
+	if _, err := r.client.UpdateBot(ctx, "planner", protocol.UpdateBotRequest{
+		Model: new("initial-model"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wire := desktopClient(t, r, client.ACPHandlers{})
+	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "first"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first turn idle", func() bool {
+		st, err := wire.Status(ctx, session)
+		if err != nil {
+			return false
+		}
+		_, idle := st.State.(acp.StateUpdateIdle)
+		return idle && len(r.fake.Starts()) == 1
+	})
+
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{
+		SessionID: session, ConfigID: "model", Value: "reconciled-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session,
+		Prompt:    []acp.ContentBlock{acp.ContentBlockText{Text: "continue"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "second prompt reconciled", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(events) == 3
+	})
+	mu.Lock()
+	gotEvents := slices.Clone(events)
+	mu.Unlock()
+	want := []string{"prompt:first@initial-model", "set:model=reconciled-model", "prompt:continue@reconciled-model"}
+	if !slices.Equal(gotEvents, want) {
+		t.Fatalf("events = %v, want %v", gotEvents, want)
 	}
 }

@@ -143,12 +143,23 @@ func (q *Queries) ListPublicEvents(ctx context.Context, ownerID string, sessionI
 }
 
 const listPublicRoots = `-- name: ListPublicRoots :many
-SELECT id, owner_id, kind, business_id, parent_id, root_id, runtime_id, read_only, title, state, error, created_at, updated_at, project_id, cwd, number, awaited, is_default, busy, queued FROM public_sessions
-WHERE owner_id = ?1 AND parent_id = ?2
-  AND (cwd = ?3 OR CAST(?3 AS TEXT) = '')
-  AND (id < ?4 AND updated_at = ?5
-    OR updated_at < ?5 OR CAST(?4 AS TEXT) = '')
-ORDER BY updated_at DESC, id DESC LIMIT ?6
+SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited, s.is_default, s.busy, s.queued,
+       CAST(coalesce(t.target_kind, '') AS TEXT) AS target_kind,
+       CAST(coalesce(b.id, '') AS TEXT) AS bot_id,
+       CAST(coalesce(b.name, '') AS TEXT) AS bot_name,
+       CAST(coalesce(t.machine_id, '') AS TEXT) AS machine_id,
+       CAST(coalesce(m.name, '') AS TEXT) AS machine_name,
+       CAST(coalesce(t.runtime, '') AS TEXT) AS runtime,
+       CAST(coalesce(t.requested_by, '') AS TEXT) AS requested_by
+FROM public_sessions s
+LEFT JOIN tasks t ON s.kind = 'task' AND t.id = s.business_id AND t.owner_id = s.owner_id
+LEFT JOIN machines m ON m.id = t.machine_id AND m.owner_id = s.owner_id
+LEFT JOIN bots b ON b.id = t.bot_id AND b.machine_id = t.machine_id
+WHERE s.owner_id = ?1 AND s.parent_id = ?2
+  AND (s.cwd = ?3 OR CAST(?3 AS TEXT) = '')
+  AND (s.id < ?4 AND s.updated_at = ?5
+    OR s.updated_at < ?5 OR CAST(?4 AS TEXT) = '')
+ORDER BY s.updated_at DESC, s.id DESC LIMIT ?6
 `
 
 type ListPublicRootsParams struct {
@@ -160,7 +171,18 @@ type ListPublicRootsParams struct {
 	PageSize int64
 }
 
-func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams) ([]PublicSession, error) {
+type ListPublicRootsRow struct {
+	PublicSession PublicSession
+	TargetKind    string
+	BotID         string
+	BotName       string
+	MachineID     string
+	MachineName   string
+	Runtime       string
+	RequestedBy   string
+}
+
+func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams) ([]ListPublicRootsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPublicRoots,
 		arg.OwnerID,
 		arg.ParentID,
@@ -173,30 +195,37 @@ func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PublicSession
+	var items []ListPublicRootsRow
 	for rows.Next() {
-		var i PublicSession
+		var i ListPublicRootsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.Kind,
-			&i.ObjectID,
-			&i.ParentID,
-			&i.RootID,
-			&i.RuntimeID,
-			&i.ReadOnly,
-			&i.Title,
-			&i.State,
-			&i.Error,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ProjectID,
-			&i.Cwd,
-			&i.Number,
-			&i.Awaited,
-			&i.IsDefault,
-			&i.Busy,
-			&i.Queued,
+			&i.PublicSession.ID,
+			&i.PublicSession.OwnerID,
+			&i.PublicSession.Kind,
+			&i.PublicSession.ObjectID,
+			&i.PublicSession.ParentID,
+			&i.PublicSession.RootID,
+			&i.PublicSession.RuntimeID,
+			&i.PublicSession.ReadOnly,
+			&i.PublicSession.Title,
+			&i.PublicSession.State,
+			&i.PublicSession.Error,
+			&i.PublicSession.CreatedAt,
+			&i.PublicSession.UpdatedAt,
+			&i.PublicSession.ProjectID,
+			&i.PublicSession.Cwd,
+			&i.PublicSession.Number,
+			&i.PublicSession.Awaited,
+			&i.PublicSession.IsDefault,
+			&i.PublicSession.Busy,
+			&i.PublicSession.Queued,
+			&i.TargetKind,
+			&i.BotID,
+			&i.BotName,
+			&i.MachineID,
+			&i.MachineName,
+			&i.Runtime,
+			&i.RequestedBy,
 		); err != nil {
 			return nil, err
 		}

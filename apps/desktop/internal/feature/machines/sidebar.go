@@ -90,7 +90,7 @@ func (p *Page) sideRow(m protocol.Machine, shown func(loc string) bool) {
 	if sub == "" {
 		sub = seen(m)
 	}
-	agentsCount := len(p.agentsOn(m.ID))
+	botsCount := len(p.botsOn(m.ID))
 	projectsCount := len(p.projectsOn(m.ID))
 	row := widget.SideRow("mac-"+m.ID, selected).Label(m.Name).Tooltip(m.Name).Style(
 		s.Height(s.Auto), s.MinHeight(42), s.Padding(6, 8), s.Align(s.Center),
@@ -108,7 +108,7 @@ func (p *Page) sideRow(m protocol.Machine, shown func(loc string) bool) {
 				theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
 			)
 		})
-		ui.Text(fmt.Sprintf("%da · %dp", agentsCount, projectsCount)).Style(
+		ui.Text(fmt.Sprintf("%db · %dp", botsCount, projectsCount)).Style(
 			theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
 		)
 	})

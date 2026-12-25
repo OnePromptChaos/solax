@@ -26,9 +26,18 @@ func ListTasks(c *gin.Context) {
 		middleware.Abort(c, err)
 		return
 	}
-	agents, projects := agentNames(c), projectNames(c)
+	machines, err := service.Machines(c.Request.Context(), a)
+	if err != nil {
+		middleware.Abort(c, err)
+		return
+	}
+	names := make(map[string]string, len(machines))
+	for _, m := range machines {
+		names[m.ID] = m.Name
+	}
+	bots, projects := botNames(c), projectNames(c)
 	reply(c, http.StatusOK, mapAll(js, func(j model.Task) protocol.Task {
-		return model.WireTask(j, agents[j.AgentID], projects[j.ProjectID])
+		return model.WireTask(j, bots[string(j.BotID)], names[j.MachineID], projects[j.ProjectID])
 	}), nil)
 }
 
@@ -45,9 +54,9 @@ func replyTask(c *gin.Context, code int, j model.Task, err error) {
 	reply(c, code, service.WireTask(c.Request.Context(), j), nil)
 }
 
-func agentNames(c *gin.Context) map[string]string {
+func botNames(c *gin.Context) map[string]string {
 	out := map[string]string{}
-	views, _ := service.Agents(c.Request.Context(), middleware.Actor(c))
+	views, _ := service.Bots(c.Request.Context(), middleware.Actor(c))
 	for _, v := range views {
 		out[v.ID] = v.Name
 	}

@@ -42,10 +42,20 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 			s.Align(s.Center), s.Gap(6), s.NoShrink(true),
 		).Children(func() {
 			sh.historyBtn(icon.ArrowLeft, "nav.back", func() bool {
+				if sh.activeGroup.Get() == groupEditor {
+					if rt := sh.editor.router.Get(); rt != nil && rt.CanGoBack() {
+						return true
+					}
+				}
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoBack()
 			})
 			sh.historyBtn(icon.ArrowRight, "nav.forward", func() bool {
+				if sh.activeGroup.Get() == groupEditor {
+					if rt := sh.editor.router.Get(); rt != nil && rt.CanGoForward() {
+						return true
+					}
+				}
 				rt := sh.main.Get()
 				return rt != nil && rt.CanGoForward()
 			})
@@ -100,18 +110,31 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 				}))
 			})
 
-			setBtn := widget.IconButton(
-				icon.Gear,
-				text.Tip(locales.Settings(), "settings.open"),
-				func() { sh.Run("settings.open") },
-			)
-			setBtn.Style(s.Dynamic(func() s.Attr {
-				pal := theme.For()
-				if mainPath() == route.Settings {
-					return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
-				}
-				return s.TextColor(pal.TextMuted)
-			}))
+			pendingMachines := ui.NewMemo(func() int {
+				_ = remRev.Get()
+				return sh.rem.PendingMachines()
+			})
+			ui.Box().Key("settings-btn-wrap").Style(s.NoShrink(true)).Children(func() {
+				setBtn := widget.IconButton(
+					icon.Gear,
+					text.Tip(locales.Settings(), "settings.open"),
+					func() { sh.Run("settings.open") },
+				)
+				setBtn.Style(s.Dynamic(func() s.Attr {
+					pal := theme.For()
+					if (sh.settingsOpen != nil && sh.settingsOpen()) || mainPath() == route.Settings {
+						return s.Of(s.Background(pal.RowSelected), s.TextColor(pal.Text))
+					}
+					return s.TextColor(pal.TextMuted)
+				}))
+				ui.Show(func() bool { return pendingMachines.Get() > 0 }, func() {
+					ui.Box().Key("settings-pending-dot").PassThrough(true).Style(
+						s.Position(s.Absolute), s.Top(4), s.Right(4),
+						s.Width(6), s.Height(6), s.Radius(3),
+						s.Background(theme.Attention),
+					)
+				})
+			})
 		})
 	})
 }

@@ -14,13 +14,14 @@ import (
 )
 
 const (
-	maxFrameSize = 8 << 20
-	maxRequests  = 256
+	maxFrameSize   = 8 << 20
+	maxRequests    = 256
+	writeQueueSize = 4096
 )
 
 type Peer struct {
-	readFrame  func() ([]byte, error)
-	writeFrame func([]byte) error
+	readFrame  func(context.Context) ([]byte, error)
+	writeFrame func(context.Context, []byte) error
 
 	started atomic.Bool
 	next    atomic.Int64
@@ -59,7 +60,7 @@ func NewPeer(r io.Reader, w io.Writer) *Peer {
 		}
 		return advance, frame, err
 	})
-	return newPeer(func() ([]byte, error) {
+	return newPeer(func(context.Context) ([]byte, error) {
 		if scanner.Scan() {
 			return scanner.Bytes(), nil
 		}
@@ -67,7 +68,7 @@ func NewPeer(r io.Reader, w io.Writer) *Peer {
 			return nil, err
 		}
 		return nil, io.EOF
-	}, func(data []byte) error {
+	}, func(_ context.Context, data []byte) error {
 		data = append(data, '\n')
 		n, err := w.Write(data)
 		if err == nil && n != len(data) {
@@ -77,11 +78,11 @@ func NewPeer(r io.Reader, w io.Writer) *Peer {
 	})
 }
 
-func newPeer(read func() ([]byte, error), write func([]byte) error) *Peer {
+func newPeer(read func(context.Context) ([]byte, error), write func(context.Context, []byte) error) *Peer {
 	life, stop := context.WithCancelCause(context.Background())
 	return &Peer{
 		readFrame: read, writeFrame: write, life: life, stop: stop,
-		writes:   make(chan frame, 2*maxRequests),
+		writes:   make(chan frame, writeQueueSize),
 		pending:  make(map[string]*pendingCall),
 		handlers: make(map[string]activeRequest),
 	}
@@ -153,7 +154,7 @@ func (p *Peer) Serve(ctx context.Context, handle func(context.Context, Message) 
 
 func (p *Peer) read(in chan<- Message) error {
 	for p.life.Err() == nil {
-		data, err := p.readFrame()
+		data, err := p.readFrame(p.life)
 		if err != nil {
 			return err
 		}
@@ -180,7 +181,7 @@ func (p *Peer) write() {
 		case <-p.life.Done():
 			return
 		case f := <-p.writes:
-			if err := p.writeFrame(f.data); err != nil {
+			if err := p.writeFrame(p.life, f.data); err != nil {
 				p.stop(err)
 				return
 			}
@@ -285,8 +286,8 @@ func (p *Peer) dispatch(ctx context.Context, m Message, handle func(context.Cont
 		}
 		p.mu.Lock()
 		delete(p.handlers, id)
-		p.enqueue(data, err)
 		p.mu.Unlock()
+		p.enqueue(data, err)
 	})
 }
 
@@ -360,6 +361,32 @@ func (p *Peer) Notify(method string, params any) error {
 		return err
 	}
 	return p.SendRaw(data)
+}
+
+func (p *Peer) NotifyAsync(method string, params any) error {
+	if params == nil {
+		params = struct{}{}
+	}
+	data, err := Notify(method, params)
+	if err != nil {
+		return err
+	}
+	return p.sendBlocking(data)
+}
+
+func (p *Peer) sendBlocking(data []byte) error {
+	if err := context.Cause(p.life); err != nil {
+		return err
+	}
+	if len(data) > maxFrameSize {
+		return errors.New("ACP frame exceeds 8 MiB")
+	}
+	select {
+	case p.writes <- frame{data: data}:
+		return nil
+	case <-p.life.Done():
+		return context.Cause(p.life)
+	}
 }
 
 func (p *Peer) SendRaw(data []byte) error {

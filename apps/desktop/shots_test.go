@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -28,183 +26,78 @@ func TestShots(t *testing.T) {
 	}
 	for _, dark := range []bool{true, false} {
 		shots := map[string]func(cn *connector){
-			"chat": func(cn *connector) { cn.sh.Replace(route.Chat) },
-			"chat-empty": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) { delete(s.Sessions, "ses_s") })
-			},
-			"chat-working": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					ses := s.Sessions["ses_s"]
-					ses.Events = append(ses.Events, remotetest.Event(5, time.Now(), protocol.UserMessage("m5", "give coder the README task")))
-					s.Sessions["ses_s"] = ses
-					s.Chats[0].Busy = true
-				})
-			},
-			"chat-model": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					sup := &s.Agents[1]
-					sup.Runtime, sup.Effort, sup.SessionID = protocol.KindClaude, "high", "ses_s"
-					ses := s.Sessions["ses_s"]
-					ses.Events = append(ses.Events,
-						remotetest.Event(5, time.Now(), protocol.ModelOption("claude-opus-5-5")),
-						remotetest.Event(6, time.Now(), protocol.Lifecycle{Kind: protocol.LifecycleStarted}.Update()))
-					s.Sessions["ses_s"] = ses
-				})
-			},
-			"chat-events": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					ses := s.Sessions["ses_s"]
-					remotetest.AddReport(&ses, "task", "tsk_3", "coder", "done", "")
-					remotetest.AddReport(&ses, "task", "tsk_2", "reviewer", "failed", "")
-					remotetest.AddReport(&ses, "workflow", "wfl_1", "fix-until-pass", "waiting", "The demo loop ran 3 rounds. Ship it?")
-					remotetest.AddReport(&ses, "workflow", "wfl_2", "update-and-review", "done", "")
-					remotetest.AddReport(&ses, "task", "tsk_1", "coder", "cancelled", "")
-					s.Sessions["ses_s"] = ses
-				})
-			},
-			"task": func(cn *connector) { cn.sh.Replace(route.Task("tsk_3")) },
-			"agents-task": func(cn *connector) {
-				cn.sh.Replace(route.Agents)
-				cn.sh.Replace(route.Task("tsk_3"))
-			},
-			"task-live": func(cn *connector) {
-				cn.sh.Replace(route.Task("tsk_1"))
+			"home":        func(cn *connector) { cn.sh.Replace(route.Home) },
+			"home-empty":  func(cn *connector) { seedSample(cn, func(s *remote.Snapshot) { s.Projects, s.Tasks = nil, nil }) },
+			"session-tab": func(cn *connector) { cn.sh.OpenSession("tsk_3") },
+			"session-direct": func(cn *connector) {
+				cn.sh.OpenSession("tsk_1")
 				seedSample(cn, liveSession(remotetest.LongSession(time.Now())))
 			},
-			"agents":          func(cn *connector) { cn.sh.Replace(route.Agents) },
-			"agent":           func(cn *connector) { cn.sh.Replace(route.Agent("a1")) },
-			"agent-new":       func(cn *connector) { cn.sh.Replace(route.Agents) },
-			"projects":        func(cn *connector) { cn.sh.Replace(route.Projects) },
-			"project-new":     func(cn *connector) { cn.sh.Replace(route.Projects) },
-			"project-managed": func(cn *connector) { cn.sh.Replace(route.Project("prj_3")) },
-			"machines":        func(cn *connector) { cn.sh.Replace(route.Machines) },
-			"machine":         func(cn *connector) { cn.sh.Replace(route.Machine("mac_1")) },
-			"project":         func(cn *connector) { cn.sh.Replace(route.Project("prj_1")) },
-			"settings":        func(cn *connector) { cn.sh.Replace(route.Settings) },
-			"workspace":       func(cn *connector) { cn.sh.Replace(route.Chat) },
-			"agent-filter":    func(cn *connector) { cn.sh.Replace(route.Chat) },
-			"session-config": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					models := []protocol.ModelInfo{
-						{ID: "zai/glm-5.4", Name: "GLM-5.4", Provider: "magpie"},
-						{ID: "google/gemini-4-neon", Name: "Gemini 4 Neon", Provider: "magpie"},
-						{ID: "openai-codex/gpt-6-astra", Name: "GPT-6 Astra", Provider: "openai-codex"},
-					}
-					for i := range s.Machines[0].Runtimes {
-						if s.Machines[0].Runtimes[i].Kind == protocol.KindPi {
-							s.Machines[0].Runtimes[i].Models = models
-						}
-					}
-					s.Agents[1].Model = "zai/glm-5.4"
-				})
+			"new-session":           func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
+			"new-session-picker":    func(cn *connector) { cn.sh.Open(route.NewSessionIn("prj_1")) },
+			"settings":              func(cn *connector) { cn.sh.Open(route.Settings) },
+			"settings-server":       func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsServer)) },
+			"settings-machines":     func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsMachines)) },
+			"settings-bots":         func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsBots)) },
+			"settings-projects":     func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"settings-projects-add": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsProjects)) },
+			"add-project":           func(cn *connector) { cn.sh.OpenSession("tsk_3") },
+			"settings-workflows": func(cn *connector) {
+				cn.sh.Open(route.SettingsSection(route.SettingsWorkflows))
 			},
-			"tasks-empty": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) { s.Tasks = nil })
-			},
-			"chat-unset": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					s.Agents, s.Chats = nil, nil
-					delete(s.Sessions, "ses_s")
-				})
-			},
-			"palette":       func(cn *connector) { cn.sh.Run("palette.open") },
-			"confirm":       func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
-			"workflows":     func(cn *connector) { cn.sh.Replace(route.Workflows) },
-			"workflow-run":  func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_1")) },
-			"workflow-done": func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
-			"workflow-live": func(cn *connector) {
-				cn.sh.Replace(route.Workflow("wfl_3"))
-				followSample(cn)
-			},
-			"workflow-live-rail": func(cn *connector) {
-				cn.sh.Replace(route.Workflow("wfl_2"))
-				followSample(cn)
-			},
-			"workflow-run-rail":      func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
-			"workflow-failed-rail":   func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_2")) },
-			"workflow-failed":        func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_4")) },
-			"workflow-start":         func(cn *connector) { cn.sh.Replace(route.Workflow("wfl_5")) },
-			"workflow-saved":         func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
-			"workflow-saved-wide":    func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
-			"workflow-saved-inspect": func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
-			"workflow-saved-rail":    func(cn *connector) { cn.sh.Replace(route.Workflow("fix-until-pass")) },
-			"workflow-pending": func(cn *connector) {
-				cn.sh.Replace(route.Chat)
-				seedSample(cn, func(s *remote.Snapshot) {
-					saved := s.Items["fix-until-pass"].Saved
-					now := time.Now()
-					w := protocol.Workflow{
-						ID: "wfl_6", Name: saved.Name, Title: saved.Name, RequestedBy: "super",
-						State: protocol.WorkflowPending, Source: saved.Source, Meta: saved.Meta,
-						Args:      json.RawMessage(`{"goal":"Add OAuth login","branch":"feat/oauth","maxRounds":3}`),
-						CreatedAt: now, UpdatedAt: now,
-					}
-					s.Workflows.Runs = append([]protocol.Workflow{w}, s.Workflows.Runs...)
-					s.Items[w.ID] = protocol.WorkflowItem{Run: &w}
-					ses := s.Sessions["ses_s"]
-					remotetest.AddReport(&ses, "workflow", w.ID, w.Title, "pending", "")
-					s.Sessions["ses_s"] = ses
-				})
-				cn.sh.Open(route.Workflow("wfl_6"))
-			},
-			"workbench-chats": func(cn *connector) {
-				cn.sh.ShowView("chats")
-				cn.sh.Open(route.Agent("a1"))
-				cn.sh.Open(route.Chat)
-				cn.sh.Open(route.Task("tsk_1"))
-			},
-			"workbench-agents": func(cn *connector) {
-				cn.sh.ShowView("agents")
-				cn.sh.Open(route.Agent("a1"))
-				cn.sh.Open(route.Task("tsk_1"))
-			},
-			"workbench-promoted": func(cn *connector) {
-				cn.sh.Run("sidebar.toggle")
-				cn.sh.OpenInTab(route.Task("tsk_1"))
-				cn.sh.Open(route.Workflow("wfl_1"))
-			},
-			"workbench-info": func(cn *connector) {
-				cn.sh.ShowView("chats")
-				cn.sh.Open(route.Chat)
+			"settings-archive": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsArchive)) },
+			"settings-search":  func(cn *connector) { cn.sh.Open(route.Settings) },
+			"workbench-tabs": func(cn *connector) {
+				cn.sh.OpenSession("tsk_3")
+				cn.sh.Open(route.SettingsSection(route.SettingsMachines))
 				cn.sh.Open(route.TaskInfo("tsk_3"))
 			},
+			"ui-tree-footer": func(cn *connector) {
+				seedSample(cn, func(s *remote.Snapshot) {
+					s.Projects = append(s.Projects,
+						protocol.Project{ID: "prj_4", Name: "biu-sdk", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/biu-sdk", Online: true},
+						protocol.Project{ID: "prj_5", Name: "biubiu-bench", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/biubiu-bench", Online: true},
+						protocol.Project{ID: "prj_6", Name: "cw1-home-work", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Path: "~/codes/cw1-home-work", Online: true},
+					)
+					s.Bots = append(s.Bots, protocol.Bot{
+						ID: "b_linus", Name: "linus", Runtime: protocol.KindClaude,
+						Model: "remote-magpie/baidu-qianfan/glm-5.4", Effort: "high",
+						Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", Online: true,
+					})
+					s.Tasks = append([]protocol.Task{{
+						ID: "tsk_long", Number: 9, TargetKind: protocol.TargetBot, BotID: "b_linus", Bot: "linus",
+						MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Runtime: protocol.KindClaude,
+						Project: "solax", ProjectID: "prj_1", WorkflowID: "wfl_1", RequestedBy: "workflow",
+						State: protocol.TaskDone, Title: "Check branch state", CreatedAt: time.Now().Add(-19 * time.Minute),
+					}}, s.Tasks...)
+				})
+				cn.sh.OpenSession("tsk_3")
+				cn.sh.Open(route.Task("tsk_long"))
+			},
+			"project":        func(cn *connector) { cn.sh.Open(route.Project("prj_1")) },
+			"bot":            func(cn *connector) { cn.sh.Open(route.Bot("b1")) },
+			"machine":        func(cn *connector) { cn.sh.Open(route.Machine("mac_1")) },
+			"workflow-run":   func(cn *connector) { cn.sh.Open(route.Workflow("wfl_1")) },
+			"workflow-saved": func(cn *connector) { cn.sh.Open(route.Workflow("fix-until-pass")) },
+			"palette":        func(cn *connector) { cn.sh.Run("palette.open") },
 		}
 		drive := map[string]func(*connector, *ui.Tester) error{
-			"task":        click(locales.ToolsUsed(2)),
-			"agent-new":   click(locales.NewAgent()),
-			"project-new": click(locales.NewProject()),
-			"confirm":     click(locales.WorkflowCancel()),
-			"workspace":   click("solax"),
-			"agent-filter": func(_ *connector, tt *ui.Tester) error {
-				if err := tt.Click(locales.SideFilterAgents()); err != nil {
+			"new-session-picker": func(_ *connector, tt *ui.Tester) error {
+				return tt.Click("claude · 2.1.0")
+			},
+			"settings-search": func(_ *connector, tt *ui.Tester) error {
+				if err := tt.Click(locales.SettingsSearchPlaceholder()); err != nil {
 					return err
 				}
-				tt.Frame()
-				return tt.Click("coder")
+				tt.Type("bots")
+				return nil
 			},
-			"session-config": click("zai/glm-5.4"),
-
-			"workflow-live-rail":   railThen(route.Workflow("wfl_3")),
-			"workflow-run-rail":    railThen(route.Workflow("wfl_1")),
-			"workflow-failed-rail": railThen(route.Workflow("wfl_4")),
-			"workflow-saved-wide":  click(locales.WidenPanel()),
-			"workflow-saved-inspect": func(_ *connector, tt *ui.Tester) error {
-				if err := tt.Click(locales.WidenPanel()); err != nil {
-					return err
-				}
-				tt.Advance(time.Second)
-				tt.Frame()
-				return tt.Click("Review diff")
+			"add-project": func(_ *connector, tt *ui.Tester) error {
+				return tt.Click(locales.ProjectAddOn("AustiedeMacBook-Pro.local"))
 			},
-			"workflow-saved-rail": click(locales.WorkflowRail()),
-			"workflow-pending":    click(locales.WidenPanel()),
+			"settings-projects-add": func(_ *connector, tt *ui.Tester) error {
+				return tt.Click(locales.NewProject())
+			},
 		}
 		for page, setup := range shots {
 			cn := sampleConnector(t)
@@ -230,20 +123,6 @@ func TestShots(t *testing.T) {
 	}
 }
 
-func click(label string) func(*connector, *ui.Tester) error {
-	return func(_ *connector, tt *ui.Tester) error { return tt.Click(label) }
-}
-
-func railThen(loc string) func(*connector, *ui.Tester) error {
-	return func(cn *connector, tt *ui.Tester) error {
-		if err := tt.Click(locales.WorkflowRail()); err != nil {
-			return err
-		}
-		cn.sh.Replace(loc)
-		return nil
-	}
-}
-
 func writePNG(t *testing.T, path string, tt *ui.Tester) {
 	t.Helper()
 	f, err := os.Create(path)
@@ -254,10 +133,6 @@ func writePNG(t *testing.T, path string, tt *ui.Tester) {
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func followSample(cn *connector) {
-	seedSample(cn, liveSession([]protocol.Event{remotetest.Event(1, time.Now(), remotetest.Bash("t1", "go test ./internal/auth/...", acp.ToolCallStatusInProgress))}))
 }
 
 func liveSession(evs []protocol.Event) func(*remote.Snapshot) {

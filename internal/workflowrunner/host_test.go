@@ -35,7 +35,7 @@ func TestTaskKeysAndProgress(t *testing.T) {
 				t.Error(err)
 			}
 			want := fmt.Sprintf("task_057f2eee0730_%d", req.Seq)
-			if req.Key != want || req.Project != "repo" || req.Phase != "Test" || req.Loop != "fix" || req.Round != 2 || req.MaxRounds != 3 {
+			if req.Bot != "coder" || req.Key != want || req.Project != "repo" || req.Phase != "Test" || req.Loop != "fix" || req.Round != 2 || req.MaxRounds != 3 {
 				t.Errorf("dispatch = %+v, want key %s and progress", req, want)
 			}
 			return workflowrpc.Receipt{TaskID: req.Key, TaskSessionID: "task/" + req.Key}, nil
@@ -45,7 +45,7 @@ func TestTaskKeysAndProgress(t *testing.T) {
 				t.Error(err)
 			}
 			return workflowrpc.AwaitResult{Order: order.Add(1), Outcome: workflowrpc.TaskOutcome{
-				ID: req.StepKey, SessionID: "task/" + req.StepKey, Agent: "coder", State: protocol.TaskFailed, Error: "bad",
+				ID: req.StepKey, SessionID: "task/" + req.StepKey, Bot: "coder", State: protocol.TaskFailed, Error: "bad",
 			}}, nil
 		default:
 			t.Errorf("unexpected method %s", m.Method)
@@ -56,7 +56,7 @@ func TestTaskKeysAndProgress(t *testing.T) {
   wf.phase("Test");
   wf.round("fix", 2, 3);
   const first = await wf.task("coder", "run", {project: "repo", failOnError: false});
-  try { await wf.task("coder", "run", {project: "repo"}); }
+  try { await wf.task({ bot: "coder" }, "run", {project: "repo"}); }
   catch (e) { return [first.id, first.state, e.message]; }
 }`)
 	c.prompt()
@@ -70,7 +70,7 @@ func TestTaskKeysAndProgress(t *testing.T) {
 			t.Fatalf("log = %+v, %v, want %+v", got, err, want)
 		}
 	}
-	c.result(`["task_057f2eee0730_1","failed","task task_057f2eee0730_2 (agent coder) failed: bad"]`)
+	c.result(`["task_057f2eee0730_1","failed","task task_057f2eee0730_2 (coder) failed: bad"]`)
 }
 
 func TestAskForms(t *testing.T) {
@@ -151,7 +151,7 @@ func TestExecutionFailures(t *testing.T) {
 	}{
 		{"export async function run() {\n  throw new Error('stop');\n}", "script.ts:2", time.Now().UTC().Add(time.Minute)},
 		{"export const other = true", "must export", time.Now().UTC().Add(time.Minute)},
-		{"export async function run(wf) { return await wf.agents(); }", "deadline", time.Now().UTC().Add(-time.Second)},
+		{"export async function run(wf) { return await wf.bots(); }", "deadline", time.Now().UTC().Add(-time.Second)},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			c := connect(t, nil)
@@ -167,4 +167,41 @@ func TestExecutionFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDirectTaskKeys(t *testing.T) {
+	var order atomic.Int64
+	c := connect(t, func(_ context.Context, m acprpc.Message) (any, *acprpc.Error) {
+		switch m.Method {
+		case workflowrpc.Dispatch:
+			var req workflowrpc.DispatchRequest
+			if err := json.Unmarshal(m.Params, &req); err != nil {
+				t.Error(err)
+			}
+			if req.Bot != "" || req.Runtime != "claude" || req.Machine == "" {
+				t.Errorf("dispatch = %+v", req)
+			}
+			return workflowrpc.Receipt{TaskID: req.Key, TaskSessionID: "task/" + req.Key}, nil
+		case workflowrpc.Await:
+			var req workflowrpc.AwaitRequest
+			if err := json.Unmarshal(m.Params, &req); err != nil {
+				t.Error(err)
+			}
+			return workflowrpc.AwaitResult{Order: order.Add(1), Outcome: workflowrpc.TaskOutcome{
+				ID: req.StepKey, SessionID: "task/" + req.StepKey, TargetKind: protocol.TargetDirect, Runtime: "claude", State: protocol.TaskDone,
+			}}, nil
+		default:
+			t.Errorf("unexpected method %s", m.Method)
+			return nil, nil
+		}
+	})
+	c.open(`export async function run(wf) {
+  const a = await wf.task({ machine: "mac", runtime: "claude" }, "run");
+  const b = await wf.task({ runtime: "claude", machine: "mac" }, "run");
+  const c = await wf.task({ runtime: "claude", machine: "dev" }, "run");
+  return [a.id.slice(0, -1) === b.id.slice(0, -1), b.id.endsWith("_2"),
+          a.id !== c.id, c.id.endsWith("_1"), a.targetKind, b.runtime];
+}`)
+	c.prompt()
+	c.result(`[true,true,true,true,"direct","claude"]`)
 }

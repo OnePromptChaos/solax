@@ -34,6 +34,8 @@ func status(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, errs.ErrUnavailable):
 		return http.StatusServiceUnavailable
+	case errors.Is(err, errors.ErrUnsupported):
+		return http.StatusNotImplemented
 	default:
 		return http.StatusInternalServerError
 	}

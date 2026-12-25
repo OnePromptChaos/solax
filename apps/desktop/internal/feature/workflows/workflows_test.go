@@ -194,6 +194,23 @@ func TestMissing(t *testing.T) {
 	f.want(t, locales.WorkflowNotFound(), "wfl_9")
 }
 
+func TestArchiveWorkflowControls(t *testing.T) {
+	for _, state := range []protocol.WorkflowState{protocol.WorkflowWaiting, protocol.WorkflowCancelled, protocol.WorkflowPending, protocol.WorkflowFailed} {
+		t.Run(string(state), func(t *testing.T) {
+			snap := remotetest.Snapshot(time.Now())
+			w := snap.Items["wfl_1"].Run
+			w.State, w.RequestedBy, w.ParentSessionID = state, "super", "chat/old"
+			f := open(t, local.New("", nil), snap, route.Workflow(w.ID))
+			f.want(t, w.Title, locales.ParentSession())
+			for _, label := range []string{locales.WorkflowCancel(), locales.WorkflowAnswer(), locales.WorkflowApproveRun(), locales.WorkflowReject(), locales.WorkflowResumeRun(), locales.Dismiss()} {
+				if _, ok := f.tt.AccessNamed(label); ok {
+					t.Errorf("archived run exposes %q", label)
+				}
+			}
+		})
+	}
+}
+
 func TestCancel(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.click(t, locales.WorkflowCancel())
@@ -243,23 +260,19 @@ func TestSavedWorkflow(t *testing.T) {
 		locales.WorkflowRun(),
 	)
 
-	// Clicking a blueprint node opens the Step Flight-Card Inspector with schema fields and prompt.
 	f.click(t, "Review diff")
-	f.want(t, locales.WorkflowPromptLabel(), locales.WorkflowSchemaLabel(), "VERDICT", "pass", "issues", locales.WorkflowOpenAgent())
+	f.want(t, locales.WorkflowPromptLabel(), locales.WorkflowSchemaLabel(), "VERDICT", "pass", "issues", locales.WorkflowOpenBot())
 	f.click(t, locales.WorkflowClearFocus())
 	if f.tt.HasText(locales.WorkflowSchemaLabel()) {
 		t.Fatalf("inspector stayed open after clear: %q", f.tt.Texts())
 	}
 
-	// Switch to Rail view in Blueprint.
 	f.click(t, locales.WorkflowRail())
 	f.want(t, "Implement changes", "Apply fixes")
 	f.click(t, locales.WorkflowGraph())
 
-	// Scroll down to Launch Console & Script disclosure.
 	f.scrollY(700)
 
-	// Toggle raw Script disclosure.
 	if f.tt.HasText("export async function run") {
 		t.Fatalf("script should start collapsed")
 	}
@@ -267,7 +280,6 @@ func TestSavedWorkflow(t *testing.T) {
 	f.want(t, "export async function run")
 	f.click(t, locales.WorkflowScript())
 
-	// Switch args to JSON and test invalid JSON error reporting.
 	f.click(t, locales.WorkflowArgsJson())
 	f.click(t, argsField)
 	f.tt.Type("{not json")
@@ -276,7 +288,6 @@ func TestSavedWorkflow(t *testing.T) {
 		t.Fatalf("bad arguments: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
 	}
 
-	// Valid form launch attempts to call remote client.
 	f = openSample(t, loc)
 	f.scrollY(700)
 	f.click(t, locales.WorkflowRun())
@@ -304,13 +315,13 @@ func TestPendingWorkflowPreview(t *testing.T) {
 		ID:          "wfl_pending",
 		Name:        saved.Name,
 		Title:       saved.Name,
-		RequestedBy: "super",
-		State:       protocol.WorkflowPending,
-		Source:      saved.Source,
-		Args:        json.RawMessage(`{"goal":"add oauth","branch":"feat/oauth","maxRounds":3}`),
-		Meta:        saved.Meta,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		RequestedBy: "delegate", ParentSessionID: "task/tsk_1",
+		State:     protocol.WorkflowPending,
+		Source:    saved.Source,
+		Args:      json.RawMessage(`{"goal":"add oauth","branch":"feat/oauth","maxRounds":3}`),
+		Meta:      saved.Meta,
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	snap.Workflows.Runs = append([]protocol.Workflow{pending}, snap.Workflows.Runs...)
 	snap.Items[pending.ID] = protocol.WorkflowItem{Run: &pending}
@@ -323,7 +334,6 @@ func TestPendingWorkflowPreview(t *testing.T) {
 		locales.WorkflowApproveRun(), locales.WorkflowReject(),
 	)
 
-	// Pre-filled Super Agent arguments show in the smart form.
 	f.scrollY(700)
 	if a, ok := f.tt.AccessByRole(ui.RoleTextField, "goal"); !ok || a.Value != "add oauth" {
 		t.Fatalf("prefilled goal = (%q, %v), want add oauth", a.Value, ok)
@@ -332,7 +342,6 @@ func TestPendingWorkflowPreview(t *testing.T) {
 		t.Fatalf("prefilled branch = (%q, %v), want feat/oauth", a.Value, ok)
 	}
 
-	// Transitioning state from pending -> running switches seamlessly to live run view.
 	running := pending
 	running.State = protocol.WorkflowRunning
 	running.UpdatedAt = now.Add(time.Second)

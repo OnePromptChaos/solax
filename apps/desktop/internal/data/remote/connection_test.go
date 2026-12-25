@@ -13,7 +13,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestChildFollowsSuper(t *testing.T) {
+func TestArchiveReplaysReadOnlyChildren(t *testing.T) {
 	const root, child = "opaque-root", "opaque-child"
 	j := protocol.Task{ID: "code", RequestedBy: "super", TurnBy: "human", ChatID: "original", State: protocol.TaskRunning}
 	sv := newServer(t, func(sv *server) {
@@ -34,69 +34,144 @@ func TestChildFollowsSuper(t *testing.T) {
 		}
 	})
 	s, l, r := connected(t, sv)
-	if def, ok := s.DefaultChat(); !ok || def.ID != "original" || sv.count(acp.AgentMethodsSessionList) != 2 {
-		t.Fatalf("default from second page = %+v", def)
+	if len(s.Chats()) != 2 || sv.count(acp.AgentMethodsSessionList) != 2 {
+		t.Fatalf("missing archived chat on the second page: %+v", s.Chats())
 	}
-	if ch, ok := s.Chat("recent"); !ok || !ch.Busy || !ch.Queued {
-		t.Fatalf("chat list lost the current state: %+v", ch)
+	if ch, ok := s.Chat("recent"); !ok || ch.Busy || ch.Queued {
+		t.Fatalf("stale archive status: %+v", ch)
 	}
 	l.until("child history", func() bool { return len(s.TaskSession(j).Events) == 1 })
-	if access := s.TaskAccess(j); access.ViaSuper || !access.CanPrompt || !access.CanStop || access.CanClose {
-		t.Fatalf("unexpected child access %+v", access)
+	if access := s.TaskAccess(j); access != (TaskAccess{}) {
+		t.Fatalf("unexpected archive access %+v", access)
 	}
 	var replies []error
 	done := func(err error) { replies = append(replies, err) }
 	s.SendTask(j, "add a test", done)
-	l.until("prompt accepted", func() bool { return len(replies) == 1 })
 	s.InterruptTask(j, done)
-	l.until("child cancel", func() bool { return len(replies) == 2 })
 	s.CloseSession("chat", "original")
-	l.until("root closed", func() bool { return s.link.roots[root] == nil })
-	if len(r.errs) > 0 || replies[0] != nil || replies[1] != nil {
-		t.Fatalf("request errors %v, %v", r.errs, replies)
+	l.idle()
+	if len(replies) != 2 || replies[0] == nil || replies[1] == nil || len(r.errs) != 3 {
+		t.Fatalf("expected three denied mutations, got %v and %v", r.errs, replies)
 	}
 	sv.with(func() {
 		if len(sv.resumes) != 1 || sv.resumes[0].SessionID != root || sv.resumes[0].Cwd != "/super" {
 			t.Errorf("resumes %+v", sv.resumes)
 		}
-		if len(sv.prompts) != 1 || sv.prompts[0].SessionID != root {
-			t.Errorf("prompts %+v", sv.prompts)
-			return
-		}
-		target, ok, err := sv.prompts[0].Meta.Get[protocol.ACPTarget](protocol.ACPTargetKey)
-		if err != nil || !ok || target.SessionID != child {
-			t.Errorf("target %+v, %v", target, err)
-		}
-		if !slices.Equal(sv.stopped, []acp.SessionID{child}) || !slices.Equal(sv.closed, []acp.SessionID{root}) {
-			t.Errorf("cancels %v, closes %v", sv.stopped, sv.closed)
+		if len(sv.prompts)+len(sv.stopped)+len(sv.closed) != 0 {
+			t.Errorf("archive received writes: prompts %v, stops %v, closes %v", sv.prompts, sv.stopped, sv.closed)
 		}
 	})
-	j.WorkflowID = "nested"
-	if s.TaskAccess(j).CanPrompt {
-		t.Fatal("workflow task accepts direct input")
+}
+
+func TestChildFollowsProjectSession(t *testing.T) {
+	const root, child = "task/parent", "task/child"
+	parent := protocol.Task{ID: "parent", RequestedBy: "human", ProjectID: "pr", State: protocol.TaskDone}
+	j := protocol.Task{ID: "child", RequestedBy: "super", ParentSessionID: root, State: protocol.TaskRunning}
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Tasks = []protocol.Task{parent, j}
+		info := acp.SessionInfo{SessionID: root, Cwd: "/project"}
+		_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "task", ID: parent.ID, RootID: root, ProjectID: parent.ProjectID})
+		sv.snap.roots = []acp.SessionInfo{info}
+		var meta acp.Meta
+		_ = meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "task", ID: j.ID, ParentID: root, RootID: root})
+		sv.events[root] = []protocol.Event{
+			ev(0, acp.SessionUpdateSubagentUpdate{SessionID: child, Meta: optional.Of(meta),
+				Capabilities: optional.Of(acp.SubagentSessionCapabilities{Cancel: &acp.SessionCancelCapabilities{}})}),
+			ev(1, protocol.UserMessage("u", "review")),
+			inSession(child, ev(1, protocol.UserMessage("u", "check changes"))),
+			inSession(child, ev(0, acp.SessionUpdateReplayComplete{})),
+		}
+	})
+	s, l, r := connected(t, sv)
+	if got := s.TaskAccess(j); got != (TaskAccess{CanPrompt: true}) {
+		t.Fatalf("child access before replay = %+v", got)
+	}
+	l.until("child replay", func() bool { return s.TaskSession(j).MessageCount() == 1 })
+	if got := s.TaskAccess(j); got != (TaskAccess{CanPrompt: true, CanStop: true}) {
+		t.Fatalf("child access after replay = %+v", got)
+	}
+	if got := s.TaskSession(parent); len(got.Events) != 2 || protocol.Text(message(got.Events[1].Update).Content.Or(nil)) != "review" {
+		t.Fatalf("unexpected parent replay %+v", got)
+	}
+	var replies []error
+	done := func(err error) { replies = append(replies, err) }
+	s.SendTask(j, "run tests", done)
+	l.until("child prompt", func() bool { return len(replies) == 1 })
+	s.SendTask(parent, "summarize", done)
+	l.until("root prompt", func() bool { return len(replies) == 2 })
+	if len(r.errs) != 0 || replies[0] != nil || replies[1] != nil {
+		t.Fatalf("errors %v, replies %v", r.errs, replies)
+	}
+	sv.with(func() {
+		if len(sv.resumes) != 1 || sv.resumes[0].SessionID != root || sv.resumes[0].Cwd != "/project" || len(sv.prompts) != 2 {
+			t.Errorf("resumes %+v, prompts %+v", sv.resumes, sv.prompts)
+			return
+		}
+		for i, targetID := range []string{child, ""} {
+			req := sv.prompts[i]
+			target, ok, err := req.Meta.Get[protocol.ACPTarget](protocol.ACPTargetKey)
+			if req.SessionID != root || !ok || err != nil || target.SessionID != targetID {
+				t.Errorf("prompt %d = %+v, target = %+v, err = %v", i, req, target, err)
+			}
+		}
+	})
+}
+
+func TestProjectSessionAccess(t *testing.T) {
+	const root = "task/parent"
+	j := protocol.Task{ID: "child", RequestedBy: "delegate", ParentSessionID: root, ChatID: "old"}
+	w := protocol.Workflow{ID: "flow", ParentSessionID: root, ChatID: "old"}
+	s := New(newLoop(t).post)
+	s.Seed(Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{w}}})
+	s.link = newConnection()
+	if s.taskRoot(j) != root || s.workflowRoot(w) != root || !s.TaskAccess(j).CanPrompt || s.CanCancelWorkflow(w) {
+		t.Fatal("the explicit project parent did not take precedence")
+	}
+	step := protocol.Task{ID: "step", WorkflowID: w.ID, ParentSessionID: "workflow/flow", RequestedBy: "workflow"}
+	if s.taskRoot(step) != root || s.TaskAccess(step) != (TaskAccess{}) {
+		t.Fatal("a workflow step did not inherit its root and keep its access policy")
+	}
+	s.link.cancel["workflow/flow"] = true
+	if !s.CanCancelWorkflow(w) {
+		t.Fatal("cannot cancel an authorized child workflow")
+	}
+	s.data.objects[root] = protocol.ACPObject{Kind: "task", RootID: root, ReadOnly: true}
+	if s.TaskAccess(j) != (TaskAccess{}) || s.CanCancelWorkflow(w) {
+		t.Fatal("a read-only project session allowed a child operation")
+	}
+	s.data.objects[root] = protocol.ACPObject{Kind: "task", RootID: root}
+	s.data.bind("task/child", protocol.ACPObject{Kind: "task", ID: "child", ParentID: "workflow/flow", RootID: root})
+	if s.TaskAccess(j) != (TaskAccess{}) {
+		t.Fatal("the root accepted a prompt for an indirect child")
+	}
+	for _, by := range []string{"super", "delegate", "workflow"} {
+		if s.TaskAccess(protocol.Task{ID: "orphan", RequestedBy: by}) != (TaskAccess{}) {
+			t.Errorf("an orphan from %s has root access", by)
+		}
 	}
 }
 
 func TestPromptRetryAfterReconnect(t *testing.T) {
-	ch := protocol.Chat{ID: "c"}
+	j := protocol.Task{ID: "c", RequestedBy: "human"}
 	sv := newServer(t, func(sv *server) {
-		sv.snap.Chats = []protocol.Chat{ch}
-		sv.snap.Tasks = []protocol.Task{{ID: "old", State: protocol.TaskDone}}
+		sv.snap.Tasks = []protocol.Task{j, {ID: "old", State: protocol.TaskDone}}
 		sv.dropPrompt = true
-		sv.events["chat/c"] = []protocol.Event{chatEvent("c", "first", 1)}
+		sv.events["task/c"] = []protocol.Event{ev(1, protocol.UserMessage("first", "hi"))}
 	})
 	s, l, r := connected(t, sv)
-	l.until("first replay", func() bool { return s.ChatSession(ch).MessageCount() == 1 })
-	s.update(inSession("chat/c", ev(0, protocol.MessageChunk("a", "streaming"))))
+	l.until("first replay", func() bool { return s.TaskSession(j).MessageCount() == 1 })
+	s.update(inSession("task/c", ev(0, protocol.MessageChunk("a", "streaming"))))
 	var replies []error
-	send := func() { s.SendChat(ch, "retry", func(err error) { replies = append(replies, err) }) }
+	send := func() { s.SendTask(j, "retry", func(err error) { replies = append(replies, err) }) }
 	send()
 	l.until("connection loss", func() bool { return s.Conn().State == Disconnected && len(replies) == 1 })
-	if replies[0] == nil || len(s.ChatSession(ch).Live) > 0 {
+	if replies[0] == nil || len(s.TaskSession(j).Live) > 0 {
 		t.Fatal("lost prompt or transient stream survived disconnect")
 	}
-	sv.with(func() { sv.events["chat/c"] = append(sv.events["chat/c"], chatEvent("c", "second", 2)) })
-	l.until("replay after reconnect", func() bool { return s.ChatSession(ch).MessageCount() == 2 })
+	sv.with(func() {
+		sv.events["task/c"] = append(sv.events["task/c"], ev(2, protocol.AgentMessage("second", "ok")))
+	})
+	l.until("replay after reconnect", func() bool { return s.TaskSession(j).MessageCount() == 2 })
 	if calls := r.take(); !slices.Equal(calls, []string{"synced false"}) {
 		t.Fatalf("duplicate completion %v", calls)
 	}
@@ -153,10 +228,10 @@ func TestWorkflowSetupAndDispatch(t *testing.T) {
 
 func TestIndependentWorkflowForms(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
-		sv.snap.Workflows.Runs = []protocol.Workflow{{ID: "w", State: protocol.WorkflowWaiting, ChatID: "c"}}
+		sv.snap.Workflows.Runs = []protocol.Workflow{{ID: "w", State: protocol.WorkflowWaiting, ParentSessionID: "task/c", RequestedBy: "delegate"}}
 	})
 	s, l, r := connected(t, sv)
-	l.until("workflow attached to its chat", func() bool { return s.link.roots["chat/c"] != nil && s.link.roots["chat/c"].replay == nil })
+	l.until("workflow attached to its project session", func() bool { return s.link.roots["task/c"] != nil && s.link.roots["task/c"].replay == nil })
 	conn := sv.conn(t)
 	type response struct {
 		key string
@@ -270,6 +345,63 @@ func TestIndependentWorkflowForms(t *testing.T) {
 	}
 }
 
+func TestLiveUpdateBeforeChildReplayKeepsParentHistory(t *testing.T) {
+	const root, child = "task/parent", "task/child"
+	s := New(newLoop(t).post)
+	s.link = newConnection()
+	a := &attachment{replay: map[string]*history{}}
+	s.link.roots[root] = a
+	report := func(id, text string) acp.SessionUpdate {
+		return acp.SessionUpdateSessionMessage{
+			MessageID: acp.MessageID(id), SenderSessionID: optional.Of(acp.SessionID(child)),
+			Content: optional.Of([]acp.ContentBlock{acp.ContentBlockText{Text: text}}),
+		}
+	}
+	s.data.bind(child, protocol.ACPObject{Kind: "task", ID: "child", ParentID: root, RootID: root})
+	for _, event := range []protocol.Event{
+		inSession(root, ev(10, turnEnd)),
+		inSession(child, ev(5, protocol.AgentMessage("b", "follow-up"))),
+		inSession(root, ev(0, acp.SessionUpdateSubagentUpdate{SessionID: child})),
+		inSession(root, ev(1, protocol.UserMessage("u", "first prompt"))),
+		inSession(root, ev(7, report("r1", "first report"))),
+		inSession(child, ev(1, protocol.UserMessage("a", "delegated work"))),
+		inSession(child, ev(5, protocol.AgentMessage("b", "follow-up"))),
+		inSession(root, ev(0, acp.SessionUpdateReplayComplete{})),
+		inSession(child, ev(0, acp.SessionUpdateReplayComplete{})),
+		inSession(root, ev(11, report("r2", "second report"))),
+	} {
+		s.update(event)
+	}
+	if err := s.commitReplay(root, a); err != nil {
+		t.Fatal(err)
+	}
+	a.finish(nil)
+	if got := s.Session(root); got.MessageCount() != 3 || !slices.Equal(seqs(got.Events), []uint64{1, 0, 7, 10, 11}) {
+		t.Fatalf("lost parent history during replay: %+v", got.Events)
+	}
+	if got := s.Session(child); got.MessageCount() != 2 || !slices.Equal(seqs(got.Events), []uint64{1, 5}) {
+		t.Fatalf("lost or duplicated child events: %+v", got.Events)
+	}
+}
+
+func TestReplayPreservesStreamOrderAcrossReliableUpdates(t *testing.T) {
+	var h history
+	for _, e := range []protocol.Event{
+		ev(9, protocol.AgentMessage("finished", "done")),
+		ev(9, protocol.MessageChunk("live", "first")),
+		ev(0, turnStart),
+		ev(1, protocol.UserMessage("prompt", "work")),
+		ev(1, protocol.MessageChunk("live", " second")),
+		ev(9, protocol.AgentMessage("finished", "done")),
+		ev(0, acp.SessionUpdateReplayComplete{}),
+	} {
+		h.stageReplay(e)
+	}
+	if got := seqs(h.events); !slices.Equal(got, []uint64{1, 9, 0, 9}) || h.streams()[1] != "first second" || h.upTo != 9 {
+		t.Fatalf("replay = %v, streams = %v, high = %d", got, h.streams(), h.upTo)
+	}
+}
+
 func TestNewChildAfterReplayMarker(t *testing.T) {
 	s := New(newLoop(t).post)
 	s.link = newConnection()
@@ -288,10 +420,11 @@ func TestNewChildAfterReplayMarker(t *testing.T) {
 	}
 }
 
-func TestChatCloseAndResume(t *testing.T) {
-	const root = "chat/c"
+func TestTaskCloseAndResume(t *testing.T) {
+	const root = "task/c"
+	j := protocol.Task{ID: "c", RequestedBy: "human"}
 	sv := newServer(t, func(sv *server) {
-		sv.snap.Chats = []protocol.Chat{{ID: "c", Busy: true, Queued: true}}
+		sv.snap.Tasks = []protocol.Task{j}
 		sv.events[root] = []protocol.Event{
 			ev(1, protocol.AgentMessage("m", "first")),
 			ev(2, acp.SessionUpdateToolCallUpdate{ToolCallID: "t", Status: optional.Of(acp.ToolCallStatusInProgress)}),
@@ -299,17 +432,12 @@ func TestChatCloseAndResume(t *testing.T) {
 		}
 	})
 	s, l, r := connected(t, sv)
-	ch, _ := s.Chat("c")
-	l.until("initial replay", func() bool { return s.ChatSession(ch).MessageCount() == 1 })
-	if ch, _ := s.Chat("c"); !ch.Busy || !ch.Queued {
-		t.Fatalf("lost busy state while a follow-up is queued: %+v", ch)
-	}
+	l.until("initial replay", func() bool { return s.TaskSession(j).MessageCount() == 1 })
 	s.update(inSession(root, ev(0, protocol.MessageChunk("live", "partial"))))
-	s.CloseSession("chat", ch.ID)
+	s.CloseSession("task", j.ID)
 	l.until("close", func() bool { return s.link.roots[root] == nil })
-	ch, _ = s.Chat("c")
-	if ses := s.ChatSession(ch); len(ses.Live) != 0 || ch.Busy || ch.Queued || ses.MessageCount() != 1 {
-		t.Fatalf("close kept work active or removed history: %+v %+v", ch, ses)
+	if ses := s.TaskSession(j); len(ses.Live) != 0 || ses.MessageCount() != 1 {
+		t.Fatalf("close kept work active or removed history: %+v", ses)
 	}
 	sv.with(func() {
 		sv.events[root] = []protocol.Event{
@@ -320,14 +448,14 @@ func TestChatCloseAndResume(t *testing.T) {
 		}
 	})
 	var done bool
-	s.SendChat(ch, "continue", func(err error) {
+	s.SendTask(j, "continue", func(err error) {
 		done = true
 		if err != nil {
 			t.Error(err)
 		}
 	})
 	l.until("reopen", func() bool { return done })
-	ses := s.ChatSession(ch)
+	ses := s.TaskSession(j)
 	if ses.MessageCount() != 2 || len(ses.Events) != 4 || sv.count(acp.AgentMethodsSessionResume) != 2 {
 		t.Fatalf("resume did not replace history: %+v", ses.Events)
 	}

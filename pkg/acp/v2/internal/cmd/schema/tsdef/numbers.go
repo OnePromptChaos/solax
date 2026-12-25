@@ -8,11 +8,6 @@ import (
 	"slices"
 )
 
-// ApplyNumericHints gives each number the Go integer type its Zod rule in
-// schema.Validators implies, walking every definition's type alongside its
-// rule. It reads only integer builders and bounds, not Zod's validation,
-// defaults or recovery. Every integer rule must reach a number: one the walk
-// cannot pair with its type fails, rather than leaving a float64 behind.
 func ApplyNumericHints(schema *Schema) error {
 	h := hinter{validators: schema.Validators, used: map[*Zod]bool{}}
 	for _, d := range schema.Types {
@@ -36,20 +31,15 @@ func ApplyNumericHints(schema *Schema) error {
 
 type hinter struct {
 	validators map[string]*Zod
-	used       map[*Zod]bool // integer rules a number took its type from
+	used       map[*Zod]bool
 }
 
-// hint pairs t with z. A reference on either side is its own definition's
-// walk, so it ends here.
 func (h hinter) hint(t *Type, z *Zod) {
 	if t.Kind == KindRef || z.Kind == "ref" {
 		return
 	}
 	switch t.Kind {
 	case KindUnion, KindIntersection:
-		// z.union([...]) members align positionally with the TypeScript union.
-		// A null alternative the Zod rule expresses as .nullable() instead
-		// has no member there.
 		if u := unwrapZod(z); t.Kind == KindUnion && u.Kind == "union" {
 			members := t.Members
 			if len(u.Members) != len(members) {
@@ -89,7 +79,6 @@ func (h hinter) hint(t *Type, z *Zod) {
 	}
 }
 
-// number reads the integer builder and bounds wrapped around z's base rule.
 func (h hinter) number(t *Type, z *Zod) {
 	var integer *Zod
 	low, high := math.Inf(-1), math.Inf(1)
@@ -115,8 +104,6 @@ func (h hinter) number(t *Type, z *Zod) {
 	t.Number = integerType(low, high)
 }
 
-// integerType is the narrowest of the Go types the generator uses that holds
-// every integer in [low, high].
 func integerType(low, high float64) string {
 	switch {
 	case low >= 0 && high <= math.MaxUint16:
@@ -131,8 +118,6 @@ func integerType(low, high float64) string {
 	return "int64"
 }
 
-// unwrapZod returns the rule the wrappers around z (optional, nullable,
-// defaults, recovery, bounds) apply to.
 func unwrapZod(z *Zod) *Zod {
 	for z.Inner != nil && z.Kind != "array" && z.Kind != "skipArray" && z.Kind != "record" {
 		z = z.Inner
@@ -140,9 +125,6 @@ func unwrapZod(z *Zod) *Zod {
 	return z
 }
 
-// reachable returns the rules of the given kinds z is built from through
-// wrappers, intersections and unions. It crosses no reference and no other
-// container, whose contents describe another value.
 func reachable(z *Zod, kinds ...string) []*Zod {
 	if slices.Contains(kinds, z.Kind) {
 		return []*Zod{z}
@@ -158,7 +140,6 @@ func reachable(z *Zod, kinds ...string) []*Zod {
 	return out
 }
 
-// walkZod calls visit on z and every rule nested in it.
 func walkZod(z *Zod, visit func(*Zod)) {
 	visit(z)
 	for _, c := range z.Children() {

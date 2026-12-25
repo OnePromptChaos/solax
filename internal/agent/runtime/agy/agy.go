@@ -65,12 +65,19 @@ var terminalCommands = []command.Command{
 }
 
 type Config struct {
-	Binary   string
-	StateDir string
+	Binary           string
+	StateDir         string
+	Env              proc.Env
+	TitleLookup      func(ctx context.Context, conversationID string) (string, error)
+	TitleRetryDelays []time.Duration
 }
 
+var defaultTitleRetryDelays = []time.Duration{0, 2 * time.Second, 6 * time.Second}
+
 type Runtime struct {
-	cfg Config
+	cfg     Config
+	catMu   sync.RWMutex
+	catalog agyModelCatalog
 }
 
 func New(cfg Config) *Runtime {
@@ -86,11 +93,21 @@ func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	cat := discoverModelCatalog(ctx, d.cfg.Binary, d.cfg.Env)
+	d.catMu.Lock()
+	d.catalog = cat
+	d.catMu.Unlock()
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: cat.models}, nil
+}
+
+func (d *Runtime) modelCatalog() agyModelCatalog {
+	d.catMu.RLock()
+	defer d.catMu.RUnlock()
+	return d.catalog
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -111,16 +128,33 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	dec.SessionID = resumeID
 	dec.Run = agent.NewRun()
 
+	lookup := d.cfg.TitleLookup
+	if lookup == nil {
+		lookup = lookupConversationTitle
+	}
+	delays := d.cfg.TitleRetryDelays
+	if len(delays) == 0 {
+		delays = defaultTitleRetryDelays
+	}
+
+	cat := d.modelCatalog()
 	s := &session{
-		binary:  d.cfg.Binary,
-		spec:    spec,
-		roleDir: roleDir,
-		tempDir: tempDir,
-		em:      proc.NewEmitter(spec.SessionID),
-		log:     logw,
-		ref:     protocol.SessionRef{Kind: protocol.KindAgy, NativeID: resumeID},
-		dec:     dec,
-		seen:    map[string]bool{},
+		binary:           d.cfg.Binary,
+		baseEnv:          d.cfg.Env,
+		spec:             spec,
+		catalog:          cat,
+		roleDir:          roleDir,
+		tempDir:          tempDir,
+		em:               proc.NewEmitter(spec.SessionID),
+		log:              logw,
+		titleLookup:      lookup,
+		titleRetryDelays: delays,
+		ref:              protocol.SessionRef{Kind: protocol.KindAgy, NativeID: resumeID},
+		dec:              dec,
+		seen:             map[string]bool{},
+	}
+	dec.NormalizeModel = func(raw string) (string, string) {
+		return cat.normalizeReported(raw, s.spec.Model)
 	}
 	s.mu.Lock()
 	if err := s.spawnLocked(resumeID); err != nil {
@@ -133,17 +167,25 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if e := spec.EffortValue(); e != "" {
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(spec.Model, e)))
 	}
+	if resumeID != "" {
+		s.startTitleLookupLocked(resumeID)
+	}
 	s.mu.Unlock()
 	return s, nil
 }
 
 type session struct {
-	binary  string
-	spec    agent.SessionSpec
-	roleDir string
-	tempDir string
-	em      *proc.Emitter
-	log     io.Writer
+	binary           string
+	baseEnv          proc.Env
+	spec             agent.SessionSpec
+	catalog          agyModelCatalog
+	roleDir          string
+	tempDir          string
+	em               *proc.Emitter
+	log              io.Writer
+	titleLookup      func(ctx context.Context, conversationID string) (string, error)
+	titleRetryDelays []time.Duration
+	bgWG             sync.WaitGroup
 
 	mu                  sync.Mutex
 	p                   *proc.Proc
@@ -153,6 +195,10 @@ type session struct {
 	inputAfterInterrupt bool
 	needsRespawn        bool
 	closing             bool
+	titleChecking       bool
+	titleDone           bool
+	titleGen            uint64
+	titleCancel         context.CancelFunc
 	ref                 protocol.SessionRef
 	dec                 *Decoder
 	seen                map[string]bool
@@ -170,16 +216,17 @@ func (s *session) Events() <-chan protocol.Event { return s.em.Events() }
 func (s *session) Emitted() uint64               { return s.em.Emitted() }
 
 func (s *session) spawnLocked(resumeID string) error {
-	args, err := buildArgs(s.spec, s.roleDir, resumeID)
+	args, err := buildArgsWithCatalog(s.spec, s.catalog, s.roleDir, resumeID)
 	if err != nil {
 		return err
 	}
 	p, err := proc.Start(proc.Config{
-		Binary: s.binary,
-		Args:   args,
-		Dir:    s.spec.Dir,
-		Env:    s.spec.Env,
-		Stderr: s.log,
+		Binary:  s.binary,
+		Args:    args,
+		Dir:     s.spec.Dir,
+		BaseEnv: s.baseEnv,
+		Env:     s.spec.Env,
+		Stderr:  s.log,
 	})
 	if err != nil {
 		return err
@@ -194,6 +241,10 @@ func (s *session) spawnLocked(resumeID string) error {
 }
 
 func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, error) {
+	return buildArgsWithCatalog(spec, agyModelCatalog{}, roleDir, resumeID)
+}
+
+func buildArgsWithCatalog(spec agent.SessionSpec, cat agyModelCatalog, roleDir, resumeID string) ([]string, error) {
 	settings := map[string]any{
 		"artifactReviewPolicy": "always-proceed",
 		"notifications":        false,
@@ -223,11 +274,12 @@ func buildArgs(spec agent.SessionSpec, roleDir, resumeID string) ([]string, erro
 	if resumeID != "" {
 		args = append(args, "--conversation", resumeID)
 	}
-	if spec.Model != "" {
-		args = append(args, "--model", spec.Model)
+	launchModel, launchEffort := cat.resolveLaunch(spec.Model, spec.EffortValue())
+	if launchModel != "" {
+		args = append(args, "--model", launchModel)
 	}
-	if e := spec.EffortValue(); e != "" {
-		args = append(args, "--effort", e)
+	if launchEffort != "" {
+		args = append(args, "--effort", launchEffort)
 	}
 	if roleDir != "" {
 		args = append(args, "--add-dir", roleDir)
@@ -333,7 +385,15 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	s.p, s.w = nil, nil
 	s.gen++
 	s.dec.ResetProcess()
+	s.dec.ResetTitle()
 	s.dec.SessionID = ""
+	s.titleGen++
+	s.titleDone = false
+	s.titleChecking = false
+	if s.titleCancel != nil {
+		s.titleCancel()
+		s.titleCancel = nil
+	}
 	s.ref = protocol.SessionRef{Kind: protocol.KindAgy}
 	if old != nil {
 		go func() { _ = old.Stop(context.WithoutCancel(ctx), 2*time.Second) }()
@@ -344,7 +404,6 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	}
 	s.em.Emit(agent.CommandStarted(call.ID, call.Input.Text())...)
 	s.em.Emit(append(agent.SessionReset(s.ref, model, s.dec.Commands()), agent.CommandEnded(call.ID))...)
-	// The next input can start a clean process. Publish the reset first.
 	return agent.Accepted{Handled: true}, nil
 }
 
@@ -362,9 +421,6 @@ func userMessage(in protocol.Input) map[string]any {
 	}
 }
 
-// SetConfig updates the model or effort for this session and recycles the
-// child process cleanly (immediately if idle, or right after the running turn
-// completes) so the next turn resumes with the new flags.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	value = strings.TrimSpace(value)
 	s.mu.Lock()
@@ -413,20 +469,91 @@ func (s *session) recycleLocked(ctx context.Context) {
 func (s *session) Close(ctx context.Context) error {
 	s.mu.Lock()
 	p := s.p
+	titleCancel := s.titleCancel
+	s.titleCancel = nil
+	emitExit := false
+	var ref protocol.SessionRef
 	if !s.closing {
 		s.closing = true
 		if p == nil {
-			s.em.Emit(agent.SessionExited(s.ref, 0, "closed"))
-			s.em.Close()
+			emitExit = true
+			ref = s.ref
 		}
 	}
 	s.mu.Unlock()
+	if titleCancel != nil {
+		titleCancel()
+	}
+	if emitExit {
+		s.bgWG.Wait()
+		s.em.Emit(agent.SessionExited(ref, 0, "closed"))
+		s.em.Close()
+	}
 	var err error
 	if p != nil {
 		err = p.Stop(ctx, 3*time.Second)
 	}
 	s.cleanupTemp()
 	return err
+}
+
+func (s *session) startTitleLookupLocked(convID string) {
+	if s.closing || s.titleDone || s.titleChecking || convID == "" || s.titleLookup == nil {
+		return
+	}
+	s.titleChecking = true
+	s.titleGen++
+	gen := s.titleGen
+	tctx, cancel := context.WithCancel(context.Background())
+	s.titleCancel = cancel
+	s.bgWG.Add(1)
+	go s.runTitleLookup(tctx, cancel, gen, convID)
+}
+
+func (s *session) runTitleLookup(ctx context.Context, cancel context.CancelFunc, gen uint64, convID string) {
+	defer s.bgWG.Done()
+	defer cancel()
+	defer func() {
+		s.mu.Lock()
+		if s.titleGen == gen {
+			s.titleChecking = false
+			s.titleCancel = nil
+		}
+		s.mu.Unlock()
+	}()
+
+	for _, delay := range s.titleRetryDelays {
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+		qctx, qcancel := context.WithTimeout(ctx, 2*time.Second)
+		title, err := s.titleLookup(qctx, convID)
+		qcancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil || strings.TrimSpace(title) == "" {
+			continue
+		}
+		s.mu.Lock()
+		if s.closing || s.titleGen != gen || s.ref.NativeID != convID {
+			s.mu.Unlock()
+			return
+		}
+		ev, emit := s.dec.NoteTitle(title)
+		s.titleDone = true
+		s.mu.Unlock()
+		if emit {
+			s.em.Emit(ev)
+		}
+		return
+	}
 }
 
 func (s *session) cleanupTemp() {
@@ -461,10 +588,22 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		if s.dec.SessionID != "" {
 			s.ref.NativeID = s.dec.SessionID
 		}
+		turnEnded := false
+		for _, ev := range evs {
+			if u, ok := ev.Update.(acp.SessionUpdateSessionInfoUpdate); ok && !u.Title.IsZero() {
+				s.titleDone = true
+			}
+			if _, ok := protocol.StateOf(ev.Update).(acp.StateUpdateIdle); ok {
+				turnEnded = true
+			}
+		}
 		if derr != nil {
 			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
 		} else {
 			s.em.Emit(evs...)
+		}
+		if turnEnded && s.ref.NativeID != "" {
+			s.startTitleLookupLocked(s.ref.NativeID)
 		}
 		if s.needsRespawn && !s.dec.Busy() {
 			s.recycleLocked(context.Background())
@@ -499,12 +638,18 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		tail = append(tail, s.dec.AbortTurn("agent process exited")...)
 	}
 	ref := s.ref
+	titleCancel := s.titleCancel
+	s.titleCancel = nil
 	s.p, s.w = nil, nil
 	s.closing = true
 	reason := proc.LastLine(p.StderrTail())
+	s.mu.Unlock()
+	if titleCancel != nil {
+		titleCancel()
+	}
+	s.bgWG.Wait()
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, reason))...)
 	s.em.Close()
-	s.mu.Unlock()
 }
 
 func prepareRoleDir(sessionPath string, spec agent.SessionSpec) (roleDir, tempDir string, err error) {

@@ -18,7 +18,7 @@ func TestRoundTripKeepsAbsentNullAndValue(t *testing.T) {
 		if err := json.Unmarshal([]byte(want), &u); err != nil {
 			t.Fatal(err)
 		}
-		got, err := json.Marshal(u) // by value: the encoder must still find the pointer method
+		got, err := json.Marshal(u)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -74,7 +74,7 @@ func (o *Overlay) Reset() {
 }
 
 func (o *Overlay) items() []item {
-	return slices.Concat(o.taskItems(), o.actionItems(), o.agentItems())
+	return slices.Concat(o.taskItems(), o.projectItems(), o.actionItems(), o.settingsItems(), o.botItems())
 }
 
 func (o *Overlay) taskItems() []item {
@@ -84,9 +84,48 @@ func (o *Overlay) taskItems() []item {
 		j := &tasks[i]
 		id := j.ID
 		out = append(out, item{
-			group: locales.NavTasks(), title: j.Title,
-			detail: j.Label(j.Agent + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt)),
+			group: locales.NavChats(), title: j.Title,
+			detail: j.Label(o.rem.TaskTargetLabel(*j) + " · " + text.StateWord(string(j.State)) + " · " + text.Ago(j.CreatedAt)),
 			task:   j, run: func() { o.acts.Open(route.Task(id)) },
+		})
+	}
+	return out
+}
+
+func (o *Overlay) projectItems() []item {
+	var out []item
+	for _, pr := range o.rem.Projects() {
+		id := pr.ID
+		out = append(out, item{
+			group: locales.NavProjects(), title: pr.Name,
+			detail: pr.Machine + " · " + pr.Path, icon: icon.Folder,
+			run: func() { o.acts.Open(route.Project(id)) },
+		})
+	}
+	return out
+}
+
+func (o *Overlay) settingsItems() []item {
+	entries := []struct {
+		sec   string
+		title string
+		svg   *ui.SVG
+	}{
+		{route.SettingsAppearance, locales.Look(), icon.Sparkles},
+		{route.SettingsServer, locales.SettingsServerProfiles(), icon.Globe},
+		{route.SettingsMachines, locales.NavMachines(), icon.Machine},
+		{route.SettingsBots, locales.NavBots(), icon.Bot},
+		{route.SettingsProjects, locales.NavProjects(), icon.Folder},
+		{route.SettingsWorkflows, locales.NavWorkflows(), icon.Workflow},
+		{route.SettingsArchive, locales.ArchivedChats(), icon.Chat},
+	}
+	out := make([]item, 0, len(entries))
+	for _, e := range entries {
+		sec := e.sec
+		out = append(out, item{
+			group: locales.Settings(), title: locales.Settings() + ": " + e.title,
+			icon: e.svg,
+			run:  func() { o.acts.Open(route.SettingsSection(sec)) },
 		})
 	}
 	return out
@@ -109,16 +148,14 @@ func (o *Overlay) actionItems() []item {
 	return out
 }
 
-func (o *Overlay) agentItems() []item {
+func (o *Overlay) botItems() []item {
 	var out []item
-	for _, a := range o.rem.Agents() {
-		detail := string(a.Runtime) + " · " + a.Machine
-		if a.Role == "super" {
-			detail = locales.NavChat() + " · " + detail
-		}
+	for _, b := range o.rem.Bots() {
+		id := b.ID
+		detail := string(b.Runtime) + " · " + b.Machine
 		out = append(out, item{
-			group: locales.NavAgents(), title: a.Name, detail: detail, icon: icon.Runtime(a.Runtime),
-			run: func() { o.acts.Open(route.Agent(a.ID)) },
+			group: locales.NavBots(), title: b.Name, detail: detail, icon: icon.Runtime(b.Runtime),
+			run: func() { o.acts.Open(route.Bot(id)) },
 		})
 	}
 	return out

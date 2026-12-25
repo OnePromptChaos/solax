@@ -70,7 +70,7 @@ git diff -- 'pkg/acp/v2/*.gen.go'
 | `typescript/v2/zod.gen.ts` | Defaults, integer bounds, recovery, and unknown tags | [Rule parser](internal/cmd/schema/tsdef/zod.go), [rule generator](internal/cmd/schema/tsgen/zod.go), and [Go evaluator](internal/zod) |
 | `typescript/schema-deserialize.ts` | Changes to how the SDK handles malformed or missing data | The Go evaluator and reference cases. The generator does not translate this helper's implementation. |
 | `typescript/LICENSE` | License and attribution changes | Keep the upstream license with the snapshot |
-| [overrides.yaml](internal/cmd/schema/overrides.yaml) | Whether a patch distinguishes an omitted member, null, and a value | Add a three-state test. Use a numeric override only for a known integer width that Zod omits. |
+| [overrides.toml](internal/cmd/schema/overrides.toml) | Whether a patch distinguishes an omitted member, null, and a value | Add a three-state test. Use a numeric override only for a known integer width that Zod omits. |
 
 For example, a new tool patch field may clear a value on `null` and keep it when omitted. Check the upstream semantics, record the TypeScript field name under `tristate.v2` when needed, and test [MergeToolCall](../../protocol/tool.go) with an omitted field, `null`, and an explicit zero value. The optional Rust comparison test skips when its reference checkout is absent. It cannot detect new three-state fields in a normal checkout.
 

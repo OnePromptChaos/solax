@@ -46,19 +46,19 @@ func atomic_(t *testing.T, fn func(tx *Queries) error) {
 	}
 }
 
-func seed(t *testing.T) (Owner, Agent, Agent) {
+func seed(t *testing.T) (Owner, Bot, Bot) {
 	t.Helper()
 	ctx := context.Background()
 	o := Owner{ID: "own_1", CreatedAt: t0}
 	m := Machine{ID: "mch_1", OwnerID: o.ID, Name: "mac", State: MachineApproved, TokenHash: "h1"}
-	a := Agent{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: protocol.KindClaude}
-	b := Agent{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: protocol.KindCodex}
+	a := Bot{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: protocol.KindClaude}
+	b := Bot{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: protocol.KindCodex}
 	atomic_(t, func(tx *Queries) error {
 		return errors.Join(
 			tx.CreateOwner(ctx, o.ID, o.CreatedAt),
 			tx.SaveMachine(ctx, SaveMachineParams(m)),
-			tx.SaveAgent(ctx, SaveAgentParams(a)),
-			tx.SaveAgent(ctx, SaveAgentParams(b)),
+			tx.SaveBot(ctx, SaveBotParams(a)),
+			tx.SaveBot(ctx, SaveBotParams(b)),
 		)
 	})
 	return o, a, b
@@ -77,7 +77,7 @@ func TestOpenTwiceIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestAgentNameUpgrade(t *testing.T) {
+func TestBotNameUpgrade(t *testing.T) {
 	ctx := t.Context()
 	db := databaseAt(t, filepath.Join(t.TempDir(), "solax.db"), 31)
 	_, err := db.ExecContext(ctx, `
@@ -96,19 +96,19 @@ VALUES ('t','o','a1','s','review','done',?1,?1);`, t0)
 		t.Fatal(err)
 	}
 	q := New(db)
-	a, err := q.GetAgentByName(ctx, "m1", "coder")
+	a, err := q.GetBotByName(ctx, "m1", "coder")
 	if err != nil || a.ID != "a1" || a.Instructions != "Review the diff." || !a.CreatedAt.Equal(t0) {
-		t.Fatalf("migrated agent = %+v, %v", a, err)
+		t.Fatalf("migrated bot = %+v, %v", a, err)
 	}
 	if _, err := db.ExecContext(ctx, `
-INSERT INTO agents(id, machine_id, name, runtime) VALUES ('a2','m2','coder','pi');
-UPDATE agents SET deleted = 1 WHERE id = 'a1';
-INSERT INTO agents(id, machine_id, name, runtime) VALUES ('a3','m1','coder','pi');`); err != nil {
+INSERT INTO bots(id, machine_id, name, runtime) VALUES ('a2','m2','coder','pi');
+UPDATE bots SET deleted = 1 WHERE id = 'a1';
+INSERT INTO bots(id, machine_id, name, runtime) VALUES ('a3','m1','coder','pi');`); err != nil {
 		t.Fatal(err)
 	}
 	var count int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM tasks t JOIN sessions s ON s.id = t.session_id
-JOIN agents a ON a.id = s.agent_id AND a.id = t.agent_id WHERE t.id = 't' AND a.id = 'a1' AND a.deleted = 1`).Scan(&count); err != nil || count != 1 {
+JOIN bots a ON a.id = s.bot_id AND a.id = t.bot_id WHERE t.id = 't' AND a.id = 'a1' AND a.deleted = 1`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("historical task links = %d, %v", count, err)
 	}
 }
@@ -119,9 +119,9 @@ func TestTopology(t *testing.T) {
 	o, a, _ := seed(t)
 
 	err := Snapshot(ctx, func(tx *Queries) error {
-		got, err := tx.GetAgentByName(ctx, a.MachineID, "backend")
+		got, err := tx.GetBotByName(ctx, a.MachineID, "backend")
 		if err != nil || got.ID != a.ID || got.Runtime != protocol.KindClaude {
-			t.Fatalf("AgentByName = %+v, %v", got, err)
+			t.Fatalf("BotByName = %+v, %v", got, err)
 		}
 		if _, err := tx.GetMachine(ctx, "mch_x"); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("missing machine: %v", err)
@@ -137,10 +137,10 @@ func TestTopology(t *testing.T) {
 	}
 
 	err = Atomic(ctx, func(tx *Queries) error {
-		return tx.SaveAgent(ctx, SaveAgentParams{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: protocol.KindPi})
+		return tx.SaveBot(ctx, SaveBotParams{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: protocol.KindPi})
 	})
 	if !errors.Is(err, errs.ErrConflict) {
-		t.Fatalf("duplicate agent: %v", err)
+		t.Fatalf("duplicate bot: %v", err)
 	}
 
 	pending := Machine{ID: "mch_2", OwnerID: o.ID, Name: "pi", State: MachinePending, TokenHash: "h2",
@@ -246,12 +246,12 @@ func TestSessions(t *testing.T) {
 	open(t)
 	ctx := context.Background()
 	_, a, _ := seed(t)
-	ses := Session{ID: "ses_1", AgentID: a.ID, TaskID: "tsk_1", State: protocol.SessionIdle,
+	ses := Session{ID: "ses_1", TargetKind: protocol.TargetBot, BotID: OptionalID(a.ID), MachineID: a.MachineID, Runtime: a.Runtime, TaskID: "tsk_1", State: protocol.SessionIdle,
 		Ref: SessionRef{&protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "abc"}}, UpdatedAt: t0}
 	atomic_(t, func(tx *Queries) error { return tx.SaveSession(ctx, SaveSessionParams(ses)) })
 	err := Snapshot(ctx, func(tx *Queries) error {
 		got, err := tx.GetSession(ctx, ses.ID)
-		if err != nil || got.AgentID != a.ID || got.TaskID != "tsk_1" || got.Ref.SessionRef == nil || got.Ref.NativeID != "abc" {
+		if err != nil || string(got.BotID) != a.ID || got.TaskID != "tsk_1" || got.Ref.SessionRef == nil || got.Ref.NativeID != "abc" {
 			t.Fatalf("For = %+v, %v", got, err)
 		}
 		on, err := tx.ListSessionsOnMachine(ctx, "mch_1")
@@ -338,7 +338,7 @@ func TestMigrateDropsTasks(t *testing.T) {
 			t.Fatalf("messages = %+v, %v", msgs, err)
 		}
 		ses, err := tx.GetSession(ctx, "ses_1")
-		if err != nil || ses.AgentID != "agt_a" || ses.TaskID != "tsk_1" {
+		if err != nil || ses.BotID != "agt_a" || ses.TaskID != "tsk_1" {
 			t.Fatalf("session = %+v, %v", ses, err)
 		}
 		return nil
@@ -403,7 +403,7 @@ func TestNotesWaitForAWakingInput(t *testing.T) {
 		t.Fatalf("inputs = %+v, %v", ins, err)
 	}
 
-	j := Task{ID: "tsk_1", OwnerID: o.ID, AgentID: a.ID, SessionID: "ses_1", RequestedBy: AuthorSuper, TurnBy: AuthorSuper,
+	j := Task{ID: "tsk_1", OwnerID: o.ID, TargetKind: protocol.TargetBot, BotID: OptionalID(a.ID), MachineID: a.MachineID, Runtime: a.Runtime, SessionID: "ses_1", RequestedBy: AuthorSuper, TurnBy: AuthorSuper,
 		State: TaskQueued, CreatedAt: t0, UpdatedAt: t0}
 	atomic_(t, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
 	j.TurnBy = AuthorHuman

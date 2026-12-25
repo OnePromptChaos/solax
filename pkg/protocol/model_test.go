@@ -68,6 +68,21 @@ func TestFindModelAndModelEfforts(t *testing.T) {
 	if got := ModelEfforts(KindPi, models, "zai/glm-5.4"); !slices.Equal(got, KindPi.EffortLevels()) {
 		t.Fatalf("ModelEfforts fallback = %v", got)
 	}
+	if got := OrderEfforts([]string{"high", "xhigh", "low", "medium", "custom"}); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "custom"}) {
+		t.Fatalf("OrderEfforts = %v", got)
+	}
+	if got, changed := ReconcileEffort(models, "gpt-6.3-astra", "high"); changed || got != "high" {
+		t.Fatalf("ReconcileEffort supported = (%q, %v)", got, changed)
+	}
+	if got, changed := ReconcileEffort(models, "gpt-6.3-astra", "xhigh"); !changed || got != "high" {
+		t.Fatalf("ReconcileEffort step down = (%q, %v), want (high, true)", got, changed)
+	}
+	if got, changed := ReconcileEffort(models, "gpt-6.3-astra", "minimal"); !changed || got != "low" {
+		t.Fatalf("ReconcileEffort floor = (%q, %v), want (low, true)", got, changed)
+	}
+	if got, changed := ReconcileEffort(models, "zai/glm-5.4", "xhigh"); changed || got != "xhigh" {
+		t.Fatalf("ReconcileEffort unrestricted = (%q, %v), want (xhigh, false)", got, changed)
+	}
 	opts := SessionConfigState{
 		Runtime: KindCodex,
 		Model:   "gpt-6.3-astra",

@@ -12,7 +12,7 @@ const (
 	PrefixOwner    = "own"
 	PrefixClient   = "cli"
 	PrefixMachine  = "mch"
-	PrefixAgent    = "agt"
+	PrefixBot      = "bot"
 	PrefixMessage  = "msg"
 	PrefixSession  = "ses"
 	PrefixTask     = "tsk"

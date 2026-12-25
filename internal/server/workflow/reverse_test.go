@@ -68,11 +68,11 @@ func TestReverseRejectsInvalidRequests(t *testing.T) {
 		code   acp.ErrorCode
 	}{
 		{"_solax/unknown", `{}`, acp.ErrorCodeMethodNotFound},
-		{workflowrpc.Agents, `{"sessionId":"elsewhere","stepKey":"read","seq":1}`, acp.ErrorCodeResourceNotFound},
-		{workflowrpc.Agents, `{"sessionId":"runner","stepKey":"read","seq":1,"ownerId":"other"}`, acp.ErrorCodeInvalidParams},
-		{workflowrpc.Agents, `{"sessionId":"runner","stepKey":"read"}`, acp.ErrorCodeInvalidParams},
-		{workflowrpc.Dispatch, `{"sessionId":"runner","stepKey":" ","seq":1,"agent":"coder","prompt":"x"}`, acp.ErrorCodeInvalidParams},
-		{workflowrpc.Dispatch, `{"sessionId":"runner","stepKey":"x","seq":1,"agent":"coder","prompt":"x","schema":[]}`, acp.ErrorCodeInvalidParams},
+		{workflowrpc.Bots, `{"sessionId":"elsewhere","stepKey":"read","seq":1}`, acp.ErrorCodeResourceNotFound},
+		{workflowrpc.Bots, `{"sessionId":"runner","stepKey":"read","seq":1,"ownerId":"other"}`, acp.ErrorCodeInvalidParams},
+		{workflowrpc.Bots, `{"sessionId":"runner","stepKey":"read"}`, acp.ErrorCodeInvalidParams},
+		{workflowrpc.Dispatch, `{"sessionId":"runner","stepKey":" ","seq":1,"bot":"coder","prompt":"x"}`, acp.ErrorCodeInvalidParams},
+		{workflowrpc.Dispatch, `{"sessionId":"runner","stepKey":"x","seq":1,"bot":"coder","prompt":"x","schema":[]}`, acp.ErrorCodeInvalidParams},
 		{workflowrpc.Reply, `{"sessionId":"runner","stepKey":"x","seq":1,"taskId":"t","text":"x","project":"override"}`, acp.ErrorCodeInvalidParams},
 		{workflowrpc.Recall, `{"sessionId":"runner","stepKey":"x","seq":1,"id":"x","type":"account"}`, acp.ErrorCodeInvalidParams},
 		{workflowrpc.Await, `{"sessionId":"runner","stepKey":"unknown"}`, acp.ErrorCodeInvalidParams},
@@ -104,28 +104,28 @@ func TestReverseReadSnapshotAndOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"coder", "super"} {
-		if _, err := service.CreateAgent(ctx, actor, service.AgentSpec{Machine: m.ID, Name: name, Runtime: protocol.KindClaude, Super: name == "super"}); err != nil {
+	for _, name := range []string{"coder", "planner"} {
+		if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: name, Runtime: protocol.KindClaude}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	p := workflowrpc.AgentsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "workers", Seq: 1}}
-	list := func() []workflowrpc.AgentInfo {
-		return reverseCall(t, rn, workflowrpc.Agents, p).(workflowrpc.AgentsResult).Agents
+	p := workflowrpc.BotsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "workers", Seq: 1}}
+	list := func() []workflowrpc.BotInfo {
+		return reverseCall(t, rn, workflowrpc.Bots, p).(workflowrpc.BotsResult).Bots
 	}
-	if a := list(); len(a) != 1 || a[0].Name != "coder" || a[0].ID == "" || a[0].MachineID != m.ID {
-		t.Fatalf("agents = %+v", a)
+	if a := list(); len(a) != 2 || a[0].Name != "coder" || a[1].Name != "planner" || a[0].ID == "" || a[0].MachineID != m.ID {
+		t.Fatalf("bots = %+v", a)
 	}
-	if _, err := service.CreateAgent(ctx, actor, service.AgentSpec{Machine: m.ID, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	p.Label = "new label"
-	if a := list(); len(a) != 1 || a[0].Name != "coder" {
-		t.Fatalf("saved agents = %+v", a)
+	if a := list(); len(a) != 2 || a[0].Name != "coder" || a[1].Name != "planner" {
+		t.Fatalf("saved bots = %+v", a)
 	}
 	p.Key, p.Seq = "new", 2
-	if a := list(); len(a) != 2 {
-		t.Fatalf("new agents = %+v", a)
+	if a := list(); len(a) != 3 {
+		t.Fatalf("new bots = %+v", a)
 	}
 	if err := model.Write.CreateOwner(ctx, "other", time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -156,10 +156,10 @@ func TestReverseTaskSlotsAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateAgent(ctx, a, service.AgentSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := service.CreateBot(ctx, a, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
-	p := workflowrpc.DispatchRequest{SessionID: "runner", Agent: "coder", Prompt: "work"}
+	p := workflowrpc.DispatchRequest{SessionID: "runner", Bot: "coder", Prompt: "work"}
 	var receipt workflowrpc.Receipt
 	for i := 1; i <= workflowrpc.MaxTasks; i++ {
 		p.Step = workflowrpc.Step{Key: fmt.Sprintf("task%d", i), Seq: i}
@@ -222,8 +222,8 @@ func TestReverseRestoredBudget(t *testing.T) {
 	err := model.Atomic(ctx, func(tx *model.Queries) error {
 		for i := 1; i <= workflowrpc.MaxSteps; i++ {
 			_, err := tx.ClaimStep(ctx, model.ClaimStepParams{
-				WorkflowID: rn.id, Key: fmt.Sprint(i), Kind: "agents", Seq: i, State: model.StepDone,
-				Fingerprint: workflowrpc.Fingerprint("agents", "[]"), OutputJSON: "[]",
+				WorkflowID: rn.id, Key: fmt.Sprint(i), Kind: "bots", Seq: i, State: model.StepDone,
+				Fingerprint: workflowrpc.Fingerprint("bots", "[]"), OutputJSON: "[]",
 			})
 			if err != nil {
 				return err
@@ -234,10 +234,10 @@ func TestReverseRestoredBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := workflowrpc.AgentsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "1", Seq: 1}}
-	reverseCall(t, rn, workflowrpc.Agents, p)
+	p := workflowrpc.BotsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "1", Seq: 1}}
+	reverseCall(t, rn, workflowrpc.Bots, p)
 	p.Key, p.Seq = "extra", workflowrpc.MaxSteps+1
-	call, err := acprpc.Request(2, workflowrpc.Agents, p)
+	call, err := acprpc.Request(2, workflowrpc.Bots, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestReverseRecordedFailureKeepsOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := workflowrpc.DispatchRequest{SessionID: "runner", Agent: "missing", Prompt: "work", Step: workflowrpc.Step{Key: "unit", Seq: 1}}
+	p := workflowrpc.DispatchRequest{SessionID: "runner", Bot: "missing", Prompt: "work", Step: workflowrpc.Step{Key: "unit", Seq: 1}}
 	call, err := acprpc.Request(1, workflowrpc.Dispatch, p)
 	if err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestReverseRecordedFailureKeepsOrder(t *testing.T) {
 		}
 	}
 	check()
-	if _, err := service.CreateAgent(ctx, actor, service.AgentSpec{Machine: m.ID, Name: "missing", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "missing", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	rn.w, err = service.BeginExecution(ctx, rn.id, rn.w.Generation)
@@ -366,8 +366,8 @@ func TestReverseRecordedFailureKeepsOrder(t *testing.T) {
 	if tasks, err := model.Read.ListWorkflowTasks(ctx, rn.id); err != nil || len(tasks) != 0 {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	res := reverseCall(t, rn, workflowrpc.Agents, workflowrpc.AgentsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "workers", Seq: 2}}).(workflowrpc.AgentsResult)
-	if res.Order != 2 || len(res.Agents) != 1 {
+	res := reverseCall(t, rn, workflowrpc.Bots, workflowrpc.BotsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "workers", Seq: 2}}).(workflowrpc.BotsResult)
+	if res.Order != 2 || len(res.Bots) != 1 {
 		t.Fatalf("workers = %+v", res)
 	}
 }

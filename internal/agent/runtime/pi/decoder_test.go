@@ -212,7 +212,6 @@ func TestInlineThoughtSplitsLeadText(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("events:\n%q\nwant:\n%q", got, want)
 	}
-	// Verify that retracted provisional updates explicitly clear content with null.
 	var clearedMsg, clearedThought bool
 	for _, e := range evs {
 		switch u := e.Update.(type) {
@@ -345,16 +344,12 @@ func TestExplicitThinkTagNeverLeaksToAgentMessage(t *testing.T) {
 
 	evs := decodeAll(t, d,
 		`{"type":"agent_start"}`,
-		// First message in session: explicit <think> split across chunks must NEVER emit agent_message for thinking.
 		start, textStart(0), delta(0, " \n<th"), delta(0, "ink>\nPlan"), delta(0, " step 1.\n</th"), delta(0, "ink>\n\nHel"), delta(0, "lo!"), textEnd(0, m1Full),
 		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m1Full)+`}],"stopReason":"stop"}}`,
-		// Second message: explicit <think> must NOT make subsequent normal messages stream as thought.
 		start, textStart(0), delta(0, "Plain reply "), delta(0, "without thinking."), textEnd(0, m2Full),
 		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m2Full)+`}],"stopReason":"stop"}}`,
-		// Third message: explicit <think> at contentIndex > 0 must also split cleanly.
 		start, textStart(1), delta(1, "<think>\nSecond block "), delta(1, "thought.</think>\nAfter tool."), textEnd(1, m3Full),
 		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":""},{"type":"text","text":`+strconv.Quote(m3Full)+`}],"stopReason":"stop"}}`,
-		// Fourth message: unclosed explicit <think> must remain agent_thought, never agent_message or turn answer.
 		start, textStart(0), delta(0, "<think>\nTruncated "), delta(0, "thought without close"), textEnd(0, m4Full),
 		`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
 		`{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":`+strconv.Quote(m4Full)+`}],"stopReason":"length"}}`,
@@ -378,5 +373,24 @@ func TestExplicitThinkTagNeverLeaksToAgentMessage(t *testing.T) {
 	end, ok := agenttest.End(evs[len(evs)-1]).(acp.IdleStateUpdateEndTurn)
 	if answer, _ := protocol.Answer(end); !ok || answer != "" {
 		t.Fatalf("end_turn answer for truncated <think> = %q (ok=%v), want empty", answer, ok)
+	}
+}
+
+func TestSessionInfoChangedTitle(t *testing.T) {
+	d := NewDecoder()
+	evs := decodeAll(t, d,
+		`{"type":"session_info_changed","name":"   "}`,
+		`{"type":"session_info_changed","name":"Refactor RPC router"}`,
+		`{"type":"session_info_changed","name":"Refactor RPC router"}`,
+		`{"type":"session_info_changed","name":"Refactor   RPC\trouter v2"}`,
+	)
+	if len(evs) != 2 {
+		t.Fatalf("events = %+v, want 2 title updates", evs)
+	}
+	if got := evs[0].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or(""); got != "Refactor RPC router" {
+		t.Fatalf("first title = %q", got)
+	}
+	if got := evs[1].Update.(acp.SessionUpdateSessionInfoUpdate).Title.Or(""); got != "Refactor RPC router v2" {
+		t.Fatalf("second title = %q", got)
 	}
 }

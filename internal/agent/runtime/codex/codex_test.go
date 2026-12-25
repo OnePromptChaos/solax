@@ -19,8 +19,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// startCommands reads the first events of s: the commands that s offers and
-// the start.
 func startCommands(t *testing.T, s agent.Session) []command.Command {
 	t.Helper()
 	e := <-s.Events()
@@ -741,6 +739,9 @@ while IFS= read -r line; do
       printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
       printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
       ;;
+    *)
+      [ -n "$id" ] && printf '{"id":%s,"error":{"code":-32601,"message":"method not found"}}\n' "$id"
+      ;;
   esac
 done
 `
@@ -781,7 +782,6 @@ done
 		}
 	}
 
-	// Clearing explicit model resumes the thread without "model".
 	got, err = cfg.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "xhigh" {
 		t.Fatalf("reset model = %+v, %v", got, err)
@@ -805,5 +805,354 @@ done
 	}
 	if resumeLine == "" || strings.Contains(resumeLine, `"model":`) {
 		t.Fatalf("thread/resume = %s, want thread/resume without model", resumeLine)
+	}
+}
+
+func TestThreadNameSyncOnResumeAndNotification(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"thread/resume"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1","model":"gpt-5.4","name":"Resumed Thread Title"}}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"thread/name/updated","params":{"threadId":"th_1","threadName":"Auto Renamed Thread"}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+    *)
+      [ -n "$id" ] && printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1", Dir: dir, Resume: &protocol.SessionRef{Kind: protocol.KindCodex, NativeID: "th_1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	var titles []string
+	for len(titles) < 1 {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for resumed thread title")
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("rename check", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				if want := []string{"Resumed Thread Title", "Auto Renamed Thread"}; !slices.Equal(titles, want) {
+					t.Fatalf("titles = %q, want %q", titles, want)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for turn end")
+		}
+	}
+}
+
+func TestSetConfigResetsUsingConfigReadDefaults(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	script := `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"config/read"'*)
+      printf '{"id":%s,"result":{"config":{"model":"default-model","model_provider":"magpie","model_reasoning_effort":"medium"}}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1"},"model":"default-model","modelProvider":"magpie","reasoningEffort":"medium"}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      n=$((n+1))
+      printf '{"id":%s,"result":{"turn":{"id":"turn_%d"}}}\n' "$id" "$n"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_%d","items":[],"status":"inProgress"}}}\n' "$n"
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_%d","items":[],"status":"completed"}}}\n' "$n"
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	if got, err := cfg.SetConfig(ctx, "model", "override-model"); err != nil || got.Model != "override-model" {
+		t.Fatalf("SetConfig(model, override) = (%+v, %v)", got, err)
+	}
+	if got, err := cfg.SetConfig(ctx, "effort", "xhigh"); err != nil || got.Effort != "xhigh" {
+		t.Fatalf("SetConfig(effort, xhigh) = (%+v, %v)", got, err)
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t1", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for !agenttest.TurnEnded(<-s.Events()) {
+	}
+
+	if got, err := cfg.SetConfig(ctx, "model", ""); err != nil || got.Model != "default-model" {
+		t.Fatalf("reset model = (%+v, %v), want default-model", got, err)
+	}
+	if got, err := cfg.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "medium" {
+		t.Fatalf("reset effort = (%+v, %v), want medium", got, err)
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t2", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	for !agenttest.TurnEnded(<-s.Events()) {
+	}
+
+	var turns []request
+	for _, r := range requests(t, logPath) {
+		if r.Method == "turn/start" {
+			turns = append(turns, r)
+		}
+	}
+	if len(turns) != 2 {
+		t.Fatalf("turn/start count = %d, want 2", len(turns))
+	}
+	if turns[0].Params["model"] != "override-model" || turns[0].Params["effort"] != "xhigh" {
+		t.Fatalf("turn 1 params = %v", turns[0].Params)
+	}
+	if turns[1].Params["model"] != "default-model" || turns[1].Params["effort"] != "medium" {
+		t.Fatalf("turn 2 params = %v, want model=default-model effort=medium", turns[1].Params)
+	}
+}
+
+func TestSetConfigForksToClearEffortWithoutDefault(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	script := `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"config/read"'*)
+      printf '{"id":%s,"result":{"config":{"model":"default-model","model_provider":"magpie"}}}\n' "$id"
+      ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_1","path":"/tmp/th_1"},"model":"default-model","modelProvider":"magpie"}}\n' "$id"
+      ;;
+    *'"method":"thread/fork"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_2","path":"/tmp/th_2"},"model":"default-model","modelProvider":"magpie"}}\n' "$id"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      n=$((n+1))
+      printf '{"id":%s,"result":{"turn":{"id":"turn_%d"}}}\n' "$id" "$n"
+      printf '{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_%d","items":[],"status":"inProgress"}}}\n' "$n"
+      printf '{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_%d","items":[],"status":"completed"}}}\n' "$n"
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	if _, err := cfg.SetConfig(ctx, "effort", "xhigh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t1", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for !agenttest.TurnEnded(<-s.Events()) {
+	}
+
+	if got, err := cfg.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "" {
+		t.Fatalf("reset effort = (%+v, %v), want empty effort", got, err)
+	}
+	if s.Ref().NativeID != "th_2" {
+		t.Fatalf("ref after fork = %+v, want NativeID th_2", s.Ref())
+	}
+
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t2", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	var sawUpdated bool
+	for {
+		e := <-s.Events()
+		if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleUpdated && l.Ref != nil && l.Ref.NativeID == "th_2" {
+			sawUpdated = true
+		}
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+	if !sawUpdated {
+		t.Fatal("missing LifecycleUpdated event for forked thread th_2")
+	}
+
+	var forkReq, lastTurn request
+	for _, r := range requests(t, logPath) {
+		switch r.Method {
+		case "thread/fork":
+			forkReq = r
+		case "turn/start":
+			lastTurn = r
+		}
+	}
+	if forkReq.Method == "" {
+		t.Fatal("expected thread/fork when clearing effort without config default")
+	}
+	if _, hasConfig := forkReq.Params["config"]; hasConfig {
+		t.Fatalf("thread/fork unexpectedly passed config: %v", forkReq.Params)
+	}
+	if lastTurn.Params["threadId"] != "th_2" {
+		t.Fatalf("turn 2 threadId = %v, want th_2", lastTurn.Params["threadId"])
+	}
+}
+
+func TestResumeAndSetConfigForkOnProviderMismatch(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "rpc.log")
+	providerFile := filepath.Join(dir, "provider.txt")
+	if err := os.WriteFile(providerFile, []byte("magpie"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "` + logPath + `"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  [ -z "$id" ] && continue
+  prov=$(cat "` + providerFile + `")
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+    *'"method":"config/read"'*)
+      printf '{"id":%s,"result":{"config":{"model":"remote-magpie/group/gpt-5.4","model_provider":"%s"}}}\n' "$id" "$prov"
+      ;;
+    *'"method":"thread/resume"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"th_openai","path":"/tmp/th_openai"},"model":"gpt-5.4","modelProvider":"openai"}}\n' "$id"
+      ;;
+    *'"method":"thread/fork"'*)
+      n=$((n+1))
+      printf '{"id":%s,"result":{"thread":{"id":"th_fork_%d","path":"/tmp/th_fork_%d"},"model":"remote-magpie/group/gpt-5.4","modelProvider":"%s"}}\n' "$id" "$n" "$n" "$prov"
+      ;;
+    *'"method":"skills/list"'*)
+      printf '{"id":%s,"result":{"data":[]}}\n' "$id"
+      ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"turn_1"}}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"th_fork_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}\n'
+      printf '{"method":"turn/completed","params":{"threadId":"th_fork_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}\n'
+      ;;
+    *)
+      printf '{"id":%s,"result":{}}\n' "$id"
+      ;;
+  esac
+done
+`
+	bin := filepath.Join(dir, "fakecodex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := New(Config{Binary: bin, StateDir: t.TempDir()}).Start(ctx, agent.SessionSpec{
+		SessionID: "ses_1",
+		Dir:       dir,
+		Model:     "remote-magpie/group/gpt-5.4",
+		Resume:    &protocol.SessionRef{Kind: protocol.KindCodex, NativeID: "th_openai"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if s.Ref().NativeID != "th_fork_1" {
+		t.Fatalf("ref after resume provider migration = %+v, want th_fork_1", s.Ref())
+	}
+
+	if err := os.WriteFile(providerFile, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.(agent.Configurable)
+	if _, err := cfg.SetConfig(ctx, "model", "other/model-x"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Ref().NativeID != "th_fork_2" {
+		t.Fatalf("ref after live provider migration = %+v, want th_fork_2", s.Ref())
+	}
+
+	var forks []request
+	for _, r := range requests(t, logPath) {
+		if r.Method == "thread/fork" {
+			forks = append(forks, r)
+		}
+	}
+	if len(forks) != 2 || forks[0].Params["modelProvider"] != "magpie" || forks[1].Params["modelProvider"] != "other" {
+		t.Fatalf("thread/fork calls = %+v, want [magpie, other]", forks)
 	}
 }

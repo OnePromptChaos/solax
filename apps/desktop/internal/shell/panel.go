@@ -4,25 +4,32 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
 type panel struct {
-	router *ui.Signal[*ui.Router]
-	shown  *ui.Signal[bool]
-	wide   *ui.Signal[bool]
-	gen    *ui.Signal[int]
+	router   *ui.Signal[*ui.Router]
+	shown    *ui.Signal[bool]
+	wide     *ui.Signal[bool]
+	gen      *ui.Signal[int]
+	lastFile *ui.Signal[string]
 }
 
 func newPanel() panel {
 	return panel{
-		router: ui.NewSignal[*ui.Router](nil),
-		shown:  ui.NewSignal(false),
-		wide:   ui.NewSignal(false),
-		gen:    ui.NewSignal(0),
+		router:   ui.NewSignal[*ui.Router](nil),
+		shown:    ui.NewSignal(false),
+		wide:     ui.NewSignal(false),
+		gen:      ui.NewSignal(0),
+		lastFile: ui.NewSignal(""),
 	}
 }
 
 func (p *panel) open(loc string) {
+	if pathOf(loc) == route.File {
+		p.lastFile.Set(loc)
+	}
 	if rt := p.router.Peek(); rt != nil {
 		cur := ui.Untrack(rt.Location)
 		if cur == loc {
@@ -62,6 +69,7 @@ func (p *panel) clear() {
 	p.router.Set(nil)
 	p.shown.Set(false)
 	p.wide.Set(false)
+	p.lastFile.Set("")
 }
 
 func (p *panel) location() (string, bool) {

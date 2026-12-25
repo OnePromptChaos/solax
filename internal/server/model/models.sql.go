@@ -16,7 +16,10 @@ type AcpDraft struct {
 	SessionID      string
 	Kind           string
 	Object         string
-	AgentID        string
+	TargetKind     protocol.TargetKind
+	BotID          string
+	MachineID      string
+	Runtime        protocol.Kind
 	ProjectID      string
 	WorkflowName   string
 	Source         string
@@ -41,12 +44,11 @@ type AcpPrompt struct {
 	ContentJSON    PromptBlocks
 }
 
-type Agent struct {
+type Bot struct {
 	ID            string
 	MachineID     string
 	Name          string
 	Runtime       protocol.Kind
-	Role          AgentRole
 	Model         string
 	Description   string
 	Options       Options
@@ -169,59 +171,69 @@ type SavedWorkflow struct {
 }
 
 type Session struct {
-	ID        string
-	AgentID   string
-	TaskID    string
-	State     protocol.SessionState
-	Ref       SessionRef
-	Live      bool
-	LastSeq   int64
-	UpdatedAt time.Time
-	Model     string
-	Effort    string
-	ModelSeq  int64
-	EffortSeq int64
+	ID         string
+	TargetKind protocol.TargetKind
+	BotID      OptionalID
+	MachineID  string
+	Runtime    protocol.Kind
+	TaskID     string
+	State      protocol.SessionState
+	Ref        SessionRef
+	Live       bool
+	LastSeq    int64
+	UpdatedAt  time.Time
+	Model      string
+	Effort     string
+	ModelSeq   int64
+	EffortSeq  int64
+	Closed     bool
+	TokenEpoch int64
 }
 
 type Task struct {
-	ID          string
-	OwnerID     string
-	AgentID     string
-	SessionID   string
-	RequestedBy AuthorKind
-	Title       string
-	Prompt      string
-	State       TaskState
-	Result      string
-	Error       string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	TurnBy      AuthorKind
-	WorkflowID  string
-	ProjectID   string
-	ChatID      string
-	Number      int
+	ID              string
+	OwnerID         string
+	TargetKind      protocol.TargetKind
+	BotID           OptionalID
+	MachineID       string
+	Runtime         protocol.Kind
+	SessionID       string
+	RequestedBy     AuthorKind
+	Title           string
+	Prompt          string
+	State           TaskState
+	Result          string
+	Error           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	TurnBy          AuthorKind
+	WorkflowID      string
+	ProjectID       string
+	ChatID          string
+	Number          int
+	ParentSessionID string
 }
 
 type Workflow struct {
-	ID          string
-	OwnerID     string
-	RequestedBy AuthorKind
-	Name        string
-	Title       string
-	Source      string
-	ArgsJSON    string
-	ResumeFrom  string
-	State       WorkflowState
-	Result      string
-	Error       string
-	Logs        string
-	LogSeq      int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	MetaJSON    string
-	ChatID      string
-	Generation  int64
+	ID              string
+	OwnerID         string
+	RequestedBy     AuthorKind
+	Name            string
+	Title           string
+	Source          string
+	ArgsJSON        string
+	ResumeFrom      string
+	State           WorkflowState
+	Result          string
+	Error           string
+	Logs            string
+	LogSeq          int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	MetaJSON        string
+	ChatID          string
+	Generation      int64
+	ParentSessionID string
 }
 
 type WorkflowStep struct {

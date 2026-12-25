@@ -73,7 +73,7 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 		e.value.Run.UpdatedAt = w.UpdatedAt
 	}
 	d.markItem(w.ID)
-	if w.State == protocol.WorkflowWaiting {
+	if w.State == protocol.WorkflowWaiting && !s.WorkflowReadOnly(w) {
 		s.openWorkflow(w)
 	}
 	if w.Name != "" {
@@ -81,7 +81,7 @@ func (s *State) UpsertWorkflow(w protocol.Workflow) {
 	}
 	s.changed()
 	s.notify()
-	if !found && w.State == protocol.WorkflowPending && s.OnRunPending != nil {
+	if !found && w.State == protocol.WorkflowPending && !s.WorkflowReadOnly(w) && s.OnRunPending != nil {
 		s.OnRunPending(w)
 	}
 }
@@ -142,8 +142,8 @@ func (s *State) workflowRoot(w protocol.Workflow) string {
 	if obj := s.data.objects[id]; obj.RootID != "" {
 		return obj.RootID
 	}
-	if w.ChatID != "" {
-		return s.publicID("chat", w.ChatID)
+	if parent := s.parentSession(w.ParentSessionID, w.ChatID); parent != "" {
+		return parent
 	}
 	return id
 }
@@ -152,10 +152,16 @@ func (s *State) openWorkflow(w protocol.Workflow) {
 	s.selectSession("workflow", w.ID, s.workflowRoot(w), "")
 }
 
+func (s *State) WorkflowReadOnly(w protocol.Workflow) bool {
+	id := s.publicID("workflow", w.ID)
+	return s.readOnlySession(id) || s.readOnlySession(s.workflowRoot(w)) || w.RequestedBy == "super" && w.ParentSessionID == ""
+}
+
 func (s *State) CanCancelWorkflow(w protocol.Workflow) bool {
 	id := s.publicID("workflow", w.ID)
-	if s.data.objects[id].ReadOnly {
+	if s.WorkflowReadOnly(w) {
 		return false
 	}
-	return s.workflowRoot(w) == id || s.link != nil && s.link.cancel[id]
+	root := s.workflowRoot(w)
+	return root == id || s.link != nil && s.link.cancel[id]
 }

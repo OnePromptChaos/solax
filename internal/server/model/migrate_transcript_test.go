@@ -26,7 +26,7 @@ INSERT INTO workflows(id, owner_id, requested_by, chat_id, source, state, error,
 VALUES ('w','o','super','c','script','failed','Workflow error',?1,?1),
        ('direct','o','human','','script','running','',?1,?1);
 UPDATE workflows SET state = 'done', result = '{"status":"ready"}' WHERE id = 'direct';
-INSERT INTO acp_drafts(owner_id, session_id, kind, object_id, created_at) VALUES ('o','task/d','task','d',?1);
+INSERT INTO acp_drafts(owner_id, session_id, kind, object_id, agent_id, created_at) VALUES ('o','task/d','task','d','a',?1);
 INSERT INTO inputs(id, session_id, message_id, text, created_at, system, batch)
 VALUES ('h','super','human','Hello',?1,0,'h'),('note','super','','Private reminder',?1,1,'note'),
        ('one','direct','','One',?1,0,'one'), ('two','direct','','Two',?1,0,'one');
@@ -81,7 +81,7 @@ VALUES ('o','task/direct','first','digest','one','One',?1), ('o','task/direct','
 		}
 	}
 	draft, err := q.GetACPDraft(ctx, "o", "task/d")
-	if err != nil || draft.ActorKind != AuthorHuman || draft.ActorSessionID != "" {
+	if err != nil || draft.BotID != "a" || draft.ActorKind != AuthorHuman || draft.ActorSessionID != "" {
 		t.Fatalf("legacy draft = %+v, %v", draft, err)
 	}
 	chat, err := q.ListPublicEvents(ctx, "o", "chat/c", 0)

@@ -3,45 +3,100 @@ info:
   title: Solax API
   version: 0.0.0
   description: >
-    HTTP and WebSocket endpoints of the Solax server. The Go source of truth for the shapes is
-    pkg/protocol. Schemas are added with the implementation.
+    The Solax server provides HTTP and WebSocket endpoints.
+    The Go types in pkg/protocol define the message formats.
 
-    Task routes need a client token or the Super Agent token; a plain worker
-    agent token gets 403.
+    Migration 0036 stores target_kind, machine_id, and runtime for each task
+    and session. A direct task has target_kind "direct". A bot task has
+    target_kind "bot" and includes bot_id and bot. The machine name is optional.
+
+    Task routes require a client token or a token with delegation access.
+    A worker token without this access gets 403.
+
+    Tasks and workflow runs can include parent_session_id. This is the public
+    ACP session ID of the caller, such as task/tsk_1 or chat/cht_1.
+    A workflow step uses workflow/wfl_1 as its parent. Root sessions omit
+    the field. A child of a chat also keeps chat_id for older clients.
 paths:
   /v1/machines:
-    get: { summary: List machines (client or Super Agent token) }
+    get: { summary: List machines (client or project session token) }
     post:
       summary: Register a machine with the hash of the token that it generated
       description: >
         A client token only. The machine creates its own sxm_ token and
-        submits token_hash; the server does not generate the token.
+        submits token_hash.
+  /v1/machines/{machine}/directories:
+    post:
+      summary: List entries on an approved online machine
+      description: The JSON body has path, optional filter, optional include_files, limit, and offset. The path may be absolute or start with `~/`. The default limit is 500. The result has entries, names for directory-only compatibility, and has_more.
+  /v1/machines/{machine}/file:
+    post:
+      summary: Read metadata or a range of one file on an approved online machine
+      description: The JSON body has machine, path, offset, and length. Text ranges default to 512 KiB and are capped at 1 MiB. Files over 50 MiB return metadata only with too_large. Images return base64 content up to 5 MiB so the response stays within the ACP frame limit.
   /v1/machines/enroll:
     post:
       summary: Enroll a machine without a token (pending until a client approves it)
       security: []
   /v1/machines/approve: { post: { summary: Approve a pending machine by its pairing code } }
   /v1/machines/{machine}: { delete: { summary: Revoke the token of a machine } }
-  /v1/agents:
-    get: { summary: List agents }
-    post: { summary: Create an agent with a Unicode name unique on its machine }
-  /v1/agents/{agent}:
+  /v1/bots:
+    get:
+      summary: List configured bots
+      responses:
+        "200":
+          description: Bots and their availability
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Bot" }
+    post:
+      summary: Create a bot with a client token
+      description: The Unicode name must be unique among active bots on this machine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateBotRequest" }
+            example: { name: reviewer, machine: mac, runtime: claude }
+      responses:
+        "201":
+          description: Created bot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bot" }
+  /v1/bots/{bot}:
     parameters:
-      - name: agent
+      - name: bot
         in: path
         required: true
         schema: { type: string }
-        description: Use the agent ID or a name that identifies one active agent across all machines.
-    patch: { summary: Change an agent (client token) }
-    delete: { summary: Delete an agent (client token) }
+        description: Use the bot ID or a name that identifies one active bot across all machines.
+    patch:
+      summary: Change bot settings with a client token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateBotRequest" }
+      responses:
+        "200":
+          description: Updated bot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bot" }
+    delete:
+      summary: Remove a bot with a client token
+      responses:
+        "204": { description: Solax removed the bot and kept its tasks }
   /v1/projects:
-    get: { summary: "List the projects: where agents work (client or Super Agent)" }
+    get: { summary: List project folders with a client or project session token }
     post: { summary: "Set up a project: {name, description, kind: local, machine, path}" }
   /v1/projects/{project}:
     patch: { summary: "Change a project: {name, description, path}" }
-    delete: { summary: Remove a project; its tasks and files stay }
+    delete: { summary: Remove a project and keep its tasks and files }
   /v1/tasks:
-    get: { summary: List tasks, newest first }
+    get: { summary: List tasks in descending order of creation time }
   /v1/tasks/{task}: { get: { summary: Show a task } }
   /v1/workflows:
     get: { summary: List the saved workflows and the recent runs }
@@ -57,33 +112,84 @@ paths:
         - name: type
           in: path
           required: true
-          schema: { type: string, enum: [agent, machine, project, message] }
+          schema: { type: string, enum: [bot, machine, project, message] }
         - name: id
           in: path
           required: true
           schema: { type: string }
+      responses:
+        "200":
+          description: Object summary and related IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, id, summary]
+                properties:
+                  type: { type: string, enum: [bot, machine, project, message] }
+                  id: { type: string }
+                  summary: { type: string }
+                  links: { type: object, additionalProperties: { type: string } }
   /v1/acp:
     get:
       summary: Connect the desktop or CLI over ACP v2
       description: >
-        Use a client token or a Super token bound to a chat. The latter can access
-        only the work delegated by that chat. The server is the ACP agent.
+        Use a client token or a delegate token bound to a project session. The latter can access
+        only the work delegated by that session. The server is the ACP agent.
         Each text message carries one JSON-RPC 2.0 object.
+        In session/new, set _meta["solax.dev/setup"] to
+        {"kind":"task","runtime":"claude","project":"demo"} for a direct session
+        or {"kind":"task","bot":"reviewer","project":"demo"} for a bot session.
+        The bots.changed push event tells clients to refresh GET /v1/bots.
       externalDocs:
         url: ./desktop.md
       responses:
         "101": { description: The client sends initialize }
         "401": { description: Invalid client token }
-        "403": { description: Machine, worker or unbound Super token }
+        "403": { description: Machine, worker or invalid delegate token }
   /v1/daemon:
     get:
       summary: Connect a daemon over WebSocket
       description: >
         Use a machine token for the upgrade. The server is the ACP v2 client.
         The daemon is the agent. Each text frame carries one JSON-RPC 2.0 message.
+        Session metadata includes target_kind and slot_key (SessionStart.SlotKey).
       externalDocs:
         url: ./daemon.md
       responses:
         "101": { description: The server sends initialize }
         "401": { description: Invalid machine token }
         "403": { description: Machine pending approval or revoked }
+components:
+  schemas:
+    UpdateBotRequest:
+      type: object
+      description: Omit a setting to keep its current value. A supplied options object replaces all runtime options.
+      properties:
+        description: { type: string }
+        instructions: { type: string }
+        model: { type: string }
+        effort: { type: string }
+        options: { type: object, additionalProperties: true }
+        max_concurrent: { type: integer, minimum: 1 }
+    CreateBotRequest:
+      allOf:
+        - { $ref: "#/components/schemas/UpdateBotRequest" }
+        - type: object
+          required: [name, machine, runtime]
+          properties:
+            name: { type: string }
+            machine: { type: string, description: Machine name or ID }
+            runtime: { type: string, description: Built-in coding runtime or configured fork }
+            max_concurrent: { type: integer, default: 4 }
+    Bot:
+      allOf:
+        - { $ref: "#/components/schemas/CreateBotRequest" }
+        - type: object
+          required: [id, machine_id, online, description, max_concurrent]
+          properties:
+            id: { type: string }
+            machine_id: { type: string }
+            machine: { type: string, description: Machine name }
+            online: { type: boolean }
+            session_id: { type: string }

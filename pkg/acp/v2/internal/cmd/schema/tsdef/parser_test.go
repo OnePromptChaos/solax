@@ -46,8 +46,6 @@ func TestRejectUnsupportedSchema(t *testing.T) {
 	}
 }
 
-// The SDK brands received catch-alls and narrows custom tags with template
-// literals; neither changes the JSON, so both catch-alls are one alternative.
 func TestBrandedCatchAll(t *testing.T) {
 	s, err := Parse("input.ts", []byte(`
  export type UnknownVariant<T> = T & { readonly [unknownVariant]: true };

@@ -1,13 +1,3 @@
-// Package zodsnap pins what a [zod.Registry] makes of a corpus of inputs, so a
-// change to the rule evaluator or to how rules are generated can be checked
-// against the results before it. Only the schema packages' tests import it.
-//
-// The corpus is derived from the rules: a sample value for every schema, one
-// per alternative of a top-level union, and mutations of each sample that drop
-// a property, null it, or give it a value of the wrong kind. The inputs are
-// saved with their results, so a later check replays the same inputs however
-// the rules have changed since. The file is gzipped JSON with one case per
-// line; zcat it to read or diff it.
 package zodsnap
 
 import (
@@ -26,13 +16,8 @@ import (
 
 var update = flag.Bool("update-zod-snapshot", false, "rewrite the Zod snapshot from the current rules and evaluator")
 
-// maxDepth bounds how many references a sample follows, so recursive schemas
-// end.
 const maxDepth = 6
 
-// Case is one input to a schema and what Normalize made of it: the normalized
-// value, Same when that is the input itself, or neither when the schema
-// rejected the input.
 type Case struct {
 	Schema string         `json:"schema"`
 	Input  jsontext.Value `json:"in"`
@@ -40,8 +25,6 @@ type Case struct {
 	Same   bool           `json:"same,omitzero"`
 }
 
-// Check compares r's results on the corpus saved at path with the saved ones.
-// Run the test with -update-zod-snapshot to rewrite the file from r.
 func Check(t *testing.T, r zod.Registry, path string) {
 	t.Helper()
 	if *update {
@@ -111,8 +94,6 @@ func read(path string) ([]Case, error) {
 	return cases, err
 }
 
-// write saves the cases one per line, so a changed result shows as a
-// one-line diff of the unzipped files.
 func write(path string, cases []Case) error {
 	var buf bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
@@ -134,7 +115,6 @@ func write(path string, cases []Case) error {
 	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
-// Corpus returns the inputs for every schema in r, in a stable order.
 func Corpus(r zod.Registry) []Case {
 	s := &sampler{r: r}
 	var cases []Case
@@ -159,12 +139,8 @@ func Corpus(r zod.Registry) []Case {
 	return cases
 }
 
-// wrongValues replace a property's value in the mutations: values of other
-// kinds, and 2.0, an integer written as a float.
 var wrongValues = []string{`null`, `"x"`, `0.5`, `2.0`, `{}`}
 
-// mutations returns sample with each property in turn dropped or replaced by
-// each wrong value, and with an unknown property added.
 func mutations(sample jsontext.Value) []jsontext.Value {
 	var fields map[string]jsontext.Value
 	if sample.Kind() != '{' || json.Unmarshal(sample, &fields) != nil {
@@ -190,15 +166,11 @@ func mutations(sample jsontext.Value) []jsontext.Value {
 	return append(out, encode(extra))
 }
 
-// sampler builds a value each rule accepts where it can: every property
-// present, one element per array, and union alternatives taken in turn.
 type sampler struct {
 	r    zod.Registry
 	turn int
 }
 
-// alternatives returns one sample per alternative of a top-level union, or
-// one sample for any other rule.
 func (s *sampler) alternatives(rule *zod.Rule) []jsontext.Value {
 	for rule.Kind == zod.KindOpenTags || rule.Kind == zod.KindExcludeTags || rule.Kind == zod.KindPreserve {
 		rule = rule.Inner

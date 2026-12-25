@@ -49,31 +49,25 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 	if len(plan.Steps) != 5 {
 		t.Fatalf("steps = %d, want 5: %+v", len(plan.Steps), plan.Steps)
 	}
-	// Task 1: coder
-	if plan.Steps[0].Kind != KindTask || plan.Steps[0].Agent != "coder" || plan.Steps[0].LoopID == "" {
+	if plan.Steps[0].Kind != KindTask || plan.Steps[0].Bot != "coder" || plan.Steps[0].LoopID == "" {
 		t.Errorf("step[0] = %+v", plan.Steps[0])
 	}
-	// Task 2: reviewer with VERDICT schema
-	if plan.Steps[1].Kind != KindTask || plan.Steps[1].Agent != "reviewer" || plan.Steps[1].SchemaName != "VERDICT" ||
+	if plan.Steps[1].Kind != KindTask || plan.Steps[1].Bot != "reviewer" || plan.Steps[1].SchemaName != "VERDICT" ||
 		!slices.Equal(plan.Steps[1].SchemaFields, []string{"pass", "issues"}) {
 		t.Errorf("step[1] = %+v", plan.Steps[1])
 	}
-	// Reply 1: inherits coder from code.id
-	if plan.Steps[2].Kind != KindReply || plan.Steps[2].Agent != "coder" || plan.Steps[2].ReplyTo != plan.Steps[0].ID {
+	if plan.Steps[2].Kind != KindReply || plan.Steps[2].Bot != "coder" || plan.Steps[2].ReplyTo != plan.Steps[0].ID {
 		t.Errorf("step[2] = %+v", plan.Steps[2])
 	}
-	// Reply 2: inherits reviewer from review.id and VERDICT schema
-	if plan.Steps[3].Kind != KindReply || plan.Steps[3].Agent != "reviewer" || plan.Steps[3].ReplyTo != plan.Steps[1].ID || plan.Steps[3].SchemaName != "VERDICT" {
+	if plan.Steps[3].Kind != KindReply || plan.Steps[3].Bot != "reviewer" || plan.Steps[3].ReplyTo != plan.Steps[1].ID || plan.Steps[3].SchemaName != "VERDICT" {
 		t.Errorf("step[3] = %+v", plan.Steps[3])
 	}
-	// Ask gate: conditional with ["keep", "drop"]
 	ask := plan.Steps[4]
 	if ask.Kind != KindAsk || !ask.Conditional || ask.CondLabel != "!review.data.pass" ||
 		!slices.Equal(ask.Options, []string{"keep", "drop"}) || ask.LoopID != "" {
 		t.Errorf("step[4] = %+v", ask)
 	}
 
-	// Single merged loop "fix" with maxRounds = 5
 	if len(plan.Loops) != 1 {
 		t.Fatalf("loops = %+v, want 1", plan.Loops)
 	}
@@ -82,13 +76,11 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 		t.Errorf("loop = %+v", loop)
 	}
 
-	// Crew roster: coder (1 task, 1 reply), reviewer (1 task, 1 reply)
-	if len(plan.Crew) != 2 || plan.Crew[0].Agent != "coder" || plan.Crew[0].TaskCount != 1 || plan.Crew[0].Replies != 1 ||
-		plan.Crew[1].Agent != "reviewer" || plan.Crew[1].TaskCount != 1 || plan.Crew[1].Replies != 1 {
+	if len(plan.Crew) != 2 || plan.Crew[0].Bot != "coder" || plan.Crew[0].TaskCount != 1 || plan.Crew[0].Replies != 1 ||
+		plan.Crew[1].Bot != "reviewer" || plan.Crew[1].TaskCount != 1 || plan.Crew[1].Replies != 1 {
 		t.Errorf("crew = %+v", plan.Crew)
 	}
 
-	// Typed args with default extracted from `args.maxRounds ?? 5`
 	if len(plan.Args) != 3 {
 		t.Fatalf("args = %+v, want 3", plan.Args)
 	}
@@ -98,12 +90,10 @@ export async function run(wf: Workflow, args: { goal: string; branch: string; ma
 		t.Errorf("args = %+v", plan.Args)
 	}
 
-	// Stats
 	if plan.Stats.Steps != 5 || plan.Stats.Tasks != 2 || plan.Stats.Loops != 1 || plan.Stats.Gates != 1 || plan.Stats.SchemaSteps != 2 {
 		t.Errorf("stats = %+v", plan.Stats)
 	}
 
-	// Loop-back edge exists
 	hasLoopBack := false
 	for _, e := range plan.Edges {
 		if e.Kind == EdgeLoopBack && e.From == plan.Steps[3].ID && e.To == plan.Steps[2].ID {
@@ -189,10 +179,10 @@ export async function run(wf: Workflow, args: { goal: string }) {
 	if len(plan.Steps) != 2 {
 		t.Fatalf("steps = %+v, want 2", plan.Steps)
 	}
-	if plan.Steps[0].Agent != "architect" || plan.Steps[0].Phase != "Plan" || !slices.Equal(plan.Steps[0].SchemaFields, []string{"items"}) {
+	if plan.Steps[0].Bot != "architect" || plan.Steps[0].Phase != "Plan" || !slices.Equal(plan.Steps[0].SchemaFields, []string{"items"}) {
 		t.Errorf("step[0] = %+v", plan.Steps[0])
 	}
-	if plan.Steps[1].Agent != "coder" || plan.Steps[1].Phase != "Build" || !plan.Steps[1].FanOut || plan.Steps[1].FanOutOver != "plan.data.items" {
+	if plan.Steps[1].Bot != "coder" || plan.Steps[1].Phase != "Build" || !plan.Steps[1].FanOut || plan.Steps[1].FanOutOver != "plan.data.items" {
 		t.Errorf("step[1] = %+v", plan.Steps[1])
 	}
 	if len(plan.Phases) != 2 || plan.Phases[1].Detail != "one coder per part" {
@@ -208,38 +198,36 @@ export async function run(wf, args) {
   const re = /"not a string"\/wf\.task/;
   const at = { project: args.project };
   wf.phase("Gather");
-  await wf.agents();
+  await wf.bots();
   const [a, b] = await wf.parallel([
     () => wf.task("frontend", "Audit UI", { ...at, failOnError: false }),
     () => wf.task("backend", "Audit API", at),
   ]);
   wf.phase("Finalize");
   await wf.sleep(5 * 60 * 1000);
-  await wf.task(args.leadAgent, "Merge findings", { schema: { type: "object", properties: { summary: { type: "string" } } } });
+  await wf.task(args.leadBot, "Merge findings", { schema: { type: "object", properties: { summary: { type: "string" } } } });
 }`
 
 	plan := Analyze(protocol.WorkflowMeta{Name: "audit"}, src)
 	if len(plan.Steps) != 5 {
 		t.Fatalf("steps = %d (%+v), want 5", len(plan.Steps), plan.Steps)
 	}
-	// agents -> parallel(frontend, backend) -> sleep -> leadAgent
-	if plan.Steps[0].Kind != KindAgents {
+	if plan.Steps[0].Kind != KindBots {
 		t.Errorf("step[0] = %+v", plan.Steps[0])
 	}
-	if plan.Steps[1].Agent != "frontend" || plan.Steps[1].Project != "args.project" || plan.Steps[1].FailOnError == nil || *plan.Steps[1].FailOnError {
+	if plan.Steps[1].Bot != "frontend" || plan.Steps[1].Project != "args.project" || plan.Steps[1].FailOnError == nil || *plan.Steps[1].FailOnError {
 		t.Errorf("step[1] = %+v", plan.Steps[1])
 	}
-	if plan.Steps[2].Agent != "backend" || plan.Steps[2].Project != "args.project" || plan.Steps[2].ParallelID != plan.Steps[1].ParallelID {
+	if plan.Steps[2].Bot != "backend" || plan.Steps[2].Project != "args.project" || plan.Steps[2].ParallelID != plan.Steps[1].ParallelID {
 		t.Errorf("step[2] = %+v", plan.Steps[2])
 	}
 	if plan.Steps[3].Kind != KindSleep || plan.Steps[3].DurationMs != 300000 || plan.Steps[3].Duration != "5m" {
 		t.Errorf("step[3] = %+v", plan.Steps[3])
 	}
-	if plan.Steps[4].Agent != "args.leadAgent" || !plan.Steps[4].DynamicAgent || !slices.Equal(plan.Steps[4].SchemaFields, []string{"summary"}) {
+	if plan.Steps[4].Bot != "args.leadBot" || !plan.Steps[4].DynamicBot || !slices.Equal(plan.Steps[4].SchemaFields, []string{"summary"}) {
 		t.Errorf("step[4] = %+v", plan.Steps[4])
 	}
 
-	// Verify fan-out / fan-in edges: step_1 -> step_2, step_1 -> step_3, step_2 -> step_4, step_3 -> step_4, step_4 -> step_5
 	wantEdges := [][2]string{
 		{"step_1", "step_2"},
 		{"step_1", "step_3"},
@@ -256,7 +244,6 @@ export async function run(wf, args) {
 		}
 	}
 
-	// ConnectedPath for step_2 includes step_1 (upstream), step_2, step_4, step_5 (downstream), NOT step_3.
 	pathSteps, _ := plan.ConnectedPath("step_2")
 	if !pathSteps["step_1"] || !pathSteps["step_2"] || !pathSteps["step_4"] || !pathSteps["step_5"] || pathSteps["step_3"] {
 		t.Errorf("ConnectedPath(step_2) = %v", pathSteps)
@@ -354,5 +341,31 @@ export async function run(wf, args) {
 	}
 	if len(plan.Args) != 2 || plan.Args[0].Name != "project" || plan.Args[1].Name != "pkgs" || plan.Args[1].Type != "string[]" {
 		t.Fatalf("args = %+v", plan.Args)
+	}
+}
+
+func TestTaskTargets(t *testing.T) {
+	p := Analyze(protocol.WorkflowMeta{}, `export async function run(wf, args) {
+  const list = await wf.bots();
+  const named = await wf.task({ bot: "coder" }, "one");
+  const direct = await wf.task({ runtime: "claude" }, "two", { project: "app" });
+  await wf.reply(direct.id, "three");
+  const target = { runtime: args.runtime, machine: "dev" };
+  await wf.task(target, "four");
+  await wf.task({ bot: list[0].id }, "five");
+}`)
+	if len(p.Steps) != 6 || p.Steps[0].Kind != KindBots || p.Steps[1].Bot != "coder" || p.Steps[1].DynamicBot {
+		t.Fatalf("steps: %+v", p.Steps)
+	}
+	for _, s := range p.Steps[2:4] {
+		if s.Bot != "" || s.Runtime != "claude" || s.Project != "app" || s.TargetLabel() != "claude" {
+			t.Errorf("direct step: %+v", s)
+		}
+	}
+	if s := p.Steps[4]; s.Runtime != "args.runtime" || s.Machine != "dev" || !s.DynamicRuntime || s.DynamicMachine {
+		t.Errorf("runtime target: %+v", s)
+	}
+	if !p.Steps[5].DynamicBot || len(p.Crew) != 4 || p.Crew[1].Runtime != "claude" || p.Crew[1].Replies != 1 {
+		t.Fatalf("crew: %+v", p.Crew)
 	}
 }

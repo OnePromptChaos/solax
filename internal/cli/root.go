@@ -29,7 +29,7 @@ func NewRoot() *cobra.Command {
 	g := &globals{}
 	root := &cobra.Command{
 		Use:           "solax",
-		Short:         T("Solax: one Super Agent over coding agents on many machines"),
+		Short:         T("Run coding tasks and project sessions across machines"),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -53,7 +53,7 @@ func NewRoot() *cobra.Command {
 	add("config", setupCmd(g), setCmd(), configCmd(g))
 	add("daemon", daemonCmd(g), tryCmd(g))
 	add("server", serverCmd(g))
-	add("client", chatCmd(g), agentCmd(g), projectCmd(g), taskCmd(g), workflowCmd(g), watchCmd(g), machineCmd(g), recallCmd(g))
+	add("client", chatCmd(g), botCmd(g), projectCmd(g), taskCmd(g), workflowCmd(g), watchCmd(g), machineCmd(g), recallCmd(g))
 	localizeCobra(root)
 	return root
 }

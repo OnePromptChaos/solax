@@ -41,7 +41,7 @@ func TestChatOrderAndScope(t *testing.T) {
 		}
 		var got []string
 		for _, c := range rows {
-			got = append(got, c.ObjectID)
+			got = append(got, c.PublicSession.ObjectID)
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("limit %d: got %v, want %v", limit, got, want)

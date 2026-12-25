@@ -13,20 +13,14 @@ import (
 	"github.com/austiecodes/solax/pkg/acp/v2/internal/cmd/schema/tsdef"
 )
 
-// ZodRuntime is the import path of the shared rule evaluator.
 const ZodRuntime = "github.com/austiecodes/solax/pkg/acp/v2/internal/zod"
 
-// UnionRuntime is the import path of the shared raw-union alternative matcher.
 const UnionRuntime = "github.com/austiecodes/solax/pkg/acp/v2/internal/union"
 
-// MetaRuntime is the import path of the shared _meta map type.
 const MetaRuntime = "github.com/austiecodes/solax/pkg/acp/v2/meta"
 
-// OptionalRuntime is the import path of the absent/null/value field type.
 const OptionalRuntime = "github.com/austiecodes/solax/pkg/acp/v2/optional"
 
-// zodKinds maps parsed builder names to zod.Kind constant names. Unknown
-// builders fail generation instead of producing an unsupported rule.
 var zodKinds = map[string]string{
 	"ref": "Ref", "optional": "Optional", "nullish": "Nullish", "nullable": "Nullable",
 	"default": "Default", "catch": "Catch", "requiredCatch": "RequiredCatch",
@@ -41,7 +35,6 @@ var zodKinds = map[string]string{
 	"array": "Array", "skipArray": "SkipArray", "object": "Object", "record": "Record",
 }
 
-// zod writes the rule registry and per-type Decode/Validate functions.
 func (g *generator) zod(schema *tsdef.Schema) error {
 	if len(schema.Validators) == 0 {
 		return nil
@@ -61,8 +54,6 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 
 	defs := append([]tsdef.Definition(nil), schema.Types...)
 	slices.SortFunc(defs, func(a, b tsdef.Definition) int { return strings.Compare(a.Name, b.Name) })
-	// The normalized value decodes with the union unmarshalers, so that a
-	// rule for a union interface can fill it.
 	unions := ""
 	if len(g.unmarshalers) > 0 {
 		unions = ", json.WithUnmarshalers(unmarshalers)"
@@ -79,12 +70,10 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 		}
 		name := Name(d.Name)
 		if g.aliases[name] {
-			// Aliases share their reflect.Type with the underlying type, so a
-			// rule registered for them would apply to every value of that type.
 			continue
 		}
 		if g.isAbsorbed(name) {
-			continue // registered below under the rule its variant carries
+			continue
 		}
 		opts := ""
 		if g.unionKind(d.Type).needsDecoder() {
@@ -95,10 +84,8 @@ func (g *generator) zod(schema *tsdef.Schema) error {
 	for _, goName := range slices.Sorted(maps.Keys(g.absorbed)) {
 		v := g.absorbed[goName]
 		if v.variant == "" {
-			continue // the union was never emitted
+			continue
 		}
-		// The variant writes its tag, so its rule is the absorbed type's
-		// own rule intersected with that tag.
 		key := fmt.Sprintf("z%s&%s=%s", v.base, v.tag, v.value)
 		entries = append(entries, entry{key, &tsdef.Zod{Kind: "intersection", Members: []*tsdef.Zod{
 			{Kind: "ref", Ref: "z" + v.base},
@@ -161,23 +148,15 @@ func Validate[T any](raw []byte) error {
 	return nil
 }
 
-// minShared is the shortest rendered subtree worth a shared variable; a
-// shorter one reads better written out.
 const minShared = 40
 
-// zodRenderer renders rule trees as Go composite literals. A subtree that
-// repeats is written once as a variable, named from its contents so that the
-// name survives changes to unrelated schemas, and referenced by that name
-// everywhere it occurs.
 type zodRenderer struct {
-	keys   map[*tsdef.Zod]string // each node's single-line form, its identity
-	counts map[string]int        // how often each form occurs
-	first  map[string]*tsdef.Zod // a node with each form, to render it from
-	names  map[string]string     // the variable name of each shared form
+	keys   map[*tsdef.Zod]string
+	counts map[string]int
+	first  map[string]*tsdef.Zod
+	names  map[string]string
 }
 
-// count records z and its subtrees, failing on a rule the runtime lacks, so
-// rendering them afterwards cannot fail.
 func (r *zodRenderer) count(z *tsdef.Zod) error {
 	if _, ok := zodKinds[z.Kind]; !ok {
 		return fmt.Errorf("unsupported Zod rule %q", z.Kind)
@@ -204,12 +183,9 @@ func (r *zodRenderer) key(z *tsdef.Zod) string {
 	return key
 }
 
-// share names every form that occurs more than once and is long enough.
 func (r *zodRenderer) share() {
 	r.names = map[string]string{}
 	used := map[string]bool{}
-	// Sorted, so a hash prefix two forms share lengthens the same one's name
-	// every time.
 	for _, key := range slices.Sorted(maps.Keys(r.counts)) {
 		if r.counts[key] < 2 || len(key) < minShared {
 			continue
@@ -223,9 +199,6 @@ func (r *zodRenderer) share() {
 	}
 }
 
-// sharedName names a shared rule for what it is: a reference after the
-// schema it names, any other rule after the kinds of its first few nested
-// rules and a hash of its form, n bytes long.
 func sharedName(z *tsdef.Zod, key string, n int) string {
 	if z.Kind == "ref" {
 		name := "zodRef" + strings.TrimPrefix(z.Ref, "z")
@@ -245,7 +218,6 @@ func sharedName(z *tsdef.Zod, key string, n int) string {
 	return b.String()
 }
 
-// literal renders z, as its variable name when it is shared.
 func (r *zodRenderer) literal(z *tsdef.Zod) string {
 	if name, ok := r.names[r.keys[z]]; ok {
 		return name
@@ -253,7 +225,6 @@ func (r *zodRenderer) literal(z *tsdef.Zod) string {
 	return renderZod(z, r.literal, true)
 }
 
-// vars renders the shared variables, sorted by name.
 func (r *zodRenderer) vars() string {
 	var b strings.Builder
 	for _, key := range slices.SortedFunc(maps.Keys(r.names), func(a, b string) int { return strings.Compare(r.names[a], r.names[b]) }) {
@@ -262,9 +233,6 @@ func (r *zodRenderer) vars() string {
 	return b.String()
 }
 
-// renderZod renders one rule as a Go composite literal, its nested rules
-// through child. A multiline rule puts each of two or more members or fields
-// on its own line; the single-line form identifies a subtree.
 func renderZod(z *tsdef.Zod, child func(*tsdef.Zod) string, multiline bool) string {
 	list := func(items []string) string {
 		if !multiline || len(items) < 2 {
@@ -324,7 +292,6 @@ func renderZod(z *tsdef.Zod, child func(*tsdef.Zod) string, multiline bool) stri
 	return "&zod.Rule{" + strings.Join(parts, ", ") + "}"
 }
 
-// quoteStrings renders strings as the elements of a Go string slice literal.
 func quoteStrings(values []string) string {
 	quoted := make([]string, len(values))
 	for i, v := range values {
@@ -333,7 +300,6 @@ func quoteStrings(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// goString prefers raw string literals for readability when the value allows it.
 func goString(s string) string {
 	if !strings.ContainsAny(s, "`\n") {
 		return "`" + s + "`"

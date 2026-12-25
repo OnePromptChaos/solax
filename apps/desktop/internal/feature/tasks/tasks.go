@@ -2,8 +2,9 @@ package tasks
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -20,27 +21,89 @@ import (
 )
 
 type Page struct {
-	rem     *remote.State
-	confirm *widget.Confirm
-	errText func(error) string
-	open    func(loc string)
+	rem        *remote.State
+	confirm    *widget.Confirm
+	errText    func(error) string
+	open       func(loc string)
+	openTab    func(loc string)
+	onOpenTask func(taskID string)
+	sendTask   func(j protocol.Task, body string, done func(error))
 
-	viewer   transcript.Viewer
-	draft    *ui.Signal[string]
-	stopping bool
+	drafts   map[string]*composerState
+	quoteSeq uint64
+	stopping map[string]bool
+	stopSeq  *ui.Signal[int]
+}
+
+type composerState struct {
+	draft   *ui.Signal[string]
+	quotes  *ui.Signal[[]widget.CodeQuote]
+	sending *ui.Signal[bool]
+	views   int
 }
 
 func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string, open func(loc string)) *Page {
 	return &Page{
 		rem: rem, confirm: confirm, errText: errText, open: open,
-		viewer: transcript.Viewer{Task: rem.Task, Run: rem.Run},
-		draft:  ui.NewSignal(""),
+		sendTask: rem.SendTask,
+		drafts:   make(map[string]*composerState), stopping: make(map[string]bool),
+		stopSeq: ui.NewSignal(0),
 	}
 }
 
 func (p *Page) Reset() {
-	p.draft.Set("")
-	p.viewer.Reset()
+	for _, d := range p.drafts {
+		d.draft.Set("")
+		if d.quotes != nil {
+			d.quotes.Set(nil)
+		}
+	}
+	clear(p.drafts)
+	p.stopping = make(map[string]bool)
+	p.stopSeq.Update(func(n int) int { return n + 1 })
+}
+
+func (p *Page) SetOpenTab(fn func(loc string)) {
+	p.openTab = fn
+}
+
+func (p *Page) SetOnOpenTask(fn func(taskID string)) {
+	p.onOpenTask = fn
+}
+
+func (p *Page) ensureDraft(taskID string) *composerState {
+	d := p.drafts[taskID]
+	if d == nil {
+		d = &composerState{
+			draft:   ui.NewSignal(""),
+			quotes:  ui.NewSignalFunc([]widget.CodeQuote(nil), slices.Equal),
+			sending: ui.NewSignal(false),
+		}
+		p.drafts[taskID] = d
+	}
+	return d
+}
+
+func (p *Page) AttachQuote(taskID string, q widget.CodeQuote) {
+	if taskID == "" {
+		return
+	}
+	d := p.ensureDraft(taskID)
+	cur := d.quotes.Peek()
+	if slices.ContainsFunc(cur, func(existing widget.CodeQuote) bool {
+		return existing.MachineID == q.MachineID &&
+			existing.FilePath == q.FilePath &&
+			existing.StartLine == q.StartLine &&
+			existing.EndLine == q.EndLine &&
+			existing.Text == q.Text
+	}) {
+		return
+	}
+	if q.ID == "" {
+		p.quoteSeq++
+		q.ID = fmt.Sprintf("tq-%d", p.quoteSeq)
+	}
+	d.quotes.Set(append(slices.Clone(cur), q))
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -88,6 +151,9 @@ func (p *Page) View(r *ui.Route) {
 }
 
 func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
+	if p.onOpenTask != nil {
+		p.onOpenTask(id)
+	}
 	inPanel := widget.InPanel()
 	task := func() protocol.Task {
 		_ = rev.Get()
@@ -112,22 +178,27 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 					TitleFunc: func() string { return task().Title },
 					SubFunc: func() string {
 						j := task()
-						return j.Label(j.Agent + " · " + text.StateWord(string(j.State)))
+						return j.Label(p.rem.TaskTargetLabel(j) + " · " + text.StateWord(string(j.State)))
 					},
 				})
 			}
+			p.lineageBar(id, rev, task)
 
-			p.viewer.View(func() []transcript.Block {
+			viewer := transcript.Viewer{Task: p.rem.Task, Run: p.rem.Run, Open: p.open}
+			viewer.View(func() []transcript.Block {
 				j := task()
 				ses := p.rem.TaskSession(j)
 				return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
 			}, nil)
 
-			draft := ui.NewSignal("")
-			sending := ui.NewSignal(false)
-			p.draft = draft
 			ui.Show(func() bool { return p.rem.TaskAccess(task()).CanPrompt }, func() {
-				p.composer(task, peekTask, draft, sending)
+				d := p.ensureDraft(id)
+				d.views++
+				ui.OnCleanup(func() {
+					d.views--
+					p.releaseDraft(id, d)
+				})
+				p.composer(task, peekTask, d)
 			}, func() {
 				p.footer(task)
 			})
@@ -135,8 +206,15 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 	})
 }
 
-func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[string], sending *ui.Signal[bool]) {
-	viaSuper := func() bool { return p.rem.TaskAccess(task()).ViaSuper }
+func (p *Page) releaseDraft(id string, d *composerState) {
+	noQuotes := d.quotes == nil || len(d.quotes.Peek()) == 0
+	if p.drafts[id] == d && d.views == 0 && !d.sending.Peek() && d.draft.Peek() == "" && noQuotes {
+		delete(p.drafts, id)
+	}
+}
+
+func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
+	draft, sending := d.draft, d.sending
 	canSteer := func() bool {
 		j := task()
 		return j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
@@ -144,9 +222,6 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 
 	widget.PendingTray(widget.PendingSpec{
 		Inputs: func() []protocol.PendingInput {
-			if viaSuper() {
-				return nil
-			}
 			return p.rem.TaskSession(task()).Inputs
 		},
 		CanSteer: canSteer,
@@ -159,28 +234,38 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 		Key: "follow-up",
 		PlaceholderFunc: func() string {
 			j := task()
+			label := p.rem.TaskTargetLabel(j)
 			switch {
 			case j.State == protocol.TaskCancelled:
 				return locales.TaskWasCancelled()
-			case j.State == protocol.TaskRunning:
-				return locales.TaskQueue(j.Agent)
+			case j.State.Active():
+				return locales.TaskQueue(label)
 			}
-			return locales.TaskFollowUp(j.Agent)
+			return locales.TaskFollowUp(label)
 		},
 		Draft: draft,
 		Busy:  sending.Get,
 		Commands: func() []command.Command {
-			if viaSuper() {
-				return nil
-			}
 			return p.rem.TaskCommands(task())
 		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
-		CanStop:  func() bool { return task().State == protocol.TaskRunning && p.rem.TaskAccess(task()).CanStop },
+		CanStop:  func() bool { return task().State.Active() && p.rem.TaskAccess(task()).CanStop },
+		Stopping: func() bool {
+			_ = p.stopSeq.Get()
+			return p.stopping[task().ID]
+		},
 		Context: func() widget.ComposerContext {
 			j := task()
-			a, _ := p.rem.TaskAgent(j)
-			return widget.ComposerContext{AgentIcon: icon.Agent, Agent: j.Agent, Project: j.Project, Machine: a.Machine}
+			machine := j.Machine
+			if m, ok := p.rem.TaskMachine(j); ok {
+				machine = m.Name
+			}
+			return widget.ComposerContext{
+				AgentIcon: icon.Runtime(p.rem.TaskRuntime(j)),
+				Agent:     p.rem.TaskTargetLabel(j),
+				Project:   j.Project,
+				Machine:   machine,
+			}
 		},
 		Config: widget.SessionConfigSpec{
 			Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
@@ -192,14 +277,48 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 				p.rem.SetTaskConfig(peekTask(), configID, value, done)
 			},
 		},
+		Quotes: d.quotes.Get,
+		OnOpenQuote: func(q widget.CodeQuote) {
+			loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
+			if p.openTab != nil {
+				p.openTab(loc)
+				return
+			}
+			if p.open != nil {
+				p.open(loc)
+			}
+		},
+		OnRemoveQuote: func(quoteID string) {
+			next := slices.DeleteFunc(slices.Clone(d.quotes.Peek()), func(q widget.CodeQuote) bool {
+				return q.ID == quoteID
+			})
+			d.quotes.Set(next)
+			p.releaseDraft(peekTask().ID, d)
+		},
 		Send: func(body string) {
 			before := draft.Peek()
+			quotes := slices.Clone(d.quotes.Peek())
+			payload := widget.FormatCodeQuotes(quotes, body)
+			if payload == "" {
+				return
+			}
 			sending.Set(true)
-			p.rem.SendTask(peekTask(), body, func(err error) {
+			j := peekTask()
+			send := p.sendTask
+			if send == nil {
+				send = p.rem.SendTask
+			}
+			send(j, payload, func(err error) {
 				sending.Set(false)
-				if err == nil && draft.Peek() == before {
-					draft.Set("")
+				if err == nil {
+					if draft.Peek() == before {
+						draft.Set("")
+					}
+					if slices.Equal(d.quotes.Peek(), quotes) {
+						d.quotes.Set(nil)
+					}
 				}
+				p.releaseDraft(j.ID, d)
 			})
 		},
 		Stop: func() { p.interrupt(peekTask()) },
@@ -207,11 +326,16 @@ func (p *Page) composer(task, peekTask func() protocol.Task, draft *ui.Signal[st
 }
 
 func (p *Page) interrupt(j protocol.Task) {
-	if p.stopping {
+	stopping := p.stopping
+	if stopping[j.ID] {
 		return
 	}
-	p.stopping = true
-	p.rem.InterruptTask(j, func(error) { p.stopping = false })
+	stopping[j.ID] = true
+	p.stopSeq.Update(func(n int) int { return n + 1 })
+	p.rem.InterruptTask(j, func(error) {
+		delete(stopping, j.ID)
+		p.stopSeq.Update(func(n int) int { return n + 1 })
+	})
 }
 
 func (p *Page) steerInput(sessionID, inputID string) {
@@ -227,30 +351,19 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 }
 
 func (p *Page) footer(task func() protocol.Task) {
-	ui.Row().Style(s.Justify(s.Center), s.Padding(8, widget.Gutter, 14, widget.Gutter), s.NoShrink(true)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				p.place(task)
-			})
-			ui.Spacer()
-			widget.ModelChip(func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) })
-		})
-	})
-}
-
-func (p *Page) place(task func() protocol.Task) {
-	widget.MetaItem(func() *ui.SVG { return icon.Agent }, func() string { return task().Agent }, s.NoShrink(true), s.MaxWidth(140))
-	ui.Show(func() bool { return task().Project != "" }, func() {
-		widget.MetaItem(func() *ui.SVG { return icon.Folder }, func() string { return task().Project })
-	})
-	machine := ui.NewMemo(func() string {
+	widget.MetaFooter(func() widget.ComposerContext {
 		j := task()
-		if a, ok := p.rem.TaskAgent(j); ok {
-			return a.Machine
+		machine := j.Machine
+		if m, ok := p.rem.TaskMachine(j); ok {
+			machine = m.Name
 		}
-		return ""
-	})
-	ui.Show(func() bool { return machine.Get() != "" }, func() {
-		widget.MetaItem(func() *ui.SVG { return icon.Machine }, machine.Get)
+		return widget.ComposerContext{
+			AgentIcon: icon.Runtime(p.rem.TaskRuntime(j)),
+			Agent:     p.rem.TaskTargetLabel(j),
+			Project:   j.Project,
+			Machine:   machine,
+		}
+	}, func() widget.RuntimeModel {
+		return widget.RuntimeModel(p.rem.TaskModel(task()))
 	})
 }

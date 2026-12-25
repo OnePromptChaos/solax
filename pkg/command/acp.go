@@ -9,9 +9,6 @@ import (
 
 const metaKey = "solax.dev/command"
 
-// Update returns cmds as an ACP available_commands_update. A skill becomes
-// an ACP skill. The fields that ACP has no member for are in the _meta of each
-// command under "solax.dev/command".
 func Update(cmds []Command) acp.SessionUpdate {
 	list := make([]acp.AvailableCommand, 0, len(cmds))
 	for _, c := range cmds {
@@ -33,7 +30,6 @@ func Update(cmds []Command) acp.SessionUpdate {
 	return acp.SessionUpdateAvailableCommandsUpdate{AvailableCommands: list}
 }
 
-// FromACP returns the commands in an ACP available_commands_update.
 func FromACP(list []acp.AvailableCommand) []Command {
 	out := make([]Command, 0, len(list))
 	for _, entry := range list {

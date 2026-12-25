@@ -9,7 +9,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -22,27 +22,23 @@ func Retryable(err error) bool {
 	if _, ok := errors.AsType[*net.OpError](err); ok {
 		return true
 	}
-	return websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseGoingAway, websocket.CloseTryAgainLater, websocket.CloseServiceRestart)
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusAbnormalClosure, websocket.StatusGoingAway, websocket.StatusTryAgainLater, websocket.StatusServiceRestart:
+		return true
+	}
+	return false
 }
 
-func (a *ACP) create(ctx context.Context, setup protocol.ACPSetup) (acp.NewSessionResponse, error) {
+func (a *ACP) CreateSession(ctx context.Context, setup protocol.ACPSetup) (acp.NewSessionResponse, error) {
 	req := acp.NewSessionRequest{Cwd: "/"}
 	if err := req.Meta.Set(protocol.ACPSetupKey, setup); err != nil {
 		return acp.NewSessionResponse{}, err
 	}
-	return a.New(ctx, req)
-}
-
-func (a *ACP) DefaultChat(ctx context.Context) (protocol.Chat, error) {
-	res, err := a.create(ctx, protocol.ACPSetup{Kind: "chat", Default: true})
-	if err != nil {
-		return protocol.Chat{}, err
+	out, err := a.New(ctx, req)
+	if err == nil && out.SessionID == "" {
+		return acp.NewSessionResponse{}, errors.New("missing ACP session ID")
 	}
-	out, _, err := res.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
-	if err != nil || out.Chat == nil {
-		return protocol.Chat{}, errors.New("missing default chat in session/new response")
-	}
-	return *out.Chat, nil
+	return out, err
 }
 
 func (a *ACP) attach(ctx context.Context, id acp.SessionID) (protocol.ACPObject, error) {
@@ -70,7 +66,7 @@ func (c *Client) submit(ctx context.Context, id acp.SessionID, setup protocol.AC
 		}
 		root := id
 		if id == "" {
-			res, err := a.create(ctx, setup)
+			res, err := a.CreateSession(ctx, setup)
 			if err != nil {
 				a.Close()
 				return result, err
@@ -106,7 +102,9 @@ func (c *Client) submit(ctx context.Context, id acp.SessionID, setup protocol.AC
 }
 
 func (c *Client) Dispatch(ctx context.Context, r protocol.DispatchRequest) (protocol.Task, error) {
-	res, err := c.submit(ctx, "", protocol.ACPSetup{Kind: "task", Agent: r.Agent, Project: r.Project}, r.Prompt, protocol.ACPTarget{})
+	res, err := c.submit(ctx, "", protocol.ACPSetup{
+		Kind: "task", Bot: r.Bot, Machine: r.Machine, Runtime: r.Runtime, Project: r.Project,
+	}, r.Prompt, protocol.ACPTarget{})
 	if err != nil {
 		return protocol.Task{}, err
 	}

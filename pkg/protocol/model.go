@@ -12,16 +12,12 @@ const (
 	ConfigEffort acp.SessionConfigID = "effort"
 )
 
-// ModelOption reports the model of a session as an ACP config_option_update
-// with one select option in the model category.
 func ModelOption(model string) acp.SessionUpdate {
 	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: []acp.SessionConfigOption{
 		selectOption(ConfigModel, "Model", acp.SessionConfigOptionCategoryModel, model, nil),
 	}}
 }
 
-// ConfigOptionUpdate reports the non-empty model and effort of a runtime
-// session as an ACP config_option_update.
 func ConfigOptionUpdate(model, effort string) acp.SessionUpdate {
 	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: ConfigOptions(model, effort)}
 }
@@ -156,11 +152,84 @@ func FindModel(models []ModelInfo, id string) (ModelInfo, bool) {
 	return ModelInfo{}, false
 }
 
+var effortRank = map[string]int{
+	"off":        0,
+	"none":       0,
+	"minimal":    1,
+	"low":        2,
+	"medium":     3,
+	"high":       4,
+	"xhigh":      5,
+	"max":        6,
+	"ultra":      7,
+	"persistent": 8,
+}
+
+func OrderEfforts(levels []string) []string {
+	if len(levels) <= 1 {
+		return slices.Clone(levels)
+	}
+	out := make([]string, 0, len(levels))
+	seen := make(map[string]bool, len(levels))
+	for _, lv := range levels {
+		if lv == "" || seen[lv] {
+			continue
+		}
+		seen[lv] = true
+		out = append(out, lv)
+	}
+	slices.SortStableFunc(out, func(a, b string) int {
+		ra, oka := effortRank[strings.ToLower(a)]
+		rb, okb := effortRank[strings.ToLower(b)]
+		switch {
+		case oka && okb:
+			return ra - rb
+		case oka:
+			return -1
+		case okb:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return out
+}
+
 func ModelEfforts(kind Kind, models []ModelInfo, modelID string) []string {
 	if m, ok := FindModel(models, modelID); ok && len(m.Efforts) > 0 {
-		return slices.Clone(m.Efforts)
+		return OrderEfforts(m.Efforts)
 	}
 	return kind.EffortLevels()
+}
+
+func ReconcileEffort(models []ModelInfo, modelID, effort string) (string, bool) {
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return "", false
+	}
+	m, ok := FindModel(models, modelID)
+	if !ok || len(m.Efforts) == 0 {
+		return effort, false
+	}
+	ordered := OrderEfforts(m.Efforts)
+	if slices.Contains(ordered, effort) {
+		return effort, false
+	}
+	wantRank, known := effortRank[strings.ToLower(effort)]
+	if !known {
+		return "", true
+	}
+	best := ""
+	for _, lv := range ordered {
+		r, ok := effortRank[strings.ToLower(lv)]
+		if ok && r <= wantRank {
+			best = lv
+		}
+	}
+	if best == "" && len(ordered) > 0 {
+		best = ordered[0]
+	}
+	return best, best != effort
 }
 
 func configMeta(override bool, def string) acp.Meta {
@@ -169,8 +238,6 @@ func configMeta(override bool, def string) acp.Meta {
 	return m
 }
 
-// MergeConfigOptions overlays updated options onto base by ConfigID, keeping
-// the order of base and appending new options from overlay.
 func MergeConfigOptions(base, overlay []acp.SessionConfigOption) []acp.SessionConfigOption {
 	if len(overlay) == 0 {
 		return base
@@ -204,22 +271,16 @@ func MergeConfigOptions(base, overlay []acp.SessionConfigOption) []acp.SessionCo
 	return out
 }
 
-// ModelOf returns the current value of the first select option in the model
-// category, and false if u has none.
 func ModelOf(u acp.SessionUpdateConfigOptionUpdate) (string, bool) {
 	v, _, _, ok := ConfigOptionOf(u.ConfigOptions, acp.SessionConfigOptionCategoryModel)
 	return v, ok
 }
 
-// EffortOf returns the current value of the first select option in the
-// thought_level category, and false if u has none.
 func EffortOf(u acp.SessionUpdateConfigOptionUpdate) (string, bool) {
 	v, _, _, ok := ConfigOptionOf(u.ConfigOptions, acp.SessionConfigOptionCategoryThoughtLevel)
 	return v, ok
 }
 
-// ConfigOptionOf returns the current value and optional Solax config metadata
-// of the first select option in category cat.
 func ConfigOptionOf(opts []acp.SessionConfigOption, cat acp.SessionConfigOptionCategory) (value string, meta ACPConfig, hasMeta bool, ok bool) {
 	for _, o := range opts {
 		s, isSel := o.(acp.SessionConfigOptionSelect)

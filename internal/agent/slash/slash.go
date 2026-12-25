@@ -107,8 +107,6 @@ func Terminal(name, desc string) command.Command {
 	}
 }
 
-// Settle ends the turn of the slash command id that failed or that the user
-// cancelled, with a notice.
 func Settle(em *proc.Emitter, id string, severity acp.NoticeSeverity, code, msg string) agent.Accepted {
 	em.Emit(protocol.NewEvent(id, protocol.Notice(severity, code, msg)), agent.CommandEnded(id))
 	return agent.Accepted{Handled: true}

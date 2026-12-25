@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,6 +53,7 @@ const startTimeout = 30 * time.Second
 type Config struct {
 	Binary   string
 	StateDir string
+	Env      proc.Env
 }
 
 type Runtime struct {
@@ -73,11 +75,11 @@ func (d *Runtime) Fingerprint() string {
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -127,7 +129,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 
 	logw := dir.Log()
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, Env: spec.Env, Stderr: logw})
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
 		return nil, err
 	}
@@ -166,10 +168,24 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.EffortValue() == "" && spec.Option("thinking", "") == "" {
 		s.defaultEffort = effort
 	}
+	if s.defaultModel == "" || s.defaultProvider == "" || s.defaultEffort == "" {
+		defProv, defMod, defEff := readPiDefaultsEnv(d.cfg.Env, spec.Env)
+		if s.defaultModel == "" && defMod != "" {
+			s.defaultModel = defMod
+			s.defaultProvider = defProv
+		}
+		if s.defaultEffort == "" && defEff != "" {
+			s.defaultEffort = defEff
+		}
+	}
+	titleEv, hasTitle := s.dec.NoteTitle(st.SessionName)
 	s.mu.Unlock()
 	s.em.Emit(agent.SessionStarted(ref, model, cmds)...)
 	if effort != "" {
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+	}
+	if hasTitle {
+		s.em.Emit(titleEv)
 	}
 	return s, nil
 }
@@ -177,6 +193,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 type stateData struct {
 	SessionID     string `json:"sessionId"`
 	SessionFile   string `json:"sessionFile"`
+	SessionName   string `json:"sessionName"`
 	ThinkingLevel string `json:"thinkingLevel"`
 	Model         *struct {
 		ID       string `json:"id"`
@@ -468,6 +485,8 @@ func (s *session) slash() slash.Router {
 				s.ref = ref
 				s.cmds = slices.Clone(cmds)
 				s.dec.ResetInline()
+				s.dec.ResetTitle()
+				titleEv, hasTitle := s.dec.NoteTitle(st.SessionName)
 				if model != "" {
 					s.model = model
 				}
@@ -482,6 +501,9 @@ func (s *session) slash() slash.Router {
 				evs := append(agent.SessionReset(ref, model, cmds), agent.CommandEnded(call.ID))
 				if effort != "" {
 					evs = append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(model, effort)))
+				}
+				if hasTitle {
+					evs = append(evs, titleEv)
 				}
 				s.em.Emit(evs...)
 				return agent.Accepted{Handled: true}, nil
@@ -555,7 +577,6 @@ type setModelData struct {
 	Provider string `json:"provider"`
 }
 
-// SetConfig applies a live model or effort update through pi's RPC commands.
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.send.Lock()
 	defer s.send.Unlock()
@@ -574,10 +595,18 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	case string(protocol.ConfigModel):
 		var provider, modelID string
 		if value == "" {
-			if defModel == "" || defProvider == "" {
+			if defModel == "" {
 				return agent.SessionConfig{}, errors.ErrUnsupported
 			}
-			provider, modelID = defProvider, defModel
+			if defProvider != "" {
+				provider, modelID = defProvider, defModel
+			} else {
+				var err error
+				provider, modelID, err = s.resolveModel(ctx, defModel, curProvider)
+				if err != nil {
+					return agent.SessionConfig{}, err
+				}
+			}
 		} else {
 			var err error
 			provider, modelID, err = s.resolveModel(ctx, value, curProvider)
@@ -632,16 +661,49 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	return agent.SessionConfig{Model: curModel, Effort: curEffort}, nil
 }
 
+type piSettings struct {
+	DefaultProvider      string `json:"defaultProvider"`
+	DefaultModel         string `json:"defaultModel"`
+	DefaultThinkingLevel string `json:"defaultThinkingLevel"`
+}
+
+func readPiDefaults(env map[string]string) (provider, model, effort string) {
+	return readPiDefaultsEnv(proc.Env{}, env)
+}
+
+func readPiDefaultsEnv(base proc.Env, env map[string]string) (provider, model, effort string) {
+	dir := strings.TrimSpace(base.Lookup("PI_CODING_AGENT_DIR", env))
+	if dir == "" {
+		home := strings.TrimSpace(base.Lookup("HOME", env))
+		if home == "" {
+			home, _ = os.UserHomeDir()
+		}
+		if home != "" {
+			dir = filepath.Join(home, ".pi", "agent")
+		}
+	}
+	if dir == "" {
+		return "", "", ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return "", "", ""
+	}
+	var cfg piSettings
+	if json.Unmarshal(b, &cfg) != nil {
+		return "", "", ""
+	}
+	return strings.TrimSpace(cfg.DefaultProvider), strings.TrimSpace(cfg.DefaultModel), strings.TrimSpace(cfg.DefaultThinkingLevel)
+}
+
 func (s *session) resolveModel(ctx context.Context, value, curProvider string) (provider, modelID string, err error) {
 	var list availableModelsData
 	if err := s.command(ctx, map[string]any{"type": "get_available_models"}, &list); err == nil && len(list.Models) > 0 {
-		// 1. Exact provider/id match.
 		for _, m := range list.Models {
 			if m.Provider+"/"+m.ID == value {
 				return m.Provider, m.ID, nil
 			}
 		}
-		// 2. Exact id match, preferring the current provider.
 		var firstIdx = -1
 		for i, m := range list.Models {
 			if m.ID == value {
@@ -657,7 +719,6 @@ func (s *session) resolveModel(ctx context.Context, value, curProvider string) (
 			m := list.Models[firstIdx]
 			return m.Provider, m.ID, nil
 		}
-		// 3. Case-insensitive provider/id or id match.
 		for _, m := range list.Models {
 			if strings.EqualFold(m.Provider+"/"+m.ID, value) {
 				return m.Provider, m.ID, nil

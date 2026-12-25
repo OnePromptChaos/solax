@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// Plan is the structured pre-trigger blueprint extracted from a workflow's
-// metadata and TypeScript source.
 type Plan struct {
 	Name        string
 	Description string
@@ -23,16 +21,14 @@ type Plan struct {
 	Stats       Stats
 }
 
-// Phase groups ordered blueprint steps under one declared or observed phase.
 type Phase struct {
 	ID      string
 	Title   string
 	Detail  string
 	StepIDs []string
-	Planned bool // true when declared in meta.phases but no static calls matched it
+	Planned bool
 }
 
-// StepKind identifies the kind of workflow operation a blueprint node represents.
 type StepKind string
 
 const (
@@ -40,41 +36,43 @@ const (
 	KindReply  StepKind = "reply"
 	KindAsk    StepKind = "ask"
 	KindSleep  StepKind = "sleep"
-	KindAgents StepKind = "agents"
+	KindBots   StepKind = "bots"
 	KindRecall StepKind = "recall"
-	KindPhase  StepKind = "phase" // placeholder when only meta.phases is known
+	KindPhase  StepKind = "phase"
 )
 
-// Step is one node in the pre-trigger workflow blueprint.
 type Step struct {
-	ID           string
-	Kind         StepKind
-	Label        string
-	Phase        string
-	Agent        string
-	DynamicAgent bool
-	Project      string
-	Prompt       string
-	Options      []string
-	Duration     string
-	DurationMs   int64
-	VarName      string
-	ReplyTo      string
-	SchemaName   string
-	SchemaFields []string
-	FailOnError  *bool
-	Conditional  bool
-	CondLabel    string
-	ParallelID   string
-	ParallelKind string // "parallel" | "pipeline" | ""
-	FanOut       bool
-	FanOutOver   string
-	StageIndex   int
-	LoopID       string
-	Line         int
+	ID             string
+	Kind           StepKind
+	Label          string
+	Phase          string
+	Bot            string
+	DynamicBot     bool
+	Runtime        string
+	Machine        string
+	DynamicRuntime bool
+	DynamicMachine bool
+	Project        string
+	Prompt         string
+	Options        []string
+	Duration       string
+	DurationMs     int64
+	VarName        string
+	ReplyTo        string
+	SchemaName     string
+	SchemaFields   []string
+	FailOnError    *bool
+	Conditional    bool
+	CondLabel      string
+	ParallelID     string
+	ParallelKind   string
+	FanOut         bool
+	FanOutOver     string
+	StageIndex     int
+	LoopID         string
+	Line           int
 }
 
-// EdgeKind distinguishes normal flow, conditional branches, loop arcs, and replies.
 type EdgeKind string
 
 const (
@@ -84,7 +82,6 @@ const (
 	EdgeReply       EdgeKind = "reply"
 )
 
-// Edge links two steps in the blueprint schematic.
 type Edge struct {
 	From  string
 	To    string
@@ -92,7 +89,6 @@ type Edge struct {
 	Label string
 }
 
-// LoopGroup wraps a bounded or conditional repeating block of steps.
 type LoopGroup struct {
 	ID        string
 	Name      string
@@ -101,26 +97,25 @@ type LoopGroup struct {
 	Condition string
 	Phase     string
 	StepIDs   []string
-	ReentryID string // first step executed on repeat rounds (often first reply)
+	ReentryID string
 }
 
-// CrewMember summarizes one agent referenced by the workflow.
 type CrewMember struct {
-	Agent     string
+	Runtime   string
+	Machine   string
+	Bot       string
 	Dynamic   bool
 	TaskCount int
 	Replies   int
 }
 
-// ArgField describes one input parameter expected in args.
 type ArgField struct {
 	Name     string
-	Type     string // "string" | "number" | "boolean" | "string[]" | "json"
+	Type     string
 	Optional bool
 	Default  string
 }
 
-// Stats aggregates blueprint metrics for the telemetry strip.
 type Stats struct {
 	Phases      int
 	Steps       int
@@ -131,7 +126,6 @@ type Stats struct {
 	SchemaSteps int
 }
 
-// StepByID returns the step with the given ID, if present.
 func (p Plan) StepByID(id string) (Step, bool) {
 	for _, st := range p.Steps {
 		if st.ID == id {
@@ -141,7 +135,6 @@ func (p Plan) StepByID(id string) (Step, bool) {
 	return Step{}, false
 }
 
-// LoopByID returns the loop group with the given ID, if present.
 func (p Plan) LoopByID(id string) (LoopGroup, bool) {
 	for _, l := range p.Loops {
 		if l.ID == id {
@@ -151,9 +144,6 @@ func (p Plan) LoopByID(id string) (LoopGroup, bool) {
 	return LoopGroup{}, false
 }
 
-// ConnectedPath returns the set of step IDs and edge indices reachable upstream
-// and downstream from focusID along execution flow edges (excluding loop-back
-// cycles so highlighting stays directional and readable).
 func (p Plan) ConnectedPath(focusID string) (steps map[string]bool, edges map[int]bool) {
 	steps = map[string]bool{}
 	edges = map[int]bool{}
@@ -165,7 +155,6 @@ func (p Plan) ConnectedPath(focusID string) (steps map[string]bool, edges map[in
 	}
 	steps[focusID] = true
 
-	// Trace downstream.
 	q := []string{focusID}
 	seenDown := map[string]bool{focusID: true}
 	for len(q) > 0 {
@@ -191,7 +180,6 @@ func (p Plan) ConnectedPath(focusID string) (steps map[string]bool, edges map[in
 		}
 	}
 
-	// Trace upstream.
 	q = []string{focusID}
 	seenUp := map[string]bool{focusID: true}
 	for len(q) > 0 {
@@ -212,8 +200,6 @@ func (p Plan) ConnectedPath(focusID string) (steps map[string]bool, edges map[in
 	return steps, edges
 }
 
-// ParseArgs extracts string form values for each declared ArgField from a raw JSON
-// args object. Missing fields receive their static default, if any.
 func ParseArgs(fields []ArgField, raw json.RawMessage) map[string]string {
 	out := make(map[string]string, len(fields))
 	for _, f := range fields {
@@ -256,8 +242,6 @@ func ParseArgs(fields []ArgField, raw json.RawMessage) map[string]string {
 	return out
 }
 
-// MarshalArgs serializes form values into a deterministic JSON object matching
-// the detected ArgField types. Empty optional fields are omitted.
 func MarshalArgs(fields []ArgField, values map[string]string) (json.RawMessage, error) {
 	if len(fields) == 0 {
 		return nil, nil
@@ -316,7 +300,6 @@ func MarshalArgs(fields []ArgField, values map[string]string) (json.RawMessage, 
 	if len(obj) == 0 {
 		return nil, nil
 	}
-	// Keep key order matching fields for clean readable JSON.
 	var b strings.Builder
 	b.WriteByte('{')
 	written := 0
@@ -342,7 +325,6 @@ func MarshalArgs(fields []ArgField, values map[string]string) (json.RawMessage, 
 	return json.RawMessage(b.String()), nil
 }
 
-// FormatDuration formats milliseconds as a concise human-readable duration.
 func FormatDuration(ms int64) string {
 	if ms <= 0 {
 		return "0s"

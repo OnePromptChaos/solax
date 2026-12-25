@@ -9,18 +9,18 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (c *Client) CreateAgent(ctx context.Context, r protocol.CreateAgentRequest) (protocol.Agent, error) {
-	var out protocol.Agent
-	return out, c.do(ctx, http.MethodPost, "/v1/agents", nil, r, &out)
+func (c *Client) CreateBot(ctx context.Context, r protocol.CreateBotRequest) (protocol.Bot, error) {
+	var out protocol.Bot
+	return out, c.do(ctx, http.MethodPost, "/v1/bots", nil, r, &out)
 }
 
-func (c *Client) UpdateAgent(ctx context.Context, agent string, r protocol.UpdateAgentRequest) (protocol.Agent, error) {
-	var out protocol.Agent
-	return out, c.do(ctx, http.MethodPatch, "/v1/agents/"+esc(agent), nil, r, &out)
+func (c *Client) UpdateBot(ctx context.Context, bot string, r protocol.UpdateBotRequest) (protocol.Bot, error) {
+	var out protocol.Bot
+	return out, c.do(ctx, http.MethodPatch, "/v1/bots/"+esc(bot), nil, r, &out)
 }
 
-func (c *Client) DeleteAgent(ctx context.Context, agent string) error {
-	return c.do(ctx, http.MethodDelete, "/v1/agents/"+esc(agent), nil, nil, nil)
+func (c *Client) DeleteBot(ctx context.Context, bot string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/bots/"+esc(bot), nil, nil, nil)
 }
 
 func (c *Client) Projects(ctx context.Context) ([]protocol.Project, error) {

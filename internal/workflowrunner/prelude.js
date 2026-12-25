@@ -33,18 +33,24 @@ export function makeWf(host) {
   const message = (e) => (e && e.message) || String(e);
 
   const wf = {
-    agents: () => step("agents", [], (ident, n) => host.agents(scoped(), ident, n)),
+    bots: () => step("bots", [], (ident, n) => host.bots(scoped(), ident, n)),
 
     recall: (type, id) => {
       if (typeof id !== "string" || !id.trim()) throw new Error("wf.recall requires an object type and ID");
       return step("recall", [type, id], (ident, n) => host.recall(type, id, scoped(), ident, n));
     },
 
-    task: (agent, prompt, opts) => {
+    task: (target, prompt, opts) => {
       const o = scoped(opts);
       claimKey(o.stepKey);
-      return step("task", [String(agent), String(prompt), o.schema ?? null, o.stepKey ?? null],
-        (ident, n) => host.task(String(agent), String(prompt), o, ident, n));
+      const t = typeof target === "string" ? { bot: target } : target;
+      if (!t || typeof t !== "object" || Array.isArray(t)) throw new Error("wf.task requires a bot or a runtime target");
+      const bot = t.bot ?? "";
+      const machine = t.machine ?? "";
+      const runtime = t.runtime ?? "";
+      const key = bot && !machine && !runtime ? bot : [bot, machine, runtime];
+      return step("task", [key, String(prompt), o.schema ?? null, o.stepKey ?? null],
+        (ident, n) => host.task(target, String(prompt), o, ident, n));
     },
 
     reply: (taskId, text, opts) => {

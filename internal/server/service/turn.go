@@ -12,13 +12,16 @@ import (
 
 const noteClip = 1000
 
-func involvesSuper(j model.Task) bool {
-	return j.RequestedBy == model.AuthorSuper || j.TurnBy == model.AuthorSuper
+func involvesDelegate(j model.Task) bool {
+	return j.RequestedBy.CanDelegate() || j.TurnBy.CanDelegate()
 }
 
-func inputMode(state model.TaskState, mode protocol.InputMode) protocol.InputMode {
+func inputMode(state model.TaskState, mode protocol.InputMode, hasActive bool) protocol.InputMode {
 	if mode == protocol.ModeSteer && state == model.TaskRunning {
 		return protocol.ModeSteer
+	}
+	if state.Terminal() && !hasActive {
+		return protocol.ModePrompt
 	}
 	return protocol.ModeFollowUp
 }
@@ -28,32 +31,32 @@ func turnAfterInput(j model.Task, actor model.AuthorKind, mode protocol.InputMod
 	if mode == protocol.ModeSteer {
 		turnBy = j.TurnBy
 	}
-	return turnBy, actor != model.AuthorSuper && involvesSuper(j)
+	return turnBy, !actor.CanDelegate() && involvesDelegate(j)
 }
 
 func finishMode(j model.Task) protocol.InputMode {
 	switch {
-	case j.TurnBy == model.AuthorSuper:
+	case j.TurnBy.CanDelegate():
 		return protocol.ModeFollowUp
-	case j.RequestedBy == model.AuthorSuper:
+	case j.RequestedBy.CanDelegate():
 		return protocol.ModeNote
 	}
 	return ""
 }
 
 func cancelMode(j model.Task, actor model.AuthorKind) protocol.InputMode {
-	if actor != model.AuthorSuper && involvesSuper(j) {
+	if !actor.CanDelegate() && involvesDelegate(j) {
 		return protocol.ModeNote
 	}
 	return ""
 }
 
-func inputNote(j model.Task, agent string, mode protocol.InputMode, text string) string {
+func inputNote(j model.Task, target string, mode protocol.InputMode, text string) string {
 	verb := "followed up"
 	if mode == protocol.ModeSteer {
 		verb = "steered"
 	}
-	return fmt.Sprintf("the user %s task %s (agent %s): %s", verb, taskTag(j), agent, clip(text, noteClip))
+	return fmt.Sprintf("the user %s task %s (%s): %s", verb, taskTag(j), target, clip(text, noteClip))
 }
 
 func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []string, ok bool) {

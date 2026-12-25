@@ -9,8 +9,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// roundTrip encodes e, checks that the result is a valid ACP session/update
-// notification and decodes it.
 func roundTrip(t *testing.T, e protocol.Event) (protocol.Event, []byte) {
 	t.Helper()
 	data, err := json.Marshal(e)

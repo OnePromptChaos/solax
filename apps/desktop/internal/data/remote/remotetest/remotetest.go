@@ -44,11 +44,11 @@ func Snapshot(now time.Time) remote.Snapshot {
 				}},
 			{ID: "mac_2", Name: "build-box", State: protocol.MachinePending, LastSeen: now.Add(-3 * time.Hour)},
 		},
-		Agents: []protocol.Agent{
-			{ID: "a1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4,
+		Bots: []protocol.Bot{
+			{ID: "b1", Name: "coder", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4,
 				Description: "General coder: implements features, refactors and fixes code"},
-			{ID: "a2", Name: "solax", Role: "super", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4},
-			{ID: "a3", Name: "reviewer", Runtime: "claude", Machine: "build-box", MachineID: "mac_2", Model: "haiku", MaxConcurrent: 4,
+			{ID: "b2", Name: "solax", Runtime: "pi", Online: true, Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", MaxConcurrent: 4},
+			{ID: "b3", Name: "reviewer", Runtime: "claude", Machine: "build-box", MachineID: "mac_2", Model: "haiku", MaxConcurrent: 4,
 				Description:  "Reads diffs and points out bugs before merge",
 				Instructions: "Review only the diff. Report each bug with a failing test; do not change the style."},
 		},
@@ -60,9 +60,9 @@ func Snapshot(now time.Time) remote.Snapshot {
 				Path: "~/.solax/projects/you-are-doing-a-readme-pass", Online: true, Description: "You are doing a README pass"},
 		},
 		Tasks: []protocol.Task{
-			{ID: "tsk_1", Agent: "coder", Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
-			{ID: "tsk_2", Agent: "reviewer", Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
-			{ID: "tsk_3", Agent: "coder", Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: earlierToday(now, time.Hour), SessionID: "ses_3",
+			{ID: "tsk_1", TargetKind: protocol.TargetDirect, MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Runtime: protocol.KindClaude, Project: "solax", ProjectID: "prj_1", State: "running", Title: "Add a README to the repo", CreatedAt: now.Add(-2 * time.Minute)},
+			{ID: "tsk_2", TargetKind: protocol.TargetBot, Bot: "reviewer", BotID: "b3", MachineID: "mac_2", Machine: "build-box", Runtime: protocol.KindClaude, Project: "app", ProjectID: "prj_2", State: "failed", Title: "Review the auth change", CreatedAt: now.Add(-50 * time.Minute)},
+			{ID: "tsk_3", TargetKind: protocol.TargetBot, Bot: "coder", BotID: "b1", MachineID: "mac_1", Machine: "AustiedeMacBook-Pro.local", Runtime: protocol.KindPi, Project: "you-are-doing-a-readme-pass", ProjectID: "prj_3", State: "done", Title: "You are doing a README pass", CreatedAt: earlierToday(now, time.Hour), SessionID: "ses_3",
 				Prompt: "Read the repo and write a short README."},
 		},
 		Workflows: list,
@@ -80,7 +80,7 @@ func Snapshot(now time.Time) remote.Snapshot {
 				Event(1, now, protocol.UserMessage("m1", "hello")),
 				Event(2, now, protocol.AgentMessage("m2", "Hi! I'm the Solax router. I dispatch work to your coding agents on your machines. What would you like done today?")),
 				Event(3, now, protocol.UserMessage("m3", "can you add another pi as coder?")),
-				Event(4, now, protocol.AgentMessage("m4", "You can run it yourself in a terminal:\n\n```bash\nsolax agent add coder --runtime pi --dir ~/codes \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.")),
+				Event(4, now, protocol.AgentMessage("m4", "You can run it yourself in a terminal:\n\n```bash\nsolax bot add coder --runtime pi \\\n    --desc \"General coder: implements features\"\n```\n\nThen tell me what to give it.")),
 			}},
 			"ses_3": {Events: []protocol.Event{
 				Event(1, now, protocol.UserMessage("u1", "Read the repo and write a short README.")),
@@ -111,8 +111,6 @@ func LongSession(now time.Time) []protocol.Event {
 	return evs
 }
 
-// Bash returns a Bash tool call with the status. A completed call printed
-// "ok".
 func Bash(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	call := acp.SessionUpdateToolCallUpdate{
 		ToolCallID: acp.ToolCallID(id),
@@ -199,7 +197,7 @@ func workflows(at time.Time) protocol.WorkflowList {
 			Meta: fixMeta(),
 		}},
 		Runs: []protocol.Workflow{
-			{ID: "wfl_1", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "super", State: "waiting", CreatedAt: at.Add(-12 * time.Minute)},
+			{ID: "wfl_1", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "human", State: "waiting", CreatedAt: at.Add(-12 * time.Minute)},
 			{ID: "wfl_2", Title: "update-and-review", RequestedBy: "human", State: "done", CreatedAt: at.Add(-2 * time.Hour)},
 		},
 	}
@@ -239,7 +237,7 @@ func liveRun(at time.Time) protocol.WorkflowItem {
 		return w.CreatedAt.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
 	}
 	w.Steps = []protocol.WorkflowStep{
-		{Key: "agents:aa:0", Seq: 1, Kind: "agents", Phase: "Code", State: "done", CreatedAt: t(0, 0), UpdatedAt: t(0, 1)},
+		{Key: "bots:aa:0", Seq: 1, Kind: "bots", Phase: "Code", State: "done", CreatedAt: t(0, 0), UpdatedAt: t(0, 1)},
 		{Key: "task:bb:0", Seq: 2, Kind: "task", Target: "tsk_3", Phase: "Code", State: "done", CreatedAt: t(0, 1), UpdatedAt: t(2, 14)},
 		{Key: "task:cc:0", Seq: 3, Kind: "task", Target: "tsk_2", Phase: "Review", Loop: "fix", Round: 1, MaxRounds: 3,
 			State: "pending", CreatedAt: t(2, 14), UpdatedAt: t(2, 14)},
@@ -250,14 +248,14 @@ func liveRun(at time.Time) protocol.WorkflowItem {
 }
 
 func startedRun(at time.Time) protocol.WorkflowItem {
-	w := protocol.Workflow{ID: "wfl_5", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "super", State: "running",
+	w := protocol.Workflow{ID: "wfl_5", Name: "fix-until-pass", Title: "fix-until-pass", RequestedBy: "human", State: "running",
 		Source: source, Meta: fixMeta(), CreatedAt: at.Add(-4 * time.Second)}
 	return protocol.WorkflowItem{Run: &w}
 }
 
 func failedRun(at time.Time) protocol.WorkflowItem {
 	w := protocol.Workflow{ID: "wfl_4", Title: "update-and-review", RequestedBy: "human", State: "failed",
-		Error: "task tsk_2 (agent reviewer) failed: go test: 3 failures", Source: source,
+		Error: "task tsk_2 (bot reviewer) failed: go test: 3 failures", Source: source,
 		Meta:      protocol.WorkflowMeta{Phases: []protocol.WorkflowPhase{{Title: "Update"}, {Title: "Review"}, {Title: "Release"}}},
 		CreatedAt: at.Add(-20 * time.Minute), UpdatedAt: at.Add(-11 * time.Minute)}
 	t := func(m, s int) time.Time {

@@ -14,7 +14,7 @@ import (
 func TestWorkflowActorCannotBypassStepClaims(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
-	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	generation := e.workflow(t, "run")
 	w, err := model.Read.GetWorkflow(ctx, "run")
 	is(t, err, nil)
@@ -22,7 +22,7 @@ func TestWorkflowActorCannotBypassStepClaims(t *testing.T) {
 	_, err = dispatchTask(ctx, actor, "coder", "", "Run tests")
 	is(t, err, errs.ErrForbidden)
 	st := model.WorkflowStep{WorkflowID: w.ID, Key: "task", Seq: 1, Kind: "task"}
-	is(t, service.StartTaskStep(ctx, generation, st, service.TaskCall{Agent: "coder", Text: "Run tests"}), nil)
+	is(t, service.StartTaskStep(ctx, generation, st, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), nil)
 	st, err = model.Read.GetStep(ctx, w.ID, st.Key)
 	is(t, err, nil)
 	_, err = promptTask(ctx, actor, st.TargetID, "again", protocol.ModeFollowUp)
@@ -34,7 +34,7 @@ func TestWorkflowActorCannotBypassStepClaims(t *testing.T) {
 func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
-	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	old := e.workflow(t, "run")
 	q := model.WorkflowStep{WorkflowID: "run", Key: "ask", Kind: "ask", Seq: 1}
 	timer := model.WorkflowStep{
@@ -42,7 +42,7 @@ func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 		State: model.StepPending, WakeAt: sql.NullTime{Time: e.clock.now(), Valid: true},
 	}
 	read := model.WorkflowStep{
-		WorkflowID: "run", Key: "read", Kind: "agents", Seq: 3,
+		WorkflowID: "run", Key: "read", Kind: "bots", Seq: 3,
 		State: model.StepDone, OutputJSON: "[]",
 	}
 	is(t, service.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Proceed?"}), nil)
@@ -66,7 +66,7 @@ func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 	current := old + 1
 
 	task := model.WorkflowStep{WorkflowID: "run", Key: "task", Kind: "task", Seq: 4}
-	is(t, service.StartTaskStep(ctx, old, task, service.TaskCall{Agent: "coder", Text: "Run tests"}), service.ErrStaleExecution)
+	is(t, service.StartTaskStep(ctx, old, task, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), service.ErrStaleExecution)
 	q.Key, q.Seq = "other", 5
 	is(t, service.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Another?"}), service.ErrStaleExecution)
 	read.Key, read.Seq = "new", 6
@@ -138,7 +138,7 @@ func TestWorkflowReleaseOrder(t *testing.T) {
 	e := newEnv(t)
 	generation := e.workflow(t, "run")
 	steps := []model.WorkflowStep{
-		{WorkflowID: "run", Key: "a", Seq: 1, Kind: "agents", State: model.StepDone, OutputJSON: "[]"},
+		{WorkflowID: "run", Key: "a", Seq: 1, Kind: "bots", State: model.StepDone, OutputJSON: "[]"},
 		{WorkflowID: "run", Key: "b", Seq: 2, Kind: "recall", State: model.StepFailed, OutputJSON: `"missing"`},
 		{WorkflowID: "run", Key: "c", Seq: 3, Kind: "task", State: model.StepDone, TargetID: "task", OutputJSON: `{"id":"task","state":"done"}`},
 		{WorkflowID: "run", Key: "d", Seq: 4, Kind: "sleep", State: model.StepPending},

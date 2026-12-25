@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -63,6 +64,9 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 		if in.MessageID != "" {
 			staged[acp.MessageID(in.MessageID)] = true
 		}
+		if in.ID != "" {
+			staged[acp.MessageID(in.ID)] = true
+		}
 	}
 	children := map[acp.SessionID]acp.SessionUpdateSubagentUpdate{}
 	for _, e := range evs {
@@ -71,6 +75,8 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 		}
 	}
 	var t builder
+	reportedChildren := map[acp.SessionID]bool{}
+	blockAt := map[string]time.Time{}
 	thoughts := map[acp.MessageID]time.Time{}
 	tools := map[acp.ToolCallID]time.Time{}
 	turn := ""
@@ -89,12 +95,16 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 			reported = false
 			body := userBody(u.Content.Or(nil), chunk)
 			if !staged[u.MessageID] && body != "" {
-				t.blocks = append(t.blocks, Block{kind: blockUser, key: "user/" + string(u.MessageID), text: body})
+				key := "user/" + string(u.MessageID)
+				t.blocks = append(t.blocks, Block{kind: blockUser, key: key, text: body})
+				blockAt[key] = e.At
 			}
 		case acp.SessionUpdateAgentMessage:
 			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
 			if body != "" {
-				t.blocks = append(t.blocks, Block{kind: blockReply, key: "agent/" + string(u.MessageID), text: body, live: streaming})
+				key := "agent/" + string(u.MessageID)
+				t.blocks = append(t.blocks, Block{kind: blockReply, key: key, text: body, live: streaming})
+				blockAt[key] = e.At
 			}
 		case acp.SessionUpdateSessionMessage:
 			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
@@ -102,12 +112,19 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 				continue
 			}
 			if ev, ok := childEvent(u, children); ok {
-				if _, ok := u.Meta.Or(nil)[protocol.ACPChildKey]; !ok {
+				if ev.kind == protocol.ChildTask || (ev.question == "" && ev.state != "pending") {
 					ev.detail = body
 				}
-				t.blocks = append(t.blocks, Block{kind: blockEvent, key: "child/" + string(u.MessageID), ev: ev})
+				if sid, _, ok := childSessionID(u, children); ok {
+					reportedChildren[sid] = true
+				}
+				key := "child/" + string(u.MessageID)
+				t.blocks = append(t.blocks, Block{kind: blockEvent, key: key, ev: ev})
+				blockAt[key] = e.At
 			} else if u.RecipientMessageID.IsZero() && (e.SessionID == "" || u.SenderSessionID.Or("") != e.SessionID) {
-				t.note(Block{key: "session/" + string(u.MessageID), text: body})
+				key := "session/" + string(u.MessageID)
+				t.note(Block{key: key, text: body})
+				blockAt[key] = e.At
 			}
 		case acp.SessionUpdateAgentThought:
 			id := "thought/" + string(u.MessageID)
@@ -124,7 +141,7 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 			}
 			body := strings.TrimSpace(protocol.Text(u.Content.Or(nil)) + chunk)
 			d := took(thoughts[u.MessageID], e.At)
-			if body == "" && (d == 0 || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
+			if body == "" && (d < time.Second || u.Content.IsNull() || len(u.Content.Or(nil)) == 0) {
 				if at, ok := t.stepAt[id]; ok {
 					t.blocks[at.block].steps[at.step] = step{id: id, kind: stepThought, status: acp.ToolCallStatusCompleted, placeholder: true}
 					delete(t.open, at)
@@ -138,11 +155,17 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 				status = acp.ToolCallStatusInProgress
 			}
 			t.addStep(step{id: id, kind: stepThought, text: body, status: status, took: d})
+			if at, ok := t.stepAt[id]; ok && !e.At.IsZero() {
+				blockAt[t.blocks[at.block].key] = e.At
+			}
 		case acp.SessionUpdateToolCallUpdate:
 			if _, ok := tools[u.ToolCallID]; !ok {
 				tools[u.ToolCallID] = e.At
 			}
 			t.toolCall(u, took(tools[u.ToolCallID], e.At))
+			if at, ok := t.stepAt[string(u.ToolCallID)]; ok && !e.At.IsZero() {
+				blockAt[t.blocks[at.block].key] = e.At
+			}
 		case acp.SessionUpdateCompactionUpdate:
 			if status, _ := u.Status.Get(); status == acp.CompactionStatusCompleted {
 				t.note(Block{key: "compaction/" + string(u.CompactionID), text: locales.Compacted()})
@@ -189,7 +212,56 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 			b.live = true
 		}
 	}
+	insertUnreportedChildren(&t.blocks, children, reportedChildren, blockAt)
 	return t.blocks
+}
+
+func insertUnreportedChildren(blocks *[]Block, children map[acp.SessionID]acp.SessionUpdateSubagentUpdate, reported map[acp.SessionID]bool, blockAt map[string]time.Time) {
+	type pendingChild struct {
+		sid acp.SessionID
+		ev  chatEvent
+		at  time.Time
+	}
+	var pending []pendingChild
+	for sid, sub := range children {
+		if reported[sid] {
+			continue
+		}
+		if ev, createdAt, ok := subagentEvent(sub); ok {
+			pending = append(pending, pendingChild{sid: sid, ev: ev, at: createdAt})
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	slices.SortFunc(pending, func(a, b pendingChild) int {
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.ev.code, b.ev.code); c != 0 {
+			return c
+		}
+		return cmp.Compare(string(a.sid), string(b.sid))
+	})
+	for _, ch := range pending {
+		blk := Block{kind: blockEvent, key: "subagent/" + string(ch.sid), ev: ch.ev}
+		pos := len(*blocks)
+		if !ch.at.IsZero() {
+			best := -1
+			for i, b := range *blocks {
+				if at := blockAt[b.key]; !at.IsZero() && !at.After(ch.at) {
+					best = i + 1
+				}
+			}
+			if best > 0 {
+				pos = best
+			}
+		}
+		*blocks = slices.Insert(*blocks, pos, blk)
+		if !ch.at.IsZero() {
+			blockAt[blk.key] = ch.at
+		}
+	}
 }
 
 func Activity(evs []protocol.Event, live map[int]string) string {
@@ -437,7 +509,6 @@ func toolOutput(call acp.SessionUpdateToolCallUpdate) string {
 	return strings.TrimSpace(protocol.ToolText(call.Content.Or(nil)))
 }
 
-// fileChanges returns the changes in the diffs of a tool call.
 func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 	var out []acp.DiffChange
 	for _, c := range call.Content.Or(nil) {
@@ -454,7 +525,6 @@ func fileChanges(call acp.SessionUpdateToolCallUpdate) []acp.DiffChange {
 	return out
 }
 
-// changedPath returns the path of the file after the change c.
 func changedPath(c acp.DiffChange) acp.AbsolutePath {
 	switch v := c.(type) {
 	case acp.DiffChangeAdd:
@@ -469,7 +539,6 @@ func changedPath(c acp.DiffChange) acp.AbsolutePath {
 	return ""
 }
 
-// changeLine describes the change c, for example "modify /src/main.go".
 func changeLine(c acp.DiffChange) string {
 	if m, ok := c.(acp.DiffChangeMove); ok {
 		return c.Tag() + " " + string(m.OldPath) + " → " + string(m.Path)

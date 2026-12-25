@@ -58,22 +58,28 @@ func KindOf(token string) (Kind, bool) {
 }
 
 type Claims struct {
-	Kind      Kind
-	Subject   string
-	OwnerID   string
-	Super     bool
-	Task      string
-	SessionID string
-	Expires   time.Time
+	Kind       Kind
+	Subject    string
+	OwnerID    string
+	Delegate   bool
+	TokenEpoch int64
+	Task       string
+	SessionID  string
+	Expires    time.Time
+}
+
+func (c Claims) validDelegate() bool {
+	return c.Kind == KindAgent && c.Delegate && c.Subject != "" && c.OwnerID != "" &&
+		c.Task != "" && c.SessionID != "" && c.TokenEpoch >= 0 && !c.Expires.IsZero()
 }
 
 func (c Claims) Actor() model.Actor {
-	a := model.Actor{ID: c.Subject, OwnerID: c.OwnerID, SessionID: c.SessionID}
+	a := model.Actor{ID: c.Subject, OwnerID: c.OwnerID, SessionID: c.SessionID, TaskID: c.Task, TokenEpoch: c.TokenEpoch}
 	switch {
 	case c.Kind == KindClient:
 		a.Kind = model.AuthorHuman
-	case c.Super:
-		a.Kind = model.AuthorSuper
+	case c.validDelegate():
+		a.Kind = model.AuthorDelegate
 	default:
 		a.Kind = model.AuthorAgent
 	}
@@ -148,40 +154,42 @@ func ListClients(ctx context.Context, ownerID string) ([]model.ClientToken, erro
 const sessionTTL = 6 * time.Hour
 
 func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
-	var expires time.Time
 	ttl := r.TTL
-	if ttl <= 0 && !r.Super {
+	if ttl <= 0 {
 		ttl = sessionTTL
 	}
-	if ttl > 0 {
-		expires = time.Now().Add(ttl)
-	}
 	return signAgent(Claims{
-		Kind:      KindAgent,
-		Subject:   r.AgentID,
-		OwnerID:   r.OwnerID,
-		Super:     r.Super,
-		Task:      r.Task,
-		SessionID: r.SessionID,
-		Expires:   expires,
+		Kind:       KindAgent,
+		Subject:    r.Subject,
+		OwnerID:    r.OwnerID,
+		Delegate:   r.Delegate,
+		TokenEpoch: r.TokenEpoch,
+		Task:       r.Task,
+		SessionID:  r.SessionID,
+		Expires:    time.Now().Add(ttl),
 	})
 }
 
 type agentClaims struct {
-	AgentID   string    `json:"a"`
-	OwnerID   string    `json:"o"`
-	Super     bool      `json:"s,omitempty"`
-	Task      string    `json:"j,omitempty"`
-	SessionID string    `json:"e,omitempty"`
-	Expires   time.Time `json:"x"`
+	Subject    string    `json:"a"`
+	OwnerID    string    `json:"o"`
+	Super      bool      `json:"s,omitempty"`
+	Delegate   bool      `json:"d,omitempty"`
+	TokenEpoch int64     `json:"v,omitempty"`
+	Task       string    `json:"j,omitempty"`
+	SessionID  string    `json:"e,omitempty"`
+	Expires    time.Time `json:"x"`
 }
 
 func signAgent(c Claims) (string, error) {
 	if len(secret) == 0 {
 		return "", errs.ErrUnavailable
 	}
+	if c.Delegate && !c.validDelegate() {
+		return "", fmt.Errorf("%w: invalid delegate token binding", errs.ErrInvalid)
+	}
 	body, err := json.Marshal(agentClaims{
-		AgentID: c.Subject, OwnerID: c.OwnerID, Super: c.Super,
+		Subject: c.Subject, OwnerID: c.OwnerID, Delegate: c.Delegate, TokenEpoch: c.TokenEpoch,
 		Task: c.Task, SessionID: c.SessionID, Expires: c.Expires,
 	})
 	if err != nil {
@@ -250,11 +258,15 @@ func verifyAgent(token string) (Claims, error) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return Claims{}, errs.ErrUnauthorized
 	}
-	if !c.Expires.IsZero() && time.Now().After(c.Expires) {
+	if c.Super || !c.Expires.After(time.Now()) {
 		return Claims{}, errs.ErrUnauthorized
 	}
-	return Claims{
-		Kind: KindAgent, Subject: c.AgentID, OwnerID: c.OwnerID, Super: c.Super,
-		Task: c.Task, SessionID: c.SessionID, Expires: c.Expires,
-	}, nil
+	cl := Claims{
+		Kind: KindAgent, Subject: c.Subject, OwnerID: c.OwnerID,
+		Delegate: c.Delegate, TokenEpoch: c.TokenEpoch, Task: c.Task, SessionID: c.SessionID, Expires: c.Expires,
+	}
+	if cl.Delegate && !cl.validDelegate() {
+		return Claims{}, errs.ErrUnauthorized
+	}
+	return cl, nil
 }

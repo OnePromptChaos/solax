@@ -1,10 +1,7 @@
-// Package tsdef reads the TypeScript subset used by ACP's generated schemas.
-// It does not execute TypeScript or Zod code.
 package tsdef
 
 import "strconv"
 
-// Schema is independent of the parser's C-owned syntax tree.
 type Schema struct {
 	Validators map[string]*Zod
 	Types      []Definition
@@ -17,14 +14,12 @@ type Definition struct {
 	Type    *Type
 }
 
-// Kind is the shape of a [Type].
 type Kind uint8
 
 const (
 	KindInvalid Kind = iota
-	KindRef          // Name is another definition
+	KindRef
 
-	// TypeScript's primitive types.
 	KindString
 	KindNumber
 	KindBoolean
@@ -33,11 +28,11 @@ const (
 	KindNever
 	KindNull
 
-	KindLiteral      // Literal is the value as written, strings quoted
-	KindUnion        // Members, nested unions flattened
-	KindIntersection // Members, nested intersections flattened
-	KindArray        // Element
-	KindObject       // Fields, and Element for a string index signature
+	KindLiteral
+	KindUnion
+	KindIntersection
+	KindArray
+	KindObject
 )
 
 var kindNames = [...]string{
@@ -55,9 +50,8 @@ func (k Kind) String() string {
 	return "Kind(" + strconv.Itoa(int(k)) + ")"
 }
 
-// Type retains unions and intersections rather than flattening away wire semantics.
 type Type struct {
-	Number  string // Go integer representation inferred from Zod numeric builders.
+	Number  string
 	Kind    Kind
 	Name    string
 	Literal string
@@ -71,8 +65,6 @@ type Field struct {
 	Comment  string
 	Optional bool
 	Type     *Type
-	// Tristate marks an optional, nullable member whose absence and null
-	// mean different things; see [Overrides.Tristate].
 	Tristate bool
 }
 
@@ -82,7 +74,6 @@ type Constant struct {
 	Members []Constant
 }
 
-// Field returns the member of object t with the given JSON name, or nil.
 func (t *Type) Field(name string) *Field {
 	for i := range t.Fields {
 		if t.Fields[i].Name == name {
@@ -92,8 +83,6 @@ func (t *Type) Field(name string) *Field {
 	return nil
 }
 
-// NonNull returns t without its null member, and whether it had one; a lone
-// null reports itself.
 func (t *Type) NonNull() (*Type, bool) {
 	if t.Kind != KindUnion {
 		return t, t.Kind == KindNull

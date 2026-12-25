@@ -84,10 +84,10 @@ VALUES ('shared','old',1,'task','fp','shared','pending','',?1,?1),
 			id, parent, root string
 			readOnly         bool
 		}{
-			{"chat/shared", "", "chat/shared", false},
-			{"workflow/shared", "chat/shared", "chat/shared", false},
-			{"task/shared", "workflow/shared", "chat/shared", false},
-			{"task/child", "chat/shared", "chat/shared", false},
+			{"chat/shared", "", "chat/shared", true},
+			{"workflow/shared", "chat/shared", "chat/shared", true},
+			{"task/shared", "workflow/shared", "chat/shared", true},
+			{"task/child", "chat/shared", "chat/shared", true},
 			{"task/worker", "", "task/worker", false},
 			{"task/orphan", "", "task/orphan", true},
 			{"task/conflict", "", "task/conflict", true},

@@ -12,27 +12,30 @@ import (
 )
 
 const (
-	human = model.AuthorHuman
-	super = model.AuthorSuper
+	human    = model.AuthorHuman
+	delegate = model.AuthorDelegate
 )
 
 func TestInputMode(t *testing.T) {
 	cases := []struct {
-		state model.TaskState
-		in    protocol.InputMode
-		want  protocol.InputMode
+		state     model.TaskState
+		in        protocol.InputMode
+		hasActive bool
+		want      protocol.InputMode
 	}{
-		{model.TaskRunning, protocol.ModeSteer, protocol.ModeSteer},
-		{model.TaskQueued, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskDone, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskFailed, protocol.ModeSteer, protocol.ModeFollowUp},
-		{model.TaskRunning, protocol.ModeFollowUp, protocol.ModeFollowUp},
-		{model.TaskRunning, "", protocol.ModeFollowUp},
-		{model.TaskDone, "", protocol.ModeFollowUp},
+		{model.TaskRunning, protocol.ModeSteer, true, protocol.ModeSteer},
+		{model.TaskQueued, protocol.ModeSteer, true, protocol.ModeFollowUp},
+		{model.TaskDone, protocol.ModeSteer, false, protocol.ModePrompt},
+		{model.TaskDone, protocol.ModeSteer, true, protocol.ModeFollowUp},
+		{model.TaskFailed, protocol.ModeSteer, false, protocol.ModePrompt},
+		{model.TaskRunning, protocol.ModeFollowUp, true, protocol.ModeFollowUp},
+		{model.TaskRunning, "", true, protocol.ModeFollowUp},
+		{model.TaskDone, "", false, protocol.ModePrompt},
+		{model.TaskDone, "", true, protocol.ModeFollowUp},
 	}
 	for _, c := range cases {
-		if got := inputMode(c.state, c.in); got != c.want {
-			t.Errorf("inputMode(%s, %q) = %q, want %q", c.state, c.in, got, c.want)
+		if got := inputMode(c.state, c.in, c.hasActive); got != c.want {
+			t.Errorf("inputMode(%s, %q, %v) = %q, want %q", c.state, c.in, c.hasActive, got, c.want)
 		}
 	}
 }
@@ -47,26 +50,26 @@ func TestTurnAfterInput(t *testing.T) {
 		wantTurn      model.AuthorKind
 		wantNote      bool
 	}{
-		{"super task, user steers its running turn", super, super, model.TaskRunning, human, protocol.ModeSteer, super, true},
-		{"super task, user queues a follow-up while it runs", super, super, model.TaskRunning, human, protocol.ModeFollowUp, human, true},
-		{"super task, user follows up after the end", super, super, model.TaskDone, human, protocol.ModeFollowUp, human, true},
-		{"super task, user follows up after a failure", super, super, model.TaskFailed, human, protocol.ModeFollowUp, human, true},
-		{"super task, super follows up", super, super, model.TaskDone, super, protocol.ModeFollowUp, super, false},
-		{"super task, super steers", super, super, model.TaskRunning, super, protocol.ModeSteer, super, false},
-		{"super task now owned by user, user follows up", super, human, model.TaskDone, human, protocol.ModeFollowUp, human, true},
-		{"super task now owned by user, user steers", super, human, model.TaskRunning, human, protocol.ModeSteer, human, true},
-		{"super task now owned by user, super takes it back", super, human, model.TaskDone, super, protocol.ModeFollowUp, super, false},
+		{"delegate task, user steers its running turn", delegate, delegate, model.TaskRunning, human, protocol.ModeSteer, delegate, true},
+		{"delegate task, user queues a follow-up while it runs", delegate, delegate, model.TaskRunning, human, protocol.ModeFollowUp, human, true},
+		{"delegate task, user follows up after the end", delegate, delegate, model.TaskDone, human, protocol.ModeFollowUp, human, true},
+		{"delegate task, user follows up after a failure", delegate, delegate, model.TaskFailed, human, protocol.ModeFollowUp, human, true},
+		{"delegate task, delegate follows up", delegate, delegate, model.TaskDone, delegate, protocol.ModeFollowUp, delegate, false},
+		{"delegate task, delegate steers", delegate, delegate, model.TaskRunning, delegate, protocol.ModeSteer, delegate, false},
+		{"delegate task now owned by user, user follows up", delegate, human, model.TaskDone, human, protocol.ModeFollowUp, human, true},
+		{"delegate task now owned by user, user steers", delegate, human, model.TaskRunning, human, protocol.ModeSteer, human, true},
+		{"delegate task now owned by user, delegate takes it back", delegate, human, model.TaskDone, delegate, protocol.ModeFollowUp, delegate, false},
 		{"user task, user follows up", human, human, model.TaskDone, human, protocol.ModeFollowUp, human, false},
 		{"user task, user steers", human, human, model.TaskRunning, human, protocol.ModeSteer, human, false},
-		{"user task, super follows up", human, human, model.TaskDone, super, protocol.ModeFollowUp, super, false},
-		{"user task, super steers the user's turn", human, human, model.TaskRunning, super, protocol.ModeSteer, human, false},
-		{"user task owned by super, user steers", human, super, model.TaskRunning, human, protocol.ModeSteer, super, true},
-		{"user task owned by super, user follows up", human, super, model.TaskDone, human, protocol.ModeFollowUp, human, true},
+		{"user task, delegate follows up", human, human, model.TaskDone, delegate, protocol.ModeFollowUp, delegate, false},
+		{"user task, delegate steers the user's turn", human, human, model.TaskRunning, delegate, protocol.ModeSteer, human, false},
+		{"user task owned by delegate, user steers", human, delegate, model.TaskRunning, human, protocol.ModeSteer, delegate, true},
+		{"user task owned by delegate, user follows up", human, delegate, model.TaskDone, human, protocol.ModeFollowUp, human, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			j := model.Task{RequestedBy: c.requested, TurnBy: c.by, State: c.state}
-			mode := inputMode(c.state, c.mode)
+			mode := inputMode(c.state, c.mode, !c.state.Terminal())
 			turn, note := turnAfterInput(j, c.actor, mode)
 			if turn != c.wantTurn || note != c.wantNote {
 				t.Fatalf("turnAfterInput = (%s, %v), want (%s, %v)", turn, note, c.wantTurn, c.wantNote)
@@ -77,14 +80,14 @@ func TestTurnAfterInput(t *testing.T) {
 
 func TestFinishAndCancelMode(t *testing.T) {
 	cases := []struct {
-		requested, by model.AuthorKind
-		finish        protocol.InputMode
-		cancelByHuman protocol.InputMode
-		cancelBySuper protocol.InputMode
+		requested, by    model.AuthorKind
+		finish           protocol.InputMode
+		cancelByHuman    protocol.InputMode
+		cancelByDelegate protocol.InputMode
 	}{
-		{super, super, protocol.ModeFollowUp, protocol.ModeNote, ""},
-		{super, human, protocol.ModeNote, protocol.ModeNote, ""},
-		{human, super, protocol.ModeFollowUp, protocol.ModeNote, ""},
+		{delegate, delegate, protocol.ModeFollowUp, protocol.ModeNote, ""},
+		{delegate, human, protocol.ModeNote, protocol.ModeNote, ""},
+		{human, delegate, protocol.ModeFollowUp, protocol.ModeNote, ""},
 		{human, human, "", "", ""},
 	}
 	for _, c := range cases {
@@ -95,8 +98,8 @@ func TestFinishAndCancelMode(t *testing.T) {
 		if got := cancelMode(j, human); got != c.cancelByHuman {
 			t.Errorf("cancelMode(requested=%s, turn=%s, human) = %q, want %q", c.requested, c.by, got, c.cancelByHuman)
 		}
-		if got := cancelMode(j, super); got != c.cancelBySuper {
-			t.Errorf("cancelMode(requested=%s, turn=%s, super) = %q, want %q", c.requested, c.by, got, c.cancelBySuper)
+		if got := cancelMode(j, delegate); got != c.cancelByDelegate {
+			t.Errorf("cancelMode(requested=%s, turn=%s, delegate) = %q, want %q", c.requested, c.by, got, c.cancelByDelegate)
 		}
 	}
 }
@@ -127,12 +130,12 @@ func TestBatch(t *testing.T) {
 			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[context]\n- user steered tsk_1\n- line 1\n  line 2"}, PromptRequest: protocol.Prompt("hi", "")},
 			[]string{"i1", "i2", "i3"}, true},
 		{"system inputs wake as reminders after the context",
-			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", protocol.ModeNote, "n"), sys("i3", protocol.ModeFollowUp, "[workflow wfl_1] build: done")},
-			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", ""), Reminders: []string{"[context]\n- n", "[task tsk_1] agent coder: done", "[workflow wfl_1] build: done"}},
+			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] coder: done"), in("i2", protocol.ModeNote, "n"), sys("i3", protocol.ModeFollowUp, "[workflow wfl_1] build: done")},
+			protocol.Input{Mode: protocol.ModeFollowUp, PromptRequest: protocol.Prompt("", ""), Reminders: []string{"[context]\n- n", "[task tsk_1] coder: done", "[workflow wfl_1] build: done"}},
 			[]string{"i1", "i2", "i3"}, true},
 		{"user text and system inputs share one input",
-			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] agent coder: done"), in("i2", protocol.ModeFollowUp, "status?")},
-			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[task tsk_1] agent coder: done"}, PromptRequest: protocol.Prompt("status?", "")},
+			[]model.Input{sys("i1", protocol.ModeFollowUp, "[task tsk_1] coder: done"), in("i2", protocol.ModeFollowUp, "status?")},
+			protocol.Input{Mode: protocol.ModeFollowUp, Reminders: []string{"[task tsk_1] coder: done"}, PromptRequest: protocol.Prompt("status?", "")},
 			[]string{"i1", "i2"}, true},
 		{"a system input that looks like a command is not a command",
 			[]model.Input{sys("i1", protocol.ModeFollowUp, "/clear"), in("i2", protocol.ModeFollowUp, "go")},

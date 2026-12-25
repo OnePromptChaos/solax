@@ -202,7 +202,6 @@ func TestInitCommandsAndClearReset(t *testing.T) {
 	updates := 0
 	for e := range s.Events() {
 		if u, ok := e.Update.(acp.SessionUpdateAvailableCommandsUpdate); ok {
-			// The first update holds the builtin commands of the start.
 			if updates++; updates == 2 {
 				cmds = command.FromACP(u.AvailableCommands)
 				break
@@ -498,7 +497,6 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 	if err != nil || got.Effort != "max" {
 		t.Fatalf("set effort max = (%+v, %v)", got, err)
 	}
-	// Reset effort restores initial xhigh observed via get_settings before first change.
 	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
 	if err != nil || got.Effort != "xhigh" {
 		t.Fatalf("reset effort = (%+v, %v), want xhigh", got, err)
@@ -522,6 +520,55 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"subtype":"apply_flag_settings"`) || !strings.Contains(string(b), `"effortLevel":"max"`) || !strings.Contains(string(b), `"model":"default"`) {
 		t.Fatalf("unexpected control requests:\n%s", b)
+	}
+}
+
+func TestSetConfigResetAfterExplicitStartClearsOverride(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"effort=high\n"+
+		"model=claude-sonnet-5-5\n"+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"get_settings\"'*)\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
+		"      if printf '%s' \"$line\" | grep -q '\"effortLevel\":null'; then effort=medium; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
+		"      ;;\n"+
+		"    *'\"subtype\":\"set_model\"'*)\n"+
+		"      if printf '%s' \"$line\" | grep -q '\"model\":\"default\"'; then model=claude-opus-5-5; fi\n"+
+		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_cc_override", Dir: t.TempDir(), Model: "sonnet", Effort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	cfg := s.(agent.Configurable)
+	got, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	if err != nil || got.Model != "claude-opus-5-5" {
+		t.Fatalf("reset model after explicit start = (%+v, %v), want claude-opus-5-5", got, err)
+	}
+	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	if err != nil || got.Effort != "medium" {
+		t.Fatalf("reset effort after explicit start = (%+v, %v), want medium", got, err)
+	}
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"model":"default"`) || !strings.Contains(string(b), `"effortLevel":null`) {
+		t.Fatalf("control requests did not reset to runtime defaults:\n%s", b)
 	}
 }
 
@@ -553,5 +600,155 @@ func TestSetConfigUnsupportedAndExited(t *testing.T) {
 	}
 	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low"); !errors.Is(err, errs.ErrUnavailable) {
 		t.Fatalf("after exit err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestAutoTitleControlRequestAndDedup(t *testing.T) {
+	reqFile := filepath.Join(t.TempDir(), "in.jsonl")
+	bin := scriptCLI(t, ""+
+		"while IFS= read -r line; do\n"+
+		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"generate_session_title\"'*)\n"+
+		`      printf '{"type":"system","subtype":"session_title_changed","title":"WebSocket Reconnect Fix"}\n'`+"\n"+
+		`      printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"WebSocket Reconnect Fix"}}}\n' "$rid"`+"\n"+
+		"      ;;\n"+
+		"    *'\"type\":\"user\"'*)\n"+
+		`      printf '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"Investigate why WebSocket drops"}]}}\n'`+"\n"+
+		`      printf '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Checking now"}]}}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","result":"Checking now"}\n'`+"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_title", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if _, err := s.Send(ctx, protocol.Input{
+		Mode:          protocol.ModePrompt,
+		PromptRequest: protocol.Prompt("Investigate why WebSocket drops", "in_1"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var titles []string
+	var turnEnded bool
+	for !(turnEnded && len(titles) > 0) {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				turnEnded = true
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for title (titles=%v, turnEnded=%v)", titles, turnEnded)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+drain:
+	for {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+		default:
+			break drain
+		}
+	}
+	if want := []string{"WebSocket Reconnect Fix"}; !slices.Equal(titles, want) {
+		t.Fatalf("titles = %q, want single deduplicated %q", titles, want)
+	}
+
+	b, err := os.ReadFile(reqFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"subtype":"generate_session_title"`) || !strings.Contains(string(b), `"persist":true`) {
+		t.Fatalf("missing generate_session_title control_request:\n%s", b)
+	}
+}
+
+func TestAutoTitleResetCancelsStaleGeneration(t *testing.T) {
+	bin := scriptCLI(t, ""+
+		"first_rid=''\n"+
+		"while IFS= read -r line; do\n"+
+		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  case \"$line\" in\n"+
+		"    *'\"subtype\":\"generate_session_title\"'*)\n"+
+		"      if [ -z \"$first_rid\" ]; then\n"+
+		"        first_rid=\"$rid\"\n"+
+		"      else\n"+
+		`        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"Fresh Session Title"}}}\n' "$rid"`+"\n"+
+		"      fi\n"+
+		"      ;;\n"+
+		"    *'/clear'*)\n"+
+		`      printf '{"type":"conversation_reset","session_id":"old-sid"}\n'`+"\n"+
+		`      printf '{"type":"system","subtype":"init","session_id":"new-sid","model":"claude-sonnet"}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","session_id":"new-sid","result":""}\n'`+"\n"+
+		"      if [ -n \"$first_rid\" ]; then\n"+
+		`        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"Stale Old Title"}}}\n' "$first_rid"`+"\n"+
+		"      fi\n"+
+		"      ;;\n"+
+		"    *'\"type\":\"user\"'*)\n"+
+		`      printf '{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"prompt"}]}}\n'`+"\n"+
+		`      printf '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"ok"}]}}\n'`+"\n"+
+		`      printf '{"type":"result","subtype":"success","result":"ok"}\n'`+"\n"+
+		"      ;;\n"+
+		"  esac\n"+
+		"done\n")
+	d := New(Config{Kind: protocol.KindClaude, Binary: bin, StateDir: t.TempDir()})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := d.Start(ctx, agent.SessionSpec{SessionID: "ses_reset_title", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("Old substantive prompt text", "in_1")}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range s.Events() {
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModeCommand, PromptRequest: protocol.Prompt("/clear", "in_2")}); err != nil {
+		t.Fatal(err)
+	}
+	for e := range s.Events() {
+		if agenttest.TurnEnded(e) {
+			break
+		}
+	}
+	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("New substantive prompt text", "in_3")}); err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	var turnEnded bool
+	for !(turnEnded && len(titles) > 0) {
+		select {
+		case e := <-s.Events():
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
+				titles = append(titles, u.Title.Or(""))
+			}
+			if agenttest.TurnEnded(e) {
+				turnEnded = true
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for fresh title (got %v)", titles)
+		}
+	}
+	if want := []string{"Fresh Session Title"}; !slices.Equal(titles, want) {
+		t.Fatalf("titles = %q, want %q", titles, want)
 	}
 }

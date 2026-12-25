@@ -1,0 +1,127 @@
+#!/bin/sh
+set -eu
+
+usage() {
+	printf '%s\n' 'usage: ./tools/solax-dev verify|run|status|down'
+}
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+state_root="${HOME}/.solax-dev"
+run_root=
+go_wrapper=$(command -v go)
+go_root=$("$go_wrapper" env GOROOT)
+if [ -x "$go_root/bin/go" ]; then
+	go_bin="$go_root/bin/go"
+	gofmt_bin="$go_root/bin/gofmt"
+else
+	go_bin=/usr/local/go/bin/go
+	gofmt_bin=/usr/local/go/bin/gofmt
+fi
+go_dir=$(dirname -- "$go_bin")
+module_cache=$("$go_bin" env GOMODCACHE)
+
+new_run_root() {
+	base=${state_root}/r
+	mkdir -p -m 700 "$base"
+	run_root=$(mktemp -d "$base/run.XXXXXXXX")
+	chmod 700 "$run_root"
+}
+
+cleanup() {
+	status=$?
+	if [ -n "${run_root:-}" ] && [ -d "$run_root" ] && [ "${SOLAX_DEV_KEEP:-0}" != 1 ]; then
+		rm -rf -- "$run_root"
+	fi
+	exit "$status"
+}
+
+stage() {
+	mkdir -p -m 700 "$run_root/src" "$run_root/user" "$run_root/tmp" "$run_root/run" "$run_root/cache" "$run_root/bin"
+	rsync -a --delete \
+		--exclude '.git/' \
+		--exclude 'node_modules/' \
+		--exclude 'apps/desktop/build/' \
+		--exclude 'apps/desktop/desktop' \
+		--exclude 'tmp/' \
+		--exclude '.DS_Store' \
+		"$repo/" "$run_root/src/"
+}
+
+isolated() {
+	cd -- "$1"
+	shift
+	env -i \
+		HOME="$run_root/user" \
+		TMPDIR="$run_root/tmp" \
+		XDG_RUNTIME_DIR="$run_root/run" \
+		PATH="$go_dir:/usr/bin:/bin" \
+		GOCACHE="$run_root/cache/go-build" \
+		GOMODCACHE="$module_cache" \
+		GOWORK=off \
+		GOTOOLCHAIN=local \
+		CGO_ENABLED=0 \
+		SOLAX_LANG=en \
+		"$@"
+}
+
+verify() {
+	new_run_root
+	trap cleanup EXIT HUP INT TERM
+	stage
+	root="$run_root/src"
+	printf 'solax-dev run root: %s\n' "$run_root"
+	printf 'solax-dev staged source: %s\n' "$root"
+
+	formatted=$(isolated "$root" "$gofmt_bin" -l .)
+	if [ -n "$formatted" ]; then
+		isolated "$root" sh -c 'find . -name "*.go" -print0 | xargs -0 "$1" -w' sh "$gofmt_bin"
+		formatted=$(isolated "$root" "$gofmt_bin" -l .)
+		if [ -n "$formatted" ]; then
+			printf '%s\n' "$formatted" >&2
+			printf '%s\n' 'gofmt could not format the isolated checkout' >&2
+			return 1
+		fi
+	fi
+	isolated "$root" "$go_bin" vet ./...
+	isolated "$root" "$go_bin" test ./...
+	isolated "$root/apps/desktop" "$go_bin" vet ./...
+	isolated "$root/apps/desktop" "$go_bin" test ./...
+	isolated "$root" "$go_bin" build -o "$run_root/bin/solax" ./cmd/solax
+	printf '%s\n' 'solax-dev verify passed'
+}
+
+status() {
+	if [ -n "$run_root" ] && [ -d "$run_root" ]; then
+		printf 'solax-dev run root: %s\n' "$run_root"
+		return 0
+	fi
+	printf '%s\n' 'solax-dev has no active run'
+}
+
+down() {
+	if [ -n "$run_root" ] && [ -d "$run_root" ]; then
+		rm -rf -- "$run_root"
+		printf '%s\n' 'solax-dev run removed'
+	else
+		printf '%s\n' 'solax-dev has no active run'
+	fi
+}
+
+case ${1:-} in
+verify)
+	verify
+	;;
+run)
+	verify
+	;;
+status)
+	status
+	;;
+down)
+	down
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

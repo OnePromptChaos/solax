@@ -46,16 +46,19 @@ type State struct {
 	OnSynced     func(first bool)
 	OnError      func(error)
 
-	post    func(func())
-	client  *client.Client
-	link    *connection
-	ctx     context.Context
-	cancel  context.CancelFunc
-	drop    context.CancelFunc
-	conn    Conn
-	data    data
-	nextSub uint64
-	subs    []subscription
+	post        func(func())
+	client      *client.Client
+	link        *connection
+	ctx         context.Context
+	cancel      context.CancelFunc
+	drop        context.CancelFunc
+	conn        Conn
+	data        data
+	nextSub     uint64
+	subs        []subscription
+	liveTimer   *time.Timer
+	livePending bool
+	lastLive    time.Time
 }
 
 type data struct {
@@ -64,33 +67,33 @@ type data struct {
 	syncing bool
 	held    []func()
 
-	objects   map[string]protocol.ACPObject
-	ids       map[objectKey]string
-	cwds      map[string]acp.AbsolutePath
-	firstChat string
-	chats     []protocol.Chat
-	creating  bool
-	tasks     []protocol.Task
-	extra     map[string]*entry[protocol.Task]
-	agents    []protocol.Agent
-	projects  []protocol.Project
-	machines  []protocol.Machine
-	workflows protocol.WorkflowList
-	items     map[string]*entry[protocol.WorkflowItem]
-	sessions  map[string]*session
-	drafts    map[string]*submission
-	tick      uint64
+	objects      map[string]protocol.ACPObject
+	ids          map[objectKey]string
+	cwds         map[string]acp.AbsolutePath
+	chats        []protocol.Chat
+	tasks        []protocol.Task
+	projectRoots map[string]protocol.Task
+	extra        map[string]*entry[protocol.Task]
+	bots         []protocol.Bot
+	projects     []protocol.Project
+	machines     []protocol.Machine
+	workflows    protocol.WorkflowList
+	items        map[string]*entry[protocol.WorkflowItem]
+	sessions     map[string]*session
+	drafts       map[string]*submission
+	tick         uint64
 }
 
 func newData() data {
 	return data{
-		objects:  map[string]protocol.ACPObject{},
-		cwds:     map[string]acp.AbsolutePath{},
-		drafts:   map[string]*submission{},
-		ids:      map[objectKey]string{},
-		extra:    map[string]*entry[protocol.Task]{},
-		items:    map[string]*entry[protocol.WorkflowItem]{},
-		sessions: map[string]*session{},
+		objects:      map[string]protocol.ACPObject{},
+		cwds:         map[string]acp.AbsolutePath{},
+		drafts:       map[string]*submission{},
+		ids:          map[objectKey]string{},
+		extra:        map[string]*entry[protocol.Task]{},
+		projectRoots: map[string]protocol.Task{},
+		items:        map[string]*entry[protocol.WorkflowItem]{},
+		sessions:     map[string]*session{},
 	}
 }
 
@@ -110,7 +113,14 @@ func (s *State) Subscribe(fn func()) func() {
 	}
 }
 
+const liveNotifyInterval = 24 * time.Millisecond
+
 func (s *State) notify() {
+	if s.liveTimer != nil {
+		s.liveTimer.Stop()
+		s.liveTimer = nil
+	}
+	s.livePending = false
 	if len(s.subs) == 0 {
 		return
 	}
@@ -118,6 +128,33 @@ func (s *State) notify() {
 	for _, sub := range subs {
 		sub.fn()
 	}
+}
+
+func (s *State) notifyLive() {
+	if len(s.subs) == 0 {
+		return
+	}
+	now := time.Now()
+	if !s.livePending && now.Sub(s.lastLive) >= liveNotifyInterval {
+		s.lastLive = now
+		s.notify()
+		return
+	}
+	if s.livePending {
+		return
+	}
+	s.livePending = true
+	wait := max(liveNotifyInterval-now.Sub(s.lastLive), time.Millisecond)
+	id := s.conn.ID
+	s.liveTimer = time.AfterFunc(wait, func() {
+		s.on(id, func() {
+			if !s.livePending {
+				return
+			}
+			s.lastLive = time.Now()
+			s.notify()
+		})
+	})
 }
 
 func (s *State) Connect(server, token string) {
@@ -138,6 +175,11 @@ func (s *State) Disconnect() {
 }
 
 func (s *State) reset(c Conn) {
+	if s.liveTimer != nil {
+		s.liveTimer.Stop()
+		s.liveTimer = nil
+	}
+	s.livePending = false
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -154,7 +196,12 @@ func (s *State) Loaded() bool { return s.data.loaded }
 
 func (s *State) Do(work func(ctx context.Context, c *client.Client) (apply func(), err error), done func(error)) {
 	c := s.client
-	s.do(nil, func(ctx context.Context) (func(), error) { return work(ctx, c) }, done)
+	s.doWithError(nil, true, func(ctx context.Context) (func(), error) { return work(ctx, c) }, done)
+}
+
+func (s *State) DoQuiet(work func(ctx context.Context, c *client.Client) (apply func(), err error), done func(error)) {
+	c := s.client
+	s.doWithError(nil, false, func(ctx context.Context) (func(), error) { return work(ctx, c) }, done)
 }
 
 func (s *State) rpc(work func(context.Context, *client.ACP) (func(), error), done func(error)) {
@@ -166,12 +213,18 @@ func (s *State) rpc(work func(context.Context, *client.ACP) (func(), error), don
 		}
 		return
 	}
-	s.do(link, func(ctx context.Context) (func(), error) { return work(ctx, link.wire) }, done)
+	s.doWithError(link, true, func(ctx context.Context) (func(), error) { return work(ctx, link.wire) }, done)
 }
 
 func (s *State) do(link *connection, work func(context.Context) (func(), error), done func(error)) {
+	s.doWithError(link, true, work, done)
+}
+
+func (s *State) doWithError(link *connection, reportError bool, work func(context.Context) (func(), error), done func(error)) {
 	if s.client == nil {
-		s.fail(ErrNoClient)
+		if reportError {
+			s.fail(ErrNoClient)
+		}
 		if done != nil {
 			done(ErrNoClient)
 		}
@@ -188,7 +241,9 @@ func (s *State) do(link *connection, work func(context.Context) (func(), error),
 			case stale:
 				err = ErrStale
 			case err != nil:
-				s.fail(err)
+				if reportError {
+					s.fail(err)
+				}
 			case apply != nil:
 				apply()
 			}

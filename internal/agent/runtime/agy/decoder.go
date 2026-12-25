@@ -15,11 +15,14 @@ import (
 )
 
 type Decoder struct {
-	Kind      protocol.Kind
-	SessionID string
-	Run       string
+	Kind           protocol.Kind
+	SessionID      string
+	Run            string
+	NormalizeModel func(raw string) (model, effort string)
 
 	model       string
+	effort      string
+	title       string
 	cmds        []command.Command
 	turns       int
 	turn        string
@@ -37,7 +40,6 @@ type queuedInput struct {
 	id, text string
 }
 
-// toolStep collects what the step updates of one tool report.
 type toolStep struct {
 	name     string
 	input    json.RawMessage
@@ -66,6 +68,17 @@ func NewDecoder() *Decoder {
 func (d *Decoder) Commands() []command.Command { return slices.Clone(d.cmds) }
 
 func (d *Decoder) Model() string { return d.model }
+
+func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
+	title := agent.NormalizeTitle(raw)
+	if title == "" || strings.EqualFold(title, "(untitled)") || title == d.title {
+		return protocol.Event{}, false
+	}
+	d.title = title
+	return agent.SessionTitle(title)
+}
+
+func (d *Decoder) ResetTitle() { d.title = "" }
 
 func (d *Decoder) NoteInput(id, text string) {
 	d.inputs = append(d.inputs, queuedInput{id: id, text: text})
@@ -113,16 +126,23 @@ func (d *Decoder) resetTurn() {
 }
 
 type record struct {
-	Event          string      `json:"event"`
-	ConversationID string      `json:"conversation_id"`
-	Init           *initInfo   `json:"init"`
-	StepUpdate     *stepUpdate `json:"step_update"`
-	Result         *resultInfo `json:"result"`
+	Event          string       `json:"event"`
+	ConversationID string       `json:"conversation_id"`
+	Title          string       `json:"title"`
+	SessionInfo    *sessionInfo `json:"session_info"`
+	Init           *initInfo    `json:"init"`
+	StepUpdate     *stepUpdate  `json:"step_update"`
+	Result         *resultInfo  `json:"result"`
+}
+
+type sessionInfo struct {
+	Title string `json:"title"`
 }
 
 type initInfo struct {
 	Cwd            string   `json:"cwd"`
 	Model          string   `json:"model"`
+	Title          string   `json:"title"`
 	Agent          string   `json:"agent"`
 	Tools          []string `json:"tools"`
 	PermissionMode string   `json:"permission_mode"`
@@ -153,6 +173,7 @@ type toolInfo struct {
 type resultInfo struct {
 	ConversationID string       `json:"conversation_id"`
 	Status         string       `json:"status"`
+	Title          string       `json:"title"`
 	Response       string       `json:"response"`
 	Error          string       `json:"error"`
 	NumTurns       int          `json:"num_turns"`
@@ -177,6 +198,16 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 			return nil, nil
 		}
 		return d.decodeResult(*r.Result), nil
+	case "session_info_update", "title_update":
+		out := d.updateSession(r.ConversationID, "")
+		title := r.Title
+		if title == "" && r.SessionInfo != nil {
+			title = r.SessionInfo.Title
+		}
+		if ev, ok := d.NoteTitle(title); ok {
+			out = append(out, ev)
+		}
+		return out, nil
 	}
 	return nil, nil
 }
@@ -188,6 +219,12 @@ func (d *Decoder) ref() protocol.SessionRef {
 }
 
 func (d *Decoder) updateSession(convID, model string) []protocol.Event {
+	var effort string
+	normalized := false
+	if model != "" && d.NormalizeModel != nil {
+		model, effort = d.NormalizeModel(model)
+		normalized = true
+	}
 	changed := false
 	if convID != "" && convID != d.SessionID {
 		d.SessionID = convID
@@ -197,18 +234,34 @@ func (d *Decoder) updateSession(convID, model string) []protocol.Event {
 		d.model = model
 		changed = true
 	}
+	if normalized && effort != d.effort {
+		d.effort = effort
+		changed = true
+	}
 	if !changed {
 		return nil
+	}
+	if d.effort != "" {
+		ref := d.ref()
+		evs := []protocol.Event{protocol.NewEvent("", protocol.Lifecycle{Kind: protocol.LifecycleUpdated, Ref: &ref}.Update())}
+		return append(evs, protocol.NewEvent("", protocol.ConfigOptionUpdate(d.model, d.effort)))
 	}
 	return agent.SessionUpdated(d.ref(), d.model)
 }
 
 func (d *Decoder) decodeInit(r record) []protocol.Event {
-	model := ""
+	model, title := "", r.Title
 	if r.Init != nil {
 		model = r.Init.Model
+		if title == "" {
+			title = r.Init.Title
+		}
 	}
-	return d.updateSession(r.ConversationID, model)
+	out := d.updateSession(r.ConversationID, model)
+	if ev, ok := d.NoteTitle(title); ok {
+		out = append(out, ev)
+	}
+	return out
 }
 
 func (d *Decoder) open() []protocol.Event {
@@ -225,7 +278,6 @@ func (d *Decoder) open() []protocol.Event {
 	return []protocol.Event{d.event(protocol.Running(cause))}
 }
 
-// takeInput reports the next queued input as the message of the user.
 func (d *Decoder) takeInput(turnID string) []protocol.Event {
 	if len(d.inputs) == 0 {
 		return nil
@@ -260,7 +312,6 @@ func (d *Decoder) decodeStep(su stepUpdate) []protocol.Event {
 	return out
 }
 
-// textUpdates builds the updates of one kind of streamed text.
 type textUpdates struct {
 	start       func(id string) acp.SessionUpdate
 	chunk, done func(id, text string) acp.SessionUpdate
@@ -363,7 +414,6 @@ func (d *Decoder) toolCall(idx int, s toolStep, status acp.ToolCallStatus) acp.S
 	return call
 }
 
-// cancelOpenSteps ends the tool steps that are still open when the turn stops.
 func (d *Decoder) cancelOpenSteps() []protocol.Event {
 	var out []protocol.Event
 	for _, idx := range slices.Sorted(maps.Keys(d.steps)) {
@@ -400,12 +450,13 @@ func (d *Decoder) decodeResult(res resultInfo) []protocol.Event {
 		end = protocol.EndTurn(strings.TrimSuffix(res.Response, "\n"), usage)
 	}
 	out = append(out, d.event(end))
+	if ev, ok := d.NoteTitle(res.Title); ok {
+		out = append(out, ev)
+	}
 	d.resetTurn()
 	return out
 }
 
-// turnTokens returns the tokens of the turn: Agy reports the counts of the
-// whole process.
 func (d *Decoder) turnTokens(cur usageCounts) agent.Tokens {
 	t := agent.Tokens{
 		Input:     cur.InputTokens - d.cumUsage.InputTokens,

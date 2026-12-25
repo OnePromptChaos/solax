@@ -20,10 +20,10 @@ type probeModel struct {
 
 const modelProbeTimeout = 3 * time.Second
 
-func discoverModels(ctx context.Context, binary string) []protocol.ModelInfo {
+func discoverModels(ctx context.Context, binary string, env proc.Env) []protocol.ModelInfo {
 	ctx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
 	defer cancel()
-	p, err := proc.Start(proc.Config{Binary: binary, Args: []string{"--mode", "rpc", "--no-session"}})
+	p, err := proc.Start(proc.Config{Binary: binary, Args: []string{"--mode", "rpc", "--no-session"}, BaseEnv: env})
 	if err != nil {
 		return nil
 	}

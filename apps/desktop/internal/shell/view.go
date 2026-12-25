@@ -58,6 +58,20 @@ func (sh *Shell) View() {
 	panelAnim := ui.AnimateTo(func() float32 { return b2f(sh.panel.shown.Get()) }, sidebarMotion)
 	panelW := ui.NewMemo(func() float32 { return round(full.Get() * unit(panelAnim.Get())) })
 	panelGap := func() float32 { return round(paneGap * unit(panelAnim.Get())) }
+	centerW := ui.NewMemo(func() float32 { return max(room.Get()-panelW.Get()-panelGap(), 0) })
+	hasEditor := ui.NewMemo(func() bool { return sh.editor.hasTabs() })
+	editorW := ui.NewMemo(func() float32 {
+		if !hasEditor.Get() {
+			return 0
+		}
+		return editorWidth(centerW.Get(), sh.editorRatio.Get())
+	})
+	editorGap := func() float32 {
+		if !hasEditor.Get() {
+			return 0
+		}
+		return paneGap
+	}
 
 	ui.Watch(func() routers {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
@@ -67,7 +81,7 @@ func (sh *Shell) View() {
 			PanelHasBar:   len(sh.views) > 0,
 			SidebarShown:  shown.Get,
 			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return room.Get() - panelW.Get() - panelGap() },
+			MainWidth:     func() float32 { return max(centerW.Get()-editorW.Get()-editorGap(), 0) },
 			Main:          rt.main,
 			Panel:         rt.panel,
 			PanelShown:    sh.panel.shown.Get,
@@ -83,7 +97,10 @@ func (sh *Shell) View() {
 	})
 
 	ui.Watch(func() placeKey {
-		cur := placeKey{Location: sh.main.Get().Location()}
+		cur := placeKey{
+			Location:       sh.main.Get().Location(),
+			EditorLocation: sh.editor.location(),
+		}
 		if loc, ok := sh.panel.location(); ok {
 			cur.Detail = loc
 		}
@@ -126,21 +143,48 @@ func (sh *Shell) View() {
 					})
 				})
 
-				ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.Column().Key("pane").Style(
-						s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
-						theme.PaneCard(theme.Card),
-					).Children(func() {
-						if len(sh.views) > 0 {
-							sh.tabBar(remRev)
-						}
-						sh.bannerView()
-						ui.DynamicOn(sh.gen.Get, func(_ int) {
-							sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
+				ui.Row().Key("center-stage").Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
+					ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0)).OnPressInside(func() {
+						sh.activeGroup.Set(groupMain)
+					}).Children(func() {
+						ui.Column().Key("pane").Style(
+							s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
+							theme.PaneCard(theme.Card),
+						).Children(func() {
+							if len(sh.views) > 0 {
+								sh.tabBar(remRev)
+							}
+							sh.bannerView()
+							ui.DynamicOn(sh.gen.Get, func(_ int) {
+								sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
+							})
+						})
+						ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
+							sh.resizeHandle()
 						})
 					})
-					ui.Show(func() bool { return shown.Get() > 0.01 }, func() {
-						sh.resizeHandle()
+
+					ui.Show(hasEditor.Get, func() {
+						ui.Column().Key("editor-group").Style(
+							s.Width(func() s.Length { return s.Px(editorW.Get()) }),
+							s.NoShrink(true), s.Align(s.Stretch),
+							s.Margin(0, 0, 0, paneGap),
+						).OnPressInside(func() {
+							sh.activeGroup.Set(groupEditor)
+						}).Children(func() {
+							ui.Column().Key("editor-pane").Style(
+								s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
+								theme.PaneCard(theme.Card),
+							).Children(func() {
+								sh.editorTabBar(remRev)
+								ui.DynamicOn(sh.editor.gen.Get, func(_ int) {
+									if rt := sh.editor.router.Peek(); rt != nil {
+										rt.View(func(r *ui.Route) { sh.editorPage(r) })
+									}
+								})
+							})
+							sh.editorHandle(editorW, func() float32 { return centerW.Peek() })
+						})
 					})
 				})
 
@@ -215,8 +259,17 @@ func (sh *Shell) mainPage(r *ui.Route) {
 		if sh.paneOf(loc) == Detail {
 			sh.panel.open(loc)
 		}
-		sh.main.Peek().Replace(route.Chat)
+		sh.main.Peek().Replace(route.Home)
 	})
+}
+
+func (sh *Shell) editorPage(r *ui.Route) {
+	for _, p := range sh.pages {
+		if p.pane == Main && r.Match(p.pattern) {
+			p.view(r)
+			return
+		}
+	}
 }
 
 func (sh *Shell) detailPage(r *ui.Route) {
@@ -234,13 +287,22 @@ func (sh *Shell) detailPage(r *ui.Route) {
 	}
 	c.Post(func() {
 		if loc != "" && sh.paneOf(loc) == Main {
-			sh.main.Peek().Push(loc)
+			sh.Open(loc)
 		}
 		sh.panel.clear()
 	})
 }
 
 func (sh *Shell) shown(loc string) bool {
+	if isEditorRoute(loc) {
+		if edLoc := sh.editor.location(); edLoc != "" && sameTab(edLoc, loc) {
+			return true
+		}
+		if det, ok := sh.panel.location(); ok && sameTab(det, loc) {
+			return true
+		}
+		return false
+	}
 	if sh.paneOf(loc) == Main {
 		if strings.Contains(loc, "?") {
 			return sh.main.Get().Location() == loc
@@ -350,6 +412,44 @@ func (sh *Shell) resizeHandle() {
 			w := min(max(startW+(ev.Window.X-startX), minSidebar), maxSidebar)
 			sh.look.SidebarWidth = w
 			sh.sidebarWidth.Set(w)
+		case ui.PointerRelease, ui.PointerCancel:
+			if dragging.Peek() {
+				dragging.Set(false)
+				sh.saveLook()
+			}
+		}
+	})
+}
+
+func (sh *Shell) editorHandle(editorW *ui.Memo[float32], centerW func() float32) {
+	var startX, startW float32
+	sh.resizeBar("editor-resize", func(ev ui.PointerEvent, dragging *ui.Signal[bool]) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			if ev.Clicks == 2 {
+				dragging.Set(false)
+				sh.look.EditorRatio = defaultEditorRatio
+				sh.saveLook()
+				return
+			}
+			dragging.Set(true)
+			startX = ev.Window.X
+			startW = editorW.Peek()
+		case ui.PointerMove:
+			if !dragging.Peek() {
+				return
+			}
+			avail := centerW() - paneGap
+			if avail <= 0 {
+				return
+			}
+			wanted := startW - (ev.Window.X - startX)
+			ratio := clampEditorRatio(wanted / avail)
+			sh.look.EditorRatio = ratio
+			sh.editorRatio.Set(ratio)
 		case ui.PointerRelease, ui.PointerCancel:
 			if dragging.Peek() {
 				dragging.Set(false)

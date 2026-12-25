@@ -1,7 +1,7 @@
 {
   "name": "solax",
   "private": true,
-  "description": "Solax: skills for the Solax Super Agent",
+  "description": "Solax skills for project sessions, tasks, and workflows.",
   "pi": {
     "skills": ["./skills"]
   }

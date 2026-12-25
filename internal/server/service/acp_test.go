@@ -31,14 +31,14 @@ func TestACPTaskDraftAndPromptSurviveRestart(t *testing.T) {
 	o, err := service.InitOwner(ctx)
 	is(t, err, nil)
 	e := &env{owner: o, human: model.Actor{Kind: model.AuthorHuman, OwnerID: o.ID, ID: "client"}}
-	m := e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude})
+	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
 	is(t, err, nil)
-	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Agent: "coder", Project: p.Name})
+	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: p.Name})
 	is(t, err, nil)
 	restart()
 	d, err := model.Read.GetACPDraft(ctx, o.ID, id)
-	if err != nil || d.ProjectID != p.ID || d.AgentID == "" || id != protocol.PublicSessionID("task", d.Object) {
+	if err != nil || d.ProjectID != p.ID || d.BotID == "" || id != protocol.PublicSessionID("task", d.Object) {
 		t.Fatalf("draft = %+v, %v", d, err)
 	}
 	if all, err := service.Tasks(ctx, e.human, 10); err != nil || len(all) > 0 {
@@ -94,7 +94,7 @@ func TestACPTaskDraftAndPromptSurviveRestart(t *testing.T) {
 	_, err = model.Read.GetACPDraft(ctx, o.ID, id)
 	is(t, err, sql.ErrNoRows)
 	j, err := model.Read.GetTask(ctx, d.Object)
-	if err != nil || j.ProjectID != p.ID || j.AgentID != d.AgentID || j.Prompt != prompt.Text {
+	if err != nil || j.ProjectID != p.ID || string(j.BotID) != d.BotID || j.Prompt != prompt.Text {
 		t.Fatalf("task = %+v, %v", j, err)
 	}
 	retry, err := service.PromptACP(ctx, e.human, prompt)
@@ -190,23 +190,23 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
 	e.machine(t, "mac", 'a',
-		agentDef{Name: "coder", Runtime: protocol.KindClaude},
-		agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
-	newChat := func() model.PublicSession {
+		botDef{Name: "coder", Runtime: protocol.KindClaude},
+		botDef{Name: "router", Runtime: protocol.KindClaude})
+	newRoot := func() model.PublicSession {
 		t.Helper()
-		id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "chat"})
+		j, err := dispatchTask(ctx, e.human, "router", "", "start")
 		is(t, err, nil)
-		root, err := model.Read.GetPublicSession(ctx, e.owner.ID, id)
+		s, err := model.Read.GetPublicSession(ctx, e.owner.ID, protocol.PublicSessionID("task", j.ID))
 		is(t, err, nil)
-		return root
+		return s
 	}
-	other, parent := newChat(), newChat()
-	super := model.Actor{Kind: model.AuthorSuper, OwnerID: e.owner.ID, SessionID: parent.RuntimeID, ID: agentIDs(t, e)["router"]}
-	stale := super
+	other, parent := newRoot(), newRoot()
+	delegate := model.Actor{Kind: model.AuthorDelegate, OwnerID: e.owner.ID, SessionID: parent.RuntimeID, TaskID: parent.ObjectID, ID: botIDs(t, e)["router"]}
+	stale := delegate
 	stale.SessionID = "old"
-	_, err := dispatchTask(ctx, stale, "coder", "", "wrong chat")
+	_, err := dispatchTask(ctx, stale, "coder", "", "wrong parent")
 	is(t, err, errs.ErrNotFound)
-	j, err := dispatchTask(ctx, super, "coder", "", "fix auth")
+	j, err := dispatchTask(ctx, delegate, "coder", "", "fix auth")
 	is(t, err, nil)
 	child := protocol.PublicSessionID("task", j.ID)
 	p := service.ACPPrompt{SessionID: child, Text: "add tests", IdempotencyKey: "test"}
@@ -217,7 +217,7 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 	_, err = service.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrForbidden)
 	p.SessionID = parent.ID
-	_, err = service.PromptACP(ctx, super, p)
+	_, err = service.PromptACP(ctx, delegate, p)
 	is(t, err, errs.ErrForbidden)
 	msg, err := service.PromptACP(ctx, e.human, p)
 	is(t, err, nil)
@@ -237,31 +237,31 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 		t.Fatalf("worker input = %+v, %v", input, err)
 	}
 	pending, err := model.Read.ListPendingInputs(ctx, parent.RuntimeID)
-	if err != nil || len(pending) != 1 || pending[0].Text == p.Text || !strings.Contains(pending[0].Text, j.ID) {
-		t.Fatalf("Super input = %+v, %v", pending, err)
+	if err != nil || len(pending) != 2 || !pending[1].System || !strings.Contains(pending[1].Text, j.ID) {
+		t.Fatalf("Parent input = %+v, %v", pending, err)
 	}
 	if worker, err := model.Read.ListPendingInputs(ctx, j.SessionID); err != nil || len(worker) != 2 || worker[0].Text != j.Prompt || worker[1].Text != p.Text {
 		t.Fatalf("worker inputs = %+v, %v", worker, err)
 	}
-	wrong := super
+	wrong := delegate
 	wrong.SessionID = other.RuntimeID
 	_, err = promptTask(ctx, wrong, j.ID, "bypass", protocol.ModeSteer)
 	is(t, err, errs.ErrForbidden)
-	_, err = promptTask(ctx, super, j.ID, "parent reply", protocol.ModeFollowUp)
+	_, err = promptTask(ctx, delegate, j.ID, "parent reply", protocol.ModeFollowUp)
 	is(t, err, nil)
 }
 
-func TestACPDraftBoundToSuperSession(t *testing.T) {
+func TestACPDraftBoundToParentSession(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
-	e.machine(t, "mac", 'a', agentDef{Name: "coder", Runtime: protocol.KindClaude}, agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude}, botDef{Name: "router", Runtime: protocol.KindClaude})
 	parent := func() model.Actor {
-		chat, err := service.CreateChat(ctx, e.human, "")
+		root, err := dispatchTask(ctx, e.human, "router", "", "start")
 		is(t, err, nil)
-		return model.Actor{Kind: model.AuthorSuper, OwnerID: e.owner.ID, SessionID: chat.SessionID, ID: agentIDs(t, e)["router"]}
+		return model.Actor{Kind: model.AuthorDelegate, OwnerID: e.owner.ID, SessionID: root.SessionID, TaskID: root.ID, ID: string(root.BotID)}
 	}
 	a, b := parent(), parent()
-	id, err := service.NewACPSession(ctx, a, protocol.ACPSetup{Kind: "task", Agent: "coder"})
+	id, err := service.NewACPSession(ctx, a, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	is(t, err, nil)
 	p := service.ACPPrompt{SessionID: id, Text: "work", IdempotencyKey: "one"}
 	for _, other := range []model.Actor{b, e.human} {
@@ -281,8 +281,8 @@ func TestACPCloseRetiresInputsAndPreservesHistory(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	m := e.machine(t, "mac", 'a',
-		agentDef{Name: "coder", Runtime: protocol.KindClaude},
-		agentDef{Name: "router", Runtime: protocol.KindClaude, Role: "super"})
+		botDef{Name: "coder", Runtime: protocol.KindClaude},
+		botDef{Name: "router", Runtime: protocol.KindClaude})
 	live := func(id string) {
 		t.Helper()
 		s, err := model.Read.GetSession(ctx, id)
@@ -300,24 +300,6 @@ func TestACPCloseRetiresInputsAndPreservesHistory(t *testing.T) {
 		}
 		return nil
 	})
-	chat, err := service.CreateChat(ctx, e.human, "")
-	is(t, err, nil)
-	live(chat.SessionID)
-	msg, err := promptChat(ctx, e.human, chat.ID, "pending", protocol.ModeFollowUp)
-	is(t, err, nil)
-	is(t, model.Write.AddInput(ctx, model.AddInputParams{ID: "note", SessionID: chat.SessionID, System: true, Mode: protocol.ModeNote}), nil)
-	var pushed protocol.Chat
-	stub(t, &service.Publish, func(_ context.Context, owner, event string, payload any) {
-		if event == service.PushChat && owner == e.owner.ID {
-			pushed = payload.(protocol.Chat)
-		}
-	})
-	is(t, service.CloseACPRuntime(ctx, e.human, protocol.PublicSessionID("chat", chat.ID)), nil)
-	if pushed.ID != chat.ID || pushed.Busy || pushed.Queued || closed[chat.SessionID] != 1 {
-		t.Fatalf("chat = %+v, closes = %v", pushed, closed)
-	}
-	_, err = model.Read.GetMessage(ctx, msg.ID)
-	is(t, err, nil)
 	for _, state := range []model.TaskState{model.TaskDone, model.TaskFailed, model.TaskCancelled, model.TaskQueued, model.TaskRunning} {
 		j, err := dispatchTask(ctx, e.human, "coder", "", "work")
 		is(t, err, nil)
@@ -338,8 +320,8 @@ func TestACPCloseRetiresInputsAndPreservesHistory(t *testing.T) {
 	}
 }
 
-func dispatchTask(ctx context.Context, actor model.Actor, agent, project, prompt string) (model.Task, error) {
-	id, err := service.NewACPSession(ctx, actor, protocol.ACPSetup{Kind: "task", Agent: agent, Project: project})
+func dispatchTask(ctx context.Context, actor model.Actor, bot, project, prompt string) (model.Task, error) {
+	id, err := service.NewACPSession(ctx, actor, protocol.ACPSetup{Kind: "task", Bot: bot, Project: project})
 	if err != nil {
 		return model.Task{}, err
 	}
@@ -357,39 +339,21 @@ func promptTask(ctx context.Context, actor model.Actor, id, text string, mode pr
 	return service.PromptACP(ctx, actor, service.ACPPrompt{SessionID: protocol.PublicSessionID("task", id), Text: text, Mode: mode})
 }
 
-func promptChat(ctx context.Context, actor model.Actor, id, text string, mode protocol.InputMode) (model.Message, error) {
-	if id == "" {
-		chat, err := service.DefaultSuperChat(ctx, actor)
-		if err != nil {
-			return model.Message{}, err
-		}
-		id = chat.ID
-	}
-	msg, err := service.PromptACP(ctx, actor, service.ACPPrompt{SessionID: protocol.PublicSessionID("chat", id), Text: text, Mode: mode})
-	if err != nil {
-		return model.Message{}, err
-	}
-	return model.Read.GetMessage(ctx, msg)
-}
-
 func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
 	m := e.machine(t, "mac", 'a',
-		agentDef{Name: "solax", Runtime: protocol.KindPi, Role: string(model.RoleSuper)},
-		agentDef{Name: "coder", Runtime: protocol.KindCodex},
+		botDef{Name: "solax", Runtime: protocol.KindPi},
+		botDef{Name: "coder", Runtime: protocol.KindCodex},
 	)
-	chat, err := service.DefaultSuperChat(ctx, e.human)
+	root, err := dispatchTask(ctx, e.human, "solax", "", "configure")
 	is(t, err, nil)
-	pubID := protocol.PublicSessionID("chat", chat.ID)
+	pubID := protocol.PublicSessionID("task", root.ID)
 
-	// Runtime reports model="zai/glm-5.4" and effort="max" at seq=2.
 	ev := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
-	ev.SessionID, ev.Seq = acp.SessionID(chat.SessionID), 2
+	ev.SessionID, ev.Seq = acp.SessionID(root.SessionID), 2
 	is(t, service.SessionEvent(ctx, m.ID, ev), nil)
 
-	// Override model while stopped, then reset model to empty (""):
-	// stale runtime model at seq=2 is invalidated, while runtime effort="max" stays intact.
 	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "opus")
 	is(t, err, nil)
 	opts, err := service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
@@ -401,9 +365,8 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("after model reset: effort=%q meta=%+v ok=%v (want preserved runtime effort max)", ef, eMeta, ok)
 	}
 
-	// A fresher runtime event at seq=3 supersedes model_seq=2.
 	ev2 := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
-	ev2.SessionID, ev2.Seq = acp.SessionID(chat.SessionID), 3
+	ev2.SessionID, ev2.Seq = acp.SessionID(root.SessionID), 3
 	is(t, service.SessionEvent(ctx, m.ID, ev2), nil)
 	opts, ok, err := service.ACPSessionConfig(ctx, e.human, pubID)
 	is(t, err, nil)
@@ -414,9 +377,7 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("after fresh runtime event: model=%q, want zai/glm-5.4", mv)
 	}
 
-	// Live session forwards resolved effective value to SetSessionConfig hook:
-	// ErrInvalid aborts DB write; ErrUnsupported still persists override for next start.
-	ses, err := model.Read.GetSession(ctx, chat.SessionID)
+	ses, err := model.Read.GetSession(ctx, root.SessionID)
 	is(t, err, nil)
 	ses.Live = true
 	is(t, model.Write.SaveSession(ctx, model.SaveSessionParams(ses)), nil)
@@ -432,7 +393,7 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 	if gotKey != "model" || gotVal != "bad/model" {
 		t.Fatalf("daemon hook got (%q, %q)", gotKey, gotVal)
 	}
-	ses, err = model.Read.GetSession(ctx, chat.SessionID)
+	ses, err = model.Read.GetSession(ctx, root.SessionID)
 	is(t, err, nil)
 	if ses.Model != "" {
 		t.Fatalf("invalid daemon change still wrote ses.Model = %q", ses.Model)
@@ -451,11 +412,62 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("unsupported live fallback: effort=%q meta=%+v", ef, eMeta)
 	}
 
-	// Cancelled task rejects config changes.
+	stub(t, &service.SetSessionConfig, func(context.Context, string, string, string, string) ([]acp.SessionConfigOption, error) {
+		late := protocol.NewEvent("", protocol.ConfigOptionUpdate("previous-model", "high"))
+		late.SessionID, late.Seq = acp.SessionID(root.SessionID), 4
+		return nil, service.SessionEvent(ctx, m.ID, late)
+	})
+	opts, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
+	is(t, err, nil)
+	if mv, _, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); mv != "" {
+		t.Fatalf("an update during reset restored the previous model %q", mv)
+	}
+
 	j, err := dispatchTask(ctx, e.human, "coder", "", "work")
 	is(t, err, nil)
 	j.State = model.TaskCancelled
 	is(t, model.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
 	_, err = service.SetACPSessionConfig(ctx, e.human, protocol.PublicSessionID("task", j.ID), "model", "gpt-5.4")
 	is(t, err, errs.ErrConflict)
+}
+
+func TestACPSetupInitialModelAndEffort(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindAgy})
+	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
+	is(t, err, nil)
+
+	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+		Kind: "workflow", Source: "export async function run() {}", Model: "gemini-4-neon",
+	})
+	is(t, err, errs.ErrInvalid)
+
+	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+		Kind: "task", Runtime: protocol.KindAgy, Project: p.ID,
+		Model: " gemini-4-neon ", Effort: " xhigh ",
+	})
+	is(t, err, nil)
+
+	opts, ok, err := service.ACPSessionConfig(ctx, e.human, id)
+	is(t, err, nil)
+	if !ok {
+		t.Fatal("ACPSessionConfig ok = false")
+	}
+	if mv, mMeta, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); mv != "gemini-4-neon" || !mMeta.Override {
+		t.Fatalf("draft model = %q meta=%+v, want override gemini-4-neon", mv, mMeta)
+	}
+	if ev, eMeta, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryThoughtLevel); ev != "xhigh" || !eMeta.Override {
+		t.Fatalf("draft effort = %q meta=%+v, want override xhigh", ev, eMeta)
+	}
+
+	_, err = service.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: id, Text: "start"})
+	is(t, err, nil)
+	pub, err := model.Read.GetPublicSession(ctx, e.owner.ID, id)
+	is(t, err, nil)
+	ses, err := model.Read.GetSession(ctx, pub.RuntimeID)
+	is(t, err, nil)
+	if ses.Model != "gemini-4-neon" || ses.Effort != "xhigh" {
+		t.Fatalf("session overrides = (%q, %q), want (gemini-4-neon, xhigh)", ses.Model, ses.Effort)
+	}
 }

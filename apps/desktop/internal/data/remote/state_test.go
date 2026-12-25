@@ -92,6 +92,7 @@ type server struct {
 	hits       map[string]int
 	resumes    []acp.ResumeSessionRequest
 	prompts    []acp.PromptRequest
+	taskReply  protocol.Task
 	dropPrompt bool
 	closed     []acp.SessionID
 	stopped    []acp.SessionID
@@ -114,7 +115,7 @@ func newServer(t *testing.T, init func(sv *server)) *server {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/tasks", sv.list(func() any { return sv.snap.Tasks }))
-	mux.HandleFunc("GET /v1/agents", sv.list(func() any { return sv.snap.Agents }))
+	mux.HandleFunc("GET /v1/bots", sv.list(func() any { return sv.snap.Bots }))
 	mux.HandleFunc("GET /v1/projects", sv.list(func() any { return sv.snap.Projects }))
 	mux.HandleFunc("GET /v1/machines", sv.list(func() any { return sv.snap.Machines }))
 	mux.HandleFunc("GET /v1/workflows", sv.list(func() any { return sv.snap.Workflows }))
@@ -275,6 +276,21 @@ func TestDoWithoutClient(t *testing.T) {
 	}
 }
 
+func TestDoQuietWithoutClient(t *testing.T) {
+	l := newLoop(t)
+	s := New(l.post)
+	r := &record{}
+	r.hook(s)
+	var got error
+	s.DoQuiet(func(context.Context, *client.Client) (func(), error) {
+		t.Fatal("quiet work ran without a client")
+		return nil, nil
+	}, func(err error) { got = err })
+	if !errors.Is(got, ErrNoClient) || len(r.errs) != 0 {
+		t.Fatalf("done = %v, OnError = %v", got, r.errs)
+	}
+}
+
 func TestDoResult(t *testing.T) {
 	sv := newServer(t, nil)
 	s, l, r := connected(t, sv)
@@ -328,7 +344,7 @@ func TestConnect(t *testing.T) {
 				{ID: "t1", State: "running", UpdatedAt: now},
 				{ID: "t2", State: "done", UpdatedAt: now},
 			},
-			Agents: []protocol.Agent{{ID: "a1", Name: "solax", Role: "super", SessionID: "ses_s"}},
+			Bots: []protocol.Bot{{ID: "b1", Name: "coder", SessionID: "ses_s"}},
 		}
 	})
 	l := newLoop(t)
@@ -348,8 +364,8 @@ func TestConnect(t *testing.T) {
 	if got := r.take(); !slices.Equal(got, []string{"ended t2 false", "synced true"}) {
 		t.Fatalf("hooks = %q", got)
 	}
-	if ch, _ := s.DefaultChat(); ch.ID != "c_default" || ch.SessionID != "ses_s" {
-		t.Fatalf("default chat = %+v, want the Super Agent session", ch)
+	if len(s.Chats()) != 0 || sv.count(acp.AgentMethodsSessionNew) != 0 {
+		t.Fatalf("connect created a chat: %+v", s.Chats())
 	}
 
 	conn := sv.conn(t)
@@ -380,7 +396,7 @@ func TestConnect(t *testing.T) {
 }
 
 func TestFirstSnapshotFails(t *testing.T) {
-	sv := newServer(t, func(sv *server) { sv.fails["/v1/agents"] = 1 })
+	sv := newServer(t, func(sv *server) { sv.fails["/v1/bots"] = 1 })
 	l := newLoop(t)
 	s := New(l.post)
 	t.Cleanup(s.Disconnect)
@@ -455,6 +471,13 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		out := acp.NewSessionResponse{SessionID: "chat/c_new"}
 		if setup.Kind == "workflow" {
 			out.SessionID = "workflow/w_new"
+		} else if setup.Kind == "task" {
+			sv.with(func() {
+				out.SessionID = acp.SessionID("root-" + sv.taskReply.ID)
+				_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
+					Kind: "task", ID: sv.taskReply.ID, RootID: string(out.SessionID), ProjectID: setup.Project,
+				})
+			})
 		} else {
 			ch := protocol.Chat{ID: "c_new", SessionID: "ses_new"}
 			if setup.Default {
@@ -506,6 +529,11 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		if req.SessionID == "workflow/w_new" {
 			_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Workflow: &protocol.Workflow{ID: "w_new", State: protocol.WorkflowRunning}})
 		}
+		sv.with(func() {
+			if req.SessionID == acp.SessionID("root-"+sv.taskReply.ID) {
+				_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Task: &sv.taskReply})
+			}
+		})
 		return out, nil
 	case acp.AgentMethodsSessionClose:
 		var req acp.CloseSessionRequest

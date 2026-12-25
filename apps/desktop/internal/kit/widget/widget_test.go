@@ -106,10 +106,13 @@ func TestComposerStop(t *testing.T) {
 	var sent []string
 	stops := 0
 	draft := ui.NewSignal("")
+	stopping := ui.NewSignal(false)
 	view := func() {
 		Composer{
 			Key: "c", Placeholder: "Write", Draft: draft, Focus: true,
-			Send: func(s string) { sent = append(sent, s); draft.Set("") }, Stop: func() { stops++ },
+			Stopping: stopping.Get,
+			Send:     func(s string) { sent = append(sent, s); draft.Set("") },
+			Stop:     func() { stops++ },
 		}.View()
 	}
 	tt := ui.NewTester(view, 800, 300)
@@ -118,11 +121,21 @@ func TestComposerStop(t *testing.T) {
 	}
 	draft.Set("also do this")
 	tt.Frame()
-	if err := tt.Click("Send"); err != nil || len(sent) != 1 || sent[0] != "also do this" || stops != 1 {
+	if err := tt.Click("Stop"); err != nil || stops != 2 {
+		t.Fatalf("click Stop with non-empty draft: err %v, stops %d", err, stops)
+	}
+	if err := tt.Click("Send"); err != nil || len(sent) != 1 || sent[0] != "also do this" || stops != 2 {
 		t.Fatalf("click Send: err %v, sent %q, stops %d", err, sent, stops)
 	}
+	stopping.Set(true)
+	tt.Frame()
 	if err := tt.Click("Stop"); err != nil || stops != 2 {
-		t.Fatalf("Stop after the steer: err %v, stops %d", err, stops)
+		t.Fatalf("disabled Stop fired while stopping: err %v, stops %d", err, stops)
+	}
+	stopping.Set(false)
+	tt.Frame()
+	if err := tt.Click("Stop"); err != nil || stops != 3 {
+		t.Fatalf("Stop after clearing stopping: err %v, stops %d", err, stops)
 	}
 	checkClean(t, tt)
 }
@@ -362,7 +375,7 @@ func TestPendingTray(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { PendingTray(spec) })
 	}, 800, 300)
-	for _, want := range []string{"focus BiuBot", "check callback", locales.StagedQueued(), locales.StagedSteering(), locales.NavChat(), locales.StagedSteerNow()} {
+	for _, want := range []string{"focus BiuBot", "check callback", locales.StagedQueued(), locales.StagedSteering(), locales.ParentSession(), locales.StagedSteerNow()} {
 		if !tt.HasText(want) {
 			t.Fatalf("staging tray missing %q: %q", want, tt.Texts())
 		}
@@ -419,17 +432,24 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 			})
 		})
 	}, 600, 500)
-	if err := tt.Click("gpt-6.3-astra"); err != nil {
+	if err := tt.Click("GPT-6.3 Astra"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("GPT-6 Sol") || !tt.HasText("ultra") {
-		t.Fatalf("popover missing probed models or model-specific efforts: %q", tt.Texts())
+	if !tt.HasText("GPT-6 Sol") || tt.HasText("ultra") {
+		t.Fatalf("model popover should list probed models without inline effort pills: %q", tt.Texts())
 	}
 	if err := tt.Click("GPT-6 Sol"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if err := tt.Click("low"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(locales.FieldEffort()) || !tt.HasText("high") {
+		t.Fatalf("effort popover missing options: %q", tt.Texts())
+	}
 	if err := tt.Click("high"); err != nil {
 		t.Fatal(err)
 	}
@@ -437,6 +457,21 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 	if len(applied) != 2 || applied[0] != [2]string{"model", "gpt-6-sol"} || applied[1] != [2]string{"effort", "high"} {
 		t.Fatalf("applied = %+v", applied)
 	}
+	if err := tt.Click("GPT-6 Sol"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(locales.SessionConfigReset()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cur.Peek().ModelOverride || !cur.Peek().EffortOverride {
+		t.Fatalf("resetting model should preserve effort override: %+v", cur.Peek())
+	}
+	if err := tt.Click("high"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click(locales.SessionConfigReset()); err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,31 @@ type EventPayload struct{ protocol.Event }
 type MessagePayload struct{ Update acp.SessionUpdate }
 type PromptBlocks []acp.ContentBlock
 type Question struct{ *protocol.WorkflowQuestion }
+type OptionalID string
+
+func (id OptionalID) Value() (driver.Value, error) {
+	if id == "" {
+		return nil, nil
+	}
+	return string(id), nil
+}
+
+func (id *OptionalID) Scan(src any) error {
+	if src == nil {
+		*id = ""
+		return nil
+	}
+	switch v := src.(type) {
+	case string:
+		*id = OptionalID(v)
+		return nil
+	case []byte:
+		*id = OptionalID(v)
+		return nil
+	default:
+		return fmt.Errorf("expected text or NULL, got %T", src)
+	}
+}
 
 func (q Question) Value() (driver.Value, error) {
 	if q.WorkflowQuestion == nil {

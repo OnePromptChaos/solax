@@ -81,7 +81,7 @@ func (f *fixture) click(t *testing.T, label string) {
 }
 
 func TestTaskTranscript(t *testing.T) {
-	task := protocol.Task{ID: "tsk_1", Agent: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: time.Now()}
+	task := protocol.Task{ID: "tsk_1", TargetKind: protocol.TargetBot, Bot: "coder", SessionID: "ses_1", State: "running", Title: "Fix the bug", Prompt: "Fix the bug", CreatedAt: time.Now()}
 	snap := remote.Snapshot{
 		Tasks: []protocol.Task{task},
 		Sessions: map[string]remote.Session{"ses_1": {
@@ -185,6 +185,16 @@ func TestFollowUp(t *testing.T) {
 	}
 	f.click(t, locales.TaskFollowUp("reviewer"))
 	f.tt.Type("why")
+	f.rt.Replace(route.Task("tsk_3"))
+	f.tt.Frame()
+	if a, _ := f.tt.AccessNamed(field); a.Value != "and tests" {
+		t.Fatalf("switch lost draft: %q", a.Value)
+	}
+	f.rt.Replace(route.Task("tsk_2"))
+	f.tt.Frame()
+	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "why" {
+		t.Fatalf("reviewer draft = %q", a.Value)
+	}
 	f.p.Reset()
 	f.tt.Frame()
 	if a, _ := f.tt.AccessNamed(locales.TaskFollowUp("reviewer")); a.Value != "" {
@@ -206,7 +216,7 @@ func TestStopAndCancel(t *testing.T) {
 	for range 2 {
 		f.click(t, locales.Stop())
 	}
-	if f.p.stopping || len(f.errs) != 2 {
+	if len(f.p.stopping) != 0 || len(f.errs) != 2 {
 		t.Fatalf("stopping %v after failed stops: errors %v", f.p.stopping, f.errs)
 	}
 	if f.tt.HasText(locales.TaskCancel()) {
@@ -214,35 +224,55 @@ func TestStopAndCancel(t *testing.T) {
 	}
 }
 
-func TestStagingTrayShowsSuperForwardedAndSteer(t *testing.T) {
+func TestStagingTrayShowsParentAndSteer(t *testing.T) {
 	snap := remotetest.Snapshot(time.Now())
 	snap.Tasks[0].SessionID = "ses_live"
+	now := time.Now()
 	snap.Sessions["ses_live"] = remote.Session{
+		Events: []protocol.Event{
+			remotetest.Event(1, now, protocol.UserMessage("in_initial", "initial prompt")),
+			remotetest.Event(2, now, protocol.Running(protocol.CauseInput)),
+			remotetest.Event(3, now, protocol.UserMessage("in_2", "only look at BiuBot")),
+		},
 		Inputs: []protocol.PendingInput{
-			{ID: "in_1", SessionID: "ses_live", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "check BiuBot callback"},
+			{ID: "in_1", SessionID: "ses_live", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "delegate", Text: "check BiuBot callback"},
 			{ID: "in_2", SessionID: "ses_live", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "only look at BiuBot"},
 		},
 	}
 	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
-	for _, want := range []string{"check BiuBot callback", "only look at BiuBot", locales.StagedQueued(), locales.StagedSteering(), locales.NavChat(), locales.StagedSteerNow()} {
+	for _, want := range []string{"initial prompt", "check BiuBot callback", "only look at BiuBot", locales.StagedQueued(), locales.StagedSteering(), locales.ParentSession(), locales.StagedSteerNow()} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("tasks staging tray missing %q: %q", want, f.tt.Texts())
 		}
+	}
+	count := 0
+	for _, txt := range f.tt.Texts() {
+		if txt == "only look at BiuBot" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("staged input appeared %d times, want 1: %q", count, f.tt.Texts())
 	}
 }
 
 func TestTaskAccessByParent(t *testing.T) {
 	snap := remotetest.Snapshot(time.Now())
 	j := &snap.Tasks[0]
-	j.RequestedBy, j.ChatID, j.TurnBy = "super", "c1", "human"
+	j.RequestedBy, j.ParentSessionID, j.TurnBy = "delegate", "task/parent", "human"
 	f := open(t, &snap, route.Task(j.ID), 1240, 820)
-	if f.tt.HasText(locales.TaskViaSuper()) || f.tt.HasText(locales.TaskCancel()) {
+	if f.tt.HasText(locales.TaskCancel()) {
 		t.Fatalf("delegated task controls = %q", f.tt.Texts())
 	}
-	if _, ok := f.tt.AccessNamed(locales.TaskQueue(j.Agent)); !ok {
+	if _, ok := f.tt.AccessNamed(locales.TaskQueue(j.TargetLabel())); !ok {
 		t.Fatalf("delegated task missing original follow-up field: %q", f.tt.Texts())
 	}
-	j.WorkflowID = "wfl_1"
+	j.ParentSessionID = "chat/old"
+	f = open(t, &snap, route.Task(j.ID), 1240, 820)
+	if _, ok := f.tt.AccessNamed(locales.Send()); ok {
+		t.Fatal("an archived child task has a send button")
+	}
+	j.WorkflowID, j.ParentSessionID = "wfl_1", "workflow/wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
 	if f.tt.HasText(locales.TaskCancel()) {
 		t.Fatalf("workflow child has cancel: %q", f.tt.Texts())
@@ -255,25 +285,21 @@ func TestTaskAccessByParent(t *testing.T) {
 func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
 	now := time.Now()
 	snap := remotetest.Snapshot(now)
-	snap.Agents = append(snap.Agents, protocol.Agent{
-		ID: "a_codex", Name: "tester", Runtime: protocol.KindCodex, Model: "gpt-5.4", Effort: "high",
+	snap.Bots = append(snap.Bots, protocol.Bot{
+		ID: "b_codex", Name: "tester", Runtime: protocol.KindCodex, Model: "gpt-5.4", Effort: "high",
 		Machine: "AustiedeMacBook-Pro.local", MachineID: "mac_1", Online: true,
 	})
 	j := protocol.Task{
-		ID: "tsk_super", Number: 3, AgentID: "a_codex", Agent: "tester",
-		Project: "codes", ProjectID: "prj_1", RequestedBy: "super", ChatID: "cht_main",
+		ID: "tsk_child", Number: 3, TargetKind: protocol.TargetBot, BotID: "b_codex", Bot: "tester",
+		Project: "codes", ProjectID: "prj_1", RequestedBy: "delegate", ParentSessionID: "task/parent",
 		State: protocol.TaskDone, Title: "Say hi to the user", Prompt: "Say hi",
 		CreatedAt: now, UpdatedAt: now,
 	}
 	snap.Tasks = append([]protocol.Task{j}, snap.Tasks...)
 
-	// Delegated task uses the original composer style (no "Send via Super") and shows worker info + model/effort.
 	f := open(t, &snap, route.Task(j.ID), 1240, 820)
 	f.tt.Advance(time.Second)
-	if f.tt.HasText(locales.TaskViaSuper()) {
-		t.Fatalf("delegated task still shows Send via Super: %q", f.tt.Texts())
-	}
-	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
+	for _, want := range []string{"tester", "gpt-5.4", "high", "codes", "AustiedeMacBook-Pro.local"} {
 		if !f.tt.HasText(want) {
 			t.Fatalf("delegated task missing %q: %q", want, f.tt.Texts())
 		}
@@ -288,7 +314,6 @@ func TestTaskMetaShowsHarnessModelEffortProjectAndMachine(t *testing.T) {
 		t.Fatalf("owned writes: %v", ow)
 	}
 
-	// Read-only workflow child task (no composer) still shows worker info + model/effort in the footer.
 	snap.Tasks[0].WorkflowID = "wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
 	for _, want := range []string{"tester", "gpt-5.4", "· high", "codes", "AustiedeMacBook-Pro.local"} {
@@ -319,6 +344,196 @@ func TestTaskInfoTab(t *testing.T) {
 	if f.rt.Location() != route.Task("tsk_3") {
 		t.Fatalf("View transcript opened %q", f.rt.Location())
 	}
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestMatchingSessions(t *testing.T) {
+	rows := []protocol.Task{{ID: "a", Number: 15, Title: "Build server", TargetKind: protocol.TargetBot, Bot: "Coder", Project: "Client"}, {ID: "b", Title: "Other"}}
+	for _, q := range []string{"t-15", " build ", "CODER", "client"} {
+		matched := matchingSessions(rows, q)
+		if len(matched) != 1 || matched[0].ID != "a" {
+			t.Fatalf("filter %q: %+v", q, matched)
+		}
+	}
+}
+
+func TestDraftCompletedAfterNavigation(t *testing.T) {
+	d := &composerState{draft: ui.NewSignal("message"), sending: ui.NewSignal(true)}
+	p := &Page{drafts: map[string]*composerState{"task": d}}
+	p.releaseDraft("task", d)
+	if p.drafts["task"] != d {
+		t.Fatal("lost pending message")
+	}
+	d.sending.Set(false)
+	p.releaseDraft("task", d)
+	if p.drafts["task"] != d {
+		t.Fatal("lost draft after failed send")
+	}
+	d.draft.Set("")
+	p.releaseDraft("task", d)
+	if len(p.drafts) != 0 {
+		t.Fatal("kept sent draft after closing the tab")
+	}
+}
+
+func TestQueuedTaskCanStop(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	snap.Tasks[0].State = protocol.TaskQueued
+	f := open(t, &snap, route.Task("tsk_1"), 1240, 820)
+	f.click(t, locales.Stop())
+	if len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) {
+		t.Fatalf("queued stop errors = %v, want ErrNoClient", f.errs)
+	}
+}
+
+func TestLineageBarsOpenParentAndWorker(t *testing.T) {
+	now := time.Now()
+	snap := remotetest.Snapshot(now)
+	parent := protocol.Task{
+		ID: "tsk_114", Number: 114, RequestedBy: "human", ProjectID: "prj_1", Project: "solax",
+		TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+		State: protocol.TaskDone, Title: "Main coordination session", CreatedAt: now.Add(-time.Minute),
+	}
+	worker := protocol.Task{
+		ID: "tsk_115", Number: 115, RequestedBy: "delegate", ParentSessionID: "task/tsk_114",
+		ProjectID: "prj_1", Project: "solax", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex,
+		State: protocol.TaskRunning, Title: "Implement worker changes", CreatedAt: now,
+	}
+	snap.Tasks = append([]protocol.Task{worker, parent}, snap.Tasks...)
+
+	f := open(t, &snap, route.Task("tsk_114"), 1240, 820)
+	if f.tt.HasText(locales.TaskWorkers()) || f.tt.HasText("Implement worker changes") {
+		t.Fatalf("parent session should not show top Workers strip: %q", f.tt.Texts())
+	}
+
+	f.rt.Replace(route.Task("tsk_115"))
+	f.tt.Frame()
+	for _, want := range []string{locales.ParentSession(), "T-114", "Main coordination session"} {
+		if !f.tt.HasText(want) {
+			t.Fatalf("worker missing %q: %q", want, f.tt.Texts())
+		}
+	}
+	f.click(t, locales.ParentSession()+" T-114 · Main coordination session")
+	if f.rt.Location() != route.Task("tsk_114") {
+		t.Fatalf("parent pill opened %q, want %q", f.rt.Location(), route.Task("tsk_114"))
+	}
+	if u := f.tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := f.tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestTaskCodeQuotes(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
+	f := open(t, &snap, route.Task("tsk_2"), 1240, 820)
+
+	var openedTabs []string
+	var viewedTasks []string
+	f.p.SetOpenTab(func(loc string) { openedTabs = append(openedTabs, loc) })
+	f.p.SetOnOpenTask(func(taskID string) { viewedTasks = append(viewedTasks, taskID) })
+
+	q := widget.CodeQuote{
+		MachineID: "mch_1",
+		FilePath:  "/repo/apps/desktop/main.go",
+		RelPath:   "apps/desktop/main.go",
+		Language:  "go",
+		StartLine: 12,
+		EndLine:   15,
+		Text:      "func main() {\n\treturn\n}",
+	}
+	f.p.AttachQuote("tsk_3", q)
+	f.p.AttachQuote("tsk_3", q)
+	if got := f.p.drafts["tsk_3"].quotes.Peek(); len(got) != 1 || got[0].ID == "" {
+		t.Fatalf("attached quotes = %+v, want 1 deduplicated quote with ID", got)
+	}
+
+	f.rt.Replace(route.Task("tsk_3"))
+	f.tt.Frame()
+	if len(viewedTasks) == 0 || viewedTasks[len(viewedTasks)-1] != "tsk_3" {
+		t.Fatalf("onOpenTask = %v, want tsk_3", viewedTasks)
+	}
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatalf("missing quote chip in task composer: %q", f.tt.Texts())
+	}
+
+	f.click(t, "main.go:12-15")
+	wantLoc := route.FileTabAt("mch_1", "/repo/apps/desktop/main.go", 12, 1)
+	if len(openedTabs) != 1 || openedTabs[0] != wantLoc {
+		t.Fatalf("openedTabs = %v, want [%q]", openedTabs, wantLoc)
+	}
+
+	f.rt.Replace(route.Task("tsk_2"))
+	f.tt.Frame()
+	if f.p.drafts["tsk_3"] == nil {
+		t.Fatal("draft with attached quote was dropped after navigation")
+	}
+	f.rt.Replace(route.Task("tsk_3"))
+	f.tt.Frame()
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatalf("quote lost after returning to task: %q", f.tt.Texts())
+	}
+
+	var sentPayloads []string
+	var nextErr error
+	f.p.sendTask = func(_ protocol.Task, body string, done func(error)) {
+		sentPayloads = append(sentPayloads, body)
+		done(nextErr)
+	}
+	nextErr = errors.New("network")
+	f.click(t, locales.Send())
+	if len(sentPayloads) != 1 {
+		t.Fatalf("sentPayloads = %v, want 1", sentPayloads)
+	}
+	wantOnlyQuote := widget.FormatCodeQuotes([]widget.CodeQuote{q}, "")
+	if sentPayloads[0] != wantOnlyQuote {
+		t.Fatalf("quote-only payload =\n%s\nwant:\n%s", sentPayloads[0], wantOnlyQuote)
+	}
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote cleared after failed send")
+	}
+
+	nextErr = nil
+	f.click(t, locales.TaskFollowUp("coder"))
+	f.tt.Type("Please review")
+	f.click(t, locales.Send())
+	wantWithBody := widget.FormatCodeQuotes([]widget.CodeQuote{q}, "Please review")
+	if len(sentPayloads) != 2 || sentPayloads[1] != wantWithBody {
+		t.Fatalf("quote+body payload =\n%q\nwant:\n%q", sentPayloads, wantWithBody)
+	}
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatalf("quote chip not cleared after successful send: %q", f.tt.Texts())
+	}
+
+	f.p.AttachQuote("tsk_3", q)
+	f.tt.Frame()
+	if !f.tt.HasText("main.go:12-15") {
+		t.Fatal("re-attached quote chip missing")
+	}
+	f.click(t, locales.Close()+" main.go:12-15")
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote chip not removed on close click")
+	}
+	f.p.AttachQuote("tsk_3", q)
+	f.tt.Frame()
+	f.p.Reset()
+	f.tt.Frame()
+	if f.tt.HasText("main.go:12-15") {
+		t.Fatal("quote chip survived Reset")
+	}
+
 	if u := f.tt.Untracked(); len(u) > 0 {
 		t.Fatalf("untracked signal reads: %v", u)
 	}

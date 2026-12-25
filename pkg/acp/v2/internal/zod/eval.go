@@ -15,23 +15,15 @@ import (
 	"unicode/utf8"
 )
 
-// SDK datetimes use RFC 3339 with seconds and optional arbitrary fractions.
 var datetimePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
 
-// outcome is what a rule made of a value: the value, or nil when it became
-// absent, and the object properties the rule evaluated, which a custom
-// payload leaves to the variant that declared them.
 type outcome struct {
-	n *node
-	// object and more are the object rules evaluated, record any record:
-	// together they say which properties were evaluated. object holds the
-	// common single rule without allocating a slice.
+	n      *node
 	object *Rule
 	more   []*Rule
 	record bool
 }
 
-// objects returns the object rules evaluated.
 func (o outcome) objects() []*Rule {
 	if o.object == nil {
 		return o.more
@@ -39,20 +31,16 @@ func (o outcome) objects() []*Rule {
 	return append([]*Rule{o.object}, o.more...)
 }
 
-// evaluated reports whether the rules that produced o evaluated the property
-// name of their input.
 func (o outcome) evaluated(name string) bool {
 	return o.record || slices.ContainsFunc(o.objects(), func(s *Rule) bool {
 		return s.Loose || s.declares(name)
 	})
 }
 
-// ruleError is a value a rule rejected. It is formatted only when read: an
-// optional property's rule and a union's alternatives make and discard many.
 type ruleError struct {
 	path    *jsonPath
 	message string
-	value   []byte // the expected value, when the message names one
+	value   []byte
 }
 
 func (e *ruleError) Error() string {
@@ -62,14 +50,11 @@ func (e *ruleError) Error() string {
 	return fmt.Sprintf("%s: %s", e.path, e.message)
 }
 
-// jsonPath is where in the input a rule applies, built on the stack as
-// evaluation descends and copied to the heap only for an error. The root is
-// nil.
 type jsonPath struct {
 	parent  *jsonPath
 	name    string
 	index   int
-	element bool // index, not name, locates the value
+	element bool
 }
 
 func (p *jsonPath) String() string {
@@ -82,7 +67,6 @@ func (p *jsonPath) String() string {
 	return fmt.Sprintf("%s[%q]", p.parent.String(), p.name)
 }
 
-// clone copies the path out of the stack frames it was built in.
 func (p *jsonPath) clone() *jsonPath {
 	if p == nil {
 		return nil
@@ -92,7 +76,6 @@ func (p *jsonPath) clone() *jsonPath {
 	return &c
 }
 
-// apply evaluates s on n, the value at path, or nil for an absent one.
 func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, error) {
 	if depth > 512 {
 		return outcome{}, fmt.Errorf("%s: schema nesting limit exceeded", path.String())
@@ -133,8 +116,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return inner()
 	case KindNullDefault:
-		// serde_with's DefaultOnNull: an explicit null reads as the empty
-		// value; absence still meets Inner, so a required field rejects it.
 		if kindOf(n) == 'n' {
 			return outcome{n: s.value}, nil
 		}
@@ -200,15 +181,11 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return result, nil
 	case KindOpenTags:
-		// A Go-side extension: objects whose Tag is a string outside Tags skip
-		// the SDK rule and decode into the union's Unknown variant.
 		if tag, found := tagOf(n, s.Tag); found && !hasTag(s.Tags, tag) {
 			return pass()
 		}
 		return inner()
 	case KindDropMalformedTag:
-		// defaultOnErrorOptionalStringTag: a Tag member that is neither a
-		// string nor null is removed before Inner picks a union member.
 		if kindOf(n) == '{' {
 			if v := n.get(s.Tag); v != nil && kindOf(v) != '"' && kindOf(v) != 'n' {
 				members := slices.DeleteFunc(slices.Clone(n.members), func(m member) bool { return m.name == s.Tag })
@@ -226,8 +203,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return result, nil
 	case KindForbidKeys:
-		// The keys count as present whatever their value, null included, as
-		// in the Rust deserializer; Inner alone would strip them unseen.
 		if kindOf(n) == '{' {
 			for _, key := range s.Tags {
 				if n.get(key) != nil {
@@ -238,15 +213,11 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return inner()
 	case KindReservedTags:
-		// The untagged member of a union: a sibling's tag whose payload that
-		// sibling rejected must not be read as this member with the tag dropped.
 		if tag, found := tagOf(n, s.Tag); found && hasTag(s.Tags, tag) {
 			return fail(fmt.Sprintf("%s %q is reserved by another variant, whose rule the value does not meet", s.Tag, tag))
 		}
 		return inner()
 	case KindAllowedTags:
-		// Only an omitted tag or a listed one selects this member; null and
-		// a tag that is not a string do not.
 		if kindOf(n) == '{' && n.get(s.Tag) != nil {
 			if tag, found := tagOf(n, s.Tag); !found || !hasTag(s.Tags, tag) {
 				return fail(fmt.Sprintf("%s does not select this variant: omit it or use one of %q", s.Tag, s.Tags))
@@ -254,7 +225,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return inner()
 	case KindCompanionKey:
-		// Checked on what Inner made, so a tag Inner dropped asks for nothing.
 		result, err := inner()
 		if err != nil {
 			return result, err
@@ -277,8 +247,7 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if kindOf(result.n) != '{' {
 			return fail("custom payload must be an object")
 		}
-		// Restore the properties no variant evaluated.
-		var members []member // nil until one is restored
+		var members []member
 		for _, m := range n.members {
 			if m.name == "__proto__" || result.evaluated(m.name) || result.n.get(m.name) != nil {
 				continue
@@ -350,8 +319,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if !ok || math.IsInf(f, 0) || math.Trunc(f) != f || (s.Kind == KindInt && math.Abs(f) > 9007199254740991) {
 			return fail(expected)
 		}
-		// JSON numbers such as 1.0 and 1e0 are integers to JavaScript/Zod,
-		// but must be normalized before decoding into a Go integer type.
 		if !plainInt(value.n.raw) {
 			text := []byte("0")
 			if f != 0 {
@@ -366,9 +333,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 	}
 	switch s.Kind {
 	case KindExactlyOne:
-		// The variant is picked by which required keys are present, a null
-		// or malformed value counting as present, as in the Rust deserializer,
-		// and only that variant is evaluated.
 		if n.kind != '{' {
 			return fail("expected object")
 		}
@@ -386,7 +350,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		}
 		return r.apply(s.Members[pick], n, path, depth+1)
 	case KindUnknown, KindAny:
-		// Any present value; an absent one, as Zod has it, failed above.
 	case KindNull:
 		if n.kind != 'n' {
 			return fail("expected null")
@@ -443,7 +406,7 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if n.kind != '[' {
 			return fail("expected array")
 		}
-		var output []*node // nil while every element is unchanged
+		var output []*node
 		for i, element := range n.elements {
 			at := jsonPath{parent: path, index: i, element: true}
 			result, err := r.apply(s.Inner, element, &at, depth+1)
@@ -471,9 +434,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if n.kind != '{' {
 			return fail("expected object")
 		}
-		// The output has each field that has a value, and none of the
-		// input's other properties. output stays nil, and the input is the
-		// output, while every field comes back as it was.
 		var output []member
 		kept := 0
 		for i, field := range s.Fields {
@@ -501,14 +461,14 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if output == nil && (s.Loose || kept == len(n.members)) {
 			return outcome{n: n, object: s}, nil
 		}
-		if output == nil { // only undeclared properties were dropped
+		if output == nil {
 			for _, field := range s.Fields {
 				if v := n.get(field.Name); v != nil {
 					output = append(output, member{field.Name, v})
 				}
 			}
 		}
-		if s.Loose { // a field changed: keep the undeclared properties too
+		if s.Loose {
 			for _, m := range n.members {
 				if !s.declares(m.name) {
 					output = append(output, m)
@@ -520,14 +480,10 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 		if n.kind != '{' {
 			return fail("expected object")
 		}
-		// Keys in sorted order, so the first invalid one reported does not
-		// depend on the input's order.
 		output := make([]member, 0, len(n.members))
 		unchanged := true
 		for _, m := range slices.SortedFunc(slices.Values(n.members), func(a, b member) int { return strings.Compare(a.name, b.name) }) {
 			at := jsonPath{parent: path, name: m.name}
-			// Every property name is a string, so a string key rule, the
-			// only kind the SDK has, cannot fail.
 			if s.Key.Kind != KindString {
 				if _, err := r.apply(s.Key, keyNode(m.name), &at, depth+1); err != nil {
 					return outcome{}, err
@@ -552,7 +508,6 @@ func (r Registry) apply(s *Rule, n *node, path *jsonPath, depth int) (outcome, e
 	return pass()
 }
 
-// describeKeys names the key sets of an exactlyOne rule.
 func describeKeys(sets [][]string) string {
 	var out []string
 	for _, keys := range sets {
@@ -565,8 +520,6 @@ func describeKeys(sets [][]string) string {
 	return strings.Join(out, " or ")
 }
 
-// plainInt reports whether an integer's JSON text is already as Go decodes
-// integers: no fraction, exponent, leading zero or negative zero.
 func plainInt(raw []byte) bool {
 	digits := bytes.TrimPrefix(raw, []byte("-"))
 	if len(digits) == 0 || (digits[0] == '0' && (len(digits) > 1 || len(digits) < len(raw))) {
@@ -580,24 +533,18 @@ func plainInt(raw []byte) bool {
 	return true
 }
 
-// matches reports whether n equals the literal s.
 func (s *Rule) matches(n *node) bool {
-	// A string without escapes is already in canonical form.
 	if n.kind == '"' && s.lit[0] == '"' && !slices.Contains(n.raw, '\\') {
 		return string(n.raw) == string(s.lit)
 	}
 	return Equal(encode(nil, n), s.lit)
 }
 
-// keyNode is a record key as a string value for the key rule.
 func keyNode(name string) *node {
 	raw, _ := jsontext.AppendQuote(nil, name)
 	return &node{kind: '"', raw: raw}
 }
 
-// tagOf returns the decoded string property name of an object, or false when
-// n is not an object or has no such string property. The text is the
-// input's own bytes unless the string has escapes.
 func tagOf(n *node, name string) ([]byte, bool) {
 	if kindOf(n) != '{' {
 		return nil, false
@@ -612,12 +559,10 @@ func tagOf(n *node, name string) ([]byte, bool) {
 	return []byte(v.text()), true
 }
 
-// hasTag reports whether tag is one of tags.
 func hasTag(tags []string, tag []byte) bool {
 	return slices.ContainsFunc(tags, func(t string) bool { return t == string(tag) })
 }
 
-// merge combines the results of an intersection's members.
 func merge(a, b *node, path *jsonPath) (*node, error) {
 	if same(a, b) {
 		return a, nil
@@ -654,7 +599,6 @@ func merge(a, b *node, path *jsonPath) (*node, error) {
 	return nil, fmt.Errorf("%s: incompatible intersection results", path.String())
 }
 
-// same reports whether two values are canonically equal JSON.
 func same(a, b *node) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -662,7 +606,6 @@ func same(a, b *node) bool {
 	return a == b || Equal(encode(nil, a), encode(nil, b))
 }
 
-// declares reports whether the object rule s has a field named name.
 func (s *Rule) declares(name string) bool {
 	return slices.ContainsFunc(s.Fields, func(f Field) bool { return f.Name == name })
 }

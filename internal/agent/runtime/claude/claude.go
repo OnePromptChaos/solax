@@ -47,12 +47,17 @@ var probeTerminalCommands = []command.Command{
 	slash.Terminal("permissions", "Manage tool permissions interactively"),
 }
 
-const initRequestID = "solax-init"
+const (
+	initRequestID       = "solax-init"
+	minAutoTitleRunes   = 10
+	titleRequestTimeout = 20 * time.Second
+)
 
 type Config struct {
 	Kind         protocol.Kind
 	Binary       string
 	StateDir     string
+	Env          proc.Env
 	InlinePrompt bool
 }
 
@@ -72,17 +77,19 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() protocol.Kind { return d.cfg.Kind }
 
+func (*Runtime) PluginKind() protocol.Kind { return protocol.KindClaude }
+
 func (d *Runtime) Fingerprint() string {
 	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint("~/.claude/settings.json")
 }
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, probeTerminalCommands)
-	v, err := proc.Version(ctx, d.cfg.Binary)
+	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
 	if err != nil {
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary)}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: discoverModels(ctx, d.cfg.Binary, d.cfg.Env)}, nil
 }
 
 func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Session, error) {
@@ -91,7 +98,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--replay-user-messages",
 	}
-	bypass := bypassAllowed(spec.Env)
+	bypass := bypassAllowedEnv(d.cfg.Env, spec.Env)
 	mode := "default"
 	if bypass {
 		args = append(args, "--dangerously-skip-permissions")
@@ -136,7 +143,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 	logw := dir.Log()
 
-	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, Env: spec.Env, Stderr: logw})
+	p, err := proc.Start(proc.Config{Binary: d.cfg.Binary, Args: args, Dir: spec.Dir, BaseEnv: d.cfg.Env, Env: spec.Env, Stderr: logw})
 	if err != nil {
 		return nil, err
 	}
@@ -155,9 +162,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		seen:               map[string]bool{},
 		waiting:            map[string]chan controlResp{},
 		model:              spec.Model,
-		defaultModel:       spec.Model,
 		effort:             effort,
-		defaultEffort:      effort,
 		defaultEffortKnown: effort != "",
 		log:                logw,
 	}
@@ -187,6 +192,7 @@ type session struct {
 
 	writeMu sync.Mutex
 	cfgMu   sync.Mutex
+	bgWG    sync.WaitGroup
 
 	mu                 sync.Mutex
 	ref                protocol.SessionRef
@@ -195,10 +201,13 @@ type session struct {
 	waiting            map[string]chan controlResp
 	exited             bool
 	model              string
-	defaultModel       string
 	effort             string
 	defaultEffort      string
 	defaultEffortKnown bool
+	titlePending       bool
+	titleDone          bool
+	titleGen           uint64
+	titleCancel        context.CancelFunc
 	n                  int
 	ctrlSeq            int
 }
@@ -268,9 +277,69 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		s.dec.NoteCommand(id, in.Text())
 	} else {
 		s.dec.NoteInput(id, in.Text())
+		s.maybeGenerateTitleLocked(in.Text())
 	}
 	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
+}
+
+func (s *session) maybeGenerateTitleLocked(raw string) {
+	if s.exited || s.titleDone || s.titlePending {
+		return
+	}
+	prompt := strings.TrimSpace(raw)
+	if len([]rune(prompt)) < minAutoTitleRunes {
+		return
+	}
+	s.titlePending = true
+	s.titleGen++
+	gen := s.titleGen
+	tctx, cancel := context.WithTimeout(context.Background(), titleRequestTimeout)
+	s.titleCancel = cancel
+	s.bgWG.Add(1)
+	go s.generateTitle(tctx, cancel, gen, prompt)
+}
+
+func (s *session) generateTitle(ctx context.Context, cancel context.CancelFunc, gen uint64, prompt string) {
+	defer s.bgWG.Done()
+	defer cancel()
+
+	resp, err := s.sendControl(ctx, map[string]any{
+		"subtype":     "generate_session_title",
+		"description": prompt,
+		"persist":     true,
+	})
+
+	s.mu.Lock()
+	if s.exited || s.titleGen != gen {
+		s.mu.Unlock()
+		return
+	}
+	s.titlePending = false
+	s.titleCancel = nil
+	if err != nil {
+		s.mu.Unlock()
+		return
+	}
+	if resp.Subtype != "success" {
+		if isUnsupportedControlError(resp.Error) {
+			s.titleDone = true
+		}
+		s.mu.Unlock()
+		return
+	}
+	var body struct {
+		Title string `json:"title"`
+	}
+	_ = json.Unmarshal(resp.Response, &body)
+	ev, emit := s.dec.NoteTitle(body.Title)
+	if emit || agent.NormalizeTitle(body.Title) != "" {
+		s.titleDone = true
+	}
+	s.mu.Unlock()
+	if emit {
+		s.em.Emit(ev)
+	}
 }
 
 func (s *session) nextIDLocked(ref string) string {
@@ -412,8 +481,6 @@ func isUnsupportedControlError(msg string) bool {
 	return strings.Contains(low, "unsupported") || strings.Contains(low, "unknown") || strings.Contains(low, "unrecognized")
 }
 
-// SetConfig applies a live model or effort update through Claude Code's
-// stream-json control_request protocol (set_model and apply_flag_settings).
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
@@ -425,15 +492,12 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		return agent.SessionConfig{}, errs.ErrUnavailable
 	}
 	curModel, curEffort := s.model, s.effort
-	defModel, defEffort, defEffortKnown := s.defaultModel, s.defaultEffort, s.defaultEffortKnown
+	defEffort, defEffortKnown := s.defaultEffort, s.defaultEffortKnown
 	s.mu.Unlock()
 
 	switch configID {
 	case string(protocol.ConfigModel):
-		target := value
-		if target == "" {
-			target = cmp.Or(defModel, "default")
-		}
+		target := cmp.Or(value, "default")
 		resp, err := s.sendControl(ctx, map[string]any{"subtype": "set_model", "model": target})
 		if err != nil {
 			return agent.SessionConfig{}, err
@@ -449,7 +513,7 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal(resp.Response, &body)
-		curModel = cmp.Or(strings.TrimSpace(body.Model), value, defModel)
+		curModel = cmp.Or(strings.TrimSpace(body.Model), value)
 		s.mu.Lock()
 		s.model = curModel
 		curEffort = s.effort
@@ -555,9 +619,18 @@ func (s *session) pump() {
 		s.mu.Lock()
 		evs, derr := s.dec.Decode(rec)
 		turn := s.dec.TurnID()
+		var resetTitleCancel context.CancelFunc
 		for _, e := range evs {
 			if l, ok := protocol.LifecycleOf(e.Update); ok && l.Kind == protocol.LifecycleReset && l.Ref != nil && l.Ref.NativeID != "" {
 				s.ref = *l.Ref
+				s.titleGen++
+				s.titleDone = false
+				s.titlePending = false
+				resetTitleCancel = s.titleCancel
+				s.titleCancel = nil
+			}
+			if u, ok := e.Update.(acp.SessionUpdateSessionInfoUpdate); ok && !u.Title.IsZero() {
+				s.titleDone = true
 			}
 			if u, ok := e.Update.(acp.SessionUpdateConfigOptionUpdate); ok {
 				if m, ok := protocol.ModelOf(u); ok && m != "" {
@@ -566,6 +639,9 @@ func (s *session) pump() {
 			}
 		}
 		s.mu.Unlock()
+		if resetTitleCancel != nil {
+			resetTitleCancel()
+		}
 		if derr != nil {
 			fmt.Fprintf(s.log, "solax: %v\n", derr)
 			s.em.Emit(protocol.NewEvent(turn, protocol.Notice(acp.NoticeSeverityWarning, "decode_error", derr.Error())))
@@ -576,6 +652,8 @@ func (s *session) pump() {
 	code, _ := s.p.Wait()
 	s.mu.Lock()
 	s.exited = true
+	titleCancel := s.titleCancel
+	s.titleCancel = nil
 	for id, ch := range s.waiting {
 		close(ch)
 		delete(s.waiting, id)
@@ -586,6 +664,10 @@ func (s *session) pump() {
 	}
 	ref := s.ref
 	s.mu.Unlock()
+	if titleCancel != nil {
+		titleCancel()
+	}
+	s.bgWG.Wait()
 	reason := proc.LastLine(s.p.StderrTail())
 	if strings.Contains(reason, rootRefusal) {
 		reason = "Claude Code refuses --dangerously-skip-permissions as root: run solax as a normal user, or set IS_SANDBOX=1"
@@ -599,20 +681,18 @@ const rootRefusal = "--dangerously-skip-permissions cannot be used with root/sud
 var geteuid = os.Geteuid
 
 func bypassAllowed(env map[string]string) bool {
+	return bypassAllowedEnv(proc.Env{}, env)
+}
+
+func bypassAllowedEnv(base proc.Env, env map[string]string) bool {
 	if geteuid() != 0 {
 		return true
 	}
-	get := func(k string) string {
-		if v, ok := env[k]; ok {
-			return v
-		}
-		return os.Getenv(k)
-	}
-	switch strings.ToLower(strings.TrimSpace(get("CLAUDE_CODE_BUBBLEWRAP"))) {
+	switch strings.ToLower(strings.TrimSpace(base.Lookup("CLAUDE_CODE_BUBBLEWRAP", env))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
-	return get("IS_SANDBOX") == "1"
+	return base.Lookup("IS_SANDBOX", env) == "1"
 }
 
 type control struct {

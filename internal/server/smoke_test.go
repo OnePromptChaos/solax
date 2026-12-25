@@ -2,8 +2,6 @@ package server_test
 
 import (
 	"context"
-	"crypto/rand"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -39,6 +37,7 @@ type rig struct {
 	live   desktopLog
 	mu     sync.Mutex
 	pushes []protocol.Push
+	starts []protocol.SessionStart
 }
 
 func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string) string, opts ...func(*agenttest.FakeRuntime)) *rig {
@@ -90,12 +89,18 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	sup := supervisor.New(ctx, supervisor.Config{
 		Runtimes: []agent.Runtime{r.fake},
 		Env: func(e protocol.SessionStart) map[string]string {
-			return map[string]string{"SOLAX_SERVER": srv.URL, "SOLAX_TOKEN": e.AgentToken, "SOLAX_TASK": e.Task}
+			r.mu.Lock()
+			r.starts = append(r.starts, e)
+			r.mu.Unlock()
+			env := map[string]string{"SOLAX_SERVER": srv.URL, "SOLAX_TOKEN": e.AgentToken, "SOLAX_TASK": e.Task, "SOLAX_RUNTIME": string(e.Runtime)}
+			if e.Bot != "" {
+				env["SOLAX_BOT"] = e.Bot
+			}
+			return env
 		},
 		Workspace: workspace.Sources{
 			protocol.WorkspaceLocal:   workspace.Local{},
 			protocol.WorkspaceManaged: workspace.Managed{Root: filepath.Join(r.home, "projects")},
-			protocol.WorkspaceSuper:   workspace.Fixed{Dir: filepath.Join(r.home, "super")},
 		}.Prepare,
 		Send: cn.Send, Log: log,
 	})
@@ -107,10 +112,10 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	return r
 }
 
-func (r *rig) addAgent(t *testing.T, name string, super bool) {
+func (r *rig) addBot(t *testing.T, name string) {
 	t.Helper()
-	_, err := r.client.CreateAgent(context.Background(), protocol.CreateAgentRequest{
-		Machine: "mac", Name: name, Runtime: protocol.KindClaude, Description: name + " agent", Super: super,
+	_, err := r.client.CreateBot(context.Background(), protocol.CreateBotRequest{
+		Machine: "mac", Name: name, Runtime: protocol.KindClaude, Description: name + " bot",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -134,33 +139,6 @@ func (r *rig) replay(ctx context.Context, id acp.SessionID) ([]protocol.Event, e
 	defer c.Close()
 	_, err = c.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
 	return log.snapshot(), err
-}
-
-func (r *rig) send(ctx context.Context, chatID, text string, mode protocol.InputMode) (acp.PromptResponse, error) {
-	if chatID == "" {
-		ch, err := r.wire.DefaultChat(ctx)
-		if err != nil {
-			return acp.PromptResponse{}, err
-		}
-		chatID = ch.ID
-	}
-	req := desktopPrompt(acp.SessionID(protocol.PublicSessionID("chat", chatID)), text, acp.IdempotencyKey(rand.Text()))
-	_ = req.Meta.Set(protocol.ACPTargetKey, protocol.ACPTarget{Mode: mode})
-	return r.wire.Prompt(ctx, req)
-}
-
-func (r *rig) newChat(ctx context.Context, title string) (protocol.Chat, error) {
-	req := acp.NewSessionRequest{Cwd: "/"}
-	_ = req.Meta.Set(protocol.ACPSetupKey, protocol.ACPSetup{Kind: "chat", Title: title})
-	out, err := r.wire.New(ctx, req)
-	if err != nil {
-		return protocol.Chat{}, err
-	}
-	res, _, err := out.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
-	if err != nil || res.Chat == nil {
-		return protocol.Chat{}, errors.New("missing new chat")
-	}
-	return *res.Chat, nil
 }
 
 func (r *rig) pushCount(event string) int {
@@ -189,10 +167,10 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 func TestTaskRoundTrip(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "echo: " + text })
 	r.watch(t)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "coder")
 	ctx := context.Background()
 
-	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "fix the bug"})
+	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "fix the bug"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,38 +216,30 @@ func userText(text string) string {
 	return text
 }
 
-func TestSuperAgentRoutesAsync(t *testing.T) {
+func TestProjectBotRoutesAsync(t *testing.T) {
+	ctx := t.Context()
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
-		if spec.Env["SOLAX_TASK"] != "" {
+		if spec.Env["SOLAX_BOT"] == "coder" {
 			return "worker did: " + text
 		}
-		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
-		switch {
-		case strings.Contains(text, "<system-reminder>\n[task "):
-			return "Done. " + text[strings.Index(text, "result:"):]
-		case userText(text) != "":
-			j, err := me.Dispatch(context.Background(), protocol.DispatchRequest{Agent: "coder", Prompt: userText(text)})
-			if err != nil {
-				return "dispatch failed: " + err.Error()
-			}
-			return "I gave it to coder as " + j.ID + "."
+		if _, result, ok := strings.Cut(text, "result:\n"); ok {
+			return "Done. " + result
 		}
-		return "?"
+		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
+		j, err := me.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: userText(text)})
+		if err != nil {
+			return "dispatch failed: " + err.Error()
+		}
+		return "I gave it to coder as " + j.ID + "."
 	})
-	r.addAgent(t, "router", true)
-	r.addAgent(t, "coder", false)
-	ctx := context.Background()
-
-	if _, err := r.send(ctx, "", "write the README", ""); err != nil {
+	r.addBot(t, "planner")
+	r.addBot(t, "coder")
+	id := newDesktopSession(t, r.wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
+	if _, err := r.wire.Prompt(ctx, desktopPrompt(id, "write the README", "first")); err != nil {
 		t.Fatal(err)
 	}
-	chat, err := r.wire.DefaultChat(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := acp.SessionID(protocol.PublicSessionID("chat", chat.ID))
 	var report acp.SessionUpdateSessionMessage
-	waitFor(t, "summary from the Super Agent", func() bool {
+	waitFor(t, "summary from the parent bot", func() bool {
 		events, err := r.replay(ctx, id)
 		if err != nil {
 			t.Fatal(err)
@@ -282,68 +252,59 @@ func TestSuperAgentRoutesAsync(t *testing.T) {
 			case acp.SessionUpdateSessionMessage:
 				report = u
 			case acp.SessionUpdateAgentMessage:
-				if strings.Contains(protocol.Text(u.Content.Or(nil)), "worker did: write the README") {
+				if strings.Contains(protocol.Text(u.Content.Or(nil)), "Done. worker did: write the README") {
 					return true
 				}
 			}
 		}
 		return false
 	})
-	tasks, _ := r.client.Tasks(ctx, 10)
-	if len(tasks) != 1 || tasks[0].RequestedBy != "super" || tasks[0].State != "done" {
-		t.Fatalf("tasks = %+v", tasks)
+	tasks, err := r.client.Tasks(ctx, 10)
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	if report.SenderSessionID.Or("") != acp.SessionID(protocol.PublicSessionID("task", tasks[0].ID)) || report.RecipientSessionID.Or("") != id || report.SenderMessageID.Or("") == "" || protocol.Text(report.Content.Or(nil)) != "worker did: write the README" {
+	child, parent := tasks[0], tasks[1]
+	if child.RequestedBy == "human" {
+		child, parent = parent, child
+	}
+	if child.ParentSessionID != string(id) || child.RequestedBy != "delegate" || child.State != protocol.TaskDone ||
+		child.ProjectID != parent.ProjectID || parent.Project != "write-the-readme" {
+		t.Fatalf("unexpected task tree = %+v", tasks)
+	}
+	if report.SenderSessionID.Or("") != acp.SessionID(protocol.PublicSessionID("task", child.ID)) || report.RecipientSessionID.Or("") != id || report.SenderMessageID.Or("") == "" || protocol.Text(report.Content.Or(nil)) != "worker did: write the README" {
 		t.Fatalf("missing child result in linked report: %+v", report)
 	}
 	for _, s := range r.fake.Starts() {
-		if s.Env["SOLAX_TASK"] == "" && s.Dir != filepath.Join(r.home, "super") {
-			t.Fatalf("the Super Agent works in %q", s.Dir)
+		if s.Dir != filepath.Join(r.home, "projects", parent.Project) {
+			t.Fatalf("bot works in %q", s.Dir)
 		}
-	}
-	if tasks[0].Project != "write-the-readme" {
-		t.Fatalf("task project = %q", tasks[0].Project)
 	}
 }
 
-func TestInterruptSuper(t *testing.T) {
-	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
-	r.addAgent(t, "router", true)
-	ctx := context.Background()
-
-	chat, err := r.wire.DefaultChat(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := acp.SessionID(protocol.PublicSessionID("chat", chat.ID))
-	if err := r.wire.Cancel(id); err != nil || r.fake.Interrupts() != 0 {
-		t.Fatalf("interrupt with no session: err %v, interrupts %d", err, r.fake.Interrupts())
-	}
-	if _, err := r.send(ctx, "", "hello", ""); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "a reply", func() bool {
-		events, _ := r.replay(ctx, id)
-		for _, e := range events {
-			if u, ok := e.Update.(acp.SessionUpdateAgentMessage); ok && protocol.Text(u.Content.Or(nil)) == "ok" {
-				return true
-			}
+func TestDesktopRejectsRetiredChatSetup(t *testing.T) {
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "unexpected" })
+	r.addBot(t, "coder")
+	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}, {Kind: "chat", Default: true}, {Kind: "task", Bot: "coder", Default: true}} {
+		req := acp.NewSessionRequest{Cwd: "/"}
+		if err := req.Meta.Set(protocol.ACPSetupKey, setup); err != nil {
+			t.Fatal(err)
 		}
-		return false
-	})
-	if err := r.wire.Cancel(id); err != nil {
-		t.Fatal(err)
+		if _, err := r.wire.New(t.Context(), req); err == nil {
+			t.Fatalf("accepted retired setup: %+v", setup)
+		}
 	}
-	waitFor(t, "session/cancel", func() bool { return r.fake.Interrupts() == 1 })
+	if list, err := r.wire.List(t.Context(), acp.ListSessionsRequest{}); err != nil || len(list.Sessions) != 0 {
+		t.Fatalf("rejected setup left sessions: %+v, %v", list, err)
+	}
 }
 
 func TestInterruptTask(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" },
 		func(f *agenttest.FakeRuntime) { f.TurnDelay = 2 * time.Second })
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "coder")
 	ctx := context.Background()
 
-	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "write the README"})
+	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "write the README"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,8 +331,8 @@ func TestInterruptTask(t *testing.T) {
 
 func TestTaskWorksInItsProject(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
-	r.addAgent(t, "coder", false)
-	r.addAgent(t, "reviewer", false)
+	r.addBot(t, "coder")
+	r.addBot(t, "reviewer")
 	ctx := context.Background()
 
 	dir := t.TempDir()
@@ -404,17 +365,17 @@ func TestTaskWorksInItsProject(t *testing.T) {
 		}
 		return j
 	}
-	a := run(protocol.DispatchRequest{Agent: "coder", Project: "app", Prompt: "fix the bug"})
-	b := run(protocol.DispatchRequest{Agent: "reviewer", Project: p.ID, Prompt: "review the fix"})
-	c := run(protocol.DispatchRequest{Agent: "coder", Prompt: "draft a note"})
+	a := run(protocol.DispatchRequest{Bot: "coder", Project: "app", Prompt: "fix the bug"})
+	b := run(protocol.DispatchRequest{Bot: "reviewer", Project: p.ID, Prompt: "review the fix"})
+	c := run(protocol.DispatchRequest{Bot: "coder", Prompt: "draft a note"})
 	if a.Project != "app" || a.ProjectID != p.ID || dirOf[a.ID] != dir || dirOf[b.ID] != dir {
 		t.Fatalf("project tasks: %+v in %q, %+v in %q; want %q", a, dirOf[a.ID], b, dirOf[b.ID], dir)
 	}
 	if c.Project != "draft-a-note" || c.ProjectID == "" || dirOf[c.ID] != filepath.Join(r.home, "projects", "draft-a-note") {
 		t.Fatalf("task without a project: %+v in %q", c, dirOf[c.ID])
 	}
-	d := run(protocol.DispatchRequest{Agent: "coder", Prompt: "draft a note"})
-	e := run(protocol.DispatchRequest{Agent: "reviewer", Project: c.Project, Prompt: "review the note"})
+	d := run(protocol.DispatchRequest{Bot: "coder", Prompt: "draft a note"})
+	e := run(protocol.DispatchRequest{Bot: "reviewer", Project: c.Project, Prompt: "review the note"})
 	if d.Project != "draft-a-note-2" || dirOf[e.ID] != dirOf[c.ID] {
 		t.Fatalf("second task %+v; reviewer in %q, want %q", d, dirOf[e.ID], dirOf[c.ID])
 	}
@@ -440,7 +401,7 @@ func TestTaskWorksInItsProject(t *testing.T) {
 	if _, err := r.client.CreateProject(ctx, protocol.CreateProjectRequest{Name: "infra", Machine: "dev", Path: "/srv/infra"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Project: "infra", Prompt: "x"}); err == nil ||
+	if _, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Project: "infra", Prompt: "x"}); err == nil ||
 		!strings.Contains(err.Error(), "another machine") {
 		t.Fatalf("dispatch to a project on another machine: err = %v", err)
 	}
@@ -461,10 +422,10 @@ func TestTaskWorksInItsProject(t *testing.T) {
 	}
 }
 
-func TestAgentInstructionsReachSession(t *testing.T) {
+func TestBotInstructionsReachSession(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "ok" })
 	ctx := context.Background()
-	a, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
+	a, err := r.client.CreateBot(ctx, protocol.CreateBotRequest{
 		Machine: "mac", Name: "reviewer", Runtime: protocol.KindClaude,
 		Instructions: "  Review Go code. Report bugs only.\n",
 	})
@@ -475,15 +436,15 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 		t.Fatalf("created instructions = %q, want them trimmed", a.Instructions)
 	}
 	edited := "Review Go code and its tests."
-	if a, err = r.client.UpdateAgent(ctx, "reviewer", protocol.UpdateAgentRequest{Instructions: &edited}); err != nil || a.Instructions != edited {
+	if a, err = r.client.UpdateBot(ctx, "reviewer", protocol.UpdateBotRequest{Instructions: &edited}); err != nil || a.Instructions != edited {
 		t.Fatalf("updated = %+v, %v", a, err)
 	}
-	as, err := r.client.Agents(ctx)
+	as, err := r.client.Bots(ctx)
 	if err != nil || len(as) != 1 || as[0].Instructions != edited {
-		t.Fatalf("agents = %+v, %v", as, err)
+		t.Fatalf("bots = %+v, %v", as, err)
 	}
 
-	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "reviewer", Prompt: "review the auth package"})
+	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "reviewer", Prompt: "review the auth package"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,67 +459,60 @@ func TestAgentInstructionsReachSession(t *testing.T) {
 
 func TestChildFollowUpsReachWorkerAndNotifyParent(t *testing.T) {
 	var mu sync.Mutex
-	var superGot []string
-	superText := func() string {
+	var parentGot []string
+	parentText := func() string {
 		mu.Lock()
 		defer mu.Unlock()
-		return strings.Join(superGot, "\n")
+		return strings.Join(parentGot, "\n")
 	}
 	r := newRig(t, func(r *rig, spec agent.SessionSpec, text string) string {
-		if spec.Env["SOLAX_TASK"] != "" {
+		if spec.Env["SOLAX_BOT"] == "coder" {
 			return "worker did: " + text
 		}
 		mu.Lock()
-		superGot = append(superGot, text)
+		parentGot = append(parentGot, text)
 		mu.Unlock()
 		me := client.New(r.url, spec.Env["SOLAX_TOKEN"])
 		if text == "fix auth" {
-			if _, err := me.Dispatch(t.Context(), protocol.DispatchRequest{Agent: "coder", Prompt: "fix auth"}); err != nil {
+			if _, err := me.Dispatch(t.Context(), protocol.DispatchRequest{Bot: "coder", Prompt: "fix auth"}); err != nil {
 				return "dispatch failed: " + err.Error()
 			}
 			return "sent to coder"
-		}
-		if strings.Contains(userText(text), "add a benchmark") {
-			tasks, err := me.Tasks(t.Context(), 1)
-			if err != nil || len(tasks) != 1 || !strings.Contains(text, tasks[0].ID) {
-				return "missing task"
-			}
-			if _, err := me.FollowUp(t.Context(), tasks[0].ID, "benchmark by Super"); err != nil {
-				return "follow-up failed: " + err.Error()
-			}
-			return "sent the follow-up to coder"
 		}
 		return "noted"
 	}, func(f *agenttest.FakeRuntime) {
 		f.Steer = true
 		f.TurnDelay = 300 * time.Millisecond
 	})
-	r.addAgent(t, "router", true)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "router")
+	r.addBot(t, "coder")
 	ctx := t.Context()
 
-	if _, err := r.send(ctx, "", "fix auth", ""); err != nil {
+	parent, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "router", Prompt: "fix auth"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	var task protocol.Task
 	waitFor(t, "the delegated task runs", func() bool {
 		ts, _ := r.client.Tasks(ctx, 10)
-		if len(ts) == 1 && ts[0].State == protocol.TaskRunning {
-			task = ts[0]
-			return true
+		for _, j := range ts {
+			if j.ParentSessionID == protocol.PublicSessionID("task", parent.ID) && j.State == protocol.TaskRunning {
+				task = j
+				return true
+			}
 		}
 		return false
 	})
-	if task.RequestedBy != "super" || task.TurnBy != "super" {
-		t.Fatalf("task = %+v, want requested and owned by super", task)
+	if task.RequestedBy != "delegate" || task.TurnBy != "delegate" {
+		t.Fatalf("task = %+v, want requested and owned by the delegate", task)
 	}
 
 	steered, err := r.client.Steer(ctx, task.ID, "use a 30s leeway")
-	if err != nil || steered.TurnBy != "super" {
+	if err != nil || steered.TurnBy != "delegate" {
 		t.Fatalf("steer = %+v, %v", steered, err)
 	}
 	waitFor(t, "worker receives the user's instruction and the parent note", func() bool {
-		got := superText()
+		got := parentText()
 		return strings.Contains(got, "the user steered task "+task.ID) && strings.Contains(got, "use a 30s leeway") && strings.Contains(got, "worker did: fix auth")
 	})
 	if got, err := r.client.Task(ctx, task.ID); err != nil || !strings.Contains(got.Result, "worker did: fix auth") || !strings.Contains(got.Result, "use a 30s leeway") {
@@ -577,7 +531,7 @@ func TestChildFollowUpsReachWorkerAndNotifyParent(t *testing.T) {
 		t.Fatalf("worker follow-up = %+v, %v", got, err)
 	}
 
-	direct, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "direct"})
+	direct, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "direct"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +548,7 @@ func TestChildFollowUpsReachWorkerAndNotifyParent(t *testing.T) {
 	})
 }
 
-func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
+func TestBotConcurrencyQueuesAndIsolatesBots(t *testing.T) {
 	first := make(chan struct{})
 	second := make(chan struct{})
 	releaseFirst := sync.OnceFunc(func() { close(first) })
@@ -632,15 +586,15 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	coder, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
+	coder, err := r.client.CreateBot(ctx, protocol.CreateBotRequest{
 		Machine: "mac", Name: "coder", Runtime: protocol.KindClaude, Description: "coder", MaxConcurrent: 1,
 	})
 	if err != nil || coder.MaxConcurrent != 1 {
 		t.Fatalf("coder = %+v, %v; want MaxConcurrent=1", coder, err)
 	}
-	r.addAgent(t, "reviewer", false)
-	if ags, err := r.client.Agents(ctx); err != nil || len(ags) < 2 {
-		t.Fatalf("Agents = %+v, %v", ags, err)
+	r.addBot(t, "reviewer")
+	if ags, err := r.client.Bots(ctx); err != nil || len(ags) < 2 {
+		t.Fatalf("Bots = %+v, %v", ags, err)
 	} else {
 		for _, a := range ags {
 			if a.Name == "reviewer" && a.MaxConcurrent != 4 {
@@ -651,13 +605,13 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 
 	var coderIDs []string
 	for _, p := range []string{"coder-1", "coder-2", "coder-3", "coder-4", "coder-5"} {
-		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: p})
+		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: p})
 		if err != nil {
 			t.Fatal(err)
 		}
 		coderIDs = append(coderIDs, j.ID)
 	}
-	rev, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "reviewer", Prompt: "review-1"})
+	rev, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "reviewer", Prompt: "review-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,15 +643,15 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 	}
 
 	two := 2
-	if updated, err := r.client.UpdateAgent(ctx, "coder", protocol.UpdateAgentRequest{MaxConcurrent: &two}); err != nil || updated.MaxConcurrent != 2 {
-		t.Fatalf("UpdateAgent = %+v, %v", updated, err)
+	if updated, err := r.client.UpdateBot(ctx, "coder", protocol.UpdateBotRequest{MaxConcurrent: &two}); err != nil || updated.MaxConcurrent != 2 {
+		t.Fatalf("UpdateBot = %+v, %v", updated, err)
 	}
 	mu.Lock()
 	peak = 0
 	mu.Unlock()
 	var par []string
 	for _, p := range []string{"coder-a", "coder-b", "coder-c"} {
-		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: p})
+		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: p})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -724,27 +678,16 @@ func TestAgentConcurrencyQueuesAndIsolatesAgents(t *testing.T) {
 }
 
 func TestSessionStagingQueueAndSteer(t *testing.T) {
-	var (
-		mu         sync.Mutex
-		superTurns []string
-	)
-	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
-		if spec.Env["SOLAX_TASK"] != "" {
-			return "worker did: " + text
-		}
-		mu.Lock()
-		superTurns = append(superTurns, text)
-		mu.Unlock()
-		return "super did: " + text
+	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string {
+		return "worker did: " + text
 	}, func(f *agenttest.FakeRuntime) {
 		f.Steer = true
 		f.TurnDelay = 500 * time.Millisecond
 	})
-	r.addAgent(t, "router", true)
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "coder")
 	ctx := context.Background()
 
-	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "initial work"})
+	j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "initial work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -763,8 +706,9 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ins) != 2 || ins[0].Text != "cancel me" || ins[0].State != protocol.InputQueued || ins[1].Text != "promote me" || ins[1].State != protocol.InputQueued {
-		t.Fatalf("queued task inputs = %+v, want 2 queued inputs", ins)
+	if len(ins) != 2 || ins[0].Text != "cancel me" || ins[0].State != protocol.InputQueued || ins[0].MessageID != ins[0].ID ||
+		ins[1].Text != "promote me" || ins[1].State != protocol.InputQueued || ins[1].MessageID != ins[1].ID {
+		t.Fatalf("queued task inputs = %+v, want 2 queued inputs with matching message IDs", ins)
 	}
 
 	if err := r.client.CancelSessionInput(ctx, j.SessionID, ins[0].ID); err != nil {
@@ -794,230 +738,164 @@ func TestSessionStagingQueueAndSteer(t *testing.T) {
 		t.Fatalf("task result = %q, want promote me and not cancel me", gotTask.Result)
 	}
 
-	if _, err := r.send(ctx, "", "super start", ""); err != nil {
-		t.Fatal(err)
-	}
-	var superSes string
-	waitFor(t, "super session busy", func() bool {
-		ags, _ := r.client.Agents(ctx)
-		for _, a := range ags {
-			if a.Role == "super" && a.SessionID != "" {
-				superSes = a.SessionID
-			}
-		}
-		if superSes == "" {
-			return false
-		}
-		ch, err := r.wire.DefaultChat(ctx)
-		if err != nil {
-			return false
-		}
-		s, err := r.wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
-		return err == nil && s.State.Tag() == "running" && r.fake.Starts() != nil
-	})
-
-	dropped, err := r.send(ctx, "", "drop super msg", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sins, err := r.client.SessionInputs(ctx, superSes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sins) != 1 || sins[0].State != protocol.InputQueued || sins[0].MessageID != string(dropped.MessageID) {
-		t.Fatalf("super queued inputs = %+v, want 1 queued input linked to %s", sins, string(dropped.MessageID))
-	}
-	if err := r.client.CancelSessionInput(ctx, superSes, sins[0].ID); err != nil {
-		t.Fatalf("cancel super queued input: %v", err)
-	}
-	ch, err := r.wire.DefaultChat(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
+	events, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("task", j.ID)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {
-		if m, ok := e.Update.(acp.SessionUpdateUserMessage); ok && m.MessageID == dropped.MessageID && !m.Content.IsNull() {
+		if m, ok := e.Update.(acp.SessionUpdateUserMessage); ok && string(m.MessageID) == ins[0].ID && !m.Content.IsNull() {
 			t.Fatalf("withdrawn content retained: %+v", m)
 		}
 	}
-	if _, err := r.send(ctx, "", "steer super", protocol.ModeSteer); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "super finishes with steer and clears staging", func() bool {
-		mu.Lock()
-		n := len(superTurns)
-		mu.Unlock()
-		cur, _ := r.client.SessionInputs(ctx, superSes)
-		return n == 1 && len(cur) == 0
-	})
-	mu.Lock()
-	gotSuper := superTurns[0]
-	mu.Unlock()
-	if !strings.Contains(gotSuper, "steer super") || strings.Contains(gotSuper, "drop super msg") {
-		t.Fatalf("super turn = %q, want steer super and not drop super msg", gotSuper)
-	}
 }
 
-func TestSuperChatsQueueEvictAndResume(t *testing.T) {
+func TestProjectSessionsQueueEvictAndResume(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return "reply: " + text },
 		func(f *agenttest.FakeRuntime) { f.TurnDelay = 600 * time.Millisecond })
-	ctx := context.Background()
-	if _, err := r.client.CreateAgent(ctx, protocol.CreateAgentRequest{
-		Machine: "mac", Name: "router", Runtime: protocol.KindClaude, Super: true, MaxConcurrent: 1,
-	}); err != nil {
+	ctx := t.Context()
+	bot, err := r.client.CreateBot(ctx, protocol.CreateBotRequest{
+		Machine: "mac", Name: "coder", Runtime: protocol.KindClaude, MaxConcurrent: 1,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	newChat := func(title string) protocol.Chat {
+	p, err := r.client.CreateProject(ctx, protocol.CreateProjectRequest{Name: "app", Machine: "mac", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(text string) protocol.Task {
 		t.Helper()
-		ch, err := r.newChat(ctx, title)
+		j, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: bot.ID, Project: p.ID, Prompt: text})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ch
+		return j
 	}
-	a, b := newChat("A"), newChat("B")
-	lookup := func(id string) protocol.ACPObject {
+	waitReply := func(j protocol.Task, text string) {
 		t.Helper()
-		s, err := r.wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("chat", id)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		obj, ok, err := s.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-		if !ok || err != nil {
-			t.Fatalf("bad chat metadata: %+v", s)
-		}
-		return obj
-	}
-	send := func(ch protocol.Chat, text string) {
-		t.Helper()
-		if _, err := r.send(ctx, ch.ID, text, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waitReply := func(ch protocol.Chat, text string) {
-		t.Helper()
-		waitFor(t, "reply and idle chat", func() bool {
-			msgs, err := r.replay(ctx, acp.SessionID(protocol.PublicSessionID("chat", ch.ID)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range msgs {
-				if u, ok := m.Update.(acp.SessionUpdateAgentMessage); ok && protocol.Text(u.Content.Or(nil)) == "reply: "+text {
-					state := lookup(ch.ID)
-					return !state.Busy && !state.Queued
-				}
-			}
-			return false
+		waitFor(t, "reply to "+text, func() bool {
+			current, err := r.client.Task(ctx, j.ID)
+			return err == nil && current.State == protocol.TaskDone && current.Result == "reply: "+text
 		})
 	}
-	send(a, "first")
-	waitFor(t, "A running", func() bool { return lookup(a.ID).Busy })
-	send(b, "second")
-	if got := lookup(b.ID); got.Busy || !got.Queued {
-		t.Fatalf("B should be queued while A runs: %+v", got)
+	a := send("first")
+	waitFor(t, "first session running", func() bool {
+		current, err := r.client.Task(ctx, a.ID)
+		return err == nil && current.State == protocol.TaskRunning
+	})
+	b := send("second")
+	if current, err := r.client.Task(ctx, b.ID); err != nil || current.State != protocol.TaskQueued {
+		t.Fatalf("second session should be queued while the first runs: %+v, %v", current, err)
 	}
 	waitReply(a, "first")
 	waitReply(b, "second")
-	send(a, "third")
+	if _, err := r.client.FollowUp(ctx, a.ID, "third"); err != nil {
+		t.Fatal(err)
+	}
 	waitReply(a, "third")
 	starts := r.fake.Starts()
 	if len(starts) != 3 || starts[2].SessionID != a.SessionID || starts[2].Resume == nil || starts[2].Resume.NativeID != "native-"+a.SessionID {
-		t.Fatalf("A was not resumed after eviction: %+v", starts)
+		t.Fatalf("first session did not resume after eviction, got %d starts", len(starts))
 	}
 }
 
-func TestRenameSuperChatRoundTrip(t *testing.T) {
-	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
-	ctx := context.Background()
-	a, err := r.newChat(ctx, "A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := acp.SessionID(protocol.PublicSessionID("chat", a.ID))
-	res, err := r.wire.SetTitle(ctx, id, "   新标题   ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, _, err := res.Meta.Get[protocol.ACPResult](protocol.ACPResultKey)
-	got := result.Chat
-	if err != nil || got == nil || got.Title != "新标题" || got.ID != a.ID || got.SessionID != a.SessionID || !got.UpdatedAt.Equal(a.UpdatedAt) {
-		t.Fatalf("rename = %+v, %v", got, err)
-	}
-	if _, err := r.wire.SetTitle(ctx, id, " "); err == nil {
-		t.Fatal("blank rename succeeded")
-	}
-	if _, err := r.wire.SetTitle(ctx, id, strings.Repeat("字", 61)); err == nil {
-		t.Fatal("long rename succeeded")
-	}
-	chats, err := r.wire.List(ctx, acp.ListSessionsRequest{})
-	if err != nil || len(chats.Sessions) != 1 || chats.Sessions[0].Title == nil || *chats.Sessions[0].Title != "新标题" {
-		t.Fatalf("chats = %+v, %v", chats, err)
-	}
-}
-
-func TestDefaultChatOutsideRecentChats(t *testing.T) {
-	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
-	r.addAgent(t, "router", true)
+func TestArchivedChatsAreReadOnly(t *testing.T) {
+	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "unexpected" })
 	ctx := t.Context()
-	first, err := r.wire.DefaultChat(ctx)
-	if err != nil || first.ID == "" {
-		t.Fatalf("default chat = %+v, %v", first, err)
-	}
 	owner, err := model.Read.GetDefaultOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = model.Atomic(ctx, func(tx *model.Queries) error {
-		for i := range 200 {
-			stamp := first.CreatedAt.Add(time.Duration(i+1) * time.Millisecond)
+	first := model.NewID(model.PrefixChat)
+	run := model.NewID(model.PrefixWorkflow)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if err := model.Atomic(ctx, func(tx *model.Queries) error {
+		for i := range 101 {
+			stamp := now.Add(time.Duration(i) * time.Millisecond)
+			id := first
+			if i != 0 {
+				id = model.NewIDAt(model.PrefixChat, stamp)
+			}
 			if err := tx.CreateChat(ctx, model.CreateChatParams{
-				ID: model.NewIDAt(model.PrefixChat, stamp), OwnerID: owner, CreatedAt: stamp, UpdatedAt: stamp,
+				ID: id, OwnerID: owner, Title: "Archive", CreatedAt: stamp, UpdatedAt: stamp,
 			}); err != nil {
 				return err
 			}
 		}
-		return nil
-	})
-	if err != nil {
+		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams{
+			ID: run, OwnerID: owner, RequestedBy: model.AuthorSuper, ChatID: first, ParentSessionID: protocol.PublicSessionID("chat", first),
+			State: model.WorkflowPending, Source: `export async function run(){return "archived"}`, ArgsJSON: "null", MetaJSON: "{}",
+			CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			return err
+		}
+		_, err := tx.AppendMessage(ctx, model.Message{
+			ID: model.NewID(model.PrefixMessage), OwnerID: owner, ChatID: first, AuthorKind: model.AuthorHuman,
+			Kind: model.MessageChat, Text: "A saved message", CreatedAt: now,
+		})
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	page, err := r.wire.List(ctx, acp.ListSessionsRequest{})
-	recent := page.Sessions
-	if err != nil || len(recent) != 100 || page.NextCursor == nil {
-		t.Fatalf("recent chats = %d, %v", len(recent), err)
+	if err != nil || len(page.Sessions) != 100 || page.NextCursor == nil {
+		t.Fatalf("recent chats = %d, %v", len(page.Sessions), err)
 	}
-	for _, ch := range recent {
-		if string(ch.SessionID) == protocol.PublicSessionID("chat", first.ID) {
-			t.Fatal("default chat still on the first page")
-		}
+	last, err := r.wire.List(ctx, acp.ListSessionsRequest{Cursor: page.NextCursor})
+	id := acp.SessionID(protocol.PublicSessionID("chat", first))
+	if err != nil || len(last.Sessions) != 1 || last.Sessions[0].SessionID != id || last.NextCursor != nil {
+		t.Fatalf("last page = %+v, %v", last, err)
 	}
-	got, err := r.wire.DefaultChat(ctx)
-	if err != nil || got.ID != first.ID {
-		t.Fatalf("default chat = %+v, %v, want %s", got, err, first.ID)
+	obj, ok, err := last.Sessions[0].Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+	if err != nil || !ok || !obj.ReadOnly || obj.Default {
+		t.Fatalf("archive metadata = %+v, %v", obj, err)
 	}
-	msg, err := r.send(ctx, "", "hello", "")
+	var replay desktopLog
+	wire := desktopClient(t, r, client.ACPHandlers{Update: replay.add})
+	if _, err := wire.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}}); err != nil {
+		t.Fatal(err)
+	}
+	child, err := wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("workflow", run)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := model.Read.GetMessage(ctx, string(msg.MessageID))
-	if err != nil || stored.ChatID != got.ID {
-		t.Fatalf("message chat = %q, %v, want %q", stored.ChatID, err, got.ID)
+	link, ok, err := child.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
+	if err != nil || !ok || !link.ReadOnly || link.ParentID != string(id) {
+		t.Fatalf("archived workflow metadata = %+v, %v", link, err)
 	}
+	if _, err := wire.Prompt(ctx, desktopPrompt(id, "continue", "write")); err == nil {
+		t.Fatal("accepted a prompt on an archived chat")
+	}
+	if _, err := wire.SetTitle(ctx, id, "Renamed"); err == nil {
+		t.Fatal("renamed an archived chat")
+	}
+	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{SessionID: id, ConfigID: "model", Value: "other"}); err == nil {
+		t.Fatal("configured an archived chat")
+	}
+	if _, err := r.client.ApproveWorkflow(ctx, run, protocol.ApproveWorkflowRequest{}); err == nil {
+		t.Fatal("approved an archived workflow")
+	}
+	if len(r.fake.Starts()) != 0 {
+		t.Fatal("opened a runtime for an archived chat")
+	}
+	for _, e := range replay.snapshot() {
+		if m, ok := e.Update.(acp.SessionUpdateUserMessage); ok && e.SessionID == id && protocol.Text(m.Content.Or(nil)) == "A saved message" {
+			return
+		}
+	}
+	t.Fatal("archive replay did not contain the stored message")
 }
 
 func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
-	r.addAgent(t, "coder", false)
+	r.addBot(t, "coder")
 	ctx := t.Context()
 	machines, err := r.client.Machines(ctx)
 	if err != nil || len(machines) != 1 {
 		t.Fatalf("machines = %v, %v", machines, err)
 	}
 	id := machines[0].ID
-	task, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Agent: "coder", Prompt: "first"})
+	task, err := r.client.Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}

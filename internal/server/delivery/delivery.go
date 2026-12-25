@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/acprpc"
+	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
@@ -80,19 +82,19 @@ func (l *Loop) pass(ctx context.Context) {
 		l.log.Warn("delivery: plan failed", "err", err)
 		return
 	}
-	var agents []string
+	var slots []string
 	starts := map[string][]service.Delivery{}
 	for _, d := range ds {
 		if d.Ensure == nil {
 			l.send(ctx, d)
 			continue
 		}
-		if _, ok := starts[d.AgentID]; !ok {
-			agents = append(agents, d.AgentID)
+		if _, ok := starts[d.SlotKey]; !ok {
+			slots = append(slots, d.SlotKey)
 		}
-		starts[d.AgentID] = append(starts[d.AgentID], d)
+		starts[d.SlotKey] = append(starts[d.SlotKey], d)
 	}
-	for _, id := range agents {
+	for _, id := range slots {
 		l.start(ctx, id, starts[id])
 	}
 }
@@ -109,10 +111,10 @@ func (l *Loop) send(ctx context.Context, d service.Delivery) {
 	}()
 }
 
-func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery) {
+func (l *Loop) start(ctx context.Context, slot string, ds []service.Delivery) {
 	l.mu.Lock()
-	if l.starting[agentID] {
-		l.restart[agentID] = true
+	if l.starting[slot] {
+		l.restart[slot] = true
 		l.mu.Unlock()
 		return
 	}
@@ -129,7 +131,7 @@ func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery)
 		l.mu.Unlock()
 		return
 	}
-	l.starting[agentID] = true
+	l.starting[slot] = true
 	l.mu.Unlock()
 	go func() {
 		kick := false
@@ -145,9 +147,9 @@ func (l *Loop) start(ctx context.Context, agentID string, ds []service.Delivery)
 			kick = l.finish(d.SessionID) || kick
 		}
 		l.mu.Lock()
-		kick = kick || l.restart[agentID]
-		delete(l.restart, agentID)
-		delete(l.starting, agentID)
+		kick = kick || l.restart[slot]
+		delete(l.restart, slot)
+		delete(l.starting, slot)
 		l.mu.Unlock()
 		if kick {
 			l.Kick()
@@ -211,6 +213,27 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	}
 	dctx, cancel := context.WithTimeout(ctx, deliverTimeout)
 	defer cancel()
+	if d.Ensure == nil && d.Input.Mode != protocol.ModeSteer {
+		if err := l.hub.SyncConfig(dctx, d.MachineID, d.SessionID, d.Model, d.Effort, d.SyncModel, d.SyncEffort); err != nil {
+			switch {
+			case errors.Is(err, errs.ErrNotFound):
+				_ = service.SessionLost(ctx, d.SessionID)
+				return outcomeRetry
+			case errors.Is(err, errors.ErrUnsupported):
+				log.Info("delivery: live config switch unsupported; recycling idle session")
+				_ = l.hub.CloseSession(dctx, d.MachineID, d.SessionID)
+				_ = service.SessionLost(ctx, d.SessionID)
+				return outcomeRetry
+			case errors.Is(err, errs.ErrInvalid):
+				log.Warn("delivery: config rejected", "err", err)
+				_ = service.DeliveryFailed(ctx, d.SessionID, "config rejected: "+err.Error())
+				return outcomeFailed
+			default:
+				log.Warn("delivery: config sync failed", "err", err)
+				return outcomeWait
+			}
+		}
+	}
 	if err := l.hub.Prompt(dctx, d.MachineID, d.Input); err != nil {
 		failure, ok := errors.AsType[*acprpc.Error](err)
 		if !ok {

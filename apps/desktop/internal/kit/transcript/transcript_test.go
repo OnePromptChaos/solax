@@ -17,8 +17,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// shell returns a Bash tool call with the status. A completed call printed
-// "ok".
 func shell(id, cmd string, status acp.ToolCallStatus) acp.SessionUpdate {
 	call := acp.SessionUpdateToolCallUpdate{
 		ToolCallID: acp.ToolCallID(id),
@@ -403,6 +401,17 @@ func TestStagedMessagesUseIDs(t *testing.T) {
 	if len(bs) != 2 || bs[0].key != "user/u1" || bs[1].key != "steps-t1" {
 		t.Fatalf("staged blocks = %+v", bs)
 	}
+	taskEvs := []protocol.Event{
+		event(1, at, protocol.UserMessage("inp_1", "first")),
+		event(2, at, protocol.Running("")),
+		event(3, at, shell("t1", "step1", acp.ToolCallStatusCompleted)),
+		event(4, at, protocol.UserMessage("inp_2", "queued follow-up")),
+	}
+	queuedByID := protocol.PendingInput{ID: "inp_2", Text: "queued follow-up", State: protocol.InputQueued}
+	bs = TaskBlocks(protocol.Task{ID: "tsk_1", State: protocol.TaskRunning}, taskEvs, nil, queuedByID)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps}) || bs[0].key != "user/inp_1" {
+		t.Fatalf("staged task follow-up leaked into transcript: %+v", bs)
+	}
 	bs = ChatBlocks(evs, nil, false)
 	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockSteps, blockUser, blockSteps, blockReply}) || bs[2].key != "user/u2" {
 		t.Fatalf("consumed blocks = %+v", bs)
@@ -541,8 +550,6 @@ func TestUserImageBlocks(t *testing.T) {
 func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 
-	// Reproduces history.patch on a turn where AgentMessage patches MessageStart
-	// in place while AgentThought appends after MessageStart.
 	evs := []protocol.Event{
 		event(1, t0, protocol.UserMessage("u1", "list agents")),
 		event(2, t0, protocol.ThoughtStart("r1")),
@@ -560,7 +567,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("activity after reply = %q, want empty", got)
 	}
 
-	// Thought stays grouped before a subsequent tool call and before the reply.
 	grouped := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r1")),
 		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
@@ -575,7 +581,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("grouped steps = %+v", bs[0].steps)
 	}
 
-	// A follow-up message sent during thinking does not push the thought after it.
 	followUp := []protocol.Event{
 		event(1, t0, protocol.UserMessage("u1", "first")),
 		event(2, t0, protocol.ThoughtStart("r1")),
@@ -588,7 +593,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("follow-up kinds = %v, want %v", got, want)
 	}
 
-	// An orphaned ThoughtStart (for example, pi inline text with no </think>) is pruned.
 	orphan := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("m3")),
 		event(2, t0.Add(time.Second), protocol.AgentMessage("m3", "No tag here.")),
@@ -598,7 +602,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("orphan kinds = %v, want %v", got, want)
 	}
 
-	// An orphaned ThoughtStart before a tool call does not pollute the group key.
 	orphanBeforeTool := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r0")),
 		event(2, t0.Add(time.Second), shell("t1", "ls", acp.ToolCallStatusCompleted)),
@@ -608,7 +611,6 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 		t.Fatalf("orphan before tool = %+v", bs)
 	}
 
-	// A null content patch clears an earlier thought and prunes its group.
 	cleared := []protocol.Event{
 		event(1, t0, protocol.ThoughtStart("r1")),
 		event(2, t0.Add(time.Second), protocol.AgentThought("r1", "draft")),
@@ -618,6 +620,114 @@ func TestLateThoughtStaysAtStartPosition(t *testing.T) {
 	bs = eventBlocks(cleared, nil, false)
 	if got, want := kinds(bs), []blockKind{blockReply}; !slices.Equal(got, want) {
 		t.Fatalf("cleared thought kinds = %v, want %v", got, want)
+	}
+}
+
+func TestTaskBlocksShowsChildReports(t *testing.T) {
+	const root, task, flow = "task/parent", "task/child", "workflow/review"
+	now := time.Unix(1000, 0)
+	child := association(task, protocol.ACPObject{Kind: "task", ID: "child", ParentID: root, RootID: root}, protocol.ChildState(protocol.TaskRunning, ""))
+	workflow := association(flow, protocol.ACPObject{Kind: "workflow", ID: "review", ParentID: root, RootID: root}, protocol.ChildState(protocol.WorkflowDone, ""))
+	incoming := func(seq uint64, msg, sender, text string, info protocol.Child) protocol.Event {
+		var meta acp.Meta
+		_ = meta.Set(protocol.ACPChildKey, info)
+		m := report(msg, text, acp.SessionID(sender))
+		m.RecipientSessionID = optional.Of(acp.SessionID(root))
+		m.Meta = optional.Of(meta)
+		e := event(seq, now, m)
+		e.SessionID = root
+		return e
+	}
+	evs := []protocol.Event{
+		event(0, now, child),
+		event(0, now, workflow),
+		event(1, now, protocol.UserMessage("u", "review")),
+		incoming(2, "one", task, "All tests pass", protocol.Child{Kind: protocol.ChildTask, State: "done", Code: "T-8"}),
+		incoming(3, "two", flow, "Ship?", protocol.Child{Kind: protocol.ChildWorkflow, State: "waiting", Question: "Ship?"}),
+		event(4, now, protocol.AgentMessage("reply", "Done.")),
+	}
+	bs := TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+	if got := kinds(bs); !slices.Equal(got, []blockKind{blockUser, blockEvent, blockEvent, blockReply}) {
+		t.Fatalf("unexpected transcript %+v", bs)
+	}
+	if e := bs[1].ev; e.id != "child" || e.state != "done" || e.code != "T-8" || e.kind != protocol.ChildTask || e.detail != "All tests pass" {
+		t.Errorf("task report = %+v", e)
+	}
+	if e := bs[2].ev; e.id != "review" || e.state != "waiting" || e.question != "Ship?" || e.kind != protocol.ChildWorkflow || e.detail != "" {
+		t.Errorf("workflow report = %+v", e)
+	}
+}
+
+func TestTaskBlocksShowsUnreportedRunningWorkerInChronologicalOrder(t *testing.T) {
+	const root, worker = "task/parent", "task/tsk_115"
+	t0 := time.Unix(1000, 0)
+	sub := association(worker, protocol.ACPObject{
+		Kind: "task", ID: "tsk_115", Code: "T-115", ParentID: root, RootID: root,
+		State: string(protocol.TaskRunning), CreatedAt: t0.Add(15 * time.Second),
+	}, protocol.ChildState(protocol.TaskRunning, ""))
+	sub.Title = optional.Of("Implement backend and frontend changes")
+	evs := []protocol.Event{
+		event(0, t0.Add(time.Minute), sub),
+		event(1, t0, protocol.UserMessage("u1", "dispatch a worker")),
+		event(2, t0.Add(10*time.Second), protocol.AgentMessage("a1", "Dispatching T-115 now.")),
+		event(3, t0.Add(30*time.Second), protocol.UserMessage("u2", "add story tag to commits")),
+		event(4, t0.Add(40*time.Second), protocol.AgentMessage("a2", "Notified T-115.")),
+	}
+	bs := TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+	want := []blockKind{blockUser, blockReply, blockEvent, blockUser, blockReply}
+	if got := kinds(bs); !slices.Equal(got, want) {
+		t.Fatalf("kinds = %v, want %v (%+v)", got, want, bs)
+	}
+	ev := bs[2].ev
+	if ev.id != "tsk_115" || ev.code != "T-115" || ev.state != "running" || !ev.subagent {
+		t.Fatalf("worker event = %+v", ev)
+	}
+}
+
+func TestViewerRendersWorkerCodeTitleAndReply(t *testing.T) {
+	const root, worker = "task/parent", "task/tsk_115"
+	now := time.Unix(1000, 0)
+	sub := association(worker, protocol.ACPObject{Kind: "task", ID: "tsk_115", Code: "T-115", ParentID: root, RootID: root}, protocol.ChildState(protocol.TaskDone, ""))
+	var meta acp.Meta
+	_ = meta.Set(protocol.ACPChildKey, protocol.Child{Kind: protocol.ChildTask, State: "done", Code: "T-115"})
+	rep := report("rep1", "All backend and frontend tests pass.", worker)
+	rep.RecipientSessionID = optional.Of(acp.SessionID(root))
+	rep.Meta = optional.Of(meta)
+	repEv := event(2, now, rep)
+	repEv.SessionID = root
+	evs := []protocol.Event{
+		event(0, now, sub),
+		event(1, now, protocol.UserMessage("u1", "run worker")),
+		repEv,
+	}
+	var opened string
+	v := Viewer{
+		Task: func(id string) (protocol.Task, bool) {
+			if id == "tsk_115" {
+				return protocol.Task{
+					ID: "tsk_115", Number: 115, TargetKind: protocol.TargetDirect,
+					Runtime: protocol.KindCodex, Title: "Refactor session stickiness", State: protocol.TaskDone,
+				}, true
+			}
+			return protocol.Task{}, false
+		},
+		Open: func(loc string) { opened = loc },
+	}
+	tt := ui.NewTester(func() {
+		v.View(func() []Block {
+			return TaskBlocks(protocol.Task{ID: "parent", State: protocol.TaskDone}, evs, nil)
+		}, nil)
+	}, 900, 500)
+	for _, want := range []string{"T-115", "codex", "Refactor session stickiness", "All backend and frontend tests pass."} {
+		if !tt.HasText(want) {
+			t.Fatalf("worker card missing %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("All backend and frontend tests pass."); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "/tasks/tsk_115" {
+		t.Fatalf("opened = %q, want /tasks/tsk_115", opened)
 	}
 }
 

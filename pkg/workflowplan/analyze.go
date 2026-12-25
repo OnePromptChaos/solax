@@ -8,9 +8,6 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Analyze inspects a workflow's metadata and TypeScript source to produce a
-// structured pre-trigger blueprint. It never fails: unfamiliar or minimal
-// scripts gracefully fall back to declared meta.phases.
 func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 	p := Plan{
 		Name:        meta.Name,
@@ -25,6 +22,7 @@ func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 		typeFields:  map[string][]ArgField{},
 		varSteps:    map[string]string{},
 		objProjects: map[string]string{},
+		objTargets:  map[string]int{},
 		argsByName:  map[string]int{},
 		loopsByName: map[string]int{},
 		wfName:      "wf",
@@ -47,7 +45,6 @@ func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 	p.Edges = buildEdges(p.Steps, p.Loops)
 	p.Phases = buildPhases(&p.Steps, meta.Phases)
 	if len(p.Steps) == 0 && len(p.Phases) > 0 {
-		// No static calls found; synthesize phase placeholders so the blueprint renders.
 		for i := range p.Phases {
 			id := fmt.Sprintf("phase_step_%d", i+1)
 			p.Steps = append(p.Steps, Step{
@@ -98,6 +95,7 @@ type analyzer struct {
 	typeFields  map[string][]ArgField
 	varSteps    map[string]string
 	objProjects map[string]string
+	objTargets  map[string]int
 
 	args       []ArgField
 	argsByName map[string]int
@@ -115,7 +113,6 @@ func (a *analyzer) tok(i int) token {
 	return a.toks[i]
 }
 
-// matchClose finds the matching closing delimiter for toks[open] ('(', '{', '[').
 func (a *analyzer) matchClose(open int) int {
 	if open < 0 || open >= len(a.toks) {
 		return open
@@ -148,7 +145,6 @@ func (a *analyzer) matchClose(open int) int {
 	return len(a.toks) - 1
 }
 
-// splitArgs splits tokens in (start, end) at top-level commas.
 func (a *analyzer) splitArgs(start, end int) [][2]int {
 	var parts [][2]int
 	cur := start
@@ -195,7 +191,6 @@ func (a *analyzer) scanTopLevel() {
 		}
 		switch t.val {
 		case "interface":
-			// interface Foo { ... }
 			name := a.tok(i + 1)
 			if name.kind == tokIdent {
 				j := i + 2
@@ -209,7 +204,6 @@ func (a *analyzer) scanTopLevel() {
 				}
 			}
 		case "type":
-			// type Foo = { ... }
 			name := a.tok(i + 1)
 			if name.kind == tokIdent && a.tok(i+2).val == "=" && a.tok(i+3).val == "{" {
 				closeIdx := a.matchClose(i + 3)
@@ -230,7 +224,6 @@ func (a *analyzer) captureVarDecl(declIdx int) int {
 	if nameTok.kind != tokIdent {
 		return declIdx
 	}
-	// Skip optional type annotation `: Type` before `=`.
 	eq := declIdx + 2
 	if a.tok(eq).val == ":" {
 		eq++
@@ -245,9 +238,9 @@ func (a *analyzer) captureVarDecl(declIdx int) int {
 		return declIdx
 	}
 	valStart := eq + 1
-	// Object literal: check for JSON schema or `{ project: ... }` helper.
 	if a.tok(valStart).val == "{" {
 		closeIdx := a.matchClose(valStart)
+		a.objTargets[nameTok.val] = valStart
 		if fields := a.extractSchemaFields(valStart+1, closeIdx); len(fields) > 0 {
 			a.schemas[nameTok.val] = fields
 		}
@@ -256,7 +249,6 @@ func (a *analyzer) captureVarDecl(declIdx int) int {
 		}
 		return closeIdx
 	}
-	// Find statement end for simple scalar/default binding.
 	valEnd := valStart
 	depth := 0
 	for valEnd < len(a.toks) {
@@ -280,7 +272,6 @@ func (a *analyzer) captureVarDecl(declIdx int) int {
 			}
 		}
 		if depth == 0 && valEnd > valStart && t.line > a.toks[valEnd-1].line {
-			// Statement ended by newline unless previous token continues an expression.
 			if !continuesExpr(a.toks[valEnd-1]) && !continuesLeading(t) {
 				break
 			}
@@ -326,7 +317,6 @@ func (a *analyzer) evalConst(start, end int) (constBinding, bool) {
 	if end == start+1 && a.toks[start].kind == tokString {
 		return constBinding{strVal: a.toks[start].val, hasStr: true, expr: a.toks[start].val}, true
 	}
-	// Check `expr ?? literal` or `expr || literal` (e.g. `args.maxRounds ?? 5`).
 	for i := start; i < end; i++ {
 		if a.toks[i].kind == tokPunct && (a.toks[i].val == "??" || a.toks[i].val == "||") {
 			if n, ok := a.evalNumberExpr(i+1, end); ok {
@@ -344,7 +334,6 @@ func (a *analyzer) evalNumberExpr(start, end int) (int64, bool) {
 	if start >= end {
 		return 0, false
 	}
-	// Strip outer parentheses.
 	if a.toks[start].val == "(" && a.matchClose(start) == end-1 {
 		return a.evalNumberExpr(start+1, end-1)
 	}
@@ -359,7 +348,6 @@ func (a *analyzer) evalNumberExpr(start, end int) (int64, bool) {
 		}
 		return 0, false
 	}
-	// Support simple arithmetic like `5 * 60 * 1000` or `30 * 1000`.
 	depth := 0
 	for i := end - 1; i >= start; i-- {
 		t := a.toks[i]
@@ -417,7 +405,6 @@ func (a *analyzer) findRunFunction() (int, int) {
 		if t.kind != tokIdent {
 			continue
 		}
-		// `function run(wf, args) { ... }`
 		if t.val == "function" && a.tok(i+1).kind == tokIdent && a.tok(i+1).val == "run" && a.tok(i+2).val == "(" {
 			closeParen := a.matchClose(i + 2)
 			a.parseRunParams(i+3, closeParen)
@@ -432,7 +419,6 @@ func (a *analyzer) findRunFunction() (int, int) {
 				return j + 1, a.matchClose(j)
 			}
 		}
-		// `const run = async (wf, args) => { ... }`
 		if t.val == "run" && a.tok(i+1).val == "=" {
 			j := i + 2
 			if a.tok(j).val == "async" {
@@ -466,7 +452,6 @@ func (a *analyzer) parseRunParams(start, end int) {
 		return
 	}
 	p1 := params[1]
-	// Destructured args: `{ goal, maxRounds = 5 }: { ... }`
 	if a.tok(p1[0]).val == "{" {
 		closeObj := a.matchClose(p1[0])
 		a.parseDestructuredArgs(p1[0]+1, closeObj)
@@ -614,21 +599,18 @@ func (a *analyzer) scanArgsInRange(start, end int) {
 				(ts[i+1].val == "." || ts[i+1].val == "?.") && ts[i+2].kind == tokIdent {
 				prop := ts[i+2].val
 				f := ArgField{Name: prop, Type: "string"}
-				// Detect `args.pkgs.map(...)` or `args.pkgs.length`
 				if i+4 < len(ts) && (ts[i+3].val == "." || ts[i+3].val == "?.") && ts[i+4].kind == tokIdent {
 					switch ts[i+4].val {
 					case "map", "filter", "forEach", "flatMap", "join":
 						f.Type = "string[]"
 					}
 				}
-				// Detect `args.x ?? default` or `args.x || default`
 				if i+4 < len(ts) && (ts[i+3].val == "??" || ts[i+3].val == "||") {
 					f.Optional = true
 					inferDefaultFromSlice(&f, ts[i+4:])
 				}
 				a.addArg(f)
 			}
-			// Destructuring `const { a, b = 1 } = args`
 			if t.kind == tokIdent && (t.val == "const" || t.val == "let" || t.val == "var") &&
 				i+1 < len(ts) && ts[i+1].val == "{" {
 				depth := 0
@@ -665,7 +647,6 @@ func (a *analyzer) scanArgsInRange(start, end int) {
 	}
 
 	scanToks(a.toks[start:end])
-	// Also inspect expressions embedded in template literals (`${args.goal}`).
 	for i := start; i < end; i++ {
 		if a.toks[i].kind == tokTemplate {
 			for _, expr := range extractTemplateExprs(a.toks[i].val) {
@@ -713,7 +694,6 @@ func (a *analyzer) addArg(f ArgField) {
 	}
 	if idx, ok := a.argsByName[f.Name]; ok {
 		cur := &a.args[idx]
-		// Preserve more specific type from TS annotations over inferred string.
 		if cur.Type == "string" && f.Type != "" && f.Type != "string" {
 			cur.Type = f.Type
 		}
@@ -740,11 +720,9 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			break
 		}
 
-		// Local const/let/var binding (capture scalar/object bindings and step assignment).
 		if t.kind == tokIdent && (t.val == "const" || t.val == "let" || t.val == "var") {
 			nameTok := a.tok(i + 1)
 			if nameTok.kind == tokIdent {
-				// Look for `= ...`
 				eq := i + 2
 				if a.tok(eq).val == ":" {
 					eq++
@@ -756,9 +734,9 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 					}
 				}
 				if eq < end && a.tok(eq).val == "=" {
-					// Record simple const / project helper first.
 					if a.tok(eq+1).val == "{" {
 						closeObj := a.matchClose(eq + 1)
+						a.objTargets[nameTok.val] = eq + 1
 						if fields := a.extractSchemaFields(eq+2, closeObj); len(fields) > 0 {
 							a.schemas[nameTok.val] = fields
 						}
@@ -783,7 +761,6 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			}
 		}
 
-		// Reassignment `code = await wf.reply(...)`
 		if t.kind == tokIdent && a.tok(i+1).val == "=" && a.tok(i+2).val != "=" {
 			stmtEnd := a.findStmtEnd(i+2, end)
 			a.walkExpr(i+2, stmtEnd, &ctx, t.val)
@@ -791,14 +768,12 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			continue
 		}
 
-		// Control flow: `if (cond) { ... } else { ... }`
 		if t.kind == tokIdent && t.val == "if" && a.tok(i+1).val == "(" {
 			closeCond := a.matchClose(i + 1)
 			condText := cleanCond(a.renderExpr(i+2, closeCond))
 			thenCtx := ctx
 			thenCtx.cond = combineCond(ctx.cond, condText)
 			next := a.walkBodyOrStmt(closeCond+1, end, thenCtx)
-			// Optional `else`
 			if next < end && a.tok(next).kind == tokIdent && a.tok(next).val == "else" {
 				elseCtx := ctx
 				elseCtx.cond = combineCond(ctx.cond, "else")
@@ -808,7 +783,6 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			continue
 		}
 
-		// Control flow: `for (...) { ... }` or `while (...) { ... }`
 		if t.kind == tokIdent && (t.val == "for" || t.val == "while") && a.tok(i+1).val == "(" {
 			closeHead := a.matchClose(i + 1)
 			loopCond, loopBound, loopBoundExpr := a.parseLoopHeader(t.val, i+2, closeHead)
@@ -823,7 +797,6 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			continue
 		}
 
-		// `try { ... } catch (...) { ... } finally { ... }`
 		if t.kind == tokIdent && (t.val == "try" || t.val == "finally") && a.tok(i+1).val == "{" {
 			closeIdx := a.matchClose(i + 1)
 			ctx = a.walkBlock(i+2, closeIdx, ctx)
@@ -845,7 +818,6 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			}
 		}
 
-		// Standalone block `{ ... }`
 		if t.kind == tokPunct && t.val == "{" {
 			closeIdx := a.matchClose(i)
 			ctx = a.walkBlock(i+1, closeIdx, ctx)
@@ -853,7 +825,6 @@ func (a *analyzer) walkBlock(start, end int, ctx walkCtx) walkCtx {
 			continue
 		}
 
-		// General expression statement (e.g. `wf.phase("Plan");`, `await wf.task(...);`).
 		stmtEnd := a.findStmtEnd(i, end)
 		if stmtEnd <= i {
 			i++
@@ -875,7 +846,6 @@ func (a *analyzer) walkBodyOrStmt(pos, end int, ctx walkCtx) int {
 		return closeIdx + 1
 	}
 	if a.tok(pos).kind == tokIdent && a.tok(pos).val == "if" {
-		// Handle `else if (...) ...`
 		a.walkBlock(pos, end, ctx)
 		return end
 	}
@@ -918,7 +888,6 @@ func (a *analyzer) walkExpr(start, end int, ctx *walkCtx, assignVar string) {
 		if t.kind != tokIdent {
 			continue
 		}
-		// Match `<wf>.<method>(...)`
 		if t.val == a.wfName && i+3 < end && a.toks[i+1].val == "." &&
 			a.toks[i+2].kind == tokIdent && a.toks[i+3].val == "(" {
 			method := a.toks[i+2].val
@@ -930,7 +899,6 @@ func (a *analyzer) walkExpr(start, end int, ctx *walkCtx, assignVar string) {
 			i = closeParen
 			continue
 		}
-		// Match `Promise.all(...)`
 		if t.val == "Promise" && i+3 < end && a.toks[i+1].val == "." &&
 			(a.toks[i+2].val == "all" || a.toks[i+2].val == "allSettled") && a.toks[i+3].val == "(" {
 			closeParen := a.matchClose(i + 3)
@@ -1008,12 +976,7 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 	case "task":
 		st := a.newStep(KindTask, line, *ctx, assignVar)
 		if len(args) >= 1 {
-			if ag, ok := a.stringLiteral(args[0][0], args[0][1]); ok {
-				st.Agent = ag
-			} else {
-				st.Agent = a.renderExpr(args[0][0], args[0][1])
-				st.DynamicAgent = true
-			}
+			a.applyTaskTarget(&st, args[0][0], args[0][1])
 		}
 		if len(args) >= 2 {
 			st.Prompt = a.renderPrompt(args[1][0], args[1][1])
@@ -1033,8 +996,10 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 				if prevID, ok := a.varSteps[targetVar]; ok {
 					st.ReplyTo = prevID
 					if prev, ok := a.stepByID(prevID); ok {
-						st.Agent = prev.Agent
-						st.DynamicAgent = prev.DynamicAgent
+						st.Bot = prev.Bot
+						st.DynamicBot = prev.DynamicBot
+						st.Runtime, st.DynamicRuntime = prev.Runtime, prev.DynamicRuntime
+						st.Machine, st.DynamicMachine = prev.Machine, prev.DynamicMachine
 						if st.Project == "" {
 							st.Project = prev.Project
 						}
@@ -1077,9 +1042,9 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 		st.Label = deriveLabel(st)
 		a.recordStep(st, assignVar)
 
-	case "agents":
-		st := a.newStep(KindAgents, line, *ctx, assignVar)
-		st.Label = "List agents"
+	case "bots":
+		st := a.newStep(KindBots, line, *ctx, assignVar)
+		st.Label = "List bots"
 		a.recordStep(st, assignVar)
 
 	case "recall":
@@ -1101,7 +1066,6 @@ func (a *analyzer) handleParallel(start, end int, ctx *walkCtx) {
 	a.nextPar++
 	parID := fmt.Sprintf("par_%d", a.nextPar)
 
-	// Static array of thunks/promises: `[ () => wf.task(...), () => wf.task(...) ]`
 	if a.tok(start).val == "[" {
 		closeArr := a.matchClose(start)
 		items := a.splitArgs(start+1, closeArr)
@@ -1114,7 +1078,6 @@ func (a *analyzer) handleParallel(start, end int, ctx *walkCtx) {
 		return
 	}
 
-	// Dynamic fan-out: `items.map((x) => () => wf.task(...))`
 	for i := start; i < end-2; i++ {
 		if a.toks[i].val == "." && a.toks[i+1].kind == tokIdent && a.toks[i+1].val == "map" && a.toks[i+2].val == "(" {
 			closeMap := a.matchClose(i + 2)
@@ -1129,7 +1092,6 @@ func (a *analyzer) handleParallel(start, end int, ctx *walkCtx) {
 		}
 	}
 
-	// Fallback: walk inner expression under parallel context.
 	pCtx := *ctx
 	pCtx.parallelID = parID
 	pCtx.parallelKind = "parallel"
@@ -1137,7 +1099,6 @@ func (a *analyzer) handleParallel(start, end int, ctx *walkCtx) {
 }
 
 func (a *analyzer) walkCallbackBody(start, end int, ctx walkCtx) {
-	// Peel one or two arrow-function wrappers: `(item) => () => wf.task(...)` or `(item) => { ... }`
 	cur := start
 	for tries := 0; tries < 2; tries++ {
 		arrow := -1
@@ -1173,11 +1134,52 @@ func (a *analyzer) walkCallbackBody(start, end int, ctx walkCtx) {
 	a.walkExpr(cur, end, &ctx, "")
 }
 
+func (a *analyzer) applyTaskTarget(st *Step, start, end int) {
+	if start >= end {
+		return
+	}
+	value := func(lo, hi int) (string, bool) {
+		if v, ok := a.stringLiteral(lo, hi); ok {
+			return v, false
+		}
+		return a.renderExpr(lo, hi), true
+	}
+	if end == start+1 && a.tok(start).kind == tokIdent {
+		if idx, ok := a.objTargets[a.tok(start).val]; ok {
+			start = idx
+		}
+	}
+	if a.tok(start).val != "{" {
+		st.Bot, st.DynamicBot = value(start, end)
+		return
+	}
+	for _, field := range a.splitArgs(start+1, a.matchClose(start)) {
+		lo, hi := field[0], field[1]
+		if lo >= hi {
+			continue
+		}
+		key := a.tok(lo).val
+		if lo+1 < hi && a.tok(lo+1).val == ":" {
+			lo += 2
+		}
+		if lo >= hi {
+			continue
+		}
+		switch key {
+		case "bot":
+			st.Bot, st.DynamicBot = value(lo, hi)
+		case "runtime":
+			st.Runtime, st.DynamicRuntime = value(lo, hi)
+		case "machine":
+			st.Machine, st.DynamicMachine = value(lo, hi)
+		}
+	}
+}
+
 func (a *analyzer) applyTaskOpts(st *Step, start, end int, ctx *walkCtx) {
 	if start >= end {
 		return
 	}
-	// Shared options variable (e.g. `const at = { project: args.project }; wf.task(..., at)`)
 	if end == start+1 && a.tok(start).kind == tokIdent {
 		if proj, ok := a.objProjects[a.tok(start).val]; ok {
 			st.Project = proj
@@ -1193,7 +1195,6 @@ func (a *analyzer) applyTaskOpts(st *Step, start, end int, ctx *walkCtx) {
 		if p0 >= p1 {
 			continue
 		}
-		// Spread `...at`
 		if a.tok(p0).val == "..." && p0+1 < p1 && a.tok(p0+1).kind == tokIdent {
 			if proj, ok := a.objProjects[a.tok(p0+1).val]; ok && st.Project == "" {
 				st.Project = proj
@@ -1205,7 +1206,6 @@ func (a *analyzer) applyTaskOpts(st *Step, start, end int, ctx *walkCtx) {
 		if p0+1 < p1 && a.tok(p0+1).val == ":" {
 			valStart = p0 + 2
 		} else {
-			// Shorthand `{ schema }` or `{ project }`
 			valStart, valEnd = p0, p0+1
 		}
 		switch key {
@@ -1361,7 +1361,6 @@ func (a *analyzer) parseLoopHeader(kind string, start, end int) (cond string, bo
 		bound, boundExpr = a.extractBound(start, end)
 		return cond, bound, boundExpr
 	}
-	// `for (init; cond; post)` -> pick middle semicolon section if present.
 	var semis []int
 	depth := 0
 	for i := start; i < end; i++ {
@@ -1384,7 +1383,6 @@ func (a *analyzer) parseLoopHeader(kind string, start, end int) (cond string, bo
 		bound, boundExpr = a.extractBound(cStart, cEnd)
 		return cond, bound, boundExpr
 	}
-	// `for (const item of items)`
 	cond = cleanCond(a.renderExpr(start, end))
 	return cond, 0, ""
 }
@@ -1409,7 +1407,6 @@ func (a *analyzer) extractBound(start, end int) (int, string) {
 
 func (a *analyzer) attachLoopMetadata(beforeSteps, beforeLoops int, cond string, bound int, boundExpr string, ctx walkCtx) {
 	firstBodyStep := a.steps[beforeSteps].ID
-	// Check if steps added inside the loop body already belong to a LoopGroup (via wf.round).
 	var loopID string
 	for i := beforeSteps; i < len(a.steps); i++ {
 		if a.steps[i].LoopID != "" {
@@ -1418,7 +1415,6 @@ func (a *analyzer) attachLoopMetadata(beforeSteps, beforeLoops int, cond string,
 		}
 	}
 	if loopID == "" {
-		// Auto-wrap in a loop group.
 		name := "loop"
 		if len(a.loops) > beforeLoops {
 			loopID = a.loops[beforeLoops].ID
@@ -1504,7 +1500,6 @@ func (a *analyzer) renderPrompt(start, end int) string {
 			return normalizeSpace(t.val)
 		}
 	}
-	// Join string concatenation segments cleanly: `"Review: " + args.goal` -> `Review: ${args.goal}`.
 	var parts []string
 	cur := start
 	depth := 0
@@ -1592,22 +1587,32 @@ func leadingIdent(ts []token) string {
 	return ""
 }
 
+func (st Step) TargetLabel() string {
+	if st.Bot != "" {
+		return st.Bot
+	}
+	if st.Machine != "" && st.Runtime != "" {
+		return st.Runtime + "@" + st.Machine
+	}
+	return st.Runtime
+}
+
 func deriveLabel(st Step) string {
 	switch st.Kind {
 	case KindTask:
 		if st.Prompt != "" {
 			return clipLine(st.Prompt, 44)
 		}
-		if st.Agent != "" {
-			return st.Agent
+		if st.TargetLabel() != "" {
+			return st.TargetLabel()
 		}
 		return "Task"
 	case KindReply:
 		if st.Prompt != "" {
 			return clipLine(st.Prompt, 44)
 		}
-		if st.Agent != "" {
-			return "Reply to " + st.Agent
+		if st.TargetLabel() != "" {
+			return "Reply to " + st.TargetLabel()
 		}
 		return "Reply"
 	case KindAsk:
@@ -1678,7 +1683,6 @@ func buildEdges(steps []Step, loops []LoopGroup) []Edge {
 	i := 0
 	for i < len(steps) {
 		st := steps[i]
-		// Parallel / Pipeline group.
 		if st.ParallelID != "" {
 			j := i + 1
 			for j < len(steps) && steps[j].ParallelID == st.ParallelID {
@@ -1686,7 +1690,6 @@ func buildEdges(steps []Step, loops []LoopGroup) []Edge {
 			}
 			group := steps[i:j]
 			if st.ParallelKind == "pipeline" {
-				// Group by StageIndex and chain stages sequentially.
 				stageMap := map[int][]Step{}
 				var stageKeys []int
 				for _, g := range group {
@@ -1710,7 +1713,6 @@ func buildEdges(steps []Step, loops []LoopGroup) []Edge {
 				}
 				frontier = curFront
 			} else {
-				// Parallel fan-out from frontier to all branches; all branches become next frontier.
 				var nextFront []string
 				for _, s := range group {
 					for _, f := range frontier {
@@ -1724,7 +1726,6 @@ func buildEdges(steps []Step, loops []LoopGroup) []Edge {
 			continue
 		}
 
-		// Regular sequential step.
 		for _, f := range frontier {
 			edges = append(edges, makeFlowEdge(f, st))
 		}
@@ -1732,7 +1733,6 @@ func buildEdges(steps []Step, loops []LoopGroup) []Edge {
 		i++
 	}
 
-	// Add loop return arcs.
 	for _, l := range loops {
 		if len(l.StepIDs) == 0 {
 			continue
@@ -1809,16 +1809,17 @@ func buildPhases(steps *[]Step, metaPhases []protocol.WorkflowPhase) []Phase {
 
 func buildCrew(steps []Step) []CrewMember {
 	var out []CrewMember
-	at := map[string]int{}
+	at := map[[3]string]int{}
 	for _, st := range steps {
-		if st.Agent == "" {
+		if st.Bot == "" && st.Runtime == "" {
 			continue
 		}
-		idx, ok := at[st.Agent]
+		key := [3]string{st.Bot, st.Runtime, st.Machine}
+		idx, ok := at[key]
 		if !ok {
 			idx = len(out)
-			at[st.Agent] = idx
-			out = append(out, CrewMember{Agent: st.Agent, Dynamic: st.DynamicAgent})
+			at[key] = idx
+			out = append(out, CrewMember{Bot: st.Bot, Runtime: st.Runtime, Machine: st.Machine, Dynamic: st.DynamicBot || st.DynamicRuntime || st.DynamicMachine})
 		}
 		switch st.Kind {
 		case KindTask:

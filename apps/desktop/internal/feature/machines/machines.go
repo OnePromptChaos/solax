@@ -19,25 +19,60 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-// Page shows the machines: a list at /machines and the page of one machine
-// at /machines?id=.
 type Page struct {
-	rem     *remote.State
-	confirm *widget.Confirm
-	open    func(loc string)
-	code    *ui.Signal[string]
+	rem        *remote.State
+	confirm    *widget.Confirm
+	open       func(loc string)
+	addProject func(machineID string)
+	code       *ui.Signal[string]
+	embID      *ui.Signal[string]
+	rtCfg      *runtimeConfigState
 }
 
-// New makes the page. open opens a page in the middle.
 func New(rem *remote.State, confirm *widget.Confirm, open func(loc string)) *Page {
-	return &Page{rem: rem, confirm: confirm, open: open, code: ui.NewSignal("")}
+	return &Page{
+		rem:     rem,
+		confirm: confirm,
+		open:    open,
+		code:    ui.NewSignal(""),
+		embID:   ui.NewSignal(""),
+		rtCfg:   newRuntimeConfigState(),
+	}
 }
 
-func (p *Page) Reset() { p.code.Set("") }
+func (p *Page) SetAddProject(fn func(machineID string)) {
+	p.addProject = fn
+}
+
+func (p *Page) openAddProject(machineID string) {
+	if p.addProject != nil {
+		p.addProject(machineID)
+	}
+}
+
+func (p *Page) Reset() {
+	p.code.Set("")
+	p.embID.Set("")
+	p.rtCfg.reset()
+}
 
 type syncKey struct {
 	rev uint64
 	id  string
+}
+
+type machineNav struct {
+	embedded  bool
+	toList    func()
+	toMachine func(id string)
+}
+
+func renderPage(embedded bool, spec widget.PageSpec, body func()) {
+	if embedded {
+		widget.EmbeddedPage(spec, body)
+		return
+	}
+	widget.ShowPage(spec, body)
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -57,12 +92,38 @@ func (p *Page) View(r *ui.Route) {
 		}
 	})
 
+	nav := machineNav{
+		embedded:  false,
+		toList:    func() { p.open(route.Machines) },
+		toMachine: func(id string) { p.open(route.Machine(id)) },
+	}
 	ui.DynamicOn(queryID, func(id string) {
 		if id == "" {
-			p.listView(rev)
+			p.listView(rev, nav)
 			return
 		}
-		p.machineView(rev, id)
+		p.machineView(rev, id, nav)
+	})
+}
+
+func (p *Page) EmbeddedView() {
+	rev := widget.Track(p.rem)
+	ui.Watch(func() syncKey { return syncKey{rev: rev.Get(), id: p.embID.Get()} }, func(sk, _ syncKey) {
+		if _, ok := find(p.rem.Machines(), sk.id); sk.id != "" && !ok && p.rem.Loaded() {
+			p.embID.Set("")
+		}
+	})
+	nav := machineNav{
+		embedded:  true,
+		toList:    func() { p.embID.Set("") },
+		toMachine: func(id string) { p.embID.Set(id) },
+	}
+	ui.DynamicOn(p.embID.Get, func(id string) {
+		if id == "" {
+			p.listView(rev, nav)
+			return
+		}
+		p.machineView(rev, id, nav)
 	})
 }
 
@@ -90,13 +151,13 @@ type machineGroup struct {
 
 type setupRow struct{ key, label, line string }
 
-func (p *Page) listView(rev *ui.Signal[uint64]) {
+func (p *Page) listView(rev *ui.Signal[uint64], nav machineNav) {
 	narrow := ui.NewMemo(widget.Narrow)
 	pending := func() []protocol.Machine {
 		_ = rev.Get()
 		return inState(p.rem.Machines(), protocol.MachinePending)
 	}
-	widget.ShowPage(widget.PageSpec{
+	renderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesHelp(),
 		Count: func() string {
 			_ = rev.Get()
@@ -130,7 +191,7 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 				}
 				widget.Group(g.key, widget.GroupSpec{Title: g.title, Count: text.Count(len(g.list)), Cols: cols}, func() {
 					for _, m := range g.list {
-						p.item(m, wide)
+						p.item(m, wide, nav)
 					}
 				})
 				cols = nil
@@ -156,40 +217,42 @@ func (p *Page) listView(rev *ui.Signal[uint64]) {
 	})
 }
 
-// pairView asks to approve the machines that wait for it. A machine shows its
-// pairing code when its daemon starts; the code names the machine.
 func (p *Page) pairView(pending func() []protocol.Machine) {
 	ui.Row().Key("pair").Style(
-		s.Gap(12), s.Align(s.Center), s.Padding(12, 12, 12, 14), s.Radius(12),
+		s.Wrap(true), s.Gap(12), s.Align(s.Center), s.Padding(12, 14), s.Radius(12),
 		s.Dynamic(func() s.Attr {
 			col := theme.For().Attention
 			return s.Of(s.Background(col.Alpha(0.1)), s.Shadow(s.BoxShadow{Spread: 1, Color: col.Alpha(0.22), Inset: true}))
 		}),
 	).Children(func() {
-		ui.Box().Style(
-			s.Width(32), s.Height(32), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-			s.Dynamic(func() s.Attr {
-				col := theme.For().Attention
-				return s.Of(s.Background(col.Alpha(0.14)), s.TextColor(col))
-			}),
-		).Children(func() {
-			ui.Icon(icon.Machine).Style(s.Width(16), s.Height(16))
+		ui.Row().Style(s.Grow(1), s.Basis(240), s.MinWidth(220), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(
+				s.Width(32), s.Height(32), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					col := theme.For().Attention
+					return s.Of(s.Background(col.Alpha(0.14)), s.TextColor(col))
+				}),
+			).Children(func() {
+				ui.Icon(icon.Machine).Style(s.Width(16), s.Height(16))
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(func() string {
+					list := pending()
+					if len(list) == 1 {
+						return locales.MachineAsksToJoin(list[0].Name)
+					}
+					return locales.MachinesAskToJoin(len(list))
+				}).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+				ui.Text(locales.PairCodeHelp()).Style(theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
+			})
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(func() string {
-				list := pending()
-				if len(list) == 1 {
-					return locales.MachineAsksToJoin(list[0].Name)
-				}
-				return locales.MachinesAskToJoin(len(list))
-			}).Style(theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
-			ui.Text(locales.PairCodeHelp()).Style(theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted))
-		})
-		ui.Row().Style(s.Width(140), s.NoShrink(true)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
-		widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
-			return strings.TrimSpace(p.code.Get()) == ""
-		}, func() {
-			p.approve(strings.TrimSpace(p.code.Peek()))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Width(140), s.NoShrink(true)).Children(func() { widget.TextField(p.code, "K7QM-2XRP") })
+			widget.Button(locales.Approve(), widget.PrimaryButton, func() bool {
+				return strings.TrimSpace(p.code.Get()) == ""
+			}, func() {
+				p.approve(strings.TrimSpace(p.code.Peek()))
+			})
 		})
 	})
 }
@@ -204,12 +267,12 @@ func (p *Page) approve(code string) {
 	}, nil)
 }
 
-func (p *Page) item(m protocol.Machine, wide bool) {
-	agents := len(p.agentsOn(m.ID))
+func (p *Page) item(m protocol.Machine, wide bool, nav machineNav) {
+	bots := len(p.botsOn(m.ID))
 	projects := len(p.projectsOn(m.ID))
-	widget.Item(m.ID, m.Name, func() { p.open(route.Machine(m.ID)) }, func() {
+	widget.Item(m.ID, m.Name, func() { nav.toMachine(m.ID) }, func() {
 		widget.Emblem(icon.Machine, m.Online, widget.EmblemRow)
-		widget.Lines(m.Name, nil, locales.AgentsAndProjects(agents, projects), "")
+		widget.Lines(m.Name, nil, locales.BotsAndProjects(bots, projects), "")
 		if wide {
 			widget.Cell(clisW, true, func() {
 				for _, pr := range m.Runtimes {
@@ -233,8 +296,8 @@ func seen(m protocol.Machine) string {
 	return text.Ago(m.LastSeen)
 }
 
-func (p *Page) agentsOn(id string) []protocol.Agent {
-	return slices.DeleteFunc(slices.Clone(p.rem.Agents()), func(a protocol.Agent) bool { return a.MachineID != id })
+func (p *Page) botsOn(id string) []protocol.Bot {
+	return slices.DeleteFunc(slices.Clone(p.rem.Bots()), func(b protocol.Bot) bool { return b.MachineID != id })
 }
 
 func (p *Page) projectsOn(id string) []protocol.Project {
@@ -256,16 +319,29 @@ const (
 	pathW  = 220
 )
 
-func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
+type machineSyncKey struct {
+	rev    uint64
+	id     string
+	online bool
+	state  protocol.MachineState
+}
+
+func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 	machine := func() protocol.Machine {
 		_ = rev.Get()
 		m, _ := find(p.rem.Machines(), id)
 		return m
 	}
+	ui.Watch(func() machineSyncKey {
+		m := machine()
+		return machineSyncKey{rev: rev.Get(), id: m.ID, online: m.Online, state: m.State}
+	}, func(_, _ machineSyncKey) {
+		p.syncRuntimeConfigs(machine())
+	})
 	narrow := ui.NewMemo(widget.Narrow)
-	widget.ShowPage(widget.PageSpec{
+	renderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Machine, TitleFunc: func() string { return machine().Name },
-		Parent: locales.NavMachines(), ToParent: func() { p.open(route.Machines) },
+		Parent: locales.NavMachines(), ToParent: nav.toList,
 		Lead: func() {
 			ui.Dynamic(func() { widget.Emblem(icon.Machine, machine().Online, widget.EmblemPage) })
 		},
@@ -286,34 +362,55 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
 	}, func() {
 		ui.Dynamic(func() {
 			m := machine()
-			widget.Section("clis", widget.SectionSpec{Title: locales.FieldAgentCLIs(), Count: text.Count(len(m.Runtimes)), Note: locales.MachineCLIsNote()}, func() {
+			var clisActions func()
+			if m.State == protocol.MachineApproved && m.Online {
+				clisActions = func() {
+					widget.IconButton(icon.Reload, locales.Refresh(), func() {
+						p.rem.ReloadSetup()
+						p.loadRuntimeConfigs(m.ID)
+					})
+				}
+			}
+			widget.Section("clis", widget.SectionSpec{
+				Title:   locales.FieldAgentCLIs(),
+				Count:   text.Count(len(m.Runtimes)),
+				Note:    locales.MachineCLIsNote(),
+				Actions: clisActions,
+			}, func() {
 				if len(m.Runtimes) == 0 {
 					widget.Note(locales.RuntimesNotReported())
 				}
 				for _, pr := range m.Runtimes {
-					cliRow(pr)
+					p.cliRow(m, pr)
 				}
 			})
 
-			agents := p.agentsOn(id)
-			widget.Section("agents", widget.SectionSpec{
-				Title: locales.NavAgents(), Count: text.Count(len(agents)),
+			bots := p.botsOn(id)
+			widget.Section("bots", widget.SectionSpec{
+				Title: locales.NavBots(), Count: text.Count(len(bots)),
 				Actions: func() {
 					if m.State == protocol.MachineApproved {
-						widget.Button(locales.NewAgentHere(), widget.PlainButton, false, func() { p.open(route.NewAgentOn(m.ID)) })
+						widget.Button(locales.NewBotHere(), widget.PlainButton, false, func() { p.open(route.NewBotOn(m.ID)) })
 					}
 				},
 			}, func() {
-				if len(agents) == 0 {
-					widget.Note(locales.MachineNoAgents())
+				if len(bots) == 0 {
+					widget.Note(locales.MachineNoBots())
 				}
-				for _, a := range agents {
-					p.agentItem(a)
+				for _, b := range bots {
+					p.botItem(b)
 				}
 			})
 
 			projects := p.projectsOn(id)
-			widget.Section("projects", widget.SectionSpec{Title: locales.NavProjects(), Count: text.Count(len(projects)), Note: locales.MachineProjectsNote()}, func() {
+			widget.Section("projects", widget.SectionSpec{
+				Title: locales.NavProjects(), Count: text.Count(len(projects)), Note: locales.MachineProjectsNote(),
+				Actions: func() {
+					if m.State == protocol.MachineApproved {
+						widget.Button(locales.NewProjectHere(), widget.PlainButton, false, func() { p.openAddProject(m.ID) })
+					}
+				},
+			}, func() {
 				if len(projects) == 0 {
 					widget.Note(locales.MachineNoProjects())
 				}
@@ -333,35 +430,12 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string) {
 	})
 }
 
-func cliRow(pr protocol.RuntimeProbe) {
-	ui.Row().Key(string(pr.Kind)).Style(s.Gap(12), s.Align(s.Center), s.MinHeight(46), s.Padding(0, widget.SectionPad)).Children(func() {
-		widget.Emblem(icon.Runtime(pr.Kind), false, widget.EmblemSmall)
-		ui.Text(string(pr.Kind)).Style(s.Width(80), s.NoShrink(true), theme.FontSize(13), s.FontWeight(500), s.TextColor(theme.Text), s.SingleLine(true))
-		note := []s.Attr{theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)}
-		if pr.OK {
-			ui.Text(pr.Version).Selectable().Style(append(note, s.Font("monospace"), theme.FontSize(12))...)
-			widget.Chip(locales.RuntimeReady(), widget.MarkGood)
-			return
-		}
-		ui.Text(pr.Problem).Selectable().Style(note...)
-		widget.Chip(locales.RuntimeNotAvailable(), widget.MarkBad)
-	})
-}
-
-func (p *Page) agentItem(a protocol.Agent) {
-	empty := locales.NoDescription()
-	if a.Role == "super" {
-		empty = locales.AgentRoleHelp()
-	}
-	widget.Item(a.ID, a.Name, func() { p.open(route.Agent(a.ID)) }, func() {
-		widget.Emblem(icon.Runtime(a.Runtime), a.Online, widget.EmblemRow)
-		widget.Lines(a.Name, func() {
-			if a.Role == "super" {
-				widget.Chip(locales.NavChat(), widget.MarkAccent)
-			}
-		}, a.Description, empty)
+func (p *Page) botItem(b protocol.Bot) {
+	widget.Item(b.ID, b.Name, func() { p.open(route.Bot(b.ID)) }, func() {
+		widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemRow)
+		widget.Lines(b.Name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: a.Runtime, Model: a.Model, Effort: remote.Effort(a)})
+			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
 		})
 	})
 }

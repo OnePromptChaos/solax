@@ -37,7 +37,10 @@ func TestSetupLocal(t *testing.T) {
 	}
 
 	out := solax("setup", "local", "--addr", addr)
-	for _, want := range []string{"server  created", "server  started", "daemon  started"} {
+	for _, want := range []string{
+		"server  created", "server  started", "daemon  started",
+		"solax machine list", "solax project add demo", "solax chat --project demo\n", "solax bot add reviewer",
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("first run: no %q in:\n%s", want, out)
 		}

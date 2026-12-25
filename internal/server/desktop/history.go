@@ -11,6 +11,10 @@ import (
 )
 
 func readSessionTree(ctx context.Context, owner, parentID, root string, after map[string]uint64) ([]sessionNode, error) {
+	return loadSessionTree(ctx, owner, parentID, root, after, nil)
+}
+
+func loadSessionTree(ctx context.Context, owner, parentID, root string, after map[string]uint64, previous map[string]sessionNode) ([]sessionNode, error) {
 	var nodes []sessionNode
 	err := model.Snapshot(ctx, func(tx *model.Queries) error {
 		scope := root
@@ -35,7 +39,8 @@ func readSessionTree(ctx context.Context, owner, parentID, root string, after ma
 		background := backgroundChildren(rows)
 		nodes = make([]sessionNode, len(rows))
 		for i, row := range rows {
-			n, err := project(row.PublicSession, background[row.PublicSession.ID])
+			id := row.PublicSession.ID
+			n, err := project(ctx, tx, row.PublicSession, background[id], previous[id].target)
 			if err != nil {
 				return err
 			}

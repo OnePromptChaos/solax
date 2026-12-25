@@ -13,15 +13,15 @@ import (
 func TestSessionResetClearsPersistedResumeID(t *testing.T) {
 	env := newEnv(t)
 	ctx := context.Background()
-	machine := env.machine(t, "host", 'a', agentDef{Name: "router", Runtime: protocol.KindAgy, Role: "super"})
-	ag, err := model.Read.GetAgentByName(ctx, machine.ID, "router")
+	machine := env.machine(t, "host", 'a', botDef{Name: "router", Runtime: protocol.KindAgy})
+	ag, err := model.Read.GetBotByName(ctx, machine.ID, "router")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const id string = "ses_reset"
 	ref := protocol.SessionRef{Kind: protocol.KindAgy, NativeID: "old-history"}
 	if err := model.Write.SaveSession(ctx, model.SaveSessionParams{
-		ID: id, AgentID: ag.ID, Ref: model.SessionRef{SessionRef: &ref}, Live: true, State: protocol.SessionIdle,
+		ID: id, TargetKind: protocol.TargetBot, BotID: model.OptionalID(ag.ID), MachineID: ag.MachineID, Runtime: ag.Runtime, Ref: model.SessionRef{SessionRef: &ref}, Live: true, State: protocol.SessionIdle,
 	}); err != nil {
 		t.Fatal(err)
 	}

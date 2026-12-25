@@ -12,7 +12,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const StatusBarH = 26
@@ -24,30 +23,13 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 	})
 	type summary struct {
 		working, needs int
-		online, total  int
-		superLabel     string
 	}
 	stats := ui.NewMemo(func() summary {
 		_ = remRev.Get()
 		_ = inbRev.Get()
 		l := work.Split(sh.rem.Tasks(), sh.rem.Workflows().Runs, sh.inb.Unread)
-		var online, total int
-		for _, m := range sh.rem.Machines() {
-			if m.State != protocol.MachineApproved {
-				continue
-			}
-			total++
-			if m.Online {
-				online++
-			}
-		}
-		superLabel := ""
-		if sa, ok := sh.rem.SuperAgent(); ok {
-			superLabel = sa.Name + " · " + string(sa.Runtime)
-		}
 		return summary{
 			working: len(l.Working), needs: len(l.Needs),
-			online: online, total: total, superLabel: superLabel,
 		}
 	})
 
@@ -63,9 +45,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 			}
 			return t
 		}, func() {
-			if conn.Peek().State != remote.Connected {
-				sh.Open(route.Settings)
-			}
+			sh.Open(route.SettingsSection(route.SettingsServer))
 		}, func() {
 			ui.Box().Style(
 				s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
@@ -87,7 +67,11 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 		})
 
 		ui.Show(func() bool { return stats.Get().working > 0 }, func() {
-			sh.statusItem("working", nil, func() { sh.ShowView("chats") }, func() {
+			sh.statusItem("working", nil, func() {
+				if id, _ := sh.quickTaskTarget(""); id != "" {
+					sh.OpenSession(id)
+				}
+			}, func() {
 				widget.StatusIcon("running", false, 10)
 				ui.Text(func() string { return locales.StatusWorking(stats.Get().working) }).Style(
 					theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
@@ -96,7 +80,13 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 		})
 
 		ui.Show(func() bool { return stats.Get().needs > 0 }, func() {
-			sh.statusItem("needs", nil, func() { sh.ShowView("chats") }, func() {
+			sh.statusItem("needs", nil, func() {
+				if ref, _ := sh.quickRunTarget(""); ref != "" {
+					sh.Open(route.Workflow(ref))
+					return
+				}
+				sh.Open(route.SettingsSection(route.SettingsWorkflows))
+			}, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(theme.Attention), s.NoShrink(true))
 				ui.Text(func() string { return locales.StatusNeedsYou(stats.Get().needs) }).Style(
 					theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true),
@@ -104,25 +94,7 @@ func (sh *Shell) statusbar(remRev, inbRev *ui.Signal[uint64]) {
 			})
 		})
 
-		ui.Show(func() bool { return stats.Get().total > 0 }, func() {
-			sh.statusItem("machines", nil, func() { sh.ShowView("machines") }, func() {
-				ui.Icon(icon.Machine).Style(s.Width(11), s.Height(11), s.NoShrink(true))
-				ui.Text(func() string {
-					st := stats.Get()
-					return locales.StatusMachines(st.online, st.total)
-				}).Style(theme.FontSize(11.5), s.FontFeatures("tnum"), s.SingleLine(true))
-			})
-		})
-
 		ui.Spacer()
-
-		ui.Show(func() bool { return stats.Get().superLabel != "" }, func() {
-			sh.statusItem("super", nil, func() { sh.ShowView("agents") }, func() {
-				ui.Text(func() string { return stats.Get().superLabel }).Style(
-					theme.FontSize(11.5), s.SingleLine(true),
-				)
-			})
-		})
 
 		sh.statusItem("reload", func() string { return text.Tip(locales.ActionReload(), "data.reload") }, func() {
 			sh.Run("data.reload")

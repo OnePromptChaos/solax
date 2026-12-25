@@ -1,9 +1,15 @@
 # Server and daemon transport
 
-Upgrade the server and its daemons together. Before the first start, stop
-active work and back up the SQLite database. Migration 24 changes the time
-columns. An older server requires a copy of the database from before the
-upgrade. Older daemons use a different frame format.
+Before upgrading to schema 36, finish active work, stop the server and
+back up the SQLite database. Upgrade the server, all daemons, the CLI
+and the desktop app together. An older server requires a copy of the
+database from before the upgrade. Older daemons use a different frame format.
+
+Migration 0036 converts existing registrations to bots and links past tasks
+and sessions to those bots. New tasks can also run a coding runtime
+directly on a project machine. The [desktop and CLI](desktop.md) send
+the selected target to the server. The server resolves it before it
+contacts the daemon.
 
 The daemon opens `GET /v1/daemon` with its machine bearer token. The
 server authenticates the HTTP upgrade. The server then acts as the ACP
@@ -55,12 +61,42 @@ sequenced, reliable updates and ignores duplicate session sequences.
 | Key | Scope | Data |
 | --- | --- | --- |
 | `solax.dev/machine` | Initialize result | Runtime probes and remote directory roots |
-| `solax.dev/session` | Runtime setup | Requested ID for a new session, agent, task, role, credential, runtime, workspace policy, native reference, concurrency and last sequence |
+| `solax.dev/session` | Runtime setup | Requested session ID, target, task, role, credential, runtime, workspace policy, native reference, concurrency limit, and last sequence |
 | `solax.dev/routing` | Prompt | Input mode and reminders |
 | `solax.dev/event` | Live session update | Sequence, timestamp and turn ID |
 
-Keep the agent token on the authenticated daemon connection. Never log
-the setup parameters or forward them to desktop clients.
+The server sends [SessionStart](../pkg/protocol/daemon.go) in
+`solax.dev/session`. The `target_kind` field identifies the target.
+The `runtime` field selects the coding CLI in both cases.
+
+| Target | Session fields | Default concurrency key |
+| --- | --- | --- |
+| `direct` | `runtime` | `direct:<runtime>` |
+| `bot` | `bot_id`, `bot`, `runtime` | `bot:<bot_id>` |
+
+`SessionStart.SlotKey` uses the wire name `slot_key`. If it is set,
+`SessionStart.Slot()` uses that key. Otherwise it uses the bot ID, then
+the bot name (`bot:<name>`), then the runtime. The daemon applies
+`max_concurrent` to sessions with the same key on that machine. Two bots
+that use the same runtime have separate limits. Direct sessions on that
+runtime share their own limit.
+
+The server selects the role for each session. A task that the user starts
+uses `interactive` and gets an expiring delegation token. The token is
+bound to the owner, target, task, runtime session, and token epoch.
+The subject is the bot ID or `direct:<machine_id>:<runtime>`. The
+server checks that the session is open and the epoch is current. A
+delegated task or workflow step uses `worker` and cannot delegate further.
+Archived chat sessions never start a runtime.
+
+The daemon supplies the Solax plugin or bundled skills to both roles.
+Claude Code and compatible forks use a plugin directory. Pi loads an
+extension. Codex and Antigravity receive the bundled skill instructions.
+The plugin provides tools and instructions. The server checks authority
+independently for each request.
+
+Keep the session credential (`agent_token`) on the authenticated daemon
+connection. Never log the setup parameters or forward them to desktop clients.
 
 A missing session returns `-32002`. The server clears the live flag and
 retries setup. Code `-32050` means the runtime has no free slot. The

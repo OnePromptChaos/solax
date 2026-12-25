@@ -21,12 +21,34 @@ import (
 )
 
 func chatCmd(g *globals) *cobra.Command {
-	var chatID string
-	var newChat bool
+	var bot, runtime, project, session, modelName, effort string
 	cmd := &cobra.Command{
 		Use:   "chat [message]",
-		Short: T("Talk to the Super Agent (each input line is one message)"),
+		Short: T("Start or resume a project session (one message per line)"),
+		Example: `  solax chat --project app
+  solax chat --project app --runtime codex --model gpt-5.5 --effort high "Review the login flow"
+  solax chat --project app --bot reviewer "Review the login flow"
+  solax chat --session T-12 "Add tests"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f := cmd.Flags()
+			session = strings.TrimSpace(session)
+			setup := protocol.ACPSetup{
+				Kind: "task", Project: strings.TrimSpace(project),
+				Bot: strings.TrimSpace(bot), Runtime: normalizeRuntime(runtime),
+				Model: strings.TrimSpace(modelName), Effort: strings.TrimSpace(effort),
+			}
+			switch {
+			case f.Changed("session") && (session == "" || f.Changed("project") || f.Changed("runtime") || f.Changed("bot") || f.Changed("model") || f.Changed("effort")):
+				return errors.New(T("use --session with a task ID or number and omit --project, --runtime, --bot, --model and --effort"))
+			case session == "" && setup.Project == "":
+				return errors.New(T("use --project to start a session or --session to resume one"))
+			case f.Changed("bot") && f.Changed("runtime"):
+				return errors.New(T("choose either --bot or --runtime"))
+			case f.Changed("bot") && setup.Bot == "":
+				return errors.New(T("--bot requires a bot name or ID"))
+			case f.Changed("runtime") && setup.Runtime == "":
+				return errors.New(T("--runtime requires a runtime name"))
+			}
 			c, err := g.client()
 			if err != nil {
 				return err
@@ -34,16 +56,40 @@ func chatCmd(g *globals) *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			view := chatView{out: cmd.OutOrStdout(), json: g.json}
-			if !newChat && chatID != "" {
-				view.root = acp.SessionID(protocol.PublicSessionID("chat", chatID))
+			if session != "" {
+				ref := strings.TrimPrefix(session, "task/")
+				if ref == "" || strings.Contains(ref, "/") {
+					return errors.New(T("only a project session that you started can be resumed"))
+				}
+				j, err := c.Task(ctx, ref)
+				if err != nil {
+					return err
+				}
+				if j.ID == "" || j.RequestedBy != "human" || j.ParentSessionID != "" || j.WorkflowID != "" || j.ChatID != "" || j.State == protocol.TaskCancelled {
+					return errors.New(T("only a project session that you started can be resumed"))
+				}
+				view.root, view.label = acp.SessionID(protocol.PublicSessionID("task", j.ID)), j.TargetLabel()
+			} else {
+				if setup.Bot == "" && setup.Runtime == "" {
+					setup.Runtime, err = projectRuntime(ctx, c, setup.Project)
+					if err != nil {
+						return err
+					}
+				}
+				view.label = first(setup.Bot, string(setup.Runtime))
 			}
 			h := client.ACPHandlers{Name: "solax-cli", Update: view.update}
 			var lines <-chan chatLine
+			var announced bool
 			pending := chatPrompt(strings.Join(args, " "))
 			return follow(ctx, c, cmd.ErrOrStderr(), h, func(wire *client.ACP) error {
-				id, err := view.open(ctx, wire, newChat)
+				id, err := view.open(ctx, wire, setup)
 				if err != nil {
 					return err
+				}
+				if !announced {
+					fmt.Fprintf(cmd.ErrOrStderr(), T("Session %s\n"), id)
+					announced = true
 				}
 				for {
 					if pending != nil {
@@ -75,9 +121,53 @@ func chatCmd(g *globals) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&chatID, "chat", "", T("chat ID to talk in (default: main chat)"))
-	cmd.Flags().BoolVar(&newChat, "new", false, T("start a new chat conversation"))
+	cmd.Flags().StringVar(&project, "project", "", T("project name or ID for a new session"))
+	cmd.Flags().StringVar(&runtime, "runtime", "", T("coding runtime on the project machine (claude, codex, pi, agy, or a custom fork). Defaults to the first ready runtime"))
+	cmd.Flags().StringVar(&bot, "bot", "", T("bot name or ID for a new session. Omit --runtime to use a bot"))
+	cmd.Flags().StringVar(&modelName, "model", "", T("model override for a new session"))
+	cmd.Flags().StringVar(&effort, "effort", "", T("reasoning effort override for a new session"))
+	cmd.Flags().StringVar(&session, "session", "", T("resume by public task session ID, task ID or task number"))
 	return cmd
+}
+
+func projectRuntime(ctx context.Context, c *client.Client, ref string) (protocol.Kind, error) {
+	projects, err := c.Projects(ctx)
+	if err != nil {
+		return "", err
+	}
+	var project *protocol.Project
+	for _, p := range projects {
+		if p.ID != ref && p.Name != ref {
+			continue
+		}
+		if project != nil {
+			return "", fmt.Errorf(T("project %q matches more than one project. Use a unique name or ID"), ref)
+		}
+		project = &p
+	}
+	if project == nil {
+		return "", fmt.Errorf(T("project %q was not found"), ref)
+	}
+	machines, err := c.Machines(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range machines {
+		if project.MachineID != "" {
+			if m.ID != project.MachineID {
+				continue
+			}
+		} else if project.Machine == "" || m.Name != project.Machine {
+			continue
+		}
+		for _, rt := range m.Runtimes {
+			if rt.OK {
+				return rt.Kind, nil
+			}
+		}
+		return "", fmt.Errorf(T("no runtime is ready for project %q. Install a coding CLI on its machine or specify --runtime or --bot"), ref)
+	}
+	return "", fmt.Errorf(T("cannot find the machine for project %q"), ref)
 }
 
 func chatPrompt(text string) *acp.PromptRequest {
@@ -117,43 +207,32 @@ func readChatLines(ctx context.Context, in io.Reader) <-chan chatLine {
 }
 
 type chatView struct {
-	out  io.Writer
-	json bool
+	out   io.Writer
+	json  bool
+	label string
 
-	mu   sync.Mutex
-	root acp.SessionID
-	high uint64
+	mu        sync.Mutex
+	root      acp.SessionID
+	high      uint64
+	replaying bool
 }
 
-func (v *chatView) open(ctx context.Context, wire *client.ACP, fresh bool) (acp.SessionID, error) {
+func (v *chatView) open(ctx context.Context, wire *client.ACP, setup protocol.ACPSetup) (acp.SessionID, error) {
 	v.mu.Lock()
-	id, high := v.root, v.high
+	id := v.root
+	v.replaying = id != ""
 	v.mu.Unlock()
 	if id != "" {
-		req := acp.ResumeSessionRequest{SessionID: id, Cwd: "/"}
-		if high > 0 || fresh {
-			req.ReplayFrom = acp.ReplayFromStart{}
-		}
-		_, err := wire.Resume(ctx, req)
-		return req.SessionID, err
+		_, err := wire.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}})
+		return id, err
 	}
-	if fresh {
-		out, err := wire.New(ctx, acp.NewSessionRequest{Cwd: "/"})
-		if err != nil {
-			return "", fmt.Errorf(T("could not create a chat: %v"), err)
-		}
-		id = out.SessionID
-	} else {
-		chat, err := wire.DefaultChat(ctx)
-		if err != nil {
-			return "", err
-		}
-		if chat.ID != "" {
-			id = acp.SessionID(protocol.PublicSessionID("chat", chat.ID))
-		}
+	out, err := wire.CreateSession(ctx, setup)
+	if err != nil {
+		return "", err
 	}
+	id = out.SessionID
 	if id == "" {
-		return "", errors.New(T("the server did not identify the chat"))
+		return "", errors.New(T("the server did not identify the task session"))
 	}
 	v.mu.Lock()
 	v.root = id
@@ -169,9 +248,12 @@ func (v *chatView) update(e protocol.Event) {
 	}
 	v.high = max(v.high, e.Seq)
 	switch u := e.Update.(type) {
+	case acp.SessionUpdateReplayComplete:
+		v.replaying = false
+		return
 	case acp.SessionUpdateAgentMessage:
 		if text := protocol.Text(u.Content.Or(nil)); !v.json && text != "" {
-			fmt.Fprintf(v.out, "[%s] %s\n", T("super"), text)
+			fmt.Fprintf(v.out, "[%s] %s\n", v.label, text)
 		}
 	case acp.SessionUpdateSessionMessage:
 		if text := protocol.Text(u.Content.Or(nil)); !v.json && text != "" {
@@ -182,6 +264,9 @@ func (v *chatView) update(e protocol.Event) {
 			fmt.Fprintln(v.out, "  ·", childSummary(u))
 		}
 	case acp.SessionUpdateUserMessage:
+		if text := protocol.Text(u.Content.Or(nil)); v.replaying && !v.json && text != "" {
+			fmt.Fprintf(v.out, "[%s] %s\n", T("you"), text)
+		}
 	default:
 		return
 	}

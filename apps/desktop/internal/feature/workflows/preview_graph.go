@@ -416,7 +416,6 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 			ui.Box().Style(s.Width(lay.width), s.Height(lay.height), s.NoShrink(true)).Draw(func(pt *ui.Painter, r ui.Rect) {
 				paintBlueprint(pt, theme.Peek(pt.Theme()), r, plan, lay, focusID, activeSteps, activeEdges)
 			}).Children(func() {
-				// Phase zone headers.
 				lastPhase := -1
 				for i, col := range lay.cols {
 					if col.phaseIdx == lastPhase || col.phaseTitle == "" {
@@ -426,7 +425,6 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 					bpPhaseHeader(i, col.phaseTitle, col.phaseDet, col.planned, col.x)
 				}
 
-				// Pipeline band header pills.
 				for _, band := range lay.pipes {
 					label := locales.WorkflowPipeline()
 					if band.over != "" {
@@ -440,19 +438,16 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 					})
 				}
 
-				// Loop frame headers & bottom return chips.
 				for _, lf := range lay.loops {
 					bpLoopHeader(lf, lay.top-bpLoopHeadH)
 					bpLoopReturnChip(lf, lay.top+lay.nodesH+bpLoopPad+bpReturnH-18)
 				}
 
-				// Start & Result end-cap beacons.
 				if lay.hasBeacons {
 					bpBeacon("bp-start", locales.WorkflowStartBeacon(), true, lay.startPos.X, lay.startPos.Y)
 					bpBeacon("bp-end", locales.WorkflowOutputBeacon(), false, lay.endPos.X, lay.endPos.Y)
 				}
 
-				// Conditional edge labels positioned cleanly near curve midpoints.
 				for ei, e := range plan.Edges {
 					if e.Kind != workflowplan.EdgeConditional || e.Label == "" {
 						continue
@@ -468,7 +463,6 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 					bpCondTag(ei, e.Label, mx, my, dim)
 				}
 
-				// Step cards and planned phase ghosts.
 				for _, col := range lay.cols {
 					if col.planned {
 						bpGhostNode(col.phaseTitle, col.phaseDet, col.x, lay.colY(col, 0))
@@ -490,7 +484,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 	vis := pt.Visible()
 	hasFocus := focusID != ""
 
-	// 1. Precision dot grid + 5x5 architectural crosshairs.
 	const pitch = 16
 	for gy := 0; float32(gy*pitch+8) < r.H; gy++ {
 		y := r.Y + float32(gy*pitch+8)
@@ -512,7 +505,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		}
 	}
 
-	// 2. Phase vertical dividers.
 	lastPhase := -1
 	for i, col := range lay.cols {
 		if col.phaseIdx == lastPhase {
@@ -526,7 +518,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		}
 	}
 
-	// 3. Pipeline bands.
 	for _, band := range lay.pipes {
 		br := ui.Rect{
 			X: r.X + band.left,
@@ -538,7 +529,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		pt.StrokeDashed(br, pal.Accent.Alpha(0.26), 14, 1)
 	}
 
-	// 4. Loop enclosure frames & sweeping return arcs.
 	for _, lf := range lay.loops {
 		fr := ui.Rect{
 			X: r.X + lf.left,
@@ -571,7 +561,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		pt.StrokePath(head, 1.7, col)
 	}
 
-	// 5. Beacon wires (Start -> first col, last col -> Result).
 	if lay.hasBeacons && len(lay.cols) > 0 {
 		sx := r.X + lay.startPos.X + bpBeaconW
 		sy := r.Y + lay.startPos.Y + bpBeaconH/2
@@ -596,7 +585,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		}
 	}
 
-	// 6. Step-to-step signal wires.
 	for i, e := range plan.Edges {
 		if e.Kind == workflowplan.EdgeLoopBack {
 			continue
@@ -614,7 +602,6 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		paintBlueprintWire(pt, pal, x1, y1, x2, y2, cond, highlighted, focused, i+1)
 	}
 
-	// 7. Dashed connectors into planned phase ghost nodes (uncalled meta.phases).
 	for i := 1; i < len(lay.cols); i++ {
 		if !lay.cols[i].planned {
 			continue
@@ -666,7 +653,6 @@ func paintBlueprintWire(pt *ui.Painter, pal *theme.Palette, x1, y1, x2, y2 float
 		}
 	}
 
-	// Source port dot and target arrowhead.
 	portCol := pal.Text.Alpha(0.24)
 	if focused {
 		portCol = accent
@@ -687,7 +673,6 @@ func paintBlueprintWire(pt *ui.Painter, pal *theme.Palette, x1, y1, x2, y2 float
 func paintCurvePulse(pt *ui.Painter, path *ui.Path, col s.Color, seq int, periodMs int64) {
 	phase := (pt.Now().UnixMilli() + int64(seq)*210) % periodMs
 	t := float32(phase) / float32(periodMs)
-	// Ease-in-out glide.
 	t = t * t * (3 - 2*t)
 	const seg = 0.24
 	a := max(t-seg, 0)
@@ -703,7 +688,7 @@ func paintCurvePulse(pt *ui.Painter, path *ui.Path, col s.Color, seq int, period
 func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highlighted bool) {
 	step := st
 	mark := p.stepAccentMark(step)
-	as := p.resolveAgent(step.Agent, step.DynamicAgent)
+	as := p.resolveTarget(step.Bot, step.Runtime, step.Machine, step.DynamicBot || step.DynamicRuntime)
 	svg := p.stepIcon(step)
 
 	sub := bpStepSubtitle(step, as)
@@ -742,7 +727,6 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 		}),
 	).Draw(func(pt *ui.Painter, r ui.Rect) {
 		pal := theme.Peek(pt.Theme())
-		// Crisp vertical semantic accent rail inset on the left edge of the card.
 		barCol := mark.Color(pal)
 		if mark == widget.MarkQuiet {
 			barCol = pal.TextFaint.Alpha(0.45)
@@ -753,7 +737,6 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 	})
 
 	b.Children(func() {
-		// Top row: icon well + title/sub + live status LED or fan-out pill.
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(
 				s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
@@ -781,7 +764,6 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 			bpNodeCornerBadge(step, as)
 		})
 
-		// Bottom micro-telemetry strip inside the card.
 		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
 			shown := 0
 			if step.Kind == workflowplan.KindReply {
@@ -838,23 +820,31 @@ func (p *Page) blueprintNode(st workflowplan.Step, x, y float32, selected, highl
 	})
 }
 
-func bpStepSubtitle(st workflowplan.Step, as agentStatus) string {
+func bpStepSubtitle(st workflowplan.Step, as botStatus) string {
 	switch st.Kind {
 	case workflowplan.KindTask, workflowplan.KindReply:
-		if st.Agent == "" {
+		target := stepTargetLabel(st)
+		if target == "" {
 			return stepKindLabel(st.Kind)
 		}
 		if as.Dynamic {
-			return st.Agent + " · " + locales.WorkflowDynamicAgent()
+			return target + " · " + locales.WorkflowDynamicBot()
+		}
+		if as.Direct {
+			status := locales.Offline()
+			if as.Online {
+				status = locales.Online()
+			}
+			return fmt.Sprintf("%s · %s · %s", as.Runtime, locales.SessionDirectTag(), status)
 		}
 		if as.Found {
 			status := locales.Offline()
 			if as.Online {
 				status = locales.Online()
 			}
-			return fmt.Sprintf("%s · %s · %s", as.Agent.Name, as.Agent.Runtime, status)
+			return fmt.Sprintf("%s · %s · %s", as.Bot.Name, as.Bot.Runtime, status)
 		}
-		return st.Agent + " · " + locales.WorkflowAgentMissing()
+		return target + " · " + locales.WorkflowBotMissing()
 	case workflowplan.KindAsk:
 		if len(st.Options) > 0 {
 			return locales.WorkflowHumanGate() + " · " + locales.WorkflowOptionCount(len(st.Options))
@@ -870,7 +860,7 @@ func bpStepSubtitle(st workflowplan.Step, as agentStatus) string {
 	}
 }
 
-func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
+func bpNodeCornerBadge(st workflowplan.Step, as botStatus) {
 	switch {
 	case st.FanOut:
 		ui.Text("×N").Style(
@@ -882,7 +872,7 @@ func bpNodeCornerBadge(st workflowplan.Step, as agentStatus) {
 			}),
 		)
 	case st.Kind == workflowplan.KindTask || st.Kind == workflowplan.KindReply:
-		if st.Agent == "" || as.Dynamic {
+		if stepTargetLabel(st) == "" || as.Dynamic {
 			return
 		}
 		online := as.Found && as.Online
@@ -982,7 +972,6 @@ func shortLoopCond(l workflowplan.LoopGroup) string {
 		return ""
 	}
 	if l.MaxRounds > 0 {
-		// Strip redundant round-bound clauses when MaxRounds is already displayed.
 		var kept []string
 		for _, part := range strings.Split(c, "&&") {
 			p := strings.TrimSpace(part)

@@ -1,5 +1,3 @@
-// Type queries over the parsed schema and rendering of Go type expressions.
-
 package tsgen
 
 import (
@@ -33,13 +31,8 @@ func literals(t *tsdef.Type) (string, bool) {
 	return kind, true
 }
 
-// primitiveKinds maps the primitive schema kinds to the Go kinds literals
-// reports for their values.
 var primitiveKinds = map[tsdef.Kind]string{tsdef.KindString: "string", tsdef.KindNumber: "float64", tsdef.KindBoolean: "bool"}
 
-// openEnum reports literal unions that also admit any value of the same
-// primitive type, such as "a" | "b" | string. The primitive member is returned
-// so its numeric hint can be used for the Go base type.
 func openEnum(t *tsdef.Type) (base *tsdef.Type, members []*tsdef.Type, ok bool) {
 	if t.Kind != tsdef.KindUnion {
 		return nil, nil, false
@@ -72,9 +65,6 @@ func openEnum(t *tsdef.Type) (base *tsdef.Type, members []*tsdef.Type, ok bool) 
 	return base, members, true
 }
 
-// literalNames names the constants of literals whose value says nothing
-// about their meaning, keyed by Go type name and then by the literal as
-// written in the schema.
 var literalNames = map[string]map[string]string{
 	"ErrorCode": {
 		"-32700": "ParseError",
@@ -93,11 +83,6 @@ func (g *generator) expr(t *tsdef.Type, hint string) (string, error) {
 	return out, err
 }
 
-// canonical resolves the Go type behind a union member so that two aliases of
-// one type (ExtResponse and MessageMCPResponse are both jsontext.Value) share
-// a single type-set term and rule group. It follows references through the
-// schema rather than emitted aliases, so declaration order does not matter,
-// and falls back to expr when the member involves an inline declaration.
 func (g *generator) canonical(m *tsdef.Type, expr string) string {
 	if out, ok, err := g.render(m, "", map[string]bool{}); ok && err == nil {
 		return out
@@ -105,11 +90,6 @@ func (g *generator) canonical(m *tsdef.Type, expr string) string {
 	return expr
 }
 
-// render renders t as a Go type expression. With a nil seen set it declares
-// inline objects and unions under hint, and references stop at the definition
-// name. With a seen set it declares nothing: references that definition()
-// emits as aliases are followed, and it reports false where t needs an inline
-// declaration.
 func (g *generator) render(t *tsdef.Type, hint string, seen map[string]bool) (string, bool, error) {
 	static := seen != nil
 	t, isNull := t.NonNull()
@@ -195,8 +175,6 @@ func (k unionKind) needsDecoder() bool {
 	return k == taggedUnion || k == unionCollection
 }
 
-// unionKind follows aliases and collections up to the first struct.
-// A generated struct decodes its own fields. Slices and maps cannot.
 func (g *generator) unionKind(t *tsdef.Type) unionKind {
 	seen := map[string]bool{}
 	inCollection := false
@@ -240,8 +218,6 @@ func (g *generator) unionKind(t *tsdef.Type) unionKind {
 	return noUnion
 }
 
-// requiredLiterals returns the required literal members of an object: the
-// members implied by its Go type, which union rules match on as tags.
 func requiredLiterals(t *tsdef.Type) []tsdef.Field {
 	var out []tsdef.Field
 	for _, f := range t.Fields {
@@ -252,8 +228,6 @@ func requiredLiterals(t *tsdef.Type) []tsdef.Field {
 	return out
 }
 
-// literalLabel concatenates the required literal values of an object, used to
-// name union members.
 func literalLabel(t *tsdef.Type) string {
 	var label strings.Builder
 	for _, f := range requiredLiterals(t) {
@@ -266,7 +240,6 @@ func collection(expr string) bool {
 	return strings.HasPrefix(expr, "[]") || strings.HasPrefix(expr, "map[")
 }
 
-// acceptsNull follows references without expanding recursive object fields.
 func (g *generator) acceptsNull(t *tsdef.Type, seen map[string]bool) bool {
 	switch t.Kind {
 	case tsdef.KindNull, tsdef.KindUnknown, tsdef.KindAny:

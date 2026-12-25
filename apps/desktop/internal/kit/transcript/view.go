@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"cmp"
 	"net/url"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,7 @@ const (
 	stepsW = 640
 	stepsH = 240
 	fadeH  = 24
-	eventW = 520
+	eventW = 600
 )
 
 var fadeEnds = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
@@ -42,9 +43,10 @@ type fold struct {
 }
 
 type Viewer struct {
-	Task func(id string) (protocol.Task, bool)
-	Run  func(id string) (protocol.Workflow, bool)
-	Open func(loc string)
+	Task     func(id string) (protocol.Task, bool)
+	Run      func(id string) (protocol.Workflow, bool)
+	Open     func(loc string)
+	ReadOnly bool
 
 	folds map[string]*fold
 }
@@ -177,7 +179,9 @@ func noteView(blk *ui.Memo[Block]) {
 
 type eventInfo struct {
 	svg      *ui.SVG
+	code     string
 	name     string
+	title    string
 	state    string
 	detail   string
 	action   string
@@ -190,39 +194,42 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 		ev := blk.Get().ev
 		out := eventInfo{
 			svg:    icon.Agent,
+			code:   ev.code,
 			name:   ev.name,
 			state:  ev.state,
+			detail: ev.detail,
 			action: locales.OpenTask(),
 			target: route.Task(ev.id),
 		}
 		switch ev.kind {
 		case protocol.ChildTask:
-			code, title := ev.code, ""
 			if v.Task != nil {
 				if j, ok := v.Task(ev.id); ok {
-					if j.Agent != "" {
-						out.name = j.Agent
+					if j.Runtime != "" {
+						out.svg = icon.Runtime(j.Runtime)
 					}
-					if ev.detail != "" {
-						out.detail = ev.detail
-						return out
+					if label := j.TargetLabel(); label != "" {
+						out.name = label
 					}
 					if j.Number > 0 {
-						out.detail = j.Label(j.Title)
-						return out
+						out.code = j.Code()
 					}
-					title = j.Title
+					if j.Title != "" && j.Title != out.name {
+						out.title = j.Title
+					}
+					if ev.subagent && j.State != "" {
+						out.state = string(j.State)
+					}
+					if out.detail == "" && ev.subagent {
+						out.detail = cmp.Or(j.Error, j.Result)
+					}
 				}
 			}
-			switch {
-			case ev.detail != "":
-				out.detail = ev.detail
-			case code == "":
-				out.detail = title
-			case title == "":
-				out.detail = code
-			default:
-				out.detail = code + " · " + title
+			if out.title == "" && ev.name != "" && ev.name != out.name && ev.name != out.code {
+				out.title = ev.name
+			}
+			if out.detail == out.title {
+				out.detail = ""
 			}
 		case protocol.ChildWorkflow:
 			out.svg, out.action, out.target = icon.Workflow, locales.OpenWorkflow(), route.Workflow(ev.id)
@@ -232,19 +239,20 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 				w, known = v.Run(ev.id)
 			}
 			switch {
-			case ev.detail != "":
-				out.detail = ev.detail
 			case ev.state == "pending":
-				if !known || w.State == protocol.WorkflowPending {
+				out.detail = ""
+				if !v.ReadOnly && (!known || w.State == protocol.WorkflowPending) {
 					out.action = locales.WorkflowReview()
 				}
 			case ev.question != "":
 				out.svg, out.detail, out.question = icon.Question, ev.question, true
-				if !known || w.State == protocol.WorkflowWaiting {
+				if !v.ReadOnly && (!known || w.State == protocol.WorkflowWaiting) {
 					out.action = locales.WorkflowAnswer()
 				} else {
 					out.state = ""
 				}
+			case ev.detail != "":
+				out.detail = ev.detail
 			case ev.state == "failed" && w.Error != "":
 				out.detail = w.Error
 			}
@@ -254,58 +262,132 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 
 	card := ui.ButtonBase().Key("event").Group().Label(func() string {
 		in := info.Get()
-		return in.name + " " + text.StateWord(in.state) + " " + in.action
+		parts := []string{}
+		if in.code != "" {
+			parts = append(parts, in.code)
+		}
+		if in.name != "" {
+			parts = append(parts, in.name)
+		}
+		if in.title != "" {
+			parts = append(parts, in.title)
+		}
+		if st := text.StateWord(in.state); st != "" {
+			parts = append(parts, st)
+		}
+		if in.action != "" {
+			parts = append(parts, in.action)
+		}
+		return strings.Join(parts, " ")
 	}).Style(
 		s.AlignSelf(s.Stretch), s.MaxWidth(eventW),
-		s.Padding(10, 14, 10, 10), s.Gap(10), s.Align(s.Center), s.Radius(12), s.BorderWidth(1),
+		s.Padding(10, 14, 10, 12), s.Radius(12), s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			pal := theme.For()
-			if widget.PanelShows(info.Get().target) {
-				return s.Of(s.Background(pal.RowSelected), s.BorderColor(s.Transparent))
+			in := info.Get()
+			if widget.PanelShows(in.target) {
+				return s.Of(s.Background(pal.RowSelected), s.BorderColor(pal.Accent.Alpha(0.45)))
 			}
-			return s.Of(s.BorderColor(pal.Divider), s.Hover(s.Background(pal.RowHover)))
+			bg := pal.Panel
+			if !pal.Dark {
+				bg = pal.Card
+			}
+			border := pal.Divider
+			if in.state == "running" || in.state == "queued" {
+				border = pal.Accent.Alpha(0.45)
+			} else if in.state == "failed" {
+				border = pal.Danger.Alpha(0.45)
+			}
+			return s.Of(s.Background(bg), s.BorderColor(border), s.Hover(s.Background(pal.RowHover)))
 		}),
 	)
 	card.Children(func() {
-		widget.AvatarDynamic(
-			func() *ui.SVG { return info.Get().svg },
-			func() widget.Mark { return runMark(info.Get().state) },
-		)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return info.Get().name }).Style(
-					theme.FontSize(13.5), s.FontWeight(600), s.TextColor(theme.Text),
-					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				widget.AvatarDynamic(
+					func() *ui.SVG { return info.Get().svg },
+					func() widget.Mark { return runMark(info.Get().state) },
 				)
-				ui.Show(func() bool { return info.Get().state != "" }, func() {
-					widget.ChipDynamic(
-						func() string { return text.StateWord(info.Get().state) },
-						func() widget.Mark { return runMark(info.Get().state) },
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+						ui.Show(func() bool { return info.Get().code != "" }, func() {
+							ui.Text(func() string { return info.Get().code }).Style(
+								s.Font("monospace"), theme.FontSize(11), s.FontWeight(600),
+								s.SingleLine(true), s.NoShrink(true), s.Padding(1, 5), s.Radius(5),
+								s.Dynamic(func() s.Attr {
+									pal := theme.For()
+									st := info.Get().state
+									if st == "running" || st == "queued" {
+										return s.Of(s.Background(pal.Accent.Alpha(0.16)), s.TextColor(pal.Accent))
+									}
+									return s.Of(s.Background(pal.Chip), s.TextColor(pal.TextMuted))
+								}),
+							)
+						})
+						ui.Text(func() string { return info.Get().name }).Style(
+							theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text),
+							s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+						)
+						ui.Show(func() bool { return info.Get().state != "" }, func() {
+							widget.ChipDynamic(
+								func() string { return text.StateWord(info.Get().state) },
+								func() widget.Mark { return runMark(info.Get().state) },
+							)
+						})
+					})
+					ui.Show(func() bool { return info.Get().title != "" }, func() {
+						ui.Text(func() string { return info.Get().title }).Style(
+							theme.FontSize(12.5), s.LineHeight(1.35), s.TextColor(theme.TextMuted),
+							s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+						)
+					})
+				})
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 12)).Children(func() {
+					ui.Text(func() string { return info.Get().action }).Style(
+						theme.FontSize(12), s.FontWeight(500), s.SingleLine(true),
+						s.Dynamic(func() s.Attr {
+							pal := theme.For()
+							return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
+						}),
 					)
+					ui.Icon(icon.Chevron).Style(s.Width(8), s.Height(8), s.TextColor(theme.TextFaint))
 				})
 			})
 			ui.Show(func() bool { return info.Get().detail != "" }, func() {
-				ui.Text(func() string { return info.Get().detail }).Style(
-					theme.FontSize(12.5), s.LineHeight(1.4), s.TextColor(theme.TextMuted),
-					s.Ellipsis("…"), s.MinWidth(0),
-					s.MaxLines(func() int {
-						if info.Get().question {
-							return 2
+				ui.Box().Style(
+					s.Padding(7, 10), s.Radius(8), s.BorderWidth(0, 0, 0, 2), s.MinWidth(0),
+					s.Dynamic(func() s.Attr {
+						pal := theme.For()
+						bg := pal.Panel
+						if pal.Dark {
+							bg = pal.Chrome.Alpha(0.7)
 						}
-						return 1
+						bar := pal.Divider
+						switch info.Get().state {
+						case "running", "queued":
+							bar = pal.Accent.Alpha(0.6)
+						case "done":
+							bar = pal.Success.Alpha(0.55)
+						case "failed":
+							bar = pal.Danger.Alpha(0.65)
+						case "waiting":
+							bar = pal.Attention.Alpha(0.65)
+						}
+						return s.Of(s.Background(bg), s.BorderColor(bar))
 					}),
-				)
+				).Children(func() {
+					ui.Text(func() string { return info.Get().detail }).Style(
+						theme.FontSize(12.5), s.LineHeight(1.45), s.TextColor(theme.Text),
+						s.Ellipsis("…"), s.MinWidth(0),
+						s.MaxLines(func() int {
+							if info.Get().question {
+								return 3
+							}
+							return 6
+						}),
+					)
+				})
 			})
-		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 16)).Children(func() {
-			ui.Text(func() string { return info.Get().action }).Style(
-				theme.FontSize(12.5), s.FontWeight(500), s.SingleLine(true),
-				s.Dynamic(func() s.Attr {
-					pal := theme.For()
-					return s.Of(s.TextColor(pal.TextMuted), s.GroupHover(s.TextColor(pal.Text)))
-				}),
-			)
-			ui.Icon(icon.Chevron).Style(s.Width(8), s.Height(8), s.TextColor(theme.TextFaint))
 		})
 	})
 	card.OnClick(func() { v.open(info.Peek().target) })
@@ -581,8 +663,6 @@ func blockEqual(a, b Block) bool {
 
 func stepEqual(a, b step) bool { return reflect.DeepEqual(a, b) }
 
-// failed reports whether a tool call failed, was declined or exited with an
-// error.
 func failed(st step) bool {
 	return st.status == acp.ToolCallStatusFailed || st.meta.Declined || (st.meta.ExitCode != nil && *st.meta.ExitCode != 0)
 }
@@ -621,7 +701,6 @@ func localFileMenu(m *ui.Menu, dest string) {
 	m.Item(locales.CopyLocalPath()).OnClick(func() { c.WriteClipboard(path) })
 	if runtime.GOOS == "darwin" {
 		m.Item(locales.RevealLocalFile()).OnClick(func() {
-			// Finder reveals the path. It does not launch the file.
 			go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
 		})
 	}

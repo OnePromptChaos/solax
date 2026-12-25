@@ -126,7 +126,11 @@ func (p *Page) Status() {
 
 func (p *Page) List(r *ui.Route) {
 	r.Title(locales.NavWorkflows())
-	p.list()
+	p.list(false)
+}
+
+func (p *Page) EmbeddedView() {
+	p.list(true)
 }
 
 func (p *Page) View(r *ui.Route) {
@@ -163,7 +167,7 @@ func (p *Page) View(r *ui.Route) {
 		_ = rev.Get()
 		switch it, _ := p.rem.Workflow(ref); {
 		case it.Run != nil && it.Run.ID == ref:
-			if it.Run.State == protocol.WorkflowPending {
+			if it.Run.State == protocol.WorkflowPending && !p.rem.WorkflowReadOnly(*it.Run) {
 				return "pending"
 			}
 			return "run"
@@ -199,7 +203,7 @@ func (p *Page) View(r *ui.Route) {
 	})
 }
 
-func (p *Page) list() {
+func (p *Page) list(embedded bool) {
 	rev := widget.Track(p.rem)
 	rt := widget.Router()
 	list := func() protocol.WorkflowList {
@@ -216,14 +220,34 @@ func (p *Page) list() {
 		Icon: icon.Workflow, Title: locales.NavWorkflows(), Sub: locales.WorkflowsSubtitle(),
 		Actions: func() { widget.IconButton(icon.Reload, locales.Refresh(), p.rem.ReloadWorkflows) },
 	}
+	if embedded {
+		widget.EmbeddedPage(spec, func() {
+			ui.Show(empty, func() {
+				widget.Card(func() {
+					widget.Note(locales.WorkflowsEmptyTitle() + " " + locales.WorkflowsEmptyDetail())
+				})
+			}, func() {
+				widget.Section("runs", widget.SectionSpec{
+					Title:     locales.WorkflowRuns(),
+					CountFunc: func() string { return text.Count(len(runs())) },
+				}, func() { runList(p.open, runs) })
+				widget.Section("saved", widget.SectionSpec{
+					Title:     locales.WorkflowSaved(),
+					CountFunc: func() string { return text.Count(len(saved())) },
+					Desc:      locales.WorkflowSavedHelp(),
+				}, func() { savedList(p.open, saved) })
+			})
+		})
+		return
+	}
 	ui.Show(empty, func() {
 		widget.TopBar(spec.Actions)
 		widget.EmptyState(widget.EmptySpec{
 			Icon: icon.Workflow, Title: locales.WorkflowsEmptyTitle(), Detail: locales.WorkflowsEmptyDetail(),
 			Command: "solax workflow run review.ts",
-			Action:  locales.ChatPlaceholder(), Run: func() {
+			Action:  locales.NavProjects(), Run: func() {
 				if rt != nil {
-					rt.Push(route.Chat)
+					rt.Push(route.Projects)
 				}
 			},
 		})

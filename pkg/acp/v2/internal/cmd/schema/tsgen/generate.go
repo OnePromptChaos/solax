@@ -1,4 +1,3 @@
-// Package tsgen generates Go wire types from the ACP TypeScript schema subset.
 package tsgen
 
 import (
@@ -18,43 +17,34 @@ import (
 
 type generator struct {
 	defs         map[string]*tsdef.Type
-	docs         map[string]string      // TypeScript name -> the definition's comment
-	refs         map[string]int         // TypeScript name -> references to it across the schema
-	absorbed     map[string]*absorption // Go name -> the tagged union that took the type over
+	docs         map[string]string
+	refs         map[string]int
+	absorbed     map[string]*absorption
 	pending      []tsdef.Definition
 	names        map[string]bool
-	aliases      map[string]bool        // Go names declared with "type X = ..."
-	unmarshalers []string               // json.UnmarshalFromFunc entries for variant interfaces
-	openTags     map[string]openTags    // Go union name -> tags known to its Unknown variant
-	usesMeta     bool                   // some struct has a _meta field typed as Meta
-	wires        map[string]bool        // tag names whose generic variant wire is declared, emitted last
-	forms        map[*tsdef.Type]formed // memoized form results
+	aliases      map[string]bool
+	unmarshalers []string
+	openTags     map[string]openTags
+	usesMeta     bool
+	wires        map[string]bool
+	forms        map[*tsdef.Type]formed
 	pkg          string
-	buffers      map[string]*bytes.Buffer // output file name -> source being built
-	order        []string                 // buffer creation order, for deterministic output
-	out          *bytes.Buffer            // buffer the next write goes to
+	buffers      map[string]*bytes.Buffer
+	order        []string
+	out          *bytes.Buffer
 }
 
-// Output file names. Declarations are split by kind so that the payload
-// structs a caller reads are not interleaved with the JSON-RPC envelope
-// unions the SDK uses internally.
 const (
-	fileMethods  = "methods.gen.go"  // method constants and the protocol version
-	fileEnums    = "enums.gen.go"    // scalar identifier types and literal enums
-	fileTypes    = "types.gen.go"    // object structs and aliases
-	fileUnions   = "unions.gen.go"   // tagged and raw payload unions, plus the shared helpers
-	fileEnvelope = "envelope.gen.go" // JSON-RPC envelope types: requests, responses, ids, errors
-	fileZod      = "zod.gen.go"      // Zod rule tables and Validated/Decode/Validate
+	fileMethods  = "methods.gen.go"
+	fileEnums    = "enums.gen.go"
+	fileTypes    = "types.gen.go"
+	fileUnions   = "unions.gen.go"
+	fileEnvelope = "envelope.gen.go"
+	fileZod      = "zod.gen.go"
 )
 
-// envelopePrefixes start the names of the JSON-RPC envelope unions (every
-// message one side sends, as opposed to the payload of a single method), of
-// the types declared for their members, and of the request id.
 var envelopePrefixes = []string{"AgentRequest", "AgentResponse", "AgentNotification", "ClientRequest", "ClientResponse", "ClientNotification", "ProtocolLevelNotification", "RequestID"}
 
-// Envelope reports whether a type belongs to the JSON-RPC envelope rather
-// than to a method payload: an envelope union, a type declared for one of its
-// members, the request id or the error object.
 func Envelope(name string) bool {
 	for _, prefix := range envelopePrefixes {
 		if strings.HasPrefix(name, prefix) {
@@ -64,8 +54,6 @@ func Envelope(name string) bool {
 	return name == "Error"
 }
 
-// use directs subsequent writes to the named output file, starting it with
-// its header on first use.
 func (g *generator) use(name string) {
 	if buf, ok := g.buffers[name]; ok {
 		g.out = buf
@@ -77,7 +65,6 @@ func (g *generator) use(name string) {
 	g.out = buf
 }
 
-// countRefs adds the references t makes to named types into refs.
 func countRefs(t *tsdef.Type, refs map[string]int) {
 	if t == nil {
 		return
@@ -94,11 +81,8 @@ func countRefs(t *tsdef.Type, refs map[string]int) {
 	countRefs(t.Element, refs)
 }
 
-// Files maps generated file names to their formatted Go source.
 type Files map[string][]byte
 
-// newGenerator registers every definition under its Go name so references
-// resolve before any declaration is emitted.
 func newGenerator(schema *tsdef.Schema, pkg string) (*generator, error) {
 	g := &generator{
 		defs: map[string]*tsdef.Type{}, docs: map[string]string{}, refs: map[string]int{},
@@ -125,11 +109,6 @@ func newGenerator(schema *tsdef.Schema, pkg string) (*generator, error) {
 	return g, nil
 }
 
-// Generate emits deterministic Go declarations. Unknown JSON payloads are kept
-// as jsontext.Value, so custom/future variants survive a decode/encode cycle.
-// Wire types are split by kind into methods, enums, types, unions and envelope
-// files; Zod rules and Decode/Validate functions, when the schema has
-// validators, go to zod.gen.go.
 func Generate(schema *tsdef.Schema, pkg string) (Files, error) {
 	g, err := generate(schema, pkg)
 	if err != nil {
@@ -144,7 +123,6 @@ func Generate(schema *tsdef.Schema, pkg string) (Files, error) {
 	return files, nil
 }
 
-// generate emits every declaration into the generator's buffers.
 func generate(schema *tsdef.Schema, pkg string) (*generator, error) {
 	if !token.IsIdentifier(pkg) || token.Lookup(pkg).IsKeyword() || pkg == "_" {
 		return nil, fmt.Errorf("invalid package name %q", pkg)
@@ -183,10 +161,8 @@ func generate(schema *tsdef.Schema, pkg string) (*generator, error) {
 	return g, nil
 }
 
-// constantNames renames SDK constants whose derived name would read poorly.
 var constantNames = map[string]string{"PROTOCOL_VERSION": "CurrentProtocolVersion"}
 
-// constantName is the Go name of an SDK constant or constant table.
 func constantName(c string) string {
 	if override, ok := constantNames[c]; ok {
 		return override
@@ -194,14 +170,10 @@ func constantName(c string) string {
 	return Name(c)
 }
 
-// ConstantName is the Go name of a member of an SDK constant table, such as
-// AgentMethodsSessionNew for AGENT_METHODS.session_new.
 func ConstantName(table, member string) string {
 	return constantName(table) + Name(member)
 }
 
-// constant emits an SDK constant. A table of members, such as AGENT_METHODS,
-// becomes one const block named by [ConstantName].
 func (g *generator) constant(c tsdef.Constant) error {
 	name := constantName(c.Name)
 	if len(c.Members) == 0 {
@@ -223,7 +195,6 @@ func (g *generator) constant(c tsdef.Constant) error {
 	return nil
 }
 
-// flush formats the buffered source into files[name] and resets the buffer.
 func (g *generator) flush(files Files, name string) error {
 	buf := g.buffers[name]
 	if buf.Len() == 0 {
@@ -240,7 +211,7 @@ func (g *generator) flush(files Files, name string) error {
 		src.WriteString("import (\n")
 		for i, path := range imports {
 			if i > 0 && strings.Contains(path, ".") != strings.Contains(imports[i-1], ".") {
-				src.WriteString("\n") // standard library first, then module packages
+				src.WriteString("\n")
 			}
 			fmt.Fprintf(&src, "%q\n", path)
 		}
@@ -258,16 +229,12 @@ func (g *generator) flush(files Files, name string) error {
 
 func (g *generator) write(f string, a ...any) { fmt.Fprintf(g.out, f, a...) }
 
-// importPaths maps the package names generated code may reference to their
-// import paths; flush imports exactly those a file uses.
 var importPaths = map[string]string{
 	"json": "encoding/json/v2", "jsontext": "encoding/json/jsontext", "errors": "errors", "fmt": "fmt",
 	"reflect": "reflect", "regexp": "regexp",
 	"union": UnionRuntime, "zod": ZodRuntime, "meta": MetaRuntime, "optional": OptionalRuntime,
 }
 
-// usedImports parses a body of declarations and returns the sorted import
-// paths of the packages it selects from.
 func usedImports(body []byte) ([]string, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), "", append([]byte("package p\n"), body...), parser.SkipObjectResolution)
 	if err != nil {
@@ -294,7 +261,6 @@ func comment(s string) string {
 	return "// " + strings.ReplaceAll(s, "\n", "\n// ") + "\n"
 }
 
-// initialisms includes the Go and ACP names that use uppercase letters.
 var initialisms = map[string]bool{
 	"acl": true, "amqp": true, "api": true, "ascii": true, "cpu": true, "css": true, "db": true,
 	"dns": true, "eof": true, "gid": true, "guid": true, "html": true, "http": true, "https": true,
@@ -302,15 +268,11 @@ var initialisms = map[string]bool{
 	"sip": true, "sla": true, "smtp": true, "sql": true, "ssh": true, "tcp": true, "tls": true,
 	"ts": true, "ttl": true, "udp": true, "ui": true, "uid": true, "uri": true, "url": true,
 	"utf": true, "uuid": true, "vm": true, "xml": true, "xmpp": true, "xsrf": true, "xss": true,
-	// The protocol's own.
 	"acp": true, "fs": true, "llm": true, "mcp": true, "mime": true, "sse": true,
 }
 
-// spellings fixes the case of words that are neither initialisms nor
-// capitalized like ordinary words.
 var spellings = map[string]string{"openai": "OpenAI"}
 
-// Name maps SDK identifiers to exported Go identifiers using [initialisms].
 func Name(s string) string {
 	var words []string
 	var word []rune
@@ -334,7 +296,6 @@ func Name(s string) string {
 	flush()
 	for i, w := range words {
 		lower := strings.ToLower(w)
-		// A trailing version number stays attached: utf16 is UTF16.
 		letters := strings.TrimRightFunc(lower, unicode.IsDigit)
 		if initialisms[letters] {
 			words[i] = strings.ToUpper(lower)

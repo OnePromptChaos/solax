@@ -13,7 +13,9 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 		sh.legacySidebar(mainPath)
 		return
 	}
-	sh.sidebarIconStrip(remRev, inbRev)
+	if len(sh.views) > 1 {
+		sh.sidebarIconStrip(remRev, inbRev)
+	}
 	ui.DynamicOn(sh.activeView.Get, func(id string) {
 		v, ok := sh.findView(id)
 		if !ok {
@@ -23,9 +25,13 @@ func (sh *Shell) sidebarHost(mainPath func() string, remRev, inbRev *ui.Signal[u
 		if title == "" {
 			title = v.ID
 		}
+		topPad := float32(4)
+		if len(sh.views) == 1 {
+			topPad = 8
+		}
 		ui.Row().Key("side-head").Style(
-			s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Gap(6),
-			s.Padding(4, 8, 0, 12),
+			s.Height(34), s.NoShrink(true), s.Align(s.Center), s.Gap(6),
+			s.Padding(topPad, 8, 2, 12),
 		).Children(func() {
 			ui.Text(title).Style(
 				theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true), s.NoShrink(true),

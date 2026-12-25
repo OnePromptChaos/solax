@@ -23,6 +23,7 @@ type Decoder struct {
 	Run       string
 
 	model         string
+	title         string
 	rich          []command.Command
 	names         []string
 	terminal      []string
@@ -91,6 +92,22 @@ func (d *Decoder) Busy() bool { return d.turn != "" }
 
 func (d *Decoder) TurnID() string { return d.turn }
 
+func (d *Decoder) NoteTitle(raw string) (protocol.Event, bool) {
+	title := agent.NormalizeTitle(raw)
+	if title == "" || title == d.title {
+		return protocol.Event{}, false
+	}
+	d.title = title
+	return agent.SessionTitle(title)
+}
+
+func (d *Decoder) emitTitle(raw string) []protocol.Event {
+	if ev, ok := d.NoteTitle(raw); ok {
+		return []protocol.Event{ev}
+	}
+	return nil
+}
+
 type record struct {
 	Type             string          `json:"type"`
 	Subtype          string          `json:"subtype"`
@@ -116,6 +133,11 @@ type record struct {
 	PermissionMode   string          `json:"permissionMode"`
 	IsReplay         bool            `json:"isReplay"`
 	Model            string          `json:"model"`
+	Title            string          `json:"title"`
+	AITitle          string          `json:"aiTitle"`
+	CustomTitle      string          `json:"customTitle"`
+	AgentName        string          `json:"agentName"`
+	Summary          string          `json:"summary"`
 	SlashCommands    []string        `json:"slash_commands"`
 	TerminalOnly     []string        `json:"terminal_slash_commands"`
 	Response         json.RawMessage `json:"response"`
@@ -180,6 +202,14 @@ func (d *Decoder) Decode(rec []byte) ([]protocol.Event, error) {
 		return d.controlResponse(r), nil
 	case "command_lifecycle":
 		return d.commandLifecycle(r), nil
+	case "ai-title":
+		return d.emitTitle(r.AITitle), nil
+	case "custom-title":
+		return d.emitTitle(r.CustomTitle), nil
+	case "agent-name":
+		return d.emitTitle(r.AgentName), nil
+	case "summary":
+		return d.emitTitle(r.Summary), nil
 	case "conversation_reset":
 		d.resetPending = true
 		if d.turn == "" {
@@ -381,7 +411,6 @@ func (d *Decoder) addUsage(u *usage) {
 	})
 }
 
-// cancelOpenCalls ends the tool calls that are still open when the turn stops.
 func (d *Decoder) cancelOpenCalls() []protocol.Event {
 	var out []protocol.Event
 	for _, id := range slices.Sorted(maps.Keys(d.calls)) {
@@ -564,6 +593,8 @@ func (d *Decoder) system(r record) []protocol.Event {
 	case "api_retry":
 		msg := fmt.Sprintf("API retry %d/%d", r.Attempt, r.MaxRetries)
 		return []protocol.Event{d.event(protocol.Notice(acp.NoticeSeverityWarning, "retry", msg))}
+	case "session_title_changed":
+		return d.emitTitle(r.Title)
 	}
 	return nil
 }
@@ -590,6 +621,7 @@ func (d *Decoder) init(r record) []protocol.Event {
 		}
 	}
 	if reset {
+		d.title = ""
 		d.cmds = d.commands()
 		out = append(out, agent.SessionReset(d.ref(), d.model, d.Commands())...)
 	} else {

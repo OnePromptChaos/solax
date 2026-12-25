@@ -1,41 +1,47 @@
 ---
 name: solax-manual
-description: Reference manual for Solax configuration, multi-machine setup, worker agent creation across machines, runtimes, models, effort levels, concurrency, projects, and CLI settings. Read this skill whenever the user asks about Solax settings or asks in natural language to create an agent (especially on another machine or with specific runtime, model, effort, concurrency, or options).
+description: Select projects, coding runtimes, and bots in Solax. Explain project sessions, delegation, machines, models, concurrency, and CLI settings.
 ---
 
 # Solax manual
 
-Solax has four parts:
+## Start a project session
 
-- **Server** (`solax server run`): stores all state and routes messages. It has no LLM logic.
-- **Daemon** (`solax daemon run`): runs on each machine, probes installed agent CLIs every 30 seconds, and runs agent sessions locally. Code and credentials stay on that machine.
-- **CLI** (`solax`): used by both humans and the Super Agent.
-- **Desktop**: native macOS app for chat, tasks, workflows, agents, projects, machines, and settings.
+A project is a folder on one machine. The user can open a session with any ready coding runtime on that machine. A bot is optional. It saves a runtime, instructions, and other settings for reuse.
 
-## Reference map
+```sh
+solax machine list
+solax project add demo ~/src/demo
+solax chat --project demo
+solax chat --project demo --runtime codex
+```
 
-Read the matching reference file before answering configuration questions or running non-trivial setup commands:
+The first chat command selects the first ready runtime. The second selects Codex. To use a bot, the user can open **Settings → Bots** in Desktop or run these commands.
 
-- [references/agents.md](references/agents.md): creating and configuring agents across machines (`--machine`, `--runtime`, `--model`, `--effort`, `--max-concurrent`, `--desc`, `--instructions`, `--option`, runtime effort levels, permissions).
-- [references/machines.md](references/machines.md): multi-machine topology, exposing the server (`--addr`), pairing new machines (`solax daemon start --server`), approving/revoking machines, and `claude_compatible` runtime forks.
-- [references/projects.md](references/projects.md): local vs managed projects (`~/.solax/projects`), machine affinity rules, `solax project` commands, and the Super Agent workspace (`~/.solax/super`).
-- [references/config.md](references/config.md): `~/.solax/config.yaml`, `~/.solax/credentials.yaml`, environment variables (`SOLAX_HOME`, `SOLAX_SERVER`, `SOLAX_TOKEN`, `SOLAX_LANG`), `solax set`, slash commands (`/new`, `/compact`), and Desktop settings.
+```sh
+solax bot add reviewer --runtime claude --desc "Reviews code"
+solax chat --project demo --bot reviewer
+```
 
-## Natural-language agent creation protocol (any machine)
+## Session permissions
 
-When the user asks in natural language to create an agent on this machine or another machine:
+- In a **project session**, work directly in the project folder. You can delegate work and manage the child tasks and workflow runs of this session.
+- In a **child session**, complete the assigned work directly. Do not delegate, run workflows, or manage other sessions.
 
-1. Run `solax machine list` to get all machines, their approval state, online status, and reported runtimes.
-2. Select the target machine by name or ID. Always pass `--machine <machine>` explicitly so the command never falls back to the Super Agent's own machine by mistake.
-3. Verify the machine is `approved`, `online`, and reports the requested runtime (built-in `claude`, `codex`, `pi`, or a reported `claude_compatible` fork). If not, stop and tell the user what is missing; cite exact setup commands from [references/machines.md](references/machines.md).
-4. Map the user's request to flags (details in [references/agents.md](references/agents.md)):
-   - Use a Unicode name that is unique on the target machine. Quote the name as one shell argument.
-   - `--machine <name-or-id>`: target machine.
-   - `--runtime <runtime>`: runtime reported on that machine.
-   - `--model <model>`: optional model override.
-   - `--effort <level>`: optional reasoning effort supported by that runtime.
-   - `--max-concurrent <n>`: optional concurrency limit (default is `4`).
-   - `--option KEY=VALUE`: optional repeatable runtime options.
-   - `--desc "<text>"`: clear routing description for future task dispatch.
-   - `--instructions "<text>"`: focused role prompt and rules for the worker.
-5. Run `solax agent add ...` immediately. Report the exact agent name, machine, runtime, and configured options back to the user.
+Keep the credentials that the daemon provides. Do not read or replace tokens. Only the user can change Solax settings, machine, bot, or project registrations, and saved workflows. Show the user the setup command or Desktop page when a change is necessary.
+
+## Delegate from a project session
+
+1. Use `solax project list` to check the project machine. For a direct task, find a ready runtime with `solax machine list` and run `solax task send --runtime <runtime> "<prompt>"`. For a bot, use `solax bot list` and run `solax task send <bot-id> "<prompt>"`. Bot names can repeat across machines.
+2. A child on the same machine uses your project by default. For another project, add `--project <project-id>` and choose a target on that machine.
+3. Include the goal, paths, constraints, and checks. Sessions in the same project share files. Keep concurrent edits separate.
+4. Tell the user the task ID. Continue independent work or end your turn. Solax returns the result to this session.
+
+Use `solax task list` and `solax task show <task-id>` to inspect your tasks. Use `solax task reply <task-id> "<text>"` for a follow-up. Add `--steer` to guide a running turn. Use `solax task cancel <task-id>` to stop a child. Read the `solax-workflow` skill for runs that need several steps and user approval.
+
+## Setup references
+
+- [Bots](references/bots.md) covers names, runtimes, models, effort, concurrency, and instructions.
+- [Projects](references/projects.md) covers local folders, managed projects, and machine selection.
+- [Machines](references/machines.md) covers installation, pairing, approval, and Claude-compatible runtimes.
+- [Settings](references/config.md) covers local files, environment variables, slash commands, and Desktop settings.

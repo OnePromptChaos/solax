@@ -43,6 +43,7 @@ func (s *State) TaskNotFound(id string) bool {
 
 func (s *State) UpsertTask(j protocol.Task) {
 	d := &s.data
+	d.indexProjectTask(j)
 	if j.WorkflowID != "" {
 		d.markItem(j.WorkflowID)
 	}
@@ -86,6 +87,7 @@ func (s *State) fetchedTask(id string, e *entry[protocol.Task], j protocol.Task)
 		return
 	}
 	e.set(j)
+	s.data.indexProjectTask(j)
 }
 
 func (s *State) listed(id string) (protocol.Task, bool) {
@@ -120,10 +122,14 @@ func (s *State) activeSessions() map[string]bool {
 }
 
 type TaskAccess struct {
-	ViaSuper  bool
 	CanPrompt bool
 	CanStop   bool
 	CanClose  bool
+}
+
+func userTaskRoot(j protocol.Task) bool {
+	return j.ParentSessionID == "" && j.ChatID == "" && j.WorkflowID == "" &&
+		(j.RequestedBy == "human" || j.RequestedBy == "")
 }
 
 func (s *State) taskRoot(j protocol.Task) string {
@@ -140,8 +146,8 @@ func (s *State) taskRoot(j protocol.Task) string {
 		}
 		return ""
 	}
-	if j.ChatID != "" {
-		return s.publicID("chat", j.ChatID)
+	if parent := s.parentSession(j.ParentSessionID, j.ChatID); parent != "" {
+		return parent
 	}
 	return id
 }
@@ -149,15 +155,25 @@ func (s *State) taskRoot(j protocol.Task) string {
 func (s *State) TaskAccess(j protocol.Task) TaskAccess {
 	id := s.publicID("task", j.ID)
 	obj := s.data.objects[id]
-	if obj.ReadOnly || j.WorkflowID != "" {
+	if obj.ReadOnly || j.WorkflowID != "" || j.RequestedBy == "workflow" {
 		return TaskAccess{}
 	}
 	root := s.taskRoot(j)
-	if root == id && j.RequestedBy != "super" && j.RequestedBy != "workflow" {
+	if root == id {
+		if obj.ParentID != "" || !userTaskRoot(j) {
+			return TaskAccess{}
+		}
 		return TaskAccess{CanPrompt: true, CanStop: true, CanClose: true}
 	}
-	if root != id && (j.ChatID != "" || s.data.objects[root].Kind == "chat") {
-		return TaskAccess{CanPrompt: true, CanStop: s.link != nil && s.link.cancel[id]}
+	parent := obj.ParentID
+	if parent == "" {
+		parent = s.parentSession(j.ParentSessionID, j.ChatID)
 	}
-	return TaskAccess{}
+	if parent != root || s.readOnlySession(root) {
+		return TaskAccess{}
+	}
+	if p := s.data.objects[root]; p.ParentID != "" || p.Kind != "" && p.Kind != "task" {
+		return TaskAccess{}
+	}
+	return TaskAccess{CanPrompt: true, CanStop: s.link != nil && s.link.cancel[id]}
 }

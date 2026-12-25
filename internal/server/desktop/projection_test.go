@@ -28,7 +28,7 @@ func projectionDB(t *testing.T) time.Time {
 			tx.CreateOwner(ctx, "o", at),
 			tx.CreateOwner(ctx, "outside", at),
 			tx.SaveMachine(ctx, model.SaveMachineParams{ID: "machine", OwnerID: "o", State: model.MachineApproved}),
-			tx.SaveAgent(ctx, model.SaveAgentParams{ID: "a", MachineID: "machine", Runtime: protocol.KindClaude}),
+			tx.SaveBot(ctx, model.SaveBotParams{ID: "a", MachineID: "machine", Name: "coder", Runtime: protocol.KindClaude}),
 			tx.SaveProject(ctx, model.SaveProjectParams{ID: "p", OwnerID: "o", Kind: model.SourceLocal, Path: "/code", MachineID: "machine"}),
 		)
 	})
@@ -51,8 +51,9 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 		}
 		return errors.Join(
 			tx.CreateChat(ctx, model.CreateChatParams{OwnerID: "outside", ID: "hidden", UpdatedAt: at, CreatedAt: at}),
-			tx.SaveTask(ctx, model.SaveTaskParams{OwnerID: "o", ID: "private", AgentID: "a", RequestedBy: model.AuthorSuper, ChatID: "c-000", UpdatedAt: at, CreatedAt: at}),
-			tx.SaveTask(ctx, model.SaveTaskParams{OwnerID: "o", ID: "direct", AgentID: "a", ProjectID: "p", Number: 19, RequestedBy: model.AuthorHuman, UpdatedAt: at, CreatedAt: at}),
+			tx.SaveTask(ctx, model.SaveTaskParams{OwnerID: "o", ID: "private", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, RequestedBy: model.AuthorSuper, ChatID: "c-000", UpdatedAt: at, CreatedAt: at}),
+			tx.SaveTask(ctx, model.SaveTaskParams{OwnerID: "o", ID: "direct", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, ProjectID: "p", Number: 19,
+				RequestedBy: model.AuthorHuman, State: model.TaskRunning, UpdatedAt: at, CreatedAt: at.Add(-time.Minute)}),
 		)
 	}); err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 		t.Fatalf("last page = %+v, %v", last, err)
 	}
 	def, ok, err := last.Sessions[1].Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-	if err != nil || !ok || !def.Default || *last.Sessions[1].UpdatedAt != at.Format(time.RFC3339Nano) {
+	if err != nil || !ok || def.Default || !def.ReadOnly || *last.Sessions[1].UpdatedAt != at.Format(time.RFC3339Nano) {
 		t.Errorf("default chat = %+v, %v", def, err)
 	}
 	cwd := acp.AbsolutePath("/code")
@@ -75,7 +76,9 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 		t.Fatalf("filtered = %+v, %v", filtered, err)
 	}
 	obj, ok, err := filtered.Sessions[0].Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-	if err != nil || !ok || obj.Kind != "task" || obj.Code != "T-19" || obj.ID != "direct" || obj.ProjectID != "p" {
+	if err != nil || !ok || obj.Kind != "task" || obj.Code != "T-19" || obj.ID != "direct" || obj.ProjectID != "p" ||
+		obj.TargetKind != protocol.TargetBot || obj.Runtime != protocol.KindClaude || obj.MachineID != "machine" ||
+		obj.BotID != "a" || obj.Bot != "coder" || obj.RequestedBy != "human" || obj.State != "running" || !obj.CreatedAt.Equal(at.Add(-time.Minute)) {
 		t.Errorf("task metadata = %+v, %v", obj, err)
 	}
 	bad := acp.SessionListCursor("not-a-cursor")
@@ -99,7 +102,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 			return err
 		}
 		if err := tx.SaveTask(ctx, model.SaveTaskParams{
-			OwnerID: "o", ID: "t", AgentID: "a", WorkflowID: "w", ChatID: "c", Number: 42,
+			OwnerID: "o", ID: "t", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, WorkflowID: "w", ChatID: "c", Number: 42,
 			RequestedBy: model.AuthorWorkflow, State: model.TaskRunning, UpdatedAt: at, CreatedAt: at,
 		}); err != nil {
 			return err
@@ -136,7 +139,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	}
 	replayed, current := task.association(true), task.association(false)
 	caps, hasCaps := current.Capabilities.Get()
-	if !replayed.State.IsZero() || !replayed.Capabilities.IsZero() || !hasCaps || caps.Cancel == nil || current.State.Or(nil).Tag() != "running" {
+	if !replayed.State.IsZero() || !replayed.Capabilities.IsZero() || !hasCaps || caps.Cancel != nil || !task.ReadOnly || current.State.Or(nil).Tag() != "running" {
 		t.Fatalf("child replay / current = %+v / %+v", replayed, current)
 	}
 	workflow.State, workflow.Result = model.WorkflowDone, `"ready"`
@@ -198,7 +201,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	}
 
 	if err := model.Write.SaveTask(ctx, model.SaveTaskParams{
-		OwnerID: "o", ID: "other", AgentID: "a", ChatID: "c", RequestedBy: model.AuthorSuper, CreatedAt: at, UpdatedAt: at,
+		OwnerID: "o", ID: "other", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, ChatID: "c", RequestedBy: model.AuthorSuper, CreatedAt: at, UpdatedAt: at,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +240,9 @@ func TestPublicRuntimeSequenceAndRollback(t *testing.T) {
 	at := projectionDB(t)
 	if err := model.Atomic(ctx, func(tx *model.Queries) error {
 		return errors.Join(
-			tx.SaveSession(ctx, model.SaveSessionParams{ID: "runtime", TaskID: "t", AgentID: "a", State: protocol.SessionBusy, UpdatedAt: at}),
+			tx.SaveSession(ctx, model.SaveSessionParams{ID: "runtime", TaskID: "t", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, State: protocol.SessionBusy, UpdatedAt: at}),
 			tx.SaveTask(ctx, model.SaveTaskParams{
-				OwnerID: "o", ID: "t", AgentID: "a", SessionID: "runtime", RequestedBy: model.AuthorHuman,
+				OwnerID: "o", ID: "t", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, SessionID: "runtime", RequestedBy: model.AuthorHuman,
 				State: model.TaskRunning, CreatedAt: at, UpdatedAt: at,
 			}),
 			tx.SaveACPPrompt(ctx, model.SaveACPPromptParams{OwnerID: "o", SessionID: "task/t", MessageID: "input", Text: "hello", CreatedAt: at}),
@@ -330,7 +333,7 @@ func TestNativeChatProjection(t *testing.T) {
 	ctx := t.Context()
 	at := projectionDB(t)
 	if err := model.Write.SaveSession(ctx, model.SaveSessionParams{
-		ID: "runtime", AgentID: "a", Live: true, State: protocol.SessionBusy, UpdatedAt: at,
+		ID: "runtime", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, Live: true, State: protocol.SessionBusy, UpdatedAt: at,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +393,7 @@ func TestNativeChatProjection(t *testing.T) {
 		t.Fatalf("chat tree = %+v, %v", nodes, err)
 	}
 	chat, ok, err := nodes[0].Info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-	if err != nil || !ok || !chat.Busy || !chat.Queued {
+	if err != nil || !ok || chat.Busy || chat.Queued || !chat.ReadOnly {
 		t.Fatalf("chat activity = %+v, %v", chat, err)
 	}
 	events := nodes[0].Events
@@ -472,5 +475,39 @@ func TestReportRequiresSameParentAndOwner(t *testing.T) {
 	}
 	if marks, err := model.Read.SnapshotPublicWatermarks(ctx, "o"); err != nil || len(marks) != 2 || marks[0].High != 1 || marks[1].High != 1 {
 		t.Fatalf("watermarks after retry = %+v, %v", marks, err)
+	}
+}
+
+func TestProjectionEmitsUpdatedTaskTitle(t *testing.T) {
+	ctx := t.Context()
+	at := projectionDB(t)
+	task := model.SaveTaskParams{
+		OwnerID: "o", ID: "t-title", TargetKind: protocol.TargetBot, BotID: "a",
+		MachineID: "machine", Runtime: protocol.KindClaude, ProjectID: "p", Number: 7,
+		RequestedBy: model.AuthorHuman, Title: "hello!", State: model.TaskDone,
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := model.Write.SaveTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	node1, err := getSessionNode(ctx, "o", "", "task/t-title")
+	if err != nil || node1.Info.Title == nil || *node1.Info.Title != "hello!" {
+		t.Fatalf("initial node = %+v, %v", node1.Info, err)
+	}
+	task.Title = "Fix WebSocket Reconnect"
+	task.UpdatedAt = at.Add(time.Second)
+	if err := model.Write.SaveTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	node2, err := getSessionNode(ctx, "o", "", "task/t-title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(node1.Info, node2.Info) {
+		t.Fatal("expected sessionNode.Info to change after title update")
+	}
+	u := infoUpdate(node2)
+	if u.Title.Or("") != "Fix WebSocket Reconnect" {
+		t.Fatalf("infoUpdate title = %q, want %q", u.Title.Or(""), "Fix WebSocket Reconnect")
 	}
 }
