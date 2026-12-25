@@ -71,7 +71,7 @@ func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec
 			ui.Icon(icon.Clock).Style(s.Width(12), s.Height(12), s.TextColor(theme.TextMuted), s.NoShrink(true))
 			Chip(locales.StagedQueued(), MarkQuiet)
 		}
-		if spec.ShowFrom && (in.Author == "delegate" || in.Author == "super") {
+		if spec.ShowFrom && in.Author == "delegate" {
 			Chip(locales.ParentSession(), MarkQuiet)
 		}
 		ui.Text(preview).Tooltip(in.Text).Style(

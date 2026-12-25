@@ -48,8 +48,7 @@ type fixture struct {
 func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 	t.Helper()
 	f := &fixture{rem: remote.New(func(fn func()) { fn() })}
-	confirm := &widget.Confirm{}
-	f.p = New(f.rem, confirm, errText, func(loc string) { f.rt.Push(loc) })
+	f.p = New(f.rem, errText, func(loc string) { f.rt.Push(loc) })
 	p, rem := f.p, f.rem
 	rem.OnError = func(err error) { f.errs = append(f.errs, err) }
 	if snap != nil {
@@ -67,7 +66,6 @@ func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 				ui.Text("page " + r.Path())
 			})
 		})
-		confirm.View()
 	}, float32(w), float32(h))
 	return f
 }

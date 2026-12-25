@@ -115,14 +115,5 @@ func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID s
 }
 
 func Effort(b protocol.Bot) string {
-	if b.Effort != "" {
-		return b.Effort
-	}
-	if v, ok := b.Options["effort"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := b.Options["thinking"].(string); ok && v != "" {
-		return v
-	}
-	return ""
+	return b.Effort
 }

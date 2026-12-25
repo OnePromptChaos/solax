@@ -71,7 +71,7 @@ func machineCmd(g *globals) *cobra.Command {
 }
 
 func recallCmd(g *globals) *cobra.Command {
-	kinds := []string{"bot", "machine", "project", "message"}
+	kinds := []string{"bot", "machine", "project"}
 	cmd := &cobra.Command{
 		Use:     "recall",
 		Short:   T("Show an object and related IDs. Select one object type."),

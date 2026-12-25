@@ -114,14 +114,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if e := spec.EffortValue(); e != "" {
-		args = append(args, "--effort", e)
-	}
-	if len(spec.Tools.Allow) > 0 {
-		args = append(args, "--allowedTools", strings.Join(spec.Tools.Allow, ","))
-	}
-	if len(spec.Tools.Deny) > 0 {
-		args = append(args, "--disallowedTools", strings.Join(spec.Tools.Deny, ","))
+	if spec.Effort != "" {
+		args = append(args, "--effort", spec.Effort)
 	}
 	if spec.Plugin != "" {
 		args = append(args, "--plugin-dir", spec.Plugin)
@@ -152,7 +146,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	dec.Mode = mode
 	dec.SessionID = native
 	dec.Run = agent.NewRun()
-	effort := spec.EffortValue()
+	effort := spec.Effort
 	s := &session{
 		ref:                protocol.SessionRef{Kind: d.cfg.Kind, NativeID: native},
 		p:                  p,
@@ -190,9 +184,8 @@ type session struct {
 	em  *proc.Emitter
 	log io.Writer
 
-	writeMu sync.Mutex
-	cfgMu   sync.Mutex
-	bgWG    sync.WaitGroup
+	cfgMu sync.Mutex
+	bgWG  sync.WaitGroup
 
 	mu                 sync.Mutex
 	ref                protocol.SessionRef
@@ -213,8 +206,6 @@ type session struct {
 }
 
 func (s *session) write(v any) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
 	return s.w.Write(v)
 }
 

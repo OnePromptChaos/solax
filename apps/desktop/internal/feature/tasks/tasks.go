@@ -22,7 +22,6 @@ import (
 
 type Page struct {
 	rem        *remote.State
-	confirm    *widget.Confirm
 	errText    func(error) string
 	open       func(loc string)
 	openTab    func(loc string)
@@ -42,9 +41,9 @@ type composerState struct {
 	views   int
 }
 
-func New(rem *remote.State, confirm *widget.Confirm, errText func(error) string, open func(loc string)) *Page {
+func New(rem *remote.State, errText func(error) string, open func(loc string)) *Page {
 	return &Page{
-		rem: rem, confirm: confirm, errText: errText, open: open,
+		rem: rem, errText: errText, open: open,
 		sendTask: rem.SendTask,
 		drafts:   make(map[string]*composerState), stopping: make(map[string]bool),
 		stopSeq: ui.NewSignal(0),
@@ -171,7 +170,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 		})
 	}, func() {
 		widget.WithPanelIf(inPanel, func() {
-			if inPanel && widget.PanelHasBar() {
+			if inPanel {
 				p.panelMetaBar(task)
 			} else {
 				widget.Header(widget.PageSpec{

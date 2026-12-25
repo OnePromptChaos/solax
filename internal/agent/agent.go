@@ -40,15 +40,8 @@ type SessionSpec struct {
 	Effort       string
 	Instructions string
 	Env          map[string]string
-	Tools        ToolPolicy
-	Extensions   []string
 	Plugin       string
 	Options      map[string]any
-}
-
-type ToolPolicy struct {
-	Allow []string
-	Deny  []string
 }
 
 type Probe struct {
@@ -61,7 +54,6 @@ type Probe struct {
 }
 
 type Accepted struct {
-	Emulated  bool
 	Duplicate bool
 	Handled   bool
 }
@@ -80,11 +72,4 @@ func (s SessionSpec) Option(key, def string) string {
 		return v
 	}
 	return def
-}
-
-func (s SessionSpec) EffortValue() string {
-	if s.Effort != "" {
-		return s.Effort
-	}
-	return s.Option("effort", "")
 }

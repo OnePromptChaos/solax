@@ -438,7 +438,7 @@ func (p *Page) sideSession(j protocol.Task, childCount int, expanded *ui.Signal[
 							s.Gap(3), s.Align(s.Center), s.Padding(0, 4), s.Radius(4), s.NoShrink(true),
 							s.Background(theme.Chip),
 						).Children(func() {
-							ui.Icon(icon.Agent).Style(s.Width(9), s.Height(9), s.TextColor(theme.TextFaint))
+							ui.Icon(icon.Bot).Style(s.Width(9), s.Height(9), s.TextColor(theme.TextFaint))
 							ui.Text(text.Count(childCount)).Style(theme.FontSize(10), s.TextColor(theme.TextMuted), s.FontFeatures("tnum"))
 						})
 					}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -41,7 +42,7 @@ func tryCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			drv, err := agent.Find(ds, normalizeRuntime(args[0]))
+			drv, err := agent.Find(ds, protocol.Kind(strings.TrimSpace(args[0])))
 			if err != nil {
 				return err
 			}
@@ -198,7 +199,7 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 
 func childSummary(u acp.SessionUpdateSubagentUpdate) string {
 	obj, _, _ := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
-	parts := []string{first(obj.Code, string(u.SessionID))}
+	parts := []string{cmp.Or(obj.Code, string(u.SessionID))}
 	if state, ok := u.State.Get(); ok {
 		name := state.Tag()
 		switch s := state.(type) {

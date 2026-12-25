@@ -24,7 +24,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
@@ -563,7 +562,7 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 	projectsPage := projects.New(cn.rem, confirm, sh.Open)
 	projectsPage.SetOpenSession(openSession)
 	projectsPage.SetOpenTab(sh.OpenInTab)
-	tasksPage := tasks.New(cn.rem, confirm, shell.ErrorText, sh.Open)
+	tasksPage := tasks.New(cn.rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
 	tasksPage.SetOnOpenTask(recent.recordTask)
 
@@ -744,7 +743,7 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 	projectsPage := projects.New(rem, confirm, sh.Open, store)
 	projectsPage.SetOpenSession(openSession)
 	projectsPage.SetOpenTab(sh.OpenInTab)
-	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	tasksPage := tasks.New(rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
 	tasksPage.SetOnOpenTask(recent.recordTask)
 	filesPage := files.New(rem, sh.Open, sh.OpenInTab, func() (protocol.Project, bool) {
@@ -753,9 +752,9 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 	filesPage.SetOpenPanel(sh.OpenPanel)
 	filesPage.SetCodeQuoteHost(makeCodeQuoteHost(rem, recent, tasksPage, projectsPage, sh, openSession))
 
-	sh.AddSidebarView(shell.SidebarView{
-		ID: "projects", Group: shell.RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(shown func(string) bool) { projectsPage.Sidebar(shown) },
+	sh.SetSidebar(shell.SidebarView{
+		Action: "nav.projects",
+		View:   func(shown func(string) bool) { projectsPage.Sidebar(shown) },
 	})
 	sh.Add(shell.Main, route.Home, func(*ui.Route) { ui.Text("Home") })
 	sh.Add(shell.Main, route.Projects, projectsPage.View)
@@ -946,9 +945,9 @@ func TestVSCodeTopChromeVisual(t *testing.T) {
 	store := local.New("", nil)
 	store.SetProfile("local", srv.URL)
 	sh := shell.New(rem, inbox.New(store), store)
-	sh.AddSidebarView(shell.SidebarView{
-		ID: "projects", Group: shell.RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("solax") },
+	sh.SetSidebar(shell.SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("solax") },
 	})
 	p := files.New(rem, sh.OpenPanel, sh.OpenInTab, func() (protocol.Project, bool) {
 		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}, true

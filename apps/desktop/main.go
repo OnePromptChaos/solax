@@ -124,10 +124,10 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	})
 	sh.Add(shell.Main, route.Home, homePage.View)
 
-	side := activity.New(rem, inb, store, sh.Open)
+	side := activity.New(rem, inb, sh.Open)
 	cn.onSwitch(side.Reset)
 
-	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
+	tasksPage := tasks.New(rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
 	tasksPage.SetOnOpenTask(recent.recordTask)
 	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
@@ -168,12 +168,9 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.Handle("changes.toggle", func() { sh.TogglePanelRoute(route.Changes) })
 	cn.onSwitch(filesPage.Reset)
 
-	sh.AddSidebarView(shell.SidebarView{
-		ID:       "projects",
-		Group:    shell.RailWork,
+	sh.SetSidebar(shell.SidebarView{
 		Action:   "nav.projects",
 		Path:     route.Projects,
-		Icon:     icon.NavProjects,
 		Subtitle: projectsPage.SidebarSubtitle,
 		Actions:  projectsPage.SidebarActions,
 		View: func(shown func(loc string) bool) {
@@ -181,7 +178,6 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 			projectsPage.Sidebar(shown)
 		},
 	})
-	sh.SetDefaultView("projects")
 	sh.Handle("session.new", newSession)
 	sh.OnNewTab(newSession)
 

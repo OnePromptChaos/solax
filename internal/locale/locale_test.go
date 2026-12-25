@@ -64,7 +64,7 @@ func TestCLIMessagesTranslated(t *testing.T) {
 			}
 			check := func(msg string) {
 				n++
-				if !Has(msg) {
+				if !has(msg) {
 					t.Errorf("%s: no translation of %q", filepath.Base(f), msg)
 				}
 			}

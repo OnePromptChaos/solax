@@ -177,10 +177,10 @@ func (s Service) Stop(ctx context.Context) error {
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
-	return s.WaitExit(ctx, pid)
+	return s.waitExit(ctx, pid)
 }
 
-func (s Service) WaitExit(ctx context.Context, pid int) error {
+func (s Service) waitExit(ctx context.Context, pid int) error {
 	ctx, cancel := context.WithTimeout(ctx, s.wait())
 	defer cancel()
 	tick := time.NewTicker(poll)
@@ -203,17 +203,19 @@ func Tail(ctx context.Context, path string, w io.Writer, follow bool) error {
 		return err
 	}
 	defer f.Close()
+	if _, err := io.Copy(w, f); err != nil || !follow {
+		return err
+	}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
 	for {
-		if _, err := io.Copy(w, f); err != nil {
-			return err
-		}
-		if !follow {
-			return nil
-		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(500 * time.Millisecond):
+		case <-tick.C:
+		}
+		if _, err := io.Copy(w, f); err != nil {
+			return err
 		}
 	}
 }

@@ -17,7 +17,7 @@ func TestComposerContextResize(t *testing.T) {
 	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
 	const initial = "Check the draft"
 	draft := ui.NewSignal(initial)
-	info := ComposerContext{AgentIcon: icon.Agent, Agent: "coder", Project: "codes", Machine: "build-machine-01.example.org"}
+	info := ComposerContext{AgentIcon: icon.Bot, Agent: "coder", Project: "codes", Machine: "build-machine-01.example.org"}
 	model := ui.NewSignal(RuntimeModel{Runtime: protocol.KindPi, Model: "zai/glm-5.4"})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {

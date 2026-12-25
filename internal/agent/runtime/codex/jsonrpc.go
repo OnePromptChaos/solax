@@ -21,7 +21,7 @@ type rpcError struct {
 
 func (e *rpcError) Error() string { return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message) }
 
-var errPeerClosed = errors.New("framing: rpc peer closed")
+var errPeerClosed = errors.New("codex: rpc peer closed")
 
 type peer struct {
 	r *framing.Reader

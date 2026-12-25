@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
@@ -23,43 +22,15 @@ const (
 	Detail
 )
 
-type RailGroup int
-
-const (
-	RailWork RailGroup = iota
-	RailSetup
-)
-
-type Badge struct {
-	Count int
-	Dot   bool
-	Mark  widget.Mark
-}
-
 type SidebarView struct {
-	ID       string
-	Group    RailGroup
 	Action   string
 	Path     string
-	Icon     *ui.SVG
-	Badge    func() Badge
 	Subtitle func() string
 	Actions  func()
 	View     func(shown func(loc string) bool)
-	Dock     func(shown func(loc string) bool)
-	OnSelect func()
 }
 
 type Page func(r *ui.Route)
-
-type Section func(shown func(loc string) bool)
-
-type NavItem struct {
-	Path   string
-	Action string
-	Icon   *ui.SVG
-	Status func()
-}
 
 type page struct {
 	pane    Pane
@@ -110,14 +81,11 @@ type Shell struct {
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
 	editorRatio   *ui.Signal[float32]
-	activeView    *ui.Signal[string]
 	lang          string
 	langSig       *ui.Signal[string]
 
 	pages    []page
-	views    []SidebarView
-	nav      []NavItem
-	sections []Section
+	sidebar  *SidebarView
 	overlays []func()
 	handlers map[string]func()
 	edges    []func(loc string)
@@ -151,7 +119,6 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
 		editorRatio:   ui.NewSignal(l.EditorRatio),
-		activeView:    ui.NewSignal(l.ActiveView),
 		langSig:       ui.NewSignal(""),
 		handlers:      map[string]func(){},
 		sendNote:      func(string, string, string) {},
@@ -212,42 +179,17 @@ func (sh *Shell) Add(pane Pane, pattern string, view Page) {
 	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
 }
 
-func (sh *Shell) AddSidebarView(v SidebarView) {
-	sh.views = append(sh.views, v)
-	if sh.activeView.Peek() == "" {
-		sh.activeView.Set(v.ID)
-	}
+func (sh *Shell) SetSidebar(v SidebarView) {
+	sh.sidebar = &v
 	if v.Action != "" {
-		id, path := v.ID, v.Path
+		path := v.Path
 		sh.Handle(v.Action, func() {
-			sh.ShowView(id)
+			sh.look.SidebarHidden = false
+			sh.saveLook()
 			if path != "" {
 				sh.Open(path)
 			}
 		})
-	}
-}
-
-func (sh *Shell) SetDefaultView(id string) {
-	if sh.look.ActiveView == "" {
-		sh.activeView.Set(id)
-	}
-}
-
-func (sh *Shell) ActiveView() string { return sh.activeView.Peek() }
-
-func (sh *Shell) ShowView(id string) {
-	v, ok := sh.lookupView(id)
-	if !ok {
-		return
-	}
-	changed := sh.activeView.Peek() != id
-	sh.look.ActiveView = id
-	sh.look.SidebarHidden = false
-	sh.activeView.Set(id)
-	sh.saveLook()
-	if changed && v.OnSelect != nil {
-		v.OnSelect()
 	}
 }
 
@@ -312,32 +254,6 @@ func (sh *Shell) TogglePanelRoute(loc string) {
 	}
 	sh.panel.open(loc)
 }
-
-func (sh *Shell) lookupView(id string) (SidebarView, bool) {
-	for _, v := range sh.views {
-		if v.ID == id {
-			return v, true
-		}
-	}
-	return SidebarView{}, false
-}
-
-func (sh *Shell) findView(id string) (SidebarView, bool) {
-	if v, ok := sh.lookupView(id); ok {
-		return v, true
-	}
-	if len(sh.views) > 0 {
-		return sh.views[0], true
-	}
-	return SidebarView{}, false
-}
-
-func (sh *Shell) AddNav(n NavItem) {
-	sh.nav = append(sh.nav, n)
-	sh.Handle(n.Action, func() { sh.Open(n.Path) })
-}
-
-func (sh *Shell) AddSection(sec Section) { sh.sections = append(sh.sections, sec) }
 
 func (sh *Shell) AddOverlay(view func()) { sh.overlays = append(sh.overlays, view) }
 

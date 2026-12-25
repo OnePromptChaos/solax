@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -1050,5 +1049,3 @@ func bpGhostNode(title, detail string, x, y float32) {
 		})
 	})
 }
-
-var _ = math.Abs

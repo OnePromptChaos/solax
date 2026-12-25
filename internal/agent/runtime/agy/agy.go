@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -164,8 +163,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		return nil, err
 	}
 	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, dec.Commands())...)
-	if e := spec.EffortValue(); e != "" {
-		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(spec.Model, e)))
+	if spec.Effort != "" {
+		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(spec.Model, spec.Effort)))
 	}
 	if resumeID != "" {
 		s.startTitleLookupLocked(resumeID)
@@ -251,16 +250,6 @@ func buildArgsWithCatalog(spec agent.SessionSpec, cat agyModelCatalog, roleDir, 
 		"showTips":             false,
 		"showFeedbackSurvey":   false,
 	}
-	if len(spec.Tools.Allow) > 0 || len(spec.Tools.Deny) > 0 {
-		perms := map[string]any{}
-		if len(spec.Tools.Allow) > 0 {
-			perms["allow"] = spec.Tools.Allow
-		}
-		if len(spec.Tools.Deny) > 0 {
-			perms["deny"] = spec.Tools.Deny
-		}
-		settings["permissions"] = perms
-	}
 	sb, err := json.Marshal(settings)
 	if err != nil {
 		return nil, err
@@ -274,7 +263,7 @@ func buildArgsWithCatalog(spec agent.SessionSpec, cat agyModelCatalog, roleDir, 
 	if resumeID != "" {
 		args = append(args, "--conversation", resumeID)
 	}
-	launchModel, launchEffort := cat.resolveLaunch(spec.Model, spec.EffortValue())
+	launchModel, launchEffort := cat.resolveLaunch(spec.Model, spec.Effort)
 	if launchModel != "" {
 		args = append(args, "--model", launchModel)
 	}
@@ -433,11 +422,6 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		s.spec.Model = value
 	case string(protocol.ConfigEffort):
 		s.spec.Effort = value
-		if s.spec.Options != nil {
-			opts := maps.Clone(s.spec.Options)
-			delete(opts, "effort")
-			s.spec.Options = opts
-		}
 	default:
 		return agent.SessionConfig{}, fmt.Errorf("agy: %w: unsupported config option %q", errs.ErrInvalid, configID)
 	}
@@ -448,7 +432,7 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 			s.recycleLocked(ctx)
 		}
 	}
-	cfg := agent.SessionConfig{Model: s.spec.Model, Effort: s.spec.EffortValue()}
+	cfg := agent.SessionConfig{Model: s.spec.Model, Effort: s.spec.Effort}
 	if cfg.Model != "" || cfg.Effort != "" {
 		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(cfg.Model, cfg.Effort)))
 	}

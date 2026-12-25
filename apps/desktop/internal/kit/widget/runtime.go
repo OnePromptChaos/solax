@@ -105,11 +105,6 @@ func (m RuntimeModel) label() modelLabel {
 	return modelLabel{name: m.name(), effort: m.Effort, showEffort: m.Effort != ""}
 }
 
-func ModelChip(get func() RuntimeModel) {
-	m := ui.NewMemo(get)
-	modelChip(m, func() modelLabel { return m.Get().label() })
-}
-
 func modelChip(m *ui.Memo[RuntimeModel], label func() modelLabel) {
 	ui.Show(func() bool { return m.Get() != RuntimeModel{} }, func() {
 		ui.Row().Key("runtime-model").Tooltip(func() string { return m.Get().Tip() }).Style(

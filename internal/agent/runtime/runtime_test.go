@@ -11,8 +11,8 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestAllClaudeCompatible(t *testing.T) {
-	ds, err := All("", "mycc", "/opt/tools/other-cc")
+func TestBuildClaudeCompatible(t *testing.T) {
+	ds, err := Build(Options{Runtimes: localconfig.Runtimes{ClaudeCompatible: []string{"mycc", "/opt/tools/other-cc"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,27 +29,10 @@ func TestAllClaudeCompatible(t *testing.T) {
 			t.Fatalf("kinds = %v, want %v", kinds, want)
 		}
 	}
-	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"/x/agy"}, {"mycc", "/y/mycc"}} {
-		if _, err := All("", bad...); err == nil {
-			t.Errorf("All(%q) has no error", bad)
+	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"/x/agy"}, {"claude"}, {"/opt/real/claude"}, {"mycc", "/y/mycc"}} {
+		if _, err := Build(Options{Runtimes: localconfig.Runtimes{ClaudeCompatible: bad}}); err == nil {
+			t.Errorf("Build(%q) has no error", bad)
 		}
-	}
-}
-
-func TestAllBuiltinBinary(t *testing.T) {
-	ds, err := All("", "/opt/real/claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := len(ds); n != len(protocol.BuiltinKinds) {
-		t.Fatalf("%d runtimes, want the %d built-ins", n, len(protocol.BuiltinKinds))
-	}
-	d, err := agent.Find(ds, protocol.KindClaude)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fp := d.(interface{ Fingerprint() string }).Fingerprint(); !strings.HasPrefix(fp, "/opt/real/claude:") {
-		t.Fatalf("claude fingerprint = %q, want the configured path", fp)
 	}
 }
 

@@ -100,16 +100,8 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if t := spec.EffortValue(); t != "" {
-		args = append(args, "--thinking", t)
-	} else if t := spec.Option("thinking", ""); t != "" {
-		args = append(args, "--thinking", t)
-	}
-	if len(spec.Tools.Allow) > 0 {
-		args = append(args, "--tools", strings.Join(spec.Tools.Allow, ","))
-	}
-	if len(spec.Tools.Deny) > 0 {
-		args = append(args, "--exclude-tools", strings.Join(spec.Tools.Deny, ","))
+	if spec.Effort != "" {
+		args = append(args, "--thinking", spec.Effort)
 	}
 	if spec.Instructions != "" {
 		f, ok, err := dir.WriteFile("prompt.md", spec.Instructions)
@@ -120,9 +112,6 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 			f = spec.Instructions
 		}
 		args = append(args, "--append-system-prompt", f)
-	}
-	for _, e := range spec.Extensions {
-		args = append(args, "-e", e)
 	}
 	if spec.Plugin != "" {
 		args = append(args, "-e", spec.Plugin)
@@ -156,7 +145,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 		}
 		provider = st.Model.Provider
 	}
-	effort := cmp.Or(st.ThinkingLevel, spec.EffortValue(), spec.Option("thinking", ""))
+	effort := cmp.Or(st.ThinkingLevel, spec.Effort)
 	cmds := s.getCommands(hctx)
 	s.mu.Lock()
 	s.ref = ref
@@ -165,7 +154,7 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	if spec.Model == "" {
 		s.defaultModel, s.defaultProvider = model, provider
 	}
-	if spec.EffortValue() == "" && spec.Option("thinking", "") == "" {
+	if spec.Effort == "" {
 		s.defaultEffort = effort
 	}
 	if s.defaultModel == "" || s.defaultProvider == "" || s.defaultEffort == "" {
@@ -665,10 +654,6 @@ type piSettings struct {
 	DefaultProvider      string `json:"defaultProvider"`
 	DefaultModel         string `json:"defaultModel"`
 	DefaultThinkingLevel string `json:"defaultThinkingLevel"`
-}
-
-func readPiDefaults(env map[string]string) (provider, model, effort string) {
-	return readPiDefaultsEnv(proc.Env{}, env)
 }
 
 func readPiDefaultsEnv(base proc.Env, env map[string]string) (provider, model, effort string) {

@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -233,35 +232,6 @@ func TestConfirm(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestHeaderChrome(t *testing.T) {
-	t.Cleanup(func() { SetChrome(Chrome{}) })
-	toggles := 0
-	shown := ui.NewSignal(float32(1))
-	SetChrome(Chrome{SidebarShown: shown.Get, ToggleSidebar: func() { toggles++ }})
-	view := func() {
-		Header(PageSpec{Title: "Tasks", Sub: "3 tasks"})
-	}
-	tt := ui.NewTester(view, 800, 200)
-	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
-	tt.Frame()
-	show := text.Tip(locales.ShowSidebar(), "sidebar.toggle")
-	open, _ := tt.Find("Tasks")
-	if err := tt.Click(show); err == nil || toggles != 0 {
-		t.Fatalf("an open sidebar shows %q: toggles %d", show, toggles)
-	}
-
-	shown.Set(0.2)
-	tt.Frame()
-	closed, _ := tt.Find("Tasks")
-	if closed.X <= open.X+78-Gutter {
-		t.Fatalf("the title does not make room for the window buttons: %v, then %v", open, closed)
-	}
-	if err := tt.Click(show); err != nil || toggles != 1 {
-		t.Fatalf("click %q: err %v, toggles %d", show, err, toggles)
-	}
-	checkClean(t, tt)
-}
-
 func TestMissing(t *testing.T) {
 	var opened []string
 	open := func(loc string) { opened = append(opened, loc) }
@@ -306,63 +276,10 @@ func TestMissing(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestPanelChrome(t *testing.T) {
-	t.Cleanup(func() { SetChrome(Chrome{}) })
-	panel := ui.NewRouter(route.Workflow("wfl_1"))
-	panel.Transition = ui.PageNone
-	wide, closed, shown := 0, 0, 0
-	panelOpen := ui.NewSignal(true)
-	SetChrome(Chrome{
-		SidebarShown: func() float32 { return 1 },
-		Panel:        panel,
-		PanelShown:   panelOpen.Get,
-		ShowPanel:    func() { shown++ },
-		WidenPanel:   func() { wide++ },
-		ClosePanel:   func() { closed++; panelOpen.Set(false) },
-	})
-	view := func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Grow(1)).Children(func() { Header(PageSpec{Title: "Solax"}) })
-			ui.Column().Style(s.Width(400)).Children(func() {
-				panel.View(func(r *ui.Route) {
-					WithPanel(func() {
-						Header(PageSpec{Title: "page " + r.Path()})
-					})
-				})
-			})
-		})
-	}
-	tt := ui.NewTester(view, 1000, 200)
-	back := locales.ActionBack()
-	closeTip := text.Tip(locales.ClosePanel(), "panel.toggle")
-	if tt.HasText(back) || !tt.HasText("page "+route.Workflow("wfl_1")) {
-		t.Fatalf("a new panel shows %q: %q", back, tt.Texts())
-	}
-	if _, ok := tt.Find(closeTip); !ok {
-		t.Fatalf("no close button: %q", tt.Texts())
-	}
-	panel.Push(route.Task("tsk_1"))
-	tt.Frame()
-	if err := tt.Click(back); err != nil || panel.Location() != route.Workflow("wfl_1") {
-		t.Fatalf("back in the panel opened %q: %v", panel.Location(), err)
-	}
-	if err := tt.Click(locales.WidenPanel()); err != nil || wide != 1 {
-		t.Fatalf("widen: %v, %d", err, wide)
-	}
-	if err := tt.Click(closeTip); err != nil || closed != 1 {
-		t.Fatalf("close: %v, %d", err, closed)
-	}
-	tt.Frame()
-	if err := tt.Click(text.Tip(locales.ShowPanel(), "panel.toggle")); err != nil || shown != 1 {
-		t.Fatalf("show: %v, %d", err, shown)
-	}
-	checkClean(t, tt)
-}
-
 func TestPendingTray(t *testing.T) {
 	var steered, cancelled []string
 	inputs := []protocol.PendingInput{
-		{ID: "in_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+		{ID: "in_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "delegate", Text: "focus BiuBot"},
 		{ID: "in_2", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "human", Text: "check callback"},
 	}
 	spec := PendingSpec{

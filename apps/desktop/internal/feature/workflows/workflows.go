@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -93,35 +92,6 @@ func (p *Page) Entered(loc string) {
 func (p *Page) setView(v string) {
 	p.view.Set(v)
 	p.store.Write(prefsSection, prefs{WorkflowView: v})
-}
-
-type stat struct {
-	live int
-	asks bool
-}
-
-func (p *Page) Status() {
-	rev := widget.Track(p.rem)
-	st := ui.NewMemo(func() stat {
-		_ = rev.Get()
-		var out stat
-		for _, w := range p.rem.Workflows().Runs {
-			if w.State.Active() {
-				out.live++
-			}
-			out.asks = out.asks || w.State == protocol.WorkflowWaiting || w.State == protocol.WorkflowPending
-		}
-		return out
-	})
-	ui.Show(func() bool { return st.Get().asks }, func() {
-		widget.StatusIcon("waiting", false, 12)
-	}, func() {
-		ui.Show(func() bool { return st.Get().live > 0 }, func() {
-			ui.Text(func() string { return text.Count(st.Get().live) }).Style(
-				theme.FontSize(12), s.TextColor(theme.TextFaint), s.FontFeatures("tnum"),
-			)
-		})
-	})
 }
 
 func (p *Page) List(r *ui.Route) {
@@ -411,18 +381,6 @@ func (p *Page) savedDetail(ref string, rev *ui.Signal[uint64], rt *ui.Router) {
 
 func (p *Page) startSavedWithArgs(name string, args json.RawMessage) {
 	req := protocol.StartWorkflowRequest{Name: name, Args: args}
-	p.start(req)
-}
-
-func (p *Page) startSaved(name string) {
-	req := protocol.StartWorkflowRequest{Name: name}
-	if a := strings.TrimSpace(p.args.Peek()); a != "" {
-		if !json.Valid([]byte(a)) {
-			p.report(locales.WorkflowArgsInvalid())
-			return
-		}
-		req.Args = json.RawMessage(a)
-	}
 	p.start(req)
 }
 

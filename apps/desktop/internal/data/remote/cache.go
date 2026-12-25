@@ -17,8 +17,6 @@ type guard struct {
 
 func (g *guard) due() bool { return !g.loading && (g.dirty || (!g.loaded && !g.failed)) }
 
-func (g *guard) inSync() bool { return g.loaded && !g.dirty && !g.loading && !g.failed }
-
 func (g *guard) start() { g.dirty, g.loading, g.failed = false, true, false }
 
 func (g *guard) finish() { g.loading, g.loaded = false, true }

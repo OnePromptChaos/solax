@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/svc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -59,24 +58,7 @@ func (d *Daemon) controlHandler() http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	})
-	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-		go d.stop()
-	})
-	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
-		_ = svc.Tail(r.Context(), d.paths.Log(), flushWriter{w}, r.URL.Query().Get("follow") == "1")
-	})
 	return mux
-}
-
-type flushWriter struct{ w http.ResponseWriter }
-
-func (f flushWriter) Write(b []byte) (int, error) {
-	n, err := f.w.Write(b)
-	if fl, ok := f.w.(http.Flusher); ok {
-		fl.Flush()
-	}
-	return n, err
 }
 
 type Client struct {
@@ -124,27 +106,5 @@ func (c *Client) Reload(ctx context.Context) error {
 	if err == nil {
 		res.Body.Close()
 	}
-	return err
-}
-
-func (c *Client) Stop(ctx context.Context) error {
-	res, err := c.do(ctx, http.MethodPost, "/stop")
-	if err == nil {
-		res.Body.Close()
-	}
-	return err
-}
-
-func (c *Client) Logs(ctx context.Context, w io.Writer, follow bool) error {
-	q := ""
-	if follow {
-		q = "?follow=1"
-	}
-	res, err := c.do(ctx, http.MethodGet, "/logs"+q)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	_, err = io.Copy(w, res.Body)
 	return err
 }

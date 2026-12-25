@@ -158,7 +158,7 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 
 			rawTarget := strings.TrimSpace(args[0])
-			kind := string(normalizeRuntime(rawTarget))
+			kind := rawTarget
 			if !localconfig.ValidRuntimeName(kind) {
 				return fmt.Errorf(T("invalid runtime name %q"), rawTarget)
 			}

@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
@@ -65,12 +64,9 @@ func ShowPage(p PageSpec, body func()) {
 		})
 		return
 	}
-	hasTop := chrome.Peek().HasTopBar
-	if !hasTop || p.Parent != "" {
+	if p.Parent != "" {
 		bar(false, func() {
-			if p.Parent != "" {
-				crumb(p.Parent, p.ToParent)
-			}
+			crumb(p.Parent, p.ToParent)
 			ui.Spacer()
 		})
 	}
@@ -78,9 +74,9 @@ func ShowPage(p PageSpec, body func()) {
 	if p.Float != nil {
 		bottom = 88
 	}
-	topPad := float32(4)
-	if hasTop && p.Parent == "" {
-		topPad = 18
+	topPad := float32(18)
+	if p.Parent != "" {
+		topPad = 4
 	}
 	ui.ScrollView().Key("page").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Justify(s.Center), s.Padding(topPad, Gutter, bottom, Gutter)).Children(func() {
@@ -211,125 +207,13 @@ func Header(p PageSpec) {
 }
 
 func bar(panel bool, body func()) {
-	c := ui.Current()
-	tb := c.TitleBar()
-	hasTop := func() bool { return currentChrome().HasTopBar }
-	panelHasBar := func() bool { return panel && currentChrome().PanelHasBar }
-	hasBack := func() bool {
-		if panelHasBar() {
-			return false
-		}
-		ch := currentChrome()
-		return panel && ch.Panel != nil && ch.Panel.CanGoBack()
+	rowStyle := s.Of(s.Height(WorkbenchBar), s.Padding(0, 10, 0, Gutter))
+	if panel {
+		rowStyle = s.Of(s.Height(32), s.Padding(4, 12, 0, 14))
 	}
-	showSidebarBtn := func() bool {
-		if panel || hasTop() {
-			return false
-		}
-		ch := currentChrome()
-		if ch.SidebarShown == nil {
-			return false
-		}
-		return ch.SidebarShown() < 0.5
-	}
-	row := ui.Row().Key("header")
-	if !chrome.Peek().HasTopBar {
-		row.DragWindow()
-	}
-	row.Style(
-		s.NoShrink(true), s.Gap(8), s.Align(s.Center),
-		s.Dynamic(func() s.Attr {
-			if panelHasBar() {
-				return s.Of(s.Height(32), s.Padding(4, 12, 0, 14))
-			}
-			h := float32(HeaderH)
-			left := float32(Gutter)
-			if hasTop() {
-				h = WorkbenchBar
-			}
-			switch {
-			case hasBack():
-				left = 8
-			case panel:
-				left = 14
-			}
-			return s.Of(s.Height(h), s.Padding(0, 10, 0, left))
-		}),
-	).Children(func() {
-		ui.Show(hasBack, func() {
-			IconButton(icon.Back, locales.ActionBack(), func() {
-				if ch := chrome.Peek(); ch.Panel != nil {
-					ch.Panel.Back()
-				}
-			})
-		}, func() {
-			ui.Show(showSidebarBtn, func() {
-				ui.Show(func() bool { return tb.Get().Left > 0 }, func() {
-					ui.Box().Style(s.NoShrink(true), s.Width(func() s.Length {
-						return s.Px(max(tb.Get().Left-Gutter, 0))
-					}))
-				})
-				ui.Show(func() bool { return currentChrome().ToggleSidebar != nil }, func() {
-					IconButton(icon.Sidebar, text.Tip(locales.ShowSidebar(), "sidebar.toggle"), func() {
-						if fn := chrome.Peek().ToggleSidebar; fn != nil {
-							fn()
-						}
-					})
-				})
-			})
-		})
-		body()
-		if panel {
-			ui.Show(func() bool { return !panelHasBar() }, func() {
-				ui.Show(func() bool { return currentChrome().PromotePanel != nil }, func() {
-					IconButton(icon.Promote, locales.PromoteToTab(), func() {
-						if fn := chrome.Peek().PromotePanel; fn != nil {
-							fn()
-						}
-					})
-				})
-				ui.Show(func() bool { return currentChrome().WidenPanel != nil }, func() {
-					IconButtonDynamic(func() *ui.SVG {
-						if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
-							return icon.Narrow
-						}
-						return icon.Widen
-					}, func() string {
-						if ch := currentChrome(); ch.PanelWide != nil && ch.PanelWide() {
-							return locales.NarrowPanel()
-						}
-						return locales.WidenPanel()
-					}, func() {
-						if fn := chrome.Peek().WidenPanel; fn != nil {
-							fn()
-						}
-					})
-				})
-				ui.Show(func() bool { return currentChrome().ClosePanel != nil }, func() {
-					IconButton(icon.Close, text.Tip(locales.ClosePanel(), "panel.toggle"), func() {
-						if fn := chrome.Peek().ClosePanel; fn != nil {
-							fn()
-						}
-					})
-				})
-			})
-		} else {
-			ui.Show(func() bool {
-				ch := currentChrome()
-				if ch.HasTopBar {
-					return false
-				}
-				shown := ch.PanelShown != nil && ch.PanelShown()
-				return !shown && ch.ShowPanel != nil
-			}, func() {
-				IconButton(icon.Panel, text.Tip(locales.ShowPanel(), "panel.toggle"), func() {
-					if fn := chrome.Peek().ShowPanel; fn != nil {
-						fn()
-					}
-				})
-			})
-		}
-	})
+	ui.Row().Key("header").Style(
+		s.NoShrink(true), s.Gap(8), s.Align(s.Center), rowStyle,
+	).Children(body)
 }
 
 type SectionSpec struct {

@@ -339,7 +339,7 @@ func TestDirectProjectSession(t *testing.T) {
 func TestDirectProjectSessionWithInitialModelAndEffort(t *testing.T) {
 	ctx := t.Context()
 	r := newRig(t, func(_ *rig, spec agent.SessionSpec, text string) string {
-		return spec.Model + ":" + spec.EffortValue() + ":" + text
+		return spec.Model + ":" + spec.Effort + ":" + text
 	})
 	p, err := r.client.CreateProject(ctx, protocol.CreateProjectRequest{Name: "app", Machine: "mac", Path: t.TempDir()})
 	if err != nil {
@@ -371,7 +371,7 @@ func TestDirectProjectSessionWithInitialModelAndEffort(t *testing.T) {
 		return err == nil && got.State == protocol.TaskDone && got.Result == "claude-opus-5-5:xhigh:hello"
 	})
 	starts := r.fake.Starts()
-	if len(starts) != 1 || starts[0].Model != "claude-opus-5-5" || starts[0].EffortValue() != "xhigh" {
+	if len(starts) != 1 || starts[0].Model != "claude-opus-5-5" || starts[0].Effort != "xhigh" {
 		t.Fatalf("starts = %+v, want model=claude-opus-5-5 effort=xhigh", starts)
 	}
 }

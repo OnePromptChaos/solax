@@ -9,21 +9,9 @@ import (
 )
 
 func NewWebSocket(ws *websocket.Conn) *Peer {
-	return NewWebSocketWithDeadline(ws, nil)
-}
-
-func NewWebSocketWithDeadline(ws *websocket.Conn, readTimeout func() time.Duration) *Peer {
 	ws.SetReadLimit(maxFrameSize)
 	return newPeer(func(ctx context.Context) ([]byte, error) {
-		readCtx := ctx
-		var cancel context.CancelFunc
-		if readTimeout != nil {
-			if d := readTimeout(); d > 0 {
-				readCtx, cancel = context.WithTimeout(ctx, d)
-				defer cancel()
-			}
-		}
-		kind, data, err := ws.Read(readCtx)
+		kind, data, err := ws.Read(ctx)
 		if err == nil && kind != websocket.MessageText {
 			return nil, errors.New("expected an ACP text frame")
 		}

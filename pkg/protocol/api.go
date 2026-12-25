@@ -57,10 +57,8 @@ type DirectoryEntry struct {
 }
 
 type DirectoryList struct {
-	Names     []string         `json:"names"`
-	Entries   []DirectoryEntry `json:"entries"`
-	HasMore   bool             `json:"has_more"`
-	Truncated bool             `json:"truncated"`
+	Entries []DirectoryEntry `json:"entries"`
+	HasMore bool             `json:"has_more"`
 }
 
 type FileReadRequest struct {

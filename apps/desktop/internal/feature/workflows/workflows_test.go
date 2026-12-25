@@ -157,23 +157,6 @@ func TestPushes(t *testing.T) {
 	f.want(t, "Fix the auth bug", "Update the docs", locales.WorkflowAsks())
 }
 
-func TestStatus(t *testing.T) {
-	rem := remote.New(func(fn func()) { fn() })
-	p := New(rem, local.New("", nil), &widget.Confirm{}, errText, func(string) {}, nil)
-	rem.Seed(remote.Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
-		{ID: "wfl_1", State: "running"}, {ID: "wfl_2", State: "running"}, {ID: "wfl_3", State: "done"},
-	}}})
-	tt := ui.NewTester(func() { ui.Row().Children(func() { p.Status() }) }, 200, 40)
-	if !tt.HasText("2") {
-		t.Fatalf("no live count: %q", tt.Texts())
-	}
-	rem.UpsertWorkflow(protocol.Workflow{ID: "wfl_4", State: "waiting"})
-	tt.Frame()
-	if tt.HasText("2") {
-		t.Fatalf("a waiting run shows the live count: %q", tt.Texts())
-	}
-}
-
 func TestRun(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.want(t,
@@ -276,17 +259,6 @@ func TestSavedWorkflow(t *testing.T) {
 	f.click(t, locales.WorkflowRun())
 	if len(f.reports) != 0 || len(f.errs) != 1 || !errors.Is(f.errs[0], remote.ErrNoClient) || f.p.busy.Peek() || f.rt.Location() != loc {
 		t.Fatalf("default launch: reports %q errors %v busy %v at %q", f.reports, f.errs, f.p.busy.Peek(), f.rt.Location())
-	}
-}
-
-func TestPendingWorkflowSidebar(t *testing.T) {
-	snap := remote.Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
-		{ID: "wfl_pending", Title: "Review plan", State: protocol.WorkflowPending},
-	}}}
-	f := open(t, local.New("", nil), snap, route.Workflows)
-	tt := ui.NewTester(func() { f.p.Sidebar(func(string) bool { return false }) }, 280, 600)
-	if !f.p.SidebarWaiting() || !tt.HasText(locales.TagReview()) {
-		t.Fatalf("missing workflow review in the sidebar: %q", tt.Texts())
 	}
 }
 

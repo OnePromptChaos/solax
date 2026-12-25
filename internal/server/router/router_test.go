@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -92,7 +91,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 	previousGitStatus := service.GitStatus
 	previousGitDiff := service.GitDiff
 	service.ListDirectories = func(context.Context, string, protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-		return protocol.DirectoryList{Names: []string{"solax", "orca"}}, nil
+		return protocol.DirectoryList{Entries: []protocol.DirectoryEntry{{Name: "solax", IsDirectory: true}, {Name: "orca", IsDirectory: true}}}, nil
 	}
 	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
 		return protocol.FileReadResult{AbsolutePath: "/home/user/README.md", Kind: "text", Content: "hello", NextOffset: 0}, nil
@@ -109,7 +108,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		service.GitStatus = previousGitStatus
 		service.GitDiff = previousGitDiff
 	}()
-	if dirs, err := c.MachineDirectories(ctx, reg.MachineID, protocol.DirectoryRequest{Path: "~/codes"}); err != nil || !slices.Equal(dirs.Names, []string{"solax", "orca"}) {
+	if dirs, err := c.MachineDirectories(ctx, reg.MachineID, protocol.DirectoryRequest{Path: "~/codes"}); err != nil || len(dirs.Entries) != 2 || dirs.Entries[0].Name != "solax" || dirs.Entries[1].Name != "orca" {
 		t.Fatalf("machine directories = %+v, %v", dirs, err)
 	}
 	if file, err := c.MachineFile(ctx, reg.MachineID, protocol.FileReadRequest{Path: "~/README.md", Length: 512}); err != nil || file.Content != "hello" || file.Kind != "text" {

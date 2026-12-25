@@ -16,7 +16,7 @@ func TestRecallByType(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(obj)
 	})
 	useTestServer(t, mux, "test")
-	for _, kind := range []string{"bot", "machine", "project", "message"} {
+	for _, kind := range []string{"bot", "machine", "project"} {
 		out, err := run(t, "recall", "--"+kind, "123")
 		if err != nil || out != "123 ("+kind+")\nFound\n" {
 			t.Errorf("recall --%s 123 = %q, %v", kind, out, err)

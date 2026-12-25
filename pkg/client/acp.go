@@ -216,12 +216,6 @@ func (a *ACP) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptResp
 	return out, err
 }
 
-func (a *ACP) SetTitle(ctx context.Context, id acp.SessionID, title string) (acp.SetSessionTitleResponse, error) {
-	var out acp.SetSessionTitleResponse
-	err := a.peer.Call(ctx, acp.AgentMethodsSessionSetTitle, acp.SetSessionTitleRequest{SessionID: id, Title: title}, &out)
-	return out, err
-}
-
 func (a *ACP) Cancel(id acp.SessionID) error {
 	return a.peer.Notify(acp.AgentMethodsSessionCancel, acp.CancelSessionNotification{SessionID: id})
 }

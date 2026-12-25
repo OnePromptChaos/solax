@@ -95,7 +95,7 @@ func (sh *Shell) panelModePills(remRev *ui.Signal[uint64]) {
 			taskActive := isTask && curID == taskID && !isInfo
 			infoActive := isTask && curID == taskID && isInfo
 			id := taskID
-			sh.modePill("task", icon.Agent, taskLabel, taskActive, 120, func() {
+			sh.modePill("task", icon.Bot, taskLabel, taskActive, 120, func() {
 				sh.Open(route.Task(id))
 			})
 			sh.modePill("info", icon.Tasks, locales.PanelInfo(), infoActive, 90, func() {

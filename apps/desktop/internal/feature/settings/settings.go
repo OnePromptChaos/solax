@@ -218,25 +218,6 @@ func (p *Page) allPanels(rev *ui.Signal[uint64]) []Panel {
 	return append(base, p.panels.Get()...)
 }
 
-func (p *Page) View(r *ui.Route) {
-	r.Title(locales.Settings())
-	rev := widget.Track(p.rem)
-	rt := widget.Router()
-
-	querySection := func() string {
-		if rt != nil && rt.Path() == route.Settings {
-			return rt.Query("section")
-		}
-		return r.Query("section")
-	}
-
-	ui.Watch(querySection, func(sec, _ string) {
-		p.selectSection(sec)
-	})
-
-	p.settingsBody(rev, rt, false)
-}
-
 func (p *Page) ModalView() {
 	c := ui.Current()
 	winSize := c.Size()
@@ -341,49 +322,35 @@ func (p *Page) ModalView() {
 			widget.IconButton(icon.Close, locales.Close(), p.Close).Key("settings-close")
 		})
 
-		p.settingsBody(rev, nil, true)
+		p.settingsBody(rev)
 	})
 }
 
-func (p *Page) settingsBody(rev *ui.Signal[uint64], rt *ui.Router, modal bool) {
+func (p *Page) settingsBody(rev *ui.Signal[uint64]) {
 	ui.Column().Key("settings-editor").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		p.searchBar(modal)
+		p.searchBar()
 
 		ui.Row().Key("settings-body").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-			p.toc(rev, rt)
+			p.toc(rev)
 			p.content(rev)
 		})
 	})
 }
 
-func (p *Page) searchBar(modal bool) {
-	barAttrs := []s.Attr{
-		s.Height(46), s.NoShrink(true), s.Padding(0, 18), s.Gap(8), s.Align(s.Center),
+func (p *Page) searchBar() {
+	ui.Row().Key("settings-search").Style(
+		s.Height(48), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
-	}
-	fieldAttrs := []s.Attr{
-		s.Grow(1), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
-		s.Radius(7), s.Background(theme.Panel), s.BorderWidth(1), s.BorderColor(theme.Divider),
-	}
-	if modal {
-		barAttrs = []s.Attr{
-			s.Height(48), s.NoShrink(true), s.Padding(0, 16), s.Gap(8), s.Align(s.Center),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
-		}
-		fieldAttrs = append(fieldAttrs, s.Height(32))
-	} else {
-		fieldAttrs = append(fieldAttrs, s.MaxWidth(720))
-	}
-	ui.Row().Key("settings-search").Style(barAttrs...).Children(func() {
-		ui.Row().Style(fieldAttrs...).Children(func() {
+	).Children(func() {
+		ui.Row().Style(
+			s.Grow(1), s.Height(32), s.Padding(0, 10), s.Gap(8), s.Align(s.Center),
+			s.Radius(7), s.Background(theme.Panel), s.BorderWidth(1), s.BorderColor(theme.Divider),
+		).Children(func() {
 			ui.Icon(icon.Search).Style(s.Width(13), s.Height(13), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			in := ui.TextInputBase(p.query).Placeholder(locales.SettingsSearchPlaceholder())
 			in.Key("settings-q").Label(locales.SettingsSearchPlaceholder()).Style(
 				s.Grow(1), s.MinWidth(0), theme.FontSize(12.5),
-			)
-			if modal {
-				in.AutoFocus()
-			}
+			).AutoFocus()
 			ui.Show(func() bool { return p.query.Get() != "" }, func() {
 				widget.IconButton(icon.Close, locales.ClearFilter(), func() { p.query.Set("") })
 			})
@@ -430,7 +397,7 @@ func (p *Page) chosenPanel(all []Panel, q string) *Panel {
 	return chosen
 }
 
-func (p *Page) toc(rev *ui.Signal[uint64], rt *ui.Router) {
+func (p *Page) toc(rev *ui.Signal[uint64]) {
 	ui.ScrollView().Key("settings-toc").Style(
 		s.Width(210), s.NoShrink(true),
 		s.Padding(12, 10, 16, 10), s.Gap(2),
@@ -536,9 +503,6 @@ func (p *Page) toc(rev *ui.Signal[uint64], rt *ui.Router) {
 						p.active.Set(cur.ID)
 						if cur.OnSelect != nil {
 							cur.OnSelect()
-						}
-						if rt != nil && ui.Untrack(rt.Path) == route.Settings {
-							rt.Replace(route.SettingsSection(cur.ID))
 						}
 					})
 				}

@@ -193,7 +193,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 	info := ui.NewMemo(func() eventInfo {
 		ev := blk.Get().ev
 		out := eventInfo{
-			svg:    icon.Agent,
+			svg:    icon.Bot,
 			code:   ev.code,
 			name:   ev.name,
 			state:  ev.state,
@@ -531,11 +531,11 @@ func stepIcon(st step) *ui.SVG {
 	case protocol.ToolSubagent:
 		return icon.Sparkles
 	case protocol.ToolScript:
-		return icon.Agent
+		return icon.Bot
 	}
 	switch st.call.Kind.Or(acp.ToolKindOther) {
 	case acp.ToolKindExecute:
-		return icon.Agent
+		return icon.Bot
 	case acp.ToolKindRead:
 		return icon.Doc
 	case acp.ToolKindSearch:

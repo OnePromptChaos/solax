@@ -169,7 +169,7 @@ func TestSessionAndTaskModel(t *testing.T) {
 	s := New(func(fn func()) { fn() })
 	s.data.bots = []protocol.Bot{
 		{ID: "b_sup", Name: "solax", Runtime: protocol.KindClaude, Model: "opus", Effort: "high", SessionID: "ses_s"},
-		{ID: "b_wrk", Name: "coder", Runtime: protocol.KindPi, Options: map[string]any{"thinking": "low"}},
+		{ID: "b_wrk", Name: "coder", Runtime: protocol.KindPi, Effort: "low"},
 	}
 	primary := protocol.Task{ID: "main", TargetKind: protocol.TargetBot, BotID: "b_sup", SessionID: "ses_s"}
 
@@ -232,8 +232,12 @@ func TestSessionAndTaskModel(t *testing.T) {
 		t.Fatalf("pi worker task should be live-configurable")
 	}
 	s.data.bots[0].Runtime = protocol.Kind("custom")
+	if !s.CanConfigureTask(primary) {
+		t.Fatalf("custom runtime should be live-configurable")
+	}
+	s.data.bots[0].Runtime = ""
 	if s.CanConfigureTask(primary) {
-		t.Fatalf("unknown runtime should not be live-configurable")
+		t.Fatalf("empty runtime should not be live-configurable")
 	}
 }
 

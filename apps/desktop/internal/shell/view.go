@@ -8,7 +8,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
@@ -76,24 +75,12 @@ func (sh *Shell) View() {
 	ui.Watch(func() routers {
 		return routers{main: sh.main.Get(), panel: sh.panel.router.Get()}
 	}, func(rt, _ routers) {
-		ch := widget.Chrome{
-			HasTopBar:     true,
-			PanelHasBar:   len(sh.views) > 0,
-			SidebarShown:  shown.Get,
-			ToggleSidebar: func() { sh.Run("sidebar.toggle") },
-			MainWidth:     func() float32 { return max(centerW.Get()-editorW.Get()-editorGap(), 0) },
-			Main:          rt.main,
-			Panel:         rt.panel,
-			PanelShown:    sh.panel.shown.Get,
-			PanelWide:     sh.panel.wide.Get,
-			PromotePanel:  sh.PromotePanel,
-			WidenPanel:    sh.panel.widen,
-			ClosePanel:    sh.panel.close,
-		}
-		if rt.panel != nil {
-			ch.ShowPanel = sh.togglePanel
-		}
-		widget.SetChrome(ch)
+		widget.SetChrome(widget.Chrome{
+			MainWidth:  func() float32 { return max(centerW.Get()-editorW.Get()-editorGap(), 0) },
+			Main:       rt.main,
+			Panel:      rt.panel,
+			PanelShown: sh.panel.shown.Get,
+		})
 	})
 
 	ui.Watch(func() placeKey {
@@ -139,7 +126,7 @@ func (sh *Shell) View() {
 								return s.Margin(0, 0, 0, sideW.Get()-sh.sidebarWidth.Get())
 							}),
 							s.Opacity(func() float32 { return 0.4 + 0.6*shown.Get() }),
-						).Children(func() { sh.sidebarHost(mainPath, remRev, inbRev) })
+						).Children(func() { sh.sidebarHost(remRev, inbRev) })
 					})
 				})
 
@@ -151,9 +138,7 @@ func (sh *Shell) View() {
 							s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip),
 							theme.PaneCard(theme.Card),
 						).Children(func() {
-							if len(sh.views) > 0 {
-								sh.tabBar(remRev)
-							}
+							sh.tabBar(remRev)
 							sh.bannerView()
 							ui.DynamicOn(sh.gen.Get, func(_ int) {
 								sh.main.Peek().View(func(r *ui.Route) { sh.mainPage(r) })
@@ -210,9 +195,7 @@ func (sh *Shell) View() {
 								s.NoShrink(true), s.Overflow(s.Clip),
 								theme.PaneCard(theme.Card),
 							).Children(func() {
-								if len(sh.views) > 0 {
-									sh.panelBar(remRev)
-								}
+								sh.panelBar(remRev)
 								ui.DynamicOn(sh.panel.gen.Get, func(_ int) {
 									if rt := sh.panel.router.Peek(); rt != nil {
 										rt.View(func(r *ui.Route) {
@@ -325,38 +308,6 @@ func (sh *Shell) peekDetailPath() string {
 		return pathOf(loc)
 	}
 	return ""
-}
-
-func (sh *Shell) navRow(n NavItem, mainPath func() string) {
-	label := text.ActionTitle(n.Action)
-	selected := func() bool {
-		p := mainPath()
-		return p == n.Path || strings.HasPrefix(p, n.Path+"/")
-	}
-	row := widget.SideRow(n.Path, selected).Label(label).Tooltip(text.Tip(label, n.Action))
-	row.Children(func() {
-		ui.Icon(n.Icon).Style(
-			s.Width(14), s.Height(14), s.NoShrink(true),
-			s.TextColor(func() s.Color {
-				pal := theme.For()
-				if selected() {
-					return pal.Text
-				}
-				return pal.TextMuted
-			}),
-		)
-		ui.Text(label).Style(
-			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
-		)
-		if n.Status != nil {
-			n.Status()
-		}
-	})
-	row.OnClick(func() {
-		if ui.Untrack(mainPath) != n.Path {
-			sh.Open(n.Path)
-		}
-	})
 }
 
 func (sh *Shell) resizeBar(key string, onPointer func(ev ui.PointerEvent, dragging *ui.Signal[bool])) {

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -240,7 +239,7 @@ func serverInitCmd(f *serverFlags) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "admin", T("name of the first client token"))
-	cmd.Flags().BoolVar(&recoverOwner, "recover", false, "issue a replacement bootstrap token if the owner already exists")
+	cmd.Flags().BoolVar(&recoverOwner, "recover", false, T("issue a replacement bootstrap token if the owner already exists"))
 	return cmd
 }
 
@@ -321,5 +320,3 @@ func (f *serverFlags) openDB(ctx context.Context) error {
 	}
 	return model.Open(ctx, f.cfg.DBPath)
 }
-
-var errSilent = errors.New("")

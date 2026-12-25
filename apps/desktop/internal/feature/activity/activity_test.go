@@ -16,7 +16,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
-	"github.com/austiecodes/solax/apps/desktop/internal/data/work"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -31,16 +30,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func midday() time.Time {
-	y, m, d := time.Now().Date()
-	return time.Date(y, m, d, 12, 0, 0, 0, time.Local)
-}
-
 type fixture struct {
 	s      *Sidebar
 	rem    *remote.State
 	inb    *inbox.State
-	store  *local.Store
 	tt     *ui.Tester
 	detail *ui.Signal[string]
 	opened []string
@@ -53,18 +46,18 @@ func open(t *testing.T, snap remote.Snapshot) *fixture {
 	f := &fixture{
 		rem:    remote.New(func(fn func()) { fn() }),
 		inb:    inbox.New(store),
-		store:  store,
 		detail: ui.NewSignal(""),
 	}
 	f.rem.Seed(snap)
-	f.s = New(f.rem, f.inb, store, func(loc string) {
+	f.s = New(f.rem, f.inb, func(loc string) {
 		f.opened = append(f.opened, loc)
 		f.detail.Set(loc)
 	})
-	f.s.now = midday
 	f.tt = ui.NewTester(func() {
-		ui.ScrollView().Style(s.Width(300), s.Height(s.Fill)).Children(func() { f.s.View(func(loc string) bool { return f.detail.Get() == loc }) })
-	}, 300, 2000)
+		ui.ScrollView().Style(s.Width(300), s.Height(s.Fill)).Children(func() {
+			f.s.NeedsYouStrip(func(loc string) bool { return f.detail.Get() == loc })
+		})
+	}, 300, 1200)
 	return f
 }
 
@@ -76,32 +69,16 @@ func (f *fixture) click(t *testing.T, label string) {
 	f.tt.Frame()
 }
 
-func (f *fixture) has(t *testing.T, want ...string) {
-	t.Helper()
-	for _, w := range want {
-		if !f.tt.HasText(w) {
-			t.Errorf("no %q in %q", w, f.tt.Texts())
-		}
-	}
-}
-
-func (f *fixture) lacks(t *testing.T, words ...string) {
-	t.Helper()
-	for _, w := range words {
-		if f.tt.HasText(w) {
-			t.Errorf("%q shows in %q", w, f.tt.Texts())
-		}
-	}
-}
-
-func TestLists(t *testing.T) {
-	snap := remotetest.Snapshot(midday())
+func TestNeedsYouStrip(t *testing.T) {
+	snap := remotetest.Snapshot(time.Now())
 	f := open(t, snap)
 	f.inb.MarkUnread("tsk_2")
 	f.tt.Frame()
-	f.has(t, locales.SideNeedsYou(), "fix-until-pass", locales.TagAsks(), "Review the auth change", locales.TagFailed(),
-		locales.SideWorking(), "Add a README to the repo", "2:00", "claude · solax",
-		locales.SideToday(), "You are doing a README pass", "update-and-review")
+	for _, want := range []string{locales.SideNeedsYou(), "fix-until-pass", locales.TagAsks(), "Review the auth change", locales.TagFailed()} {
+		if !f.tt.HasText(want) {
+			t.Errorf("no %q in %q", want, f.tt.Texts())
+		}
+	}
 
 	f.click(t, "Review the auth change")
 	f.click(t, "fix-until-pass")
@@ -115,225 +92,31 @@ func TestLists(t *testing.T) {
 
 	f.inb.MarkRead("tsk_2")
 	f.tt.Frame()
-	f.lacks(t, locales.TagFailed())
-	f.has(t, "Review the auth change")
-}
-
-func TestRunTasks(t *testing.T) {
-	now := midday()
-	snap := remote.Snapshot{
-		Tasks: []protocol.Task{
-			{ID: "k1", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Update the CLI help", State: "running", WorkflowID: "w1", CreatedAt: now.Add(-3 * time.Minute)},
-			{ID: "k2", TargetKind: protocol.TargetBot, Bot: "reviewer", Title: "Review the help text", State: "queued", WorkflowID: "w1", CreatedAt: now.Add(-time.Minute)},
-			{ID: "k3", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Old step", State: "done", WorkflowID: "w2", CreatedAt: now.Add(-time.Hour)},
-		},
-		Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{
-			{ID: "w1", Title: "update-and-review", State: "running", CreatedAt: now.Add(-4 * time.Minute)},
-			{ID: "w2", Title: "release-check", State: "done", CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-50 * time.Minute)},
-		}},
-	}
-	f := open(t, snap)
-	f.has(t, locales.SideWorking(), "update-and-review", "Update the CLI help", "Review the help text", "reviewer", "release-check")
-	f.lacks(t, "Old step")
-	upd, _ := f.tt.Find("update-and-review")
-	step, _ := f.tt.Find("Update the CLI help")
-	if step.Y <= upd.Y || step.Y > upd.Y+upd.H+2 {
-		t.Fatalf("the step is not under its run: %v, %v", upd, step)
-	}
-	f.click(t, "Review the help text")
-	if f.opened[0] != route.Task("k2") {
-		t.Fatalf("the step opened %q", f.opened)
+	if f.tt.HasText(locales.TagFailed()) || f.tt.HasText("Review the auth change") {
+		t.Fatalf("read failed task still shown: %q", f.tt.Texts())
 	}
 }
 
-func TestWorkspaces(t *testing.T) {
-	now := midday()
-	snap := remotetest.Snapshot(now)
-	snap.Tasks = append(snap.Tasks, protocol.Task{ID: "tsk_4", TargetKind: protocol.TargetBot, Bot: "coder", Title: "Fix the build", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute)})
-	f := open(t, snap)
-	f.inb.MarkUnread("tsk_2")
-	f.tt.Frame()
-	f.has(t, locales.SideAll(), "solax", "app")
-
-	f.click(t, "solax")
-	f.has(t, "Add a README to the repo", "Fix the build", locales.SideNeedsYou(), "Review the auth change", "fix-until-pass")
-	f.lacks(t, "You are doing a README pass", "update-and-review")
-	if f.s.space.Peek() != "prj_1" {
-		t.Fatalf("space = %q", f.s.space.Peek())
+func TestNeedsYouStripCollapseAndShowMore(t *testing.T) {
+	now := time.Now()
+	var runs []protocol.Workflow
+	for i := range needsShown + 2 {
+		runs = append(runs, protocol.Workflow{
+			ID: fmt.Sprintf("wfl_%d", i), Title: fmt.Sprintf("Waiting %d", i),
+			State: protocol.WorkflowWaiting, CreatedAt: now, UpdatedAt: now,
+		})
 	}
-
-	f.store.SetProfile("work", "http://work")
-	f.s.Reset()
-	f.tt.Frame()
-	f.has(t, "Review the auth change")
-	f.store.SetProfile("home", "http://home")
-	f.s.Reset()
-	f.tt.Frame()
-	if f.s.space.Peek() != "prj_1" {
-		t.Fatalf("home lost its workspace: %q", f.s.space.Peek())
+	f := open(t, remote.Snapshot{Workflows: protocol.WorkflowList{Runs: runs}})
+	if f.tt.HasText("Waiting 5") || !f.tt.HasText(locales.ShowMore(2)) {
+		t.Fatalf("missing show more: %q", f.tt.Texts())
 	}
-
-	f.click(t, "app")
-	f.has(t, "Review the auth change")
-	f.lacks(t, "Add a README to the repo", "Fix the build")
-	f.rem.Seed(remote.Snapshot{Tasks: snap.Tasks, Workflows: snap.Workflows, Projects: snap.Projects[:1]})
-	f.tt.Frame()
-	f.has(t, "Review the auth change", "Add a README to the repo")
-
-	f.click(t, locales.SideAll())
-	f.click(t, "solax")
-	f.rem.Seed(remote.Snapshot{Projects: snap.Projects, Tasks: snap.Tasks[1:2]})
-	f.tt.Frame()
-	f.has(t, locales.SideEmptyIn("solax"), "Review the auth change")
-}
-
-func TestBotFilterAndCombination(t *testing.T) {
-	now := midday()
-	snap := remotetest.Snapshot(now)
-	snap.Tasks = append(snap.Tasks, protocol.Task{
-		ID: "tsk_4", TargetKind: protocol.TargetBot, BotID: "b3", Bot: "reviewer", Title: "Check docs", ProjectID: "prj_1", State: "done", CreatedAt: now.Add(-time.Minute),
-	})
-	f := open(t, snap)
-	f.tt.Frame()
-
-	f.click(t, locales.SideFilterBots())
-	f.has(t, "coder", "reviewer")
-	f.click(t, "reviewer")
-	f.has(t, "Check docs")
-	f.lacks(t, "Add a README to the repo", "You are doing a README pass")
-	if f.s.agent.Peek() != "b3" {
-		t.Fatalf("bot = %q, want b3", f.s.agent.Peek())
-	}
-
-	f.click(t, locales.SideFilterWorkspaces())
-	f.has(t, "reviewer", "Check docs")
-	f.click(t, "app")
-	f.has(t, "Review the auth change")
-	f.lacks(t, "Check docs")
-
-	f.click(t, "you-are-doing-a-readme-pass")
-	f.has(t, locales.SideEmptyInFor("reviewer", "you-are-doing-a-readme-pass"))
-
-	f.click(t, locales.ClearFilter())
-	if f.s.agent.Peek() != "" {
-		t.Fatalf("bot after clear = %q, want empty", f.s.agent.Peek())
-	}
-}
-
-func TestSameBotNameOnTwoMachines(t *testing.T) {
-	now := midday()
-	snap := remotetest.Snapshot(now)
-	snap.Bots = []protocol.Bot{
-		{ID: "b1", Name: "coder", Machine: "mac"},
-		{ID: "b2", Name: "coder", Machine: "linux"},
-	}
-	snap.Tasks = []protocol.Task{
-		{ID: "t1", TargetKind: protocol.TargetBot, BotID: "b1", Bot: "coder", Title: "Build on mac", State: "running", CreatedAt: now},
-		{ID: "t2", TargetKind: protocol.TargetBot, BotID: "b2", Bot: "coder", Title: "Build on linux", State: "running", CreatedAt: now},
-	}
-	f := open(t, snap)
-	f.tt.Frame()
-	f.click(t, locales.SideFilterBots())
-	f.has(t, "coder · mac", "coder · linux")
-	f.click(t, "coder · linux")
-	f.has(t, "Build on linux")
-	f.lacks(t, "Build on mac")
-	if f.s.agent.Peek() != "b2" {
-		t.Fatalf("selected bot = %q", f.s.agent.Peek())
-	}
-}
-
-func TestTileFlags(t *testing.T) {
-	f := open(t, remotetest.Snapshot(midday()))
-	f.inb.MarkUnread("tsk_2")
-	tiles := f.s.tiles(work.Split(f.rem.Tasks(), f.rem.Workflows().Runs, f.inb.Unread))
-	byID := map[string]tile{}
-	for _, tl := range tiles {
-		byID[tl.id] = tl
-	}
-	if tiles[0].id != "" || tiles[0].tasks != 3 || tiles[0].working != 1 {
-		t.Fatalf("all tile = %+v", tiles[0])
-	}
-	if tl := byID["prj_2"]; tl.tasks != 1 || tl.flag == 0 {
-		t.Fatalf("app tile = %+v", tl)
-	}
-	if tl := byID["prj_1"]; tl.working != 1 || tl.flag != 0 {
-		t.Fatalf("solax tile = %+v", tl)
-	}
-	if tiles[1].id != "prj_1" {
-		t.Fatalf("the newest project is not first: %+v", tiles)
-	}
-}
-
-func TestShowMore(t *testing.T) {
-	now := midday()
-	var tasks []protocol.Task
-	for i := range endedShown + 2 {
-		tasks = append(tasks, protocol.Task{ID: fmt.Sprintf("t%02d", i), TargetKind: protocol.TargetBot, Bot: "coder", Title: fmt.Sprintf("Task %02d", i), State: "done",
-			CreatedAt: now.Add(-time.Duration(i+1) * time.Second)})
-	}
-	f := open(t, remote.Snapshot{Tasks: tasks})
-	f.has(t, "Task 00", "Task 09", locales.ShowMore(2))
-	f.lacks(t, "Task 10", "Task 11")
 	f.click(t, locales.ShowMore(2))
-	f.has(t, "Task 10", "Task 11", locales.ShowLess())
-	f.click(t, locales.ShowLess())
-	f.lacks(t, "Task 11")
+	if !f.tt.HasText("Waiting 5") || !f.tt.HasText(locales.ShowLess()) {
+		t.Fatalf("show more did not expand: %q", f.tt.Texts())
+	}
 	f.s.Reset()
 	f.tt.Frame()
-	f.has(t, locales.ShowMore(2))
-}
-
-func TestDays(t *testing.T) {
-	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.Local)
-	at := func(t time.Time, id string) work.Item {
-		return work.Item{Task: &protocol.Task{ID: id, CreatedAt: t}}
-	}
-	items := []work.Item{
-		at(now.Add(-time.Hour), "today"),
-		at(time.Date(2026, 12, 8, 0, 0, 0, 0, time.Local), "midnight"),
-		at(time.Date(2026, 12, 7, 23, 59, 0, 0, time.Local), "yesterday"),
-		at(time.Date(2026, 12, 6, 23, 59, 0, 0, time.Local), "earlier"),
-	}
-	today, yesterday, earlier := days(items, now)
-	if len(today) != 2 || len(yesterday) != 1 || yesterday[0].ID() != "yesterday" || len(earlier) != 1 {
-		t.Fatalf("today %d, yesterday %d, earlier %d", len(today), len(yesterday), len(earlier))
-	}
-}
-
-func TestInitial(t *testing.T) {
-	for in, want := range map[string]string{"solax": "S", " app": "A", "中文": "中", "": "?"} {
-		if got := initial(in); got != want {
-			t.Errorf("initial(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestCollapsibleSectionsAndDock(t *testing.T) {
-	now := midday()
-	snap := remotetest.Snapshot(now)
-	snap.Tasks = append(snap.Tasks, protocol.Task{
-		ID: "tsk_y", TargetKind: protocol.TargetBot, Bot: "coder", Project: "solax", ProjectID: "prj_1", State: "done",
-		Title: "Yesterday task", CreatedAt: now.AddDate(0, 0, -1), UpdatedAt: now.AddDate(0, 0, -1),
-	})
-	f := open(t, snap)
-	f.inb.MarkUnread("tsk_2")
-	f.tt.Frame()
-
-	f.has(t, locales.SideWorking(), "Add a README to the repo", locales.SideYesterday(), locales.SideSavedWorkflows())
-	f.lacks(t, "Yesterday task")
-
-	f.click(t, locales.SideWorking())
-	f.lacks(t, "Add a README to the repo")
-	f.click(t, locales.SideWorking())
-	f.has(t, "Add a README to the repo")
-
-	f.click(t, locales.SideYesterday())
-	f.has(t, "Yesterday task")
-
-	f.click(t, locales.SideSavedWorkflows())
-	f.click(t, "fix-until-pass")
-	if !slices.Contains(f.opened, route.Workflow("wfl_1")) && !slices.Contains(f.opened, route.Workflow("fix-until-pass")) {
-		t.Fatalf("clicking workflow failed: %q", f.opened)
+	if f.tt.HasText("Waiting 5") {
+		t.Fatalf("reset did not collapse show more: %q", f.tt.Texts())
 	}
 }

@@ -33,11 +33,6 @@ type lspPickerRow struct {
 	score      int
 }
 
-func (p *Page) lspOverlays(paneKey string) {
-	p.lspNoticeOverlay(paneKey)
-	p.lspPickerOverlay(paneKey)
-}
-
 func (p *Page) lspNoticeOverlay(paneKey string) {
 	c := ui.Current()
 	var stopTimer func()

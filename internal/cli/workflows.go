@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -281,7 +282,7 @@ func printRun(w io.Writer, r protocol.Workflow) {
 		fmt.Fprintln(tw, T("STEP\tKIND\tSTATE\tPHASE\tROUND\tTARGET"))
 		for _, s := range r.Steps {
 			target := s.Target
-			key := first(s.Label, s.Key)
+			key := cmp.Or(s.Label, s.Key)
 			if q := s.Question; q != nil {
 				key, target = s.Key, q.Prompt
 				if len(q.Options) > 0 {

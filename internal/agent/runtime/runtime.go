@@ -23,13 +23,6 @@ type Options struct {
 	Bypass   []string
 }
 
-func All(stateDir string, claudeLike ...string) ([]agent.Runtime, error) {
-	return Build(Options{
-		StateDir: stateDir,
-		Runtimes: localconfig.Runtimes{ClaudeCompatible: claudeLike},
-	})
-}
-
 func Build(opts Options) ([]agent.Runtime, error) {
 	if err := opts.Runtimes.Validate(); err != nil {
 		return nil, err
@@ -57,7 +50,6 @@ func Build(opts Options) ([]agent.Runtime, error) {
 		known[k] = true
 	}
 
-	claudeBin := ""
 	type forkSpec struct {
 		kind protocol.Kind
 		bin  string
@@ -73,14 +65,8 @@ func Build(opts Options) ([]agent.Runtime, error) {
 			return nil, fmt.Errorf("runtimes.claude_compatible: %q: %q is named twice", bin, k)
 		}
 		seen[k] = true
-		if k == protocol.KindClaude {
-			if bin != string(k) {
-				claudeBin = bin
-			}
-			continue
-		}
 		if slices.Contains(protocol.BuiltinKinds, k) {
-			return nil, fmt.Errorf("runtimes.claude_compatible: %q: %q is a built-in runtime that is not Claude Code", bin, k)
+			return nil, fmt.Errorf("runtimes.claude_compatible: %q: %q is a built-in runtime", bin, k)
 		}
 		known[k] = true
 		forkSpecs = append(forkSpecs, forkSpec{kind: k, bin: bin})
@@ -99,7 +85,7 @@ func Build(opts Options) ([]agent.Runtime, error) {
 
 	piBin, piEnv := resolve(protocol.KindPi, "")
 	codexBin, codexEnv := resolve(protocol.KindCodex, "")
-	clBin, clEnv := resolve(protocol.KindClaude, claudeBin)
+	clBin, clEnv := resolve(protocol.KindClaude, "")
 	agyBin, agyEnv := resolve(protocol.KindAgy, "")
 
 	ds := []agent.Runtime{

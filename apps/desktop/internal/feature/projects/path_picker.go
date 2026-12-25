@@ -104,7 +104,13 @@ func (p *pathPicker) load(q pathQuery, key string, request uint64) {
 			if request != p.request {
 				return
 			}
-			p.cache[key] = pathListing{names: list.Names, truncated: list.Truncated}
+			names := make([]string, 0, len(list.Entries))
+			for _, e := range list.Entries {
+				if e.IsDirectory {
+					names = append(names, e.Name)
+				}
+			}
+			p.cache[key] = pathListing{names: names, truncated: list.HasMore}
 			p.show(q, p.cache[key])
 		}, err
 	}, func(err error) {

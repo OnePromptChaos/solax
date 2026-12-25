@@ -66,8 +66,6 @@ type client struct {
 	exited     chan struct{}
 	stderrDone chan struct{}
 	stderrOnce sync.Once
-	exitMu     sync.Mutex
-	exitErr    error
 	stderrMu   sync.Mutex
 	stderr     []string
 
@@ -81,7 +79,6 @@ type client struct {
 	diagWaiters map[string][]chan struct{}
 
 	closeOnce sync.Once
-	closeErr  error
 }
 
 func startClient(ctx context.Context, spec clientSpec) (*client, error) {
@@ -170,10 +167,6 @@ func (c *client) Alive() bool {
 	}
 }
 
-func (c *client) Done() <-chan struct{} {
-	return c.tr.Done()
-}
-
 func (c *client) Close() error {
 	c.closeOnce.Do(func() {
 		if c.Alive() {
@@ -206,7 +199,7 @@ func (c *client) Close() error {
 			c.closeStderrReader()
 		}
 	})
-	return c.closeErr
+	return nil
 }
 
 func (c *client) initialize(ctx context.Context) error {
@@ -232,7 +225,6 @@ func (c *client) initialize(ctx context.Context) error {
 			"textDocument": map[string]any{
 				"synchronization": map[string]any{
 					"dynamicRegistration": false,
-					"didSave":             true,
 				},
 				"definition": map[string]any{
 					"dynamicRegistration": false,
@@ -671,10 +663,7 @@ func (c *client) removeDiagWaiter(key string, target chan struct{}) {
 }
 
 func (c *client) waitProcess() {
-	err := c.cmd.Wait()
-	c.exitMu.Lock()
-	c.exitErr = err
-	c.exitMu.Unlock()
+	_ = c.cmd.Wait()
 	close(c.exited)
 }
 

@@ -39,10 +39,6 @@ func discoverModelCatalog(ctx context.Context, binary string, env proc.Env) agyM
 	return parseAgyModelCatalog(out)
 }
 
-func parseAgyModels(out []byte) []protocol.ModelInfo {
-	return parseAgyModelCatalog(out).models
-}
-
 func parseAgyModelCatalog(out []byte) agyModelCatalog {
 	lines := strings.Split(string(out), "\n")
 	raw := make([]rawAgyModel, 0, len(lines))

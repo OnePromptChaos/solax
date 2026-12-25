@@ -213,7 +213,6 @@ func (c *Conn) initializeResult(ctx context.Context, msg acprpc.Message) (acp.In
 			Prompt:       &acp.PromptCapabilities{Image: &acp.PromptImageCapabilities{}},
 			Status:       &acp.SessionStatusCapabilities{},
 			SystemPrompt: &acp.SessionSystemPromptCapabilities{},
-			Options:      &acp.SessionOptionsCapabilities{},
 		}},
 	}
 	if err := result.Meta.Set(acprpc.MachineKey, hello); err != nil {

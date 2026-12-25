@@ -43,7 +43,7 @@ func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 	p.Loops = a.loops
 	p.Args = a.args
 	p.Edges = buildEdges(p.Steps, p.Loops)
-	p.Phases = buildPhases(&p.Steps, meta.Phases)
+	p.Phases = buildPhases(p.Steps, meta.Phases)
 	if len(p.Steps) == 0 && len(p.Phases) > 0 {
 		for i := range p.Phases {
 			id := fmt.Sprintf("phase_step_%d", i+1)
@@ -65,12 +65,11 @@ func Analyze(meta protocol.WorkflowMeta, source string) Plan {
 }
 
 type constBinding struct {
-	num     int64
-	hasNum  bool
-	expr    string
-	strVal  string
-	hasStr  bool
-	project string
+	num    int64
+	hasNum bool
+	expr   string
+	strVal string
+	hasStr bool
 }
 
 type walkCtx struct {
@@ -982,7 +981,7 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 			st.Prompt = a.renderPrompt(args[1][0], args[1][1])
 		}
 		if len(args) >= 3 {
-			a.applyTaskOpts(&st, args[2][0], args[2][1], ctx)
+			a.applyTaskOpts(&st, args[2][0], args[2][1])
 		}
 		if st.Label == "" {
 			st.Label = deriveLabel(st)
@@ -1011,7 +1010,7 @@ func (a *analyzer) handleWfCall(method string, argStart, argEnd, line int, ctx *
 			st.Prompt = a.renderPrompt(args[1][0], args[1][1])
 		}
 		if len(args) >= 3 {
-			a.applyTaskOpts(&st, args[2][0], args[2][1], ctx)
+			a.applyTaskOpts(&st, args[2][0], args[2][1])
 		}
 		if st.Label == "" {
 			st.Label = deriveLabel(st)
@@ -1176,7 +1175,7 @@ func (a *analyzer) applyTaskTarget(st *Step, start, end int) {
 	}
 }
 
-func (a *analyzer) applyTaskOpts(st *Step, start, end int, ctx *walkCtx) {
+func (a *analyzer) applyTaskOpts(st *Step, start, end int) {
 	if start >= end {
 		return
 	}
@@ -1761,10 +1760,10 @@ func makeFlowEdge(from string, to Step) Edge {
 	return Edge{From: from, To: to.ID, Kind: EdgeFlow}
 }
 
-func buildPhases(steps *[]Step, metaPhases []protocol.WorkflowPhase) []Phase {
+func buildPhases(steps []Step, metaPhases []protocol.WorkflowPhase) []Phase {
 	var seen []Phase
 	at := map[string]int{}
-	for _, st := range *steps {
+	for _, st := range steps {
 		idx, ok := at[st.Phase]
 		if !ok {
 			idx = len(seen)

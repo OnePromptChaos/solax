@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -34,7 +35,7 @@ func chatCmd(g *globals) *cobra.Command {
 			session = strings.TrimSpace(session)
 			setup := protocol.ACPSetup{
 				Kind: "task", Project: strings.TrimSpace(project),
-				Bot: strings.TrimSpace(bot), Runtime: normalizeRuntime(runtime),
+				Bot: strings.TrimSpace(bot), Runtime: protocol.Kind(strings.TrimSpace(runtime)),
 				Model: strings.TrimSpace(modelName), Effort: strings.TrimSpace(effort),
 			}
 			switch {
@@ -76,7 +77,7 @@ func chatCmd(g *globals) *cobra.Command {
 						return err
 					}
 				}
-				view.label = first(setup.Bot, string(setup.Runtime))
+				view.label = cmp.Or(setup.Bot, string(setup.Runtime))
 			}
 			h := client.ACPHandlers{Name: "solax-cli", Update: view.update}
 			var lines <-chan chatLine

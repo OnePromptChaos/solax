@@ -184,7 +184,7 @@ tasks.`),
 				return err
 			}
 			return g.print(cmd.OutOrStdout(), j, func(w io.Writer) {
-				if steer && j.State == "running" {
+				if steer && j.State == protocol.TaskRunning {
 					fmt.Fprintf(w, T("steered task %s (%s).\n"), taskLabel(j), j.TargetLabel())
 					return
 				}
@@ -215,7 +215,7 @@ without a project, Solax creates one under ~/.solax/projects.`),
   solax task send --runtime pi --machine dev "Draft a release note"`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("runtime") {
-				if normalizeRuntime(runtime) == "" {
+				if strings.TrimSpace(runtime) == "" {
 					return errors.New(T("--runtime requires a runtime name"))
 				}
 				if len(args) != 1 {
@@ -238,7 +238,7 @@ without a project, Solax creates one under ~/.solax/projects.`),
 			}
 			req := protocol.DispatchRequest{Project: strings.TrimSpace(project)}
 			if cmd.Flags().Changed("runtime") {
-				req.Runtime, req.Machine, req.Prompt = normalizeRuntime(runtime), strings.TrimSpace(machine), args[0]
+				req.Runtime, req.Machine, req.Prompt = protocol.Kind(strings.TrimSpace(runtime)), strings.TrimSpace(machine), args[0]
 				if req.Machine == "" && req.Project == "" {
 					req.Machine = localMachine()
 				}

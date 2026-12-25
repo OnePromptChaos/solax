@@ -18,7 +18,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -65,13 +64,12 @@ func newShell(store *local.Store) *Shell {
 	s.Add(Main, route.Home, sample("Home"))
 	s.Add(Main, route.NewSession, sample("New session"))
 	s.Add(Main, "/projects", sample("Projects"))
-	s.Add(Main, "/chat/{id}", sample("Archived chat"))
-	s.AddNav(NavItem{Path: route.Projects, Action: "nav.projects", Icon: icon.Folder})
 	s.Add(Main, "/workflows", sample("Workflows"))
-	s.AddNav(NavItem{Path: route.Workflows, Action: "nav.workflows", Icon: icon.Workflow})
 	s.Add(Detail, "/workflows/{ref}", sample("Run"))
 	s.Add(Detail, "/tasks/{id}", sample("Task"))
 	s.Add(Main, "/settings", sample("Settings"))
+	s.Handle("nav.projects", func() { s.Open(route.Projects) })
+	s.Handle("nav.workflows", func() { s.Open(route.Workflows) })
 	return s
 }
 
@@ -404,25 +402,27 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-func TestSections(t *testing.T) {
+func TestSidebarShownCallback(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSection(func(shown func(string) bool) {
-		ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
-		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Home)) })
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View: func(shown func(string) bool) {
+			ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
+			ui.Text(func() string { return fmt.Sprintf("home %v", shown(route.Home)) })
+		},
 	})
-	sh.AddSection(func(_ func(string) bool) { ui.Text("two") })
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("task false") || !tt.HasText("chat true") || !tt.HasText("two") {
-		t.Fatalf("sections: %q", tt.Texts())
+	if !tt.HasText("task false") || !tt.HasText("home true") {
+		t.Fatalf("sidebar: %q", tt.Texts())
 	}
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
-	if !tt.HasText("task true") || !tt.HasText("chat true") {
-		t.Fatalf("the section does not see the panel and the main page: %q", tt.Texts())
+	if !tt.HasText("task true") || !tt.HasText("home true") {
+		t.Fatalf("the sidebar does not see the panel and the main page: %q", tt.Texts())
 	}
 	sh.Run("panel.toggle")
 	settle(tt)
-	if !tt.HasText("task false") || !tt.HasText("chat true") {
+	if !tt.HasText("task false") || !tt.HasText("home true") {
 		t.Fatalf("a hidden panel still counts: %q", tt.Texts())
 	}
 	checkClean(t, tt)
@@ -463,9 +463,10 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click(locales.NavProjects()); err != nil {
-		t.Fatal(err)
+	if !s.Run("nav.projects") {
+		t.Fatal("nav.projects handler missing")
 	}
+	tt.Frame()
 	for _, step := range []struct {
 		do   func()
 		want string
@@ -692,58 +693,28 @@ func TestLookRoundTrip(t *testing.T) {
 	}
 }
 
-func TestActivityBarViews(t *testing.T) {
+func TestSidebarToggle(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	var selected int
-	sh.AddSidebarView(SidebarView{
-		ID:     "chats",
-		Group:  RailWork,
-		Action: "nav.chat",
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
 		Path:   route.Projects,
-		Icon:   icon.Chat,
-		Badge:  func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
-		View:   func(func(string) bool) { ui.Text("chats body") },
+		View:   func(func(string) bool) { ui.Text("projects body") },
 	})
-	sh.AddSidebarView(SidebarView{
-		ID:       "workflows",
-		Group:    RailWork,
-		Action:   "nav.workflows",
-		Path:     route.Workflows,
-		Icon:     icon.Workflow,
-		OnSelect: func() { selected++ },
-		View:     func(func(string) bool) { ui.Text("workflows body") },
-	})
-	sh.AddSidebarView(SidebarView{
-		ID:     "bots",
-		Group:  RailSetup,
-		Action: "nav.bots",
-		Path:   route.Bots,
-		Icon:   icon.Bot,
-		View:   func(func(string) bool) { ui.Text("bots body") },
-	})
-	sh.SetDefaultView("chats")
 
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("chats body") || !tt.HasText("2") {
-		t.Fatalf("default chats view missing: %q", tt.Texts())
-	}
-	if err := tt.Click(locales.NavWorkflows()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if sh.ActiveView() != "workflows" || selected != 1 || !tt.HasText("workflows body") {
-		t.Fatalf("switching top icon view failed: active=%q selected=%d texts=%q", sh.ActiveView(), selected, tt.Texts())
+	if !tt.HasText("projects body") {
+		t.Fatalf("sidebar view missing: %q", tt.Texts())
 	}
 	sh.Run("sidebar.toggle")
 	settle(tt)
-	if !sh.sidebarHidden.Peek() || tt.HasText("workflows body") {
+	if !sh.sidebarHidden.Peek() || tt.HasText("projects body") {
 		t.Fatalf("sidebar.toggle did not collapse sidebar: %q", tt.Texts())
 	}
 	sh.Run("sidebar.toggle")
 	settle(tt)
-	if sh.sidebarHidden.Peek() || sh.ActiveView() != "workflows" || !tt.HasText("workflows body") {
-		t.Fatalf("reopening sidebar failed: hidden=%v active=%q", sh.sidebarHidden.Peek(), sh.ActiveView())
+	if sh.sidebarHidden.Peek() || !tt.HasText("projects body") {
+		t.Fatalf("reopening sidebar failed: hidden=%v", sh.sidebarHidden.Peek())
 	}
 	checkClean(t, tt)
 }
@@ -751,9 +722,9 @@ func TestActivityBarViews(t *testing.T) {
 func TestEditorTabsAndPromote(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	sh.AddSidebarView(SidebarView{
-		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
-		View: func(func(string) bool) { ui.Text("chats") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects") },
 	})
 	sh.rem.Seed(remote.Snapshot{
 		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", State: "running"}},
@@ -794,9 +765,9 @@ func TestEditorTabsAndPromote(t *testing.T) {
 func TestRightSidebarTaskInfoAndToggle(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	sh.AddSidebarView(SidebarView{
-		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
-		View: func(func(string) bool) { ui.Text("chats") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects") },
 	})
 	sh.rem.Seed(remote.Snapshot{
 		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", TargetKind: protocol.TargetBot, Bot: "coder", State: "running"}},
@@ -1036,9 +1007,9 @@ func TestPanelResizeDrag(t *testing.T) {
 
 func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Detail, route.Files, sample("Files"))
 	sh.Add(Detail, route.Changes, sample("Changes"))
@@ -1108,9 +1079,9 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 
 func TestFileTabReusesSlotAcrossLineJumps(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.File, sample("File"))
 
@@ -1210,9 +1181,9 @@ func TestFileExtIconColorThemeSafe(t *testing.T) {
 func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 	sh := newShell(profileStore())
 	sh.sidebarHidden.Set(true)
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.File, sample("File"))
 	sh.Add(Main, route.Projects, sample("Projects"))
@@ -1351,9 +1322,9 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
 	sh.sidebarHidden.Set(true)
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.Projects, sample("Projects"))
 	sh.Add(Main, route.Workflows, sample("Workflows"))

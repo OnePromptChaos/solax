@@ -79,7 +79,6 @@ const (
 	EdgeFlow        EdgeKind = "flow"
 	EdgeConditional EdgeKind = "conditional"
 	EdgeLoopBack    EdgeKind = "loop_back"
-	EdgeReply       EdgeKind = "reply"
 )
 
 type Edge struct {

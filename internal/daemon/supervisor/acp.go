@@ -324,21 +324,6 @@ func (s *Supervisor) Handle(ctx context.Context, msg acprpc.Message, notify func
 			return nil, sessionError(id, ErrUnknownSession)
 		}
 		return acp.SessionStatusResponse{Status: acp.SessionStatusOpen, State: foreground}, nil
-	case acp.AgentMethodsSessionOptions:
-		var req acp.SessionOptionsRequest
-		if err := json.Unmarshal(msg.Params, &req); err != nil || req.Cwd == "" {
-			return nil, invalid
-		}
-		if req.SessionID == nil {
-			return acp.SessionOptionsResponse{}, nil
-		}
-		id := string(*req.SessionID)
-		r := s.get(id)
-		if r == nil {
-			return nil, sessionError(id, ErrUnknownSession)
-		}
-		opts, cmds := r.setup()
-		return acp.SessionOptionsResponse{ConfigOptions: opts, AvailableCommands: cmds}, nil
 	case acp.AgentMethodsSessionSetConfigOption:
 		req, err := acp.Decode[acp.SetSessionConfigOptionRequest](msg.Params)
 		opt, ok := req.(acp.SetSessionConfigOptionRequestID)

@@ -131,19 +131,19 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	s.hasTurns = resumed
 	s.model = spec.Model
 	s.reportedModel = th.Model
-	s.effort = spec.EffortValue()
+	s.effort = spec.Effort
 	s.reportedEffort = th.ReasoningEffort
 	s.defaultModel = cfg.Model
 	if s.defaultModel == "" && spec.Model == "" && !resumed {
 		s.defaultModel = th.Model
 	}
 	s.defaultEffort = cfg.ReasoningEffort
-	if s.defaultEffort == "" && spec.EffortValue() == "" && !resumed {
+	if s.defaultEffort == "" && spec.Effort == "" && !resumed {
 		s.defaultEffort = th.ReasoningEffort
 	}
 	s.defaultProvider = cmp.Or(cfg.ModelProvider, th.ModelProvider)
 	s.explicitModel = spec.Model != "" || resumed
-	s.explicitEffort = spec.EffortValue() != "" || resumed
+	s.explicitEffort = spec.Effort != "" || resumed
 	titleEv, hasTitle := s.dec.NoteTitle(th.Name)
 	ref := s.ref
 	effort := cmp.Or(s.effort, s.reportedEffort)
@@ -232,7 +232,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 		params := fullAccess()
 		params["threadId"] = spec.Resume.NativeID
 		effModel := cmp.Or(spec.Model, cfg.Model)
-		effEffort := cmp.Or(spec.EffortValue(), cfg.ReasoningEffort)
+		effEffort := cmp.Or(spec.Effort, cfg.ReasoningEffort)
 		if effModel != "" {
 			params["model"] = effModel
 		}
@@ -251,7 +251,7 @@ func (s *session) handshake(ctx context.Context, spec agent.SessionSpec) (thread
 			return th, cfg, true, nil
 		}
 	}
-	th, err := s.startThread(ctx, spec, spec.Model, spec.EffortValue(), "")
+	th, err := s.startThread(ctx, spec, spec.Model, spec.Effort, "")
 	return th, cfg, false, err
 }
 
@@ -562,7 +562,7 @@ func (s *session) slash(th string) slash.Router {
 				spec := s.spec
 				s.mu.Unlock()
 				cfg, cfgOK := s.readConfig(ctx, spec.Dir)
-				nt, err := s.startThread(ctx, spec, spec.Model, spec.EffortValue(), "")
+				nt, err := s.startThread(ctx, spec, spec.Model, spec.Effort, "")
 				if err != nil {
 					return agent.Accepted{}, err
 				}
@@ -591,7 +591,7 @@ func (s *session) slash(th string) slash.Router {
 					s.defaultModel = nt.Model
 				}
 				s.explicitModel = spec.Model != ""
-				s.explicitEffort = spec.EffortValue() != ""
+				s.explicitEffort = spec.Effort != ""
 				s.dec.ResetTitle()
 				titleEv, hasTitle := s.dec.NoteTitle(nt.Name)
 				effort := cmp.Or(s.effort, s.reportedEffort)
@@ -839,11 +839,6 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	} else {
 		s.effort = value
 		s.spec.Effort = value
-		if s.spec.Options != nil {
-			opts := maps.Clone(s.spec.Options)
-			delete(opts, "effort")
-			s.spec.Options = opts
-		}
 		if value != "" {
 			s.explicitEffort = true
 			s.effortDirty = true

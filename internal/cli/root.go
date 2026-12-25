@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,8 +92,8 @@ func paths() (localconfig.Paths, error) {
 }
 
 func (g *globals) client() (*client.Client, error) {
-	server := first(g.server, os.Getenv(EnvServer))
-	token := first(g.token, os.Getenv(EnvToken))
+	server := cmp.Or(g.server, os.Getenv(EnvServer))
+	token := cmp.Or(g.token, os.Getenv(EnvToken))
 	if server == "" || token == "" {
 		p, err := paths()
 		if err != nil {
@@ -106,8 +107,8 @@ func (g *globals) client() (*client.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		server = first(server, cfg.Backend.URL)
-		token = first(token, creds.ClientToken)
+		server = cmp.Or(server, cfg.Backend.URL)
+		token = cmp.Or(token, creds.ClientToken)
 	}
 	if server == "" || token == "" {
 		return nil, errors.New(T(`no backend or token: run "solax set backend --url URL --token-stdin"`))
@@ -125,11 +126,4 @@ func (g *globals) print(w io.Writer, v any, text func(io.Writer)) error {
 	return nil
 }
 
-func first(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var errSilent = errors.New("")

@@ -43,10 +43,7 @@ func Start(cfg Config) (*Proc, error) {
 	cmd := exec.Command(bin, cfg.Args...)
 	cmd.Dir = cfg.Dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	env, err := cfg.BaseEnv.Build(os.Environ(), cfg.Env)
-	if err != nil {
-		return nil, fmt.Errorf("start %s: %w", cfg.Binary, err)
-	}
+	env := cfg.BaseEnv.Build(os.Environ(), cfg.Env)
 	cmd.Env = childEnv(env, bin)
 	tail := &tailBuffer{max: 8 << 10}
 	if cfg.Stderr != nil {
@@ -78,10 +75,6 @@ func (p *Proc) Wait() (exitCode int, err error) {
 	})
 	return p.exitCode, p.waitErr
 }
-
-func (p *Proc) Done() <-chan struct{} { return p.done }
-
-func (p *Proc) Pid() int { return p.cmd.Process.Pid }
 
 func (p *Proc) StderrTail() string { return strings.TrimSpace(p.tail.String()) }
 
@@ -116,10 +109,6 @@ func Version(ctx context.Context, binary string, args ...string) (string, error)
 
 func Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	return (Env{}).Output(ctx, binary, args...)
-}
-
-func Stdout(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	return (Env{}).Stdout(ctx, binary, args...)
 }
 
 type tailBuffer struct {
