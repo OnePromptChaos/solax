@@ -11,9 +11,6 @@ func TestSetupPush(t *testing.T) {
 		sv.snap.Bots = []protocol.Bot{{ID: "b1", Name: "coder"}}
 	})
 	s, l, _ := connected(t, sv)
-	if len(s.Chats()) != 0 {
-		t.Fatal("bot setup created a chat")
-	}
 
 	sv.with(func() {
 		sv.snap.Bots = append(sv.snap.Bots, protocol.Bot{ID: "b2", Name: "reviewer"})
@@ -24,7 +21,7 @@ func TestSetupPush(t *testing.T) {
 		s.apply(protocol.Push{Event: event})
 	}
 	l.until("setup reload", func() bool { return len(s.Bots()) == 2 })
-	if b, ok := s.BotByID("b2"); !ok || b.Name != "reviewer" || len(s.Chats()) != 0 || len(s.Projects()) != 1 || len(s.Machines()) != 1 {
+	if b, ok := s.BotByID("b2"); !ok || b.Name != "reviewer" || len(s.Projects()) != 1 || len(s.Machines()) != 1 {
 		t.Fatalf("setup = %+v %+v %+v", s.Bots(), s.Projects(), s.Machines())
 	}
 
@@ -41,26 +38,26 @@ func TestSetupPush(t *testing.T) {
 	}
 }
 
-func TestArchiveSurvivesBotRemoval(t *testing.T) {
+func TestSessionSurvivesBotRemoval(t *testing.T) {
+	task := protocol.Task{ID: "t1", SessionID: "ses_1", BotID: "b1"}
 	sv := newServer(t, func(sv *server) {
 		sv.snap.Bots = []protocol.Bot{
 			{ID: "b1", Name: "solax", Runtime: protocol.KindClaude, SessionID: "ses_1"},
 			{ID: "b2", Name: "helper", Runtime: protocol.KindCodex, Model: "gpt-5.5"},
 		}
-		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}}
-		sv.events["chat/c1"] = []protocol.Event{
+		sv.snap.Tasks = []protocol.Task{task}
+		sv.events["task/t1"] = []protocol.Event{
 			ev(1, protocol.ModelOption("claude-opus-5-5")),
 			ev(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindClaude}}.Update()),
 		}
 	})
 	s, l, _ := connected(t, sv)
-	chat, _ := s.Chat("c1")
-	l.until("archive metadata", func() bool { return s.ChatSession(chat).Model == "claude-opus-5-5" })
+	l.until("session metadata", func() bool { return s.TaskSession(task).Model == "claude-opus-5-5" })
 	sv.with(func() { sv.snap.Bots = nil })
 	s.apply(protocol.Push{Event: "bots.changed"})
 	l.until("removal", func() bool { return len(s.Bots()) == 0 })
-	if got, ok := s.Chat("c1"); !ok || s.ChatSession(got).Model != "claude-opus-5-5" {
-		t.Fatalf("archive lost its original session after removing bots: %+v", got)
+	if got := s.TaskSession(task); got.Model != "claude-opus-5-5" {
+		t.Fatalf("session lost its metadata after removing bots: %+v", got)
 	}
 }
 

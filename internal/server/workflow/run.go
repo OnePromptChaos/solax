@@ -54,14 +54,6 @@ func (rn *run) exec(ctx context.Context) {
 		rn.finish(ctx, nil, context.Cause(ctx))
 		return
 	}
-	unknown, err := model.Read.HasUnknownReleaseOrder(ctx, rn.id)
-	if unknown {
-		err = fmt.Errorf("workflow %s: cannot recover result order from a database before version 26", rn.id)
-	}
-	if err != nil {
-		rn.finish(ctx, nil, err)
-		return
-	}
 
 	program := workflowrpc.Program{
 		RunID: w.ID, Source: w.Source, Args: json.RawMessage(w.ArgsJSON), Deadline: deadline,

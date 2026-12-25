@@ -7,6 +7,20 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+type AuthorKind string
+
+const (
+	AuthorHuman    AuthorKind = "human"
+	AuthorAgent    AuthorKind = "agent"
+	AuthorDelegate AuthorKind = "delegate"
+	AuthorSystem   AuthorKind = "system"
+	AuthorWorkflow AuthorKind = "workflow"
+)
+
+func (k AuthorKind) CanDelegate() bool {
+	return k == AuthorDelegate
+}
+
 type Actor struct {
 	Kind       AuthorKind
 	ID         string

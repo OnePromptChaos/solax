@@ -8,7 +8,6 @@ import (
 
 const (
 	Home       = "/home"
-	Chat       = "/chat"
 	Sessions   = "/sessions"
 	NewSession = "/sessions/new"
 	Workflows  = "/workflows"
@@ -30,7 +29,6 @@ const (
 	SettingsBots       = "bots"
 	SettingsProjects   = "projects"
 	SettingsWorkflows  = "workflows"
-	SettingsArchive    = "archive"
 )
 
 func SettingsSection(section string) string {
@@ -46,15 +44,6 @@ func SettingsSectionOf(loc string) string {
 		return ""
 	}
 	return u.Query().Get("section")
-}
-
-const chatPrefix = "/chat/"
-
-func ChatPath(id string) string {
-	if id == "" {
-		return Chat
-	}
-	return chatPrefix + url.PathEscape(id)
 }
 
 const taskPrefix = "/tasks/"

@@ -19,7 +19,7 @@ func New(daemon http.Handler, acp *desktop.Server) *gin.Engine {
 
 	r.GET(protocol.DaemonPath, gin.WrapH(daemon))
 
-	r.POST("/v1/machines/enroll", middleware.RateLimit(), controller.EnrollMachine)
+	r.POST("/v1/machines/enroll", controller.EnrollMachine)
 
 	v1 := r.Group("/v1", middleware.Authenticate())
 	v1.GET("/acp", middleware.RequireCaller(), func(c *gin.Context) {

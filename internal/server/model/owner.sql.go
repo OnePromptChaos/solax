@@ -31,7 +31,7 @@ func (q *Queries) GetDefaultOwner(ctx context.Context) (string, error) {
 }
 
 const listOwners = `-- name: ListOwners :many
-SELECT id, super_seq, created_at FROM owners ORDER BY created_at, id
+SELECT id, created_at FROM owners ORDER BY created_at, id
 `
 
 func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
@@ -43,7 +43,7 @@ func (q *Queries) ListOwners(ctx context.Context) ([]Owner, error) {
 	var items []Owner
 	for rows.Next() {
 		var i Owner
-		if err := rows.Scan(&i.ID, &i.SuperSeq, &i.CreatedAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

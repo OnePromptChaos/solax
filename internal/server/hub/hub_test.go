@@ -30,7 +30,6 @@ func TestConcurrentCalls(t *testing.T) {
 		}
 		defer ws.CloseNow()
 		c := newConn("mch_test", ws)
-		c.deadline.Store(int64(readTimeout))
 		c.ready = true
 		defer close(c.done)
 		ready <- c

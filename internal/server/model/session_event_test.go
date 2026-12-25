@@ -63,11 +63,11 @@ func TestSessionEvents(t *testing.T) {
 	if err != nil || len(commands) != 1 || commands[0].Name != "build" || commands[0].ArgsHint != "target" {
 		t.Fatalf("last commands = %v (%v), want build with its hint", commands, err)
 	}
-	events, err := Read.ListSessionEvents(ctx, id, 1, 10)
-	if err != nil || len(events) != 2 || events[0].Seq != 2 || events[1].Seq != 3 {
-		t.Fatalf("events after seq 1 = %+v (%v)", events, err)
+	started, err := Read.LastSessionEvent(ctx, id, string(protocol.LifecycleStarted))
+	if err != nil {
+		t.Fatalf("last started event: %v", err)
 	}
-	if l, ok := protocol.LifecycleOf(events[0].Update); !ok || l.Kind != protocol.LifecycleStarted || l.Ref == nil || l.Ref.NativeID != "n1" || events[0].SessionID != acp.SessionID(id) {
-		t.Fatalf("event 2 = %+v, want the start of n1", events[0])
+	if l, ok := protocol.LifecycleOf(started.Update); !ok || l.Kind != protocol.LifecycleStarted || l.Ref == nil || l.Ref.NativeID != "n1" || started.SessionID != acp.SessionID(id) {
+		t.Fatalf("event 2 = %+v, want the start of n1", started)
 	}
 }

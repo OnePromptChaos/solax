@@ -472,7 +472,7 @@ func (sh *Shell) restore() {
 	}
 	addMain := func(loc string) {
 		path := pathOf(loc)
-		if path == "" || path == route.Chat || path == route.Home || (sh.openSettings != nil && path == route.Settings) {
+		if path == "" || path == route.Home || (sh.openSettings != nil && path == route.Settings) {
 			return
 		}
 		if idx := slices.IndexFunc(mainTabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
@@ -509,7 +509,7 @@ func (sh *Shell) restore() {
 			mainLoc = route.Home
 		}
 	}
-	if mainLoc == "" || pathOf(mainLoc) == route.Chat || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
+	if mainLoc == "" || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
 		mainLoc = route.Home
 	}
 	if pathOf(mainLoc) != route.Home {

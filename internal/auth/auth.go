@@ -173,7 +173,6 @@ func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
 type agentClaims struct {
 	Subject    string    `json:"a"`
 	OwnerID    string    `json:"o"`
-	Super      bool      `json:"s,omitempty"`
 	Delegate   bool      `json:"d,omitempty"`
 	TokenEpoch int64     `json:"v,omitempty"`
 	Task       string    `json:"j,omitempty"`
@@ -258,7 +257,7 @@ func verifyAgent(token string) (Claims, error) {
 	if err := json.Unmarshal(body, &c); err != nil {
 		return Claims{}, errs.ErrUnauthorized
 	}
-	if c.Super || !c.Expires.After(time.Now()) {
+	if !c.Expires.After(time.Now()) {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	cl := Claims{

@@ -117,7 +117,6 @@ func (o *Overlay) settingsItems() []item {
 		{route.SettingsBots, locales.NavBots(), icon.Bot},
 		{route.SettingsProjects, locales.NavProjects(), icon.Folder},
 		{route.SettingsWorkflows, locales.NavWorkflows(), icon.Workflow},
-		{route.SettingsArchive, locales.ArchivedChats(), icon.Chat},
 	}
 	out := make([]item, 0, len(entries))
 	for _, e := range entries {

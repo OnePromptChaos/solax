@@ -56,7 +56,7 @@ func summary(w protocol.Workflow, tl timeline, rt *ui.Router) {
 			})
 
 			by := locales.WorkflowByYou()
-			if w.RequestedBy == "super" || w.RequestedBy == "delegate" || w.ParentSessionID != "" {
+			if w.RequestedBy == "delegate" || w.ParentSessionID != "" {
 				by = locales.ParentSession()
 			}
 			summaryCell(locales.WorkflowStartedBy(), text.Ago(w.CreatedAt), func() {

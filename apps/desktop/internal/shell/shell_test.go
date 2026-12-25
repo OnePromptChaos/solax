@@ -274,20 +274,20 @@ func TestUnmatchedPath(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestRestoreHomeAndArchive(t *testing.T) {
+func TestRestoreHomeAndTabs(t *testing.T) {
 	store := profileStore()
-	archive := route.ChatPath("cht_old")
-	store.WriteProfile(placeSection, place{Location: route.Chat, Tabs: []string{route.Chat, archive, route.Projects}})
+	task := route.Task("tsk_1")
+	store.WriteProfile(placeSection, place{Location: route.Home, Tabs: []string{route.Home, task, route.Projects}})
 	sh := newShell(store)
-	if sh.Location() != route.Home || !slices.Equal(sh.Tabs(), []string{archive, route.Projects}) {
+	if sh.Location() != route.Home || !slices.Equal(sh.Tabs(), []string{task, route.Projects}) {
 		t.Fatalf("restored location %q and tabs %q", sh.Location(), sh.Tabs())
 	}
 	sh.CloseTab(route.Projects)
-	if !slices.Equal(sh.Tabs(), []string{archive}) {
-		t.Fatalf("archive was not kept: %q", sh.Tabs())
+	if !slices.Equal(sh.Tabs(), []string{task}) {
+		t.Fatalf("task tab was not kept: %q", sh.Tabs())
 	}
-	sh.Open(archive)
-	sh.CloseTab(archive)
+	sh.Open(task)
+	sh.CloseTab(task)
 	if sh.Location() != route.Home || len(sh.Tabs()) != 0 {
 		t.Fatalf("closing the last tab opened %q with tabs %q", sh.Location(), sh.Tabs())
 	}

@@ -137,7 +137,7 @@ func sameTab(a, b string) bool {
 
 func (sh *Shell) syncTab(loc string) {
 	p := pathOf(loc)
-	if loc == "" || p == route.Chat || p == route.Home || isEditorRoute(loc) || (p == route.Settings && sh.openSettings != nil) {
+	if loc == "" || p == route.Home || isEditorRoute(loc) || (p == route.Settings && sh.openSettings != nil) {
 		return
 	}
 	tabs := slices.Clone(sh.tabs.Peek())
@@ -534,12 +534,6 @@ func (sh *Shell) tabMeta(loc string) tabInfo {
 		q = u.Query()
 	}
 	switch {
-	case strings.HasPrefix(p, "/chat/"):
-		id, _ := url.PathUnescape(strings.TrimPrefix(p, "/chat/"))
-		if ch, ok := sh.rem.Chat(id); ok {
-			return chatTabInfo(ch)
-		}
-		return tabInfo{title: locales.ArchivedChats(), svg: icon.Chat}
 	case strings.HasPrefix(p, "/tasks/"):
 		if id, ok := route.TaskID(p); ok {
 			if j, ok := sh.rem.Task(id); ok {
@@ -641,14 +635,6 @@ func fileBaseName(fp string) string {
 		return fp[at+1:]
 	}
 	return fp
-}
-
-func chatTabInfo(ch protocol.Chat) tabInfo {
-	title := ch.Title
-	if title == "" {
-		title = locales.ChatUntitled()
-	}
-	return tabInfo{title: title, svg: icon.Chat}
 }
 
 func fileExtIconColor(fp string) func(*theme.Palette) s.Color {

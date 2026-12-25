@@ -267,10 +267,10 @@ func TestTaskAccessByParent(t *testing.T) {
 	if _, ok := f.tt.AccessNamed(locales.TaskQueue(j.TargetLabel())); !ok {
 		t.Fatalf("delegated task missing original follow-up field: %q", f.tt.Texts())
 	}
-	j.ParentSessionID = "chat/old"
+	j.ParentSessionID = ""
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
 	if _, ok := f.tt.AccessNamed(locales.Send()); ok {
-		t.Fatal("an archived child task has a send button")
+		t.Fatal("an orphan delegated task has a send button")
 	}
 	j.WorkflowID, j.ParentSessionID = "wfl_1", "workflow/wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)

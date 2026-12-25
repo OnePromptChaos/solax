@@ -49,12 +49,6 @@ sql:
             go_type: {type: bool}
           - column: inputs.blocks_json
             go_type: {type: PromptBlocks}
-          - column: messages.author_kind
-            go_type: {type: AuthorKind}
-          - column: messages.kind
-            go_type: {type: MessageKind}
-          - column: messages.payload
-            go_type: {type: MessagePayload}
           - column: session_events.payload
             go_type: {type: EventPayload}
           - column: sessions.target_kind
@@ -104,12 +98,6 @@ sql:
           - column: public_sessions.read_only
             go_type: {type: bool}
           - column: public_sessions.awaited
-            go_type: {type: bool}
-          - column: public_sessions.is_default
-            go_type: {type: bool}
-          - column: public_sessions.busy
-            go_type: {type: bool}
-          - column: public_sessions.queued
             go_type: {type: bool}
           - column: acp_drafts.actor_kind
             go_type: {type: AuthorKind}

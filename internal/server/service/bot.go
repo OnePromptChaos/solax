@@ -237,16 +237,3 @@ func validateRuntime(m model.Machine, runtime protocol.Kind) error {
 	}
 	return nil
 }
-
-func botDefaultEffort(bot model.Bot) string {
-	if bot.Effort != "" {
-		return bot.Effort
-	}
-	if v, ok := bot.Options["effort"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := bot.Options["thinking"].(string); ok && v != "" {
-		return v
-	}
-	return ""
-}

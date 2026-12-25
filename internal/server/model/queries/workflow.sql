@@ -1,8 +1,8 @@
 -- name: SaveWorkflow :exec
 INSERT INTO workflows (id, owner_id, requested_by, name, title, source, args_json, resume_from,
-                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, chat_id, generation,
+                       state, result, error, logs, log_seq, created_at, updated_at, meta_json, generation,
                        parent_session_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   state = excluded.state, result = excluded.result, error = excluded.error,
   logs = excluded.logs, log_seq = excluded.log_seq, updated_at = excluded.updated_at;
@@ -24,7 +24,7 @@ SELECT * FROM workflows WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIM
 
 -- name: ListChildWorkflows :many
 SELECT * FROM workflows WHERE owner_id = ? AND parent_session_id = ?
-  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+  AND parent_session_id <> '' AND requested_by = 'delegate'
 ORDER BY created_at DESC, id DESC LIMIT ?;
 
 -- name: RecentWorkflowRuns :many
@@ -33,7 +33,7 @@ ORDER BY created_at DESC, id DESC LIMIT 20;
 
 -- name: RecentChildWorkflowRuns :many
 SELECT * FROM workflows WHERE owner_id = ? AND parent_session_id = ? AND name = ?
-  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate')
+  AND parent_session_id <> '' AND requested_by = 'delegate'
 ORDER BY created_at DESC, id DESC LIMIT 20;
 
 -- name: ListActiveWorkflows :many
@@ -52,16 +52,13 @@ ON CONFLICT (workflow_id, step_key) DO NOTHING;
 SELECT EXISTS (SELECT 1 FROM workflow_steps
                WHERE workflow_id = ? AND seq = ? AND step_key <> ?);
 
--- name: HasUnknownReleaseOrder :one
-SELECT EXISTS (SELECT 1 FROM workflow_steps WHERE workflow_id = ? AND release_order < 0);
-
 -- name: ReleaseStep :one
 UPDATE workflow_steps SET release_order = CASE WHEN release_order = 0 THEN (
   SELECT COALESCE(MAX(released.release_order), 0) + 1 FROM workflow_steps AS released
   WHERE released.workflow_id = sqlc.arg(workflow_id) AND released.release_order > 0
 ) ELSE release_order END
 WHERE workflow_steps.workflow_id = sqlc.arg(workflow_id) AND workflow_steps.step_key = sqlc.arg(step_key)
-  AND workflow_steps.state IN ('done', 'failed') AND workflow_steps.release_order >= 0
+  AND workflow_steps.state IN ('done', 'failed')
 RETURNING release_order;
 
 -- name: CompleteStep :execrows

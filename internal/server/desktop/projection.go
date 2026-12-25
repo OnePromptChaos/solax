@@ -36,7 +36,7 @@ func sessionInfo(s model.PublicSession, object protocol.ACPObject) (acp.SessionI
 	object.Kind, object.ID = s.Kind, s.ObjectID
 	object.ParentID, object.RootID = s.ParentID, s.RootID
 	object.RuntimeID, object.ProjectID = s.RuntimeID, s.ProjectID
-	object.Default, object.ReadOnly, object.Busy, object.Queued = s.IsDefault, s.ReadOnly, s.Busy, s.Queued
+	object.ReadOnly = s.ReadOnly
 	if s.Kind == "task" {
 		object.Code = protocol.TaskCode(int(s.Number), "")
 		object.State, object.CreatedAt = s.State, s.CreatedAt

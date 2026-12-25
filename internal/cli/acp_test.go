@@ -218,7 +218,7 @@ func TestProjectSessionDelegateTask(t *testing.T) {
 	}
 	child := runJSON[protocol.Task](t, "task", "send", "coder", "worker input", "--token", token)
 	if child.ParentSessionID != protocol.PublicSessionID("task", parent.ID) || child.RequestedBy != "delegate" ||
-		child.ProjectID != parent.ProjectID || child.ChatID != "" {
+		child.ProjectID != parent.ProjectID {
 		t.Fatalf("child = %+v", child)
 	}
 	if _, err := run(t, "chat", "--session", child.Code()); err == nil || !strings.Contains(err.Error(), "project session") {

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
@@ -15,7 +14,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
+func TestSessionInfoUpdatePersistsTaskTitle(t *testing.T) {
 	ctx := t.Context()
 	is(t, model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")), nil)
 	t.Cleanup(func() { model.Close() })
@@ -87,27 +86,6 @@ func TestSessionInfoUpdatePersistsTaskAndChatTitles(t *testing.T) {
 	emit(taskBefore.SessionID, 5, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("Auto Session Title")})
 	if len(pushedTasks) != 0 {
 		t.Fatalf("duplicate title triggered %d extra pushes", len(pushedTasks))
-	}
-
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	chatID := "cht_title_1"
-	chatSesID := "ses_chat_title_1"
-	is(t, model.Atomic(ctx, func(tx *model.Queries) error {
-		if err := tx.CreateChat(ctx, model.CreateChatParams{
-			ID: chatID, OwnerID: o.ID, SessionID: chatSesID, Title: "Initial Chat", CreatedAt: now, UpdatedAt: now,
-		}); err != nil {
-			return err
-		}
-		return tx.SaveSession(ctx, model.SaveSessionParams{
-			ID: chatSesID, TargetKind: protocol.TargetBot, BotID: taskBefore.BotID,
-			MachineID: m.ID, Runtime: protocol.KindClaude, State: protocol.SessionIdle, UpdatedAt: now,
-		})
-	}), nil)
-	emit(chatSesID, 1, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("Renamed Chat Title")})
-	ch, err := model.Read.GetChat(ctx, chatID)
-	is(t, err, nil)
-	if ch.Title != "Renamed Chat Title" {
-		t.Fatalf("chat title = %q, want %q", ch.Title, "Renamed Chat Title")
 	}
 }
 

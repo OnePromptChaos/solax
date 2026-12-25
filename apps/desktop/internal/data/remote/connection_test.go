@@ -13,16 +13,16 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestArchiveReplaysReadOnlyChildren(t *testing.T) {
+func TestReadOnlyRootReplaysReadOnlyChildren(t *testing.T) {
 	const root, child = "opaque-root", "opaque-child"
-	j := protocol.Task{ID: "code", RequestedBy: "super", TurnBy: "human", ChatID: "original", State: protocol.TaskRunning}
+	j := protocol.Task{ID: "code", RequestedBy: "delegate", TurnBy: "human", ParentSessionID: root, State: protocol.TaskRunning}
 	sv := newServer(t, func(sv *server) {
 		sv.snap.Tasks = []protocol.Task{j}
 		at := time.Now().Format(time.RFC3339Nano)
 		recent := acp.SessionInfo{SessionID: "other", Cwd: "/", UpdatedAt: &at}
-		_ = recent.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "chat", ID: "recent", RootID: "other", Busy: true, Queued: true})
-		info := acp.SessionInfo{SessionID: root, Cwd: "/super"}
-		_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "chat", ID: "original", RootID: root, Default: true})
+		_ = recent.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "task", ID: "recent", RootID: "other", ReadOnly: true})
+		info := acp.SessionInfo{SessionID: root, Cwd: "/project"}
+		_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "task", ID: "original", RootID: root, ReadOnly: true})
 		sv.snap.roots = []acp.SessionInfo{recent, info}
 		var meta acp.Meta
 		_ = meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "task", ID: "code", ParentID: root, RootID: root})
@@ -34,31 +34,28 @@ func TestArchiveReplaysReadOnlyChildren(t *testing.T) {
 		}
 	})
 	s, l, r := connected(t, sv)
-	if len(s.Chats()) != 2 || sv.count(acp.AgentMethodsSessionList) != 2 {
-		t.Fatalf("missing archived chat on the second page: %+v", s.Chats())
-	}
-	if ch, ok := s.Chat("recent"); !ok || ch.Busy || ch.Queued {
-		t.Fatalf("stale archive status: %+v", ch)
+	if sv.count(acp.AgentMethodsSessionList) != 2 {
+		t.Fatalf("session list calls = %d, want 2", sv.count(acp.AgentMethodsSessionList))
 	}
 	l.until("child history", func() bool { return len(s.TaskSession(j).Events) == 1 })
 	if access := s.TaskAccess(j); access != (TaskAccess{}) {
-		t.Fatalf("unexpected archive access %+v", access)
+		t.Fatalf("unexpected read-only access %+v", access)
 	}
 	var replies []error
 	done := func(err error) { replies = append(replies, err) }
 	s.SendTask(j, "add a test", done)
 	s.InterruptTask(j, done)
-	s.CloseSession("chat", "original")
+	s.CloseSession("task", "original")
 	l.idle()
 	if len(replies) != 2 || replies[0] == nil || replies[1] == nil || len(r.errs) != 3 {
 		t.Fatalf("expected three denied mutations, got %v and %v", r.errs, replies)
 	}
 	sv.with(func() {
-		if len(sv.resumes) != 1 || sv.resumes[0].SessionID != root || sv.resumes[0].Cwd != "/super" {
+		if len(sv.resumes) != 1 || sv.resumes[0].SessionID != root || sv.resumes[0].Cwd != "/project" {
 			t.Errorf("resumes %+v", sv.resumes)
 		}
 		if len(sv.prompts)+len(sv.stopped)+len(sv.closed) != 0 {
-			t.Errorf("archive received writes: prompts %v, stops %v, closes %v", sv.prompts, sv.stopped, sv.closed)
+			t.Errorf("read-only root received writes: prompts %v, stops %v, closes %v", sv.prompts, sv.stopped, sv.closed)
 		}
 	})
 }
@@ -119,8 +116,8 @@ func TestChildFollowsProjectSession(t *testing.T) {
 
 func TestProjectSessionAccess(t *testing.T) {
 	const root = "task/parent"
-	j := protocol.Task{ID: "child", RequestedBy: "delegate", ParentSessionID: root, ChatID: "old"}
-	w := protocol.Workflow{ID: "flow", ParentSessionID: root, ChatID: "old"}
+	j := protocol.Task{ID: "child", RequestedBy: "delegate", ParentSessionID: root}
+	w := protocol.Workflow{ID: "flow", ParentSessionID: root}
 	s := New(newLoop(t).post)
 	s.Seed(Snapshot{Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{w}}})
 	s.link = newConnection()

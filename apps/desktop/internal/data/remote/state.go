@@ -70,7 +70,6 @@ type data struct {
 	objects      map[string]protocol.ACPObject
 	ids          map[objectKey]string
 	cwds         map[string]acp.AbsolutePath
-	chats        []protocol.Chat
 	tasks        []protocol.Task
 	projectRoots map[string]protocol.Task
 	extra        map[string]*entry[protocol.Task]

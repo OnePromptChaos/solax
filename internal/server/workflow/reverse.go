@@ -303,9 +303,6 @@ func (rn *run) reuseTask(ctx context.Context, st model.WorkflowStep) (bool, erro
 		return false, nil
 	}
 	if old.Fingerprint != st.Fingerprint {
-		if old.InputID == "" && st.Kind == "task" {
-			return false, rn.replayConflict(old, "saved task has no project fingerprint, use a new step key")
-		}
 		return false, nil
 	}
 	if old.TargetID == "" || old.TargetID != out.ID {

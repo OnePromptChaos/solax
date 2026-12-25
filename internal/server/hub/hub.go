@@ -28,7 +28,6 @@ import (
 const (
 	initializeTimeout = 30 * time.Second
 	writeTimeout      = 15 * time.Second
-	readTimeout       = 60 * time.Second
 	pingInterval      = 15 * time.Second
 	lspTimeout        = 15 * time.Second
 	maxEarly          = 20000
@@ -61,7 +60,6 @@ type conn struct {
 	machineID string
 	ws        *websocket.Conn
 	peer      *acprpc.Peer
-	deadline  atomic.Int64
 	done      chan struct{}
 	closeMu   sync.Mutex
 
@@ -83,7 +81,6 @@ func newConn(machineID string, ws *websocket.Conn) *conn {
 		done:      make(chan struct{}),
 		configs:   map[string]appliedConfig{},
 	}
-	c.deadline.Store(int64(initializeTimeout))
 	c.peer = acprpc.NewWebSocket(ws)
 	return c
 }
@@ -319,7 +316,6 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 		h.drop(c)
 		return err
 	}
-	c.deadline.Store(0)
 	c.notifyMu.Lock()
 	early := c.early
 	c.early = nil

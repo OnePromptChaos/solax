@@ -33,7 +33,7 @@ func (t resolvedTarget) label() string {
 }
 
 func (t resolvedTarget) defaultModel() string    { return t.Bot.Model }
-func (t resolvedTarget) defaultEffort() string   { return botDefaultEffort(t.Bot) }
+func (t resolvedTarget) defaultEffort() string   { return t.Bot.Effort }
 func (t resolvedTarget) instructions() string    { return t.Bot.Instructions }
 func (t resolvedTarget) options() map[string]any { return t.Bot.Options }
 

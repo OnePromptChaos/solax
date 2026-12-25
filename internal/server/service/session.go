@@ -116,21 +116,6 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 			}
 		}
 		if ses.TaskID == "" {
-			if u, ok := ev.Update.(acp.SessionUpdateSessionInfoUpdate); ok {
-				if raw, ok := u.Title.Get(); ok {
-					if title := cleanSessionTitle(raw); title != "" {
-						ch, err := tx.GetChatBySession(ctx, ses.ID)
-						if err != nil && !errors.Is(err, sql.ErrNoRows) {
-							return err
-						}
-						if err == nil && ch.Title != title {
-							if err := tx.UpdateChat(ctx, title, now, ch.ID); err != nil {
-								return err
-							}
-						}
-					}
-				}
-			}
 			return nil
 		}
 		wasTerminal := j.State.Terminal()

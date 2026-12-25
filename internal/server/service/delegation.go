@@ -17,7 +17,7 @@ import (
 )
 
 func isProjectRoot(j model.Task) bool {
-	return j.RequestedBy == model.AuthorHuman && j.WorkflowID == "" && j.ParentSessionID == "" && j.ChatID == ""
+	return j.RequestedBy == model.AuthorHuman && j.WorkflowID == "" && j.ParentSessionID == ""
 }
 
 func DelegationParent(ctx context.Context, tx *model.Queries, a model.Actor) (string, error) {

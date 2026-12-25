@@ -386,23 +386,11 @@ func TestScopesAndRecall(t *testing.T) {
 	_, err = service.Tasks(ctx, worker, 0)
 	is(t, err, errs.ErrForbidden)
 
-	msg, err := model.Write.AppendMessage(ctx, model.Message{ID: "msg_archived", OwnerID: e.owner.ID, AuthorKind: model.AuthorHuman, Text: "hello", CreatedAt: e.clock.now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	obj, err := service.Recall(ctx, e.human, "message", msg.ID)
-	if err != nil || obj.Type != "message" || !strings.Contains(obj.Summary, "hello") {
-		t.Fatalf("recall message = %+v, %v", obj, err)
-	}
-	_, err = service.Recall(ctx, worker, "message", msg.ID)
-	is(t, err, errs.ErrNotFound)
 	stranger := model.Actor{Kind: model.AuthorHuman, OwnerID: "own_other"}
-	_, err = service.Recall(ctx, stranger, "message", msg.ID)
-	is(t, err, errs.ErrNotFound)
 	_, err = service.Recall(ctx, stranger, "machine", m.ID)
 	is(t, err, errs.ErrNotFound)
 
-	obj, err = service.Recall(ctx, e.human, "bot", backend.ID)
+	obj, err := service.Recall(ctx, e.human, "bot", backend.ID)
 	if err != nil || obj.Type != "bot" || !strings.Contains(obj.Summary, "backend@mac") || obj.Links["machine"] != m.ID {
 		t.Fatalf("recall bot = %+v, %v", obj, err)
 	}
@@ -609,7 +597,13 @@ func TestLostAckRetriesSameBatch(t *testing.T) {
 	if len(both.InputIDs) != 2 {
 		t.Fatalf("plan = %+v, want third and fourth together", both)
 	}
-	if err := model.Atomic(ctx, func(tx *model.Queries) error { return tx.MarkInputsSent(ctx, both.InputIDs[:1]) }); err != nil {
+	if err := model.Atomic(ctx, func(tx *model.Queries) error {
+		if _, err := tx.ClaimInputs(ctx, both.InputIDs[0], both.InputIDs[:1]); err != nil {
+			return err
+		}
+		_, err := tx.MarkClaimSent(ctx, both.InputIDs[0], both.InputIDs[:1])
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	claim(both, false)

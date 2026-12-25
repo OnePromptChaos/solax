@@ -14,7 +14,7 @@ import (
 
 func TestRetiredChatCreation(t *testing.T) {
 	e := newEnv(t)
-	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}, {Kind: "chat", Default: true}} {
+	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}} {
 		_, err := service.NewACPSession(t.Context(), e.human, setup)
 		is(t, err, errs.ErrInvalid)
 	}

@@ -71,46 +71,6 @@ func (a *agent) handle(ctx context.Context, m acprpc.Message) (any, *acprpc.Erro
 	switch m.Method {
 	case acp.AgentMethodsSessionNew:
 		return a.open(ctx, m)
-	case acp.AgentMethodsSessionList:
-		if len(m.Params) == 0 {
-			m.Params = []byte("{}")
-		}
-		req, err := acp.Decode[acp.ListSessionsRequest](m.Params)
-		if err != nil || req.Cursor != nil {
-			return nil, invalid("Invalid session/list parameters")
-		}
-		res := acp.ListSessionsResponse{Sessions: []acp.SessionInfo{}}
-		if s != nil && (req.Cwd == nil || *req.Cwd == s.cwd) {
-			res.Sessions = append(res.Sessions, acp.SessionInfo{SessionID: s.id, Cwd: s.cwd})
-		}
-		return res, nil
-	case acp.AgentMethodsSessionStatus:
-		req, err := acp.Decode[acp.SessionStatusRequest](m.Params)
-		if err != nil || req.SessionID == "" {
-			return nil, invalid("Invalid sessionId")
-		}
-		if s == nil || req.SessionID != s.id {
-			return nil, missing(req.SessionID)
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return acp.SessionStatusResponse{Status: acp.SessionStatusOpen, State: s.state}, nil
-	case acp.AgentMethodsSessionResume:
-		req, err := acp.Decode[acp.ResumeSessionRequest](m.Params)
-		if err != nil || req.SessionID == "" {
-			return nil, invalid("Invalid session/resume parameters")
-		}
-		if s == nil || req.SessionID != s.id {
-			return nil, missing(req.SessionID)
-		}
-		if req.Cwd != s.cwd {
-			return nil, invalid("Expected the original cwd")
-		}
-		if _, ok := req.ReplayFrom.(acp.ReplayFromStart); req.ReplayFrom != nil && !ok {
-			return nil, invalid("Unsupported replayFrom")
-		}
-		s.resume(req.ReplayFrom != nil)
-		return acp.ResumeSessionResponse{}, nil
 	case acp.AgentMethodsSessionPrompt:
 		req, err := acp.Decode[acp.PromptRequest](m.Params)
 		if err != nil || req.SessionID == "" || len(req.Prompt) == 0 || req.IdempotencyKey == nil {
@@ -167,7 +127,7 @@ func (a *agent) initialize(m acprpc.Message) (any, *acprpc.Error) {
 	res := acp.InitializeResponse{
 		ProtocolVersion: acp.CurrentProtocolVersion,
 		Info:            acp.Implementation{Name: "solax-workflow", Version: buildinfo.Effective()},
-		Capabilities:    &acp.AgentCapabilities{Session: &acp.SessionCapabilities{Status: &acp.SessionStatusCapabilities{}}},
+		Capabilities:    &acp.AgentCapabilities{Session: &acp.SessionCapabilities{}},
 	}
 	if err := res.Capabilities.Meta.Set(workflowrpc.WorkflowKey, workflowrpc.Capabilities{Version: workflowrpc.Version}); err != nil {
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}

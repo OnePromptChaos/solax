@@ -101,7 +101,7 @@ func (f recoveryTest) turn(t *testing.T, step model.WorkflowStep, answer string)
 	if n, err := model.Write.ClaimInputs(ctx, step.InputID, ids); err != nil || n != 1 {
 		t.Fatalf("claimed %d inputs, %v", n, err)
 	}
-	if err := model.Write.MarkInputsSent(ctx, ids); err != nil {
+	if _, err := model.Write.MarkClaimSent(ctx, step.InputID, ids); err != nil {
 		t.Fatal(err)
 	}
 	for i, update := range []acp.SessionUpdate{protocol.Running(protocol.CauseInput), protocol.EndTurn(answer, nil)} {
@@ -145,9 +145,6 @@ func checkRecoveryTranscript(t *testing.T, w model.Workflow, questions int) {
 	}
 	if asked != questions || ended != 1 {
 		t.Fatalf("recovered %d questions and %d results, want %d and 1", asked, ended, questions)
-	}
-	if msgs, err := model.Read.ListMessages(t.Context(), w.OwnerID, 0, 10); err != nil || len(msgs) != 0 {
-		t.Fatalf("standalone run published to a chat: %+v, %v", msgs, err)
 	}
 }
 
@@ -381,26 +378,5 @@ func TestScriptFailureDoesNotRestart(t *testing.T) {
 	w, _ := f.wait(t, func(w model.Workflow, _ []model.WorkflowStep) bool { return w.State == model.WorkflowFailed })
 	if w.Generation != 1 || !strings.Contains(w.Error, "EOF") {
 		t.Fatalf("workflow = %+v", w)
-	}
-}
-
-func TestLegacyRunWithUnknownOrderStopsBeforeExecution(t *testing.T) {
-	f := newRecoveryTest(t, `export async function run(wf) { return await wf.task("coder","unexpected"); }`, 0)
-	ctx := t.Context()
-	if _, err := model.Write.ClaimStep(ctx, model.ClaimStepParams{
-		WorkflowID: f.run.ID, Key: "prior", Seq: 1, State: model.StepDone, Kind: "bots", OutputJSON: "[]", ReleaseOrder: -1,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	r := recoveryRunner(t)
-	if err := r.Resume(ctx); err != nil {
-		t.Fatal(err)
-	}
-	w, _ := f.wait(t, func(w model.Workflow, _ []model.WorkflowStep) bool { return w.State == model.WorkflowFailed })
-	if !strings.Contains(w.Error, "cannot recover result order") {
-		t.Fatal(w.Error)
-	}
-	if tasks, err := model.Read.ListWorkflowTasks(ctx, f.run.ID); err != nil || len(tasks) != 0 {
-		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
 }

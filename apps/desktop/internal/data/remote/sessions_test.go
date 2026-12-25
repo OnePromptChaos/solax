@@ -322,10 +322,9 @@ func TestRepositionedUserMessageMovesAfterPreviousReply(t *testing.T) {
 func TestSessionCap(t *testing.T) {
 	s := New(newLoop(t).post)
 	s.Seed(Snapshot{
-		Chats: []protocol.Chat{{ID: "c1", SessionID: "archive"}},
 		Tasks: []protocol.Task{{ID: "t", State: "running", SessionID: "act"}},
 	})
-	s.addSession("archive")
+	s.addSession("idle")
 	s.addSession("act")
 	s.addSession("slow").queue.start()
 	for i := range maxSessions - 3 {
@@ -333,7 +332,7 @@ func TestSessionCap(t *testing.T) {
 	}
 	has := func(id string) bool { return s.data.sessions[id] != nil }
 	s.addSession("n1")
-	if has("archive") || !has("act") || !has("slow") || !has("s0") || !has("n1") || len(s.data.sessions) != maxSessions {
+	if has("idle") || !has("act") || !has("slow") || !has("s0") || !has("n1") || len(s.data.sessions) != maxSessions {
 		t.Fatalf("after first eviction %d sessions, s0 %v", len(s.data.sessions), has("s0"))
 	}
 	s.data.tick++
@@ -357,10 +356,12 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 				{Kind: protocol.KindClaude, OK: true, Caps: protocol.Caps{Native: map[protocol.InputMode]bool{protocol.ModePrompt: true, protocol.ModeFollowUp: true}}},
 			},
 		}}
-		sv.snap.Chats = []protocol.Chat{{ID: "c"}}
-		sv.events["chat/c"] = []protocol.Event{chatEvent("c", "m1", 1), chatEvent("c", "m2", 2)}
+		sv.events["task/t1"] = []protocol.Event{
+			inSession("task/t1", ev(1, protocol.UserMessage("m1", "msg m1"))),
+			inSession("task/t1", ev(2, protocol.UserMessage("m2", "msg m2"))),
+		}
 		sv.inputs["ses_1"] = []protocol.PendingInput{
-			{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "super", Text: "focus BiuBot"},
+			{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeFollowUp, State: protocol.InputQueued, Author: "delegate", Text: "focus BiuBot"},
 		}
 	})
 	s, l, _ := connected(t, sv)
@@ -377,76 +378,77 @@ func TestSessionInputsSyncAndMessageDelete(t *testing.T) {
 
 	j := protocol.Task{ID: "t1", SessionID: "ses_1"}
 	l.until("session inputs loaded", func() bool { return len(s.TaskSession(j).Inputs) > 0 })
-	if got := s.TaskSession(j).Inputs; len(got) != 1 || got[0].ID != "in_1" || got[0].Author != "super" {
-		t.Fatalf("loaded inputs = %+v, want in_1 from super", got)
+	if got := s.TaskSession(j).Inputs; len(got) != 1 || got[0].ID != "in_1" || got[0].Author != "delegate" {
+		t.Fatalf("loaded inputs = %+v, want in_1 from delegate", got)
 	}
 
 	s.apply(push(t, "session.inputs", protocol.SessionInputsNote{
 		SessionID: "ses_1",
-		Inputs:    []protocol.PendingInput{{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "super", Text: "focus BiuBot"}},
+		Inputs:    []protocol.PendingInput{{ID: "in_1", SessionID: "ses_1", Mode: protocol.ModeSteer, State: protocol.InputSteering, Author: "delegate", Text: "focus BiuBot"}},
 	}))
 	if got := s.TaskSession(j).Inputs; len(got) != 1 || got[0].State != protocol.InputSteering {
 		t.Fatalf("pushed inputs = %+v, want steering", got)
 	}
 
-	ch, _ := s.Chat("c")
-	l.until("messages loaded", func() bool { return s.ChatSession(ch).MessageCount() == 2 })
-	s.update(inSession("chat/c", ev(0, acp.SessionUpdateUserMessage{MessageID: "m2", Content: optional.Null[[]acp.ContentBlock]()})))
-	if ses := s.ChatSession(ch); ses.MessageCount() != 1 || message(ses.Events[0].Update).MessageID != "m1" {
+	l.until("messages loaded", func() bool { return s.TaskSession(j).MessageCount() == 2 })
+	s.update(inSession("task/t1", ev(0, acp.SessionUpdateUserMessage{MessageID: "m2", Content: optional.Null[[]acp.ContentBlock]()})))
+	if ses := s.TaskSession(j); ses.MessageCount() != 1 || message(ses.Events[0].Update).MessageID != "m1" {
 		t.Fatalf("messages after delete = %+v, want only m1", ses.Events)
 	}
 }
 
-func TestChatMessagesLoadPerChat(t *testing.T) {
+func TestTaskMessagesLoadPerTask(t *testing.T) {
+	t1 := protocol.Task{ID: "t1", SessionID: "ses_1"}
+	t2 := protocol.Task{ID: "t2", SessionID: "ses_2"}
 	sv := newServer(t, func(sv *server) {
-		sv.snap.Chats = []protocol.Chat{{ID: "c1", SessionID: "ses_1"}, {ID: "c2", SessionID: "ses_2"}}
-		sv.events["chat/c1"] = []protocol.Event{chatEvent("c1", "m1", 1), chatEvent("c1", "m3", 3), ev(0, turnStart)}
-		sv.events["chat/c2"] = []protocol.Event{chatEvent("c2", "m2", 2)}
+		sv.snap.Tasks = []protocol.Task{t1, t2}
+		sv.events["task/t1"] = []protocol.Event{
+			inSession("task/t1", ev(1, protocol.UserMessage("m1", "m1"))),
+			inSession("task/t1", ev(3, protocol.UserMessage("m3", "m3"))),
+			ev(0, turnStart),
+		}
+		sv.events["task/t2"] = []protocol.Event{
+			inSession("task/t2", ev(2, protocol.UserMessage("m2", "m2"))),
+		}
 	})
 	s, l, _ := connected(t, sv)
 	if len(s.data.sessions) > 0 {
-		t.Fatal("loaded messages before opening a chat")
+		t.Fatal("loaded messages before opening a task")
 	}
-	c1, _ := s.Chat("c1")
-	c2, _ := s.Chat("c2")
-	l.until("chat c1", func() bool { return s.ChatSession(c1).MessageCount() == 2 })
-	if got := s.Session("chat/c1").MessageCount(); got != 2 {
-		t.Fatalf("cached message count for c1 = %d, want 2", got)
+	l.until("task t1", func() bool { return s.TaskSession(t1).MessageCount() == 2 })
+	if got := s.Session("task/t1").MessageCount(); got != 2 {
+		t.Fatalf("cached message count for t1 = %d, want 2", got)
 	}
-	if got := s.Session("chat/c2").MessageCount(); got != 0 {
-		t.Fatalf("cached message count for c2 = %d, want 0", got)
+	if got := s.Session("task/t2").MessageCount(); got != 0 {
+		t.Fatalf("cached message count for t2 = %d, want 0", got)
 	}
-	if s.data.sessions["chat/c2"] != nil {
-		t.Fatal("opening c1 loaded c2")
+	if s.data.sessions["task/t2"] != nil {
+		t.Fatal("opening t1 loaded t2")
 	}
-	if ch, _ := s.Chat("c1"); ch.Busy {
-		t.Fatal("historical running events set a live status")
-	}
-	s.update(inSession("chat/c1", ev(0, turnEnd)))
-	s.update(chatEvent("c1", "m4", 4))
-	s.update(chatEvent("c1", "m4", 4))
-	l.until("chat c2", func() bool { return s.ChatSession(c2).MessageCount() == 1 })
-	ses := s.ChatSession(c1)
+	s.update(inSession("task/t1", ev(0, turnEnd)))
+	s.update(inSession("task/t1", ev(4, protocol.UserMessage("m4", "m4"))))
+	s.update(inSession("task/t1", ev(4, protocol.UserMessage("m4", "m4"))))
+	l.until("task t2", func() bool { return s.TaskSession(t2).MessageCount() == 1 })
+	ses := s.TaskSession(t1)
 	if ses.MessageCount() != 3 || message(ses.Events[0].Update).MessageID != "m1" || message(ses.Events[1].Update).MessageID != "m3" || message(ses.Events[len(ses.Events)-1].Update).MessageID != "m4" {
-		t.Fatalf("chat c1 = %+v", ses.Events)
+		t.Fatalf("task t1 = %+v", ses.Events)
 	}
-	s.update(inSession("chat/c1", ev(5, acp.SessionUpdateUserMessage{MessageID: "m3", Content: optional.Null[[]acp.ContentBlock]()})))
-	if ses := s.ChatSession(c1); ses.MessageCount() != 2 || !message(ses.Events[1].Update).Content.IsNull() {
+	s.update(inSession("task/t1", ev(5, acp.SessionUpdateUserMessage{MessageID: "m3", Content: optional.Null[[]acp.ContentBlock]()})))
+	if ses := s.TaskSession(t1); ses.MessageCount() != 2 || !message(ses.Events[1].Update).Content.IsNull() {
 		t.Fatalf("deleted message retained: %+v", ses.Events)
 	}
 }
 
-func TestServerWithoutChats(t *testing.T) {
+func TestServerWithoutSessions(t *testing.T) {
 	sv := newServer(t, func(sv *server) {
-
 		sv.snap.Bots = []protocol.Bot{{ID: "b_sup", Name: "solax", SessionID: "ses_s"}}
 	})
 	s, _, _ := connected(t, sv)
 	if !s.Loaded() || s.Conn().Err != nil {
-		t.Fatalf("loaded %v conn %+v, want a loaded server without chats", s.Loaded(), s.Conn())
+		t.Fatalf("loaded %v conn %+v, want a loaded server without sessions", s.Loaded(), s.Conn())
 	}
-	if len(s.Chats()) != 0 || sv.count(acp.AgentMethodsSessionNew) != 0 {
-		t.Fatalf("empty archive created a default session: %+v", s.Chats())
+	if sv.count(acp.AgentMethodsSessionNew) != 0 {
+		t.Fatalf("empty server created a default session")
 	}
 }
 

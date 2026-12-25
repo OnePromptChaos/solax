@@ -364,8 +364,8 @@ func TestConnect(t *testing.T) {
 	if got := r.take(); !slices.Equal(got, []string{"ended t2 false", "synced true"}) {
 		t.Fatalf("hooks = %q", got)
 	}
-	if len(s.Chats()) != 0 || sv.count(acp.AgentMethodsSessionNew) != 0 {
-		t.Fatalf("connect created a chat: %+v", s.Chats())
+	if sv.count(acp.AgentMethodsSessionNew) != 0 {
+		t.Fatalf("connect created a session")
 	}
 
 	conn := sv.conn(t)
@@ -436,17 +436,6 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		var page acp.ListSessionsResponse
 		sv.with(func() {
 			page.Sessions = slices.Clone(sv.snap.roots)
-			if len(page.Sessions) == 0 {
-				for i, ch := range sv.snap.Chats {
-					id := protocol.PublicSessionID("chat", ch.ID)
-					at := ch.UpdatedAt.Format(time.RFC3339Nano)
-					info := acp.SessionInfo{SessionID: acp.SessionID(id), Cwd: "/", Title: &ch.Title, UpdatedAt: &at}
-					_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
-						Kind: "chat", ID: ch.ID, RootID: id, RuntimeID: ch.SessionID, Busy: ch.Busy, Queued: ch.Queued, Default: i == 0,
-					})
-					page.Sessions = append(page.Sessions, info)
-				}
-			}
 			if len(page.Sessions) > 1 {
 				if req.Cursor == nil {
 					cursor := acp.SessionListCursor("second")
@@ -468,24 +457,14 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 			return nil, err
 		}
 		sv.with(func() { sv.setup = append(sv.setup, setup) })
-		out := acp.NewSessionResponse{SessionID: "chat/c_new"}
-		if setup.Kind == "workflow" {
-			out.SessionID = "workflow/w_new"
-		} else if setup.Kind == "task" {
+		out := acp.NewSessionResponse{SessionID: "workflow/w_new"}
+		if setup.Kind == "task" {
 			sv.with(func() {
 				out.SessionID = acp.SessionID("root-" + sv.taskReply.ID)
 				_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
 					Kind: "task", ID: sv.taskReply.ID, RootID: string(out.SessionID), ProjectID: setup.Project,
 				})
 			})
-		} else {
-			ch := protocol.Chat{ID: "c_new", SessionID: "ses_new"}
-			if setup.Default {
-				ch = protocol.Chat{ID: "c_default", SessionID: "ses_s"}
-				out.SessionID = "chat/c_default"
-			}
-			_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "chat", ID: ch.ID, RootID: string(out.SessionID), RuntimeID: ch.SessionID, Default: setup.Default})
-			_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &ch})
 		}
 		return out, nil
 	case acp.AgentMethodsSessionResume:

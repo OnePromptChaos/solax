@@ -18,7 +18,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/activity"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/bots"
-	"github.com/austiecodes/solax/apps/desktop/internal/feature/chat"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/home"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/launcher"
@@ -125,11 +124,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	})
 	sh.Add(shell.Main, route.Home, homePage.View)
 
-	chatPage := chat.New(rem, sh.Open)
 	side := activity.New(rem, inb, store, sh.Open)
-	sh.Add(shell.Main, "/chat", chatPage.View)
-	sh.Add(shell.Main, "/chat/{id}", chatPage.View)
-	cn.onSwitch(chatPage.Reset)
 	cn.onSwitch(side.Reset)
 
 	tasksPage := tasks.New(rem, confirm, shell.ErrorText, sh.Open)
@@ -229,14 +224,6 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		Keywords: func() string { return "workflows scripts runs saved " + locales.NavWorkflows() },
 		OnSelect: rem.ReloadWorkflows,
 		View:     workflowsPage.EmbeddedView,
-	})
-	cn.settings.AddPanel(settings.Panel{
-		ID:       route.SettingsArchive,
-		Group:    settings.GroupHistory,
-		Icon:     icon.Chat,
-		Title:    locales.ArchivedChats,
-		Keywords: func() string { return "archived chats history read only " + locales.ArchivedChats() },
-		View:     chatPage.ArchivedListView,
 	})
 	sh.AddOverlay(cn.settings.ModalView)
 	sh.SetSettingsHandler(cn.settings.Open, cn.settings.Toggle, cn.settings.Close, cn.settings.IsOpen)

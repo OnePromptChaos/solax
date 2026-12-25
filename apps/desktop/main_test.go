@@ -252,12 +252,6 @@ func TestSettingsModalSectionsAndWorkbenchTabs(t *testing.T) {
 		t.Fatalf("workflows panel missing items: %q", tt.Texts())
 	}
 
-	mustClick(t, tt, locales.ArchivedChats())
-	settle(tt)
-	if !tt.HasText(locales.ChatUntitled()) {
-		t.Fatalf("archived chats panel missing items: %q", tt.Texts())
-	}
-
 	mustClick(t, tt, locales.SettingsSearchPlaceholder())
 	tt.Type("machines")
 	settle(tt)

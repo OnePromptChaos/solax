@@ -146,7 +146,7 @@ func (c *client) prompt() acp.PromptRequest {
 
 func TestInitializeRequiresWorkflow(t *testing.T) {
 	c := connect(t, nil)
-	c.reject(acp.AgentMethodsSessionList, nil, acp.ErrorCodeInvalidRequest, "initialize")
+	c.reject(acp.AgentMethodsSessionNew, nil, acp.ErrorCodeInvalidRequest, "initialize")
 	req := initializeRequest(t)
 	req.ProtocolVersion = 1
 	c.reject(acp.AgentMethodsInitialize, req, acp.ErrorCodeValue32022, "version")
@@ -167,7 +167,7 @@ func TestInitializeRequiresWorkflow(t *testing.T) {
 	var result acp.InitializeResponse
 	c.call(acp.AgentMethodsInitialize, initializeRequest(t), &result)
 	ext, ok, err := result.Capabilities.Meta.Get[workflowrpc.Capabilities](workflowrpc.WorkflowKey)
-	if err != nil || !ok || ext.Version != workflowrpc.Version || result.Capabilities.Session.Status == nil {
+	if err != nil || !ok || ext.Version != workflowrpc.Version {
 		t.Fatalf("capabilities = %+v, %v", result.Capabilities, err)
 	}
 	c.reject(acp.AgentMethodsInitialize, req, acp.ErrorCodeInvalidRequest, "initialized")
@@ -204,18 +204,7 @@ export async function run(wf) { return await wf.bots(); }`})
 func TestSessionLifecycle(t *testing.T) {
 	c := connect(t, nil)
 	c.open(`export async function run(wf) { wf.log("one"); return null; }`)
-	var list acp.ListSessionsResponse
-	c.call(acp.AgentMethodsSessionList, nil, &list)
-	if len(list.Sessions) != 1 || list.Sessions[0].SessionID != c.id || list.Sessions[0].Cwd != "/runner" {
-		t.Fatalf("sessions = %+v", list)
-	}
 	c.reject(acp.AgentMethodsSessionNew, nil, acprpc.AgentBusy, "already")
-	status := acp.SessionStatusRequest{SessionID: c.id}
-	var snapshot acp.SessionStatusResponse
-	c.call(acp.AgentMethodsSessionStatus, status, &snapshot)
-	if snapshot.Status != acp.SessionStatusOpen || snapshot.State.Tag() != "idle" {
-		t.Fatalf("status = %+v", snapshot)
-	}
 	req := c.prompt()
 	c.update("notice")
 	c.result("null")
@@ -226,22 +215,8 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 	req.IdempotencyKey = new(acp.IdempotencyKey("again"))
 	c.reject(acp.AgentMethodsSessionPrompt, req, acp.ErrorCodeInvalidParams, "already started")
-	resume := acp.ResumeSessionRequest{SessionID: c.id, Cwd: "/runner"}
-	c.call(acp.AgentMethodsSessionResume, resume, nil)
-	c.state("idle")
-	resume.ReplayFrom = acp.ReplayFromStart{}
-	c.call(acp.AgentMethodsSessionResume, resume, nil)
-	if got := c.update("user_message").(acp.SessionUpdateUserMessage); got.MessageID != ack.MessageID {
-		t.Fatalf("replay = %+v", got)
-	}
-	c.update("replay_complete")
-	c.state("idle")
 	c.call(acp.AgentMethodsSessionClose, acp.CloseSessionRequest{SessionID: c.id}, nil)
-	c.reject(acp.AgentMethodsSessionStatus, status, acp.ErrorCodeResourceNotFound, "")
-	c.call(acp.AgentMethodsSessionList, nil, &list)
-	if len(list.Sessions) != 0 {
-		t.Fatal("listed a closed session")
-	}
+	c.reject(acp.AgentMethodsSessionPrompt, req, acp.ErrorCodeResourceNotFound, "")
 }
 
 func TestCancelBlockedWait(t *testing.T) {
@@ -270,11 +245,6 @@ func TestCancelBlockedWait(t *testing.T) {
 			case <-waiting:
 			case <-c.ctx.Done():
 				t.Fatal("the runner did not await the task")
-			}
-			var status acp.SessionStatusResponse
-			c.call(acp.AgentMethodsSessionStatus, acp.SessionStatusRequest{SessionID: c.id}, &status)
-			if status.State.Tag() != "running" {
-				t.Fatalf("status = %+v", status)
 			}
 			if method == acp.AgentMethodsSessionCancel {
 				if err := c.peer.Notify(method, acp.CancelSessionNotification{SessionID: c.id}); err != nil {

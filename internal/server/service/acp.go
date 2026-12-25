@@ -23,7 +23,7 @@ func NewACPSession(ctx context.Context, a model.Actor, setup protocol.ACPSetup) 
 	if err := requireCaller(a); err != nil {
 		return "", err
 	}
-	if setup.Default || setup.Kind == "" || setup.Kind == "chat" || setup.Title != "" {
+	if setup.Kind == "" || (setup.Kind != "task" && setup.Kind != "workflow") {
 		return "", fmt.Errorf("%w: start a project task or workflow", errs.ErrInvalid)
 	}
 	d := model.CreateACPDraftParams{OwnerID: a.OwnerID, Kind: setup.Kind, CreatedAt: clock(), ActorKind: a.Kind, ActorSessionID: a.SessionID}
@@ -434,7 +434,7 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		if configID == string(protocol.ConfigModel) {
 			effective = cmp.Or(value, t.bot.Model)
 		} else {
-			effective = cmp.Or(value, botDefaultEffort(t.bot))
+			effective = cmp.Or(value, t.bot.Effort)
 		}
 		if t.hasSess {
 			live = t.session.Live
@@ -632,7 +632,7 @@ func probedModels(ctx context.Context, tx *model.Queries, machineID string, runt
 }
 
 func computeSessionConfig(ctx context.Context, tx *model.Queries, t acpConfigTarget, models []protocol.ModelInfo) []acp.SessionConfigOption {
-	defModel, defEffort := t.bot.Model, botDefaultEffort(t.bot)
+	defModel, defEffort := t.bot.Model, t.bot.Effort
 	switch t.kind {
 	case "draft":
 		return protocol.SessionConfigState{

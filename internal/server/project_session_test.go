@@ -45,7 +45,7 @@ func TestDesktopProjectSessions(t *testing.T) {
 		}
 		j := *result.Task
 		if protocol.PublicSessionID("task", j.ID) != string(id) || j.BotID != ag.ID || j.ProjectID != project.ID ||
-			j.RequestedBy != "human" || j.ChatID != "" || j.WorkflowID != "" || j.SessionID == "" {
+			j.RequestedBy != "human" || j.WorkflowID != "" || j.SessionID == "" {
 			t.Fatalf("unexpected project session: %+v", j)
 		}
 		return j

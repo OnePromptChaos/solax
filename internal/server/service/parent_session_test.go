@@ -106,7 +106,7 @@ func TestProjectParentTaskReports(t *testing.T) {
 	is(t, err, nil)
 	id := protocol.PublicSessionID("task", child.ID)
 	s, err := model.Read.GetPublicSession(ctx, p.owner.ID, id)
-	if err != nil || s.ParentID != p.id || s.RootID != p.id || s.ReadOnly || child.ChatID != "" || child.ParentSessionID != p.id {
+	if err != nil || s.ParentID != p.id || s.RootID != p.id || s.ReadOnly || child.ParentSessionID != p.id {
 		t.Fatalf("child session = %+v, %v", s, err)
 	}
 	p.emit(t, p.root, 2, protocol.EndTurn("waiting", nil))
@@ -202,8 +202,8 @@ func TestProjectParentWorkflowReports(t *testing.T) {
 	is(t, err, nil)
 	w, err := service.BeginExecution(ctx, s.ObjectID, 0)
 	is(t, err, nil)
-	if w.ParentSessionID != p.id || w.ChatID != "" {
-		t.Fatalf("unexpected workflow parent %q, chat %q", w.ParentSessionID, w.ChatID)
+	if w.ParentSessionID != p.id {
+		t.Fatalf("unexpected workflow parent %q", w.ParentSessionID)
 	}
 	p.emit(t, p.root, 2, protocol.EndTurn("waiting", nil))
 	task := model.WorkflowStep{WorkflowID: w.ID, Key: "verify", Kind: "task", Seq: 1}

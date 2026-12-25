@@ -198,7 +198,6 @@ type Task struct {
 	RequestedBy     string     `json:"requested_by"`
 	TurnBy          string     `json:"turn_by"`
 	WorkflowID      string     `json:"workflow_id,omitempty"`
-	ChatID          string     `json:"chat_id,omitempty"`
 	ParentSessionID string     `json:"parent_session_id,omitempty"`
 	Title           string     `json:"title"`
 	Prompt          string     `json:"prompt"`
@@ -318,23 +317,12 @@ type PendingInput struct {
 type SessionInputsNote struct {
 	SessionID string         `json:"session_id"`
 	TaskID    string         `json:"task_id,omitempty"`
-	Super     bool           `json:"super,omitempty"`
 	Inputs    []PendingInput `json:"inputs"`
 }
 
 type Push struct {
 	Event   string          `json:"event"`
 	Payload json.RawMessage `json:"payload,omitempty"`
-}
-
-type Chat struct {
-	ID        string    `json:"id"`
-	SessionID string    `json:"session_id"`
-	Title     string    `json:"title"`
-	Busy      bool      `json:"busy"`
-	Queued    bool      `json:"queued,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type Object struct {
@@ -378,7 +366,6 @@ func (s WorkflowState) Terminal() bool {
 
 type Workflow struct {
 	ID              string          `json:"id"`
-	ChatID          string          `json:"chat_id,omitempty"`
 	ParentSessionID string          `json:"parent_session_id,omitempty"`
 	Name            string          `json:"name,omitempty"`
 	Title           string          `json:"title"`

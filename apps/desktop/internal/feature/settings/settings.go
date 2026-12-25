@@ -33,7 +33,6 @@ type Group string
 const (
 	GroupGeneral   Group = "general"
 	GroupWorkspace Group = "workspace"
-	GroupHistory   Group = "history"
 )
 
 type Panel struct {
@@ -451,7 +450,6 @@ func (p *Page) toc(rev *ui.Signal[uint64], rt *ui.Router) {
 			}{
 				{GroupGeneral, locales.SettingsGroupGeneral()},
 				{GroupWorkspace, locales.SettingsGroupWorkspace()},
-				{GroupHistory, locales.SettingsGroupHistory()},
 			}
 			shownAny := false
 			for _, g := range groups {

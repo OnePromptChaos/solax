@@ -85,7 +85,7 @@ func TestWorkflowTaskClaimAndTurn(t *testing.T) {
 	if n, err := model.Write.ClaimInputs(ctx, st.InputID, []string{st.InputID}); err != nil || n != 1 {
 		t.Fatalf("claim %d, %v", n, err)
 	}
-	if err := model.Write.MarkInputsSent(ctx, []string{st.InputID}); err != nil {
+	if _, err := model.Write.MarkClaimSent(ctx, st.InputID, []string{st.InputID}); err != nil {
 		t.Fatal(err)
 	}
 	emit(2, "other", protocol.Running(protocol.CauseAuto))

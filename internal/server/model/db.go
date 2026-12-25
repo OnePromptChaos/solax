@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,8 +14,12 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/model/migrations"
 )
+
+const schemaVersion = 1
+
+//go:embed schema.sql
+var schemaSQL string
 
 var (
 	readDB, writeDB *sql.DB
@@ -32,7 +37,7 @@ func Open(ctx context.Context, path string) error {
 	w.SetMaxOpenConns(1)
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
-	if err := migrations.Apply(ctx, w, migrations.Latest); err != nil {
+	if err := initSchema(ctx, w); err != nil {
 		w.Close()
 		return err
 	}
@@ -48,6 +53,38 @@ func Open(ctx context.Context, path string) error {
 	readDB, writeDB = r, w
 	Read, Write = New(r), New(w)
 	return nil
+}
+
+func initSchema(ctx context.Context, w *sql.DB) error {
+	var ver int
+	if err := w.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil {
+		return fmt.Errorf("model: read schema version: %w", err)
+	}
+	if ver == schemaVersion {
+		return nil
+	}
+	if ver != 0 {
+		return fmt.Errorf("model: incompatible database schema v%d (want v%d); remove the database file and reinitialize", ver, schemaVersion)
+	}
+	var tables int
+	if err := w.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
+		return fmt.Errorf("model: inspect database tables: %w", err)
+	}
+	if tables > 0 {
+		return fmt.Errorf("model: incompatible legacy database schema (want v%d); remove the database file and reinitialize", schemaVersion)
+	}
+	tx, err := w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("model: apply schema: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return fmt.Errorf("model: set schema version: %w", err)
+	}
+	return tx.Commit()
 }
 
 func dsn(path, txlock string, readOnly bool) string {

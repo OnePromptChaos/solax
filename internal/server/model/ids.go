@@ -19,7 +19,6 @@ const (
 	PrefixInput    = "in"
 	PrefixWorkflow = "wfl"
 	PrefixProject  = "prj"
-	PrefixChat     = "cht"
 )
 
 const idTimeWidth = 9

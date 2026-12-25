@@ -13,7 +13,7 @@ import (
 )
 
 const getTask = `-- name: GetTask :one
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE id = ?
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE id = ?
 `
 
 func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
@@ -38,7 +38,6 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.TurnBy,
 		&i.WorkflowID,
 		&i.ProjectID,
-		&i.ChatID,
 		&i.Number,
 		&i.ParentSessionID,
 	)
@@ -46,7 +45,7 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 }
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND number > 0 AND number = ?
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND number > 0 AND number = ?
 `
 
 func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number int) (Task, error) {
@@ -71,7 +70,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number in
 		&i.TurnBy,
 		&i.WorkflowID,
 		&i.ProjectID,
-		&i.ChatID,
 		&i.Number,
 		&i.ParentSessionID,
 	)
@@ -79,8 +77,8 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number in
 }
 
 const listChildTasks = `-- name: ListChildTasks :many
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND parent_session_id = ?
-  AND parent_session_id <> '' AND requested_by IN ('super', 'delegate') AND workflow_id = ''
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND parent_session_id = ?
+  AND parent_session_id <> '' AND requested_by = 'delegate' AND workflow_id = ''
 ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
@@ -112,7 +110,6 @@ func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSess
 			&i.TurnBy,
 			&i.WorkflowID,
 			&i.ProjectID,
-			&i.ChatID,
 			&i.Number,
 			&i.ParentSessionID,
 		); err != nil {
@@ -130,7 +127,7 @@ func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSess
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
 func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([]Task, error) {
@@ -161,7 +158,6 @@ func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([
 			&i.TurnBy,
 			&i.WorkflowID,
 			&i.ProjectID,
-			&i.ChatID,
 			&i.Number,
 			&i.ParentSessionID,
 		); err != nil {
@@ -179,7 +175,7 @@ func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([
 }
 
 const listWorkflowTasks = `-- name: ListWorkflowTasks :many
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, chat_id, number, parent_session_id FROM tasks WHERE workflow_id = ? ORDER BY created_at, id
+SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE workflow_id = ? ORDER BY created_at, id
 `
 
 func (q *Queries) ListWorkflowTasks(ctx context.Context, workflowID string) ([]Task, error) {
@@ -210,7 +206,6 @@ func (q *Queries) ListWorkflowTasks(ctx context.Context, workflowID string) ([]T
 			&i.TurnBy,
 			&i.WorkflowID,
 			&i.ProjectID,
-			&i.ChatID,
 			&i.Number,
 			&i.ParentSessionID,
 		); err != nil {
@@ -242,8 +237,8 @@ func (q *Queries) NextTaskNumber(ctx context.Context, ownerID string) (int64, er
 const saveTask = `-- name: SaveTask :exec
 INSERT INTO tasks (id, owner_id, target_kind, bot_id, machine_id, runtime, session_id,
                    requested_by, title, prompt, state, result, error, created_at, updated_at,
-                   turn_by, workflow_id, project_id, chat_id, number, parent_session_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   turn_by, workflow_id, project_id, number, parent_session_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   turn_by = excluded.turn_by, state = excluded.state, result = excluded.result,
   error = excluded.error, title = excluded.title, updated_at = excluded.updated_at
@@ -268,7 +263,6 @@ type SaveTaskParams struct {
 	TurnBy          AuthorKind
 	WorkflowID      string
 	ProjectID       string
-	ChatID          string
 	Number          int
 	ParentSessionID string
 }
@@ -293,7 +287,6 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.TurnBy,
 		arg.WorkflowID,
 		arg.ProjectID,
-		arg.ChatID,
 		arg.Number,
 		arg.ParentSessionID,
 	)

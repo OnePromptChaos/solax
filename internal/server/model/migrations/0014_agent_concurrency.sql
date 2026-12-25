@@ -1,2 +1,0 @@
-ALTER TABLE agents ADD COLUMN max_concurrent INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE machines DROP COLUMN slots;

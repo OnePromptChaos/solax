@@ -14,7 +14,6 @@ type Options map[string]any
 type Runtimes []protocol.RuntimeProbe
 type SessionRef struct{ *protocol.SessionRef }
 type EventPayload struct{ protocol.Event }
-type MessagePayload struct{ Update acp.SessionUpdate }
 type PromptBlocks []acp.ContentBlock
 type Question struct{ *protocol.WorkflowQuestion }
 type OptionalID string
@@ -129,26 +128,6 @@ func (r *SessionRef) Scan(src any) error {
 		return nil
 	}
 	return json.Unmarshal(b, &r.SessionRef)
-}
-
-func (p MessagePayload) Value() (driver.Value, error) {
-	if p.Update == nil {
-		return "", nil
-	}
-	b, err := jsonv2.Marshal(p.Update)
-	return string(b), err
-}
-
-func (p *MessagePayload) Scan(src any) error {
-	b, err := jsonBytes(src)
-	if err != nil {
-		return err
-	}
-	p.Update = nil
-	if len(b) == 0 {
-		return nil
-	}
-	return jsonv2.Unmarshal(b, &p.Update, jsonv2.WithUnmarshalers(acp.Unmarshalers()))
 }
 
 func (p EventPayload) Value() (driver.Value, error) {

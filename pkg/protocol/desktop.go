@@ -47,9 +47,6 @@ type ACPObject struct {
 	RequestedBy string     `json:"requestedBy,omitzero"`
 	State       string     `json:"state,omitzero"`
 	CreatedAt   time.Time  `json:"createdAt,omitzero"`
-	Default     bool       `json:"default,omitzero"`
-	Busy        bool       `json:"busy,omitzero"`
-	Queued      bool       `json:"queued,omitzero"`
 	ReadOnly    bool       `json:"readOnly,omitzero"`
 }
 
@@ -59,9 +56,7 @@ type ACPRuntime struct {
 }
 
 type ACPSetup struct {
-	Default      bool   `json:"default,omitzero"`
 	Kind         string `json:"kind"`
-	Title        string `json:"title,omitzero"`
 	Bot          string `json:"bot,omitzero"`
 	Machine      string `json:"machine,omitzero"`
 	Runtime      Kind   `json:"runtime,omitzero"`
@@ -81,7 +76,6 @@ type ACPTarget struct {
 }
 
 type ACPResult struct {
-	Chat     *Chat     `json:"chat,omitzero"`
 	Task     *Task     `json:"task,omitzero"`
 	Workflow *Workflow `json:"workflow,omitzero"`
 }

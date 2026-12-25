@@ -66,18 +66,6 @@ func (s *session) setState(state acp.StateUpdate) {
 	s.update(acp.SessionUpdateStateUpdate{Value: state})
 }
 
-func (s *session) resume(replay bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if replay {
-		if s.message.MessageID != "" {
-			s.update(s.message)
-		}
-		s.update(acp.SessionUpdateReplayComplete{})
-	}
-	s.update(acp.SessionUpdateStateUpdate{Value: s.state})
-}
-
 func (s *session) close() {
 	if s.cancel != nil {
 		s.cancel()

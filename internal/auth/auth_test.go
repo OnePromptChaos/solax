@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -138,20 +136,6 @@ func TestAgentTokenExpired(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	if _, err := Verify(context.Background(), token); err == nil {
 		t.Fatal("an expired token was accepted")
-	}
-}
-
-func TestLegacySuperTokensAreRejected(t *testing.T) {
-	withSecret(t, "test-secret")
-	for _, expiry := range []time.Time{{}, time.Now().Add(time.Hour)} {
-		raw, err := json.Marshal(agentClaims{OwnerID: "o", Subject: "a", SessionID: "s", Super: true, Expires: expiry})
-		if err != nil {
-			t.Fatal(err)
-		}
-		body := base64.RawURLEncoding.EncodeToString(raw)
-		if _, err := Verify(t.Context(), PrefixAgent+body+"."+mac(body)); !errors.Is(err, errs.ErrUnauthorized) {
-			t.Fatalf("legacy token with expiry %v: %v", expiry, err)
-		}
 	}
 }
 

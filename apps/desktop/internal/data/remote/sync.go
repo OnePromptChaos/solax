@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -13,7 +12,6 @@ import (
 )
 
 type Snapshot struct {
-	Chats     []protocol.Chat
 	Tasks     []protocol.Task
 	Bots      []protocol.Bot
 	Projects  []protocol.Project
@@ -153,7 +151,7 @@ func (s *State) synced(gen int, snap Snapshot, err error) {
 
 func (s *State) fill(snap Snapshot) {
 	d := &s.data
-	d.chats, d.bots, d.projects, d.machines = snap.Chats, snap.Bots, snap.Projects, snap.Machines
+	d.bots, d.projects, d.machines = snap.Bots, snap.Projects, snap.Machines
 	clear(d.projectRoots)
 	for _, info := range snap.roots {
 		obj, ok, err := info.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
@@ -169,20 +167,7 @@ func (s *State) fill(snap Snapshot) {
 		if obj.Kind == "task" && obj.ParentID == "" && obj.RootID == id && !obj.ReadOnly {
 			d.indexListedTask(info, obj)
 		}
-		if obj.Kind == "chat" {
-			if _, ok := s.Chat(obj.ID); !ok {
-				ch := protocol.Chat{ID: obj.ID, SessionID: obj.RuntimeID}
-				if info.Title != nil {
-					ch.Title = *info.Title
-				}
-				if info.UpdatedAt != nil {
-					ch.UpdatedAt, _ = time.Parse(time.RFC3339Nano, *info.UpdatedAt)
-				}
-				d.chats = append(d.chats, ch)
-			}
-		}
 	}
-	s.normalizeChats()
 	d.tasks, d.workflows, d.loaded = snap.Tasks, snap.Workflows, true
 	for _, j := range d.tasks {
 		delete(d.extra, j.ID)

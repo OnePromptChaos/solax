@@ -65,7 +65,7 @@ func chatCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if j.ID == "" || j.RequestedBy != "human" || j.ParentSessionID != "" || j.WorkflowID != "" || j.ChatID != "" || j.State == protocol.TaskCancelled {
+				if j.ID == "" || j.RequestedBy != "human" || j.ParentSessionID != "" || j.WorkflowID != "" || j.State == protocol.TaskCancelled {
 					return errors.New(T("only a project session that you started can be resumed"))
 				}
 				view.root, view.label = acp.SessionID(protocol.PublicSessionID("task", j.ID)), j.TargetLabel()

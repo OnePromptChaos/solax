@@ -53,7 +53,7 @@ func (q *Queries) GetPublicEventBySourceKey(ctx context.Context, ownerID string,
 }
 
 const getPublicSession = `-- name: GetPublicSession :one
-SELECT id, owner_id, kind, business_id, parent_id, root_id, runtime_id, read_only, title, state, error, created_at, updated_at, project_id, cwd, number, awaited, is_default, busy, queued FROM public_sessions WHERE owner_id = ? AND id = ?
+SELECT id, owner_id, kind, business_id, parent_id, root_id, runtime_id, read_only, title, state, error, created_at, updated_at, project_id, cwd, number, awaited FROM public_sessions WHERE owner_id = ? AND id = ?
 `
 
 func (q *Queries) GetPublicSession(ctx context.Context, ownerID string, iD string) (PublicSession, error) {
@@ -77,9 +77,6 @@ func (q *Queries) GetPublicSession(ctx context.Context, ownerID string, iD strin
 		&i.Cwd,
 		&i.Number,
 		&i.Awaited,
-		&i.IsDefault,
-		&i.Busy,
-		&i.Queued,
 	)
 	return i, err
 }
@@ -143,7 +140,7 @@ func (q *Queries) ListPublicEvents(ctx context.Context, ownerID string, sessionI
 }
 
 const listPublicRoots = `-- name: ListPublicRoots :many
-SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited, s.is_default, s.busy, s.queued,
+SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited,
        CAST(coalesce(t.target_kind, '') AS TEXT) AS target_kind,
        CAST(coalesce(b.id, '') AS TEXT) AS bot_id,
        CAST(coalesce(b.name, '') AS TEXT) AS bot_name,
@@ -216,9 +213,6 @@ func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams
 			&i.PublicSession.Cwd,
 			&i.PublicSession.Number,
 			&i.PublicSession.Awaited,
-			&i.PublicSession.IsDefault,
-			&i.PublicSession.Busy,
-			&i.PublicSession.Queued,
 			&i.TargetKind,
 			&i.BotID,
 			&i.BotName,
@@ -241,7 +235,7 @@ func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams
 }
 
 const publicTree = `-- name: PublicTree :many
-SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited, s.is_default, s.busy, s.queued,
+SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited,
        CAST(coalesce(e.high, 0) AS INTEGER) AS high
 FROM public_sessions s LEFT JOIN public_sequences e ON e.owner_id = s.owner_id AND e.session_id = s.id
 WHERE s.owner_id = ? AND s.root_id = ?
@@ -281,9 +275,6 @@ func (q *Queries) PublicTree(ctx context.Context, ownerID string, rootID string)
 			&i.PublicSession.Cwd,
 			&i.PublicSession.Number,
 			&i.PublicSession.Awaited,
-			&i.PublicSession.IsDefault,
-			&i.PublicSession.Busy,
-			&i.PublicSession.Queued,
 			&i.High,
 		); err != nil {
 			return nil, err

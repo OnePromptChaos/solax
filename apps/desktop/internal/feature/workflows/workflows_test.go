@@ -194,23 +194,6 @@ func TestMissing(t *testing.T) {
 	f.want(t, locales.WorkflowNotFound(), "wfl_9")
 }
 
-func TestArchiveWorkflowControls(t *testing.T) {
-	for _, state := range []protocol.WorkflowState{protocol.WorkflowWaiting, protocol.WorkflowCancelled, protocol.WorkflowPending, protocol.WorkflowFailed} {
-		t.Run(string(state), func(t *testing.T) {
-			snap := remotetest.Snapshot(time.Now())
-			w := snap.Items["wfl_1"].Run
-			w.State, w.RequestedBy, w.ParentSessionID = state, "super", "chat/old"
-			f := open(t, local.New("", nil), snap, route.Workflow(w.ID))
-			f.want(t, w.Title, locales.ParentSession())
-			for _, label := range []string{locales.WorkflowCancel(), locales.WorkflowAnswer(), locales.WorkflowApproveRun(), locales.WorkflowReject(), locales.WorkflowResumeRun(), locales.Dismiss()} {
-				if _, ok := f.tt.AccessNamed(label); ok {
-					t.Errorf("archived run exposes %q", label)
-				}
-			}
-		})
-	}
-}
-
 func TestCancel(t *testing.T) {
 	f := openSample(t, route.Workflow("wfl_1"))
 	f.click(t, locales.WorkflowCancel())

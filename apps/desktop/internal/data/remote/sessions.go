@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -76,16 +75,8 @@ func (s *State) publicID(kind, id string) string {
 	return cmp.Or(s.data.ids[objectKey{kind, id}], protocol.PublicSessionID(kind, id))
 }
 
-func (s *State) parentSession(parent, chatID string) string {
-	if parent == "" && chatID != "" {
-		return s.publicID("chat", chatID)
-	}
-	return parent
-}
-
 func (s *State) readOnlySession(id string) bool {
-	obj := s.data.objects[id]
-	return obj.ReadOnly || obj.Kind == "chat" || strings.HasPrefix(id, "chat/")
+	return s.data.objects[id].ReadOnly
 }
 
 func (s *State) key(kind, id, runtime string) string {
@@ -93,14 +84,6 @@ func (s *State) key(kind, id, runtime string) string {
 		return runtime
 	}
 	return s.publicID(kind, id)
-}
-
-func (s *State) ChatSession(ch protocol.Chat) Session {
-	id := s.key("chat", ch.ID, ch.SessionID)
-	if ch.ID != "" {
-		s.selectSession("chat", ch.ID, id, "")
-	}
-	return s.Session(id)
 }
 
 func (s *State) TaskSession(j protocol.Task) Session {
