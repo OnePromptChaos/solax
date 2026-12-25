@@ -24,7 +24,7 @@ func ListDirectories(ctx context.Context, req protocol.DirectoryRequest) (protoc
 	if err := ctx.Err(); err != nil {
 		return list, err
 	}
-	if !filepath.IsAbs(req.Path) || strings.IndexFunc(req.Path, unicode.IsControl) >= 0 || strings.Contains(req.Filter, "/") || req.Offset < 0 || req.Limit < 0 {
+	if !validAbsPath(req.Path) || strings.Contains(req.Filter, "/") || req.Offset < 0 || req.Limit < 0 {
 		return list, errs.ErrInvalid
 	}
 	limit := req.Limit

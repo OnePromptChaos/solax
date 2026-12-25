@@ -23,57 +23,39 @@ const modelProbeTimeout = 3 * time.Second
 func discoverModels(ctx context.Context, binary string, env proc.Env) []protocol.ModelInfo {
 	ctx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
 	defer cancel()
-	p, err := proc.Start(proc.Config{Binary: binary, Args: []string{"--mode", "rpc", "--no-session"}, BaseEnv: env})
-	if err != nil {
-		return nil
-	}
-	go p.Wait()
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		select {
-		case <-ctx.Done():
-			stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			_ = p.Stop(stopCtx, 250*time.Millisecond)
-			cancel()
-		case <-done:
+	var models []protocol.ModelInfo
+	_ = proc.Run(ctx, proc.Config{Binary: binary, Args: []string{"--mode", "rpc", "--no-session"}, BaseEnv: env}, func(p *proc.Proc) {
+		w := framing.NewWriter(p.Stdin)
+		if err := w.Write(map[string]any{"id": "probe", "type": "get_available_models"}); err != nil {
+			return
 		}
-	}()
-	defer func() {
-		stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		_ = p.Stop(stopCtx, 250*time.Millisecond)
-		cancel()
-	}()
-
-	w := framing.NewWriter(p.Stdin)
-	if err := w.Write(map[string]any{"id": "probe", "type": "get_available_models"}); err != nil {
-		return nil
-	}
-	_ = p.Stdin.Close()
-	r := framing.NewReader(p.Stdout)
-	for {
-		rec, err := r.Next()
-		if err != nil {
-			return nil
-		}
-		var res struct {
-			ID      string `json:"id"`
-			Type    string `json:"type"`
-			Success bool   `json:"success"`
-			Data    struct {
-				Models []probeModel `json:"models"`
-			} `json:"data"`
-		}
-		if json.Unmarshal(rec, &res) != nil {
-			continue
-		}
-		if res.Type == "response" && res.ID == "probe" {
-			if !res.Success {
-				return nil
+		_ = p.Stdin.Close()
+		r := framing.NewReader(p.Stdout)
+		for {
+			rec, err := r.Next()
+			if err != nil {
+				return
 			}
-			return buildPiModels(res.Data.Models)
+			var res struct {
+				ID      string `json:"id"`
+				Type    string `json:"type"`
+				Success bool   `json:"success"`
+				Data    struct {
+					Models []probeModel `json:"models"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(rec, &res) != nil {
+				continue
+			}
+			if res.Type == "response" && res.ID == "probe" {
+				if res.Success {
+					models = buildPiModels(res.Data.Models)
+				}
+				return
+			}
 		}
-	}
+	})
+	return models
 }
 
 func buildPiModels(raw []probeModel) []protocol.ModelInfo {

@@ -71,8 +71,6 @@ type Config struct {
 	TitleRetryDelays []time.Duration
 }
 
-var defaultTitleRetryDelays = []time.Duration{0, 2 * time.Second, 6 * time.Second}
-
 type Runtime struct {
 	cfg     Config
 	catMu   sync.RWMutex
@@ -482,65 +480,6 @@ func (s *session) Close(ctx context.Context) error {
 	}
 	s.cleanupTemp()
 	return err
-}
-
-func (s *session) startTitleLookupLocked(convID string) {
-	if s.closing || s.titleDone || s.titleChecking || convID == "" || s.titleLookup == nil {
-		return
-	}
-	s.titleChecking = true
-	s.titleGen++
-	gen := s.titleGen
-	tctx, cancel := context.WithCancel(context.Background())
-	s.titleCancel = cancel
-	s.bgWG.Add(1)
-	go s.runTitleLookup(tctx, cancel, gen, convID)
-}
-
-func (s *session) runTitleLookup(ctx context.Context, cancel context.CancelFunc, gen uint64, convID string) {
-	defer s.bgWG.Done()
-	defer cancel()
-	defer func() {
-		s.mu.Lock()
-		if s.titleGen == gen {
-			s.titleChecking = false
-			s.titleCancel = nil
-		}
-		s.mu.Unlock()
-	}()
-
-	for _, delay := range s.titleRetryDelays {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-		}
-		qctx, qcancel := context.WithTimeout(ctx, 2*time.Second)
-		title, err := s.titleLookup(qctx, convID)
-		qcancel()
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil || strings.TrimSpace(title) == "" {
-			continue
-		}
-		s.mu.Lock()
-		if s.closing || s.titleGen != gen || s.ref.NativeID != convID {
-			s.mu.Unlock()
-			return
-		}
-		ev, emit := s.dec.NoteTitle(title)
-		s.titleDone = true
-		s.mu.Unlock()
-		if emit {
-			s.em.Emit(ev)
-		}
-		return
-	}
 }
 
 func (s *session) closeLog() {

@@ -15,7 +15,7 @@ const modelProbeTimeout = 8 * time.Second
 
 var (
 	multiSpace      = regexp.MustCompile(`\s{2,}`)
-	agyEffortLevels = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+	agyEffortLevels = protocol.KindAgy.EffortLevels()
 )
 
 type rawAgyModel struct {

@@ -111,6 +111,32 @@ func Output(ctx context.Context, binary string, args ...string) ([]byte, error) 
 	return (Env{}).Output(ctx, binary, args...)
 }
 
+func Run(ctx context.Context, cfg Config, fn func(*Proc)) error {
+	p, err := Start(cfg)
+	if err != nil {
+		return err
+	}
+	go p.Wait()
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			_ = p.Stop(stopCtx, 250*time.Millisecond)
+			cancel()
+		case <-done:
+		}
+	}()
+	defer func() {
+		close(done)
+		stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_ = p.Stop(stopCtx, 250*time.Millisecond)
+		cancel()
+	}()
+	fn(p)
+	return nil
+}
+
 type tailBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

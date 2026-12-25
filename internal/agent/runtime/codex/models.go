@@ -34,88 +34,70 @@ const modelProbeTimeout = 3 * time.Second
 func discoverModels(ctx context.Context, binary string, env proc.Env) []protocol.ModelInfo {
 	ctx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
 	defer cancel()
-	p, err := proc.Start(proc.Config{Binary: binary, Args: []string{"app-server"}, BaseEnv: env})
-	if err != nil {
-		return nil
-	}
-	go p.Wait()
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		select {
-		case <-ctx.Done():
-			stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			_ = p.Stop(stopCtx, 250*time.Millisecond)
-			cancel()
-		case <-done:
-		}
-	}()
-	defer func() {
-		stopCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		_ = p.Stop(stopCtx, 250*time.Millisecond)
-		cancel()
-	}()
-
-	r := framing.NewReader(p.Stdout)
-	w := framing.NewWriter(p.Stdin)
-	call := func(id int, method string, params any) (json.RawMessage, bool) {
-		req := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-		if params != nil {
-			req["params"] = params
-		}
-		if err := w.Write(req); err != nil {
-			return nil, false
-		}
-		want := idKey(json.RawMessage(strings.TrimSpace(string(mustMarshal(id)))))
-		for {
-			rec, err := r.Next()
-			if err != nil {
+	var models []protocol.ModelInfo
+	_ = proc.Run(ctx, proc.Config{Binary: binary, Args: []string{"app-server"}, BaseEnv: env}, func(p *proc.Proc) {
+		r := framing.NewReader(p.Stdout)
+		w := framing.NewWriter(p.Stdin)
+		call := func(id int, method string, params any) (json.RawMessage, bool) {
+			req := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
+			if params != nil {
+				req["params"] = params
+			}
+			if err := w.Write(req); err != nil {
 				return nil, false
 			}
-			var msg rpcMessage
-			if json.Unmarshal(rec, &msg) != nil {
-				continue
-			}
-			if len(msg.ID) > 0 && idKey(msg.ID) == want {
-				if msg.Error != nil {
+			want := idKey(json.RawMessage(strings.TrimSpace(string(mustMarshal(id)))))
+			for {
+				rec, err := r.Next()
+				if err != nil {
 					return nil, false
 				}
-				return msg.Result, true
+				var msg rpcMessage
+				if json.Unmarshal(rec, &msg) != nil {
+					continue
+				}
+				if len(msg.ID) > 0 && idKey(msg.ID) == want {
+					if msg.Error != nil {
+						return nil, false
+					}
+					return msg.Result, true
+				}
 			}
 		}
-	}
 
-	if _, ok := call(1, "initialize", map[string]any{
-		"clientInfo": map[string]any{"name": "solax", "version": "0.1"},
-	}); !ok {
-		return nil
-	}
-	if err := w.Write(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
-		return nil
-	}
+		if _, ok := call(1, "initialize", map[string]any{
+			"clientInfo": map[string]any{"name": "solax", "version": "0.1"},
+		}); !ok {
+			return
+		}
+		if err := w.Write(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
+			return
+		}
 
-	var raw []modelListItem
-	cursor := ""
-	for page := range 10 {
-		params := map[string]any{}
-		if cursor != "" {
-			params["cursor"] = cursor
+		var raw []modelListItem
+		cursor := ""
+		for page := range 10 {
+			params := map[string]any{}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+			res, ok := call(2+page, "model/list", params)
+			if !ok {
+				break
+			}
+			var body modelListPage
+			if json.Unmarshal(res, &body) != nil {
+				break
+			}
+			raw = append(raw, body.Data...)
+			if body.NextCursor == "" || body.NextCursor == cursor {
+				break
+			}
+			cursor = body.NextCursor
 		}
-		res, ok := call(2+page, "model/list", params)
-		if !ok {
-			break
-		}
-		var body modelListPage
-		if json.Unmarshal(res, &body) != nil {
-			break
-		}
-		raw = append(raw, body.Data...)
-		if body.NextCursor == "" || body.NextCursor == cursor {
-			break
-		}
-		cursor = body.NextCursor
-	}
-	return buildCodexModels(raw)
+		models = buildCodexModels(raw)
+	})
+	return models
 }
 
 func buildCodexModels(raw []modelListItem) []protocol.ModelInfo {

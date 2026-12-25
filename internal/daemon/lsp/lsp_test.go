@@ -556,7 +556,7 @@ func writeFakeServerConfig(t *testing.T, dir string, idleTimeout string, extraEn
 func TestConfigDefaultsAndOverrides(t *testing.T) {
 	dir := t.TempDir()
 
-	cfg := LoadConfig(filepath.Join(dir, "missing.json"), testLogger())
+	cfg := loadConfig(filepath.Join(dir, "missing.json"), defaultIdleTimeout, testLogger())
 	if cfg.IdleTimeout != 15*time.Minute {
 		t.Fatalf("IdleTimeout = %v, want 15m", cfg.IdleTimeout)
 	}
@@ -574,14 +574,14 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		{"a.c", "c_cpp"},
 		{"a.hpp", "c_cpp"},
 	} {
-		srv, ok := cfg.ServerForPath(tc.file)
+		srv, ok := cfg.serverForPath(tc.file)
 		if !ok || srv.Language != tc.lang {
 			t.Errorf("ServerForPath(%q) = (%q, %v), want (%q, true)", tc.file, srv.Language, ok, tc.lang)
 		}
 	}
 
-	tsSrv, _ := cfg.ServerForPath("app.ts")
-	bin, args, name, ok := tsSrv.ResolveCommand(func(cmd string) (string, error) {
+	tsSrv, _ := cfg.serverForPath("app.ts")
+	bin, args, name, ok := tsSrv.resolveCommand(func(cmd string) (string, error) {
 		if cmd == "typescript-language-server" {
 			return "/usr/local/bin/typescript-language-server", nil
 		}
@@ -591,8 +591,8 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("ts fallback resolve = (%q, %v, %q, %v)", bin, args, name, ok)
 	}
 
-	pySrv, _ := cfg.ServerForPath("app.py")
-	_, _, name, ok = pySrv.ResolveCommand(func(cmd string) (string, error) {
+	pySrv, _ := cfg.serverForPath("app.py")
+	_, _, name, ok = pySrv.resolveCommand(func(cmd string) (string, error) {
 		if cmd == "pylsp" {
 			return "/usr/bin/pylsp", nil
 		}
@@ -606,8 +606,8 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 	if err := os.WriteFile(badPath, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfgBad := LoadConfig(badPath, testLogger())
-	if _, ok := cfgBad.ServerForPath("main.go"); !ok {
+	cfgBad := loadConfig(badPath, defaultIdleTimeout, testLogger())
+	if _, ok := cfgBad.serverForPath("main.go"); !ok {
 		t.Fatal("malformed config did not fall back to defaults")
 	}
 
@@ -633,22 +633,22 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 	if err := os.WriteFile(overridePath, []byte(overrideJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfgOver := LoadConfig(overridePath, testLogger())
+	cfgOver := loadConfig(overridePath, defaultIdleTimeout, testLogger())
 	if cfgOver.IdleTimeout != 5*time.Minute {
 		t.Fatalf("IdleTimeout = %v, want 5m", cfgOver.IdleTimeout)
 	}
-	goSrv, ok := cfgOver.ServerForPath("a.go")
+	goSrv, ok := cfgOver.serverForPath("a.go")
 	if !ok || len(goSrv.Candidates) != 1 || goSrv.Candidates[0][0] != "/custom/gopls" || goSrv.Env["GOPROXY"] != "off" {
 		t.Fatalf("overridden go server = %+v, ok=%v", goSrv, ok)
 	}
-	if _, ok := cfgOver.ServerForPath("lib.rs"); ok {
+	if _, ok := cfgOver.serverForPath("lib.rs"); ok {
 		t.Fatal("disabled rust server should not match .rs")
 	}
-	zigSrv, ok := cfgOver.ServerForPath("main.zig")
+	zigSrv, ok := cfgOver.serverForPath("main.zig")
 	if !ok || zigSrv.Language != "zig" || len(zigSrv.RootMarkers) != 1 || zigSrv.RootMarkers[0] != "build.zig" {
 		t.Fatalf("custom zig server = %+v, ok=%v", zigSrv, ok)
 	}
-	if _, ok := cfgOver.ServerForPath("build.zon"); !ok {
+	if _, ok := cfgOver.serverForPath("build.zon"); !ok {
 		t.Fatal("custom zig server should match .zon")
 	}
 }
@@ -776,8 +776,8 @@ func TestManagerQueriesFormatsAndConcurrency(t *testing.T) {
 	for err := range errsCh {
 		t.Fatal(err)
 	}
-	if mgr.ActiveCount() != 1 {
-		t.Fatalf("ActiveCount = %d, want 1", mgr.ActiveCount())
+	if mgr.activeCount() != 1 {
+		t.Fatalf("ActiveCount = %d, want 1", mgr.activeCount())
 	}
 	startsRaw, _ := os.ReadFile(startLog)
 	if lines := strings.Split(strings.TrimSpace(string(startsRaw)), "\n"); len(lines) != 1 {
@@ -938,21 +938,21 @@ func TestManagerIdleEviction(t *testing.T) {
 	if _, err := mgr.Hover(t.Context(), protocol.LSPPositionRequest{Path: filePath, Line: 3, Character: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if mgr.ActiveCount() != 1 {
-		t.Fatalf("ActiveCount = %d, want 1", mgr.ActiveCount())
+	if mgr.activeCount() != 1 {
+		t.Fatalf("ActiveCount = %d, want 1", mgr.activeCount())
 	}
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if mgr.ActiveCount() == 0 {
+		if mgr.activeCount() == 0 {
 			if _, err := os.Stat(exitMarker); err == nil {
 				break
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if mgr.ActiveCount() != 0 {
-		t.Fatalf("ActiveCount after idle TTL = %d, want 0", mgr.ActiveCount())
+	if mgr.activeCount() != 0 {
+		t.Fatalf("ActiveCount after idle TTL = %d, want 0", mgr.activeCount())
 	}
 	if _, err := os.Stat(exitMarker); err != nil {
 		t.Fatalf("expected clean exit marker on idle eviction: %v", err)
@@ -1097,11 +1097,11 @@ func TestDefaultLookPathFallbackAndChildPATH(t *testing.T) {
 		t.Fatal("expected error for relative path with separator")
 	}
 
-	srv := ServerConfig{
+	srv := serverConfig{
 		Language:   "go",
 		Candidates: [][]string{{"missing-bin"}, {"home-go-lsp", "--stdio"}},
 	}
-	bin, args, name, ok := srv.ResolveCommand(nil)
+	bin, args, name, ok := srv.resolveCommand(nil)
 	if !ok || bin != homeGoBin || name != "home-go-lsp" || len(args) != 1 || args[0] != "--stdio" {
 		t.Fatalf("ResolveCommand(nil) = (%q, %v, %q, %v)", bin, args, name, ok)
 	}

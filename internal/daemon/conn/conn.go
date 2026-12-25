@@ -331,41 +331,45 @@ func mergeLiveEvent(prev *protocol.Event, next protocol.Event) (protocol.Event, 
 	if prev == nil || prev.SessionID != next.SessionID || prev.TurnID != next.TurnID {
 		return protocol.Event{}, false
 	}
+	merged := *prev
 	switch a := prev.Update.(type) {
 	case acp.SessionUpdateAgentMessageChunk:
 		b, ok := next.Update.(acp.SessionUpdateAgentMessageChunk)
 		if !ok || a.MessageID != b.MessageID {
 			return protocol.Event{}, false
 		}
-		ta, okA := a.Content.(acp.ContentBlockText)
-		tb, okB := b.Content.(acp.ContentBlockText)
-		if !okA || !okB {
+		text, ok := mergeChunkText(a.Content, b.Content)
+		if !ok {
 			return protocol.Event{}, false
 		}
-		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
-		merged := *prev
+		a.Content = text
 		merged.Update = a
-		merged.Seq = next.Seq
-		merged.At = next.At
-		return merged, true
 	case acp.SessionUpdateAgentThoughtChunk:
 		b, ok := next.Update.(acp.SessionUpdateAgentThoughtChunk)
 		if !ok || a.MessageID != b.MessageID {
 			return protocol.Event{}, false
 		}
-		ta, okA := a.Content.(acp.ContentBlockText)
-		tb, okB := b.Content.(acp.ContentBlockText)
-		if !okA || !okB {
+		text, ok := mergeChunkText(a.Content, b.Content)
+		if !ok {
 			return protocol.Event{}, false
 		}
-		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
-		merged := *prev
+		a.Content = text
 		merged.Update = a
-		merged.Seq = next.Seq
-		merged.At = next.At
-		return merged, true
+	default:
+		return protocol.Event{}, false
 	}
-	return protocol.Event{}, false
+	merged.Seq = next.Seq
+	merged.At = next.At
+	return merged, true
+}
+
+func mergeChunkText(a, b acp.ContentBlock) (acp.ContentBlockText, bool) {
+	ta, okA := a.(acp.ContentBlockText)
+	tb, okB := b.(acp.ContentBlockText)
+	if !okA || !okB {
+		return acp.ContentBlockText{}, false
+	}
+	return acp.ContentBlockText{Text: ta.Text + tb.Text}, true
 }
 
 func (c *Conn) Refresh(ctx context.Context) error {

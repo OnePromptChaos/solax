@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -34,7 +35,7 @@ func ReadFile(ctx context.Context, req protocol.FileReadRequest) (protocol.FileR
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if !filepath.IsAbs(req.Path) || strings.IndexFunc(req.Path, unicode.IsControl) >= 0 || req.Offset < 0 || req.Length < 0 {
+	if !validAbsPath(req.Path) || req.Offset < 0 || req.Length < 0 {
 		return result, errs.ErrInvalid
 	}
 	info, err := os.Stat(req.Path)
@@ -164,13 +165,12 @@ var textExtensions = map[string]bool{
 	".sh": true, ".sql": true, ".toml": true, ".ts": true, ".txt": true, ".yaml": true, ".yml": true,
 }
 
+func validAbsPath(path string) bool {
+	return filepath.IsAbs(path) && strings.IndexFunc(path, unicode.IsControl) < 0
+}
+
 func hasNUL(data []byte) bool {
-	for _, b := range data {
-		if b == 0 {
-			return true
-		}
-	}
-	return false
+	return bytes.IndexByte(data, 0) >= 0
 }
 
 func mapFileError(err error) error {

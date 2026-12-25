@@ -116,7 +116,7 @@ func TestBuildForkUsesClaudePlugin(t *testing.T) {
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args")
 	forkBin := filepath.Join(dir, "mycc")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"" + argsFile + "\"\ncat >/dev/null\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"" + argsFile + "\"\n"
 	if err := os.WriteFile(forkBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,6 @@ func TestBuildForkUsesClaudePlugin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = sess.Close(t.Context())
 	for range sess.Events() {
 	}
 	b, err := os.ReadFile(argsFile)
