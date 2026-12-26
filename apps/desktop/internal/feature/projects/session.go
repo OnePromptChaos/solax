@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -239,19 +238,18 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 	})
 
 	quotes := ui.NewMemoFunc(func() []widget.CodeQuote {
-		_ = p.quoteRev.Get()
+		_ = p.quotes.Rev()
 		return p.quotesForProject(targetProj.Get().ID)
 	}, slices.Equal)
 
-	canSend := ui.NewMemo(func() bool {
+	targetReady := func() bool {
 		pr := targetProj.Get()
-		hasContent := strings.TrimSpace(body.Get()) != "" || len(quotes.Get()) > 0
-		return !busy.Get() && pr.connected && pr.ID != "" && pr.Online && selected.Get().online && hasContent
-	})
-	inputBlocked := func() bool {
-		pr := targetProj.Get()
-		return busy.Get() || !pr.connected || pr.ID == "" || !pr.Online || !selected.Get().online
+		return pr.connected && pr.ID != "" && pr.Online && selected.Get().online
 	}
+	canSend := ui.NewMemo(func() bool {
+		hasContent := strings.TrimSpace(body.Get()) != "" || len(quotes.Get()) > 0
+		return !busy.Get() && targetReady() && hasContent
+	})
 
 	submit := func() {
 		if !ui.Untrack(canSend.Get) {
@@ -368,135 +366,94 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 			})
 		})
 
-		ui.Row().Key("new-session-composer").Style(
-			s.Justify(s.Center), s.Padding(0, widget.Gutter, 16, widget.Gutter), s.NoShrink(true),
-		).Children(func() {
-			box := ui.Column().Style(
-				s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Radius(20), s.Cursor(s.CursorText),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Shadow: true}),
-				s.Dynamic(func() s.Attr {
-					pal := theme.For()
-					base := []s.BoxShadow{{Spread: 1, Color: pal.Text.Alpha(0.1), Inset: true}}
-					focused := []s.BoxShadow{{Spread: 1, Color: pal.Text.Alpha(0.18), Inset: true}}
-					if !pal.Dark {
-						outer := []s.BoxShadow{
-							{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.05)},
-							{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.03)},
-						}
-						base = append(base, outer...)
-						focused = append(focused, outer...)
-					}
-					return s.Of(
-						s.Background(pal.Composer),
-						s.Shadow(base),
-						s.FocusWithin(s.Shadow(focused)),
-					)
-				}),
-			)
-			size := box.Size()
-			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 560 })
-			box.Children(func() {
-				widget.CodeQuoteStrip(quotes.Get, func(q widget.CodeQuote) {
-					loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
-					if p.openTab != nil {
-						p.openTab(loc)
-						return
-					}
-					if p.open != nil {
-						p.open(loc)
-					}
-				}, func(quoteID string) {
-					p.removeQuote(targetProj.Peek().ID, quoteID)
+		widget.Composer{
+			Key:           "new-session-composer",
+			Placeholder:   locales.ProjectSessionPrompt(),
+			SendLabel:     locales.ProjectSessionStart(),
+			Draft:         body,
+			ReadOnly:      busy.Get,
+			Busy:          busy.Get,
+			Ready:         targetReady,
+			Focus:         true,
+			AllowCmdEnter: true,
+			Quotes:        quotes.Get,
+			OnOpenQuote: func(q widget.CodeQuote) {
+				widget.OpenCodeQuote(q, p.openTab, p.open)
+			},
+			OnRemoveQuote: func(quoteID string) {
+				p.removeQuote(targetProj.Peek().ID, quoteID)
+			},
+			Leading: func(size ui.Reader[ui.Size]) {
+				showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 560 })
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
+					p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
+					p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
+					ui.Show(func() bool { return showMachine.Get() && targetProj.Get().Machine != "" }, func() {
+						widget.MetaItem(
+							func() *ui.SVG { return icon.Machine },
+							func() string { return targetProj.Get().Machine },
+							s.MaxWidth(180),
+						)
+					})
 				})
-				in := ui.TextAreaBase(body).Lines(1, 9).Placeholder(locales.ProjectSessionPrompt()).ReadOnly(busy.Get).
-					OnTextKey(func(k ui.TextKey) bool {
-						if k.Key == ui.KeyEnter && (k.Mods == 0 || k.Mods == ui.Cmd) {
-							if !ui.Untrack(inputBlocked) {
-								submit()
+			},
+			Config: widget.SessionConfigSpec{
+				Model: func() widget.RuntimeModel {
+					sel := selected.Get()
+					def := sel.defaults
+					if def.Runtime == "" {
+						return widget.RuntimeModel{}
+					}
+					modOv := modelOverride.Get()
+					effOv := effortOverride.Get()
+					return widget.RuntimeModel{
+						Runtime:        def.Runtime,
+						Model:          cmp.Or(modOv, def.Model),
+						Effort:         cmp.Or(effOv, def.Effort),
+						DefaultModel:   def.Model,
+						DefaultEffort:  def.Effort,
+						ModelOverride:  modOv != "",
+						EffortOverride: effOv != "",
+					}
+				},
+				Models: func() []protocol.ModelInfo {
+					_ = rev.Get()
+					pr := targetProj.Get()
+					sel := selected.Get()
+					if pr.ID == "" || sel.defaults.Runtime == "" {
+						return nil
+					}
+					return p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+				},
+				Editable: func() bool {
+					pr := targetProj.Get()
+					sel := selected.Get()
+					return !busy.Get() && pr.connected && pr.ID != "" && sel.defaults.Runtime.SupportsSessionConfig()
+				},
+				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+					switch configID {
+					case protocol.ConfigModel:
+						modelOverride.Set(value)
+						if curEff := effortOverride.Peek(); curEff != "" {
+							pr := targetProj.Peek()
+							sel := selected.Peek()
+							models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+							effModel := cmp.Or(value, sel.defaults.Model)
+							if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed {
+								effortOverride.Set(nextEff)
 							}
-							return true
 						}
-						return false
-					})
-				in.Key("in").Label(locales.ProjectSessionPrompt()).Style(
-					s.Padding(14, 16, 6, 16), theme.FontSize(13), s.LineHeight(1.5),
-				)
-				in.AutoFocus()
-
-				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8, 8, 12)).Children(func() {
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
-						p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
-						p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
-						ui.Show(func() bool { return showMachine.Get() && targetProj.Get().Machine != "" }, func() {
-							widget.MetaItem(
-								func() *ui.SVG { return icon.Machine },
-								func() string { return targetProj.Get().Machine },
-								s.MaxWidth(180),
-							)
-						})
-					})
-
-					ui.Spacer()
-
-					widget.SessionConfigChip(widget.SessionConfigSpec{
-						Model: func() widget.RuntimeModel {
-							sel := selected.Get()
-							def := sel.defaults
-							if def.Runtime == "" {
-								return widget.RuntimeModel{}
-							}
-							modOv := modelOverride.Get()
-							effOv := effortOverride.Get()
-							return widget.RuntimeModel{
-								Runtime:        def.Runtime,
-								Model:          cmp.Or(modOv, def.Model),
-								Effort:         cmp.Or(effOv, def.Effort),
-								DefaultModel:   def.Model,
-								DefaultEffort:  def.Effort,
-								ModelOverride:  modOv != "",
-								EffortOverride: effOv != "",
-							}
-						},
-						Models: func() []protocol.ModelInfo {
-							_ = rev.Get()
-							pr := targetProj.Get()
-							sel := selected.Get()
-							if pr.ID == "" || sel.defaults.Runtime == "" {
-								return nil
-							}
-							return p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
-						},
-						Editable: func() bool {
-							pr := targetProj.Get()
-							sel := selected.Get()
-							return !busy.Get() && pr.connected && pr.ID != "" && sel.defaults.Runtime.SupportsSessionConfig()
-						},
-						Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
-							switch configID {
-							case protocol.ConfigModel:
-								modelOverride.Set(value)
-								if curEff := effortOverride.Peek(); curEff != "" {
-									pr := targetProj.Peek()
-									sel := selected.Peek()
-									models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
-									effModel := cmp.Or(value, sel.defaults.Model)
-									if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed {
-										effortOverride.Set(nextEff)
-									}
-								}
-							case protocol.ConfigEffort:
-								effortOverride.Set(value)
-							}
-							if done != nil {
-								done(nil)
-							}
-						},
-						HideNote: true,
-					})
-					newSessionSendButton(canSend.Get, busy.Get, submit)
-				})
-			})
-		})
+					case protocol.ConfigEffort:
+						effortOverride.Set(value)
+					}
+					if done != nil {
+						done(nil)
+					}
+				},
+				HideNote: true,
+			},
+			Send: func(string) { submit() },
+		}.View()
 	})
 }
 
@@ -718,35 +675,6 @@ func popoverOptionRow(key, label string, svg *ui.SVG, name, detail string, onlin
 		}
 		if selected {
 			widget.Dot(widget.MarkAccent)
-		}
-	})
-}
-
-func newSessionSendButton(ready, busy func() bool, send func()) {
-	b := ui.ButtonBase().Key("send").Label(locales.ProjectSessionStart()).Tooltip(locales.SendTip()).
-		Disabled(func() bool { return !ready() }).Style(
-		s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),
-		s.Dynamic(func() s.Attr {
-			pal := theme.For()
-			if ready() {
-				return s.Of(
-					s.Background(pal.Primary), s.TextColor(pal.OnPrimary),
-					s.Hover(s.Background(pal.Primary.Mix(pal.Card, 0.15))),
-				)
-			}
-			return s.Of(s.Background(pal.Chip), s.TextColor(pal.TextFaint))
-		}),
-	).Children(func() {
-		ui.Show(busy, func() {
-			widget.StatusIcon("running", false, 13)
-		}, func() {
-			ui.Icon(icon.Send).Style(s.Width(13), s.Height(13))
-		})
-	})
-	b.OnClick(func() {
-		if ready() {
-			send()
 		}
 	})
 }

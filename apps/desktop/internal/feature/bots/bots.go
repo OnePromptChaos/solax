@@ -343,14 +343,6 @@ type botNav struct {
 	leaveNew    func()
 }
 
-func renderPage(embedded bool, spec widget.PageSpec, body func()) {
-	if embedded {
-		widget.EmbeddedPage(spec, body)
-		return
-	}
-	widget.ShowPage(spec, body)
-}
-
 func limitOf(b protocol.Bot) int { return max(b.MaxConcurrent, 1) }
 
 const (
@@ -361,7 +353,7 @@ const (
 
 func (p *Page) listView(rev *ui.Signal[uint64], nav botNav) {
 	narrow := ui.NewMemo(widget.Narrow)
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, Title: locales.NavBots(), Sub: locales.RosterHelp(),
 		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Bots())) },
 		Actions: func() {
@@ -454,7 +446,7 @@ func (p *Page) botView(rev *ui.Signal[uint64], id string, nav botNav) {
 	}
 	label := func() string { return p.rem.BotLabel(bot()) }
 
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, TitleFunc: label, Parent: locales.NavBots(), ToParent: nav.toList,
 		Lead: func() {
 			ui.Dynamic(func() {
@@ -726,7 +718,7 @@ func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 		}
 	}
 
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, Title: locales.NewBot(), Sub: locales.NewBotHelp(),
 		Parent: locales.NavBots(), ToParent: nav.toList,
 	}, func() {

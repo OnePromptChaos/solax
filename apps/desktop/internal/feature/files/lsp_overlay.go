@@ -6,12 +6,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -155,32 +155,13 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 			}
 		}
 
-		chooseCurrent := func() {
-			list := rows.Peek()
-			if len(list) == 0 {
-				return
-			}
-			idx := min(max(p.lspPickerIndex.Peek(), 0), len(list)-1)
-			chooseRow(list[idx])
-		}
-
-		move := func(delta int) {
-			list := rows.Peek()
-			if len(list) == 0 {
-				return
-			}
-			idx := min(max(p.lspPickerIndex.Peek()+delta, 0), len(list)-1)
-			p.lspPickerIndex.Set(idx)
-			p.lspPickerReveal.Update(func(n uint64) uint64 { return n + 1 })
-		}
-
-		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
-		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
-		ui.Shortcut(0, ui.KeyJ, func() { move(1) })
-		ui.Shortcut(0, ui.KeyK, func() { move(-1) })
-		ui.Shortcut(0, ui.KeyEnter, chooseCurrent)
+		chooseCurrent, resetIndex := widget.BindPickerNav(widget.PickerNavSpec[lspPickerRow]{
+			Items:   rows.Peek,
+			Index:   p.lspPickerIndex,
+			Reveal:  p.lspPickerReveal,
+			VimJK:   true,
+			OnEnter: chooseRow,
+		})
 
 		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(68, 16, 24, 16))
 		panel.Key("lsp-picker-panel").Label(func() string { return p.lspPicker.Get().title }).Style(
@@ -243,17 +224,13 @@ func (p *Page) lspPickerOverlay(paneKey string) {
 		).Children(func() {
 			ui.Icon(icon.Search).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextFaint), s.NoShrink(true))
 			in := ui.TextInputBase(p.lspPickerQuery).Placeholder(placeholderFn).
-				OnChange(func() {
-					p.lspPickerIndex.Set(0)
-					p.lspPickerReveal.Update(func(n uint64) uint64 { return n + 1 })
-				}).
+				OnChange(resetIndex).
 				OnSubmit(chooseCurrent)
 			in.Key("lsp-picker-input").Label(placeholderFn).AutoFocus().Style(s.Grow(1), s.MinWidth(0), theme.FontSize(13))
 			ui.Show(func() bool { return p.lspPickerQuery.Get() != "" }, func() {
 				subtleIconButton("lsp-picker-clear", icon.Close, locales.ClearFilter(), func() {
 					p.lspPickerQuery.Set("")
-					p.lspPickerIndex.Set(0)
-					p.lspPickerReveal.Update(func(n uint64) uint64 { return n + 1 })
+					resetIndex()
 				})
 			})
 		})
@@ -550,44 +527,4 @@ func formatLocationDir(fullPath, scopeRoot string) string {
 	return parent
 }
 
-func lspFuzzyScore(query, text string) int {
-	if query == "" {
-		return 0
-	}
-	ql := strings.ToLower(query)
-	tl := strings.ToLower(text)
-	if idx := strings.Index(tl, ql); idx >= 0 {
-		bonus := 200
-		if idx == 0 {
-			bonus += 40
-		}
-		return bonus - idx - len(tl)
-	}
-	q := []rune(ql)
-	r := []rune(tl)
-	score, qi, run := 0, 0, 0
-	for i := 0; i < len(r) && qi < len(q); i++ {
-		if q[qi] == ' ' {
-			qi++
-			continue
-		}
-		if r[i] == q[qi] {
-			bonus := 1
-			if i == 0 || !unicode.IsLetter(r[i-1]) && !unicode.IsDigit(r[i-1]) {
-				bonus += 6
-			}
-			run++
-			score += bonus + run*2
-			qi++
-		} else {
-			run = 0
-		}
-	}
-	for qi < len(q) && q[qi] == ' ' {
-		qi++
-	}
-	if qi < len(q) {
-		return -1
-	}
-	return score*10 - len(r)
-}
+func lspFuzzyScore(query, str string) int { return text.FuzzyScoreSubstring(query, str) }

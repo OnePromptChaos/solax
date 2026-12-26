@@ -19,13 +19,18 @@ type Composer struct {
 	Key             string
 	Placeholder     string
 	PlaceholderFunc func() string
+	SendLabel       string
 	Draft           *ui.Signal[string]
 	Commands        func() []command.Command
 	Disabled        func() bool
+	ReadOnly        func() bool
+	Ready           func() bool
 	Busy            func() bool
 	CanStop         func() bool
 	Stopping        func() bool
 	Focus           bool
+	AllowCmdEnter   bool
+	Leading         func(size ui.Reader[ui.Size])
 	Context         func() ComposerContext
 	Config          SessionConfigSpec
 	Quotes          func() []CodeQuote
@@ -77,6 +82,9 @@ func (cm Composer) View() {
 	trimmed := ui.NewMemo(func() string { return strings.TrimSpace(cm.Draft.Get()) })
 	hasQuotes := ui.NewMemo(func() bool { return cm.Quotes != nil && len(cm.Quotes()) > 0 })
 	ready := ui.NewMemo(func() bool {
+		if cm.Ready != nil && !cm.Ready() {
+			return false
+		}
 		return !isDisabled() && !isBusy() && (trimmed.Get() != "" || hasQuotes.Get()) && unsupName.Get() == ""
 	})
 	showStop := ui.NewMemo(func() bool {
@@ -130,7 +138,7 @@ func (cm Composer) View() {
 
 	submit := func(text string) {
 		text = strings.TrimSpace(text)
-		if (text == "" && !ui.Untrack(hasQuotes.Get)) || isDisabled() || isBusy() {
+		if (text == "" && !ui.Untrack(hasQuotes.Get)) || isDisabled() || isBusy() || (cm.Ready != nil && !ui.Untrack(cm.Ready)) {
 			return
 		}
 		if _, bad := command.Unsupported(getCommands(), text); bad {
@@ -199,8 +207,11 @@ func (cm Composer) View() {
 			ph := cm.placeholder()
 			in = ui.TextAreaBase(cm.Draft).Lines(1, 9).Placeholder(ph).
 				OnTextKey(func(k ui.TextKey) bool {
-					return handleSlashKey(k, index, dismissed, revealSeq, pickCommand, getCommands(), isDisabled() || isBusy(), submit)
+					return handleSlashKey(k, index, dismissed, revealSeq, pickCommand, getCommands(), isDisabled() || isBusy(), cm.AllowCmdEnter, submit)
 				})
+			if cm.ReadOnly != nil {
+				in.ReadOnly(cm.ReadOnly)
+			}
 			in.Key("in").Label(ph).Style(
 				s.Padding(14, 16, 6, 16), theme.FontSize(13), s.LineHeight(1.5),
 			)
@@ -208,21 +219,25 @@ func (cm Composer) View() {
 				in.AutoFocus()
 			}
 			ui.Row().Style(s.Gap(toolbarGap), s.Align(s.Center), s.Padding(2, toolbarRight, 8, toolbarLeft)).Children(func() {
-				ui.Show(func() bool { return unsupName.Get() != "" }, func() {
-					ui.Text(func() string {
-						return locales.CommandUnsupportedHint(unsupName.Get())
-					}).Style(
-						theme.FontSize(12.5), s.TextColor(theme.Attention),
-						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
-					)
-				}, func() { bar.context(in) })
+				if cm.Leading != nil {
+					cm.Leading(size)
+				} else {
+					ui.Show(func() bool { return unsupName.Get() != "" }, func() {
+						ui.Text(func() string {
+							return locales.CommandUnsupportedHint(unsupName.Get())
+						}).Style(
+							theme.FontSize(12.5), s.TextColor(theme.Attention),
+							s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
+						)
+					}, func() { bar.context(in) })
+				}
 				ui.Spacer()
 				bar.model()
 				ui.Show(showStop, func() {
 					stopButton(cm.Stopping, cm.Stop)
 				})
 				ui.Show(showSend, func() {
-					sendButton(ready.Get, isBusy, func() { submit(cm.Draft.Peek()) })
+					sendButton(cm.SendLabel, ready.Get, isBusy, func() { submit(cm.Draft.Peek()) })
 				})
 			})
 		})
@@ -305,9 +320,10 @@ func handleSlashKey(
 	pick func(name string),
 	cmds []command.Command,
 	blocked bool,
+	allowCmdEnter bool,
 	submit func(string),
 ) bool {
-	enter := k.Key == ui.KeyEnter && k.Mods == 0
+	enter := k.Key == ui.KeyEnter && (k.Mods == 0 || (allowCmdEnter && k.Mods == ui.Cmd))
 	if blocked {
 		return enter
 	}
@@ -396,8 +412,11 @@ func clampSlashIndex(idx, supported int) int {
 	return idx
 }
 
-func sendButton(ready, busy func() bool, send func()) {
-	b := ui.ButtonBase().Key("send").Label(locales.Send()).Tooltip(locales.SendTip()).
+func sendButton(label string, ready, busy func() bool, send func()) {
+	if label == "" {
+		label = locales.Send()
+	}
+	b := ui.ButtonBase().Key("send").Label(label).Tooltip(locales.SendTip()).
 		Disabled(func() bool { return !ready() }).Style(
 		s.Width(actionWidth), s.Height(actionWidth), s.Radius(actionWidth/2), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),

@@ -487,6 +487,14 @@ func AccordionHead(key, title string, count int, open bool, extra func(), onTogg
 	return b
 }
 
+func RenderPage(embedded bool, spec PageSpec, body func()) {
+	if embedded {
+		EmbeddedPage(spec, body)
+		return
+	}
+	ShowPage(spec, body)
+}
+
 func EmptyState(e EmptySpec) {
 	ui.Column().Key("empty").Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24), s.Gap(8),

@@ -454,7 +454,7 @@ func TestTaskCodeQuotes(t *testing.T) {
 	}
 	f.p.AttachQuote("tsk_3", q)
 	f.p.AttachQuote("tsk_3", q)
-	if got := f.p.drafts["tsk_3"].quotes.Peek(); len(got) != 1 || got[0].ID == "" {
+	if got := f.p.quotes.List("tsk_3"); len(got) != 1 || got[0].ID == "" {
 		t.Fatalf("attached quotes = %+v, want 1 deduplicated quote with ID", got)
 	}
 

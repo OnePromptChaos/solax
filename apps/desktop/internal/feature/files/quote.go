@@ -569,22 +569,13 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			attachTarget(list[idx], openChat)
 		}
 
-		move := func(delta int) {
-			list := targets.Peek()
-			if len(list) == 0 {
-				return
-			}
-			idx := min(max(p.quotePickerIndex.Peek()+delta, 0), len(list)-1)
-			p.quotePickerIndex.Set(idx)
-			p.quotePickerReveal.Update(func(n uint64) uint64 { return n + 1 })
-		}
-
-		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
-		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
-		ui.Shortcut(0, ui.KeyEnter, func() { submitCurrent(true) })
-		ui.Shortcut(ui.Shift, ui.KeyEnter, func() { submitCurrent(false) })
+		widget.BindPickerNav(widget.PickerNavSpec[codeQuoteTarget]{
+			Items:      targets.Peek,
+			Index:      p.quotePickerIndex,
+			Reveal:     p.quotePickerReveal,
+			OnEnter:    func(t codeQuoteTarget) { attachTarget(t, true) },
+			OnShiftEnt: func(t codeQuoteTarget) { attachTarget(t, false) },
+		})
 
 		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(64, 16, 24, 16))
 		panel.Key("code-quote-panel").Label(locales.FilesQuoteAddToChat()).Style(
@@ -918,34 +909,4 @@ func codeQuoteTargetRow(tgt codeQuoteTarget, selected func() bool) {
 	})
 }
 
-func quoteFileIconColor(fp string) func(*theme.Palette) s.Color {
-	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
-	case ".go":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#4ec9e1")
-			}
-			return s.Hex("#007d9c")
-		}
-	case ".md", ".markdown":
-		return func(pal *theme.Palette) s.Color { return pal.Accent }
-	case ".json", ".yaml", ".yml", ".toml":
-		return func(pal *theme.Palette) s.Color { return pal.Attention }
-	case ".ts", ".tsx":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#60a5fa")
-			}
-			return s.Hex("#2563eb")
-		}
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#e5c07b")
-			}
-			return s.Hex("#a16207")
-		}
-	default:
-		return nil
-	}
-}
+func quoteFileIconColor(fp string) func(*theme.Palette) s.Color { return theme.FileExtColor(fp) }

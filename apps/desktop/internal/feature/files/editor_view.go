@@ -387,55 +387,7 @@ func codeEditorTheme(pal *theme.Palette, base *ui.Theme) *editor.Theme {
 	ct.Deleted = pal.Danger
 	ct.Modified = pal.Accent
 
-	isVSCode := pal.Card == s.Hex("#121314") || pal.Chrome == s.Hex("#fafafd")
-	if isVSCode {
-		tok := func(k editor.TokenKind, hex string) { ct.Tokens[k].Color = s.Hex(hex) }
-		if pal.Dark {
-			tok(editor.TokenKeyword, "#569cd6")
-			tok(editor.TokenOperator, "#d4d4d4")
-			tok(editor.TokenType, "#4ec9b0")
-			tok(editor.TokenFunction, "#dcdcaa")
-			tok(editor.TokenMeta, "#c586c0")
-			tok(editor.TokenVariable, "#9cdcfe")
-			tok(editor.TokenProperty, "#9cdcfe")
-			tok(editor.TokenConstant, "#4fc1ff")
-			tok(editor.TokenNumber, "#b5cea8")
-			tok(editor.TokenAttribute, "#9cdcfe")
-			tok(editor.TokenString, "#ce9178")
-			tok(editor.TokenEscape, "#d7ba7d")
-			tok(editor.TokenRegexp, "#d16969")
-			tok(editor.TokenTag, "#569cd6")
-			tok(editor.TokenComment, "#6a9955")
-			tok(editor.TokenHeading, "#569cd6")
-			tok(editor.TokenLink, "#4fc1ff")
-			tok(editor.TokenCode, "#ce9178")
-			tok(editor.TokenInserted, "#73c991")
-			tok(editor.TokenDeleted, "#f48771")
-			tok(editor.TokenInvalid, "#f44747")
-		} else {
-			tok(editor.TokenKeyword, "#0000ff")
-			tok(editor.TokenOperator, "#202020")
-			tok(editor.TokenType, "#267f99")
-			tok(editor.TokenFunction, "#795e26")
-			tok(editor.TokenMeta, "#af00db")
-			tok(editor.TokenVariable, "#001080")
-			tok(editor.TokenProperty, "#001080")
-			tok(editor.TokenConstant, "#0070c1")
-			tok(editor.TokenNumber, "#098658")
-			tok(editor.TokenAttribute, "#e50000")
-			tok(editor.TokenString, "#a31515")
-			tok(editor.TokenEscape, "#ee0000")
-			tok(editor.TokenRegexp, "#811f3f")
-			tok(editor.TokenTag, "#800000")
-			tok(editor.TokenComment, "#008000")
-			tok(editor.TokenHeading, "#800000")
-			tok(editor.TokenLink, "#0069cc")
-			tok(editor.TokenCode, "#a31515")
-			tok(editor.TokenInserted, "#587c0c")
-			tok(editor.TokenDeleted, "#ad0707")
-			tok(editor.TokenInvalid, "#cd3131")
-		}
-	}
+	theme.ApplyEditorTokens(ct, theme.Name(), pal.Dark)
 
 	return ct
 }

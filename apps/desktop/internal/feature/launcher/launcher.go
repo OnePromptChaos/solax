@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -37,7 +36,7 @@ type Overlay struct {
 	open      *ui.Signal[bool]
 	query     *ui.Signal[string]
 	index     *ui.Signal[int]
-	revealSeq *ui.Signal[int]
+	revealSeq *ui.Signal[uint64]
 }
 
 type item struct {
@@ -57,14 +56,14 @@ func New(rem *remote.State, inb *inbox.State, acts Actions) *Overlay {
 		open:      ui.NewSignal(false),
 		query:     ui.NewSignal(""),
 		index:     ui.NewSignal(0),
-		revealSeq: ui.NewSignal(0),
+		revealSeq: ui.NewSignal(uint64(0)),
 	}
 }
 
 func (o *Overlay) Open() {
 	o.Reset()
 	o.open.Set(true)
-	o.revealSeq.Update(func(n int) int { return n + 1 })
+	o.revealSeq.Update(func(n uint64) uint64 { return n + 1 })
 }
 
 func (o *Overlay) Reset() {
@@ -189,38 +188,7 @@ func matches(items []item, query string) []item {
 	return out
 }
 
-func fuzzy(query, str string) int {
-	if query == "" {
-		return 0
-	}
-	q := []rune(strings.ToLower(query))
-	r := []rune(strings.ToLower(str))
-	score, qi, run := 0, 0, 0
-	for i := 0; i < len(r) && qi < len(q); i++ {
-		if q[qi] == ' ' {
-			qi++
-			continue
-		}
-		if r[i] == q[qi] {
-			bonus := 1
-			if i == 0 || !unicode.IsLetter(r[i-1]) && !unicode.IsDigit(r[i-1]) {
-				bonus += 6
-			}
-			run++
-			score += bonus + run*2
-			qi++
-		} else {
-			run = 0
-		}
-	}
-	for qi < len(q) && q[qi] == ' ' {
-		qi++
-	}
-	if qi < len(q) {
-		return -1
-	}
-	return score*10 - len(r)
-}
+func fuzzy(query, str string) int { return text.FuzzyScore(query, str) }
 
 func (o *Overlay) View() {
 	ui.DialogBase(o.open, func(backdrop, panel ui.Element) {
@@ -239,29 +207,12 @@ func (o *Overlay) View() {
 			o.open.Set(false)
 			fn()
 		}
-		chooseCurrent := func() {
-			its := results.Peek()
-			if len(its) == 0 {
-				return
-			}
-			idx := min(max(o.index.Peek(), 0), len(its)-1)
-			choose(its[idx].run)
-		}
-		move := func(delta int) {
-			its := results.Peek()
-			if len(its) == 0 {
-				return
-			}
-			idx := min(max(o.index.Peek()+delta, 0), len(its)-1)
-			o.index.Set(idx)
-			o.revealSeq.Update(func(n int) int { return n + 1 })
-		}
-
-		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
-		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
-		ui.Shortcut(0, ui.KeyEnter, chooseCurrent)
+		chooseCurrent, resetIndex := widget.BindPickerNav(widget.PickerNavSpec[item]{
+			Items:   results.Peek,
+			Index:   o.index,
+			Reveal:  o.revealSeq,
+			OnEnter: func(it item) { choose(it.run) },
+		})
 
 		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(96, 0, 0, 0))
 		panel.Label(locales.GoTo()).Style(
@@ -273,10 +224,7 @@ func (o *Overlay) View() {
 		ui.Row().Style(s.Height(46), s.NoShrink(true), s.Padding(0, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Icon(icon.Search).Style(s.Width(15), s.Height(15), s.TextColor(theme.TextFaint))
 			in := ui.TextInputBase(o.query).Placeholder(locales.PalettePlaceholder()).
-				OnChange(func() {
-					o.index.Set(0)
-					o.revealSeq.Update(func(n int) int { return n + 1 })
-				}).
+				OnChange(resetIndex).
 				OnSubmit(chooseCurrent)
 			in.Key("q").Label(locales.PaletteSearch()).AutoFocus().Style(s.Grow(1), theme.FontSize(14))
 		})
@@ -300,24 +248,9 @@ func (o *Overlay) View() {
 							theme.FontSize(12), s.FontWeight(500), s.TextColor(theme.TextFaint), s.Padding(10, 10, 4, 10),
 						)
 					}
-					row := ui.Row().Key(idx).Label(cur.title).Style(
+					widget.PickerRow(idx, cur.title, idx, o.index, o.revealSeq, func() { choose(cur.run) }, []s.Attr{
 						s.Height(34), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(8),
-						s.Dynamic(func() s.Attr {
-							pal := theme.For()
-							if o.index.Get() == idx {
-								return s.Background(pal.RowSelected)
-							}
-							return s.Hover(s.Background(pal.RowHover))
-						}),
-					)
-					ui.Effect(func() {
-						_ = o.revealSeq.Get()
-						if o.index.Get() == idx {
-							row.ScrollIntoView(ui.ScrollIntoViewOptions{})
-						}
-					})
-					row.OnClick(func() { choose(cur.run) })
-					row.Children(func() {
+					}, func() {
 						if cur.task != nil {
 							widget.StatusIcon(string(cur.task.State), o.inb.Unread(cur.task.ID), 14)
 						} else {
@@ -337,16 +270,6 @@ func (o *Overlay) View() {
 			})
 		})
 
-		ui.Row().Style(
-			s.Height(34), s.NoShrink(true), s.Padding(0, 14), s.Gap(14), s.Align(s.Center),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider),
-		).Children(func() {
-			for _, k := range [][2]string{{"↑↓", locales.PaletteMove()}, {"↩", locales.PaletteOpen()}, {"esc", locales.Close()}} {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					widget.Kbd(k[0])
-					ui.Text(k[1]).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.SingleLine(true))
-				})
-			}
-		})
+		widget.PickerFooter([][2]string{{"↑↓", locales.PaletteMove()}, {"↩", locales.PaletteOpen()}, {"esc", locales.Close()}})
 	})
 }

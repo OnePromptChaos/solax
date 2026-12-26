@@ -3,7 +3,6 @@ package projects
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -32,9 +31,7 @@ type Page struct {
 	collapsedMachines *ui.Set[string]
 	sideLimits        map[string]*ui.Signal[int]
 	childExpanded     map[string]*ui.Signal[bool]
-	pendingQuotes     map[string][]widget.CodeQuote
-	quoteRev          *ui.Signal[uint64]
-	quoteSeq          uint64
+	quotes            *widget.QuoteStore
 	resetSeq          *ui.Signal[int]
 	draft             draft
 	browser           *folderBrowser
@@ -108,8 +105,7 @@ func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stor
 		collapsedMachines: ui.NewSet[string](),
 		sideLimits:        map[string]*ui.Signal[int]{},
 		childExpanded:     map[string]*ui.Signal[bool]{},
-		pendingQuotes:     map[string][]widget.CodeQuote{},
-		quoteRev:          ui.NewSignal(uint64(0)),
+		quotes:            widget.NewQuoteStore("pq"),
 		browser:           newFolderBrowser(rem, store),
 	}
 	p.addDialog = newAddProjectDialog(rem, store, func() {
@@ -147,99 +143,30 @@ func (p *Page) SetOpenTab(fn func(loc string)) {
 }
 
 func (p *Page) AttachQuote(projectID string, q widget.CodeQuote) {
-	cur := p.pendingQuotes[projectID]
-	if slices.ContainsFunc(cur, func(existing widget.CodeQuote) bool {
-		return existing.MachineID == q.MachineID &&
-			existing.FilePath == q.FilePath &&
-			existing.StartLine == q.StartLine &&
-			existing.EndLine == q.EndLine &&
-			existing.Text == q.Text
-	}) {
-		return
-	}
-	if q.ID == "" {
-		p.quoteSeq++
-		q.ID = fmt.Sprintf("pq-%d", p.quoteSeq)
-	}
-	p.pendingQuotes[projectID] = append(slices.Clone(cur), q)
-	p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
+	p.quotes.Add(projectID, q)
 }
 
 func (p *Page) quotesForProject(projectID string) []widget.CodeQuote {
 	if projectID == "" {
-		return slices.Clone(p.pendingQuotes[""])
+		return p.quotes.List("")
 	}
-	proj := p.pendingQuotes[projectID]
-	shared := p.pendingQuotes[""]
-	if len(proj) == 0 && len(shared) == 0 {
-		return nil
-	}
-	out := make([]widget.CodeQuote, 0, len(proj)+len(shared))
-	out = append(out, proj...)
-	out = append(out, shared...)
-	return out
+	return p.quotes.List(projectID, "")
 }
 
 func (p *Page) removeQuote(projectID, quoteID string) {
-	changed := false
-	for _, key := range []string{projectID, ""} {
-		cur := p.pendingQuotes[key]
-		if len(cur) == 0 {
-			continue
-		}
-		next := slices.DeleteFunc(slices.Clone(cur), func(q widget.CodeQuote) bool {
-			return q.ID == quoteID
-		})
-		if len(next) != len(cur) {
-			if len(next) == 0 {
-				delete(p.pendingQuotes, key)
-			} else {
-				p.pendingQuotes[key] = next
-			}
-			changed = true
-		}
-		if key == "" {
-			break
-		}
+	if projectID == "" {
+		p.quotes.Remove(quoteID, "")
+		return
 	}
-	if changed {
-		p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
-	}
+	p.quotes.Remove(quoteID, projectID, "")
 }
 
 func (p *Page) clearSubmittedQuotes(projectID string, sent []widget.CodeQuote) {
-	if len(sent) == 0 {
+	if projectID == "" {
+		p.quotes.RemoveSent(sent, "")
 		return
 	}
-	ids := make(map[string]struct{}, len(sent))
-	for _, q := range sent {
-		ids[q.ID] = struct{}{}
-	}
-	changed := false
-	for _, key := range []string{projectID, ""} {
-		cur := p.pendingQuotes[key]
-		if len(cur) == 0 {
-			continue
-		}
-		next := slices.DeleteFunc(slices.Clone(cur), func(q widget.CodeQuote) bool {
-			_, ok := ids[q.ID]
-			return ok
-		})
-		if len(next) != len(cur) {
-			if len(next) == 0 {
-				delete(p.pendingQuotes, key)
-			} else {
-				p.pendingQuotes[key] = next
-			}
-			changed = true
-		}
-		if key == "" {
-			break
-		}
-	}
-	if changed {
-		p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
-	}
+	p.quotes.RemoveSent(sent, projectID, "")
 }
 
 func (p *Page) NewSession(projectID string) {
@@ -257,8 +184,7 @@ func (p *Page) Reset() {
 	p.loadSidebarPrefs()
 	clear(p.sideLimits)
 	clear(p.childExpanded)
-	clear(p.pendingQuotes)
-	p.quoteRev.Update(func(n uint64) uint64 { return n + 1 })
+	p.quotes.Clear()
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 
@@ -404,17 +330,9 @@ const (
 	tasksW = 96
 )
 
-func renderPage(embedded bool, spec widget.PageSpec, body func()) {
-	if embedded {
-		widget.EmbeddedPage(spec, body)
-		return
-	}
-	widget.ShowPage(spec, body)
-}
-
 func (p *Page) listView(rev *ui.Signal[uint64], embedded bool) {
 	narrow := ui.NewMemo(widget.Narrow)
-	renderPage(embedded, widget.PageSpec{
+	widget.RenderPage(embedded, widget.PageSpec{
 		Icon: icon.Folder, Title: locales.NavProjects(), Sub: locales.ProjectsHelp(),
 		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Projects())) },
 		Actions: func() {

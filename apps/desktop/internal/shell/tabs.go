@@ -3,7 +3,6 @@ package shell
 import (
 	"math"
 	"net/url"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -637,34 +636,4 @@ func fileBaseName(fp string) string {
 	return fp
 }
 
-func fileExtIconColor(fp string) func(*theme.Palette) s.Color {
-	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
-	case ".go":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#4ec9e1")
-			}
-			return s.Hex("#007d9c")
-		}
-	case ".md", ".markdown":
-		return func(pal *theme.Palette) s.Color { return pal.Accent }
-	case ".json", ".yaml", ".yml", ".toml":
-		return func(pal *theme.Palette) s.Color { return pal.Attention }
-	case ".ts", ".tsx":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#60a5fa")
-			}
-			return s.Hex("#2563eb")
-		}
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#e5c07b")
-			}
-			return s.Hex("#a16207")
-		}
-	default:
-		return nil
-	}
-}
+func fileExtIconColor(fp string) func(*theme.Palette) s.Color { return theme.FileExtColor(fp) }

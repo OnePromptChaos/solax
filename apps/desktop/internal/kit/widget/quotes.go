@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -10,9 +11,150 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
+	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 )
+
+type QuoteStore struct {
+	prefix string
+	seq    uint64
+	rev    *ui.Signal[uint64]
+	byKey  map[string][]CodeQuote
+}
+
+func NewQuoteStore(prefix string) *QuoteStore {
+	return &QuoteStore{
+		prefix: prefix,
+		rev:    ui.NewSignal(uint64(0)),
+		byKey:  map[string][]CodeQuote{},
+	}
+}
+
+func (qs *QuoteStore) Rev() uint64 {
+	if qs == nil {
+		return 0
+	}
+	return qs.rev.Get()
+}
+
+func (qs *QuoteStore) Add(key string, q CodeQuote) {
+	cur := qs.byKey[key]
+	if slices.ContainsFunc(cur, func(existing CodeQuote) bool {
+		return existing.MachineID == q.MachineID &&
+			existing.FilePath == q.FilePath &&
+			existing.StartLine == q.StartLine &&
+			existing.EndLine == q.EndLine &&
+			existing.Text == q.Text
+	}) {
+		return
+	}
+	if q.ID == "" {
+		qs.seq++
+		q.ID = fmt.Sprintf("%s-%d", qs.prefix, qs.seq)
+	}
+	qs.byKey[key] = append(slices.Clone(cur), q)
+	qs.bump()
+}
+
+func (qs *QuoteStore) List(keys ...string) []CodeQuote {
+	if qs == nil {
+		return nil
+	}
+	var total int
+	for _, k := range keys {
+		total += len(qs.byKey[k])
+	}
+	if total == 0 {
+		return nil
+	}
+	out := make([]CodeQuote, 0, total)
+	for _, k := range keys {
+		out = append(out, qs.byKey[k]...)
+	}
+	return out
+}
+
+func (qs *QuoteStore) Remove(quoteID string, keys ...string) {
+	if qs == nil {
+		return
+	}
+	changed := false
+	for _, k := range keys {
+		cur := qs.byKey[k]
+		if len(cur) == 0 {
+			continue
+		}
+		next := slices.DeleteFunc(slices.Clone(cur), func(q CodeQuote) bool { return q.ID == quoteID })
+		if len(next) != len(cur) {
+			if len(next) == 0 {
+				delete(qs.byKey, k)
+			} else {
+				qs.byKey[k] = next
+			}
+			changed = true
+		}
+	}
+	if changed {
+		qs.bump()
+	}
+}
+
+func (qs *QuoteStore) RemoveSent(sent []CodeQuote, keys ...string) {
+	if qs == nil || len(sent) == 0 {
+		return
+	}
+	ids := make(map[string]struct{}, len(sent))
+	for _, q := range sent {
+		ids[q.ID] = struct{}{}
+	}
+	changed := false
+	for _, k := range keys {
+		cur := qs.byKey[k]
+		if len(cur) == 0 {
+			continue
+		}
+		next := slices.DeleteFunc(slices.Clone(cur), func(q CodeQuote) bool {
+			_, ok := ids[q.ID]
+			return ok
+		})
+		if len(next) != len(cur) {
+			if len(next) == 0 {
+				delete(qs.byKey, k)
+			} else {
+				qs.byKey[k] = next
+			}
+			changed = true
+		}
+	}
+	if changed {
+		qs.bump()
+	}
+}
+
+func (qs *QuoteStore) Clear() {
+	if qs == nil {
+		return
+	}
+	clear(qs.byKey)
+	qs.bump()
+}
+
+func (qs *QuoteStore) bump() {
+	qs.rev.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+func OpenCodeQuote(q CodeQuote, openTab, open func(loc string)) {
+	loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
+	if openTab != nil {
+		openTab(loc)
+		return
+	}
+	if open != nil {
+		open(loc)
+	}
+}
 
 type CodeQuote struct {
 	ID        string
@@ -80,7 +222,7 @@ func FormatCodeQuotes(quotes []CodeQuote, body string) string {
 			b.WriteString(header)
 			b.WriteString("`\n")
 		}
-		fence := backtickFence(q.Text)
+		fence := text.BacktickFence(q.Text)
 		b.WriteString(fence)
 		b.WriteString(strings.TrimSpace(q.Language))
 		b.WriteByte('\n')
@@ -97,23 +239,6 @@ func FormatCodeQuotes(quotes []CodeQuote, body string) string {
 		b.WriteString(trimmed)
 	}
 	return b.String()
-}
-
-func backtickFence(text string) string {
-	longest := 0
-	run := 0
-	for i := 0; i < len(text); i++ {
-		if text[i] == '`' {
-			run++
-			if run > longest {
-				longest = run
-			}
-		} else {
-			run = 0
-		}
-	}
-	n := max(3, longest+1)
-	return strings.Repeat("`", n)
 }
 
 func quoteTooltip(q CodeQuote) string {
