@@ -427,7 +427,7 @@ func (p *Page) botItem(b protocol.Bot) {
 		widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemRow)
 		widget.Lines(b.Name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
+			widget.ModelText(protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort})
 		})
 	})
 }

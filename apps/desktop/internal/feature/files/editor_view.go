@@ -101,18 +101,36 @@ func (h *CodeViewHost) pane(key string) *codeViewPane {
 	return p
 }
 
+func (h *CodeViewHost) BindSlot(slot, key string) {
+	if h == nil || slot == "" {
+		return
+	}
+	if h.slots == nil {
+		h.slots = map[string]string{}
+	}
+	h.slots[slot] = normalizePaneKey(key)
+}
+
+func (h *CodeViewHost) Resolve(key string) string {
+	norm := normalizePaneKey(key)
+	if h == nil {
+		return norm
+	}
+	if h.panes != nil && h.panes[norm] != nil {
+		return norm
+	}
+	if mapped, ok := h.slots[norm]; ok {
+		return mapped
+	}
+	return norm
+}
+
 func (h *CodeViewHost) State(key string) *editor.State {
 	if h == nil || h.panes == nil {
 		return nil
 	}
-	norm := normalizePaneKey(key)
-	if p := h.panes[norm]; p != nil {
+	if p := h.panes[h.Resolve(key)]; p != nil {
 		return p.state
-	}
-	if mapped, ok := h.slots[norm]; ok {
-		if p := h.panes[mapped]; p != nil {
-			return p.state
-		}
 	}
 	return nil
 }

@@ -69,6 +69,16 @@ func (s SessionStart) ConfigOptions() []acp.SessionConfigOption {
 	return ConfigOptions(s.Model, s.Effort)
 }
 
+type RuntimeModel struct {
+	Runtime        Kind
+	Model          string
+	Effort         string
+	DefaultModel   string
+	DefaultEffort  string
+	ModelOverride  bool
+	EffortOverride bool
+}
+
 type SessionConfigState struct {
 	Runtime        Kind
 	Model          string

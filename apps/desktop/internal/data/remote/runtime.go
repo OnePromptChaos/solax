@@ -6,21 +6,11 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type RuntimeModel struct {
-	Runtime        protocol.Kind
-	Model          string
-	Effort         string
-	DefaultModel   string
-	DefaultEffort  string
-	ModelOverride  bool
-	EffortOverride bool
-}
-
-func (s *State) TaskModel(j protocol.Task) RuntimeModel {
+func (s *State) TaskModel(j protocol.Task) protocol.RuntimeModel {
 	rt := s.TaskRuntime(j)
 	var defModel, defEffort string
 	if b, ok := s.TaskBot(j); ok {
-		defModel, defEffort = b.Model, Effort(b)
+		defModel, defEffort = b.Model, b.Effort
 	}
 	return s.modelFor(rt, defModel, defEffort, s.key("task", j.ID, j.SessionID))
 }
@@ -76,8 +66,8 @@ func (s *State) CanConfigureTask(j protocol.Task) bool {
 	return s.TaskAccess(j).CanPrompt
 }
 
-func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string) RuntimeModel {
-	m := RuntimeModel{
+func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string) protocol.RuntimeModel {
+	m := protocol.RuntimeModel{
 		Runtime:       runtime,
 		Model:         defModel,
 		Effort:        defEffort,
@@ -112,8 +102,4 @@ func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID s
 		}
 	}
 	return m
-}
-
-func Effort(b protocol.Bot) string {
-	return b.Effort
 }

@@ -15,24 +15,14 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type RuntimeModel struct {
-	Runtime        protocol.Kind
-	Model          string
-	Effort         string
-	DefaultModel   string
-	DefaultEffort  string
-	ModelOverride  bool
-	EffortOverride bool
-}
-
-func (m RuntimeModel) name() string {
+func modelName(m protocol.RuntimeModel) string {
 	if m.Model != "" {
 		return m.Model
 	}
 	return string(m.Runtime)
 }
 
-func (m RuntimeModel) displayModel(models []protocol.ModelInfo) string {
+func displayModel(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
 	if m.Model != "" {
 		if info, ok := protocol.FindModel(models, m.Model); ok && info.Name != "" {
 			return info.Name
@@ -42,14 +32,14 @@ func (m RuntimeModel) displayModel(models []protocol.ModelInfo) string {
 	return locales.FieldModel()
 }
 
-func (m RuntimeModel) displayEffort() string {
+func displayEffort(m protocol.RuntimeModel) string {
 	if m.Effort != "" {
 		return m.Effort
 	}
 	return locales.FieldEffort()
 }
 
-func (m RuntimeModel) Tip() string {
+func RuntimeModelTip(m protocol.RuntimeModel) string {
 	if m.Runtime == "" {
 		return ""
 	}
@@ -101,13 +91,13 @@ type modelLabel struct {
 	showEffort bool
 }
 
-func (m RuntimeModel) label() modelLabel {
-	return modelLabel{name: m.name(), effort: m.Effort, showEffort: m.Effort != ""}
+func modelLabelOf(m protocol.RuntimeModel) modelLabel {
+	return modelLabel{name: modelName(m), effort: m.Effort, showEffort: m.Effort != ""}
 }
 
-func modelChip(m *ui.Memo[RuntimeModel], label func() modelLabel) {
-	ui.Show(func() bool { return m.Get() != RuntimeModel{} }, func() {
-		ui.Row().Key("runtime-model").Tooltip(func() string { return m.Get().Tip() }).Style(
+func modelChip(m *ui.Memo[protocol.RuntimeModel], label func() modelLabel) {
+	ui.Show(func() bool { return m.Get() != (protocol.RuntimeModel{}) }, func() {
+		ui.Row().Key("runtime-model").Tooltip(func() string { return RuntimeModelTip(m.Get()) }).Style(
 			s.Gap(chipGap), s.Align(s.Center), s.Shrink(1), s.MinWidth(0), s.MaxWidth(240),
 		).Children(func() {
 			ui.Icon(func() *ui.SVG { return icon.Runtime(m.Get().Runtime) }).Style(
@@ -129,14 +119,14 @@ func modelChip(m *ui.Memo[RuntimeModel], label func() modelLabel) {
 
 type SessionConfigSpec struct {
 	label    func() modelLabel
-	Model    func() RuntimeModel
+	Model    func() protocol.RuntimeModel
 	Models   func() []protocol.ModelInfo
 	Editable func() bool
 	Apply    func(configID acp.SessionConfigID, value string, done func(error))
 	HideNote bool
 }
 
-func (spec SessionConfigSpec) canEdit(m RuntimeModel) bool {
+func (spec SessionConfigSpec) canEdit(m protocol.RuntimeModel) bool {
 	return m.Runtime != "" && spec.Editable != nil && spec.Apply != nil && spec.Editable()
 }
 
@@ -154,12 +144,12 @@ func SessionConfigChip(spec SessionConfigSpec) {
 			cur := m.Get()
 			if spec.canEdit(cur) {
 				return modelLabel{
-					name:       cur.displayModel(modelsOf()),
-					effort:     cur.displayEffort(),
+					name:       displayModel(cur, modelsOf()),
+					effort:     displayEffort(cur),
 					showEffort: true,
 				}
 			}
-			return cur.label()
+			return modelLabelOf(cur)
 		}
 	}
 	editable := ui.NewMemo(func() bool {
@@ -243,13 +233,13 @@ func SessionConfigChip(spec SessionConfigSpec) {
 		})
 	}
 
-	ui.Show(func() bool { return m.Get() != RuntimeModel{} }, func() {
+	ui.Show(func() bool { return m.Get() != (protocol.RuntimeModel{}) }, func() {
 		ui.Show(editable, func() {
 			ui.Row().Key("session-config").Style(s.Gap(configGap), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				modelTrigger := ui.ButtonBase().Key("model-config").Label(func() string {
-					return m.Get().displayModel(modelsOf())
+					return displayModel(m.Get(), modelsOf())
 				}).Tooltip(func() string {
-					tip := m.Get().Tip()
+					tip := RuntimeModelTip(m.Get())
 					if tip == "" {
 						return locales.SessionModelTip()
 					}
@@ -376,9 +366,9 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 
 				effortTrigger := ui.ButtonBase().Key("effort-config").Label(func() string {
-					return m.Get().displayEffort()
+					return displayEffort(m.Get())
 				}).Tooltip(func() string {
-					tip := m.Get().Tip()
+					tip := RuntimeModelTip(m.Get())
 					if tip == "" {
 						return locales.SessionEffortTip()
 					}
@@ -771,7 +761,7 @@ func filterModels(models []protocol.ModelInfo, query string) []protocol.ModelInf
 	return out
 }
 
-func modelPlaceholder(m RuntimeModel, models []protocol.ModelInfo) string {
+func modelPlaceholder(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
 	if m.DefaultModel != "" {
 		name := m.DefaultModel
 		if info, ok := protocol.FindModel(models, m.DefaultModel); ok && info.Name != "" {
@@ -782,14 +772,14 @@ func modelPlaceholder(m RuntimeModel, models []protocol.ModelInfo) string {
 	return locales.ModelDefault()
 }
 
-func defaultEffortLabel(m RuntimeModel) string {
+func defaultEffortLabel(m protocol.RuntimeModel) string {
 	if m.DefaultEffort != "" {
 		return locales.SessionConfigDefaultOf(m.DefaultEffort)
 	}
 	return locales.SessionConfigDefault()
 }
 
-func effortOptions(m RuntimeModel, models []protocol.ModelInfo) []string {
+func effortOptions(m protocol.RuntimeModel, models []protocol.ModelInfo) []string {
 	out := protocol.ModelEfforts(m.Runtime, models, m.Model)
 	if m.Effort != "" && !slices.Contains(out, m.Effort) {
 		out = append(out, m.Effort)
@@ -797,9 +787,9 @@ func effortOptions(m RuntimeModel, models []protocol.ModelInfo) []string {
 	return out
 }
 
-func ModelText(m RuntimeModel) {
-	ui.Row().Tooltip(m.Tip()).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
-		ui.Text(m.name()).Style(
+func ModelText(m protocol.RuntimeModel) {
+	ui.Row().Tooltip(RuntimeModelTip(m)).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+		ui.Text(modelName(m)).Style(
 			theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 		)
 		if m.Effort != "" {

@@ -18,7 +18,7 @@ func TestComposerContextResize(t *testing.T) {
 	const initial = "Check the draft"
 	draft := ui.NewSignal(initial)
 	info := ComposerContext{AgentIcon: icon.Bot, Agent: "coder", Project: "codes", Machine: "build-machine-01.example.org"}
-	model := ui.NewSignal(RuntimeModel{Runtime: protocol.KindPi, Model: "zai/glm-5.4"})
+	model := ui.NewSignal(protocol.RuntimeModel{Runtime: protocol.KindPi, Model: "zai/glm-5.4"})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
 			Composer{
@@ -80,7 +80,7 @@ func TestComposerContextResize(t *testing.T) {
 	check(true, true, false)
 	tt.Resize(300, 520)
 	check(false, false, true)
-	model.Set(RuntimeModel{Runtime: protocol.KindPi, Model: "anthropic/claude-sonnet-4-5", Effort: "high", ModelOverride: true})
+	model.Set(protocol.RuntimeModel{Runtime: protocol.KindPi, Model: "anthropic/claude-sonnet-4-5", Effort: "high", ModelOverride: true})
 	theme.SetFontSize(theme.MaxFontSize)
 	check(false, false, true)
 	click(model.Peek().Model)
@@ -101,14 +101,14 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 		Project:   "solax",
 		Machine:   "AustiedeMacBook-Pro.local",
 	}
-	model := RuntimeModel{
+	model := protocol.RuntimeModel{
 		Runtime: protocol.KindClaude,
 		Model:   "remote-magpie/baidu-qianfan/glm-5.4",
 		Effort:  "high",
 	}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
-			MetaFooter(func() ComposerContext { return info }, func() RuntimeModel { return model })
+			MetaFooter(func() ComposerContext { return info }, func() protocol.RuntimeModel { return model })
 		})
 	}, 320, 400)
 	settle := func() {

@@ -3,9 +3,9 @@ package remote
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -32,9 +32,15 @@ type Conn struct {
 	Err    error
 }
 
-type subscription struct {
-	id uint64
-	fn func()
+type liveTopic struct {
+	s *State
+}
+
+func (l liveTopic) Subscribe(fn func()) func() {
+	if l.s == nil {
+		return func() {}
+	}
+	return l.s.liveSubs.Subscribe(fn)
 }
 
 type State struct {
@@ -54,8 +60,8 @@ type State struct {
 	drop        context.CancelFunc
 	conn        Conn
 	data        data
-	nextSub     uint64
-	subs        []subscription
+	subs        local.Subs
+	liveSubs    local.Subs
 	liveTimer   *time.Timer
 	livePending bool
 	lastLive    time.Time
@@ -100,17 +106,9 @@ func New(post func(func())) *State {
 	return &State{post: post, conn: Conn{State: Disconnected}, data: newData()}
 }
 
-func (s *State) Subscribe(fn func()) func() {
-	if fn == nil {
-		return func() {}
-	}
-	s.nextSub++
-	id := s.nextSub
-	s.subs = append(s.subs, subscription{id: id, fn: fn})
-	return func() {
-		s.subs = slices.DeleteFunc(s.subs, func(sub subscription) bool { return sub.id == id })
-	}
-}
+func (s *State) Subscribe(fn func()) func() { return s.subs.Subscribe(fn) }
+
+func (s *State) Live() liveTopic { return liveTopic{s: s} }
 
 const liveNotifyInterval = 24 * time.Millisecond
 
@@ -120,23 +118,18 @@ func (s *State) notify() {
 		s.liveTimer = nil
 	}
 	s.livePending = false
-	if len(s.subs) == 0 {
-		return
-	}
-	subs := slices.Clone(s.subs)
-	for _, sub := range subs {
-		sub.fn()
-	}
+	s.subs.Notify()
+	s.liveSubs.Notify()
 }
 
 func (s *State) notifyLive() {
-	if len(s.subs) == 0 {
+	if !s.liveSubs.Has() {
 		return
 	}
 	now := time.Now()
 	if !s.livePending && now.Sub(s.lastLive) >= liveNotifyInterval {
 		s.lastLive = now
-		s.notify()
+		s.liveSubs.Notify()
 		return
 	}
 	if s.livePending {
@@ -150,8 +143,10 @@ func (s *State) notifyLive() {
 			if !s.livePending {
 				return
 			}
+			s.livePending = false
+			s.liveTimer = nil
 			s.lastLive = time.Now()
-			s.notify()
+			s.liveSubs.Notify()
 		})
 	})
 }
@@ -249,7 +244,7 @@ func (s *State) doWithError(link *connection, reportError bool, work func(contex
 			if done != nil {
 				done(err)
 			}
-			if !stale {
+			if !stale && reportError {
 				s.notify()
 			}
 		})

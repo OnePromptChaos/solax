@@ -328,7 +328,7 @@ func (p *Page) watchSync(rev *ui.Signal[uint64], getID func() string, onMissing 
 			return
 		}
 		p.draft.sync(b)
-		p.effort.sync(b.ID, remote.Effort(b))
+		p.effort.sync(b.ID, b.Effort)
 		p.limit.sync(b.ID, limitOf(b))
 	})
 }
@@ -418,7 +418,7 @@ func (p *Page) item(b protocol.Bot, load map[string]work, wide bool, nav botNav)
 		}
 		widget.Lines(name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
+			widget.ModelText(protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort})
 		})
 		if wide {
 			widget.Cell(machineW, false, func() {

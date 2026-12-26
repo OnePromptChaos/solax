@@ -15,17 +15,11 @@ type saved struct {
 	SeenAt time.Time `json:"seenAt,omitzero"`
 }
 
-type subscription struct {
-	id uint64
-	fn func()
-}
-
 type State struct {
-	store   *local.Store
-	unread  map[string]bool
-	seenAt  time.Time
-	nextSub uint64
-	subs    []subscription
+	store  *local.Store
+	unread map[string]bool
+	seenAt time.Time
+	subs   local.Subs
 }
 
 func New(store *local.Store) *State {
@@ -34,27 +28,9 @@ func New(store *local.Store) *State {
 	return s
 }
 
-func (s *State) Subscribe(fn func()) func() {
-	if fn == nil {
-		return func() {}
-	}
-	s.nextSub++
-	id := s.nextSub
-	s.subs = append(s.subs, subscription{id: id, fn: fn})
-	return func() {
-		s.subs = slices.DeleteFunc(s.subs, func(sub subscription) bool { return sub.id == id })
-	}
-}
+func (s *State) Subscribe(fn func()) func() { return s.subs.Subscribe(fn) }
 
-func (s *State) notify() {
-	if len(s.subs) == 0 {
-		return
-	}
-	subs := slices.Clone(s.subs)
-	for _, sub := range subs {
-		sub.fn()
-	}
-}
+func (s *State) notify() { s.subs.Notify() }
 
 func (s *State) Reload() {
 	var v saved

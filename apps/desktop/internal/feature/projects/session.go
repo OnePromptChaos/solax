@@ -25,7 +25,7 @@ type sessionOption struct {
 	isBot    bool
 	online   bool
 	target   remote.SessionTarget
-	defaults widget.RuntimeModel
+	defaults protocol.RuntimeModel
 }
 
 func (o sessionOption) label() string {
@@ -71,7 +71,7 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 				detail:   rt.Version,
 				online:   m.Online && m.State == protocol.MachineApproved,
 				target:   remote.SessionTarget{Runtime: rt.Kind},
-				defaults: widget.RuntimeModel{Runtime: rt.Kind},
+				defaults: protocol.RuntimeModel{Runtime: rt.Kind},
 			})
 		}
 		break
@@ -95,7 +95,7 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 			isBot:    true,
 			online:   b.Online,
 			target:   remote.SessionTarget{BotID: b.ID},
-			defaults: widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)},
+			defaults: protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort},
 		})
 	}
 	return out
@@ -398,15 +398,15 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 				})
 			},
 			Config: widget.SessionConfigSpec{
-				Model: func() widget.RuntimeModel {
+				Model: func() protocol.RuntimeModel {
 					sel := selected.Get()
 					def := sel.defaults
 					if def.Runtime == "" {
-						return widget.RuntimeModel{}
+						return protocol.RuntimeModel{}
 					}
 					modOv := modelOverride.Get()
 					effOv := effortOverride.Get()
-					return widget.RuntimeModel{
+					return protocol.RuntimeModel{
 						Runtime:        def.Runtime,
 						Model:          cmp.Or(modOv, def.Model),
 						Effort:         cmp.Or(effOv, def.Effort),

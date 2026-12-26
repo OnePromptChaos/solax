@@ -535,3 +535,21 @@ func (sv *server) note(method string, raw jsontext.Value) error {
 	}
 	return nil
 }
+
+func TestLiveTopicDoesNotWakeStructuralSubscribers(t *testing.T) {
+	s := New(func(fn func()) { fn() })
+	var structural, live int
+	unsubStruct := s.Subscribe(func() { structural++ })
+	defer unsubStruct()
+	unsubLive := s.Live().Subscribe(func() { live++ })
+	defer unsubLive()
+
+	s.notifyLive()
+	if structural != 0 || live != 1 {
+		t.Fatalf("after notifyLive: structural=%d live=%d, want 0 and 1", structural, live)
+	}
+	s.notify()
+	if structural != 1 || live != 2 {
+		t.Fatalf("after notify: structural=%d live=%d, want 1 and 2", structural, live)
+	}
+}

@@ -55,7 +55,7 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 		config.Model = ui.NewMemo(config.Model).Get
 	}
 	layout := ui.NewMemo(func() toolbarLayout {
-		var m RuntimeModel
+		var m protocol.RuntimeModel
 		if config.Model != nil {
 			m = config.Model()
 		}
@@ -82,16 +82,16 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 	return composerToolbar{info: info, layout: layout, open: open, config: config}
 }
 
-func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
+func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeModel) {
 	info := ui.NewMemo(func() ComposerContext {
 		if context == nil {
 			return ComposerContext{}
 		}
 		return context()
 	})
-	mod := ui.NewMemo(func() RuntimeModel {
+	mod := ui.NewMemo(func() protocol.RuntimeModel {
 		if model == nil {
-			return RuntimeModel{}
+			return protocol.RuntimeModel{}
 		}
 		return model()
 	})
@@ -134,7 +134,7 @@ func MetaFooter(context func() ComposerContext, model func() RuntimeModel) {
 	})
 }
 
-func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeModel, models []protocol.ModelInfo, editable bool, measure func(string) float32) toolbarLayout {
+func fitToolbar(width, trailingW, padW float32, info ComposerContext, m protocol.RuntimeModel, models []protocol.ModelInfo, editable bool, measure func(string) float32) toolbarLayout {
 	item := func(value string) float32 {
 		if value == "" {
 			return 0
@@ -149,11 +149,11 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeM
 
 	var label modelLabel
 	var modelWidth, effortWidth float32
-	if m != (RuntimeModel{}) {
+	if m != (protocol.RuntimeModel{}) {
 		if editable {
 			label = modelLabel{
-				name:       m.displayModel(models),
-				effort:     m.displayEffort(),
+				name:       displayModel(m, models),
+				effort:     displayEffort(m),
 				showEffort: true,
 			}
 			modelChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
@@ -168,7 +168,7 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m RuntimeM
 			modelWidth = measure(label.name)
 			effortWidth = measure(label.effort)
 		} else {
-			label = m.label()
+			label = modelLabelOf(m)
 			room -= modelIcon + chipGap
 			modelWidth = measure(label.name)
 			if label.effort != "" {

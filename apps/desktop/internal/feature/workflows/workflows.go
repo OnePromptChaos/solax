@@ -106,7 +106,7 @@ func (p *Page) EmbeddedView() {
 func (p *Page) View(r *ui.Route) {
 	ref := r.Param("ref")
 	inPanel := widget.InPanel()
-	rev := widget.Track(p.rem)
+	rev := widget.Track(p.rem.Live())
 	rt := widget.Router()
 
 	if p.args.Peek() != "" || p.focusStep.Peek() != "" || p.showScript.Peek() || p.formKey != "" {

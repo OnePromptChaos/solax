@@ -307,15 +307,15 @@ func TestPendingTray(t *testing.T) {
 }
 
 func TestRuntimeModelTip(t *testing.T) {
-	if tip := (RuntimeModel{Model: "claude-opus-5-5", Effort: "high"}).Tip(); tip != "" {
+	if tip := RuntimeModelTip(protocol.RuntimeModel{Model: "claude-opus-5-5", Effort: "high"}); tip != "" {
 		t.Fatalf("tip with no runtime = %q, want none", tip)
 	}
-	m := RuntimeModel{Runtime: protocol.KindCodex}
-	if got, want := m.Tip(), locales.RuntimeModelTip("codex", locales.ModelDefault(), locales.EffortDefault()); got != want {
+	m := protocol.RuntimeModel{Runtime: protocol.KindCodex}
+	if got, want := RuntimeModelTip(m), locales.RuntimeModelTip("codex", locales.ModelDefault(), locales.EffortDefault()); got != want {
 		t.Fatalf("tip = %q, want %q", got, want)
 	}
-	if m.name() != "codex" {
-		t.Fatalf("name with no model = %q, want the runtime", m.name())
+	if modelName(m) != "codex" {
+		t.Fatalf("name with no model = %q, want the runtime", modelName(m))
 	}
 }
 
@@ -324,7 +324,7 @@ func TestSessionConfigChipAndModelField(t *testing.T) {
 		{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: []string{"low", "high", "ultra"}},
 		{ID: "gpt-6-sol", Name: "GPT-6 Sol", Efforts: []string{"low", "high"}},
 	}
-	cur := ui.NewSignal(RuntimeModel{
+	cur := ui.NewSignal(protocol.RuntimeModel{
 		Runtime: protocol.KindCodex, Model: "gpt-6.3-astra", Effort: "low",
 		DefaultModel: "gpt-6.3-astra", DefaultEffort: "low",
 	})

@@ -173,7 +173,7 @@ func TestSessionAndTaskModel(t *testing.T) {
 	}
 	primary := protocol.Task{ID: "main", TargetKind: protocol.TargetBot, BotID: "b_sup", SessionID: "ses_s"}
 
-	want := RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high", DefaultModel: "opus", DefaultEffort: "high"}
+	want := protocol.RuntimeModel{Runtime: protocol.KindClaude, Model: "opus", Effort: "high", DefaultModel: "opus", DefaultEffort: "high"}
 	if got := s.TaskModel(primary); got != want {
 		t.Fatalf("TaskModel before the session reports = %+v, want %+v", got, want)
 	}
@@ -198,11 +198,11 @@ func TestSessionAndTaskModel(t *testing.T) {
 	}
 
 	task := protocol.Task{ID: "tsk_1", TargetKind: protocol.TargetBot, BotID: "b_wrk", Bot: "coder", SessionID: "ses_w"}
-	if got, want := s.TaskModel(task), (RuntimeModel{Runtime: protocol.KindPi, Effort: "low", DefaultEffort: "low"}); got != want {
+	if got, want := s.TaskModel(task), (protocol.RuntimeModel{Runtime: protocol.KindPi, Effort: "low", DefaultEffort: "low"}); got != want {
 		t.Fatalf("TaskModel = %+v, want %+v", got, want)
 	}
 	gone := protocol.Task{ID: "tsk_2", TargetKind: protocol.TargetBot, Bot: "removed", SessionID: "ses_s"}
-	if got, want := s.TaskModel(gone), (RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
+	if got, want := s.TaskModel(gone), (protocol.RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-5-5"}); got != want {
 		t.Fatalf("TaskModel of a removed bot = %+v, want %+v", got, want)
 	}
 

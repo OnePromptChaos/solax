@@ -162,6 +162,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 		p.onOpenTask(id)
 	}
 	inPanel := widget.InPanel()
+	liveRev := widget.Track(p.rem.Live())
 	task := func() protocol.Task {
 		_ = rev.Get()
 		j, _ := p.rem.Task(id)
@@ -192,6 +193,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 			p.lineageBar(id, rev, task)
 
 			p.viewerFor(id).View(func() []transcript.Block {
+				_ = liveRev.Get()
 				j := task()
 				ses := p.rem.TaskSession(j)
 				return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)
@@ -276,7 +278,7 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 			return p.composerContext(task())
 		},
 		Config: widget.SessionConfigSpec{
-			Model:  func() widget.RuntimeModel { return widget.RuntimeModel(p.rem.TaskModel(task())) },
+			Model:  func() protocol.RuntimeModel { return p.rem.TaskModel(task()) },
 			Models: func() []protocol.ModelInfo { return p.rem.TaskModels(task()) },
 			Editable: func() bool {
 				return p.rem.CanConfigureTask(task())
@@ -353,7 +355,7 @@ func (p *Page) cancelInput(sessionID, inputID string) {
 func (p *Page) footer(task func() protocol.Task) {
 	widget.MetaFooter(func() widget.ComposerContext {
 		return p.composerContext(task())
-	}, func() widget.RuntimeModel {
-		return widget.RuntimeModel(p.rem.TaskModel(task()))
+	}, func() protocol.RuntimeModel {
+		return p.rem.TaskModel(task())
 	})
 }
