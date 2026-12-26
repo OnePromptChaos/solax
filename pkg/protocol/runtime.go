@@ -1,6 +1,21 @@
 package protocol
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
+
+func ValidEnvKey(key string) bool {
+	return key != "" && !strings.ContainsAny(key, "=\x00 \t\r\n")
+}
+
+func ValidEnvValue(value string) bool {
+	return !strings.ContainsRune(value, '\x00')
+}
 
 type Kind string
 

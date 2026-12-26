@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -306,17 +305,17 @@ func (s *Service) UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor,
 		return empty, err
 	}
 	kind := strings.TrimSpace(string(runtimeKind))
-	if !localconfig.ValidRuntimeName(kind) {
+	if !protocol.ValidRuntimeName(kind) {
 		return empty, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, runtimeKind)
 	}
 	if len(req.Binary) > 4096 {
 		return empty, fmt.Errorf("%w: binary path is too long", errs.ErrInvalid)
 	}
 	for k, v := range req.Env {
-		if !localconfig.ValidEnvKey(k) {
+		if !protocol.ValidEnvKey(k) {
 			return empty, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
 		}
-		if !localconfig.ValidEnvValue(v) {
+		if !protocol.ValidEnvValue(v) {
 			return empty, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
 		}
 	}

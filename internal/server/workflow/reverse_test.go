@@ -269,7 +269,7 @@ func TestReverseAwaitReadsOnlyTheRequestedStep(t *testing.T) {
 	}
 }
 
-func TestReverseLegacyTaskWithoutInput(t *testing.T) {
+func TestReversePendingTaskWithoutInput(t *testing.T) {
 	rn, _, _ := reverseRun(t)
 	ctx := t.Context()
 	st := model.WorkflowStep{WorkflowID: rn.id, Key: "old", Seq: 1, Kind: "task", State: model.StepPending, TargetID: "tsk"}
@@ -281,7 +281,7 @@ func TestReverseLegacyTaskWithoutInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, e := rn.reverse(ctx, call); e == nil || e.Code != acp.ErrorCodeInvalidParams || !strings.Contains(e.Message, "original task input") {
-		t.Fatalf("legacy task = %v", e)
+		t.Fatalf("pending task without input = %v", e)
 	}
 }
 

@@ -445,14 +445,20 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 		"model=claude-opus-5-5\n"+
 		"while IFS= read -r line; do\n"+
 		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
-		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  rid=${line#*'\"request_id\":\"'}; rid=${rid%%'\"'*}\n"+
 		"  case \"$line\" in\n"+
 		"    *'\"subtype\":\"get_settings\"'*)\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
-		"      next=$(printf '%s' \"$line\" | sed -n 's/.*\"effortLevel\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
-		"      if [ -n \"$next\" ]; then effort=\"$next\"; else effort=medium; fi\n"+
+		"      case \"$line\" in\n"+
+		"        *'\"effortLevel\":\"'*)\n"+
+		"          next=${line#*'\"effortLevel\":\"'}; effort=${next%%'\"'*}\n"+
+		"          ;;\n"+
+		"        *)\n"+
+		"          effort=medium\n"+
+		"          ;;\n"+
+		"      esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"set_model\"'*)\n"+
@@ -525,17 +531,17 @@ func TestSetConfigResetAfterExplicitStartClearsOverride(t *testing.T) {
 		"model=claude-sonnet-5-5\n"+
 		"while IFS= read -r line; do\n"+
 		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
-		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  rid=${line#*'\"request_id\":\"'}; rid=${rid%%'\"'*}\n"+
 		"  case \"$line\" in\n"+
 		"    *'\"subtype\":\"get_settings\"'*)\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
-		"      if printf '%s' \"$line\" | grep -q '\"effortLevel\":null'; then effort=medium; fi\n"+
+		"      case \"$line\" in *'\"effortLevel\":null'*) effort=medium ;; esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"set_model\"'*)\n"+
-		"      if printf '%s' \"$line\" | grep -q '\"model\":\"default\"'; then model=claude-opus-5-5; fi\n"+
+		"      case \"$line\" in *'\"model\":\"default\"'*) model=claude-opus-5-5 ;; esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
 		"      ;;\n"+
 		"  esac\n"+

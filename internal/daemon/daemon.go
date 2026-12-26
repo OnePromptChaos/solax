@@ -244,17 +244,17 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	defer d.cfgOpMu.Unlock()
 
 	kind := strings.TrimSpace(string(req.Runtime))
-	if !localconfig.ValidRuntimeName(kind) {
+	if !protocol.ValidRuntimeName(kind) {
 		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, req.Runtime)
 	}
 	rc := protocol.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
 	if len(req.Env) > 0 {
 		rc.Env = make(map[string]string, len(req.Env))
 		for k, v := range req.Env {
-			if !localconfig.ValidEnvKey(k) {
+			if !protocol.ValidEnvKey(k) {
 				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
 			}
-			if !localconfig.ValidEnvValue(v) {
+			if !protocol.ValidEnvValue(v) {
 				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
 			}
 			rc.Env[k] = v

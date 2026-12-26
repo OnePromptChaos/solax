@@ -72,7 +72,7 @@ func resolveTaskTarget(ctx context.Context, tx *model.Queries, a model.Actor, ta
 		if target.Runtime == "" {
 			return t, p, fmt.Errorf("%w: specify a bot or a runtime", errs.ErrInvalid)
 		}
-		if !runtimeName.MatchString(string(target.Runtime)) {
+		if !protocol.ValidRuntimeName(string(target.Runtime)) {
 			return t, p, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, target.Runtime)
 		}
 		t.Kind, t.Runtime = protocol.TargetDirect, target.Runtime

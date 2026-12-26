@@ -2,8 +2,7 @@ package model
 
 import (
 	"database/sql/driver"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -146,8 +145,7 @@ func (p PromptBlocks) Value() (driver.Value, error) {
 	if len(p) == 0 {
 		return "", nil
 	}
-	b, err := jsonv2.Marshal(p)
-	return string(b), err
+	return jsonValue(p)
 }
 
 func (p *PromptBlocks) Scan(src any) error {
@@ -159,5 +157,5 @@ func (p *PromptBlocks) Scan(src any) error {
 	if len(b) == 0 {
 		return nil
 	}
-	return jsonv2.Unmarshal(b, p, jsonv2.WithUnmarshalers(acp.Unmarshalers()))
+	return json.Unmarshal(b, p, json.WithUnmarshalers(acp.Unmarshalers()))
 }

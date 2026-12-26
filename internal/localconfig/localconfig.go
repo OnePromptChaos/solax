@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -62,18 +61,6 @@ type Runtimes struct {
 	Config           map[string]protocol.RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
 }
 
-var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
-
-func ValidEnvKey(key string) bool {
-	return key != "" && !strings.ContainsAny(key, "=\x00 \t\r\n")
-}
-
-func ValidEnvValue(value string) bool {
-	return !strings.ContainsRune(value, '\x00')
-}
-
 func (r Runtimes) Resolve(kind string) protocol.RuntimeConfig {
 	rc := r.Config[kind]
 	out := protocol.RuntimeConfig{
@@ -87,15 +74,15 @@ func (r Runtimes) Resolve(kind string) protocol.RuntimeConfig {
 
 func (r Runtimes) Validate() error {
 	for _, name := range slices.Sorted(maps.Keys(r.Config)) {
-		if !ValidRuntimeName(name) {
-			return fmt.Errorf("runtimes.config.%s: runtime name must match %s", name, runtimeNameRE)
+		if !protocol.ValidRuntimeName(name) {
+			return fmt.Errorf("runtimes.config.%s: invalid runtime name", name)
 		}
 		rc := r.Config[name]
 		for _, k := range slices.Sorted(maps.Keys(rc.Env)) {
-			if !ValidEnvKey(k) {
+			if !protocol.ValidEnvKey(k) {
 				return fmt.Errorf("runtimes.config.%s.env: invalid variable name %q", name, k)
 			}
-			if !ValidEnvValue(rc.Env[k]) {
+			if !protocol.ValidEnvValue(rc.Env[k]) {
 				return fmt.Errorf("runtimes.config.%s.env.%s: invalid value", name, k)
 			}
 		}

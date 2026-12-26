@@ -32,7 +32,7 @@ func TestWithDefaultsExpandsHome(t *testing.T) {
 	}
 }
 
-func TestLoadIgnoresLegacyMaxSessions(t *testing.T) {
+func TestLoadIgnoresUnknownKeys(t *testing.T) {
 	p := Paths{Dir: t.TempDir()}
 	raw := "[backend]\nurl = 'https://example.com'\n\n[machine]\nname = 'dev'\nmax_sessions = 4\n"
 	if err := os.WriteFile(p.Config(), []byte(raw), 0o600); err != nil {

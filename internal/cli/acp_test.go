@@ -2,8 +2,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -138,7 +137,7 @@ func TestTaskCommands(t *testing.T) {
 	}
 	for i, text := range []string{"first", "second"} {
 		var e protocol.Event
-		if err := jsonv2.Unmarshal([]byte(lines[i]), &e); err != nil {
+		if err := json.Unmarshal([]byte(lines[i]), &e); err != nil {
 			t.Fatal(err)
 		}
 		u, ok := e.Update.(acp.SessionUpdateUserMessage)
@@ -271,7 +270,7 @@ func TestResumeProjectSession(t *testing.T) {
 			select {
 			case line := <-out:
 				var e protocol.Event
-				if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
+				if err := json.Unmarshal([]byte(line), &e); err != nil {
 					t.Fatal(err)
 				}
 				u, ok := e.Update.(acp.SessionUpdateUserMessage)
@@ -354,7 +353,7 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 				continue
 			}
 			var e protocol.Event
-			if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
+			if err := json.Unmarshal([]byte(line), &e); err != nil {
 				t.Fatal(err)
 			}
 			if u, ok := e.Update.(acp.SessionUpdateUserMessage); ok {
@@ -384,7 +383,7 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 		select {
 		case line := <-chat:
 			var e protocol.Event
-			if err := jsonv2.Unmarshal([]byte(line), &e); err != nil {
+			if err := json.Unmarshal([]byte(line), &e); err != nil {
 				t.Fatal(err)
 			}
 			if e.Update.Tag() != want || string(e.SessionID) != protocol.PublicSessionID("task", main.ID) {

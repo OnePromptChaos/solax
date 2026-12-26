@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -39,8 +38,6 @@ type BotPatch struct {
 	MaxConcurrent *int
 }
 
-var runtimeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
 func (s *Service) CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Bot{}, err
@@ -52,7 +49,7 @@ func (s *Service) CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (m
 	if !utf8.ValidString(spec.Name) || strings.IndexFunc(spec.Name, unicode.IsControl) >= 0 {
 		return model.Bot{}, fmt.Errorf("%w: bot name must be valid UTF-8 without control characters", errs.ErrInvalid)
 	}
-	if !runtimeName.MatchString(string(spec.Runtime)) {
+	if !protocol.ValidRuntimeName(string(spec.Runtime)) {
 		return model.Bot{}, fmt.Errorf("%w: runtime must be one of %s, or one that the machine reports", errs.ErrInvalid, kindList())
 	}
 	switch {

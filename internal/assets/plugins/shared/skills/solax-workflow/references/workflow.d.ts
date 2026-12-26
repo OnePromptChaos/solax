@@ -119,7 +119,7 @@ interface BotInfo {
 
 interface RecalledObject {
   id: string;
-  type: "bot" | "machine" | "project" | "message";
+  type: "bot" | "machine" | "project";
   summary: string;
   links?: Record<string, string>;  // relation -> ID
 }

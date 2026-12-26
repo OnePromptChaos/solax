@@ -160,7 +160,7 @@ Run "solax daemon reload" after changing runtime settings.`),
 
 			rawTarget := strings.TrimSpace(args[0])
 			kind := rawTarget
-			if !localconfig.ValidRuntimeName(kind) {
+			if !protocol.ValidRuntimeName(kind) {
 				return fmt.Errorf(T("invalid runtime name %q"), rawTarget)
 			}
 			rc := cfg.Runtimes.Config[kind]
@@ -171,10 +171,10 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 			for _, item := range envs {
 				k, v, ok := strings.Cut(item, "=")
-				if !ok || !localconfig.ValidEnvKey(k) {
+				if !ok || !protocol.ValidEnvKey(k) {
 					return fmt.Errorf(T("--env %q: want KEY=VALUE"), item)
 				}
-				if !localconfig.ValidEnvValue(v) {
+				if !protocol.ValidEnvValue(v) {
 					return fmt.Errorf(T("--env %q: invalid value"), k)
 				}
 				if rc.Env == nil {

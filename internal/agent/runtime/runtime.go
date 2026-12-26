@@ -70,7 +70,7 @@ func Build(opts Options) ([]agent.Runtime, error) {
 	seen := map[protocol.Kind]bool{}
 	for _, bin := range opts.Runtimes.ClaudeCompatible {
 		k := protocol.Kind(filepath.Base(bin))
-		if !localconfig.ValidRuntimeName(string(k)) {
+		if !protocol.ValidRuntimeName(string(k)) {
 			return nil, fmt.Errorf("runtimes.claude_compatible: %q: the name of the binary must match ^[a-z][a-z0-9-]{0,31}$", bin)
 		}
 		if seen[k] {

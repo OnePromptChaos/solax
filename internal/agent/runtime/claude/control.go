@@ -16,7 +16,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const settingsReadTimeout = 1500 * time.Millisecond
+const settingsReadTimeout = 3 * time.Second
 
 type controlResp struct {
 	Subtype   string          `json:"subtype"`

@@ -2,9 +2,8 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -182,7 +181,7 @@ func (sv *server) one(get func(r *http.Request) (any, bool)) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(v)
+		_ = json.MarshalWrite(w, v)
 	}
 }
 
@@ -430,7 +429,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return acp.InitializeResponse{ProtocolVersion: 2}, nil
 	case acp.AgentMethodsSessionList:
 		var req acp.ListSessionsRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		var page acp.ListSessionsResponse
@@ -449,7 +448,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return page, nil
 	case acp.AgentMethodsSessionNew:
 		var req acp.NewSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		setup, _, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
@@ -469,7 +468,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return out, nil
 	case acp.AgentMethodsSessionResume:
 		var req acp.ResumeSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		if req.ReplayFrom == nil || req.ReplayFrom.Tag() != "start" {
@@ -492,7 +491,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return acp.ResumeSessionResponse{}, nil
 	case acp.AgentMethodsSessionPrompt:
 		var req acp.PromptRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		var drop bool
@@ -516,7 +515,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return out, nil
 	case acp.AgentMethodsSessionClose:
 		var req acp.CloseSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		sv.with(func() { sv.closed = append(sv.closed, req.SessionID) })
@@ -528,7 +527,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 func (sv *server) note(method string, raw jsontext.Value) error {
 	if method == acp.AgentMethodsSessionCancel {
 		var note acp.CancelSessionNotification
-		if err := jsonv2.Unmarshal(raw, &note); err != nil {
+		if err := json.Unmarshal(raw, &note); err != nil {
 			return err
 		}
 		sv.with(func() { sv.stopped = append(sv.stopped, note.SessionID) })
