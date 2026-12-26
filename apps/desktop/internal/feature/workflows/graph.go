@@ -241,17 +241,7 @@ func graphScrollX(placed []gPlaced, frames []gFrame, focus int, view float32) fl
 
 func paintGraph(p *ui.Painter, pal *theme.Palette, r ui.Rect, placed []gPlaced, frames []gFrame, loops []gLoop,
 	nodeY func(gPlaced, int) float32, bottom float32) {
-	vis := p.Visible()
-	for y := r.Y + 9; y < r.Y+r.H; y += 18 {
-		if y < vis.Y || y > vis.Y+vis.H {
-			continue
-		}
-		for x := r.X + 9; x < r.X+r.W; x += 18 {
-			if x >= vis.X && x <= vis.X+vis.W {
-				p.Fill(ui.Rect{X: x, Y: y, W: 1.4, H: 1.4}, pal.Text.Alpha(0.07), 0.7)
-			}
-		}
-	}
+	paintDotGrid(p, pal, r, 18, false)
 
 	last := -1
 	for i, col := range placed {
@@ -259,29 +249,15 @@ func paintGraph(p *ui.Painter, pal *theme.Palette, r ui.Rect, placed []gPlaced, 
 			continue
 		}
 		last = col.phase
-		x := r.X + col.x
 		if i > 0 {
-			sep := (&ui.Path{}).MoveTo(x-gGapX/2, r.Y+gPad).LineTo(x-gGapX/2, r.Y+r.H-gPad)
-			p.StrokePath(sep.Dash(0, 3, 5), 1, pal.Divider)
+			paintPhaseSep(p, pal, r.X+col.x-gGapX/2, r.Y+gPad, r.Y+r.H-gPad)
 		}
 	}
 
 	for _, f := range frames {
 		col := markColor(pal, loops[f.loop].head)
 		fr := ui.Rect{X: r.X + f.left, Y: r.Y + gPad + gHeadH, W: f.right - f.left, H: bottom - (gPad + gHeadH) + gLoopPad}
-		p.Fill(fr, col.Alpha(0.035), 14)
-		p.Border(fr, col.Alpha(0.35), 1, 14)
-		xr, xl, yb := fr.X+fr.W-40, fr.X+40, fr.Y+fr.H
-		back := (&ui.Path{}).MoveTo(xr, yb).CubeTo(xr, yb+gReturnH-6, xl, yb+gReturnH-6, xl, yb+3)
-		if waits(loops[f.loop].head.all().loopState()) {
-			p.AnimationFrameRate(runFPS)
-			off := -float32(p.Now().UnixMilli()%900) / 900 * 12
-			p.StrokePath(back.Dash(off, 6, 6), 1.6, col)
-		} else {
-			p.StrokePath(back, 1.4, col.Alpha(0.6))
-		}
-		head := (&ui.Path{}).MoveTo(xl-5, yb+10).LineTo(xl, yb+3).LineTo(xl+5, yb+10)
-		p.StrokePath(head, 1.6, col)
+		paintLoopFrame(p, fr, fr.X+40, fr.X+fr.W-40, gReturnH-6, col, waits(loops[f.loop].head.all().loopState()), false)
 	}
 
 	for i := 1; i < len(placed); i++ {
@@ -312,8 +288,7 @@ func paintGraph(p *ui.Painter, pal *theme.Palette, r ui.Rect, placed []gPlaced, 
 }
 
 func graphEdge(p *ui.Painter, pal *theme.Palette, state string, x1, y1, x2, y2 float32) {
-	dx := (x2 - x1) / 2
-	edge := func() *ui.Path { return (&ui.Path{}).MoveTo(x1, y1).CubeTo(x1+dx, y1, x2-dx, y2, x2, y2) }
+	edge := func() *ui.Path { return cubicEdge(x1, y1, x2, y2, 0) }
 	switch state {
 	case "live", "ask":
 		col := stateColor(pal, state)
@@ -425,21 +400,11 @@ func (p *Page) graphNode(tl timeline, step tlStep, x, y float32, rt *ui.Router) 
 }
 
 func ghostNode(tl timeline, ph tlPhase, x, y float32) {
-	ui.Row().Key("ghost-"+ph.title).Style(
-		s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(gNodeW), s.Height(gNodeH),
-		s.Padding(0, 12), s.Gap(10), s.Align(s.Center),
-	).Draw(func(pt *ui.Painter, r ui.Rect) {
-		pt.StrokeDashed(r, theme.Peek(pt.Theme()).TextFaint.Alpha(0.6), 12, 1.2)
-	}).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(ph.title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
-			detail := ph.detail
-			if detail == "" {
-				detail = phaseMeta(tl, ph, phaseState(tl, ph), false)
-			}
-			ui.Text(detail).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
-		})
-	})
+	detail := ph.detail
+	if detail == "" {
+		detail = phaseMeta(tl, ph, phaseState(tl, ph), false)
+	}
+	plannedGhostNode("ghost-"+ph.title, ph.title, detail, x, y, gNodeW, gNodeH, 12)
 }
 
 func (p *Page) loopHead(l gLoop, shown int, x, y float32) {

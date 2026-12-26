@@ -480,29 +480,9 @@ func (p *Page) blueprintGraphView(plan workflowplan.Plan, lay bpLayout, scroll *
 
 func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflowplan.Plan, lay bpLayout,
 	focusID string, activeSteps map[string]bool, activeEdges map[int]bool) {
-	vis := pt.Visible()
 	hasFocus := focusID != ""
 
-	const pitch = 16
-	for gy := 0; float32(gy*pitch+8) < r.H; gy++ {
-		y := r.Y + float32(gy*pitch+8)
-		if y < vis.Y-4 || y > vis.Y+vis.H+4 {
-			continue
-		}
-		for gx := 0; float32(gx*pitch+8) < r.W; gx++ {
-			x := r.X + float32(gx*pitch+8)
-			if x < vis.X-4 || x > vis.X+vis.W+4 {
-				continue
-			}
-			if gx%5 == 0 && gy%5 == 0 {
-				c := pal.Text.Alpha(0.085)
-				pt.Line(x-2.5, y, x+2.5, y, 1, c)
-				pt.Line(x, y-2.5, x, y+2.5, 1, c)
-			} else {
-				pt.Fill(ui.Rect{X: x - 0.7, Y: y - 0.7, W: 1.4, H: 1.4}, pal.Text.Alpha(0.065), 0.7)
-			}
-		}
-	}
+	paintDotGrid(pt, pal, r, 16, true)
 
 	lastPhase := -1
 	for i, col := range lay.cols {
@@ -511,9 +491,7 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		}
 		lastPhase = col.phaseIdx
 		if i > 0 {
-			sepX := r.X + col.x - (bpGapX+bpPhaseGap)/2
-			sep := (&ui.Path{}).MoveTo(sepX, r.Y+bpPadY).LineTo(sepX, r.Y+r.H-bpPadY)
-			pt.StrokePath(sep.Dash(0, 3, 5), 1, pal.Divider)
+			paintPhaseSep(pt, pal, r.X+col.x-(bpGapX+bpPhaseGap)/2, r.Y+bpPadY, r.Y+r.H-bpPadY)
 		}
 	}
 
@@ -535,29 +513,13 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 			W: lf.right - lf.left,
 			H: lay.nodesH + 10 + bpLoopPad,
 		}
-		col := pal.Accent
-		pt.Fill(fr, col.Alpha(0.035), 16)
-		pt.Border(fr, col.Alpha(0.32), 1, 16)
-
 		xr := r.X + lf.lastX
 		xl := r.X + lf.reentryX
 		if xr-xl < 48 {
 			xr = fr.X + fr.W - 36
 			xl = fr.X + 36
 		}
-		yb := fr.Y + fr.H
-		drop := float32(bpReturnH - 6)
-		back := (&ui.Path{}).MoveTo(xr, yb).CubeTo(xr, yb+drop, xl, yb+drop, xl, yb+3)
-		pt.StrokePath(back, 1.4, col.Alpha(0.28))
-		if !pt.ReduceMotion() {
-			pt.AnimationFrameRate(runFPS)
-			off := -float32(pt.Now().UnixMilli()%1200) / 1200 * 14
-			pt.StrokePath(back.Dash(off, 6, 8), 1.7, col.Alpha(0.85))
-		} else {
-			pt.StrokePath(back.Dash(0, 6, 6), 1.5, col.Alpha(0.65))
-		}
-		head := (&ui.Path{}).MoveTo(xl-4.5, yb+9.5).LineTo(xl, yb+3).LineTo(xl+4.5, yb+9.5)
-		pt.StrokePath(head, 1.7, col)
+		paintLoopFrame(pt, fr, xl, xr, bpReturnH-6, pal.Accent, true, true)
 	}
 
 	if lay.hasBeacons && len(lay.cols) > 0 {
@@ -610,17 +572,14 @@ func paintBlueprint(pt *ui.Painter, pal *theme.Palette, r ui.Rect, plan workflow
 		for k := range max(len(prev.steps), 1) {
 			fx := r.X + prev.x + bpNodeW
 			fy := r.Y + lay.colY(prev, k) + bpNodeH/2
-			dx := (tx - fx) / 2
-			path := (&ui.Path{}).MoveTo(fx, fy).CubeTo(fx+dx, fy, tx-dx, ty, tx, ty)
-			pt.StrokePath(path.Dash(0, 4, 5), 1.3, pal.TextFaint.Alpha(0.5))
+			pt.StrokePath(cubicEdge(fx, fy, tx, ty, 0).Dash(0, 4, 5), 1.3, pal.TextFaint.Alpha(0.5))
 		}
 	}
 }
 
 func paintBlueprintWire(pt *ui.Painter, pal *theme.Palette, x1, y1, x2, y2 float32, cond, highlighted, focused bool, seq int) {
-	dx := max((x2-x1)*0.5, 24)
 	curve := func() *ui.Path {
-		return (&ui.Path{}).MoveTo(x1, y1).CubeTo(x1+dx, y1, x2-dx, y2, x2, y2)
+		return cubicEdge(x1, y1, x2, y2, 24)
 	}
 
 	accent := pal.Accent
@@ -1032,20 +991,8 @@ func bpCondTag(i int, label string, cx, cy float32, dimmed bool) {
 }
 
 func bpGhostNode(title, detail string, x, y float32) {
-	ui.Row().Key("bp-ghost-"+title).Style(
-		s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(bpNodeW), s.Height(bpNodeH),
-		s.Padding(0, 14), s.Gap(10), s.Align(s.Center),
-	).Draw(func(pt *ui.Painter, r ui.Rect) {
-		pal := theme.Peek(pt.Theme())
-		pt.StrokeDashed(r, pal.TextFaint.Alpha(0.55), 12, 1.2)
-	}).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(title).Style(theme.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
-			sub := detail
-			if sub == "" {
-				sub = locales.WorkflowPlanned()
-			}
-			ui.Text(sub).Style(theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.Ellipsis("…"))
-		})
-	})
+	if detail == "" {
+		detail = locales.WorkflowPlanned()
+	}
+	plannedGhostNode("bp-ghost-"+title, title, detail, x, y, bpNodeW, bpNodeH, 14)
 }

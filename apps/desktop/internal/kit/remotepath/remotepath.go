@@ -19,6 +19,9 @@ func Clean(p string) string {
 	}
 	if p != "/" {
 		p = strings.TrimRight(p, "/")
+		if p == "" {
+			return "/"
+		}
 	}
 	return p
 }
@@ -33,6 +36,9 @@ func Normalize(p string) string {
 	}
 	if p != "/" {
 		p = strings.TrimRight(p, "/")
+		if p == "" {
+			return "/"
+		}
 	}
 	return p
 }
@@ -73,6 +79,13 @@ func Base(p string) string {
 		return p[at+1:]
 	}
 	return p
+}
+
+func FileName(p string) string {
+	if strings.TrimSpace(p) == "" {
+		return ""
+	}
+	return Base(p)
 }
 
 func Rel(root, full string) (string, bool) {

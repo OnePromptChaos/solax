@@ -85,6 +85,7 @@ type Shell struct {
 	langSig       *ui.Signal[string]
 
 	pages    []page
+	tabMetas []tabMetaEntry
 	sidebar  *SidebarView
 	overlays []func()
 	handlers map[string]func()
@@ -177,6 +178,16 @@ func newRouter(loc string) *ui.Router {
 
 func (sh *Shell) Add(pane Pane, pattern string, view Page) {
 	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
+}
+
+func (sh *Shell) SetTabMeta(pattern string, fn TabMetaFunc) {
+	for i := range sh.tabMetas {
+		if sh.tabMetas[i].pattern == pattern {
+			sh.tabMetas[i].fn = fn
+			return
+		}
+	}
+	sh.tabMetas = append(sh.tabMetas, tabMetaEntry{pattern: pattern, fn: fn})
 }
 
 func (sh *Shell) SetSidebar(v SidebarView) {
@@ -375,7 +386,7 @@ func (sh *Shell) restore() {
 	}
 	addMain := func(loc string) {
 		path := pathOf(loc)
-		if path == "" || path == route.Home || (sh.openSettings != nil && path == route.Settings) {
+		if path == "" || path == route.Home || isEditorRoute(loc) || (sh.openSettings != nil && path == route.Settings) {
 			return
 		}
 		if idx := slices.IndexFunc(mainTabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
@@ -386,39 +397,22 @@ func (sh *Shell) restore() {
 	}
 
 	for _, loc := range p.Tabs {
-		if isEditorRoute(loc) {
-			addEditor(loc)
-		} else {
-			addMain(loc)
-		}
+		addMain(loc)
 	}
 	for _, loc := range p.EditorTabs {
 		addEditor(loc)
 	}
 
-	editorLoc := ""
-	if isEditorRoute(p.EditorLocation) {
-		editorLoc = p.EditorLocation
-	}
 	mainLoc := p.Location
-	if isEditorRoute(mainLoc) {
-		addEditor(mainLoc)
-		if editorLoc == "" {
-			editorLoc = mainLoc
-		}
-		if len(mainTabs) > 0 {
-			mainLoc = mainTabs[len(mainTabs)-1]
-		} else {
-			mainLoc = route.Home
-		}
-	}
-	if mainLoc == "" || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
+	if mainLoc == "" || isEditorRoute(mainLoc) || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
 		mainLoc = route.Home
 	}
 	if pathOf(mainLoc) != route.Home {
 		addMain(mainLoc)
 	}
-	if editorLoc != "" {
+	editorLoc := ""
+	if isEditorRoute(p.EditorLocation) {
+		editorLoc = p.EditorLocation
 		addEditor(editorLoc)
 	} else if len(editorTabs) > 0 {
 		editorLoc = editorTabs[len(editorTabs)-1]

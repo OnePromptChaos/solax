@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,8 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/inbox"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -1157,20 +1160,23 @@ func TestComputeTabRowsPacking(t *testing.T) {
 	}
 }
 
-func TestFileExtIconColorThemeSafe(t *testing.T) {
-	dark := theme.ForDark(true)
-	light := theme.ForDark(false)
-	for _, fp := range []string{"/repo/main.go", "/repo/README.md", "/repo/config.json", "/repo/ci.yaml", "/repo/app.ts", "/repo/index.js"} {
-		fn := fileExtIconColor(fp)
-		if fn == nil {
-			t.Fatalf("expected icon color for %q", fp)
-		}
-		if fn(dark).A == 0 || fn(light).A == 0 {
-			t.Fatalf("transparent icon color for %q", fp)
-		}
+func TestSetTabMeta(t *testing.T) {
+	sh := newShell(profileStore())
+	sh.SetTabMeta(route.File, func(_ string, q url.Values) TabInfo {
+		return TabInfo{Title: remotepath.FileName(q.Get("path")), SVG: icon.Doc, IconColor: theme.FileExtColor(q.Get("path"))}
+	})
+	info := sh.tabMeta(route.FileTab("m1", "/repo/main.go"))
+	if info.Title != "main.go" || info.IconColor == nil {
+		t.Fatalf("tabMeta(file) = %+v", info)
 	}
-	if fn := fileExtIconColor("/repo/Makefile"); fn != nil {
-		t.Fatalf("expected nil tint for plain Makefile")
+	sh.SetTabMeta(route.File, func(_ string, _ url.Values) TabInfo {
+		return TabInfo{Title: "override", SVG: icon.Doc}
+	})
+	if got := sh.tabMeta(route.FileTab("m1", "/repo/main.go")).Title; got != "override" {
+		t.Fatalf("overridden tabMeta = %q, want override", got)
+	}
+	if got := sh.tabMeta(route.Home).Title; got != locales.NavHome() {
+		t.Fatalf("built-in Home tabMeta = %q", got)
 	}
 }
 
@@ -1182,6 +1188,10 @@ func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.File, sample("File"))
+	sh.SetTabMeta(route.File, func(_ string, q url.Values) TabInfo {
+		fp := q.Get("path")
+		return TabInfo{Title: remotepath.FileName(fp), SVG: icon.Doc, IconColor: theme.FileExtColor(fp)}
+	})
 	sh.Add(Main, route.Projects, sample("Projects"))
 	newTabClicks := 0
 	sh.OnNewTab(func() { newTabClicks++ })
@@ -1436,7 +1446,7 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
+func TestSplitCenterRestoreAndEditorRatio(t *testing.T) {
 	if got := clampEditorRatio(0); got != defaultEditorRatio {
 		t.Fatalf("clampEditorRatio(0) = %v, want %v", got, defaultEditorRatio)
 	}
@@ -1461,25 +1471,27 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 	taskLoc := route.Task("tsk_7")
 	store := profileStore()
 	store.WriteProfile(placeSection, place{
-		Location: fileLoc,
-		Tabs:     []string{taskLoc, fileLoc, diffLoc},
+		Location:       taskLoc,
+		Tabs:           []string{taskLoc},
+		EditorLocation: fileLoc,
+		EditorTabs:     []string{fileLoc, diffLoc},
 	})
 	sh := newShell(store)
 	if sh.Location() != taskLoc || !slices.Equal(sh.Tabs(), []string{taskLoc}) {
-		t.Fatalf("migrated main = %q tabs = %q, want %q", sh.Location(), sh.Tabs(), taskLoc)
+		t.Fatalf("restored main = %q tabs = %q, want %q", sh.Location(), sh.Tabs(), taskLoc)
 	}
 	if sh.EditorLocation() != fileLoc || !slices.Equal(sh.EditorTabs(), []string{fileLoc, diffLoc}) {
-		t.Fatalf("migrated editor = %q tabs = %q, want %q / [%q %q]", sh.EditorLocation(), sh.EditorTabs(), fileLoc, fileLoc, diffLoc)
+		t.Fatalf("restored editor = %q tabs = %q, want %q / [%q %q]", sh.EditorLocation(), sh.EditorTabs(), fileLoc, fileLoc, diffLoc)
 	}
 
 	onlyEditorStore := profileStore()
 	onlyEditorStore.WriteProfile(placeSection, place{
-		Location: fileLoc,
-		Tabs:     []string{fileLoc},
+		EditorLocation: fileLoc,
+		EditorTabs:     []string{fileLoc},
 	})
 	shOnly := newShell(onlyEditorStore)
 	if shOnly.Location() != route.Home || len(shOnly.Tabs()) != 0 || shOnly.EditorLocation() != fileLoc {
-		t.Fatalf("only-editor migration: main=%q tabs=%q editor=%q", shOnly.Location(), shOnly.Tabs(), shOnly.EditorLocation())
+		t.Fatalf("only-editor restore: main=%q tabs=%q editor=%q", shOnly.Location(), shOnly.Tabs(), shOnly.EditorLocation())
 	}
 
 	sh.toggleSidebar()

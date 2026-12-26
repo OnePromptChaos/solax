@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -128,7 +129,7 @@ func (sh *Shell) quickFileTarget(detailLoc string) (string, string) {
 	if !ok {
 		return "", ""
 	}
-	label := fileBaseName(fp)
+	label := remotepath.FileName(fp)
 	if label == "" {
 		label = locales.PanelFiles()
 	}

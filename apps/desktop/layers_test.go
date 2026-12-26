@@ -20,7 +20,7 @@ var layerAllow = map[string][]string{
 	"data/*":       {"pkg/*", "data/*"},
 	"data/profile": {"pkg/*", "data/*", "localconfig"},
 	"kit/*":        {"mygo", "locales", "pkg/protocol", "pkg/command", "pkg/acp", "route", "actions", "kit/*"},
-	"shell":        {"mygo", "locales", "pkg/protocol", "data/*", "kit/*", "actions", "route"},
+	"shell":        {"mygo", "locales", "pkg/protocol", "data/inbox", "data/local", "data/remote", "data/work", "kit/*", "actions", "route"},
 	"feature/*":    {"mygo", "locales", "pkg/*", "data/*", "kit/*", "actions", "route"},
 	"actions":      nil,
 	"route":        nil,
@@ -200,6 +200,7 @@ func TestLayerRules(t *testing.T) {
 		{app + "internal/shell", app + "internal/actions", ""},
 		{app + "internal/shell", app + "internal/route", ""},
 		{app + "internal/shell", pkg + "client", "shell must not import pkg/client"},
+		{app + "internal/shell", app + "internal/data/profile", "shell must not import data/profile"},
 		{app + "internal/shell", app + "internal/feature/tasks", "shell must not import feature/tasks"},
 
 		{app + "internal/feature/tasks", mygo + "/ui", ""},

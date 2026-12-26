@@ -35,4 +35,13 @@ func TestCleanAndJoin(t *testing.T) {
 	if rel, ok := Rel("~/repo", "~/repo/a/b.go"); !ok || rel != "a/b.go" {
 		t.Fatalf("Rel = %q, %v", rel, ok)
 	}
+	if got := FileName(""); got != "" {
+		t.Fatalf("FileName empty = %q", got)
+	}
+	if got := FileName("///"); got != "/" {
+		t.Fatalf("FileName slashes = %q", got)
+	}
+	if got := FileName("/repo/main.go"); got != "main.go" {
+		t.Fatalf("FileName file = %q", got)
+	}
 }

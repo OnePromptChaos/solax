@@ -74,9 +74,10 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	rem.OnChanged = sh.DataChanged
 	rem.OnError = func(err error) {
 		if !errors.Is(err, remote.ErrStale) {
-			sh.ReportError(shell.ErrorText(err))
+			sh.ReportError(errorText(err))
 		}
 	}
+	registerTabMeta(sh, rem)
 	confirm := &widget.Confirm{}
 	recent := work.NewRecentSessions(rem, store)
 	cn.onSwitch(recent.Reload)
@@ -138,7 +139,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	side := activity.New(rem, inb, sh.Open)
 	cn.onSwitch(side.Reset)
 
-	tasksPage := tasks.New(rem, shell.ErrorText, sh.Open)
+	tasksPage := tasks.New(rem, errorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
 	tasksPage.SetOnOpenTask(recent.RecordTask)
 	if runtime.GOOS == "darwin" {
@@ -151,7 +152,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.Add(shell.Detail, "/tasks/{id}", tasksPage.View)
 	cn.onSwitch(tasksPage.Reset)
 
-	workflowsPage := workflows.New(rem, store, confirm, shell.ErrorText, sh.ReportError, sh.Open)
+	workflowsPage := workflows.New(rem, store, confirm, errorText, sh.ReportError, sh.Open)
 	sh.Add(shell.Main, "/workflows", workflowsPage.List)
 	sh.Add(shell.Detail, "/workflows/{ref}", workflowsPage.View)
 	sh.OnRoute(workflowsPage.Entered)
@@ -195,7 +196,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 	sh.Handle("session.new", newSession)
 	sh.OnNewTab(newSession)
 
-	cn.settings = settings.New(rem, profiles, shell.ErrorText, settings.Actions{
+	cn.settings = settings.New(rem, profiles, errorText, settings.Actions{
 		ChangeProfile: cn.changeProfile,
 		UseLocal:      cn.useLocal,
 		CheckLocal:    func() { go cn.checkLocal() },

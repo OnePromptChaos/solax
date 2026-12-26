@@ -503,40 +503,51 @@ func (p *Page) stepInspector(plan workflowplan.Plan, st workflowplan.Step) {
 	})
 }
 
+func targetStatusMeta(as botStatus, showMachine bool) (widget.Mark, *ui.SVG, string) {
+	switch {
+	case as.Dynamic:
+		return widget.MarkAccent, icon.Bot, locales.WorkflowDynamicBot()
+	case as.Direct:
+		svg := icon.Runtime(as.Runtime)
+		if as.Online {
+			if showMachine {
+				sub := locales.SessionDirectTag()
+				if as.Machine != "" {
+					sub += " · " + as.Machine
+				}
+				return widget.MarkGood, svg, sub
+			}
+			return widget.MarkGood, svg, locales.SessionDirectTag() + " · " + locales.Online()
+		}
+		if showMachine {
+			return widget.MarkWarn, svg, locales.Offline()
+		}
+		return widget.MarkWarn, svg, locales.SessionDirectTag() + " · " + locales.Offline()
+	case as.Found:
+		svg := icon.Runtime(as.Bot.Runtime)
+		if as.Online {
+			if showMachine {
+				if as.Bot.Machine != "" {
+					return widget.MarkGood, svg, string(as.Bot.Runtime) + " · " + as.Bot.Machine
+				}
+				return widget.MarkGood, svg, locales.Online()
+			}
+			return widget.MarkGood, svg, string(as.Bot.Runtime) + " · " + locales.Online()
+		}
+		if showMachine {
+			return widget.MarkWarn, svg, locales.Offline()
+		}
+		return widget.MarkWarn, svg, string(as.Bot.Runtime) + " · " + locales.Offline()
+	default:
+		return widget.MarkWarn, icon.Bot, locales.WorkflowBotMissing()
+	}
+}
+
 func (p *Page) targetBadge(name string, as botStatus, withAction bool) {
 	if as.Found && !as.Direct {
 		name = as.Bot.Name
 	}
-	mark := widget.MarkWarn
-	sub := locales.WorkflowBotMissing()
-	svg := icon.Bot
-	switch {
-	case as.Dynamic:
-		mark = widget.MarkAccent
-		sub = locales.WorkflowDynamicBot()
-	case as.Direct && as.Online:
-		mark = widget.MarkGood
-		svg = icon.Runtime(as.Runtime)
-		sub = locales.SessionDirectTag()
-		if as.Machine != "" {
-			sub += " · " + as.Machine
-		}
-	case as.Direct:
-		mark = widget.MarkWarn
-		svg = icon.Runtime(as.Runtime)
-		sub = locales.Offline()
-	case as.Found && as.Online:
-		mark = widget.MarkGood
-		svg = icon.Runtime(as.Bot.Runtime)
-		sub = locales.Online()
-		if as.Bot.Machine != "" {
-			sub = string(as.Bot.Runtime) + " · " + as.Bot.Machine
-		}
-	case as.Found:
-		mark = widget.MarkWarn
-		svg = icon.Runtime(as.Bot.Runtime)
-		sub = locales.Offline()
-	}
+	mark, svg, sub := targetStatusMeta(as, true)
 	ui.Row().Style(
 		s.Gap(7), s.Align(s.Center), s.Padding(4, 10), s.Radius(8),
 		s.Background(theme.Panel), s.BorderWidth(1), s.BorderColor(theme.Divider),
@@ -597,30 +608,7 @@ func (p *Page) crewSection(crew []workflowplan.CrewMember) {
 				if as.Found && !as.Direct {
 					label = p.rem.BotLabel(as.Bot)
 				}
-				mark := widget.MarkWarn
-				statusText := locales.WorkflowBotMissing()
-				svg := icon.Bot
-				switch {
-				case as.Dynamic:
-					mark = widget.MarkAccent
-					statusText = locales.WorkflowDynamicBot()
-				case as.Direct && as.Online:
-					mark = widget.MarkGood
-					svg = icon.Runtime(as.Runtime)
-					statusText = locales.SessionDirectTag() + " · " + locales.Online()
-				case as.Direct:
-					mark = widget.MarkWarn
-					svg = icon.Runtime(as.Runtime)
-					statusText = locales.SessionDirectTag() + " · " + locales.Offline()
-				case as.Found && as.Online:
-					mark = widget.MarkGood
-					svg = icon.Runtime(as.Bot.Runtime)
-					statusText = string(as.Bot.Runtime) + " · " + locales.Online()
-				case as.Found:
-					mark = widget.MarkWarn
-					svg = icon.Runtime(as.Bot.Runtime)
-					statusText = string(as.Bot.Runtime) + " · " + locales.Offline()
-				}
+				mark, svg, statusText := targetStatusMeta(as, false)
 				totalSteps := m.TaskCount + m.Replies
 				var card ui.Element
 				if as.Found && !as.Direct && p.open != nil {

@@ -6,7 +6,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -22,8 +21,6 @@ func ErrorText(err error) string {
 	switch {
 	case err == nil:
 		return ""
-	case errors.Is(err, profile.ErrNoProfile):
-		return locales.ErrNoProfile()
 	case errors.Is(err, remote.ErrNoClient):
 		return locales.NotConnected()
 	case errors.Is(err, remote.ErrStreamClosed):
