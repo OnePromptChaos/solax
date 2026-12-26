@@ -13,7 +13,7 @@ import (
 )
 
 func (c *connection) status(ctx context.Context, id string) (any, *acprpc.Error) {
-	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.svc, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -41,7 +41,7 @@ func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error
 		}
 		return res, nil
 	}
-	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.svc, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -50,11 +50,7 @@ func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error
 	}
 	var settings []protocol.Event
 	if n.RuntimeID != "" {
-		for _, kind := range []string{"config_option_update", "available_commands_update"} {
-			if e, err := c.store.Read.LastSessionEvent(ctx, n.RuntimeID, kind); err == nil {
-				settings = append(settings, e.Event)
-			}
-		}
+		settings, _ = c.svc.SessionSettingsEvents(ctx, n.RuntimeID)
 	}
 	commands, options := currentSettings(settings)
 	if commands != nil {
@@ -72,7 +68,7 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 	if c.parent != "" {
 		return nil, rpcError(id, errs.ErrForbidden)
 	}
-	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.svc, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -111,7 +107,7 @@ func (c *connection) prompt(ctx context.Context, in service.ACPPrompt) (any, *ac
 	res := acp.PromptResponse{MessageID: acp.MessageID(id)}
 	if c.extensions {
 		if in.TargetID != "" {
-			target, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, in.TargetID)
+			target, err := getSessionNode(ctx, c.svc, c.actor.OwnerID, c.parent, in.TargetID)
 			if err != nil || target.ParentID != n.ID {
 				t.mu.Unlock()
 				return nil, rpcError(in.SessionID, errs.ErrNotFound)
@@ -155,7 +151,7 @@ func (c *connection) notify(m acprpc.Message) error {
 		return err
 	}
 	id := string(req.SessionID)
-	n, err := getSessionNode(c.ctx, c.store, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(c.ctx, c.svc, c.actor.OwnerID, c.parent, id)
 	if err != nil || n.ReadOnly {
 		return nil
 	}
@@ -198,7 +194,7 @@ func (c *connection) notify(m acprpc.Message) error {
 func (c *connection) closeRoot(ctx context.Context, id string) (any, *acprpc.Error) {
 	t := c.root(id)
 	if t == nil {
-		if n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id); err == nil && n.ParentID != "" {
+		if n, err := getSessionNode(ctx, c.svc, c.actor.OwnerID, c.parent, id); err == nil && n.ParentID != "" {
 			return nil, invalid("Only the root session can be closed")
 		}
 		return acp.CloseSessionResponse{}, nil
@@ -220,8 +216,8 @@ func (c *connection) closeRoot(ctx context.Context, id string) (any, *acprpc.Err
 func (c *connection) stopTree(ctx context.Context, t *tree) error {
 	closeParent := false
 	if c.parent == "" {
-		root, err := c.store.Read.GetPublicSession(ctx, c.actor.OwnerID, t.id)
-		if errors.Is(model.DBError(err), errs.ErrNotFound) {
+		root, err := c.svc.PublicSession(ctx, c.actor.OwnerID, t.id)
+		if errors.Is(err, errs.ErrNotFound) {
 			return c.svc.DiscardACPDraft(ctx, c.actor, t.id)
 		}
 		if err != nil {
@@ -234,7 +230,7 @@ func (c *connection) stopTree(ctx context.Context, t *tree) error {
 			closeParent = true
 		}
 	}
-	nodes, err := readSessionTree(ctx, c.store, c.actor.OwnerID, c.parent, t.id, nil)
+	nodes, err := readSessionTree(ctx, c.svc, c.actor.OwnerID, c.parent, t.id, nil)
 	if errors.Is(err, errs.ErrNotFound) {
 		return c.svc.DiscardACPDraft(ctx, c.actor, t.id)
 	}

@@ -27,16 +27,15 @@ var acceptOptions = &websocket.AcceptOptions{
 }
 
 type Server struct {
-	svc   *service.Service
-	store *model.Store
+	svc *service.Service
 
 	mu    sync.RWMutex
 	conns map[*connection]struct{}
 	wg    sync.WaitGroup
 }
 
-func New(svc *service.Service, store *model.Store) *Server {
-	return &Server{svc: svc, store: store, conns: make(map[*connection]struct{})}
+func New(svc *service.Service) *Server {
+	return &Server{svc: svc, conns: make(map[*connection]struct{})}
 }
 
 func (s *Server) Close() {
@@ -110,7 +109,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	c := &connection{
-		svc: s.svc, store: s.store,
+		svc: s.svc,
 		ctx: ctx, stop: stop, actor: actor, parent: parent, peer: acprpc.NewWebSocket(ws),
 		updates: make(chan change, desktopUpdateQueue), roots: make(map[string]*tree), runtimes: make(map[string]route),
 	}

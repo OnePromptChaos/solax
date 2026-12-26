@@ -10,12 +10,13 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func projectionDB(t *testing.T) (*model.Store, time.Time) {
+func projectionDB(t *testing.T) (*model.Store, *service.Service, time.Time) {
 	t.Helper()
 	ctx := t.Context()
 	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
@@ -38,12 +39,12 @@ func projectionDB(t *testing.T) (*model.Store, time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return store, at
+	return store, service.New(store, nil, nil), at
 }
 
 func TestListRootsWithTiedTimestamps(t *testing.T) {
 	ctx := t.Context()
-	store, at := projectionDB(t)
+	store, svc, at := projectionDB(t)
 	if err := store.Atomic(ctx, func(tx *model.Queries) error {
 		for i := range rootsPerPage + 1 {
 			if err := tx.SaveTask(ctx, model.SaveTaskParams{
@@ -74,11 +75,11 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	first, err := listSessionRoots(ctx, store, "o", "", acp.ListSessionsRequest{})
+	first, err := listSessionRoots(ctx, svc, "o", "", acp.ListSessionsRequest{})
 	if err != nil || len(first.Sessions) != rootsPerPage || first.NextCursor == nil || first.Sessions[0].SessionID != "task/zzz-direct" {
 		t.Fatalf("first page = %+v, %v", first, err)
 	}
-	last, err := listSessionRoots(ctx, store, "o", "", acp.ListSessionsRequest{Cursor: first.NextCursor})
+	last, err := listSessionRoots(ctx, svc, "o", "", acp.ListSessionsRequest{Cursor: first.NextCursor})
 	if err != nil || len(last.Sessions) != 2 || last.NextCursor != nil || last.Sessions[1].SessionID != "task/t-000" {
 		t.Fatalf("last page = %+v, %v", last, err)
 	}
@@ -87,7 +88,7 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 		t.Errorf("oldest task = %+v, %v", oldest, err)
 	}
 	cwd := acp.AbsolutePath("/code")
-	filtered, err := listSessionRoots(ctx, store, "o", "", acp.ListSessionsRequest{Cwd: &cwd})
+	filtered, err := listSessionRoots(ctx, svc, "o", "", acp.ListSessionsRequest{Cwd: &cwd})
 	if err != nil || len(filtered.Sessions) != 1 || filtered.Sessions[0].Cwd != cwd {
 		t.Fatalf("filtered = %+v, %v", filtered, err)
 	}
@@ -98,14 +99,14 @@ func TestListRootsWithTiedTimestamps(t *testing.T) {
 		t.Errorf("task metadata = %+v, %v", obj, err)
 	}
 	bad := acp.SessionListCursor("not-a-cursor")
-	if _, err := listSessionRoots(ctx, store, "o", "", acp.ListSessionsRequest{Cursor: &bad}); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := listSessionRoots(ctx, svc, "o", "", acp.ListSessionsRequest{Cursor: &bad}); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("invalid cursor: %v", err)
 	}
 }
 
 func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	ctx := t.Context()
-	store, at := projectionDB(t)
+	store, svc, at := projectionDB(t)
 	workflow := model.SaveWorkflowParams{
 		OwnerID: "o", ID: "w", ParentSessionID: "task/root", RequestedBy: model.AuthorDelegate,
 		Title: "Build", State: model.WorkflowWaiting, CreatedAt: at, UpdatedAt: at,
@@ -136,13 +137,13 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSessionTree(ctx, store, "outside", "", "task/root", nil); !errors.Is(err, errs.ErrNotFound) {
+	if _, err := readSessionTree(ctx, svc, "outside", "", "task/root", nil); !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("cross-owner read: %v", err)
 	}
-	if _, err := readSessionTree(ctx, store, "o", "", "workflow/w", nil); !errors.Is(err, errs.ErrNotFound) {
+	if _, err := readSessionTree(ctx, svc, "o", "", "workflow/w", nil); !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("resumed child directly: %v", err)
 	}
-	nodes, err := readSessionTree(ctx, store, "o", "", "task/root", nil)
+	nodes, err := readSessionTree(ctx, svc, "o", "", "task/root", nil)
 	if err != nil || len(nodes) != 3 {
 		t.Fatalf("tree = %+v, %v", nodes, err)
 	}
@@ -174,7 +175,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := readSessionTree(ctx, store, "o", "", "task/root", map[string]uint64{run.ID: run.High})
+	live, err := readSessionTree(ctx, svc, "o", "", "task/root", map[string]uint64{run.ID: run.High})
 	if err != nil || len(live[1].Events) != 3 || len(live[2].Events) != 1 {
 		t.Fatalf("live = %+v, %v", live, err)
 	}
@@ -188,7 +189,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	if bg := live[0].State.(acp.StateUpdateIdle).Value.(acp.IdleStateUpdateEndTurn).Background; bg == nil || len(bg) != 0 {
 		t.Errorf("background after completion = %+v", bg)
 	}
-	replay, err := readSessionTree(ctx, store, "o", "", "task/root", map[string]uint64{})
+	replay, err := readSessionTree(ctx, svc, "o", "", "task/root", map[string]uint64{})
 	if err != nil || !reflect.DeepEqual(replay[1].Events[1:], live[1].Events) {
 		t.Fatalf("replay diverged: %+v, %v", replay, err)
 	}
@@ -199,7 +200,7 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	roots, err := listSessionRoots(ctx, store, "o", root.ID, acp.ListSessionsRequest{})
+	roots, err := listSessionRoots(ctx, svc, "o", root.ID, acp.ListSessionsRequest{})
 	if err != nil || len(roots.Sessions) != 2 {
 		t.Fatalf("delegate roots = %+v, %v", roots, err)
 	}
@@ -209,29 +210,29 @@ func TestProjectionTreeAndMirroredResults(t *testing.T) {
 			t.Errorf("delegate root metadata = %+v, %v", obj, err)
 		}
 	}
-	private, err := readSessionTree(ctx, store, "o", root.ID, run.ID, map[string]uint64{})
+	private, err := readSessionTree(ctx, svc, "o", root.ID, run.ID, map[string]uint64{})
 	if err != nil || len(private) != 2 || private[0].ID != run.ID || private[1].ID != task.ID ||
 		private[0].ParentID != "" || private[1].ParentID != run.ID || private[1].RootID != run.ID ||
 		!reflect.DeepEqual(private[0].Events, replay[1].Events) || !reflect.DeepEqual(private[1].Events, replay[2].Events) {
 		t.Fatalf("delegate tree = %+v, %v", private, err)
 	}
-	status, err := getSessionNode(ctx, store, "o", root.ID, task.ID)
+	status, err := getSessionNode(ctx, svc, "o", root.ID, task.ID)
 	if err != nil || !reflect.DeepEqual(status.Info, private[1].Info) {
 		t.Fatalf("delegate child status = %+v, %v", status, err)
 	}
 	for _, id := range []string{root.ID, task.ID} {
-		if _, err := readSessionTree(ctx, store, "o", root.ID, id, nil); !errors.Is(err, errs.ErrNotFound) {
+		if _, err := readSessionTree(ctx, svc, "o", root.ID, id, nil); !errors.Is(err, errs.ErrNotFound) {
 			t.Errorf("delegate resumed %s as a root: %v", id, err)
 		}
 	}
-	if _, err := getSessionNode(ctx, store, "o", root.ID, root.ID); !errors.Is(err, errs.ErrNotFound) {
+	if _, err := getSessionNode(ctx, svc, "o", root.ID, root.ID); !errors.Is(err, errs.ErrNotFound) {
 		t.Errorf("delegate read its parent session: %v", err)
 	}
 }
 
 func TestPublicRuntimeSequenceAndRollback(t *testing.T) {
 	ctx := t.Context()
-	store, at := projectionDB(t)
+	store, svc, at := projectionDB(t)
 	if err := store.Atomic(ctx, func(tx *model.Queries) error {
 		return errors.Join(
 			tx.SaveSession(ctx, model.SaveSessionParams{ID: "runtime", TaskID: "t", TargetKind: protocol.TargetBot, BotID: "a", MachineID: "machine", Runtime: protocol.KindClaude, State: protocol.SessionBusy, UpdatedAt: at}),
@@ -255,7 +256,7 @@ func TestPublicRuntimeSequenceAndRollback(t *testing.T) {
 	}); !errors.Is(err, rollback) {
 		t.Fatalf("rollback: %v", err)
 	}
-	peek, err := readSessionTree(ctx, store, "o", "", "task/t", nil)
+	peek, err := readSessionTree(ctx, svc, "o", "", "task/t", nil)
 	if err != nil || peek[0].High != 1 || len(peek[0].Events) != 0 {
 		t.Fatalf("uncommitted data on resume: %+v, %v", peek, err)
 	}
@@ -269,7 +270,7 @@ func TestPublicRuntimeSequenceAndRollback(t *testing.T) {
 	if _, err := store.Write.AddSessionEvent(ctx, ev); err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := readSessionTree(ctx, store, "o", "", "task/t", map[string]uint64{})
+	nodes, err := readSessionTree(ctx, svc, "o", "", "task/t", map[string]uint64{})
 	if err != nil || nodes[0].High != 3 || len(nodes[0].Events) != 3 {
 		t.Fatalf("events = %+v, %v", nodes, err)
 	}
@@ -296,7 +297,7 @@ func TestPublicRuntimeSequenceAndRollback(t *testing.T) {
 
 func TestProjectionEmitsUpdatedTaskTitle(t *testing.T) {
 	ctx := t.Context()
-	store, at := projectionDB(t)
+	store, svc, at := projectionDB(t)
 	task := model.SaveTaskParams{
 		OwnerID: "o", ID: "t-title", TargetKind: protocol.TargetBot, BotID: "a",
 		MachineID: "machine", Runtime: protocol.KindClaude, ProjectID: "p", Number: 7,
@@ -306,7 +307,7 @@ func TestProjectionEmitsUpdatedTaskTitle(t *testing.T) {
 	if err := store.Write.SaveTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
-	node1, err := getSessionNode(ctx, store, "o", "", "task/t-title")
+	node1, err := getSessionNode(ctx, svc, "o", "", "task/t-title")
 	if err != nil || node1.Info.Title == nil || *node1.Info.Title != "hello!" {
 		t.Fatalf("initial node = %+v, %v", node1.Info, err)
 	}
@@ -315,7 +316,7 @@ func TestProjectionEmitsUpdatedTaskTitle(t *testing.T) {
 	if err := store.Write.SaveTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
-	node2, err := getSessionNode(ctx, store, "o", "", "task/t-title")
+	node2, err := getSessionNode(ctx, svc, "o", "", "task/t-title")
 	if err != nil {
 		t.Fatal(err)
 	}

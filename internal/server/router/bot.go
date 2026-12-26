@@ -46,14 +46,12 @@ func (h *handler) replyBot(c *gin.Context, code int, bot model.Bot, err error) {
 		middleware.Abort(c, err)
 		return
 	}
-	views, err := h.svc.Bots(c.Request.Context(), middleware.Actor(c))
-	for _, v := range views {
-		if v.ID == bot.ID {
-			reply(c, code, wireBot(v), err)
-			return
-		}
+	v, err := h.svc.BotView(c.Request.Context(), middleware.Actor(c), bot.ID)
+	if err != nil {
+		reply(c, code, wireBot(service.BotView{Bot: bot}), nil)
+		return
 	}
-	reply(c, code, wireBot(service.BotView{Bot: bot}), err)
+	reply(c, code, wireBot(v), nil)
 }
 
 func (h *handler) deleteBot(c *gin.Context) {

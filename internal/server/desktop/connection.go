@@ -21,7 +21,6 @@ import (
 
 type connection struct {
 	svc     *service.Service
-	store   *model.Store
 	ctx     context.Context
 	stop    context.CancelFunc
 	actor   model.Actor
@@ -62,7 +61,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if err != nil {
 			return nil, invalid("Invalid session/list parameters")
 		}
-		res, err := listSessionRoots(ctx, c.store, c.actor.OwnerID, c.parent, req)
+		res, err := listSessionRoots(ctx, c.svc, c.actor.OwnerID, c.parent, req)
 		return res, rpcError("", err)
 	case acp.AgentMethodsSessionNew:
 		req, err := acp.Decode[acp.NewSessionRequest](m.Params)
@@ -200,14 +199,11 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 			if c.parent != "" {
 				return nil, invalid("Watch requires a client token")
 			}
-			rows, err := c.store.Read.SnapshotPublicWatermarks(c.ctx, c.actor.OwnerID)
+			watch, err := c.svc.PublicWatermarks(c.ctx, c.actor.OwnerID)
 			if err != nil {
 				return nil, rpcError("", err)
 			}
-			c.watch = make(map[string]uint64, len(rows))
-			for _, row := range rows {
-				c.watch[row.SessionID] = uint64(row.High)
-			}
+			c.watch = watch
 		}
 	}
 	_ = res.Capabilities.Meta.Set(protocol.ACPDesktopKey, protocol.ACPDesktop{Version: protocol.ACPDesktopVersion, Watch: c.watch != nil})

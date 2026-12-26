@@ -179,7 +179,7 @@ func (rn *run) claim(ctx context.Context, step workflowrpc.Step, kind, digest st
 	if strings.TrimSpace(step.Key) == "" || step.Seq < 1 {
 		return model.WorkflowStep{}, fmt.Errorf("%w: expected a stepKey and a positive seq", errs.ErrInvalid)
 	}
-	st, err := rn.r.store.Read.GetStep(ctx, rn.id, step.Key)
+	st, err := rn.r.svc.WorkflowStep(ctx, rn.id, step.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		want := model.WorkflowStep{
 			WorkflowID: rn.id, Key: step.Key, Seq: step.Seq, Kind: kind, Fingerprint: digest,
@@ -201,7 +201,7 @@ func (rn *run) claim(ctx context.Context, step workflowrpc.Step, kind, digest st
 			return st, err
 		}
 		createErr := err
-		st, err = rn.r.store.Read.GetStep(ctx, rn.id, step.Key)
+		st, err = rn.r.svc.WorkflowStep(ctx, rn.id, step.Key)
 		if errors.Is(err, sql.ErrNoRows) && createErr != nil {
 			return st, createErr
 		}
@@ -288,7 +288,7 @@ func (rn *run) startTask(ctx context.Context, step workflowrpc.Step, kind string
 }
 
 func (rn *run) reuseTask(ctx context.Context, st model.WorkflowStep) (bool, error) {
-	old, err := rn.r.store.Read.GetStep(ctx, rn.w.ResumeFrom, st.Key)
+	old, err := rn.r.svc.WorkflowStep(ctx, rn.w.ResumeFrom, st.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -327,7 +327,7 @@ func (rn *run) taskBinding(st model.WorkflowStep) error {
 }
 
 func (rn *run) awaitTask(ctx context.Context, key string) (any, error) {
-	st, err := rn.r.store.Read.GetStep(ctx, rn.id, key)
+	st, err := rn.r.svc.WorkflowStep(ctx, rn.id, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: unknown stepKey %q", errs.ErrInvalid, key)
 	}
@@ -352,7 +352,7 @@ func (rn *run) waitOutput(ctx context.Context, st model.WorkflowStep, target any
 	if st.State == model.StepPending {
 		err := rn.waitFor(ctx, func() (bool, error) {
 			var err error
-			st, err = rn.r.store.Read.GetStep(ctx, rn.id, st.Key)
+			st, err = rn.r.svc.WorkflowStep(ctx, rn.id, st.Key)
 			return st.State != model.StepPending, err
 		})
 		if err != nil {
@@ -372,7 +372,7 @@ func (rn *run) sleepStep(ctx context.Context, p workflowrpc.SleepRequest) error 
 	st, err := rn.claim(ctx, p.Step, "sleep", stepDigest("sleep", p.MS), func(st model.WorkflowStep) error {
 		d := time.Duration(min(p.MS, float64(maxWall.Milliseconds()))) * time.Millisecond
 		st.State = model.StepPending
-		st.WakeAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Millisecond).Add(d), Valid: true}
+		st.WakeAt = sql.NullTime{Time: rn.r.svc.Now().UTC().Truncate(time.Millisecond).Add(d), Valid: true}
 		return rn.r.svc.RecordStep(ctx, rn.w.Generation, st)
 	})
 	if err != nil || st.State == model.StepDone {
@@ -381,7 +381,7 @@ func (rn *run) sleepStep(ctx context.Context, p workflowrpc.SleepRequest) error 
 	if !st.WakeAt.Valid {
 		return fmt.Errorf("workflow %s step %q: missing wake time", rn.id, st.Key)
 	}
-	timer := time.NewTimer(time.Until(st.WakeAt.Time))
+	timer := time.NewTimer(st.WakeAt.Time.Sub(rn.r.svc.Now()))
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -390,7 +390,7 @@ func (rn *run) sleepStep(ctx context.Context, p workflowrpc.SleepRequest) error 
 	}
 	err = rn.r.svc.CompleteSleep(ctx, rn.w.Generation, st)
 	if errors.Is(err, errs.ErrConflict) {
-		old, readErr := rn.r.store.Read.GetStep(ctx, rn.id, st.Key)
+		old, readErr := rn.r.svc.WorkflowStep(ctx, rn.id, st.Key)
 		if readErr == nil && old.State == model.StepDone {
 			return nil
 		}

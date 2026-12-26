@@ -171,49 +171,41 @@ func (s *Service) DeleteProject(ctx context.Context, a model.Actor, ref string) 
 	return err
 }
 
+func projectView(p model.Project, machineName string, online int64, state string) ProjectView {
+	v := ProjectView{Project: p}
+	if p.MachineID != "" {
+		v.MachineName = machineName
+		v.Online = online != 0 && model.MachineState(state) == model.MachineApproved
+	} else {
+		v.Online = true
+	}
+	return v
+}
+
 func (s *Service) Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
-	var out []ProjectView
-	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
-		machines, err := tx.ListMachines(ctx, a.OwnerID)
-		if err != nil {
-			return err
-		}
-		byID := map[string]model.Machine{}
-		for _, m := range machines {
-			byID[m.ID] = m
-		}
-		all, err := tx.ListProjects(ctx, a.OwnerID)
-		if err != nil {
-			return err
-		}
-		for _, p := range all {
-			v := ProjectView{Project: p}
-			if id := p.MachineID; id != "" {
-				m := byID[id]
-				v.MachineName, v.Online = m.Name, m.Online && m.State == model.MachineApproved
-			} else {
-				v.Online = true
-			}
-			out = append(out, v)
-		}
-		return nil
-	})
-	return out, err
-}
-
-func (s *Service) ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
-	if err := requireManager(a); err != nil {
+	rows, err := s.store.Read.ListProjectsByOwner(ctx, a.OwnerID)
+	if err != nil {
 		return nil, err
 	}
-	all, err := s.store.Read.ListAllProjects(ctx, a.OwnerID)
-	out := make(map[string]string, len(all))
-	for _, p := range all {
-		out[p.ID] = p.Name
+	out := make([]ProjectView, len(rows))
+	for i, row := range rows {
+		out[i] = projectView(row.Project, row.MachineName, row.MachineOnline, row.MachineState)
 	}
-	return out, err
+	return out, nil
+}
+
+func (s *Service) ProjectView(ctx context.Context, a model.Actor, id string) (ProjectView, error) {
+	if err := requireManager(a); err != nil {
+		return ProjectView{}, err
+	}
+	row, err := s.store.Read.GetProjectView(ctx, a.OwnerID, id)
+	if err != nil {
+		return ProjectView{}, err
+	}
+	return projectView(row.Project, row.MachineName, row.MachineOnline, row.MachineState), nil
 }
 
 func resolveProjectRef(ctx context.Context, db *model.Queries, a model.Actor, ref string) (model.Project, error) {

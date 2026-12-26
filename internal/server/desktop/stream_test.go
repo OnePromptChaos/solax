@@ -12,7 +12,7 @@ import (
 )
 
 func TestSlowWatcherOnlyDisconnectsItself(t *testing.T) {
-	s := New(nil, nil)
+	s := New(nil)
 	defer s.Close()
 	subscribe := func(owner string, size int) *connection {
 		ctx, stop := context.WithCancel(t.Context())

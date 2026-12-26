@@ -259,7 +259,7 @@ func (s *Service) cancelTask(ctx context.Context, tx *model.Queries, a model.Act
 	return j, nil
 }
 
-func (s *Service) Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) {
+func (s *Service) Tasks(ctx context.Context, a model.Actor, limit int) ([]protocol.Task, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
@@ -268,9 +268,25 @@ func (s *Service) Tasks(ctx context.Context, a model.Actor, limit int) ([]model.
 		if err != nil {
 			return nil, err
 		}
-		return s.store.Read.ListChildTasks(ctx, a.OwnerID, parent, model.Limit(limit))
+		rows, err := s.store.Read.ListChildTasks(ctx, a.OwnerID, parent, model.Limit(limit))
+		if err != nil {
+			return nil, err
+		}
+		out := make([]protocol.Task, len(rows))
+		for i, r := range rows {
+			out[i] = model.WireTask(r.Task, r.BotName, r.MachineName, r.ProjectName)
+		}
+		return out, nil
 	}
-	return s.store.Read.ListTasks(ctx, a.OwnerID, model.Limit(limit))
+	rows, err := s.store.Read.ListTasks(ctx, a.OwnerID, model.Limit(limit))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.Task, len(rows))
+	for i, r := range rows {
+		out[i] = model.WireTask(r.Task, r.BotName, r.MachineName, r.ProjectName)
+	}
+	return out, nil
 }
 
 func (s *Service) Task(ctx context.Context, a model.Actor, id string) (model.Task, error) {
@@ -324,18 +340,8 @@ func (s *Service) publishTask(ctx context.Context, j model.Task) {
 }
 
 func (s *Service) WireTask(ctx context.Context, j model.Task) protocol.Task {
-	var botName string
-	if j.BotID != "" {
-		b, _ := s.store.Read.GetBot(ctx, string(j.BotID))
-		botName = b.Name
-	}
-	m, _ := s.store.Read.GetMachine(ctx, j.MachineID)
-	var project string
-	if j.ProjectID != "" {
-		p, _ := s.store.Read.GetProject(ctx, j.ProjectID)
-		project = p.Name
-	}
-	return model.WireTask(j, botName, m.Name, project)
+	names, _ := s.store.Read.GetTaskNames(ctx, j.ID)
+	return model.WireTask(j, names.BotName, names.MachineName, names.ProjectName)
 }
 
 func applyTaskEvent(j *model.Task, ev protocol.Event) bool {

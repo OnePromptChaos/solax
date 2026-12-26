@@ -68,9 +68,9 @@ func New(store *model.Store, secret []byte, log *slog.Logger) *App {
 	authenticator := auth.New(store, secret)
 	h := hub.New(authenticator, log)
 	svc := service.New(store, authenticator, h)
-	d := desktop.New(svc, store)
+	d := desktop.New(svc)
 	loop := delivery.New(svc, h, log)
-	runner := workflow.New(svc, store, log)
+	runner := workflow.New(svc, log)
 
 	h.SetCallbacks(hub.Callbacks{
 		Connected:       svc.MachineConnected,

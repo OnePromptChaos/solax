@@ -64,7 +64,7 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	if replay {
 		after = map[string]uint64{}
 	}
-	nodes, err := readSessionTree(ctx, c.store, c.actor.OwnerID, c.parent, id, after)
+	nodes, err := readSessionTree(ctx, c.svc, c.actor.OwnerID, c.parent, id, after)
 	if errors.Is(err, errs.ErrNotFound) {
 		var n sessionNode
 		n, err = c.draft(ctx, id)
@@ -95,10 +95,8 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	resume := acp.ResumeSessionResponse{Meta: meta}
 	settings := nodes[0].Events
 	if !fresh && !replay && nodes[0].RuntimeID != "" {
-		for _, kind := range []string{"config_option_update", "available_commands_update"} {
-			if e, err := c.store.Read.LastSessionEvent(ctx, nodes[0].RuntimeID, kind); err == nil {
-				settings = append(settings, e.Event)
-			}
+		if evs, err := c.svc.SessionSettingsEvents(ctx, nodes[0].RuntimeID); err == nil {
+			settings = append(settings, evs...)
 		}
 	}
 	commands, options := currentSettings(settings)
@@ -129,15 +127,16 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 }
 
 func (c *connection) draft(ctx context.Context, id string) (sessionNode, error) {
-	d, err := c.store.Read.GetACPDraft(ctx, c.actor.OwnerID, id)
+	row, err := c.svc.ACPDraftView(ctx, c.actor, id)
 	if err != nil {
-		return sessionNode{}, model.DBError(err)
+		return sessionNode{}, err
 	}
-	if d.ActorKind != c.actor.Kind || d.ActorSessionID != c.actor.SessionID {
-		return sessionNode{}, errs.ErrNotFound
+	d := row.AcpDraft
+	obj := protocol.ACPObject{
+		TargetKind: d.TargetKind, BotID: d.BotID, Bot: row.BotName,
+		MachineID: d.MachineID, Machine: row.MachineName, Runtime: d.Runtime, RequestedBy: string(d.ActorKind),
 	}
-	obj := protocol.ACPObject{TargetKind: d.TargetKind, BotID: d.BotID, MachineID: d.MachineID, Runtime: d.Runtime, RequestedBy: string(d.ActorKind)}
-	return project(ctx, c.store.Read, model.PublicSession{
+	return projectSession(model.PublicSession{
 		ID: id, RootID: id, OwnerID: d.OwnerID, Kind: d.Kind, ObjectID: d.Object,
 		ProjectID: d.ProjectID, Cwd: "/", CreatedAt: d.CreatedAt, UpdatedAt: d.CreatedAt, State: "idle",
 	}, nil, obj)
@@ -350,7 +349,7 @@ func (c *connection) refresh(t *tree) error {
 	for id, n := range t.nodes {
 		after[id] = n.High
 	}
-	nodes, err := loadSessionTree(c.ctx, c.store, c.actor.OwnerID, c.parent, t.id, after, t.nodes)
+	nodes, err := readSessionTree(c.ctx, c.svc, c.actor.OwnerID, c.parent, t.id, after)
 	if err != nil {
 		return err
 	}
@@ -406,9 +405,9 @@ func (c *connection) publish(ch change) error {
 	}
 	t := c.root(id)
 	if t == nil {
-		row, err := c.store.Read.GetPublicSession(c.ctx, c.actor.OwnerID, id)
+		row, err := c.svc.PublicSession(c.ctx, c.actor.OwnerID, id)
 		if err != nil {
-			if errors.Is(model.DBError(err), errs.ErrNotFound) {
+			if errors.Is(err, errs.ErrNotFound) {
 				return nil
 			}
 			return err
@@ -446,7 +445,7 @@ func (c *connection) watchRoot(root, id string, ch change, after map[string]uint
 	}
 	c.roots[root] = t
 	c.mu.Unlock()
-	nodes, err := readSessionTree(c.ctx, c.store, c.actor.OwnerID, c.parent, root, after)
+	nodes, err := readSessionTree(c.ctx, c.svc, c.actor.OwnerID, c.parent, root, after)
 	if err != nil {
 		return err
 	}

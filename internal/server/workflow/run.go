@@ -30,7 +30,7 @@ type run struct {
 
 func (rn *run) exec(ctx context.Context) {
 	defer rn.r.done(rn.id)
-	w, err := rn.r.store.Read.GetWorkflow(ctx, rn.id)
+	w, err := rn.r.svc.Workflow(ctx, rn.id)
 	if err != nil {
 		if ctx.Err() == nil {
 			rn.r.log.Error("workflow: load", "workflow", rn.id, "err", err)

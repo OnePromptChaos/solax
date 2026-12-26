@@ -11,8 +11,18 @@ WHERE m.owner_id = sqlc.arg(owner_id) AND b.deleted = 0
        AND NOT EXISTS (SELECT 1 FROM bots WHERE id = sqlc.arg(ref))))
 ORDER BY m.name, b.id;
 
--- name: ListBots :many
-SELECT * FROM bots WHERE deleted = 0 ORDER BY name, machine_id;
+-- name: ListBotsByOwner :many
+SELECT sqlc.embed(b), m.name AS machine_name, m.online AS machine_online, m.runtimes AS machine_runtimes
+FROM bots b
+JOIN machines m ON m.id = b.machine_id
+WHERE m.owner_id = ? AND b.deleted = 0
+ORDER BY b.name, b.machine_id;
+
+-- name: GetBotView :one
+SELECT sqlc.embed(b), m.name AS machine_name, m.online AS machine_online, m.runtimes AS machine_runtimes
+FROM bots b
+JOIN machines m ON m.id = b.machine_id
+WHERE m.owner_id = ? AND b.id = ?;
 
 -- name: SaveBot :exec
 INSERT INTO bots (id, machine_id, name, runtime, model, description, options,

@@ -47,12 +47,10 @@ func (h *handler) replyProject(c *gin.Context, code int, p model.Project, err er
 		middleware.Abort(c, err)
 		return
 	}
-	views, err := h.svc.Projects(c.Request.Context(), middleware.Actor(c))
-	for _, v := range views {
-		if v.ID == p.ID {
-			reply(c, code, wireProject(v), err)
-			return
-		}
+	v, err := h.svc.ProjectView(c.Request.Context(), middleware.Actor(c), p.ID)
+	if err != nil {
+		reply(c, code, wireProject(service.ProjectView{Project: p}), nil)
+		return
 	}
-	reply(c, code, wireProject(service.ProjectView{Project: p}), err)
+	reply(c, code, wireProject(v), nil)
 }

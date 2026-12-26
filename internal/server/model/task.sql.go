@@ -76,42 +76,84 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, ownerID string, number in
 	return i, err
 }
 
-const listChildTasks = `-- name: ListChildTasks :many
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE owner_id = ? AND parent_session_id = ?
-  AND parent_session_id <> '' AND requested_by = 'delegate' AND workflow_id = ''
-ORDER BY created_at DESC, id DESC LIMIT ?
+const getTaskNames = `-- name: GetTaskNames :one
+SELECT CAST(COALESCE(b.name, '') AS TEXT) AS bot_name,
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(p.name, '') AS TEXT) AS project_name
+FROM tasks t
+LEFT JOIN bots b ON b.id = t.bot_id
+LEFT JOIN machines m ON m.id = t.machine_id
+LEFT JOIN projects p ON p.id = t.project_id
+WHERE t.id = ?
 `
 
-func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSessionID string, limit int64) ([]Task, error) {
+type GetTaskNamesRow struct {
+	BotName     string
+	MachineName string
+	ProjectName string
+}
+
+func (q *Queries) GetTaskNames(ctx context.Context, id string) (GetTaskNamesRow, error) {
+	row := q.db.QueryRowContext(ctx, getTaskNames, id)
+	var i GetTaskNamesRow
+	err := row.Scan(&i.BotName, &i.MachineName, &i.ProjectName)
+	return i, err
+}
+
+const listChildTasks = `-- name: ListChildTasks :many
+SELECT t.id, t.owner_id, t.target_kind, t.bot_id, t.machine_id, t.runtime, t.session_id, t.requested_by, t.title, t.prompt, t.state, t.result, t.error, t.created_at, t.updated_at, t.turn_by, t.workflow_id, t.project_id, t.number, t.parent_session_id,
+       CAST(COALESCE(b.name, '') AS TEXT) AS bot_name,
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(p.name, '') AS TEXT) AS project_name
+FROM tasks t
+LEFT JOIN bots b ON b.id = t.bot_id
+LEFT JOIN machines m ON m.id = t.machine_id
+LEFT JOIN projects p ON p.id = t.project_id
+WHERE t.owner_id = ? AND t.parent_session_id = ?
+  AND t.parent_session_id <> '' AND t.requested_by = 'delegate' AND t.workflow_id = ''
+ORDER BY t.created_at DESC, t.id DESC LIMIT ?
+`
+
+type ListChildTasksRow struct {
+	Task        Task
+	BotName     string
+	MachineName string
+	ProjectName string
+}
+
+func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSessionID string, limit int64) ([]ListChildTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listChildTasks, ownerID, parentSessionID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Task
+	var items []ListChildTasksRow
 	for rows.Next() {
-		var i Task
+		var i ListChildTasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.TargetKind,
-			&i.BotID,
-			&i.MachineID,
-			&i.Runtime,
-			&i.SessionID,
-			&i.RequestedBy,
-			&i.Title,
-			&i.Prompt,
-			&i.State,
-			&i.Result,
-			&i.Error,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.TurnBy,
-			&i.WorkflowID,
-			&i.ProjectID,
-			&i.Number,
-			&i.ParentSessionID,
+			&i.Task.ID,
+			&i.Task.OwnerID,
+			&i.Task.TargetKind,
+			&i.Task.BotID,
+			&i.Task.MachineID,
+			&i.Task.Runtime,
+			&i.Task.SessionID,
+			&i.Task.RequestedBy,
+			&i.Task.Title,
+			&i.Task.Prompt,
+			&i.Task.State,
+			&i.Task.Result,
+			&i.Task.Error,
+			&i.Task.CreatedAt,
+			&i.Task.UpdatedAt,
+			&i.Task.TurnBy,
+			&i.Task.WorkflowID,
+			&i.Task.ProjectID,
+			&i.Task.Number,
+			&i.Task.ParentSessionID,
+			&i.BotName,
+			&i.MachineName,
+			&i.ProjectName,
 		); err != nil {
 			return nil, err
 		}
@@ -127,39 +169,58 @@ func (q *Queries) ListChildTasks(ctx context.Context, ownerID string, parentSess
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT id, owner_id, target_kind, bot_id, machine_id, runtime, session_id, requested_by, title, prompt, state, result, error, created_at, updated_at, turn_by, workflow_id, project_id, number, parent_session_id FROM tasks WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+SELECT t.id, t.owner_id, t.target_kind, t.bot_id, t.machine_id, t.runtime, t.session_id, t.requested_by, t.title, t.prompt, t.state, t.result, t.error, t.created_at, t.updated_at, t.turn_by, t.workflow_id, t.project_id, t.number, t.parent_session_id,
+       CAST(COALESCE(b.name, '') AS TEXT) AS bot_name,
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(p.name, '') AS TEXT) AS project_name
+FROM tasks t
+LEFT JOIN bots b ON b.id = t.bot_id
+LEFT JOIN machines m ON m.id = t.machine_id
+LEFT JOIN projects p ON p.id = t.project_id
+WHERE t.owner_id = ?
+ORDER BY t.created_at DESC, t.id DESC LIMIT ?
 `
 
-func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([]Task, error) {
+type ListTasksRow struct {
+	Task        Task
+	BotName     string
+	MachineName string
+	ProjectName string
+}
+
+func (q *Queries) ListTasks(ctx context.Context, ownerID string, limit int64) ([]ListTasksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTasks, ownerID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Task
+	var items []ListTasksRow
 	for rows.Next() {
-		var i Task
+		var i ListTasksRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.TargetKind,
-			&i.BotID,
-			&i.MachineID,
-			&i.Runtime,
-			&i.SessionID,
-			&i.RequestedBy,
-			&i.Title,
-			&i.Prompt,
-			&i.State,
-			&i.Result,
-			&i.Error,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.TurnBy,
-			&i.WorkflowID,
-			&i.ProjectID,
-			&i.Number,
-			&i.ParentSessionID,
+			&i.Task.ID,
+			&i.Task.OwnerID,
+			&i.Task.TargetKind,
+			&i.Task.BotID,
+			&i.Task.MachineID,
+			&i.Task.Runtime,
+			&i.Task.SessionID,
+			&i.Task.RequestedBy,
+			&i.Task.Title,
+			&i.Task.Prompt,
+			&i.Task.State,
+			&i.Task.Result,
+			&i.Task.Error,
+			&i.Task.CreatedAt,
+			&i.Task.UpdatedAt,
+			&i.Task.TurnBy,
+			&i.Task.WorkflowID,
+			&i.Task.ProjectID,
+			&i.Task.Number,
+			&i.Task.ParentSessionID,
+			&i.BotName,
+			&i.MachineName,
+			&i.ProjectName,
 		); err != nil {
 			return nil, err
 		}

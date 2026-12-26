@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -132,7 +133,7 @@ func (c *childProcess) setup(ctx context.Context, p workflowrpc.Program) (protoc
 	var meta protocol.WorkflowMeta
 	req := acp.InitializeRequest{
 		ProtocolVersion: acp.CurrentProtocolVersion,
-		Info:            acp.Implementation{Name: "solax-server", Version: "dev"},
+		Info:            acp.Implementation{Name: "solax-server", Version: buildinfo.Effective()},
 		Capabilities:    &acp.ClientCapabilities{Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}}},
 	}
 	if err := req.Capabilities.Meta.Set(workflowrpc.WorkflowKey, workflowrpc.Capabilities{Version: workflowrpc.Version, Methods: workflowrpc.Methods}); err != nil {

@@ -12,8 +12,24 @@ WHERE p.owner_id = sqlc.arg(owner_id) AND p.deleted = 0
   AND (p.id = sqlc.arg(ref) OR p.name = sqlc.arg(ref))
 ORDER BY machine_name, p.id;
 
--- name: ListProjects :many
-SELECT * FROM projects WHERE owner_id = ? AND deleted = 0 ORDER BY name, id;
+-- name: ListProjectsByOwner :many
+SELECT sqlc.embed(p),
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(m.online, 0) AS INTEGER) AS machine_online,
+       CAST(COALESCE(m.state, '') AS TEXT) AS machine_state
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = ? AND p.deleted = 0
+ORDER BY p.name, p.id;
+
+-- name: GetProjectView :one
+SELECT sqlc.embed(p),
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(m.online, 0) AS INTEGER) AS machine_online,
+       CAST(COALESCE(m.state, '') AS TEXT) AS machine_state
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = ? AND p.id = ?;
 
 -- name: ListAllProjects :many
 SELECT * FROM projects WHERE owner_id = ? ORDER BY name, id;

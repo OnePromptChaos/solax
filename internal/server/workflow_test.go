@@ -115,7 +115,7 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 	})
 	r.app.Runner.Stop(w.ID)
 	time.Sleep(50 * time.Millisecond)
-	next := workflow.New(r.app.Service, r.app.Store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	next := workflow.New(r.app.Service, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(next.Close)
 	hooks := r.app.Service.Hooks()
 	hooks.CheckWorkflow = next.Check

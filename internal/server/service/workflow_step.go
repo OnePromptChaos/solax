@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/jsonschema"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -264,7 +265,7 @@ func (s *Service) StartTaskStep(ctx context.Context, generation int64, st model.
 	}
 	st.Fingerprint, st.SchemaJSON = fp, string(in.Schema)
 	if in.Schema != nil {
-		if err := checkSchemaRoot(in.Schema); err != nil {
+		if err := jsonschema.CheckObjectRoot(in.Schema); err != nil {
 			return fmt.Errorf("%w: schema: %v", errs.ErrInvalid, err)
 		}
 		in.Text += schemaPrompt(in.Schema)
@@ -385,10 +386,24 @@ func (s *Service) repairStep(ctx context.Context, tx *model.Queries, st model.Wo
 	return err
 }
 
+func (s *Service) WorkflowStep(ctx context.Context, workflowID, key string) (model.WorkflowStep, error) {
+	return s.store.Read.GetStep(ctx, workflowID, key)
+}
+
+func schemaPrompt(schema json.RawMessage) string {
+	return "\n\nEnd your answer with one JSON object in a ```json code block. It must match this JSON Schema:\n```json\n" +
+		string(schema) + "\n```"
+}
+
+func schemaRetry(err error) string {
+	return "Your answer did not match the JSON Schema: " + err.Error() +
+		"\nAnswer again. End with one JSON object in a ```json code block that matches the schema."
+}
+
 func answer(text string, schema json.RawMessage) (json.RawMessage, error) {
-	data, ok := lastJSON(text)
+	data, ok := jsonschema.ExtractObject(text)
 	if !ok {
 		return nil, errors.New("the answer has no JSON object")
 	}
-	return data, validate(schema, data)
+	return data, jsonschema.Validate(schema, data)
 }

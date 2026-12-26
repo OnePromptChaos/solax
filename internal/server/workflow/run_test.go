@@ -34,7 +34,7 @@ func TestStoppedRunWritesNoLog(t *testing.T) {
 	if err := store.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 		t.Fatal(err)
 	}
-	r := New(svc, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := New(svc, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(r.Close)
 	w, err = svc.BeginExecution(ctx, w.ID, 0)
 	if err != nil {

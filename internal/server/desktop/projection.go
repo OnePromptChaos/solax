@@ -10,13 +10,13 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
+	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type sessionNode struct {
-	target     protocol.ACPObject
 	ID         string
 	OwnerID    string
 	ParentID   string
@@ -54,7 +54,7 @@ type rootCursor struct {
 	LastID string
 }
 
-func listSessionRoots(ctx context.Context, store *model.Store, owner, parentID string, req acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
+func listSessionRoots(ctx context.Context, svc *service.Service, owner, parentID string, req acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
 	var out acp.ListSessionsResponse
 	params := model.ListPublicRootsParams{OwnerID: owner, ParentID: parentID, PageSize: rootsPerPage + 1}
 	if req.Cwd != nil {
@@ -71,9 +71,9 @@ func listSessionRoots(ctx context.Context, store *model.Store, owner, parentID s
 		}
 		params.LastAt, params.LastID = cursor.LastAt.UTC(), cursor.LastID
 	}
-	rows, err := store.Read.ListPublicRoots(ctx, params)
+	rows, err := svc.PublicRoots(ctx, params)
 	if err != nil {
-		return out, model.DBError(err)
+		return out, err
 	}
 	if len(rows) > rootsPerPage {
 		last := rows[rootsPerPage-1].PublicSession
@@ -159,34 +159,7 @@ func backgroundChildren(rows []model.PublicTreeRow) map[string][]acp.BackgroundW
 	return children
 }
 
-func project(ctx context.Context, tx *model.Queries, row model.PublicSession, bg []acp.BackgroundWork, target protocol.ACPObject) (sessionNode, error) {
-	if row.Kind == "task" && target.TargetKind == "" {
-		j, err := tx.GetTask(ctx, row.ObjectID)
-		if err != nil {
-			return sessionNode{}, err
-		}
-		target = protocol.ACPObject{TargetKind: j.TargetKind, BotID: string(j.BotID), MachineID: j.MachineID, Runtime: j.Runtime, RequestedBy: string(j.RequestedBy)}
-	}
-	if target.MachineID != "" && target.Machine == "" {
-		m, err := tx.GetMachine(ctx, target.MachineID)
-		if err != nil {
-			return sessionNode{}, err
-		}
-		if m.OwnerID != row.OwnerID {
-			return sessionNode{}, errs.ErrNotFound
-		}
-		target.Machine = m.Name
-	}
-	if target.BotID != "" && target.Bot == "" {
-		b, err := tx.GetBot(ctx, target.BotID)
-		if err != nil {
-			return sessionNode{}, err
-		}
-		if b.MachineID != target.MachineID {
-			return sessionNode{}, errs.ErrNotFound
-		}
-		target.Bot = b.Name
-	}
+func projectSession(row model.PublicSession, bg []acp.BackgroundWork, target protocol.ACPObject) (sessionNode, error) {
 	info, err := sessionInfo(row, target)
 	if err != nil {
 		return sessionNode{}, err
@@ -197,54 +170,44 @@ func project(ctx context.Context, tx *model.Queries, row model.PublicSession, bg
 	return sessionNode{
 		ID: row.ID, OwnerID: row.OwnerID, ParentID: row.ParentID, RootID: row.RootID,
 		RuntimeID: row.RuntimeID, Kind: row.Kind, ObjectID: row.ObjectID, ReadOnly: row.ReadOnly,
-		target: target, Info: info, State: foreground(row, bg), Background: bg,
+		Info: info, State: foreground(row, bg), Background: bg,
 	}, nil
 }
 
-func getSessionNode(ctx context.Context, store *model.Store, owner, parentID, id string) (sessionNode, error) {
-	var node sessionNode
-	err := store.Snapshot(ctx, func(tx *model.Queries) error {
-		root := parentID
-		if root == "" {
-			row, err := tx.GetPublicSession(ctx, owner, id)
-			if err != nil {
-				return err
-			}
-			root = row.RootID
+func projectRow(row model.PublicTreeRow, bg []acp.BackgroundWork) (sessionNode, error) {
+	var target protocol.ACPObject
+	if row.PublicSession.Kind == "task" {
+		if row.TaskFound == "" {
+			return sessionNode{}, errs.ErrNotFound
 		}
-		rows, err := visibleSessions(ctx, tx, owner, parentID, root)
-		if err != nil {
-			return err
+		if row.MachineID != "" && row.MachineFound == "" {
+			return sessionNode{}, errs.ErrNotFound
 		}
-		for _, row := range rows {
-			if row.PublicSession.ID == id {
-				node, err = project(ctx, tx, row.PublicSession, backgroundChildren(rows)[id], protocol.ACPObject{})
-				return err
-			}
+		if row.BotID != "" && row.BotFound == "" {
+			return sessionNode{}, errs.ErrNotFound
 		}
-		return errs.ErrNotFound
-	})
-	return node, err
+		target = protocol.ACPObject{
+			TargetKind:  protocol.TargetKind(row.TargetKind),
+			BotID:       row.BotID,
+			Bot:         row.BotName,
+			MachineID:   row.MachineID,
+			Machine:     row.MachineName,
+			Runtime:     protocol.Kind(row.Runtime),
+			RequestedBy: row.RequestedBy,
+		}
+	}
+	n, err := projectSession(row.PublicSession, bg, target)
+	if err != nil {
+		return sessionNode{}, err
+	}
+	n.High = uint64(row.High)
+	return n, nil
 }
 
-func visibleSessions(ctx context.Context, tx *model.Queries, owner, parentID, root string) ([]model.PublicTreeRow, error) {
-	rows, err := tx.PublicTree(ctx, owner, root)
-	if err != nil || parentID == "" {
-		return rows, err
+func getSessionNode(ctx context.Context, svc *service.Service, owner, parentID, id string) (sessionNode, error) {
+	row, rows, err := svc.PublicSessionNode(ctx, owner, parentID, id)
+	if err != nil {
+		return sessionNode{}, err
 	}
-	roots := make(map[string]string, len(rows))
-	visible := rows[:0]
-	for _, row := range rows {
-		s := &row.PublicSession
-		if s.ParentID == parentID {
-			s.ParentID, s.RootID = "", s.ID
-		} else if id, ok := roots[s.ParentID]; ok {
-			s.RootID = id
-		} else {
-			continue
-		}
-		roots[s.ID] = s.RootID
-		visible = append(visible, row)
-	}
-	return visible, nil
+	return projectRow(row, backgroundChildren(rows)[id])
 }

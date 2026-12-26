@@ -203,35 +203,35 @@ type BotView struct {
 	Online      bool
 }
 
+func botView(bot model.Bot, machineName string, online bool, runtimes model.Runtimes) BotView {
+	m := model.Machine{Online: online, Runtimes: runtimes}
+	return BotView{Bot: bot, MachineName: machineName, Online: m.Online && m.HasRuntime(bot.Runtime)}
+}
+
 func (s *Service) Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
 	if err := requireActor(a); err != nil {
 		return nil, err
 	}
-	var out []BotView
-	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
-		machines, err := tx.ListMachines(ctx, a.OwnerID)
-		if err != nil {
-			return err
-		}
-		byID := map[string]model.Machine{}
-		for _, m := range machines {
-			byID[m.ID] = m
-		}
-		all, err := tx.ListBots(ctx)
-		if err != nil {
-			return err
-		}
-		for _, bot := range all {
-			m, ok := byID[bot.MachineID]
-			if !ok {
-				continue
-			}
-			v := BotView{Bot: bot, MachineName: m.Name, Online: m.Online && m.HasRuntime(bot.Runtime)}
-			out = append(out, v)
-		}
-		return nil
-	})
-	return out, err
+	rows, err := s.store.Read.ListBotsByOwner(ctx, a.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BotView, len(rows))
+	for i, row := range rows {
+		out[i] = botView(row.Bot, row.MachineName, row.MachineOnline, row.MachineRuntimes)
+	}
+	return out, nil
+}
+
+func (s *Service) BotView(ctx context.Context, a model.Actor, id string) (BotView, error) {
+	if err := requireActor(a); err != nil {
+		return BotView{}, err
+	}
+	row, err := s.store.Read.GetBotView(ctx, a.OwnerID, id)
+	if err != nil {
+		return BotView{}, err
+	}
+	return botView(row.Bot, row.MachineName, row.MachineOnline, row.MachineRuntimes), nil
 }
 
 func validateRuntime(m model.Machine, runtime protocol.Kind) error {

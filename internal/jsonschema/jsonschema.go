@@ -1,4 +1,4 @@
-package service
+package jsonschema
 
 import (
 	"bytes"
@@ -8,17 +8,7 @@ import (
 	"strings"
 )
 
-func schemaPrompt(schema json.RawMessage) string {
-	return "\n\nEnd your answer with one JSON object in a ```json code block. It must match this JSON Schema:\n```json\n" +
-		string(schema) + "\n```"
-}
-
-func schemaRetry(err error) string {
-	return "Your answer did not match the JSON Schema: " + err.Error() +
-		"\nAnswer again. End with one JSON object in a ```json code block that matches the schema."
-}
-
-func lastJSON(text string) (json.RawMessage, bool) {
+func ExtractObject(text string) (json.RawMessage, bool) {
 	for rest := text; ; {
 		i := strings.LastIndex(rest, "```json")
 		if i < 0 {
@@ -66,7 +56,7 @@ func object(s string) (json.RawMessage, bool) {
 	return buf.Bytes(), true
 }
 
-func checkSchemaRoot(schema json.RawMessage) error {
+func CheckObjectRoot(schema json.RawMessage) error {
 	var s map[string]any
 	if err := json.Unmarshal(schema, &s); err != nil {
 		return fmt.Errorf("schema is not a JSON object")
@@ -77,7 +67,7 @@ func checkSchemaRoot(schema json.RawMessage) error {
 	return nil
 }
 
-func validate(schema json.RawMessage, v json.RawMessage) error {
+func Validate(schema, v json.RawMessage) error {
 	var s, val any
 	if err := json.Unmarshal(schema, &s); err != nil {
 		return fmt.Errorf("schema: %w", err)

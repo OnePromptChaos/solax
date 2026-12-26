@@ -61,7 +61,7 @@ func newRecoveryTest(t *testing.T, source string, age time.Duration) *recoveryTe
 
 func (f *recoveryTest) runner(t *testing.T) *Runner {
 	t.Helper()
-	r := New(f.svc, f.store, slog.Default())
+	r := New(f.svc, slog.Default())
 	t.Cleanup(r.Close)
 	hooks := f.svc.Hooks()
 	hooks.WakeWorkflow = r.Wake

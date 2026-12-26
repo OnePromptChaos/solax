@@ -236,16 +236,40 @@ func (q *Queries) ListPublicRoots(ctx context.Context, arg ListPublicRootsParams
 
 const publicTree = `-- name: PublicTree :many
 SELECT s.id, s.owner_id, s.kind, s.business_id, s.parent_id, s.root_id, s.runtime_id, s.read_only, s.title, s.state, s.error, s.created_at, s.updated_at, s.project_id, s.cwd, s.number, s.awaited,
-       CAST(coalesce(e.high, 0) AS INTEGER) AS high
-FROM public_sessions s LEFT JOIN public_sequences e ON e.owner_id = s.owner_id AND e.session_id = s.id
+       CAST(coalesce(e.high, 0) AS INTEGER) AS high,
+       CAST(coalesce(t.id, '') AS TEXT) AS task_found,
+       CAST(coalesce(t.target_kind, '') AS TEXT) AS target_kind,
+       CAST(coalesce(t.bot_id, '') AS TEXT) AS bot_id,
+       CAST(coalesce(b.id, '') AS TEXT) AS bot_found,
+       CAST(coalesce(b.name, '') AS TEXT) AS bot_name,
+       CAST(coalesce(t.machine_id, '') AS TEXT) AS machine_id,
+       CAST(coalesce(m.id, '') AS TEXT) AS machine_found,
+       CAST(coalesce(m.name, '') AS TEXT) AS machine_name,
+       CAST(coalesce(t.runtime, '') AS TEXT) AS runtime,
+       CAST(coalesce(t.requested_by, '') AS TEXT) AS requested_by
+FROM public_sessions s
+LEFT JOIN public_sequences e ON e.owner_id = s.owner_id AND e.session_id = s.id
+LEFT JOIN tasks t ON s.kind = 'task' AND t.id = s.business_id AND t.owner_id = s.owner_id
+LEFT JOIN machines m ON m.id = t.machine_id AND m.owner_id = s.owner_id
+LEFT JOIN bots b ON b.id = t.bot_id AND b.machine_id = t.machine_id
 WHERE s.owner_id = ? AND s.root_id = ?
-ORDER BY CASE WHEN parent_id = '' THEN 0 WHEN parent_id = root_id THEN 1 ELSE 2 END,
-         created_at, id
+ORDER BY CASE WHEN s.parent_id = '' THEN 0 WHEN s.parent_id = s.root_id THEN 1 ELSE 2 END,
+         s.created_at, s.id
 `
 
 type PublicTreeRow struct {
 	PublicSession PublicSession
 	High          int64
+	TaskFound     string
+	TargetKind    string
+	BotID         string
+	BotFound      string
+	BotName       string
+	MachineID     string
+	MachineFound  string
+	MachineName   string
+	Runtime       string
+	RequestedBy   string
 }
 
 func (q *Queries) PublicTree(ctx context.Context, ownerID string, rootID string) ([]PublicTreeRow, error) {
@@ -276,6 +300,16 @@ func (q *Queries) PublicTree(ctx context.Context, ownerID string, rootID string)
 			&i.PublicSession.Number,
 			&i.PublicSession.Awaited,
 			&i.High,
+			&i.TaskFound,
+			&i.TargetKind,
+			&i.BotID,
+			&i.BotFound,
+			&i.BotName,
+			&i.MachineID,
+			&i.MachineFound,
+			&i.MachineName,
+			&i.Runtime,
+			&i.RequestedBy,
 		); err != nil {
 			return nil, err
 		}

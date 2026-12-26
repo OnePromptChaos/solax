@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -24,7 +23,6 @@ var errStopped = errors.New("workflow: stopped")
 
 type Runner struct {
 	svc    *service.Service
-	store  *model.Store
 	ctx    context.Context
 	cancel context.CancelFunc
 	log    *slog.Logger
@@ -36,10 +34,10 @@ type Runner struct {
 	runs map[string]*run
 }
 
-func New(svc *service.Service, store *model.Store, log *slog.Logger) *Runner {
+func New(svc *service.Service, log *slog.Logger) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Runner{
-		svc: svc, store: store, ctx: ctx, cancel: cancel, log: log, runs: make(map[string]*run),
+		svc: svc, ctx: ctx, cancel: cancel, log: log, runs: make(map[string]*run),
 		slots: make(chan struct{}, maxRuns), checks: make(chan struct{}, maxChecks),
 	}
 }

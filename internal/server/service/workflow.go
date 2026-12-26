@@ -296,6 +296,10 @@ func WorkflowActor(w model.Workflow) model.Actor {
 	return model.Actor{Kind: model.AuthorWorkflow, ID: w.ID, OwnerID: w.OwnerID}
 }
 
+func (s *Service) Workflow(ctx context.Context, id string) (model.Workflow, error) {
+	return s.store.Read.GetWorkflow(ctx, id)
+}
+
 func (s *Service) ActiveWorkflows(ctx context.Context) ([]model.Workflow, error) {
 	return s.store.Read.ListActiveWorkflows(ctx)
 }

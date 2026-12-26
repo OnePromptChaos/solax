@@ -7,7 +7,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/server/middleware"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type tasksQuery struct {
@@ -19,25 +18,8 @@ func (h *handler) listTasks(c *gin.Context) {
 	if !bindQuery(c, &q) {
 		return
 	}
-	a := middleware.Actor(c)
-	js, err := h.svc.Tasks(c.Request.Context(), a, q.Limit)
-	if err != nil {
-		middleware.Abort(c, err)
-		return
-	}
-	machines, err := h.svc.Machines(c.Request.Context(), a)
-	if err != nil {
-		middleware.Abort(c, err)
-		return
-	}
-	names := make(map[string]string, len(machines))
-	for _, m := range machines {
-		names[m.ID] = m.Name
-	}
-	bots, projects := h.botNames(c), h.projectNames(c)
-	reply(c, http.StatusOK, mapAll(js, func(j model.Task) protocol.Task {
-		return model.WireTask(j, bots[string(j.BotID)], names[j.MachineID], projects[j.ProjectID])
-	}), nil)
+	tasks, err := h.svc.Tasks(c.Request.Context(), middleware.Actor(c), q.Limit)
+	reply(c, http.StatusOK, tasks, err)
 }
 
 func (h *handler) getTask(c *gin.Context) {
@@ -51,18 +33,4 @@ func (h *handler) replyTask(c *gin.Context, code int, j model.Task, err error) {
 		return
 	}
 	reply(c, code, h.svc.WireTask(c.Request.Context(), j), nil)
-}
-
-func (h *handler) botNames(c *gin.Context) map[string]string {
-	out := map[string]string{}
-	views, _ := h.svc.Bots(c.Request.Context(), middleware.Actor(c))
-	for _, v := range views {
-		out[v.ID] = v.Name
-	}
-	return out
-}
-
-func (h *handler) projectNames(c *gin.Context) map[string]string {
-	out, _ := h.svc.ProjectNames(c.Request.Context(), middleware.Actor(c))
-	return out
 }

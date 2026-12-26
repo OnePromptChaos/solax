@@ -1,4 +1,4 @@
-package service
+package jsonschema
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestLastJSON(t *testing.T) {
+func TestExtractObject(t *testing.T) {
 	cases := []struct {
 		name, text, want string
 		ok               bool
@@ -20,9 +20,9 @@ func TestLastJSON(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := lastJSON(c.text)
+			got, ok := ExtractObject(c.text)
 			if ok != c.ok || string(got) != c.want {
-				t.Fatalf("lastJSON = %s, %v; want %s, %v", got, ok, c.want, c.ok)
+				t.Fatalf("ExtractObject = %s, %v; want %s, %v", got, ok, c.want, c.ok)
 			}
 		})
 	}
@@ -53,15 +53,15 @@ func TestValidate(t *testing.T) {
 		{`{"pass": true, "issues": [], "extra": 1}`, `property "extra" is not allowed`},
 	}
 	for _, c := range cases {
-		err := validate(schema, json.RawMessage(c.v))
+		err := Validate(schema, json.RawMessage(c.v))
 		switch {
 		case c.err == "" && err != nil:
-			t.Errorf("validate(%s) = %v, want nil", c.v, err)
+			t.Errorf("Validate(%s) = %v, want nil", c.v, err)
 		case c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)):
-			t.Errorf("validate(%s) = %v, want %q", c.v, err, c.err)
+			t.Errorf("Validate(%s) = %v, want %q", c.v, err, c.err)
 		}
 	}
-	if err := checkSchemaRoot(json.RawMessage(`{"type":"array"}`)); err == nil {
-		t.Error("checkSchemaRoot of an array schema: want an error")
+	if err := CheckObjectRoot(json.RawMessage(`{"type":"array"}`)); err == nil {
+		t.Error("CheckObjectRoot of an array schema: want an error")
 	}
 }
