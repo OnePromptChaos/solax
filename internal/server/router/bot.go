@@ -1,4 +1,4 @@
-package controller
+package router
 
 import (
 	"net/http"
@@ -12,12 +12,12 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (h *Handler) ListBots(c *gin.Context) {
+func (h *handler) listBots(c *gin.Context) {
 	bots, err := h.svc.Bots(c.Request.Context(), middleware.Actor(c))
 	reply(c, http.StatusOK, mapAll(bots, wireBot), err)
 }
 
-func (h *Handler) CreateBot(c *gin.Context) {
+func (h *handler) createBot(c *gin.Context) {
 	var r protocol.CreateBotRequest
 	if !bind(c, &r) {
 		return
@@ -29,7 +29,7 @@ func (h *Handler) CreateBot(c *gin.Context) {
 	h.replyBot(c, http.StatusCreated, bot, err)
 }
 
-func (h *Handler) UpdateBot(c *gin.Context) {
+func (h *handler) updateBot(c *gin.Context) {
 	var r protocol.UpdateBotRequest
 	if !bind(c, &r) {
 		return
@@ -41,7 +41,7 @@ func (h *Handler) UpdateBot(c *gin.Context) {
 	h.replyBot(c, http.StatusOK, bot, err)
 }
 
-func (h *Handler) replyBot(c *gin.Context, code int, bot model.Bot, err error) {
+func (h *handler) replyBot(c *gin.Context, code int, bot model.Bot, err error) {
 	if err != nil {
 		middleware.Abort(c, err)
 		return
@@ -56,6 +56,6 @@ func (h *Handler) replyBot(c *gin.Context, code int, bot model.Bot, err error) {
 	reply(c, code, wireBot(service.BotView{Bot: bot}), err)
 }
 
-func (h *Handler) DeleteBot(c *gin.Context) {
+func (h *handler) deleteBot(c *gin.Context) {
 	reply(c, http.StatusNoContent, nil, h.svc.DeleteBot(c.Request.Context(), middleware.Actor(c), strings.TrimPrefix(c.Param("bot"), "/")))
 }

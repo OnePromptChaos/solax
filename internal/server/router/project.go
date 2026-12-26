@@ -1,4 +1,4 @@
-package controller
+package router
 
 import (
 	"net/http"
@@ -11,12 +11,12 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (h *Handler) ListProjects(c *gin.Context) {
+func (h *handler) listProjects(c *gin.Context) {
 	ps, err := h.svc.Projects(c.Request.Context(), middleware.Actor(c))
 	reply(c, http.StatusOK, mapAll(ps, wireProject), err)
 }
 
-func (h *Handler) CreateProject(c *gin.Context) {
+func (h *handler) createProject(c *gin.Context) {
 	var r protocol.CreateProjectRequest
 	if !bind(c, &r) {
 		return
@@ -27,7 +27,7 @@ func (h *Handler) CreateProject(c *gin.Context) {
 	h.replyProject(c, http.StatusCreated, p, err)
 }
 
-func (h *Handler) UpdateProject(c *gin.Context) {
+func (h *handler) updateProject(c *gin.Context) {
 	var r protocol.UpdateProjectRequest
 	if !bind(c, &r) {
 		return
@@ -38,11 +38,11 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	h.replyProject(c, http.StatusOK, p, err)
 }
 
-func (h *Handler) DeleteProject(c *gin.Context) {
+func (h *handler) deleteProject(c *gin.Context) {
 	reply(c, http.StatusNoContent, nil, h.svc.DeleteProject(c.Request.Context(), middleware.Actor(c), c.Param("project")))
 }
 
-func (h *Handler) replyProject(c *gin.Context, code int, p model.Project, err error) {
+func (h *handler) replyProject(c *gin.Context, code int, p model.Project, err error) {
 	if err != nil {
 		middleware.Abort(c, err)
 		return

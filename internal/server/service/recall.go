@@ -10,6 +10,9 @@ import (
 )
 
 func (s *Service) Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Object, error) {
+	if err := requireManager(a); err != nil {
+		return protocol.Object{}, err
+	}
 	var obj protocol.Object
 	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		var err error

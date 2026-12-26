@@ -1,4 +1,4 @@
-package controller
+package router
 
 import (
 	"net/http"
@@ -14,7 +14,7 @@ type tasksQuery struct {
 	Limit int `form:"limit"`
 }
 
-func (h *Handler) ListTasks(c *gin.Context) {
+func (h *handler) listTasks(c *gin.Context) {
 	var q tasksQuery
 	if !bindQuery(c, &q) {
 		return
@@ -40,12 +40,12 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	}), nil)
 }
 
-func (h *Handler) GetTask(c *gin.Context) {
+func (h *handler) getTask(c *gin.Context) {
 	j, err := h.svc.Task(c.Request.Context(), middleware.Actor(c), c.Param("task"))
 	h.replyTask(c, http.StatusOK, j, err)
 }
 
-func (h *Handler) replyTask(c *gin.Context, code int, j model.Task, err error) {
+func (h *handler) replyTask(c *gin.Context, code int, j model.Task, err error) {
 	if err != nil {
 		middleware.Abort(c, err)
 		return
@@ -53,7 +53,7 @@ func (h *Handler) replyTask(c *gin.Context, code int, j model.Task, err error) {
 	reply(c, code, h.svc.WireTask(c.Request.Context(), j), nil)
 }
 
-func (h *Handler) botNames(c *gin.Context) map[string]string {
+func (h *handler) botNames(c *gin.Context) map[string]string {
 	out := map[string]string{}
 	views, _ := h.svc.Bots(c.Request.Context(), middleware.Actor(c))
 	for _, v := range views {
@@ -62,7 +62,7 @@ func (h *Handler) botNames(c *gin.Context) map[string]string {
 	return out
 }
 
-func (h *Handler) projectNames(c *gin.Context) map[string]string {
+func (h *handler) projectNames(c *gin.Context) map[string]string {
 	out, _ := h.svc.ProjectNames(c.Request.Context(), middleware.Actor(c))
 	return out
 }

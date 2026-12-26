@@ -1,4 +1,4 @@
-package controller
+package router
 
 import (
 	"errors"
@@ -15,7 +15,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (h *Handler) SaveWorkflow(c *gin.Context) {
+func (h *handler) saveWorkflow(c *gin.Context) {
 	var r protocol.SaveWorkflowRequest
 	if !bind(c, &r) {
 		return
@@ -28,7 +28,7 @@ type workflowsQuery struct {
 	Limit int `form:"limit"`
 }
 
-func (h *Handler) ListWorkflows(c *gin.Context) {
+func (h *handler) listWorkflows(c *gin.Context) {
 	var q workflowsQuery
 	if !bindQuery(c, &q) {
 		return
@@ -40,7 +40,7 @@ func (h *Handler) ListWorkflows(c *gin.Context) {
 	}, err)
 }
 
-func (h *Handler) GetWorkflow(c *gin.Context) {
+func (h *handler) getWorkflow(c *gin.Context) {
 	ref := c.Param("workflow")
 	ctx, a := c.Request.Context(), middleware.Actor(c)
 	if strings.HasPrefix(ref, model.PrefixWorkflow+"_") {
@@ -57,7 +57,7 @@ func (h *Handler) GetWorkflow(c *gin.Context) {
 	}, err)
 }
 
-func (h *Handler) ApproveWorkflow(c *gin.Context) {
+func (h *handler) approveWorkflow(c *gin.Context) {
 	var r protocol.ApproveWorkflowRequest
 	if err := c.ShouldBindJSON(&r); err != nil && !errors.Is(err, io.EOF) {
 		middleware.Abort(c, fmt.Errorf("%w: %v", errs.ErrInvalid, err))

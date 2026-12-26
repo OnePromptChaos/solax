@@ -1,4 +1,4 @@
-package controller
+package router
 
 import (
 	"net/http"
@@ -9,7 +9,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func (h *Handler) ListSessionInputs(c *gin.Context) {
+func (h *handler) listSessionInputs(c *gin.Context) {
 	ins, err := h.svc.SessionInputs(c.Request.Context(), middleware.Actor(c), c.Param("session"))
 	if ins == nil {
 		ins = []protocol.PendingInput{}
@@ -17,12 +17,12 @@ func (h *Handler) ListSessionInputs(c *gin.Context) {
 	reply(c, http.StatusOK, ins, err)
 }
 
-func (h *Handler) CancelSessionInput(c *gin.Context) {
+func (h *handler) cancelSessionInput(c *gin.Context) {
 	err := h.svc.CancelSessionInput(c.Request.Context(), middleware.Actor(c), c.Param("session"), c.Param("input"))
 	reply(c, http.StatusNoContent, nil, err)
 }
 
-func (h *Handler) SteerSessionInput(c *gin.Context) {
+func (h *handler) steerSessionInput(c *gin.Context) {
 	err := h.svc.SteerSessionInput(c.Request.Context(), middleware.Actor(c), c.Param("session"), c.Param("input"))
 	reply(c, http.StatusNoContent, nil, err)
 }

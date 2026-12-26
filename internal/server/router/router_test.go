@@ -208,6 +208,9 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if ags, err := worker.Bots(ctx); err != nil || len(ags) != 2 {
 		t.Fatalf("worker bots = %+v, %v", ags, err)
 	}
+	if _, err := worker.Recall(ctx, "machine", reg.MachineID); status(t, err) != http.StatusForbidden {
+		t.Fatalf("worker recall: %v", err)
+	}
 	if _, err := worker.Dispatch(ctx, protocol.DispatchRequest{Bot: "infra", Prompt: "x"}); status(t, err) != http.StatusForbidden {
 		t.Fatalf("worker dispatch: %v", err)
 	}

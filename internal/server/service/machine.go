@@ -11,6 +11,7 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/localconfig"
+	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -245,41 +246,64 @@ func (s *Service) Machines(ctx context.Context, a model.Actor) ([]model.Machine,
 	return s.store.Read.ListMachines(ctx, a.OwnerID)
 }
 
-func (s *Service) MachineRuntimeConfigs(ctx context.Context, a model.Actor, machineID string) (protocol.MachineRuntimeConfigs, error) {
-	var empty protocol.MachineRuntimeConfigs
+func (s *Service) approvedMachine(ctx context.Context, a model.Actor, machineID string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
 	m, err := s.store.Read.GetMachine(ctx, machineID)
 	if err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
 	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
 	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
+		return model.Machine{}, errs.ErrForbidden
 	}
+	return m, nil
+}
+
+func (s *Service) requireOnline(m model.Machine) error {
 	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
+		return errs.ErrUnavailable
+	}
+	return nil
+}
+
+func (s *Service) machinePath(ctx context.Context, a model.Actor, machineID, rawPath string, valid bool) (string, string, error) {
+	m, err := s.approvedMachine(ctx, a, machineID)
+	if err != nil {
+		return "", "", err
+	}
+	if !valid || len(rawPath) > 4096 {
+		return "", "", errs.ErrInvalid
+	}
+	path, err := folderPath(rawPath)
+	if err != nil {
+		return "", "", err
+	}
+	if err := s.requireOnline(m); err != nil {
+		return "", "", err
+	}
+	return m.ID, path, nil
+}
+
+func (s *Service) MachineRuntimeConfigs(ctx context.Context, a model.Actor, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	m, err := s.approvedMachine(ctx, a, machineID)
+	if err != nil {
+		return protocol.MachineRuntimeConfigs{}, err
+	}
+	if err := s.requireOnline(m); err != nil {
+		return protocol.MachineRuntimeConfigs{}, err
 	}
 	return s.hub.GetRuntimeConfigs(ctx, m.ID)
 }
 
 func (s *Service) UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor, machineID string, runtimeKind protocol.Kind, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
 	var empty protocol.UpdateRuntimeConfigResponse
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+	m, err := s.approvedMachine(ctx, a, machineID)
 	if err != nil {
 		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
 	}
 	kind := strings.TrimSpace(string(runtimeKind))
 	if !localconfig.ValidRuntimeName(kind) {
@@ -296,8 +320,8 @@ func (s *Service) UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor,
 			return empty, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
 		}
 	}
-	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
+	if err := s.requireOnline(m); err != nil {
+		return empty, err
 	}
 	req.Runtime = protocol.Kind(kind)
 	req.Binary = strings.TrimSpace(req.Binary)
@@ -312,201 +336,83 @@ func (s *Service) UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor,
 }
 
 func (s *Service) MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-	var empty protocol.DirectoryList
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+	valid := len(req.Filter) <= 1024 && !strings.Contains(req.Filter, "/") && req.Limit >= 0 && req.Offset >= 0
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, valid)
 	if err != nil {
-		return empty, err
+		return protocol.DirectoryList{}, err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || len(req.Filter) > 1024 || strings.Contains(req.Filter, "/") || req.Limit < 0 || req.Offset < 0 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
-	}
-	return s.hub.ListDirectories(ctx, m.ID, req)
+	req.Path = path
+	return s.hub.ListDirectories(ctx, id, req)
 }
 
 func (s *Service) MachineFile(ctx context.Context, a model.Actor, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
-	var empty protocol.FileReadResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, req.Offset >= 0 && req.Length >= 0)
 	if err != nil {
-		return empty, err
+		return protocol.FileReadResult{}, err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || req.Offset < 0 || req.Length < 0 {
-		return empty, errs.ErrInvalid
-	}
-	req.Machine = m.ID
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
-	}
-	return s.hub.ReadFile(ctx, m.ID, req)
+	req.Machine = id
+	req.Path = path
+	return s.hub.ReadFile(ctx, id, req)
 }
 
 func (s *Service) MachineGitStatus(ctx context.Context, a model.Actor, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
-	var empty protocol.GitStatusResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, true)
 	if err != nil {
-		return empty, err
+		return protocol.GitStatusResult{}, err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
-	}
-	return s.hub.GitStatus(ctx, m.ID, req)
+	req.Path = path
+	return s.hub.GitStatus(ctx, id, req)
 }
 
 func (s *Service) MachineGitDiff(ctx context.Context, a model.Actor, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
-	var empty protocol.GitDiffResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, len(req.File) <= 4096)
 	if err != nil {
-		return empty, err
+		return protocol.GitDiffResult{}, err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || len(req.File) > 4096 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online || s.hub == nil {
-		return empty, errs.ErrUnavailable
-	}
-	return s.hub.GitDiff(ctx, m.ID, req)
+	req.Path = path
+	return s.hub.GitDiff(ctx, id, req)
 }
 
-func (s *Service) prepareLSPMachine(ctx context.Context, a model.Actor, machineID, rawPath string, line, character int) (string, string, error) {
-	if err := requireHuman(a); err != nil {
-		return "", "", err
-	}
-	m, err := s.store.Read.GetMachine(ctx, machineID)
+func callLSPPosition[Resp any](ctx context.Context, s *Service, a model.Actor, machineID string, req protocol.LSPPositionRequest, fn func(*hub.Hub, context.Context, string, protocol.LSPPositionRequest) (Resp, error)) (Resp, error) {
+	var empty Resp
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, req.Line >= 0 && req.Character >= 0)
 	if err != nil {
-		return "", "", err
+		return empty, err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return "", "", err
-	}
-	if m.State != model.MachineApproved {
-		return "", "", errs.ErrForbidden
-	}
-	if len(rawPath) > 4096 || line < 0 || character < 0 {
-		return "", "", errs.ErrInvalid
-	}
-	path, err := folderPath(rawPath)
+	req.Path = path
+	return fn(s.hub, ctx, id, req)
+}
+
+func callLSPDocument[Resp any](ctx context.Context, s *Service, a model.Actor, machineID string, req protocol.LSPDocumentRequest, fn func(*hub.Hub, context.Context, string, protocol.LSPDocumentRequest) (Resp, error)) (Resp, error) {
+	var empty Resp
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, true)
 	if err != nil {
-		return "", "", err
+		return empty, err
 	}
-	if !m.Online || s.hub == nil {
-		return "", "", errs.ErrUnavailable
-	}
-	return m.ID, path, nil
+	req.Path = path
+	return fn(s.hub, ctx, id, req)
 }
 
 func (s *Service) MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPDefinition(ctx, id, req)
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPDefinition)
 }
 
 func (s *Service) MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPReferences(ctx, id, req)
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPReferences)
 }
 
 func (s *Service) MachineLSPImplementation(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPImplementation(ctx, id, req)
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPImplementation)
 }
 
 func (s *Service) MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-	var empty protocol.LSPHoverResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPHover(ctx, id, req)
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPHover)
 }
 
 func (s *Service) MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-	var empty protocol.LSPSymbolsResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPSymbols(ctx, id, req)
+	return callLSPDocument(ctx, s, a, machineID, req, (*hub.Hub).LSPSymbols)
 }
 
 func (s *Service) MachineLSPDiagnostics(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-	var empty protocol.LSPDiagnosticsResult
-	id, path, err := s.prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
-	if err != nil {
-		return empty, err
-	}
-	req.Path = path
-	return s.hub.LSPDiagnostics(ctx, id, req)
+	return callLSPDocument(ctx, s, a, machineID, req, (*hub.Hub).LSPDiagnostics)
 }

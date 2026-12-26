@@ -205,6 +205,9 @@ func (s *Service) Projects(ctx context.Context, a model.Actor) ([]ProjectView, e
 }
 
 func (s *Service) ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
+	if err := requireManager(a); err != nil {
+		return nil, err
+	}
 	all, err := s.store.Read.ListAllProjects(ctx, a.OwnerID)
 	out := make(map[string]string, len(all))
 	for _, p := range all {

@@ -204,6 +204,9 @@ type BotView struct {
 }
 
 func (s *Service) Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
+	if err := requireActor(a); err != nil {
+		return nil, err
+	}
 	var out []BotView
 	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		machines, err := tx.ListMachines(ctx, a.OwnerID)

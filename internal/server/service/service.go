@@ -157,6 +157,18 @@ func (s *Service) setSessionConfig(ctx context.Context, machineID, sessionID, co
 	return s.hub.SetConfigOption(ctx, machineID, sessionID, configID, value)
 }
 
+func requireActor(a model.Actor) error {
+	if a.OwnerID == "" {
+		return errs.ErrForbidden
+	}
+	switch a.Kind {
+	case model.AuthorHuman, model.AuthorDelegate, model.AuthorWorkflow, model.AuthorAgent:
+		return nil
+	default:
+		return errs.ErrForbidden
+	}
+}
+
 func requireManager(a model.Actor) error {
 	if a.Kind != model.AuthorHuman && !a.Kind.CanDelegate() && a.Kind != model.AuthorWorkflow {
 		return errs.ErrForbidden

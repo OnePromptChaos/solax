@@ -531,6 +531,10 @@ func TestScopesAndRecall(t *testing.T) {
 	is(t, err, errs.ErrForbidden)
 	_, err = e.svc.Tasks(ctx, worker, 0)
 	is(t, err, errs.ErrForbidden)
+	_, err = e.svc.Recall(ctx, worker, "machine", m.ID)
+	is(t, err, errs.ErrForbidden)
+	_, err = e.svc.Bots(ctx, model.Actor{})
+	is(t, err, errs.ErrForbidden)
 
 	stranger := model.Actor{Kind: model.AuthorHuman, OwnerID: "own_other"}
 	_, err = e.svc.Recall(ctx, stranger, "machine", m.ID)
