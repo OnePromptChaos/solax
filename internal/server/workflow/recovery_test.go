@@ -18,33 +18,33 @@ import (
 
 type recoveryTest struct {
 	path    string
+	store   *model.Store
+	svc     *service.Service
 	actor   model.Actor
 	machine string
 	run     model.Workflow
 }
 
-func newRecoveryTest(t *testing.T, source string, age time.Duration) recoveryTest {
+func newRecoveryTest(t *testing.T, source string, age time.Duration) *recoveryTest {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "solax.db")
-	if err := model.Open(ctx, path); err != nil {
+	store, err := model.Open(ctx, path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	publish, wake := service.Publish, service.WakeWorkflow
-	t.Cleanup(func() {
-		service.Publish, service.WakeWorkflow = publish, wake
-		model.Close()
-	})
-	owner, err := service.InitOwner(ctx)
+	f := &recoveryTest{path: path, store: store, svc: service.New(store, nil, nil)}
+	t.Cleanup(func() { f.store.Close() })
+	owner, err := f.svc.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	actor := model.Actor{Kind: model.AuthorHuman, OwnerID: owner.ID}
-	m, err := service.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
+	m, err := f.svc.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := f.svc.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	created := time.Now().UTC().Add(-age).Truncate(time.Millisecond)
@@ -52,27 +52,30 @@ func newRecoveryTest(t *testing.T, source string, age time.Duration) recoveryTes
 		ID: "run", OwnerID: owner.ID, RequestedBy: actor.Kind, Source: source, ArgsJSON: "null",
 		State: model.WorkflowRunning, CreatedAt: created, UpdatedAt: created,
 	}
-	if err := model.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
+	if err := store.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 		t.Fatal(err)
 	}
-	return recoveryTest{path: path, actor: actor, machine: m.ID, run: w}
+	f.actor, f.machine, f.run = actor, m.ID, w
+	return f
 }
 
-func recoveryRunner(t *testing.T) *Runner {
+func (f *recoveryTest) runner(t *testing.T) *Runner {
 	t.Helper()
-	r := New(slog.Default())
+	r := New(f.svc, f.store, slog.Default())
 	t.Cleanup(r.Close)
-	service.WakeWorkflow = r.Wake
+	hooks := f.svc.Hooks()
+	hooks.WakeWorkflow = r.Wake
+	f.svc.SetHooks(hooks)
 	return r
 }
 
-func (f recoveryTest) wait(t *testing.T, ready func(model.Workflow, []model.WorkflowStep) bool) (model.Workflow, []model.WorkflowStep) {
+func (f *recoveryTest) wait(t *testing.T, ready func(model.Workflow, []model.WorkflowStep) bool) (model.Workflow, []model.WorkflowStep) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		w, steps, err := service.WorkflowRun(t.Context(), f.actor, f.run.ID)
+		w, steps, err := f.svc.WorkflowRun(t.Context(), f.actor, f.run.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,36 +89,36 @@ func (f recoveryTest) wait(t *testing.T, ready func(model.Workflow, []model.Work
 	}
 }
 
-func (f recoveryTest) turn(t *testing.T, step model.WorkflowStep, answer string) {
+func (f *recoveryTest) turn(t *testing.T, step model.WorkflowStep, answer string) {
 	t.Helper()
 	ctx := t.Context()
-	task, err := model.Read.GetTask(ctx, step.TargetID)
+	task, err := f.store.Read.GetTask(ctx, step.TargetID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := model.Read.ListPendingInputs(ctx, task.SessionID)
+	inputs, err := f.store.Read.ListPendingInputs(ctx, task.SessionID)
 	if err != nil || len(inputs) != 1 || inputs[0].ID != step.InputID {
 		t.Fatalf("pending inputs = %+v, %v, want only %s", inputs, err, step.InputID)
 	}
 	ids := []string{step.InputID}
-	if n, err := model.Write.ClaimInputs(ctx, step.InputID, ids); err != nil || n != 1 {
+	if n, err := f.store.Write.ClaimInputs(ctx, step.InputID, ids); err != nil || n != 1 {
 		t.Fatalf("claimed %d inputs, %v", n, err)
 	}
-	if _, err := model.Write.MarkClaimSent(ctx, step.InputID, ids); err != nil {
+	if _, err := f.store.Write.MarkClaimSent(ctx, step.InputID, ids); err != nil {
 		t.Fatal(err)
 	}
 	for i, update := range []acp.SessionUpdate{protocol.Running(protocol.CauseInput), protocol.EndTurn(answer, nil)} {
 		ev := protocol.NewEvent(step.InputID, update)
 		ev.SessionID, ev.Seq = acp.SessionID(task.SessionID), uint64(2*step.Attempts)+uint64(i+1)
-		if err := service.SessionEvent(ctx, f.machine, ev); err != nil {
+		if err := f.svc.SessionEvent(ctx, f.machine, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func checkRecoveryTranscript(t *testing.T, w model.Workflow, questions int) {
+func checkRecoveryTranscript(t *testing.T, store *model.Store, w model.Workflow, questions int) {
 	t.Helper()
-	events, err := model.Read.ListPublicEvents(t.Context(), w.OwnerID, protocol.PublicSessionID("workflow", w.ID), 0)
+	events, err := store.Read.ListPublicEvents(t.Context(), w.OwnerID, protocol.PublicSessionID("workflow", w.ID), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,20 +163,21 @@ export async function run(wf) {
   const c = await wf.task("coder", "Check " + winner.text, {stepKey: "c"});
   return [winner.text, c.id, c.result];
 }`, 0)
-	r := recoveryRunner(t)
+	r := f.runner(t)
 	type dispatch struct {
 		protocol.Task
 		inputID string
 	}
 	committed := make(chan dispatch, 1)
 	var crash sync.Once
-	service.Publish = func(_ context.Context, _, event string, data any) {
-		if event != service.PushTask {
+	hooks := f.svc.Hooks()
+	hooks.Publish = func(_ context.Context, _ string, ev service.Event) {
+		if ev.Name != service.PushTask || ev.Task == nil {
 			return
 		}
 		crash.Do(func() {
-			task := data.(protocol.Task)
-			step, err := model.Read.GetStep(ctx, f.run.ID, "c")
+			task := *ev.Task
+			step, err := f.store.Read.GetStep(ctx, f.run.ID, "c")
 			if err != nil || step.TargetID != task.ID || step.InputID == "" || step.State != model.StepPending {
 				t.Errorf("dispatch before commit: %+v, %v", step, err)
 				return
@@ -198,11 +202,12 @@ export async function run(wf) {
 			committed <- dispatch{task, step.InputID}
 		})
 	}
+	f.svc.SetHooks(hooks)
 	r.Start(f.run.ID)
 	_, questions := f.wait(t, func(_ model.Workflow, s []model.WorkflowStep) bool { return len(s) == 2 })
 	answer := func(i int, text string) {
 		t.Helper()
-		if _, err := service.AnswerWorkflow(ctx, f.actor, f.run.ID, protocol.AnswerRequest{StepKey: questions[i].Key, Text: text}); err != nil {
+		if _, err := f.svc.AnswerWorkflow(ctx, f.actor, f.run.ID, protocol.AnswerRequest{StepKey: questions[i].Key, Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -226,16 +231,16 @@ export async function run(wf) {
 		steps[2].ReleaseOrder != 3 || steps[2].InputID != task.inputID {
 		t.Fatalf("recovered run = %+v, steps = %+v", w, steps)
 	}
-	if tasks, err := model.Read.ListWorkflowTasks(ctx, w.ID); err != nil || len(tasks) != 1 || tasks[0].ID != task.ID {
+	if tasks, err := f.store.Read.ListWorkflowTasks(ctx, w.ID); err != nil || len(tasks) != 1 || tasks[0].ID != task.ID {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	if projects, err := model.Read.ListAllProjects(ctx, w.OwnerID); err != nil || len(projects) != 1 || projects[0].ID != task.ProjectID {
+	if projects, err := f.store.Read.ListAllProjects(ctx, w.OwnerID); err != nil || len(projects) != 1 || projects[0].ID != task.ProjectID {
 		t.Fatalf("projects = %+v, %v", projects, err)
 	}
-	if inputs, err := model.Read.ListPendingInputs(ctx, task.SessionID); err != nil || len(inputs) != 0 {
+	if inputs, err := f.store.Read.ListPendingInputs(ctx, task.SessionID); err != nil || len(inputs) != 0 {
 		t.Fatalf("extra inputs = %+v, %v", inputs, err)
 	}
-	checkRecoveryTranscript(t, w, 2)
+	checkRecoveryTranscript(t, f.store, w, 2)
 }
 
 func TestResumePendingWorkflow(t *testing.T) {
@@ -249,12 +254,12 @@ export async function run(wf) {
   wf.log("awake");
   return [(await review).state, (await answer).choice, workers.length];
 }`, time.Hour)
-	first := recoveryRunner(t)
+	first := f.runner(t)
 	first.Start(f.run.ID)
 	_, before := f.wait(t, func(_ model.Workflow, s []model.WorkflowStep) bool { return len(s) == 4 })
 	f.turn(t, before[0], "invalid")
 	first.Close()
-	stopped, err := model.Read.ListSteps(ctx, f.run.ID)
+	stopped, err := f.store.Read.ListSteps(ctx, f.run.ID)
 	if err != nil || len(stopped) != 4 || stopped[1].State != model.StepPending || stopped[3].State != model.StepPending {
 		t.Fatalf("steps after shutdown = %+v, %v", stopped, err)
 	}
@@ -262,16 +267,18 @@ export async function run(wf) {
 	if repair.Attempts != 1 || repair.InputID == before[0].InputID {
 		t.Fatalf("first repair = %+v", repair)
 	}
-	if err := model.Close(); err != nil {
+	if err := f.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.Open(ctx, f.path); err != nil {
+	f.store, err = model.Open(ctx, f.path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateBot(ctx, f.actor, service.BotSpec{Machine: f.machine, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
+	f.svc = service.New(f.store, nil, nil)
+	if _, err := f.svc.CreateBot(ctx, f.actor, service.BotSpec{Machine: f.machine, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
-	if err := recoveryRunner(t).Resume(ctx); err != nil {
+	if err := f.runner(t).Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
 	w, resumed := f.wait(t, func(w model.Workflow, _ []model.WorkflowStep) bool { return w.Logs == "awake" })
@@ -286,11 +293,11 @@ export async function run(wf) {
 	if !wake.Valid || timer.State != model.StepDone || timer.WakeAt != wake || timer.UpdatedAt.Before(wake.Time) {
 		t.Fatalf("timer = %+v, want wake at %v", timer, wake.Time)
 	}
-	if _, err := service.AnswerWorkflow(ctx, f.actor, f.run.ID, protocol.AnswerRequest{StepKey: before[1].Key, Choice: "yes"}); err != nil {
+	if _, err := f.svc.AnswerWorkflow(ctx, f.actor, f.run.ID, protocol.AnswerRequest{StepKey: before[1].Key, Choice: "yes"}); err != nil {
 		t.Fatal(err)
 	}
 	f.turn(t, repair, "invalid")
-	last, err := model.Read.GetStep(ctx, f.run.ID, "review")
+	last, err := f.store.Read.GetStep(ctx, f.run.ID, "review")
 	if err != nil || last.Attempts != 2 || last.InputID == repair.InputID {
 		t.Fatalf("second repair = %+v, %v", last, err)
 	}
@@ -299,12 +306,12 @@ export async function run(wf) {
 	if done.Result != `["failed","yes",1]` || steps[0].Attempts != 2 {
 		t.Fatalf("result = %s, review = %+v", done.Result, steps[0])
 	}
-	checkRecoveryTranscript(t, done, 1)
+	checkRecoveryTranscript(t, f.store, done, 1)
 }
 
 func TestResumeExpiredWorkflow(t *testing.T) {
 	f := newRecoveryTest(t, `export async function run(wf) { return wf.ask("Ship?"); }`, maxWall+time.Minute)
-	if err := recoveryRunner(t).Resume(t.Context()); err != nil {
+	if err := f.runner(t).Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	w, steps := f.wait(t, func(w model.Workflow, _ []model.WorkflowStep) bool { return w.State == model.WorkflowFailed })
@@ -313,7 +320,7 @@ func TestResumeExpiredWorkflow(t *testing.T) {
 	}
 }
 
-func (f recoveryTest) kill(t *testing.T, r *Runner, generation int64) {
+func (f *recoveryTest) kill(t *testing.T, r *Runner, generation int64) {
 	t.Helper()
 	var process *os.Process
 	f.wait(t, func(w model.Workflow, steps []model.WorkflowStep) bool {
@@ -341,7 +348,7 @@ func (f recoveryTest) kill(t *testing.T, r *Runner, generation int64) {
 
 func TestCrashBudget(t *testing.T) {
 	f := newRecoveryTest(t, `export async function run(wf) { return await wf.ask("Continue?"); }`, 0)
-	r := recoveryRunner(t)
+	r := f.runner(t)
 	r.Start(f.run.ID)
 	for i := int64(1); i <= maxReplacements+1; i++ {
 		f.kill(t, r, i)
@@ -350,22 +357,22 @@ func TestCrashBudget(t *testing.T) {
 	if w.Generation != maxReplacements+1 || !strings.Contains(w.Error, "replacements") || len(steps) != 1 || steps[0].State != model.StepFailed {
 		t.Fatalf("workflow after repeated crashes: %+v, steps: %+v", w, steps)
 	}
-	checkRecoveryTranscript(t, w, 1)
+	checkRecoveryTranscript(t, f.store, w, 1)
 }
 
 func TestCancelAfterRunnerCrash(t *testing.T) {
 	f := newRecoveryTest(t, `export async function run(wf) { await wf.sleep(60000); }`, 0)
-	r := recoveryRunner(t)
-	oldStop := service.StopWorkflow
-	t.Cleanup(func() { service.StopWorkflow = oldStop })
-	service.StopWorkflow = r.Stop
+	r := f.runner(t)
+	hooks := f.svc.Hooks()
+	hooks.StopWorkflow = r.Stop
+	f.svc.SetHooks(hooks)
 	r.Start(f.run.ID)
 	f.kill(t, r, 1)
-	if _, err := service.CancelWorkflow(t.Context(), f.actor, f.run.ID); err != nil {
+	if _, err := f.svc.CancelWorkflow(t.Context(), f.actor, f.run.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.wg.Wait()
-	w, steps, err := service.WorkflowRun(t.Context(), f.actor, f.run.ID)
+	w, steps, err := f.svc.WorkflowRun(t.Context(), f.actor, f.run.ID)
 	if err != nil || w.State != model.WorkflowCancelled || w.Generation != 1 || len(steps) != 1 || steps[0].State != model.StepFailed {
 		t.Fatalf("cancelled run = %+v, steps = %+v, %v", w, steps, err)
 	}
@@ -373,7 +380,7 @@ func TestCancelAfterRunnerCrash(t *testing.T) {
 
 func TestScriptFailureDoesNotRestart(t *testing.T) {
 	f := newRecoveryTest(t, `export async function run() { throw new Error("EOF"); }`, 0)
-	r := recoveryRunner(t)
+	r := f.runner(t)
 	r.Start(f.run.ID)
 	w, _ := f.wait(t, func(w model.Workflow, _ []model.WorkflowStep) bool { return w.State == model.WorkflowFailed })
 	if w.Generation != 1 || !strings.Contains(w.Error, "EOF") {

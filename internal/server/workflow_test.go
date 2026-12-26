@@ -14,7 +14,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
-	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/server/workflow"
 	"github.com/austiecodes/solax/internal/workflowrunner"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -114,12 +113,14 @@ func TestWorkflowFanOutSurvivesRestart(t *testing.T) {
 		ts, _ := r.client.Tasks(ctx, 10)
 		return len(ts) == 2
 	})
-	service.StopWorkflow(w.ID)
+	r.app.Runner.Stop(w.ID)
 	time.Sleep(50 * time.Millisecond)
-	next := workflow.New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	next := workflow.New(r.app.Service, r.app.Store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(next.Close)
-	service.CheckWorkflow = next.Check
-	service.RunWorkflow, service.StopWorkflow, service.WakeWorkflow = next.Start, next.Stop, next.Wake
+	hooks := r.app.Service.Hooks()
+	hooks.CheckWorkflow = next.Check
+	hooks.RunWorkflow, hooks.StopWorkflow, hooks.WakeWorkflow = next.Start, next.Stop, next.Wake
+	r.app.Service.SetHooks(hooks)
 	if err := next.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}

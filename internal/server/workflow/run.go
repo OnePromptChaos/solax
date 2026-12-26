@@ -30,7 +30,7 @@ type run struct {
 
 func (rn *run) exec(ctx context.Context) {
 	defer rn.r.done(rn.id)
-	w, err := model.Read.GetWorkflow(ctx, rn.id)
+	w, err := rn.r.store.Read.GetWorkflow(ctx, rn.id)
 	if err != nil {
 		if ctx.Err() == nil {
 			rn.r.log.Error("workflow: load", "workflow", rn.id, "err", err)
@@ -96,7 +96,7 @@ func lostRunner(err error) bool {
 }
 
 func (rn *run) begin(ctx context.Context, expected int64) bool {
-	w, err := service.BeginExecution(ctx, rn.id, expected)
+	w, err := rn.r.svc.BeginExecution(ctx, rn.id, expected)
 	if err != nil {
 		if !errors.Is(err, service.ErrStaleExecution) {
 			if rn.w.Generation > 0 {
@@ -124,7 +124,7 @@ func (rn *run) finish(ctx context.Context, result json.RawMessage, err error) {
 	if errors.Is(err, service.ErrStaleExecution) {
 		return
 	}
-	err = service.FinishWorkflow(context.WithoutCancel(ctx), rn.w.Generation, rn.id, result, err)
+	err = rn.r.svc.FinishWorkflow(context.WithoutCancel(ctx), rn.w.Generation, rn.id, result, err)
 	if err != nil && !errors.Is(err, service.ErrStaleExecution) {
 		rn.r.log.Error("workflow: finish", "workflow", rn.id, "err", err)
 	}

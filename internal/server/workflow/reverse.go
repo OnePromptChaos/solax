@@ -68,7 +68,7 @@ func (rn *run) reverse(ctx context.Context, m acprpc.Message) (any, *acprpc.Erro
 }
 
 func (rn *run) release(ctx context.Context, key string) (int64, error) {
-	order, err := service.ReleaseStep(ctx, rn.w.Generation, rn.id, key)
+	order, err := rn.r.svc.ReleaseStep(ctx, rn.w.Generation, rn.id, key)
 	if err != nil && ctx.Err() == nil {
 		rn.cancel(fmt.Errorf("workflow %s: release step %q: %w", rn.id, key, err))
 	}
@@ -117,7 +117,7 @@ func (rn *run) operation(ctx context.Context, m acprpc.Message) (any, error) {
 		}
 		var result workflowrpc.BotsResult
 		err := rn.readStep(ctx, p.Step, "bots", nil, &result.Bots, func() (any, error) {
-			views, err := service.Bots(ctx, service.WorkflowActor(rn.w))
+			views, err := rn.r.svc.Bots(ctx, service.WorkflowActor(rn.w))
 			if err != nil {
 				return nil, err
 			}
@@ -144,7 +144,7 @@ func (rn *run) operation(ctx context.Context, m acprpc.Message) (any, error) {
 		}
 		var result workflowrpc.RecallResult
 		err := rn.readStep(ctx, p.Step, "recall", []any{p.Type, p.ID}, &result.Object, func() (any, error) {
-			return service.Recall(ctx, service.WorkflowActor(rn.w), p.Type, p.ID)
+			return rn.r.svc.Recall(ctx, service.WorkflowActor(rn.w), p.Type, p.ID)
 		})
 		if err == nil {
 			result.Order, err = rn.release(ctx, p.Key)
@@ -179,7 +179,7 @@ func (rn *run) claim(ctx context.Context, step workflowrpc.Step, kind, digest st
 	if strings.TrimSpace(step.Key) == "" || step.Seq < 1 {
 		return model.WorkflowStep{}, fmt.Errorf("%w: expected a stepKey and a positive seq", errs.ErrInvalid)
 	}
-	st, err := model.Read.GetStep(ctx, rn.id, step.Key)
+	st, err := rn.r.store.Read.GetStep(ctx, rn.id, step.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		want := model.WorkflowStep{
 			WorkflowID: rn.id, Key: step.Key, Seq: step.Seq, Kind: kind, Fingerprint: digest,
@@ -195,13 +195,13 @@ func (rn *run) claim(ctx context.Context, step workflowrpc.Step, kind, digest st
 		if errors.Is(err, errs.ErrNotFound) || errors.Is(err, errs.ErrForbidden) || errors.Is(err, errs.ErrConflict) {
 			msg, _ := json.Marshal(err.Error())
 			want.State, want.OutputJSON = model.StepFailed, string(msg)
-			err = service.RecordStep(ctx, rn.w.Generation, want)
+			err = rn.r.svc.RecordStep(ctx, rn.w.Generation, want)
 		}
 		if err != nil && !errors.Is(err, errs.ErrConflict) {
 			return st, err
 		}
 		createErr := err
-		st, err = model.Read.GetStep(ctx, rn.id, step.Key)
+		st, err = rn.r.store.Read.GetStep(ctx, rn.id, step.Key)
 		if errors.Is(err, sql.ErrNoRows) && createErr != nil {
 			return st, createErr
 		}
@@ -250,7 +250,7 @@ func (rn *run) readStep(ctx context.Context, step workflowrpc.Step, kind string,
 			return err
 		}
 		st.State, st.OutputJSON = model.StepDone, string(b)
-		return service.RecordStep(ctx, rn.w.Generation, st)
+		return rn.r.svc.RecordStep(ctx, rn.w.Generation, st)
 	})
 	if err != nil {
 		return err
@@ -271,7 +271,7 @@ func (rn *run) startTask(ctx context.Context, step workflowrpc.Step, kind string
 			}
 		}
 		return rn.waitFor(ctx, func() (bool, error) {
-			err := service.StartTaskStep(ctx, rn.w.Generation, st, in)
+			err := rn.r.svc.StartTaskStep(ctx, rn.w.Generation, st, in)
 			if errors.Is(err, service.ErrTaskSlotsFull) {
 				return false, nil
 			}
@@ -288,7 +288,7 @@ func (rn *run) startTask(ctx context.Context, step workflowrpc.Step, kind string
 }
 
 func (rn *run) reuseTask(ctx context.Context, st model.WorkflowStep) (bool, error) {
-	old, err := model.Read.GetStep(ctx, rn.w.ResumeFrom, st.Key)
+	old, err := rn.r.store.Read.GetStep(ctx, rn.w.ResumeFrom, st.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -310,7 +310,7 @@ func (rn *run) reuseTask(ctx context.Context, st model.WorkflowStep) (bool, erro
 	}
 	old.WorkflowID, old.Seq, old.ReleaseOrder = rn.id, st.Seq, 0
 	old.Phase, old.Label, old.Loop, old.Round, old.MaxRounds = st.Phase, st.Label, st.Loop, st.Round, st.MaxRounds
-	return true, service.RecordStep(ctx, rn.w.Generation, old)
+	return true, rn.r.svc.RecordStep(ctx, rn.w.Generation, old)
 }
 
 func (rn *run) taskBinding(st model.WorkflowStep) error {
@@ -327,7 +327,7 @@ func (rn *run) taskBinding(st model.WorkflowStep) error {
 }
 
 func (rn *run) awaitTask(ctx context.Context, key string) (any, error) {
-	st, err := model.Read.GetStep(ctx, rn.id, key)
+	st, err := rn.r.store.Read.GetStep(ctx, rn.id, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: unknown stepKey %q", errs.ErrInvalid, key)
 	}
@@ -352,7 +352,7 @@ func (rn *run) waitOutput(ctx context.Context, st model.WorkflowStep, target any
 	if st.State == model.StepPending {
 		err := rn.waitFor(ctx, func() (bool, error) {
 			var err error
-			st, err = model.Read.GetStep(ctx, rn.id, st.Key)
+			st, err = rn.r.store.Read.GetStep(ctx, rn.id, st.Key)
 			return st.State != model.StepPending, err
 		})
 		if err != nil {
@@ -373,7 +373,7 @@ func (rn *run) sleepStep(ctx context.Context, p workflowrpc.SleepRequest) error 
 		d := time.Duration(min(p.MS, float64(maxWall.Milliseconds()))) * time.Millisecond
 		st.State = model.StepPending
 		st.WakeAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Millisecond).Add(d), Valid: true}
-		return service.RecordStep(ctx, rn.w.Generation, st)
+		return rn.r.svc.RecordStep(ctx, rn.w.Generation, st)
 	})
 	if err != nil || st.State == model.StepDone {
 		return err
@@ -388,9 +388,9 @@ func (rn *run) sleepStep(ctx context.Context, p workflowrpc.SleepRequest) error 
 		return context.Cause(ctx)
 	case <-timer.C:
 	}
-	err = service.CompleteSleep(ctx, rn.w.Generation, st)
+	err = rn.r.svc.CompleteSleep(ctx, rn.w.Generation, st)
 	if errors.Is(err, errs.ErrConflict) {
-		old, readErr := model.Read.GetStep(ctx, rn.id, st.Key)
+		old, readErr := rn.r.store.Read.GetStep(ctx, rn.id, st.Key)
 		if readErr == nil && old.State == model.StepDone {
 			return nil
 		}
@@ -426,7 +426,7 @@ func (rn *run) askStep(ctx context.Context, p acp.CreateElicitationRequestFormSe
 		return nil, fmt.Errorf("%w: invalid text or required fields in requestedSchema", errs.ErrInvalid)
 	}
 	st, err := rn.claim(ctx, step, "ask", stepDigest("ask", q.Prompt, q.Options), func(st model.WorkflowStep) error {
-		return service.StepAsk(ctx, rn.w.Generation, st, q)
+		return rn.r.svc.StepAsk(ctx, rn.w.Generation, st, q)
 	})
 	if err != nil {
 		return nil, err

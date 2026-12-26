@@ -3,26 +3,159 @@ package service
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
+	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/model"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-var (
-	Now              = time.Now
-	SendInterrupt    = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
-	CloseSession     = func(ctx context.Context, machineID, sessionID string) error { return errs.ErrUnavailable }
-	SetSessionConfig = func(ctx context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+type Event struct {
+	Name          string
+	Task          *protocol.Task
+	Workflow      *protocol.Workflow
+	SessionInputs *protocol.SessionInputsNote
+	Runtime       *RuntimeEvent
+	SessionConfig *SessionConfigNote
+}
+
+type Hooks struct {
+	Publish       func(ctx context.Context, ownerID string, ev Event)
+	Wake          func()
+	CheckWorkflow func(ctx context.Context, source string) (protocol.WorkflowMeta, error)
+	RunWorkflow   func(id string)
+	StopWorkflow  func(id string)
+	WakeWorkflow  func(id string)
+}
+
+type Service struct {
+	store *model.Store
+	auth  *auth.Auth
+	hub   *hub.Hub
+
+	mu    sync.RWMutex
+	now   func() time.Time
+	hooks Hooks
+}
+
+func New(store *model.Store, authenticator *auth.Auth, h *hub.Hub) *Service {
+	return &Service{
+		store: store,
+		auth:  authenticator,
+		hub:   h,
+		now:   time.Now,
+	}
+}
+
+func (s *Service) SetHooks(h Hooks) {
+	s.mu.Lock()
+	s.hooks = h
+	s.mu.Unlock()
+}
+
+func (s *Service) Hooks() Hooks {
+	s.mu.RLock()
+	h := s.hooks
+	s.mu.RUnlock()
+	return h
+}
+
+func (s *Service) SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	s.mu.Lock()
+	s.now = now
+	s.mu.Unlock()
+}
+
+func (s *Service) Now() time.Time {
+	s.mu.RLock()
+	fn := s.now
+	s.mu.RUnlock()
+	return fn()
+}
+
+func (s *Service) clock() time.Time { return s.Now().UTC().Truncate(time.Millisecond) }
+
+func (s *Service) publish(ctx context.Context, ownerID string, ev Event) {
+	if fn := s.Hooks().Publish; fn != nil {
+		fn(ctx, ownerID, ev)
+	}
+}
+
+func (s *Service) wake() {
+	if fn := s.Hooks().Wake; fn != nil {
+		fn()
+	}
+}
+
+func (s *Service) checkWorkflow(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
+	if fn := s.Hooks().CheckWorkflow; fn != nil {
+		return fn(ctx, source)
+	}
+	return protocol.WorkflowMeta{}, errs.ErrUnavailable
+}
+
+func (s *Service) runWorkflow(id string) {
+	if fn := s.Hooks().RunWorkflow; fn != nil {
+		fn(id)
+	}
+}
+
+func (s *Service) stopWorkflow(id string) {
+	if fn := s.Hooks().StopWorkflow; fn != nil {
+		fn(id)
+	}
+}
+
+func (s *Service) wakeWorkflow(id string) {
+	if fn := s.Hooks().WakeWorkflow; fn != nil {
+		fn(id)
+	}
+}
+
+func (s *Service) issueToken(ctx context.Context, r model.TokenRequest) (string, error) {
+	if s.auth == nil {
+		return "", nil
+	}
+	return s.auth.IssueToken(ctx, r)
+}
+
+func (s *Service) online(machineID string) bool {
+	return s.hub != nil && s.hub.Online(machineID)
+}
+
+func (s *Service) disconnect(machineID string) {
+	if s.hub != nil {
+		s.hub.Disconnect(machineID)
+	}
+}
+
+func (s *Service) sendInterrupt(ctx context.Context, machineID, sessionID string) error {
+	if s.hub == nil {
+		return errs.ErrUnavailable
+	}
+	return s.hub.Cancel(ctx, machineID, sessionID)
+}
+
+func (s *Service) closeSession(ctx context.Context, machineID, sessionID string) error {
+	if s.hub == nil {
+		return errs.ErrUnavailable
+	}
+	return s.hub.CloseSession(ctx, machineID, sessionID)
+}
+
+func (s *Service) setSessionConfig(ctx context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+	if s.hub == nil {
 		return nil, errs.ErrUnavailable
 	}
-	Online     = func(machineID string) bool { return false }
-	Disconnect = func(machineID string) {}
-	Publish    = func(ctx context.Context, ownerID, event string, payload any) {}
-	IssueToken = func(ctx context.Context, r model.TokenRequest) (string, error) { return "", nil }
-	Wake       = func() {}
-)
+	return s.hub.SetConfigOption(ctx, machineID, sessionID, configID, value)
+}
 
 func requireManager(a model.Actor) error {
 	if a.Kind != model.AuthorHuman && !a.Kind.CanDelegate() && a.Kind != model.AuthorWorkflow {
@@ -51,8 +184,6 @@ func owned(a model.Actor, owner string) error {
 	}
 	return nil
 }
-
-func clock() time.Time { return Now().UTC().Truncate(time.Millisecond) }
 
 const (
 	PushBots            = "bots.changed"

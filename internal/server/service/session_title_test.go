@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,22 +15,17 @@ import (
 
 func TestSessionInfoUpdatePersistsTaskTitle(t *testing.T) {
 	ctx := t.Context()
-	is(t, model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")), nil)
-	t.Cleanup(func() { model.Close() })
-
-	o, err := service.InitOwner(ctx)
-	is(t, err, nil)
-	e := &env{owner: o, human: model.Actor{Kind: model.AuthorHuman, OwnerID: o.ID, ID: "client"}}
+	e := newEnv(t)
 	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
-	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
+	p, err := e.svc.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
 	is(t, err, nil)
 
-	pubID, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: p.Name})
+	pubID, err := e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: p.Name})
 	is(t, err, nil)
-	_, err = service.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: pubID, Text: "hello!", IdempotencyKey: "k1"})
+	_, err = e.svc.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: pubID, Text: "hello!", IdempotencyKey: "k1"})
 	is(t, err, nil)
 	taskID := strings.TrimPrefix(pubID, "task/")
-	taskBefore, err := service.Task(ctx, e.human, taskID)
+	taskBefore, err := e.svc.Task(ctx, e.human, taskID)
 	is(t, err, nil)
 	if taskBefore.Title != "hello!" {
 		t.Fatalf("initial title = %q, want hello!", taskBefore.Title)
@@ -39,11 +33,11 @@ func TestSessionInfoUpdatePersistsTaskTitle(t *testing.T) {
 
 	var mu sync.Mutex
 	var pushedTasks []protocol.Task
-	stub(t, &service.Publish, func(_ context.Context, _ string, event string, payload any) {
-		if event == service.PushTask {
-			if j, ok := payload.(protocol.Task); ok {
+	e.withHooks(t, func(h *service.Hooks) {
+		h.Publish = func(_ context.Context, _ string, ev service.Event) {
+			if ev.Name == service.PushTask && ev.Task != nil {
 				mu.Lock()
-				pushedTasks = append(pushedTasks, j)
+				pushedTasks = append(pushedTasks, *ev.Task)
 				mu.Unlock()
 			}
 		}
@@ -54,7 +48,7 @@ func TestSessionInfoUpdatePersistsTaskTitle(t *testing.T) {
 		ev := protocol.NewEvent("", update)
 		ev.SessionID = acp.SessionID(sessionID)
 		ev.Seq = seq
-		is(t, service.SessionEvent(ctx, m.ID, ev), nil)
+		is(t, e.svc.SessionEvent(ctx, m.ID, ev), nil)
 	}
 
 	emit(taskBefore.SessionID, 1, protocol.Running(protocol.CauseInput))
@@ -64,14 +58,14 @@ func TestSessionInfoUpdatePersistsTaskTitle(t *testing.T) {
 	pushedTasks = nil
 	mu.Unlock()
 	emit(taskBefore.SessionID, 3, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("   \n\t ")})
-	got, err := service.Task(ctx, e.human, taskBefore.ID)
+	got, err := e.svc.Task(ctx, e.human, taskBefore.ID)
 	is(t, err, nil)
 	if got.Title != "hello!" || len(pushedTasks) != 0 {
 		t.Fatalf("blank title changed task: title=%q pushes=%d", got.Title, len(pushedTasks))
 	}
 
 	emit(taskBefore.SessionID, 4, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("  Auto   Session\nTitle  ")})
-	got, err = service.Task(ctx, e.human, taskBefore.ID)
+	got, err = e.svc.Task(ctx, e.human, taskBefore.ID)
 	is(t, err, nil)
 	if got.Title != "Auto Session Title" || got.State != model.TaskDone {
 		t.Fatalf("task after title update = %+v, want title %q state done", got, "Auto Session Title")
@@ -93,20 +87,20 @@ func TestLateTitleUpdateAfterDelegateDoneDoesNotRepeatReport(t *testing.T) {
 	ctx := t.Context()
 	p := newProjectParent(t)
 
-	childPubID, err := service.NewACPSession(ctx, p.delegate, protocol.ACPSetup{Kind: "task", Bot: "reviewer"})
+	childPubID, err := p.svc.NewACPSession(ctx, p.delegate, protocol.ACPSetup{Kind: "task", Bot: "reviewer"})
 	is(t, err, nil)
-	_, err = service.PromptACP(ctx, p.delegate, service.ACPPrompt{SessionID: childPubID, Text: "child prompt", IdempotencyKey: "c1"})
+	_, err = p.svc.PromptACP(ctx, p.delegate, service.ACPPrompt{SessionID: childPubID, Text: "child prompt", IdempotencyKey: "c1"})
 	is(t, err, nil)
-	childTask, err := service.Task(ctx, p.human, strings.TrimPrefix(childPubID, "task/"))
+	childTask, err := p.svc.Task(ctx, p.human, strings.TrimPrefix(childPubID, "task/"))
 	is(t, err, nil)
 
 	p.emit(t, p.root, 2, protocol.EndTurn("waiting", nil))
-	deliverInput(t, childTask)
+	p.deliverInput(t, childTask)
 	p.emit(t, childTask, 1, protocol.Running(protocol.CauseInput))
 	p.emit(t, childTask, 2, protocol.EndTurn("child done", nil))
 	p.checkReports(t, childPubID, "child done")
 
-	pendingBefore, err := model.Read.ListPendingInputs(ctx, p.root.SessionID)
+	pendingBefore, err := p.store.Read.ListPendingInputs(ctx, p.root.SessionID)
 	is(t, err, nil)
 	if len(pendingBefore) != 1 {
 		t.Fatalf("pending parent inputs after done = %d, want 1", len(pendingBefore))
@@ -114,12 +108,12 @@ func TestLateTitleUpdateAfterDelegateDoneDoesNotRepeatReport(t *testing.T) {
 
 	p.emit(t, childTask, 3, acp.SessionUpdateSessionInfoUpdate{Title: optional.Of("Child Auto Title")})
 	p.checkReports(t, childPubID, "child done")
-	pendingAfter, err := model.Read.ListPendingInputs(ctx, p.root.SessionID)
+	pendingAfter, err := p.store.Read.ListPendingInputs(ctx, p.root.SessionID)
 	is(t, err, nil)
 	if len(pendingAfter) != 1 {
 		t.Fatalf("pending parent inputs grew to %d after late title update", len(pendingAfter))
 	}
-	updatedChild, err := service.Task(ctx, p.human, childTask.ID)
+	updatedChild, err := p.svc.Task(ctx, p.human, childTask.ID)
 	is(t, err, nil)
 	if updatedChild.Title != "Child Auto Title" {
 		t.Fatalf("child title = %q, want %q", updatedChild.Title, "Child Auto Title")

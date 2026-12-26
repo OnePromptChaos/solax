@@ -40,15 +40,16 @@ func useTestServer(t *testing.T, handler http.Handler, token string) *client.Cli
 	return client.New(srv.URL, token)
 }
 
-func cliServer(t *testing.T) *client.Client {
+func cliServer(t *testing.T) (*client.Client, *server.App) {
 	t.Helper()
 	ctx := t.Context()
 	gin.SetMode(gin.TestMode)
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { model.Close() })
-	app := server.New([]byte("test-secret"), slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { store.Close() })
+	app := server.New(store, []byte("test-secret"), slog.New(slog.DiscardHandler))
 	t.Cleanup(app.Close)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		botChange := (r.Method == http.MethodPatch || r.Method == http.MethodDelete) && strings.HasPrefix(r.URL.Path, "/v1/bots/")
@@ -59,11 +60,11 @@ func cliServer(t *testing.T) *client.Client {
 		}
 		app.Handler.ServeHTTP(w, r)
 	})
-	owner, err := service.InitOwner(ctx)
+	owner, err := app.Service.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, owner.ID, "test")
+	token, _, err := app.Auth.CreateClient(ctx, owner.ID, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func cliServer(t *testing.T) *client.Client {
 			t.Fatal(err)
 		}
 	}
-	return c
+	return c, app
 }
 
 func runJSON[T any](t *testing.T, args ...string) T {
@@ -96,7 +97,7 @@ func runJSON[T any](t *testing.T, args ...string) T {
 }
 
 func TestTaskBotOnTwoMachines(t *testing.T) {
-	c := cliServer(t)
+	c, _ := cliServer(t)
 	if _, err := c.RegisterMachine(t.Context(), protocol.MachineEnrollment{Name: "linux", TokenHash: auth.Hash("linux")}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestTaskCommands(t *testing.T) {
 }
 
 func TestTaskSendRuntime(t *testing.T) {
-	c := cliServer(t)
+	c, _ := cliServer(t)
 	local, err := c.RegisterMachine(t.Context(), protocol.MachineEnrollment{Name: "linux", TokenHash: auth.Hash("linux")})
 	if err != nil {
 		t.Fatal(err)
@@ -202,14 +203,14 @@ func TestTaskSendRequiresOneTarget(t *testing.T) {
 }
 
 func TestProjectSessionDelegateTask(t *testing.T) {
-	c := cliServer(t)
+	c, app := cliServer(t)
 	ctx := t.Context()
 	parent := runJSON[protocol.Task](t, "task", "send", "planner", "plan")
-	owner, err := model.Read.GetDefaultOwner(ctx)
+	owner, err := app.Store.Read.GetDefaultOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := auth.IssueToken(ctx, model.TokenRequest{
+	token, err := app.Auth.IssueToken(ctx, model.TokenRequest{
 		Subject: model.SessionSubject(parent.TargetKind, parent.BotID, parent.MachineID, parent.Runtime),
 		OwnerID: owner, SessionID: parent.SessionID, Task: parent.ID, Delegate: true,
 	})
@@ -239,16 +240,16 @@ func TestProjectSessionDelegateTask(t *testing.T) {
 }
 
 func TestResumeProjectSession(t *testing.T) {
-	cliServer(t)
+	_, app := cliServer(t)
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
 	parent := runJSON[protocol.Task](t, "task", "send", "coder", "first")
-	owner, err := model.Read.GetDefaultOwner(ctx)
+	owner, err := app.Store.Read.GetDefaultOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Add(time.Second)
-	if err := model.Atomic(ctx, func(tx *model.Queries) error {
+	if err := app.Store.Atomic(ctx, func(tx *model.Queries) error {
 		for i := range 201 {
 			if err := tx.SaveTask(ctx, model.SaveTaskParams{
 				ID: fmt.Sprintf("tsk_%d", i), OwnerID: owner, TargetKind: parent.TargetKind,
@@ -318,17 +319,17 @@ func startStream(t *testing.T, ctx context.Context, input string, args ...string
 }
 
 func TestWatchOldAndNewRoots(t *testing.T) {
-	cliServer(t)
+	_, app := cliServer(t)
 	task := runJSON[protocol.Task](t, "task", "send", "coder", "before watch")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	owner, err := model.Read.GetDefaultOwner(ctx)
+	owner, err := app.Store.Read.GetDefaultOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	watch := startStream(t, ctx, "", "watch", "--json")
 	for ready := false; !ready; {
-		service.Publish(ctx, owner, service.PushProjects, nil)
+		app.Desktop.Publish(ctx, owner, service.Event{Name: service.PushProjects})
 		select {
 		case s := <-watch:
 			ready = strings.Contains(s, service.PushProjects)
@@ -366,17 +367,17 @@ func TestWatchOldAndNewRoots(t *testing.T) {
 	if strings.Join(prompts, ",") != "after watch,first,second" {
 		t.Fatalf("prompts = %q", prompts)
 	}
-	main, err := model.Read.GetTaskByNumber(ctx, owner, 2)
+	main, err := app.Store.Read.GetTaskByNumber(ctx, owner, 2)
 	if err != nil || main.ProjectID != task.ProjectID || main.RequestedBy != model.AuthorHuman || main.ParentSessionID != "" {
 		t.Fatalf("new session = %+v, %v", main, err)
 	}
-	planner, err := model.Read.GetBot(ctx, string(main.BotID))
+	planner, err := app.Store.Read.GetBot(ctx, string(main.BotID))
 	if err != nil || planner.Name != "planner" {
 		t.Fatalf("session bot = %+v, %v", planner, err)
 	}
 	reply := protocol.NewEvent("", protocol.AgentMessage("msg_reply", "received"))
 	reply.SessionID, reply.At, reply.Seq = acp.SessionID(main.SessionID), time.Now().UTC(), 1
-	if err := service.SessionEvent(ctx, planner.MachineID, reply); err != nil {
+	if err := app.Service.SessionEvent(ctx, planner.MachineID, reply); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"user_message", "user_message", "agent_message"} {

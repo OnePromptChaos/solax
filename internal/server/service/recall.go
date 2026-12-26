@@ -9,9 +9,9 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Object, error) {
+func (s *Service) Recall(ctx context.Context, a model.Actor, kind, id string) (protocol.Object, error) {
 	var obj protocol.Object
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		var err error
 		obj, err = recall(ctx, tx, a, kind, id)
 		return err

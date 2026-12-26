@@ -21,13 +21,13 @@ import (
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type rig struct {
+	app    *server.App
 	url    string
 	client *client.Client
 	fake   *agenttest.FakeRuntime
@@ -47,11 +47,12 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	t.Cleanup(cancel)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { model.Close() })
-	app := server.New([]byte("test-secret"), log)
+	t.Cleanup(func() { store.Close() })
+	app := server.New(store, []byte("test-secret"), log)
 	srv := httptest.NewServer(app.Handler)
 	t.Cleanup(func() {
 		srv.Close()
@@ -59,15 +60,15 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	})
 	app.Start(ctx, make(chan error, 4))
 
-	owner, err := service.InitOwner(ctx)
+	owner, err := app.Service.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, owner.ID, "test")
+	token, _, err := app.Auth.CreateClient(ctx, owner.ID, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{url: srv.URL, client: client.New(srv.URL, token), home: t.TempDir()}
+	r := &rig{app: app, url: srv.URL, client: client.New(srv.URL, token), home: t.TempDir()}
 
 	mtoken, _ := auth.NewToken(auth.PrefixMachine)
 	if _, err := r.client.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "mac", TokenHash: auth.Hash(mtoken)}); err != nil {
@@ -820,13 +821,13 @@ func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.Disconnect(id)
-	waitFor(t, "daemon disconnected", func() bool { return !service.Online(id) })
+	r.app.Hub.Disconnect(id)
+	waitFor(t, "daemon disconnected", func() bool { return !r.app.Hub.Online(id) })
 	waitFor(t, "daemon reconnected", func() bool {
-		m, err := model.Read.GetMachine(ctx, id)
-		return err == nil && m.Online && service.Online(id)
+		m, err := r.app.Store.Read.GetMachine(ctx, id)
+		return err == nil && m.Online && r.app.Hub.Online(id)
 	})
-	ses, err := model.Read.GetSession(ctx, task.SessionID)
+	ses, err := r.app.Store.Read.GetSession(ctx, task.SessionID)
 	if err != nil || !ses.Live || ses.State != protocol.SessionIdle {
 		t.Fatalf("session = %+v, %v", ses, err)
 	}

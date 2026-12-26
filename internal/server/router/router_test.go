@@ -7,16 +7,20 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/austiecodes/solax/internal/auth"
+	"github.com/austiecodes/solax/internal/daemon/conn"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/desktop"
+	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/router"
-	"github.com/austiecodes/solax/internal/server/service"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -30,22 +34,50 @@ func status(t *testing.T, err error) int {
 	return ce.Status
 }
 
+func connectDaemon(t *testing.T, srvURL string, app *server.App, machineID, machineToken string, info protocol.MachineInfo, handle conn.Handler) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	c := conn.New(srvURL, machineToken, func(context.Context) protocol.MachineInfo { return info }, nil)
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Run(ctx, handle)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if app.Hub.Online(machineID) {
+			if m, err := app.Store.Read.GetMachine(context.Background(), machineID); err == nil && m.Online {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("daemon %s did not come online", machineID)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestTopologyOverHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
-		t.Fatal(err)
-	}
-	defer model.Close()
-	auth.SetSecret([]byte("secret"))
-	srv := httptest.NewServer(router.New(http.NotFoundHandler(), desktop.New()))
-	defer srv.Close()
-
-	owner, err := service.InitOwner(ctx)
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, "", "test")
+	defer store.Close()
+	app := server.New(store, []byte("secret"), nil)
+	defer app.Close()
+	srv := httptest.NewServer(app.Handler)
+	defer srv.Close()
+
+	owner, err := app.Service.InitOwner(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := app.Auth.CreateClient(ctx, "", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +94,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if err != nil || reg.State != protocol.MachineApproved {
 		t.Fatalf("register = %+v, %v", reg, err)
 	}
-	cl, err := auth.Verify(ctx, machineToken)
+	cl, err := app.Auth.Verify(ctx, machineToken)
 	if err != nil || cl.Kind != auth.KindMachine || cl.Subject != reg.MachineID {
 		t.Fatalf("machine claims = %+v, %v", cl, err)
 	}
@@ -75,39 +107,42 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if err != nil || enr.State != protocol.MachinePending || enr.PairCode == "" {
 		t.Fatalf("enroll = %+v, %v", enr, err)
 	}
-	if _, err := auth.Verify(ctx, otherToken); !errors.Is(err, errs.ErrForbidden) {
+	if _, err := app.Auth.Verify(ctx, otherToken); !errors.Is(err, errs.ErrForbidden) {
 		t.Fatalf("pending machine verify = %v", err)
 	}
 	if _, err := c.ApproveMachine(ctx, enr.PairCode); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := service.MachineConnected(ctx, reg.MachineID, protocol.MachineInfo{Runtimes: []protocol.RuntimeProbe{
-		{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}}}); err != nil {
-		t.Fatal(err)
-	}
-	previousDirectories := service.ListDirectories
-	previousReadFile := service.ReadFile
-	previousGitStatus := service.GitStatus
-	previousGitDiff := service.GitDiff
-	service.ListDirectories = func(context.Context, string, protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-		return protocol.DirectoryList{Entries: []protocol.DirectoryEntry{{Name: "solax", IsDirectory: true}, {Name: "orca", IsDirectory: true}}}, nil
-	}
-	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
-		return protocol.FileReadResult{AbsolutePath: "/home/user/README.md", Kind: "text", Content: "hello", NextOffset: 0}, nil
-	}
-	service.GitStatus = func(context.Context, string, protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
-		return protocol.GitStatusResult{IsRepo: true, Root: "/home/user/codes/solax", Branch: "main", Changes: []protocol.GitFileChange{{Path: "README.md", Status: "M", Additions: 2, Deletions: 1}}}, nil
-	}
-	service.GitDiff = func(context.Context, string, protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
-		return protocol.GitDiffResult{Root: "/home/user/codes/solax", File: "README.md", Additions: 2, Deletions: 1, Diff: "@@ -1 +1,2 @@\n-old\n+new\n+more\n"}, nil
-	}
-	defer func() {
-		service.ListDirectories = previousDirectories
-		service.ReadFile = previousReadFile
-		service.GitStatus = previousGitStatus
-		service.GitDiff = previousGitDiff
-	}()
+	var mu sync.Mutex
+	denyRead := false
+	connectDaemon(t, srv.URL, app, reg.MachineID, machineToken, protocol.MachineInfo{
+		MachineID: reg.MachineID,
+		Home:      "/home/user",
+		Runtimes:  []protocol.RuntimeProbe{{Kind: protocol.KindClaude, OK: true}, {Kind: protocol.KindCodex, OK: true}},
+	}, func(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+		switch msg.Method {
+		case acp.AgentMethodsSessionList:
+			return acp.ListSessionsResponse{}, nil
+		case daemonrpc.ListDirectories:
+			return protocol.DirectoryList{Entries: []protocol.DirectoryEntry{{Name: "solax", IsDirectory: true}, {Name: "orca", IsDirectory: true}}}, nil
+		case daemonrpc.ReadFile:
+			mu.Lock()
+			deny := denyRead
+			mu.Unlock()
+			if deny {
+				return nil, &acprpc.Error{Code: daemonrpc.ReadFilePermissionDenied, Message: "permission denied"}
+			}
+			return protocol.FileReadResult{AbsolutePath: "/home/user/README.md", Kind: "text", Content: "hello", NextOffset: 0}, nil
+		case daemonrpc.GitStatus:
+			return protocol.GitStatusResult{IsRepo: true, Root: "/home/user/codes/solax", Branch: "main", Changes: []protocol.GitFileChange{{Path: "README.md", Status: "M", Additions: 2, Deletions: 1}}}, nil
+		case daemonrpc.GitDiff:
+			return protocol.GitDiffResult{Root: "/home/user/codes/solax", File: "README.md", Additions: 2, Deletions: 1, Diff: "@@ -1 +1,2 @@\n-old\n+new\n+more\n"}, nil
+		default:
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+		}
+	})
+
 	if dirs, err := c.MachineDirectories(ctx, reg.MachineID, protocol.DirectoryRequest{Path: "~/codes"}); err != nil || len(dirs.Entries) != 2 || dirs.Entries[0].Name != "solax" || dirs.Entries[1].Name != "orca" {
 		t.Fatalf("machine directories = %+v, %v", dirs, err)
 	}
@@ -120,9 +155,9 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if diff, err := c.MachineGitDiff(ctx, reg.MachineID, protocol.GitDiffRequest{Path: "~/codes/solax", File: "README.md"}); err != nil || diff.Additions != 2 || diff.Deletions != 1 {
 		t.Fatalf("machine git diff = %+v, %v", diff, err)
 	}
-	service.ReadFile = func(context.Context, string, protocol.FileReadRequest) (protocol.FileReadResult, error) {
-		return protocol.FileReadResult{}, errs.ErrForbidden
-	}
+	mu.Lock()
+	denyRead = true
+	mu.Unlock()
 	if _, err := c.MachineFile(ctx, reg.MachineID, protocol.FileReadRequest{Path: "~/secret"}); status(t, err) != http.StatusForbidden {
 		t.Fatalf("permission error = %v", err)
 	}
@@ -165,7 +200,7 @@ func TestTopologyOverHTTP(t *testing.T) {
 		t.Fatalf("unsupported object type: %v", err)
 	}
 
-	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, Subject: bots[0].ID, Task: "tsk_1"})
+	agentToken, err := app.Auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, Subject: bots[0].ID, Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,15 +237,15 @@ func TestTopologyOverHTTP(t *testing.T) {
 	if err := c.RevokeMachine(ctx, reg.MachineID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := auth.Verify(ctx, machineToken); !errors.Is(err, errs.ErrForbidden) {
+	if _, err := app.Auth.Verify(ctx, machineToken); !errors.Is(err, errs.ErrForbidden) {
 		t.Fatalf("revoked machine verify = %v", err)
 	}
 
-	list, err := auth.ListClients(ctx, "")
+	list, err := app.Auth.ListClients(ctx, "")
 	if err != nil || len(list) != 1 || list[0].LastUsed.IsZero() {
 		t.Fatalf("clients = %+v, %v", list, err)
 	}
-	if err := auth.RevokeClient(ctx, list[0].ID); err != nil {
+	if err := app.Auth.RevokeClient(ctx, list[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if code := status(t, c.Ping(ctx)); code != http.StatusUnauthorized {

@@ -20,6 +20,8 @@ import (
 )
 
 type connection struct {
+	svc     *service.Service
+	store   *model.Store
 	ctx     context.Context
 	stop    context.CancelFunc
 	actor   model.Actor
@@ -46,7 +48,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
 	}
 	if c.actor.Kind == model.AuthorDelegate {
-		parent, err := service.DelegationParent(ctx, model.Read, c.actor)
+		parent, err := c.svc.DelegationParent(ctx, c.actor)
 		if err != nil || parent != c.parent {
 			return nil, rpcError("", errs.ErrForbidden)
 		}
@@ -60,7 +62,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if err != nil {
 			return nil, invalid("Invalid session/list parameters")
 		}
-		res, err := listSessionRoots(ctx, c.actor.OwnerID, c.parent, req)
+		res, err := listSessionRoots(ctx, c.store, c.actor.OwnerID, c.parent, req)
 		return res, rpcError("", err)
 	case acp.AgentMethodsSessionNew:
 		req, err := acp.Decode[acp.NewSessionRequest](m.Params)
@@ -71,7 +73,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if !extension(req.Meta, protocol.ACPSetupKey, &setup) {
 			return nil, invalid("Invalid session setup")
 		}
-		id, err := service.NewACPSession(ctx, c.actor, setup)
+		id, err := c.svc.NewACPSession(ctx, c.actor, setup)
 		if err != nil {
 			return nil, rpcError("", err)
 		}
@@ -198,7 +200,7 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 			if c.parent != "" {
 				return nil, invalid("Watch requires a client token")
 			}
-			rows, err := model.Read.SnapshotPublicWatermarks(c.ctx, c.actor.OwnerID)
+			rows, err := c.store.Read.SnapshotPublicWatermarks(c.ctx, c.actor.OwnerID)
 			if err != nil {
 				return nil, rpcError("", err)
 			}

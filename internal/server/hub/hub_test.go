@@ -21,7 +21,7 @@ import (
 func TestConcurrentCalls(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	h := New(nil)
+	h := New(nil, nil)
 	ready := make(chan *conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, acceptOptions)

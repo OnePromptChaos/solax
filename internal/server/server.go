@@ -37,86 +37,91 @@ func RecoverInit(ctx context.Context, cfg Config, clientName string) (string, er
 }
 
 func initClient(ctx context.Context, cfg Config, clientName string, recoverOwner bool) (string, error) {
-	if err := model.Open(ctx, cfg.DBPath); err != nil {
+	store, err := model.Open(ctx, cfg.DBPath)
+	if err != nil {
 		return "", err
 	}
-	defer model.Close()
-	owner, err := service.InitOwner(ctx)
+	defer store.Close()
+	a := auth.New(store, cfg.Secret)
+	svc := service.New(store, a, nil)
+	owner, err := svc.InitOwner(ctx)
 	if err != nil && !(recoverOwner && errors.Is(err, errs.ErrConflict)) {
 		return "", err
 	}
-	token, _, err := auth.CreateClient(ctx, owner.ID, clientName)
+	token, _, err := a.CreateClient(ctx, owner.ID, clientName)
 	return token, err
 }
 
 type App struct {
 	Handler http.Handler
-	desktop *desktop.Server
-	hub     *hub.Hub
+	Store   *model.Store
+	Auth    *auth.Auth
+	Service *service.Service
+	Hub     *hub.Hub
+	Desktop *desktop.Server
+	Runner  *workflow.Runner
 	loop    *delivery.Loop
-	runner  *workflow.Runner
 	log     *slog.Logger
 }
 
-func New(secret []byte, log *slog.Logger) *App {
-	auth.SetSecret(secret)
-	h := hub.New(log)
-	d := desktop.New()
-	loop := delivery.New(h, log)
+func New(store *model.Store, secret []byte, log *slog.Logger) *App {
+	authenticator := auth.New(store, secret)
+	h := hub.New(authenticator, log)
+	svc := service.New(store, authenticator, h)
+	d := desktop.New(svc, store)
+	loop := delivery.New(svc, h, log)
+	runner := workflow.New(svc, store, log)
 
-	service.SendInterrupt, service.CloseSession = h.Cancel, h.CloseSession
-	service.SetSessionConfig = h.SetConfigOption
-	service.GetRuntimeConfigs = h.GetRuntimeConfigs
-	service.UpdateRuntimeConfig = h.UpdateRuntimeConfig
-	service.ListDirectories = h.ListDirectories
-	service.ReadFile = h.ReadFile
-	service.GitStatus = h.GitStatus
-	service.GitDiff = h.GitDiff
-	service.LSPDefinition = h.LSPDefinition
-	service.LSPReferences = h.LSPReferences
-	service.LSPImplementation = h.LSPImplementation
-	service.LSPHover = h.LSPHover
-	service.LSPSymbols = h.LSPSymbols
-	service.LSPDiagnostics = h.LSPDiagnostics
-	service.Online, service.Disconnect = h.Online, h.Disconnect
-	service.Publish = d.Publish
-	service.IssueToken = auth.IssueToken
-	service.Wake = loop.Kick
-
-	runner := workflow.New(log)
-	service.CheckWorkflow = runner.Check
-	service.RunWorkflow, service.StopWorkflow, service.WakeWorkflow = runner.Start, runner.Stop, runner.Wake
+	h.SetCallbacks(hub.Callbacks{
+		Connected:       svc.MachineConnected,
+		Disconnected:    svc.MachineDisconnected,
+		Heartbeat:       svc.Heartbeat,
+		SessionEvent:    svc.SessionEvent,
+		RuntimesChanged: svc.RuntimesChanged,
+	})
+	svc.SetHooks(service.Hooks{
+		Publish:       d.Publish,
+		Wake:          loop.Kick,
+		CheckWorkflow: runner.Check,
+		RunWorkflow:   runner.Start,
+		StopWorkflow:  runner.Stop,
+		WakeWorkflow:  runner.Wake,
+	})
 
 	return &App{
-		Handler: router.New(h, d),
-		desktop: d,
-		hub:     h,
+		Handler: router.New(authenticator, svc, h, d),
+		Store:   store,
+		Auth:    authenticator,
+		Service: svc,
+		Hub:     h,
+		Desktop: d,
+		Runner:  runner,
 		loop:    loop,
-		runner:  runner,
 		log:     log,
 	}
 }
 
 func (a *App) Close() {
-	a.desktop.Close()
-	a.hub.Close()
-	a.runner.Close()
+	a.Desktop.Close()
+	a.Hub.Close()
+	a.Runner.Close()
 }
 
 func (a *App) Start(ctx context.Context, errc chan<- error) {
 	go func() { errc <- a.loop.Run(ctx) }()
-	if err := a.runner.Resume(ctx); err != nil {
+	if err := a.Runner.Resume(ctx); err != nil {
 		a.log.Error("workflow: resume", "err", err)
 	}
 }
 
 func Serve(ctx context.Context, cfg Config, ln net.Listener, log *slog.Logger) error {
-	if err := model.Open(ctx, cfg.DBPath); err != nil {
+	store, err := model.Open(ctx, cfg.DBPath)
+	if err != nil {
 		ln.Close()
 		return err
 	}
-	defer model.Close()
-	app := New(cfg.Secret, log)
+	defer store.Close()
+	app := New(store, cfg.Secret, log)
 	srv := &http.Server{Handler: app.Handler, ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 4)
@@ -127,7 +132,7 @@ func Serve(ctx context.Context, cfg Config, ln net.Listener, log *slog.Logger) e
 			errc <- err
 		}
 	}()
-	var err error
+	err = nil
 	select {
 	case <-ctx.Done():
 	case err = <-errc:

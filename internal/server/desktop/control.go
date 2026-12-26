@@ -13,7 +13,7 @@ import (
 )
 
 func (c *connection) status(ctx context.Context, id string) (any, *acprpc.Error) {
-	n, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -34,14 +34,14 @@ func (c *connection) status(ctx context.Context, id string) (any, *acprpc.Error)
 func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error) {
 	var res acp.SessionOptionsResponse
 	if id == "" {
-		if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, ""); err != nil {
+		if opts, ok, err := c.svc.ACPSessionConfig(ctx, c.actor, ""); err != nil {
 			return nil, rpcError("", err)
 		} else if ok {
 			res.ConfigOptions = opts
 		}
 		return res, nil
 	}
-	n, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -51,7 +51,7 @@ func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error
 	var settings []protocol.Event
 	if n.RuntimeID != "" {
 		for _, kind := range []string{"config_option_update", "available_commands_update"} {
-			if e, err := model.Read.LastSessionEvent(ctx, n.RuntimeID, kind); err == nil {
+			if e, err := c.store.Read.LastSessionEvent(ctx, n.RuntimeID, kind); err == nil {
 				settings = append(settings, e.Event)
 			}
 		}
@@ -60,7 +60,7 @@ func (c *connection) options(ctx context.Context, id string) (any, *acprpc.Error
 	if commands != nil {
 		res.AvailableCommands = commands.AvailableCommands
 	}
-	if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
+	if opts, ok, err := c.svc.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
 		res.ConfigOptions = opts
 	} else if options != nil {
 		res.ConfigOptions = options.ConfigOptions
@@ -72,7 +72,7 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 	if c.parent != "" {
 		return nil, rpcError(id, errs.ErrForbidden)
 	}
-	n, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id)
 	if errors.Is(err, errs.ErrNotFound) {
 		n, err = c.draft(ctx, id)
 	}
@@ -82,7 +82,7 @@ func (c *connection) setConfigOption(ctx context.Context, id, configID, value st
 	if n.ReadOnly || n.Kind == "workflow" {
 		return nil, invalid("Only writable tasks support configuration options")
 	}
-	opts, err := service.SetACPSessionConfig(ctx, c.actor, id, configID, value)
+	opts, err := c.svc.SetACPSessionConfig(ctx, c.actor, id, configID, value)
 	if err != nil {
 		return nil, rpcError(id, err)
 	}
@@ -103,7 +103,7 @@ func (c *connection) prompt(ctx context.Context, in service.ACPPrompt) (any, *ac
 		t.mu.Unlock()
 		return nil, invalid("Expected a writable root session")
 	}
-	id, err := service.PromptACP(ctx, c.actor, in)
+	id, err := c.svc.PromptACP(ctx, c.actor, in)
 	if err != nil {
 		t.mu.Unlock()
 		return nil, rpcError(in.SessionID, err)
@@ -111,7 +111,7 @@ func (c *connection) prompt(ctx context.Context, in service.ACPPrompt) (any, *ac
 	res := acp.PromptResponse{MessageID: acp.MessageID(id)}
 	if c.extensions {
 		if in.TargetID != "" {
-			target, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, in.TargetID)
+			target, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, in.TargetID)
 			if err != nil || target.ParentID != n.ID {
 				t.mu.Unlock()
 				return nil, rpcError(in.SessionID, errs.ErrNotFound)
@@ -133,12 +133,12 @@ func (c *connection) accepted(ctx context.Context, n sessionNode) protocol.ACPRe
 	var result protocol.ACPResult
 	switch n.Kind {
 	case "task":
-		if j, err := service.Task(ctx, c.actor, n.ObjectID); err == nil {
-			task := service.WireTask(ctx, j)
+		if j, err := c.svc.Task(ctx, c.actor, n.ObjectID); err == nil {
+			task := c.svc.WireTask(ctx, j)
 			result.Task = &task
 		}
 	case "workflow":
-		if w, _, err := service.WorkflowRun(ctx, c.actor, n.ObjectID); err == nil {
+		if w, _, err := c.svc.WorkflowRun(ctx, c.actor, n.ObjectID); err == nil {
 			run := model.WireWorkflow(w, nil, false)
 			result.Workflow = &run
 		}
@@ -155,7 +155,7 @@ func (c *connection) notify(m acprpc.Message) error {
 		return err
 	}
 	id := string(req.SessionID)
-	n, err := getSessionNode(c.ctx, c.actor.OwnerID, c.parent, id)
+	n, err := getSessionNode(c.ctx, c.store, c.actor.OwnerID, c.parent, id)
 	if err != nil || n.ReadOnly {
 		return nil
 	}
@@ -178,19 +178,19 @@ func (c *connection) notify(m acprpc.Message) error {
 	switch n.Kind {
 	case "task":
 		if closeTask, _, _ := req.Meta.Get[bool](protocol.ACPStopTaskKey); closeTask {
-			_ = service.CloseACPRuntime(c.ctx, c.actor, n.ID)
+			_ = c.svc.CloseACPRuntime(c.ctx, c.actor, n.ID)
 			return nil
 		}
-		if task, err := service.Task(c.ctx, c.actor, n.ObjectID); err == nil {
+		if task, err := c.svc.Task(c.ctx, c.actor, n.ObjectID); err == nil {
 			switch task.State {
 			case model.TaskRunning:
-				_, _ = service.InterruptTask(c.ctx, c.actor, n.ObjectID)
+				_, _ = c.svc.InterruptTask(c.ctx, c.actor, n.ObjectID)
 			case model.TaskQueued:
-				_ = service.CloseACPRuntime(c.ctx, c.actor, n.ID)
+				_ = c.svc.CloseACPRuntime(c.ctx, c.actor, n.ID)
 			}
 		}
 	case "workflow":
-		_, _ = service.CancelWorkflow(c.ctx, c.actor, n.ObjectID)
+		_, _ = c.svc.CancelWorkflow(c.ctx, c.actor, n.ObjectID)
 	}
 	return nil
 }
@@ -198,7 +198,7 @@ func (c *connection) notify(m acprpc.Message) error {
 func (c *connection) closeRoot(ctx context.Context, id string) (any, *acprpc.Error) {
 	t := c.root(id)
 	if t == nil {
-		if n, err := getSessionNode(ctx, c.actor.OwnerID, c.parent, id); err == nil && n.ParentID != "" {
+		if n, err := getSessionNode(ctx, c.store, c.actor.OwnerID, c.parent, id); err == nil && n.ParentID != "" {
 			return nil, invalid("Only the root session can be closed")
 		}
 		return acp.CloseSessionResponse{}, nil
@@ -220,23 +220,23 @@ func (c *connection) closeRoot(ctx context.Context, id string) (any, *acprpc.Err
 func (c *connection) stopTree(ctx context.Context, t *tree) error {
 	closeParent := false
 	if c.parent == "" {
-		root, err := model.Read.GetPublicSession(ctx, c.actor.OwnerID, t.id)
+		root, err := c.store.Read.GetPublicSession(ctx, c.actor.OwnerID, t.id)
 		if errors.Is(model.DBError(err), errs.ErrNotFound) {
-			return service.DiscardACPDraft(ctx, c.actor, t.id)
+			return c.svc.DiscardACPDraft(ctx, c.actor, t.id)
 		}
 		if err != nil {
 			return err
 		}
 		if root.Kind == "task" && root.ParentID == "" && !root.ReadOnly {
-			if err := service.CloseACPRuntime(ctx, c.actor, t.id); err != nil {
+			if err := c.svc.CloseACPRuntime(ctx, c.actor, t.id); err != nil {
 				return err
 			}
 			closeParent = true
 		}
 	}
-	nodes, err := readSessionTree(ctx, c.actor.OwnerID, c.parent, t.id, nil)
+	nodes, err := readSessionTree(ctx, c.store, c.actor.OwnerID, c.parent, t.id, nil)
 	if errors.Is(err, errs.ErrNotFound) {
-		return service.DiscardACPDraft(ctx, c.actor, t.id)
+		return c.svc.DiscardACPDraft(ctx, c.actor, t.id)
 	}
 	if err != nil {
 		return err
@@ -244,7 +244,7 @@ func (c *connection) stopTree(ctx context.Context, t *tree) error {
 	t.cancelForms()
 	for _, n := range nodes {
 		if n.Kind == "workflow" && !n.ReadOnly {
-			if _, err := service.CancelWorkflow(ctx, c.actor, n.ObjectID); err != nil {
+			if _, err := c.svc.CancelWorkflow(ctx, c.actor, n.ObjectID); err != nil {
 				return err
 			}
 		}
@@ -255,7 +255,7 @@ func (c *connection) stopTree(ctx context.Context, t *tree) error {
 			continue
 		}
 		if n.Kind == "task" && !(closeParent && n.ID == t.id) {
-			err = service.CloseACPRuntime(ctx, c.actor, n.ID)
+			err = c.svc.CloseACPRuntime(ctx, c.actor, n.ID)
 		}
 		if err != nil {
 			return err

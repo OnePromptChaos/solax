@@ -25,15 +25,15 @@ type Delivery struct {
 	InputIDs   []string
 }
 
-func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
+func (s *Service) PendingDeliveries(ctx context.Context) ([]Delivery, error) {
 	var out []Delivery
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		ids, err := tx.ListPendingSessions(ctx)
 		if err != nil {
 			return err
 		}
 		for _, sid := range ids {
-			d, ok, err := planDelivery(ctx, tx, sid)
+			d, ok, err := s.planDelivery(ctx, tx, sid)
 			if err != nil {
 				return err
 			}
@@ -46,7 +46,7 @@ func PendingDeliveries(ctx context.Context) ([]Delivery, error) {
 	return out, err
 }
 
-func planDelivery(ctx context.Context, db *model.Queries, sid string) (Delivery, bool, error) {
+func (s *Service) planDelivery(ctx context.Context, db *model.Queries, sid string) (Delivery, bool, error) {
 	ses, err := db.GetSession(ctx, sid)
 	if err != nil || ses.Closed {
 		return Delivery{}, false, err
@@ -56,7 +56,7 @@ func planDelivery(ctx context.Context, db *model.Queries, sid string) (Delivery,
 		return Delivery{}, false, err
 	}
 	m := t.Machine
-	if (t.HasBot && t.Bot.Deleted) || !m.Online || m.State != model.MachineApproved || !Online(m.ID) {
+	if (t.HasBot && t.Bot.Deleted) || !m.Online || m.State != model.MachineApproved || !s.online(m.ID) {
 		return Delivery{}, false, nil
 	}
 	pending, err := db.ListPendingInputs(ctx, sid)
@@ -95,7 +95,7 @@ func planDelivery(ctx context.Context, db *model.Queries, sid string) (Delivery,
 	in.SessionID = acp.SessionID(sid)
 	d.Input = in
 	if !ses.Live {
-		ens, err := ensureFor(ctx, db, ses, t)
+		ens, err := s.ensureFor(ctx, db, ses, t)
 		if err != nil {
 			return Delivery{}, false, err
 		}
@@ -134,8 +134,8 @@ func runtimeCaps(m model.Machine, kind protocol.Kind) protocol.Caps {
 
 var errStale = errors.New("delivery: plan is stale")
 
-func Claim(ctx context.Context, d Delivery) (bool, error) {
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+func (s *Service) Claim(ctx context.Context, d Delivery) (bool, error) {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		n, err := tx.ClaimInputs(ctx, d.Input.Ref(), d.InputIDs)
 		if err == nil && (n == 0 || n != int64(len(d.InputIDs))) {
 			err = errStale
@@ -148,12 +148,12 @@ func Claim(ctx context.Context, d Delivery) (bool, error) {
 	return err == nil, err
 }
 
-func Held(ctx context.Context, d Delivery) (bool, error) {
-	n, err := model.Read.CountHeldInputs(ctx, d.Input.Ref(), d.InputIDs)
+func (s *Service) Held(ctx context.Context, d Delivery) (bool, error) {
+	n, err := s.store.Read.CountHeldInputs(ctx, d.Input.Ref(), d.InputIDs)
 	return n > 0 && n == int64(len(d.InputIDs)), model.DBError(err)
 }
 
-func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t resolvedTarget) (protocol.SessionStart, error) {
+func (s *Service) ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t resolvedTarget) (protocol.SessionStart, error) {
 	role := protocol.RoleWorker
 	j, err := db.GetTask(ctx, ses.TaskID)
 	if err != nil {
@@ -178,7 +178,7 @@ func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t reso
 		MaxConcurrent: t.maxConcurrent(),
 		LastSeq:       uint64(ses.LastSeq),
 	}
-	tok, err := IssueToken(ctx, model.TokenRequest{
+	tok, err := s.issueToken(ctx, model.TokenRequest{
 		OwnerID: t.Machine.OwnerID, Subject: t.subject(), SessionID: ses.ID, Task: ses.TaskID,
 		Delegate: role == protocol.RoleInteractive, TokenEpoch: ses.TokenEpoch,
 	})
@@ -189,9 +189,9 @@ func ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t reso
 	return ens, nil
 }
 
-func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
+func (s *Service) Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	var post afterCommit
-	err = model.Atomic(ctx, func(tx *model.Queries) error {
+	err = s.store.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		n, err := tx.MarkClaimSent(ctx, d.Input.Ref(), d.InputIDs)
 		if err != nil {
@@ -202,7 +202,7 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 		if err != nil {
 			return err
 		}
-		ses.Live, ses.UpdatedAt = true, clock()
+		ses.Live, ses.UpdatedAt = true, s.clock()
 		if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			return err
 		}
@@ -220,10 +220,10 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 				if err != nil {
 					return err
 				}
-				post.add(func() { publishTask(context.WithoutCancel(ctx), j) })
+				post.add(func() { s.publishTask(context.WithoutCancel(ctx), j) })
 			}
 		}
-		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
+		return s.queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
 	})
 	if err == nil {
 		post.run()
@@ -231,22 +231,22 @@ func Delivered(ctx context.Context, d Delivery) (stopped bool, err error) {
 	return stopped, err
 }
 
-func SessionLost(ctx context.Context, sessionID string) error {
-	return model.Atomic(ctx, func(tx *model.Queries) error {
+func (s *Service) SessionLost(ctx context.Context, sessionID string) error {
+	return s.store.Atomic(ctx, func(tx *model.Queries) error {
 		ses, err := tx.GetSession(ctx, sessionID)
 		if err != nil {
 			return err
 		}
-		ses.Live, ses.State, ses.UpdatedAt = false, model.SessionStopped, clock()
+		ses.Live, ses.State, ses.UpdatedAt = false, model.SessionStopped, s.clock()
 		ses.TokenEpoch++
 		return tx.SaveSession(ctx, model.SaveSessionParams(ses))
 	})
 }
 
-func DeliveryFailed(ctx context.Context, sessionID, reason string) error {
+func (s *Service) DeliveryFailed(ctx context.Context, sessionID, reason string) error {
 	var task *model.Task
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		post, task = nil, nil
 		ses, err := tx.GetSession(ctx, sessionID)
 		if err != nil {
@@ -262,32 +262,32 @@ func DeliveryFailed(ctx context.Context, sessionID, reason string) error {
 		if err := tx.RetireSessionInputs(ctx, sessionID); err != nil {
 			return err
 		}
-		if err := queueSessionInputs(ctx, tx, ses, &post); err != nil {
+		if err := s.queueSessionInputs(ctx, tx, ses, &post); err != nil {
 			return err
 		}
 		t, err := loadTaskTarget(ctx, tx, j.TargetKind, j.BotID, j.MachineID, j.Runtime)
 		if err != nil {
 			return err
 		}
-		j.State, j.Error, j.UpdatedAt = model.TaskFailed, reason, clock()
+		j.State, j.Error, j.UpdatedAt = model.TaskFailed, reason, s.clock()
 		task = &j
 		if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 			return err
 		}
 		if j.WorkflowID != "" {
-			if err := finishTaskStep(ctx, tx, task, t, &post); err != nil {
+			if err := s.finishTaskStep(ctx, tx, task, t, &post); err != nil {
 				return err
 			}
 		}
-		return taskFinished(ctx, tx, j, t, &post)
+		return s.taskFinished(ctx, tx, j, t, &post)
 	})
 	if err != nil {
 		return err
 	}
 	post.run()
 	if task != nil {
-		Publish(ctx, task.OwnerID, PushTask, WireTask(ctx, *task))
-		Wake()
+		s.publishTask(ctx, *task)
+		s.wake()
 	}
 	return err
 }

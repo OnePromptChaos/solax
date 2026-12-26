@@ -12,7 +12,7 @@ import (
 )
 
 func TestSlowWatcherOnlyDisconnectsItself(t *testing.T) {
-	s := New()
+	s := New(nil, nil)
 	defer s.Close()
 	subscribe := func(owner string, size int) *connection {
 		ctx, stop := context.WithCancel(t.Context())
@@ -22,7 +22,8 @@ func TestSlowWatcherOnlyDisconnectsItself(t *testing.T) {
 	}
 	slow, fast, other := subscribe("a", 1), subscribe("a", 2), subscribe("b", 1)
 	for range 2 {
-		s.Publish(t.Context(), "a", service.PushTask, protocol.Task{ID: "t"})
+		task := protocol.Task{ID: "t"}
+		s.Publish(t.Context(), "a", service.Event{Name: service.PushTask, Task: &task})
 	}
 	if slow.ctx.Err() == nil || fast.ctx.Err() != nil || len(fast.updates) != 2 || len(other.updates) != 0 {
 		t.Fatal("unexpected watcher delivery or disconnection")

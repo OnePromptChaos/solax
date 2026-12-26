@@ -19,17 +19,17 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func NewACPSession(ctx context.Context, a model.Actor, setup protocol.ACPSetup) (string, error) {
+func (s *Service) NewACPSession(ctx context.Context, a model.Actor, setup protocol.ACPSetup) (string, error) {
 	if err := requireCaller(a); err != nil {
 		return "", err
 	}
 	if setup.Kind == "" || (setup.Kind != "task" && setup.Kind != "workflow") {
 		return "", fmt.Errorf("%w: start a project task or workflow", errs.ErrInvalid)
 	}
-	d := model.CreateACPDraftParams{OwnerID: a.OwnerID, Kind: setup.Kind, CreatedAt: clock(), ActorKind: a.Kind, ActorSessionID: a.SessionID}
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	d := model.CreateACPDraftParams{OwnerID: a.OwnerID, Kind: setup.Kind, CreatedAt: s.clock(), ActorKind: a.Kind, ActorSessionID: a.SessionID}
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		if a.Kind.CanDelegate() {
-			parent, err := DelegationParent(ctx, tx, a)
+			parent, err := delegationParent(ctx, tx, a)
 			if err != nil {
 				return err
 			}
@@ -81,11 +81,11 @@ func NewACPSession(ctx context.Context, a model.Actor, setup protocol.ACPSetup) 
 	return d.SessionID, nil
 }
 
-func DiscardACPDraft(ctx context.Context, a model.Actor, sessionID string) error {
+func (s *Service) DiscardACPDraft(ctx context.Context, a model.Actor, sessionID string) error {
 	if err := requireCaller(a); err != nil {
 		return err
 	}
-	return model.Atomic(ctx, func(tx *model.Queries) error {
+	return s.store.Atomic(ctx, func(tx *model.Queries) error {
 		d, err := tx.GetACPDraft(ctx, a.OwnerID, sessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -150,7 +150,7 @@ func imageBlocks(images []acp.ContentBlockImage) model.PromptBlocks {
 	return blocks
 }
 
-func PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) {
+func (s *Service) PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) {
 	if err := requireCaller(a); err != nil {
 		return "", err
 	}
@@ -168,7 +168,7 @@ func PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) 
 		return "", fmt.Errorf("%w: invalid prompt content", errs.ErrInvalid)
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(b))
-	w, err := prepareACPWorkflow(ctx, a, p)
+	w, err := s.prepareACPWorkflow(ctx, a, p)
 	if err != nil {
 		return "", err
 	}
@@ -176,9 +176,9 @@ func PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) 
 		messageID string
 		post      afterCommit
 	)
-	err = model.Atomic(ctx, func(tx *model.Queries) error {
+	err = s.store.Atomic(ctx, func(tx *model.Queries) error {
 		if a.Kind == model.AuthorDelegate {
-			if _, err := DelegationParent(ctx, tx, a); err != nil {
+			if _, err := delegationParent(ctx, tx, a); err != nil {
 				return err
 			}
 		}
@@ -193,13 +193,13 @@ func PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		messageID, err = acceptACPPrompt(ctx, tx, a, p, w, &post)
+		messageID, err = s.acceptACPPrompt(ctx, tx, a, p, w, &post)
 		if err != nil {
 			return err
 		}
 		return tx.SaveACPPrompt(ctx, model.SaveACPPromptParams{
 			OwnerID: a.OwnerID, SessionID: p.SessionID, IdempotencyKey: p.IdempotencyKey, Digest: digest,
-			MessageID: messageID, Text: promptLabel(p.Text, p.Images), ContentJSON: promptContent(p.Text, p.Images), TargetID: p.TargetID, CreatedAt: clock(),
+			MessageID: messageID, Text: promptLabel(p.Text, p.Images), ContentJSON: promptContent(p.Text, p.Images), TargetID: p.TargetID, CreatedAt: s.clock(),
 		})
 	})
 	if err != nil {
@@ -209,8 +209,8 @@ func PromptACP(ctx context.Context, a model.Actor, p ACPPrompt) (string, error) 
 	return messageID, nil
 }
 
-func prepareACPWorkflow(ctx context.Context, a model.Actor, p ACPPrompt) (model.Workflow, error) {
-	d, err := model.Read.GetACPDraft(ctx, a.OwnerID, p.SessionID)
+func (s *Service) prepareACPWorkflow(ctx context.Context, a model.Actor, p ACPPrompt) (model.Workflow, error) {
+	d, err := s.store.Read.GetACPDraft(ctx, a.OwnerID, p.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Workflow{}, nil
 	}
@@ -227,10 +227,10 @@ func prepareACPWorkflow(ctx context.Context, a model.Actor, p ACPPrompt) (model.
 	if len(r.Args) == 0 {
 		r.Args = json.RawMessage(d.ArgsJSON)
 	}
-	return prepareWorkflow(ctx, a, r, d.Object)
+	return s.prepareWorkflow(ctx, a, r, d.Object)
 }
 
-func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p ACPPrompt, w model.Workflow, post *afterCommit) (string, error) {
+func (s *Service) acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p ACPPrompt, w model.Workflow, post *afterCommit) (string, error) {
 	d, err := tx.ConsumeACPDraft(ctx, a.OwnerID, p.SessionID)
 	if err == nil {
 		if d.ActorKind != a.Kind || d.ActorSessionID != a.SessionID {
@@ -240,7 +240,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 			if w.ID != d.Object {
 				return "", errs.ErrConflict
 			}
-			return model.NewID(model.PrefixMessage), startWorkflow(ctx, tx, a, &w, post)
+			return model.NewID(model.PrefixMessage), s.startWorkflow(ctx, tx, a, &w, post)
 		}
 		if p.TargetID != "" || p.Mode != "" || len(p.Args) != 0 || p.Preview {
 			return "", fmt.Errorf("%w: a new task only accepts a prompt", errs.ErrInvalid)
@@ -250,7 +250,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 		if d.TargetKind == protocol.TargetBot {
 			target = TaskTarget{Bot: d.BotID}
 		}
-		j, launched, err := dispatch(ctx, tx, a, target, d.ProjectID, p.Text, p.Images, d.Object, id, d.Model, d.Effort)
+		j, launched, err := s.dispatch(ctx, tx, a, target, d.ProjectID, p.Text, p.Images, d.Object, id, d.Model, d.Effort)
 		if err != nil {
 			return "", err
 		}
@@ -258,7 +258,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 			d.ProjectID != "" && j.ProjectID != d.ProjectID {
 			return "", fmt.Errorf("%w: the selected task target changed", errs.ErrConflict)
 		}
-		post.add(func() { dispatched(context.WithoutCancel(ctx), j, launched) })
+		post.add(func() { s.dispatched(context.WithoutCancel(ctx), j, launched) })
 		return id, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -270,7 +270,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 	}
 	var parent string
 	if a.Kind.CanDelegate() {
-		if parent, err = DelegationParent(ctx, tx, a); err != nil {
+		if parent, err = delegationParent(ctx, tx, a); err != nil {
 			return "", err
 		}
 	}
@@ -292,7 +292,7 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 			return "", fmt.Errorf("%w: only this session's own tasks can receive a direct follow-up", errs.ErrForbidden)
 		}
 		id := model.NewID(model.PrefixInput)
-		_, err = followUp(ctx, tx, a, target.ObjectID, p.Text, p.Images, p.Mode, id, post)
+		_, err = s.followUp(ctx, tx, a, target.ObjectID, p.Text, p.Images, p.Mode, id, post)
 		if err != nil {
 			return "", err
 		}
@@ -302,14 +302,14 @@ func acceptACPPrompt(ctx context.Context, tx *model.Queries, a model.Actor, p AC
 		return "", fmt.Errorf("%w: invalid task target", errs.ErrForbidden)
 	}
 	id := model.NewID(model.PrefixInput)
-	j, err := followUp(ctx, tx, a, root.ObjectID, p.Text, p.Images, p.Mode, id, post)
+	j, err := s.followUp(ctx, tx, a, root.ObjectID, p.Text, p.Images, p.Mode, id, post)
 	if err == nil && j.ID != root.ObjectID {
 		return "", fmt.Errorf("%w: task ID matches another task's number", errs.ErrConflict)
 	}
 	return id, err
 }
 
-func CloseACPRuntime(ctx context.Context, a model.Actor, sessionID string) error {
+func (s *Service) CloseACPRuntime(ctx context.Context, a model.Actor, sessionID string) error {
 	if err := requireCaller(a); err != nil {
 		return err
 	}
@@ -317,58 +317,58 @@ func CloseACPRuntime(ctx context.Context, a model.Actor, sessionID string) error
 		liveSession, machine string
 		post                 afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
-		s, err := tx.GetPublicSession(ctx, a.OwnerID, sessionID)
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
+		pub, err := tx.GetPublicSession(ctx, a.OwnerID, sessionID)
 		if err != nil {
 			return err
 		}
 		if a.Kind.CanDelegate() {
-			parent, err := DelegationParent(ctx, tx, a)
+			parent, err := delegationParent(ctx, tx, a)
 			if err != nil {
 				return err
 			}
-			if s.RootID != parent || s.ID == parent || s.Kind != "task" {
+			if pub.RootID != parent || pub.ID == parent || pub.Kind != "task" {
 				return errs.ErrForbidden
 			}
 		}
-		if s.ReadOnly {
+		if pub.ReadOnly {
 			return errs.ErrForbidden
 		}
-		if s.Kind != "task" {
+		if pub.Kind != "task" {
 			return fmt.Errorf("%w: only tasks have a runtime", errs.ErrInvalid)
 		}
-		ses, m, err := lookupSession(ctx, tx, a, s.RuntimeID)
+		ses, m, err := lookupSession(ctx, tx, a, pub.RuntimeID)
 		if err != nil {
 			return err
 		}
 		if ses.Live {
 			liveSession, machine = ses.ID, m.ID
 		}
-		ses.Live, ses.State, ses.UpdatedAt = false, model.SessionStopped, clock()
-		ses.Closed = s.ParentID == ""
+		ses.Live, ses.State, ses.UpdatedAt = false, model.SessionStopped, s.clock()
+		ses.Closed = pub.ParentID == ""
 		ses.TokenEpoch++
 		if err := tx.SaveSession(ctx, model.SaveSessionParams(ses)); err != nil {
 			return err
 		}
-		j, err := tx.GetTask(ctx, s.ObjectID)
+		j, err := tx.GetTask(ctx, pub.ObjectID)
 		if err != nil {
 			return err
 		}
 		if !j.State.Terminal() {
-			_, err = cancelTask(ctx, tx, a, j, &post)
+			_, err = s.cancelTask(ctx, tx, a, j, &post)
 			return err
 		}
 		if err := tx.RetireSessionInputs(ctx, ses.ID); err != nil {
 			return err
 		}
-		return queueSessionInputsFor(ctx, tx, a.OwnerID, ses, &post)
+		return s.queueSessionInputsFor(ctx, tx, a.OwnerID, ses, &post)
 	})
 	if err != nil {
 		return err
 	}
 	post.run()
-	if liveSession != "" && Online(machine) {
-		return CloseSession(context.WithoutCancel(ctx), machine, liveSession)
+	if liveSession != "" && s.online(machine) {
+		return s.closeSession(context.WithoutCancel(ctx), machine, liveSession)
 	}
 	return nil
 }
@@ -387,7 +387,7 @@ type acpConfigTarget struct {
 	hasSess   bool
 }
 
-func ACPSessionConfig(ctx context.Context, a model.Actor, sessionID string) ([]acp.SessionConfigOption, bool, error) {
+func (s *Service) ACPSessionConfig(ctx context.Context, a model.Actor, sessionID string) ([]acp.SessionConfigOption, bool, error) {
 	if err := requireCaller(a); err != nil {
 		return nil, false, err
 	}
@@ -395,7 +395,7 @@ func ACPSessionConfig(ctx context.Context, a model.Actor, sessionID string) ([]a
 		opts []acp.SessionConfigOption
 		ok   bool
 	)
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		t, found, err := resolveSessionConfigTarget(ctx, tx, a, sessionID)
 		if err != nil || !found {
 			return err
@@ -407,7 +407,7 @@ func ACPSessionConfig(ctx context.Context, a model.Actor, sessionID string) ([]a
 	return opts, ok, err
 }
 
-func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
+func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
 	if err := requireHuman(a); err != nil {
 		return nil, err
 	}
@@ -423,7 +423,7 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		runtimeID string
 		effective string
 	)
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		t, ok, err := resolveSessionConfigTarget(ctx, tx, a, sessionID)
 		if err != nil {
 			return err
@@ -451,15 +451,15 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		daemonOpts []acp.SessionConfigOption
 		dropLive   bool
 	)
-	if live && runtimeID != "" && Online(machineID) {
-		daemonOpts, err = SetSessionConfig(ctx, machineID, runtimeID, configID, effective)
+	if live && runtimeID != "" && s.online(machineID) {
+		daemonOpts, err = s.setSessionConfig(ctx, machineID, runtimeID, configID, effective)
 		switch {
 		case err == nil:
 		case errors.Is(err, errs.ErrNotFound):
 			dropLive = true
 		case errors.Is(err, errors.ErrUnsupported):
 			if idle {
-				if closeErr := CloseSession(ctx, machineID, runtimeID); closeErr == nil || errors.Is(closeErr, errs.ErrNotFound) {
+				if closeErr := s.closeSession(ctx, machineID, runtimeID); closeErr == nil || errors.Is(closeErr, errs.ErrNotFound) {
 					dropLive = true
 				}
 			}
@@ -475,7 +475,7 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 		runtime protocol.Kind
 		models  []protocol.ModelInfo
 	)
-	err = model.Atomic(ctx, func(tx *model.Queries) error {
+	err = s.store.Atomic(ctx, func(tx *model.Queries) error {
 		t, ok, err := resolveSessionConfigTarget(ctx, tx, a, sessionID)
 		if err != nil {
 			return err
@@ -515,7 +515,7 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 			t.session.State = model.SessionStopped
 			t.session.TokenEpoch++
 		}
-		t.session.UpdatedAt = clock()
+		t.session.UpdatedAt = s.clock()
 		if err := tx.SaveSession(ctx, model.SaveSessionParams(t.session)); err != nil {
 			return err
 		}
@@ -528,11 +528,12 @@ func SetACPSessionConfig(ctx context.Context, a model.Actor, sessionID, configID
 	if len(daemonOpts) > 0 {
 		opts = fillEmptyFromRuntime(opts, daemonOpts, runtime, models)
 	}
-	Publish(ctx, a.OwnerID, SessionConfigUpdate, SessionConfigNote{
+	note := SessionConfigNote{
 		SessionID:     sessionID,
 		RootID:        rootID,
 		ConfigOptions: opts,
-	})
+	}
+	s.publish(ctx, a.OwnerID, Event{Name: SessionConfigUpdate, SessionConfig: &note})
 	return opts, nil
 }
 

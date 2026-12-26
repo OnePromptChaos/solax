@@ -21,7 +21,6 @@ import (
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -32,21 +31,21 @@ func TestMachineRuntimeConfigEndToEnd(t *testing.T) {
 	}
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer model.Close()
-	saveServiceHooks(t)
+	defer store.Close()
 
-	app := server.New([]byte("secret"), nil)
+	app := server.New(store, []byte("secret"), nil)
 	defer app.Close()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
-	if _, err := service.InitOwner(ctx); err != nil {
+	if _, err := app.Service.InitOwner(ctx); err != nil {
 		t.Fatal(err)
 	}
-	clientToken, _, err := auth.CreateClient(ctx, "", "desktop")
+	clientToken, _, err := app.Auth.CreateClient(ctx, "", "desktop")
 	if err != nil {
 		t.Fatal(err)
 	}

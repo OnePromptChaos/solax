@@ -41,7 +41,7 @@ type BotPatch struct {
 
 var runtimeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, error) {
+func (s *Service) CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Bot{}, err
 	}
@@ -62,7 +62,7 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		return model.Bot{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var bot model.Bot
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := resolveMachine(ctx, tx, a, spec.Machine)
 		if err != nil {
 			return err
@@ -75,7 +75,7 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		now := clock()
+		now := s.clock()
 		bot = model.Bot{
 			ID: model.NewIDAt(model.PrefixBot, now), MachineID: m.ID, Name: spec.Name, Description: strings.TrimSpace(spec.Description),
 			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: strings.TrimSpace(spec.Model),
@@ -85,12 +85,12 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return bot, err
 }
 
-func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (model.Bot, error) {
+func (s *Service) UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (model.Bot, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Bot{}, err
 	}
@@ -98,7 +98,7 @@ func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (mode
 		return model.Bot{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var bot model.Bot
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if bot, err = resolveBotRef(ctx, tx, a, ref); err != nil {
 			return err
@@ -124,16 +124,16 @@ func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (mode
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return bot, err
 }
 
-func DeleteBot(ctx context.Context, a model.Actor, ref string) error {
+func (s *Service) DeleteBot(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		bot, err := resolveBotRef(ctx, tx, a, ref)
 		if err != nil {
 			return err
@@ -142,7 +142,7 @@ func DeleteBot(ctx context.Context, a model.Actor, ref string) error {
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return err
 }
@@ -203,9 +203,9 @@ type BotView struct {
 	Online      bool
 }
 
-func Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
+func (s *Service) Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
 	var out []BotView
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		machines, err := tx.ListMachines(ctx, a.OwnerID)
 		if err != nil {
 			return err

@@ -11,43 +11,43 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func ListProjects(c *gin.Context) {
-	ps, err := service.Projects(c.Request.Context(), middleware.Actor(c))
+func (h *Handler) ListProjects(c *gin.Context) {
+	ps, err := h.svc.Projects(c.Request.Context(), middleware.Actor(c))
 	reply(c, http.StatusOK, mapAll(ps, wireProject), err)
 }
 
-func CreateProject(c *gin.Context) {
+func (h *Handler) CreateProject(c *gin.Context) {
 	var r protocol.CreateProjectRequest
 	if !bind(c, &r) {
 		return
 	}
-	p, err := service.CreateProject(c.Request.Context(), middleware.Actor(c), service.ProjectSpec{
+	p, err := h.svc.CreateProject(c.Request.Context(), middleware.Actor(c), service.ProjectSpec{
 		Name: r.Name, Description: r.Description, Kind: model.SourceKind(r.Kind), Machine: r.Machine, Path: r.Path,
 	})
-	replyProject(c, http.StatusCreated, p, err)
+	h.replyProject(c, http.StatusCreated, p, err)
 }
 
-func UpdateProject(c *gin.Context) {
+func (h *Handler) UpdateProject(c *gin.Context) {
 	var r protocol.UpdateProjectRequest
 	if !bind(c, &r) {
 		return
 	}
-	p, err := service.UpdateProject(c.Request.Context(), middleware.Actor(c), c.Param("project"), service.ProjectPatch{
+	p, err := h.svc.UpdateProject(c.Request.Context(), middleware.Actor(c), c.Param("project"), service.ProjectPatch{
 		Name: r.Name, Description: r.Description, Path: r.Path,
 	})
-	replyProject(c, http.StatusOK, p, err)
+	h.replyProject(c, http.StatusOK, p, err)
 }
 
-func DeleteProject(c *gin.Context) {
-	reply(c, http.StatusNoContent, nil, service.DeleteProject(c.Request.Context(), middleware.Actor(c), c.Param("project")))
+func (h *Handler) DeleteProject(c *gin.Context) {
+	reply(c, http.StatusNoContent, nil, h.svc.DeleteProject(c.Request.Context(), middleware.Actor(c), c.Param("project")))
 }
 
-func replyProject(c *gin.Context, code int, p model.Project, err error) {
+func (h *Handler) replyProject(c *gin.Context, code int, p model.Project, err error) {
 	if err != nil {
 		middleware.Abort(c, err)
 		return
 	}
-	views, err := service.Projects(c.Request.Context(), middleware.Actor(c))
+	views, err := h.svc.Projects(c.Request.Context(), middleware.Actor(c))
 	for _, v := range views {
 		if v.ID == p.ID {
 			reply(c, code, wireProject(v), err)

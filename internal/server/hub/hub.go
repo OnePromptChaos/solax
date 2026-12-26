@@ -20,7 +20,6 @@ import (
 	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -39,13 +38,23 @@ var acceptOptions = &websocket.AcceptOptions{
 	CompressionMode:    websocket.CompressionContextTakeover,
 }
 
-type Hub struct {
-	log *slog.Logger
+type Callbacks struct {
+	Connected       func(ctx context.Context, machineID string, info protocol.MachineInfo) error
+	Disconnected    func(ctx context.Context, machineID string) error
+	Heartbeat       func(ctx context.Context, machineID string) error
+	SessionEvent    func(ctx context.Context, machineID string, ev protocol.Event) error
+	RuntimesChanged func(ctx context.Context, machineID string, runtimes []protocol.RuntimeProbe) error
+}
 
-	mu     sync.RWMutex
-	conns  map[string]*conn
-	live   map[*conn]struct{}
-	closed bool
+type Hub struct {
+	auth *auth.Auth
+	log  *slog.Logger
+
+	mu        sync.RWMutex
+	callbacks Callbacks
+	conns     map[string]*conn
+	live      map[*conn]struct{}
+	closed    bool
 
 	handlers sync.WaitGroup
 }
@@ -122,16 +131,33 @@ func (c *conn) clearApplied(sessionID string) {
 	c.cfgMu.Unlock()
 }
 
-func New(log *slog.Logger) *Hub {
+func New(authenticator *auth.Auth, log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hub{log: log, conns: map[string]*conn{}, live: map[*conn]struct{}{}}
+	return &Hub{auth: authenticator, log: log, conns: map[string]*conn{}, live: map[*conn]struct{}{}}
+}
+
+func (h *Hub) SetCallbacks(cb Callbacks) {
+	h.mu.Lock()
+	h.callbacks = cb
+	h.mu.Unlock()
+}
+
+func (h *Hub) getCallbacks() Callbacks {
+	h.mu.RLock()
+	cb := h.callbacks
+	h.mu.RUnlock()
+	return cb
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.auth == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	claims, err := auth.Verify(r.Context(), token)
+	claims, err := h.auth.Verify(r.Context(), token)
 	switch {
 	case err == nil && claims.Kind == auth.KindMachine:
 	case errors.Is(err, errs.ErrForbidden):
@@ -178,7 +204,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	<-pingDone
 	h.log.Info("daemon disconnected", "machine", c.machineID, "err", err)
 	if h.drop(c) {
-		_ = service.MachineDisconnected(context.WithoutCancel(ctx), c.machineID)
+		if cb := h.getCallbacks().Disconnected; cb != nil {
+			_ = cb(context.WithoutCancel(ctx), c.machineID)
+		}
 	}
 	_ = ws.CloseNow()
 }
@@ -198,7 +226,9 @@ func (h *Hub) pingLoop(ctx context.Context, cancel context.CancelFunc, c *conn) 
 				cancel()
 				return
 			}
-			_ = service.Heartbeat(ctx, c.machineID)
+			if cb := h.getCallbacks().Heartbeat; cb != nil {
+				_ = cb(ctx, c.machineID)
+			}
 		}
 	}
 }
@@ -313,9 +343,11 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 	if old != nil {
 		old.close(websocket.StatusGoingAway, "replaced by a new connection")
 	}
-	if err := service.MachineConnected(ctx, c.machineID, hello); err != nil {
-		h.drop(c)
-		return err
+	if cb := h.getCallbacks().Connected; cb != nil {
+		if err := cb(ctx, c.machineID, hello); err != nil {
+			h.drop(c)
+			return err
+		}
 	}
 	c.notifyMu.Lock()
 	early := c.early
@@ -356,13 +388,17 @@ func (h *Hub) report(ctx context.Context, c *conn, msg acprpc.Message) {
 				if l, ok := protocol.LifecycleOf(ev.Update); ok && l.Kind == protocol.LifecycleExited {
 					c.clearApplied(string(ev.SessionID))
 				}
-				err = service.SessionEvent(ctx, c.machineID, ev)
+				if cb := h.getCallbacks().SessionEvent; cb != nil {
+					err = cb(ctx, c.machineID, ev)
+				}
 			}
 		}
 	case daemonrpc.RuntimesChanged:
 		var hello protocol.MachineInfo
 		if err = json.Unmarshal(msg.Params, &hello); err == nil {
-			err = service.RuntimesChanged(ctx, c.machineID, hello.Runtimes)
+			if cb := h.getCallbacks().RuntimesChanged; cb != nil {
+				err = cb(ctx, c.machineID, hello.Runtimes)
+			}
 		}
 	}
 	if err != nil {

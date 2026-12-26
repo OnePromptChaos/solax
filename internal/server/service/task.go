@@ -13,7 +13,7 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, target TaskTarget, projectRef, prompt string,
+func (s *Service) dispatch(ctx context.Context, tx *model.Queries, a model.Actor, target TaskTarget, projectRef, prompt string,
 	images []acp.ContentBlockImage, taskID, inputID, modelOverride, effortOverride string,
 ) (j model.Task, launched bool, err error) {
 	prompt = strings.TrimSpace(prompt)
@@ -30,7 +30,7 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, target Task
 	label := promptLabel(prompt, images)
 	title := clip(firstLine(label), 80)
 	if p.ID == "" {
-		if p, err = launchProject(ctx, tx, a, t.Machine.ID, title); err != nil {
+		if p, err = s.launchProject(ctx, tx, a, t.Machine.ID, title); err != nil {
 			return model.Task{}, false, err
 		}
 		launched = true
@@ -43,7 +43,7 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, target Task
 	if err != nil {
 		return model.Task{}, false, err
 	}
-	now := clock()
+	now := s.clock()
 	j = model.Task{
 		ID: taskID, Number: int(num), OwnerID: a.OwnerID,
 		TargetKind: t.Kind, BotID: t.botID(), MachineID: t.Machine.ID, Runtime: t.Runtime,
@@ -70,15 +70,15 @@ func dispatch(ctx context.Context, tx *model.Queries, a model.Actor, target Task
 	})
 }
 
-func dispatched(ctx context.Context, j model.Task, launched bool) {
+func (s *Service) dispatched(ctx context.Context, j model.Task, launched bool) {
 	if launched {
-		Publish(ctx, j.OwnerID, PushProjects, nil)
+		s.publish(ctx, j.OwnerID, Event{Name: PushProjects})
 	}
-	publishTask(ctx, j)
-	Wake()
+	s.publishTask(ctx, j)
+	s.wake()
 }
 
-func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, text string,
+func (s *Service) followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, text string,
 	images []acp.ContentBlockImage, mode protocol.InputMode, inputID string, post *afterCommit,
 ) (model.Task, error) {
 	text = strings.TrimSpace(text)
@@ -108,7 +108,7 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 			return model.Task{}, errs.ErrForbidden
 		}
 		if a.Kind != model.AuthorHuman {
-			parent, err := DelegationParent(ctx, tx, a)
+			parent, err := delegationParent(ctx, tx, a)
 			if err != nil || parent != j.ParentSessionID {
 				return model.Task{}, fmt.Errorf("%w: only the parent session can send input to task %s", errs.ErrForbidden, j.ID)
 			}
@@ -131,11 +131,11 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 		if err != nil {
 			return model.Task{}, err
 		}
-		if err := queueParentInput(ctx, tx, j.OwnerID, j.ParentSessionID, protocol.ModeNote, inputNote(j, t.label(), mode, promptLabel(text, images)), post); err != nil {
+		if err := s.queueParentInput(ctx, tx, j.OwnerID, j.ParentSessionID, protocol.ModeNote, inputNote(j, t.label(), mode, promptLabel(text, images)), post); err != nil {
 			return model.Task{}, err
 		}
 	}
-	now := clock()
+	now := s.clock()
 	if j.State.Terminal() {
 		j.State, j.Error = model.TaskQueued, ""
 	}
@@ -162,13 +162,13 @@ func followUp(ctx context.Context, tx *model.Queries, a model.Actor, taskID, tex
 			return model.Task{}, err
 		}
 	}
-	if err := queueSessionInputsFor(ctx, tx, j.OwnerID, ses, post); err != nil {
+	if err := s.queueSessionInputsFor(ctx, tx, j.OwnerID, ses, post); err != nil {
 		return model.Task{}, err
 	}
 	if a.Kind != model.AuthorWorkflow {
 		post.add(func() {
-			publishTask(context.WithoutCancel(ctx), j)
-			Wake()
+			s.publishTask(context.WithoutCancel(ctx), j)
+			s.wake()
 		})
 	}
 	return j, nil
@@ -214,14 +214,14 @@ func commandsFor(ctx context.Context, db *model.Queries, machineID string, runti
 	return nil, nil
 }
 
-func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.Task, post *afterCommit) (model.Task, error) {
+func (s *Service) cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.Task, post *afterCommit) (model.Task, error) {
 	if j.State.Terminal() && j.State != model.TaskDone {
 		return j, nil
 	}
 	if err := tx.RetireSessionInputs(ctx, j.SessionID); err != nil {
 		return j, err
 	}
-	j.State, j.UpdatedAt = model.TaskCancelled, clock()
+	j.State, j.UpdatedAt = model.TaskCancelled, s.clock()
 	if err := tx.SaveTask(ctx, model.SaveTaskParams(j)); err != nil {
 		return j, err
 	}
@@ -234,50 +234,50 @@ func cancelTask(ctx context.Context, tx *model.Queries, a model.Actor, j model.T
 		return j, err
 	}
 	if j.WorkflowID != "" {
-		if err := finishTaskStep(ctx, tx, &j, t, post); err != nil {
+		if err := s.finishTaskStep(ctx, tx, &j, t, post); err != nil {
 			return j, err
 		}
 	}
-	if err := queueSessionInputsFor(ctx, tx, j.OwnerID, ses, post); err != nil {
+	if err := s.queueSessionInputsFor(ctx, tx, j.OwnerID, ses, post); err != nil {
 		return j, err
 	}
 	cancelled := j
 	post.add(func() {
 		ctx := context.WithoutCancel(ctx)
-		if ses.Live && Online(j.MachineID) {
-			_ = CloseSession(ctx, j.MachineID, cancelled.SessionID)
+		if ses.Live && s.online(j.MachineID) {
+			_ = s.closeSession(ctx, j.MachineID, cancelled.SessionID)
 		}
-		Publish(ctx, cancelled.OwnerID, PushTask, WireTask(ctx, cancelled))
+		s.publishTask(ctx, cancelled)
 		if cancelled.WorkflowID != "" {
-			WakeWorkflow(cancelled.WorkflowID)
+			s.wakeWorkflow(cancelled.WorkflowID)
 		}
 	})
 	if mode := cancelMode(j, a.Kind); mode != "" {
 		head := fmt.Sprintf("[task %s] %s: cancelled by the user", taskTag(j), t.label())
-		return j, taskReport(ctx, tx, j, "Cancelled by the user", head, mode, post)
+		return j, s.taskReport(ctx, tx, j, "Cancelled by the user", head, mode, post)
 	}
 	return j, nil
 }
 
-func Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) {
+func (s *Service) Tasks(ctx context.Context, a model.Actor, limit int) ([]model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
 	if a.Kind == model.AuthorDelegate {
-		parent, err := DelegationParent(ctx, model.Read, a)
+		parent, err := delegationParent(ctx, s.store.Read, a)
 		if err != nil {
 			return nil, err
 		}
-		return model.Read.ListChildTasks(ctx, a.OwnerID, parent, model.Limit(limit))
+		return s.store.Read.ListChildTasks(ctx, a.OwnerID, parent, model.Limit(limit))
 	}
-	return model.Read.ListTasks(ctx, a.OwnerID, model.Limit(limit))
+	return s.store.Read.ListTasks(ctx, a.OwnerID, model.Limit(limit))
 }
 
-func Task(ctx context.Context, a model.Actor, id string) (model.Task, error) {
+func (s *Service) Task(ctx context.Context, a model.Actor, id string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
-	return ownedTask(ctx, model.Read, a, id)
+	return ownedTask(ctx, s.store.Read, a, id)
 }
 
 func ownedTask(ctx context.Context, db *model.Queries, a model.Actor, id string) (model.Task, error) {
@@ -295,7 +295,7 @@ func ownedTask(ctx context.Context, db *model.Queries, a model.Actor, id string)
 		return model.Task{}, fmt.Errorf("task %s: %w", id, err)
 	}
 	if a.Kind == model.AuthorDelegate {
-		parent, err := DelegationParent(ctx, db, a)
+		parent, err := delegationParent(ctx, db, a)
 		if err != nil {
 			return model.Task{}, err
 		}
@@ -318,20 +318,21 @@ func taskTag(j model.Task) string {
 	return j.ID
 }
 
-func publishTask(ctx context.Context, j model.Task) {
-	Publish(ctx, j.OwnerID, PushTask, WireTask(ctx, j))
+func (s *Service) publishTask(ctx context.Context, j model.Task) {
+	task := s.WireTask(ctx, j)
+	s.publish(ctx, j.OwnerID, Event{Name: PushTask, Task: &task})
 }
 
-func WireTask(ctx context.Context, j model.Task) protocol.Task {
+func (s *Service) WireTask(ctx context.Context, j model.Task) protocol.Task {
 	var botName string
 	if j.BotID != "" {
-		b, _ := model.Read.GetBot(ctx, string(j.BotID))
+		b, _ := s.store.Read.GetBot(ctx, string(j.BotID))
 		botName = b.Name
 	}
-	m, _ := model.Read.GetMachine(ctx, j.MachineID)
+	m, _ := s.store.Read.GetMachine(ctx, j.MachineID)
 	var project string
 	if j.ProjectID != "" {
-		p, _ := model.Read.GetProject(ctx, j.ProjectID)
+		p, _ := s.store.Read.GetProject(ctx, j.ProjectID)
 		project = p.Name
 	}
 	return model.WireTask(j, botName, m.Name, project)

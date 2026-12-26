@@ -18,7 +18,7 @@ type RuntimeEvent struct {
 	Event     protocol.Event
 }
 
-func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
+func (s *Service) SessionEvent(ctx context.Context, machineID string, ev protocol.Event) error {
 	var (
 		owner          string
 		note           RuntimeEvent
@@ -28,7 +28,7 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 		wake           bool
 		post           afterCommit
 	)
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		post, task, wake, becameTerminal = nil, nil, false, false
 		ses, err := sessionOn(ctx, tx, machineID, string(ev.SessionID))
 		if err != nil {
@@ -62,7 +62,7 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 				}
 			}
 		}
-		now := clock()
+		now := s.clock()
 		var consumed int64
 		switch u := ev.Update.(type) {
 		case acp.SessionUpdateStateUpdate:
@@ -111,7 +111,7 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 			return err
 		}
 		if consumed > 0 {
-			if err := queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post); err != nil {
+			if err := s.queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post); err != nil {
 				return err
 			}
 		}
@@ -134,11 +134,11 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 				return err
 			}
 			if j.WorkflowID != "" {
-				if err := finishTaskStep(ctx, tx, task, t, &post); err != nil || !task.State.Terminal() {
+				if err := s.finishTaskStep(ctx, tx, task, t, &post); err != nil || !task.State.Terminal() {
 					return err
 				}
 			}
-			return taskFinished(ctx, tx, j, t, &post)
+			return s.taskFinished(ctx, tx, j, t, &post)
 		}
 		return nil
 	})
@@ -146,17 +146,17 @@ func SessionEvent(ctx context.Context, machineID string, ev protocol.Event) erro
 		return err
 	}
 	if fresh {
-		Publish(ctx, owner, RuntimeUpdate, note)
+		s.publish(ctx, owner, Event{Name: RuntimeUpdate, Runtime: &note})
 	}
 	post.run()
 	if task != nil {
-		Publish(ctx, owner, PushTask, WireTask(ctx, *task))
+		s.publishTask(ctx, *task)
 		if becameTerminal {
 			wake = true
 		}
 	}
 	if wake {
-		Wake()
+		s.wake()
 	}
 	return nil
 }
@@ -224,12 +224,12 @@ func repositionBatchPrompts(ctx context.Context, tx *model.Queries, ownerID stri
 	return true, nil
 }
 
-func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {
+func (s *Service) SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]protocol.PendingInput, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
 	var out []protocol.PendingInput
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		if _, _, err := ownedSession(ctx, tx, a, sessionID); err != nil {
 			return err
 		}
@@ -243,12 +243,12 @@ func SessionInputs(ctx context.Context, a model.Actor, sessionID string) ([]prot
 	return out, err
 }
 
-func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
+func (s *Service) CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		ses, m, err := ownedSession(ctx, tx, a, sessionID)
 		if err != nil {
@@ -274,7 +274,7 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID s
 		if n == 0 {
 			return fmt.Errorf("%w: input already sent to the runtime", errs.ErrConflict)
 		}
-		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
+		return s.queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
 	})
 	if err == nil {
 		post.run()
@@ -282,12 +282,12 @@ func CancelSessionInput(ctx context.Context, a model.Actor, sessionID, inputID s
 	return err
 }
 
-func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
+func (s *Service) SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID string) error {
 	if err := requireManager(a); err != nil {
 		return err
 	}
 	var post afterCommit
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		post = nil
 		ses, m, err := ownedSession(ctx, tx, a, sessionID)
 		if err != nil {
@@ -326,11 +326,11 @@ func SteerSessionInput(ctx context.Context, a model.Actor, sessionID, inputID st
 		if n == 0 {
 			return fmt.Errorf("%w: input already sent to the runtime", errs.ErrConflict)
 		}
-		return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
+		return s.queueSessionInputsFor(ctx, tx, m.OwnerID, ses, &post)
 	})
 	if err == nil {
 		post.run()
-		Wake()
+		s.wake()
 	}
 	return err
 }
@@ -371,15 +371,15 @@ func wirePendingInputs(ins []model.Input) []protocol.PendingInput {
 	return out
 }
 
-func queueSessionInputs(ctx context.Context, tx *model.Queries, ses model.Session, post *afterCommit) error {
+func (s *Service) queueSessionInputs(ctx context.Context, tx *model.Queries, ses model.Session, post *afterCommit) error {
 	m, err := tx.GetMachine(ctx, ses.MachineID)
 	if err != nil {
 		return err
 	}
-	return queueSessionInputsFor(ctx, tx, m.OwnerID, ses, post)
+	return s.queueSessionInputsFor(ctx, tx, m.OwnerID, ses, post)
 }
 
-func queueSessionInputsFor(ctx context.Context, tx *model.Queries, owner string, ses model.Session, post *afterCommit) error {
+func (s *Service) queueSessionInputsFor(ctx context.Context, tx *model.Queries, owner string, ses model.Session, post *afterCommit) error {
 	ins, err := tx.ListStagedInputs(ctx, ses.ID)
 	if err != nil {
 		return err
@@ -389,6 +389,8 @@ func queueSessionInputsFor(ctx context.Context, tx *model.Queries, owner string,
 		TaskID:    ses.TaskID,
 		Inputs:    wirePendingInputs(ins),
 	}
-	post.add(func() { Publish(context.WithoutCancel(ctx), owner, PushSessionInputs, note) })
+	post.add(func() {
+		s.publish(context.WithoutCancel(ctx), owner, Event{Name: PushSessionInputs, SessionInputs: &note})
+	})
 	return nil
 }

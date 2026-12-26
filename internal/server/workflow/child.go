@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acprpc"
@@ -257,7 +256,7 @@ func (u *updates) receive(ctx context.Context, m acprpc.Message) error {
 		if log.Seq <= 0 {
 			return errors.New("invalid workflow log sequence")
 		}
-		return service.WorkflowLog(ctx, u.rn.w.Generation, u.rn.id, log.Seq, log.Text)
+		return u.rn.r.svc.WorkflowLog(ctx, u.rn.w.Generation, u.rn.id, log.Seq, log.Text)
 	case acp.SessionUpdateStateUpdate:
 		switch state := update.Value.(type) {
 		case acp.StateUpdateRunning:

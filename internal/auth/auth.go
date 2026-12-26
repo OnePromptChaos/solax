@@ -86,33 +86,38 @@ func (c Claims) Actor() model.Actor {
 	return a
 }
 
-var secret []byte
+type Auth struct {
+	store  *model.Store
+	secret []byte
+}
 
-func SetSecret(s []byte) { secret = s }
+func New(store *model.Store, secret []byte) *Auth {
+	return &Auth{store: store, secret: append([]byte(nil), secret...)}
+}
 
-func Verify(ctx context.Context, token string) (Claims, error) {
+func (a *Auth) Verify(ctx context.Context, token string) (Claims, error) {
 	kind, ok := KindOf(token)
 	if !ok {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	switch kind {
 	case KindClient:
-		return verifyClient(ctx, token)
+		return a.verifyClient(ctx, token)
 	case KindMachine:
-		return verifyMachine(ctx, token)
+		return a.verifyMachine(ctx, token)
 	default:
-		return verifyAgent(token)
+		return a.verifyAgent(token)
 	}
 }
 
-func CreateClient(ctx context.Context, ownerID, name string) (string, model.ClientToken, error) {
+func (a *Auth) CreateClient(ctx context.Context, ownerID, name string) (string, model.ClientToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", model.ClientToken{}, fmt.Errorf("%w: a token needs a name", errs.ErrInvalid)
 	}
 	if ownerID == "" {
 		var err error
-		if ownerID, err = model.Read.GetDefaultOwner(ctx); err != nil {
+		if ownerID, err = a.store.Read.GetDefaultOwner(ctx); err != nil {
 			return "", model.ClientToken{}, fmt.Errorf("no owner (run solax server init): %w", model.DBError(err))
 		}
 	}
@@ -120,7 +125,7 @@ func CreateClient(ctx context.Context, ownerID, name string) (string, model.Clie
 	if err != nil {
 		return "", model.ClientToken{}, err
 	}
-	ct, err := model.Write.CreateClient(ctx, model.CreateClientParams{
+	ct, err := a.store.Write.CreateClient(ctx, model.CreateClientParams{
 		ID:        model.NewID(model.PrefixClient),
 		OwnerID:   ownerID,
 		Name:      name,
@@ -133,32 +138,32 @@ func CreateClient(ctx context.Context, ownerID, name string) (string, model.Clie
 	return token, ct, nil
 }
 
-func RevokeClient(ctx context.Context, id string) error {
-	n, err := model.Write.RevokeClient(ctx, id)
+func (a *Auth) RevokeClient(ctx context.Context, id string) error {
+	n, err := a.store.Write.RevokeClient(ctx, id)
 	if err == nil && n == 0 {
 		return errs.ErrNotFound
 	}
 	return model.DBError(err)
 }
 
-func ListClients(ctx context.Context, ownerID string) ([]model.ClientToken, error) {
+func (a *Auth) ListClients(ctx context.Context, ownerID string) ([]model.ClientToken, error) {
 	if ownerID == "" {
 		var err error
-		if ownerID, err = model.Read.GetDefaultOwner(ctx); err != nil {
+		if ownerID, err = a.store.Read.GetDefaultOwner(ctx); err != nil {
 			return nil, model.DBError(err)
 		}
 	}
-	return model.Read.ListClients(ctx, ownerID)
+	return a.store.Read.ListClients(ctx, ownerID)
 }
 
 const sessionTTL = 6 * time.Hour
 
-func IssueToken(ctx context.Context, r model.TokenRequest) (string, error) {
+func (a *Auth) IssueToken(_ context.Context, r model.TokenRequest) (string, error) {
 	ttl := r.TTL
 	if ttl <= 0 {
 		ttl = sessionTTL
 	}
-	return signAgent(Claims{
+	return a.signAgent(Claims{
 		Kind:       KindAgent,
 		Subject:    r.Subject,
 		OwnerID:    r.OwnerID,
@@ -180,8 +185,8 @@ type agentClaims struct {
 	Expires    time.Time `json:"x"`
 }
 
-func signAgent(c Claims) (string, error) {
-	if len(secret) == 0 {
+func (a *Auth) signAgent(c Claims) (string, error) {
+	if len(a.secret) == 0 {
 		return "", errs.ErrUnavailable
 	}
 	if c.Delegate && !c.validDelegate() {
@@ -195,19 +200,22 @@ func signAgent(c Claims) (string, error) {
 		return "", err
 	}
 	payload := base64.RawURLEncoding.EncodeToString(body)
-	return PrefixAgent + payload + "." + mac(payload), nil
+	return PrefixAgent + payload + "." + a.mac(payload), nil
 }
 
-func mac(payload string) string {
-	m := hmac.New(sha256.New, secret)
+func (a *Auth) mac(payload string) string {
+	m := hmac.New(sha256.New, a.secret)
 	m.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
 const lastUsedEvery = time.Minute
 
-func verifyClient(ctx context.Context, token string) (Claims, error) {
-	ct, err := model.Read.GetClientByHash(ctx, Hash(token))
+func (a *Auth) verifyClient(ctx context.Context, token string) (Claims, error) {
+	if a.store == nil {
+		return Claims{}, errs.ErrUnauthorized
+	}
+	ct, err := a.store.Read.GetClientByHash(ctx, Hash(token))
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && ct.Revoked) {
 		return Claims{}, errs.ErrUnauthorized
 	}
@@ -215,13 +223,16 @@ func verifyClient(ctx context.Context, token string) (Claims, error) {
 		return Claims{}, err
 	}
 	if now := time.Now().UTC(); now.Sub(ct.LastUsed) > lastUsedEvery {
-		_ = model.Write.TouchClient(ctx, now.Truncate(time.Millisecond), ct.ID)
+		_ = a.store.Write.TouchClient(ctx, now.Truncate(time.Millisecond), ct.ID)
 	}
 	return Claims{Kind: KindClient, Subject: ct.ID, OwnerID: ct.OwnerID}, nil
 }
 
-func verifyMachine(ctx context.Context, token string) (Claims, error) {
-	m, err := model.Read.GetMachineByTokenHash(ctx, Hash(token))
+func (a *Auth) verifyMachine(ctx context.Context, token string) (Claims, error) {
+	if a.store == nil {
+		return Claims{}, errs.ErrUnauthorized
+	}
+	m, err := a.store.Read.GetMachineByTokenHash(ctx, Hash(token))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Claims{}, errs.ErrUnauthorized
 	}
@@ -238,15 +249,15 @@ func verifyMachine(ctx context.Context, token string) (Claims, error) {
 	}
 }
 
-func verifyAgent(token string) (Claims, error) {
-	if len(secret) == 0 {
+func (a *Auth) verifyAgent(token string) (Claims, error) {
+	if len(a.secret) == 0 {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	payload, sig, ok := strings.Cut(strings.TrimPrefix(token, PrefixAgent), ".")
 	if !ok || payload == "" || sig == "" {
 		return Claims{}, errs.ErrUnauthorized
 	}
-	if !hmac.Equal([]byte(sig), []byte(mac(payload))) {
+	if !hmac.Equal([]byte(sig), []byte(a.mac(payload))) {
 		return Claims{}, errs.ErrUnauthorized
 	}
 	body, err := base64.RawURLEncoding.DecodeString(payload)

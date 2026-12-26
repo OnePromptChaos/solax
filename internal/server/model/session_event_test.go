@@ -9,7 +9,7 @@ import (
 )
 
 func TestSessionEvents(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := t.Context()
 	const id string = "ses_events"
 	event := func(seq uint64, u acp.SessionUpdate) protocol.Event {
@@ -17,7 +17,7 @@ func TestSessionEvents(t *testing.T) {
 		e.SessionID, e.Seq = acp.SessionID(id), seq
 		return e
 	}
-	if commands, err := Read.LastSessionCommands(ctx, id); err != nil || commands != nil {
+	if commands, err := s.Read.LastSessionCommands(ctx, id); err != nil || commands != nil {
 		t.Fatalf("commands of a session without events = %v (%v), want none", commands, err)
 	}
 	for _, e := range []protocol.Event{
@@ -25,16 +25,16 @@ func TestSessionEvents(t *testing.T) {
 		event(2, protocol.Lifecycle{Kind: protocol.LifecycleStarted, Ref: &protocol.SessionRef{Kind: protocol.KindPi, NativeID: "n1"}}.Update()),
 		event(3, command.Update([]command.Command{{Name: "build", ArgsHint: "target"}})),
 	} {
-		if fresh, err := Write.AddSessionEvent(ctx, e); err != nil || !fresh {
+		if fresh, err := s.Write.AddSessionEvent(ctx, e); err != nil || !fresh {
 			t.Fatalf("insert %d: %v (%v)", e.Seq, fresh, err)
 		}
 	}
-	if fresh, err := Write.AddSessionEvent(ctx, event(3, protocol.Running(protocol.CauseInput))); err != nil || fresh {
+	if fresh, err := s.Write.AddSessionEvent(ctx, event(3, protocol.Running(protocol.CauseInput))); err != nil || fresh {
 		t.Fatalf("duplicate seq: %v (%v)", fresh, err)
 	}
 
 	tags := map[int]string{}
-	rows, err := readDB.QueryContext(ctx, "SELECT seq, type, payload FROM session_events WHERE session_id = ? ORDER BY seq", id)
+	rows, err := s.readDB.QueryContext(ctx, "SELECT seq, type, payload FROM session_events WHERE session_id = ? ORDER BY seq", id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func TestSessionEvents(t *testing.T) {
 		t.Fatalf("stored types = %v", tags)
 	}
 
-	commands, err := Read.LastSessionCommands(ctx, id)
+	commands, err := s.Read.LastSessionCommands(ctx, id)
 	if err != nil || len(commands) != 1 || commands[0].Name != "build" || commands[0].ArgsHint != "target" {
 		t.Fatalf("last commands = %v (%v), want build with its hint", commands, err)
 	}
-	started, err := Read.LastSessionEvent(ctx, id, string(protocol.LifecycleStarted))
+	started, err := s.Read.LastSessionEvent(ctx, id, string(protocol.LifecycleStarted))
 	if err != nil {
 		t.Fatalf("last started event: %v", err)
 	}

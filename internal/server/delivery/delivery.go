@@ -32,6 +32,7 @@ const (
 )
 
 type Loop struct {
+	svc  *service.Service
 	hub  *hub.Hub
 	log  *slog.Logger
 	wake chan struct{}
@@ -43,8 +44,9 @@ type Loop struct {
 	restart  map[string]bool
 }
 
-func New(h *hub.Hub, log *slog.Logger) *Loop {
+func New(svc *service.Service, h *hub.Hub, log *slog.Logger) *Loop {
 	return &Loop{
+		svc:      svc,
 		hub:      h,
 		log:      log,
 		wake:     make(chan struct{}, 1),
@@ -77,7 +79,7 @@ func (l *Loop) Run(ctx context.Context) error {
 }
 
 func (l *Loop) pass(ctx context.Context) {
-	ds, err := service.PendingDeliveries(ctx)
+	ds, err := l.svc.PendingDeliveries(ctx)
 	if err != nil {
 		l.log.Warn("delivery: plan failed", "err", err)
 		return
@@ -179,7 +181,7 @@ func (l *Loop) finish(sid string) (again bool) {
 
 func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 	log := l.log.With("session", d.SessionID, "machine", d.MachineID)
-	if ok, err := service.Claim(ctx, d); !ok {
+	if ok, err := l.svc.Claim(ctx, d); !ok {
 		if err != nil {
 			log.Warn("delivery: claim failed", "err", err)
 		}
@@ -199,11 +201,11 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 				return outcomeBusy
 			}
 			log.Warn("delivery: session did not start", "err", err)
-			_ = service.DeliveryFailed(ctx, d.SessionID, "session did not start: "+failure.Message)
+			_ = l.svc.DeliveryFailed(ctx, d.SessionID, "session did not start: "+failure.Message)
 			return outcomeFailed
 		}
 	}
-	if held, err := service.Held(ctx, d); !held {
+	if held, err := l.svc.Held(ctx, d); !held {
 		if err != nil {
 			log.Warn("delivery: claim check failed", "err", err)
 			return outcomeWait
@@ -217,16 +219,16 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 		if err := l.hub.SyncConfig(dctx, d.MachineID, d.SessionID, d.Model, d.Effort, d.SyncModel, d.SyncEffort); err != nil {
 			switch {
 			case errors.Is(err, errs.ErrNotFound):
-				_ = service.SessionLost(ctx, d.SessionID)
+				_ = l.svc.SessionLost(ctx, d.SessionID)
 				return outcomeRetry
 			case errors.Is(err, errors.ErrUnsupported):
 				log.Info("delivery: live config switch unsupported; recycling idle session")
 				_ = l.hub.CloseSession(dctx, d.MachineID, d.SessionID)
-				_ = service.SessionLost(ctx, d.SessionID)
+				_ = l.svc.SessionLost(ctx, d.SessionID)
 				return outcomeRetry
 			case errors.Is(err, errs.ErrInvalid):
 				log.Warn("delivery: config rejected", "err", err)
-				_ = service.DeliveryFailed(ctx, d.SessionID, "config rejected: "+err.Error())
+				_ = l.svc.DeliveryFailed(ctx, d.SessionID, "config rejected: "+err.Error())
 				return outcomeFailed
 			default:
 				log.Warn("delivery: config sync failed", "err", err)
@@ -241,21 +243,21 @@ func (l *Loop) deliver(ctx context.Context, d service.Delivery) outcome {
 			return outcomeWait
 		}
 		if failure.Code == acp.ErrorCodeResourceNotFound {
-			_ = service.SessionLost(ctx, d.SessionID)
+			_ = l.svc.SessionLost(ctx, d.SessionID)
 			return outcomeRetry
 		}
 		log.Warn("delivery: input rejected", "err", err)
-		_ = service.DeliveryFailed(ctx, d.SessionID, "input rejected: "+failure.Message)
+		_ = l.svc.DeliveryFailed(ctx, d.SessionID, "input rejected: "+failure.Message)
 		return outcomeFailed
 	}
-	stopped, err := service.Delivered(ctx, d)
+	stopped, err := l.svc.Delivered(ctx, d)
 	if err != nil {
 		log.Warn("delivery: record failed", "err", err)
 		return outcomeWait
 	}
 	if stopped {
 		log.Info("delivery: inputs were stopped on the way; interrupting the turn")
-		if err := service.SendInterrupt(dctx, d.MachineID, d.SessionID); err != nil {
+		if err := l.hub.Cancel(dctx, d.MachineID, d.SessionID); err != nil {
 			log.Warn("delivery: interrupt failed", "err", err)
 		}
 	}

@@ -21,38 +21,41 @@ const schemaVersion = 1
 //go:embed schema.sql
 var schemaSQL string
 
-var (
+type Store struct {
 	readDB, writeDB *sql.DB
 	Read, Write     *Queries
-)
+}
 
-func Open(ctx context.Context, path string) error {
+func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file::memory:") {
-		return fmt.Errorf("model: a file path is required: %w", errs.ErrInvalid)
+		return nil, fmt.Errorf("model: a file path is required: %w", errs.ErrInvalid)
 	}
 	w, err := sql.Open("sqlite", dsn(path, "immediate", false))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	w.SetMaxOpenConns(1)
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
 	if err := initSchema(ctx, w); err != nil {
 		w.Close()
-		return err
+		return nil, err
 	}
 
 	r, err := sql.Open("sqlite", dsn(path, "deferred", true))
 	if err != nil {
 		w.Close()
-		return err
+		return nil, err
 	}
 	n := max(4, runtime.GOMAXPROCS(0))
 	r.SetMaxOpenConns(n)
 	r.SetMaxIdleConns(n)
-	readDB, writeDB = r, w
-	Read, Write = New(r), New(w)
-	return nil
+	return &Store{
+		readDB:  r,
+		writeDB: w,
+		Read:    New(r),
+		Write:   New(w),
+	}, nil
 }
 
 func initSchema(ctx context.Context, w *sql.DB) error {
@@ -103,19 +106,22 @@ func dsn(path, txlock string, readOnly bool) string {
 	return "file:" + path + "?" + q.Encode()
 }
 
-func Close() error {
-	var err error
-	if readDB != nil {
-		err = readDB.Close()
+func (s *Store) Close() error {
+	if s == nil {
+		return nil
 	}
-	if writeDB != nil {
-		err = errors.Join(err, writeDB.Close())
+	var err error
+	if s.readDB != nil {
+		err = s.readDB.Close()
+	}
+	if s.writeDB != nil {
+		err = errors.Join(err, s.writeDB.Close())
 	}
 	return err
 }
 
-func Atomic(ctx context.Context, fn func(*Queries) error) error {
-	tx, err := writeDB.BeginTx(ctx, nil)
+func (s *Store) Atomic(ctx context.Context, fn func(*Queries) error) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return DBError(err)
 	}
@@ -126,8 +132,8 @@ func Atomic(ctx context.Context, fn func(*Queries) error) error {
 	return DBError(tx.Commit())
 }
 
-func Snapshot(ctx context.Context, fn func(*Queries) error) error {
-	tx, err := readDB.BeginTx(ctx, nil)
+func (s *Store) Snapshot(ctx context.Context, fn func(*Queries) error) error {
+	tx, err := s.readDB.BeginTx(ctx, nil)
 	if err != nil {
 		return DBError(err)
 	}

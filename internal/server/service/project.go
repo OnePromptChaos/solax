@@ -46,7 +46,7 @@ type ProjectView struct {
 
 var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.Project, error) {
+func (s *Service) CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.Project, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Project{}, err
 	}
@@ -55,7 +55,7 @@ func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.
 		return model.Project{}, fmt.Errorf("%w: project name must match %s", errs.ErrInvalid, projectName)
 	}
 	var p model.Project
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		if spec.Kind != "" && spec.Kind != model.SourceLocal {
 			return fmt.Errorf("%w: project kind %q: want %q", errs.ErrInvalid, spec.Kind, model.SourceLocal)
 		}
@@ -70,13 +70,13 @@ func CreateProject(ctx context.Context, a model.Actor, spec ProjectSpec) (model.
 		if err := freeProjectName(ctx, tx, a.OwnerID, m.ID, m.Name, name, ""); err != nil {
 			return err
 		}
-		now := clock()
+		now := s.clock()
 		p = model.Project{ID: model.NewIDAt(model.PrefixProject, now), OwnerID: a.OwnerID, Name: name,
 			Description: strings.TrimSpace(spec.Description), Kind: model.SourceLocal, MachineID: m.ID, Path: path, CreatedAt: now}
 		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushProjects, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushProjects})
 	}
 	return p, err
 }
@@ -108,12 +108,12 @@ func freeProjectName(ctx context.Context, db *model.Queries, owner, machineID, m
 	return nil
 }
 
-func UpdateProject(ctx context.Context, a model.Actor, ref string, patch ProjectPatch) (model.Project, error) {
+func (s *Service) UpdateProject(ctx context.Context, a model.Actor, ref string, patch ProjectPatch) (model.Project, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Project{}, err
 	}
 	var p model.Project
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if p, err = resolveProjectRef(ctx, tx, a, ref); err != nil {
 			return err
@@ -148,16 +148,16 @@ func UpdateProject(ctx context.Context, a model.Actor, ref string, patch Project
 		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushProjects, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushProjects})
 	}
 	return p, err
 }
 
-func DeleteProject(ctx context.Context, a model.Actor, ref string) error {
+func (s *Service) DeleteProject(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		p, err := resolveProjectRef(ctx, tx, a, ref)
 		if err != nil {
 			return err
@@ -166,17 +166,17 @@ func DeleteProject(ctx context.Context, a model.Actor, ref string) error {
 		return tx.SaveProject(ctx, model.SaveProjectParams(p))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushProjects, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushProjects})
 	}
 	return err
 }
 
-func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
+func (s *Service) Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
 	var out []ProjectView
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		machines, err := tx.ListMachines(ctx, a.OwnerID)
 		if err != nil {
 			return err
@@ -204,8 +204,8 @@ func Projects(ctx context.Context, a model.Actor) ([]ProjectView, error) {
 	return out, err
 }
 
-func ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
-	all, err := model.Read.ListAllProjects(ctx, a.OwnerID)
+func (s *Service) ProjectNames(ctx context.Context, a model.Actor) (map[string]string, error) {
+	all, err := s.store.Read.ListAllProjects(ctx, a.OwnerID)
 	out := make(map[string]string, len(all))
 	for _, p := range all {
 		out[p.ID] = p.Name
@@ -273,7 +273,7 @@ func taskWorkspace(ctx context.Context, db *model.Queries, j model.Task) (protoc
 	return projectWorkspace(p)
 }
 
-func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, machineID, title string) (model.Project, error) {
+func (s *Service) launchProject(ctx context.Context, tx *model.Queries, a model.Actor, machineID, title string) (model.Project, error) {
 	all, err := tx.ListAllProjects(ctx, a.OwnerID)
 	if err != nil {
 		return model.Project{}, err
@@ -296,7 +296,7 @@ func launchProject(ctx context.Context, tx *model.Queries, a model.Actor, machin
 	for n := 2; taken[name]; n++ {
 		name = fmt.Sprintf("%s-%d", base, n)
 	}
-	now := clock()
+	now := s.clock()
 	p := model.Project{ID: model.NewIDAt(model.PrefixProject, now), OwnerID: a.OwnerID, Name: name, Description: title,
 		Kind: model.SourceManaged, MachineID: machineID, Path: name, CreatedAt: now}
 	return p, tx.SaveProject(ctx, model.SaveProjectParams(p))

@@ -10,13 +10,13 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func readSessionTree(ctx context.Context, owner, parentID, root string, after map[string]uint64) ([]sessionNode, error) {
-	return loadSessionTree(ctx, owner, parentID, root, after, nil)
+func readSessionTree(ctx context.Context, store *model.Store, owner, parentID, root string, after map[string]uint64) ([]sessionNode, error) {
+	return loadSessionTree(ctx, store, owner, parentID, root, after, nil)
 }
 
-func loadSessionTree(ctx context.Context, owner, parentID, root string, after map[string]uint64, previous map[string]sessionNode) ([]sessionNode, error) {
+func loadSessionTree(ctx context.Context, store *model.Store, owner, parentID, root string, after map[string]uint64, previous map[string]sessionNode) ([]sessionNode, error) {
 	var nodes []sessionNode
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := store.Snapshot(ctx, func(tx *model.Queries) error {
 		scope := root
 		if parentID != "" {
 			scope = parentID

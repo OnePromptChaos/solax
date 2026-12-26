@@ -7,7 +7,6 @@ import (
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -36,7 +35,7 @@ func (c *connection) syncForms(t *tree) error {
 		if n.Kind != "workflow" || n.ReadOnly || n.State.Tag() != "requires_action" {
 			continue
 		}
-		w, steps, err := service.WorkflowRun(c.ctx, c.actor, n.ObjectID)
+		w, steps, err := c.svc.WorkflowRun(c.ctx, c.actor, n.ObjectID)
 		if err != nil {
 			return err
 		}
@@ -105,7 +104,7 @@ func (c *connection) ask(ctx context.Context, key protocol.ACPQuestion, req acp.
 				}
 			}
 			if err == nil {
-				_, err = service.AnswerWorkflow(ctx, c.actor, key.WorkflowID, answer)
+				_, err = c.svc.AnswerWorkflow(ctx, c.actor, key.WorkflowID, answer)
 			}
 		}
 		if c.extensions {

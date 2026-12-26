@@ -22,88 +22,32 @@ import (
 	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server"
-	"github.com/austiecodes/solax/internal/server/desktop"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/router"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func saveServiceHooks(t *testing.T) {
-	t.Helper()
-	prevSendInterrupt := service.SendInterrupt
-	prevCloseSession := service.CloseSession
-	prevSetSessionConfig := service.SetSessionConfig
-	prevGetRuntimeConfigs := service.GetRuntimeConfigs
-	prevUpdateRuntimeConfig := service.UpdateRuntimeConfig
-	prevListDirectories := service.ListDirectories
-	prevReadFile := service.ReadFile
-	prevGitStatus := service.GitStatus
-	prevGitDiff := service.GitDiff
-	prevDef := service.LSPDefinition
-	prevRef := service.LSPReferences
-	prevImpl := service.LSPImplementation
-	prevHover := service.LSPHover
-	prevSyms := service.LSPSymbols
-	prevDiags := service.LSPDiagnostics
-	prevOnline := service.Online
-	prevDisconnect := service.Disconnect
-	prevPublish := service.Publish
-	prevIssueToken := service.IssueToken
-	prevWake := service.Wake
-	prevCheckWorkflow := service.CheckWorkflow
-	prevRunWorkflow := service.RunWorkflow
-	prevStopWorkflow := service.StopWorkflow
-	prevWakeWorkflow := service.WakeWorkflow
-	t.Cleanup(func() {
-		service.SendInterrupt = prevSendInterrupt
-		service.CloseSession = prevCloseSession
-		service.SetSessionConfig = prevSetSessionConfig
-		service.GetRuntimeConfigs = prevGetRuntimeConfigs
-		service.UpdateRuntimeConfig = prevUpdateRuntimeConfig
-		service.ListDirectories = prevListDirectories
-		service.ReadFile = prevReadFile
-		service.GitStatus = prevGitStatus
-		service.GitDiff = prevGitDiff
-		service.LSPDefinition = prevDef
-		service.LSPReferences = prevRef
-		service.LSPImplementation = prevImpl
-		service.LSPHover = prevHover
-		service.LSPSymbols = prevSyms
-		service.LSPDiagnostics = prevDiags
-		service.Online = prevOnline
-		service.Disconnect = prevDisconnect
-		service.Publish = prevPublish
-		service.IssueToken = prevIssueToken
-		service.Wake = prevWake
-		service.CheckWorkflow = prevCheckWorkflow
-		service.RunWorkflow = prevRunWorkflow
-		service.StopWorkflow = prevStopWorkflow
-		service.WakeWorkflow = prevWakeWorkflow
-	})
-}
-
 func TestMachineLSPRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
-		t.Fatal(err)
-	}
-	defer model.Close()
-	auth.SetSecret([]byte("secret"))
-	saveServiceHooks(t)
-
-	srv := httptest.NewServer(router.New(http.NotFoundHandler(), desktop.New()))
-	defer srv.Close()
-
-	owner, err := service.InitOwner(ctx)
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, "", "test")
+	defer store.Close()
+
+	app := server.New(store, []byte("secret"), nil)
+	defer app.Close()
+	srv := httptest.NewServer(app.Handler)
+	defer srv.Close()
+
+	owner, err := app.Service.InitOwner(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := app.Auth.CreateClient(ctx, "", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,12 +68,10 @@ func TestMachineLSPRoutes(t *testing.T) {
 		t.Fatalf("offline machine status = %v, want 503", err)
 	}
 
-	if err := service.MachineConnected(ctx, reg.MachineID, protocol.MachineInfo{Home: "/Users/dev"}); err != nil {
-		t.Fatal(err)
-	}
-
+	var mu sync.Mutex
 	var gotDefReq, gotRefReq, gotImplReq, gotHoverReq protocol.LSPPositionRequest
 	var gotSymReq, gotDiagReq protocol.LSPDocumentRequest
+	var hoverErr error
 
 	wantLocs := protocol.LSPLocationsResult{
 		Available: true,
@@ -141,30 +83,75 @@ func TestMachineLSPRoutes(t *testing.T) {
 	wantSyms := protocol.LSPSymbolsResult{Available: true, Language: "go", Server: "gopls", Symbols: []protocol.LSPDocumentSymbol{{Name: "main", Kind: 12}}}
 	wantDiags := protocol.LSPDiagnosticsResult{Available: true, Language: "go", Server: "gopls", Diagnostics: []protocol.LSPDiagnostic{{Severity: 1, Message: "boom"}}}
 
-	service.LSPDefinition = func(_ context.Context, _ string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-		gotDefReq = req
-		return wantLocs, nil
-	}
-	service.LSPReferences = func(_ context.Context, _ string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-		gotRefReq = req
-		return wantLocs, nil
-	}
-	service.LSPImplementation = func(_ context.Context, _ string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-		gotImplReq = req
-		return wantLocs, nil
-	}
-	service.LSPHover = func(_ context.Context, _ string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-		gotHoverReq = req
-		return wantHover, nil
-	}
-	service.LSPSymbols = func(_ context.Context, _ string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-		gotSymReq = req
-		return wantSyms, nil
-	}
-	service.LSPDiagnostics = func(_ context.Context, _ string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-		gotDiagReq = req
-		return wantDiags, nil
-	}
+	connectDaemon(t, srv.URL, app, reg.MachineID, machineToken, protocol.MachineInfo{
+		MachineID: reg.MachineID,
+		Home:      "/Users/dev",
+	}, func(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+		switch msg.Method {
+		case acp.AgentMethodsSessionList:
+			return acp.ListSessionsResponse{}, nil
+		case daemonrpc.LSPDefinition:
+			var req protocol.LSPPositionRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotDefReq = req
+			mu.Unlock()
+			return wantLocs, nil
+		case daemonrpc.LSPReferences:
+			var req protocol.LSPPositionRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotRefReq = req
+			mu.Unlock()
+			return wantLocs, nil
+		case daemonrpc.LSPImplementation:
+			var req protocol.LSPPositionRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotImplReq = req
+			mu.Unlock()
+			return wantLocs, nil
+		case daemonrpc.LSPHover:
+			var req protocol.LSPPositionRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotHoverReq = req
+			err := hoverErr
+			mu.Unlock()
+			if err != nil {
+				return nil, daemon.LSPError(err)
+			}
+			return wantHover, nil
+		case daemonrpc.LSPDocumentSymbols:
+			var req protocol.LSPDocumentRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotSymReq = req
+			mu.Unlock()
+			return wantSyms, nil
+		case daemonrpc.LSPDiagnostics:
+			var req protocol.LSPDocumentRequest
+			if err := json.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotDiagReq = req
+			mu.Unlock()
+			return wantDiags, nil
+		default:
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+		}
+	})
 
 	posReq := protocol.LSPPositionRequest{Path: " ~/repo/main.go/ ", Line: 4, Character: 8, IncludeDeclaration: true}
 	docReq := protocol.LSPDocumentRequest{Path: " /abs/repo/main.go/ "}
@@ -172,16 +159,16 @@ func TestMachineLSPRoutes(t *testing.T) {
 	if got, err := c.MachineLSPDefinition(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantLocs) {
 		t.Fatalf("definition = %+v, %v", got, err)
 	}
-	if gotDefReq.Path != "~/repo/main.go" || gotDefReq.Line != 4 || gotDefReq.Character != 8 || !gotDefReq.IncludeDeclaration {
+	if gotDefReq.Path != "/Users/dev/repo/main.go" || gotDefReq.Line != 4 || gotDefReq.Character != 8 || !gotDefReq.IncludeDeclaration {
 		t.Fatalf("normalized def req = %+v", gotDefReq)
 	}
-	if got, err := c.MachineLSPReferences(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantLocs) || gotRefReq.Path != "~/repo/main.go" {
+	if got, err := c.MachineLSPReferences(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantLocs) || gotRefReq.Path != "/Users/dev/repo/main.go" {
 		t.Fatalf("references = %+v, %v, req=%+v", got, err, gotRefReq)
 	}
-	if got, err := c.MachineLSPImplementation(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantLocs) || gotImplReq.Path != "~/repo/main.go" {
+	if got, err := c.MachineLSPImplementation(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantLocs) || gotImplReq.Path != "/Users/dev/repo/main.go" {
 		t.Fatalf("implementation = %+v, %v, req=%+v", got, err, gotImplReq)
 	}
-	if got, err := c.MachineLSPHover(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantHover) || gotHoverReq.Path != "~/repo/main.go" {
+	if got, err := c.MachineLSPHover(ctx, reg.MachineID, posReq); err != nil || !reflect.DeepEqual(got, wantHover) || gotHoverReq.Path != "/Users/dev/repo/main.go" {
 		t.Fatalf("hover = %+v, %v, req=%+v", got, err, gotHoverReq)
 	}
 	if got, err := c.MachineLSPSymbols(ctx, reg.MachineID, docReq); err != nil || !reflect.DeepEqual(got, wantSyms) || gotSymReq.Path != "/abs/repo/main.go" {
@@ -233,7 +220,7 @@ func TestMachineLSPRoutes(t *testing.T) {
 	if _, err := client.New(srv.URL, machineToken).MachineLSPDefinition(ctx, reg.MachineID, posReq); status(t, err) != http.StatusForbidden {
 		t.Fatalf("machine token status = %v, want 403", err)
 	}
-	agentToken, err := auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, Subject: "bot_1", Task: "tsk_1"})
+	agentToken, err := app.Auth.IssueToken(ctx, model.TokenRequest{OwnerID: owner.ID, Subject: "bot_1", Task: "tsk_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,9 +277,9 @@ func TestMachineLSPRoutes(t *testing.T) {
 		{name: "unavailable", err: errs.ErrUnavailable, want: http.StatusServiceUnavailable},
 	} {
 		t.Run("error_"+tc.name, func(t *testing.T) {
-			service.LSPHover = func(context.Context, string, protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-				return protocol.LSPHoverResult{}, tc.err
-			}
+			mu.Lock()
+			hoverErr = tc.err
+			mu.Unlock()
 			if _, err := c.MachineLSPHover(ctx, reg.MachineID, posReq); status(t, err) != tc.want {
 				t.Fatalf("status = %v, want %d", err, tc.want)
 			}
@@ -382,21 +369,21 @@ func TestMachineLSPEndToEndHubAndDaemon(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer model.Close()
-	saveServiceHooks(t)
+	defer store.Close()
 
-	app := server.New([]byte("secret-key-for-lsp-test-0123456789"), nil)
+	app := server.New(store, []byte("secret-key-for-lsp-test-0123456789"), nil)
 	defer app.Close()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
-	if _, err := service.InitOwner(ctx); err != nil {
+	if _, err := app.Service.InitOwner(ctx); err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, "", "desktop")
+	token, _, err := app.Auth.CreateClient(ctx, "", "desktop")
 	if err != nil {
 		t.Fatal(err)
 	}

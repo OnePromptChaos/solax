@@ -54,7 +54,7 @@ type rootCursor struct {
 	LastID string
 }
 
-func listSessionRoots(ctx context.Context, owner, parentID string, req acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
+func listSessionRoots(ctx context.Context, store *model.Store, owner, parentID string, req acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
 	var out acp.ListSessionsResponse
 	params := model.ListPublicRootsParams{OwnerID: owner, ParentID: parentID, PageSize: rootsPerPage + 1}
 	if req.Cwd != nil {
@@ -71,7 +71,7 @@ func listSessionRoots(ctx context.Context, owner, parentID string, req acp.ListS
 		}
 		params.LastAt, params.LastID = cursor.LastAt.UTC(), cursor.LastID
 	}
-	rows, err := model.Read.ListPublicRoots(ctx, params)
+	rows, err := store.Read.ListPublicRoots(ctx, params)
 	if err != nil {
 		return out, model.DBError(err)
 	}
@@ -201,9 +201,9 @@ func project(ctx context.Context, tx *model.Queries, row model.PublicSession, bg
 	}, nil
 }
 
-func getSessionNode(ctx context.Context, owner, parentID, id string) (sessionNode, error) {
+func getSessionNode(ctx context.Context, store *model.Store, owner, parentID, id string) (sessionNode, error) {
 	var node sessionNode
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := store.Snapshot(ctx, func(tx *model.Queries) error {
 		root := parentID
 		if root == "" {
 			row, err := tx.GetPublicSession(ctx, owner, id)

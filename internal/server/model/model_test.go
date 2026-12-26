@@ -15,29 +15,31 @@ import (
 
 var t0 = time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
 
-func open(t *testing.T) {
+func open(t *testing.T) *Store {
 	t.Helper()
-	if err := Open(context.Background(), filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { Close() })
+	t.Cleanup(func() { s.Close() })
+	return s
 }
 
-func atomic_(t *testing.T, fn func(tx *Queries) error) {
+func atomic_(t *testing.T, s *Store, fn func(tx *Queries) error) {
 	t.Helper()
-	if err := Atomic(context.Background(), fn); err != nil {
+	if err := s.Atomic(context.Background(), fn); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func seed(t *testing.T) (Owner, Bot, Bot) {
+func seed(t *testing.T, s *Store) (Owner, Bot, Bot) {
 	t.Helper()
 	ctx := context.Background()
 	o := Owner{ID: "own_1", CreatedAt: t0}
 	m := Machine{ID: "mch_1", OwnerID: o.ID, Name: "mac", State: MachineApproved, TokenHash: "h1"}
 	a := Bot{ID: "agt_a", MachineID: m.ID, Name: "backend", Runtime: protocol.KindClaude}
 	b := Bot{ID: "agt_b", MachineID: m.ID, Name: "infra", Runtime: protocol.KindCodex}
-	atomic_(t, func(tx *Queries) error {
+	atomic_(t, s, func(tx *Queries) error {
 		return errors.Join(
 			tx.CreateOwner(ctx, o.ID, o.CreatedAt),
 			tx.SaveMachine(ctx, SaveMachineParams(m)),
@@ -51,12 +53,13 @@ func seed(t *testing.T) (Owner, Bot, Bot) {
 func TestOpenTwiceIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "solax.db")
 	for range 2 {
-		if err := Open(context.Background(), path); err != nil {
+		s, err := Open(context.Background(), path)
+		if err != nil {
 			t.Fatal(err)
 		}
-		Close()
+		s.Close()
 	}
-	if err := Open(context.Background(), ":memory:"); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := Open(context.Background(), ":memory:"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("in-memory: %v", err)
 	}
 }
@@ -73,7 +76,7 @@ func TestOpenRejectsIncompatibleSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if err := Open(ctx, legacyPath); err == nil || !strings.Contains(err.Error(), "incompatible") {
+	if _, err := Open(ctx, legacyPath); err == nil || !strings.Contains(err.Error(), "incompatible") {
 		t.Fatalf("legacy db open = %v, want incompatible error", err)
 	}
 
@@ -86,17 +89,17 @@ func TestOpenRejectsIncompatibleSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if err := Open(ctx, futurePath); err == nil || !strings.Contains(err.Error(), "incompatible") {
+	if _, err := Open(ctx, futurePath); err == nil || !strings.Contains(err.Error(), "incompatible") {
 		t.Fatalf("future db open = %v, want incompatible error", err)
 	}
 }
 
 func TestTopology(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := context.Background()
-	o, a, _ := seed(t)
+	o, a, _ := seed(t, s)
 
-	err := Snapshot(ctx, func(tx *Queries) error {
+	err := s.Snapshot(ctx, func(tx *Queries) error {
 		got, err := tx.GetBotByName(ctx, a.MachineID, "backend")
 		if err != nil || got.ID != a.ID || got.Runtime != protocol.KindClaude {
 			t.Fatalf("BotByName = %+v, %v", got, err)
@@ -114,7 +117,7 @@ func TestTopology(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = Atomic(ctx, func(tx *Queries) error {
+	err = s.Atomic(ctx, func(tx *Queries) error {
 		return tx.SaveBot(ctx, SaveBotParams{ID: "agt_dup", MachineID: "mch_1", Name: "backend", Runtime: protocol.KindPi})
 	})
 	if !errors.Is(err, errs.ErrConflict) {
@@ -123,8 +126,8 @@ func TestTopology(t *testing.T) {
 
 	pending := Machine{ID: "mch_2", OwnerID: o.ID, Name: "pi", State: MachinePending, TokenHash: "h2",
 		PairCode: "ABCD-1234", PairUntil: t0.Add(PairTTL)}
-	atomic_(t, func(tx *Queries) error { return tx.SaveMachine(ctx, SaveMachineParams(pending)) })
-	atomic_(t, func(tx *Queries) error {
+	atomic_(t, s, func(tx *Queries) error { return tx.SaveMachine(ctx, SaveMachineParams(pending)) })
+	atomic_(t, s, func(tx *Queries) error {
 		got, err := tx.GetMachineByPairCode(ctx, "ABCD-1234")
 		if err != nil || got.ID != pending.ID || got.PairUntil != pending.PairUntil {
 			t.Fatalf("ByPairCode = %+v, %v", got, err)
@@ -134,55 +137,55 @@ func TestTopology(t *testing.T) {
 		}
 		return nil
 	})
-	if m, err := Read.GetMachineByTokenHash(ctx, "h2"); err != nil || m.ID != pending.ID {
+	if m, err := s.Read.GetMachineByTokenHash(ctx, "h2"); err != nil || m.ID != pending.ID {
 		t.Fatalf("MachineByTokenHash = %+v, %v", m, err)
 	}
 
 	other := Machine{ID: "mch_3", OwnerID: "own_2", Name: "other", State: MachineApproved, TokenHash: "h3"}
-	atomic_(t, func(tx *Queries) error {
+	atomic_(t, s, func(tx *Queries) error {
 		return errors.Join(tx.CreateOwner(ctx, "own_2", t0), tx.SaveMachine(ctx, SaveMachineParams(other)))
 	})
-	if ms, err := Read.ListMachines(ctx, o.ID); err != nil || len(ms) != 2 {
+	if ms, err := s.Read.ListMachines(ctx, o.ID); err != nil || len(ms) != 2 {
 		t.Fatalf("ListMachines = %+v, %v", ms, err)
 	}
 }
 
 func TestClientTokens(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := context.Background()
-	seed(t)
+	seed(t, s)
 	tok := CreateClientParams{ID: "cli_1", OwnerID: "own_1", Name: "desk", Hash: "x", CreatedAt: t0}
-	if _, err := Write.CreateClient(ctx, tok); err != nil {
+	if _, err := s.Write.CreateClient(ctx, tok); err != nil {
 		t.Fatal(err)
 	}
 	used := t0.Add(time.Minute)
-	if err := Write.TouchClient(ctx, used, tok.ID); err != nil {
+	if err := s.Write.TouchClient(ctx, used, tok.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := Write.RevokeClient(ctx, tok.ID); err != nil || n != 1 {
+	if n, err := s.Write.RevokeClient(ctx, tok.ID); err != nil || n != 1 {
 		t.Fatalf("revoke = %d, %v", n, err)
 	}
-	if err := Write.TouchClient(ctx, used.Add(time.Millisecond), tok.ID); err != nil {
+	if err := s.Write.TouchClient(ctx, used.Add(time.Millisecond), tok.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Read.GetClientByHash(ctx, "x")
+	got, err := s.Read.GetClientByHash(ctx, "x")
 	if err != nil || !got.Revoked || got.LastUsed != used {
 		t.Fatalf("ClientByHash = %+v, %v", got, err)
 	}
-	list, err := Read.ListClients(ctx, "own_1")
+	list, err := s.Read.ListClients(ctx, "own_1")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Clients = %+v, %v", list, err)
 	}
 }
 
 func TestSessions(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := context.Background()
-	_, a, _ := seed(t)
+	_, a, _ := seed(t, s)
 	ses := Session{ID: "ses_1", TargetKind: protocol.TargetBot, BotID: OptionalID(a.ID), MachineID: a.MachineID, Runtime: a.Runtime, TaskID: "tsk_1", State: protocol.SessionIdle,
 		Ref: SessionRef{&protocol.SessionRef{Kind: protocol.KindClaude, NativeID: "abc"}}, UpdatedAt: t0}
-	atomic_(t, func(tx *Queries) error { return tx.SaveSession(ctx, SaveSessionParams(ses)) })
-	err := Snapshot(ctx, func(tx *Queries) error {
+	atomic_(t, s, func(tx *Queries) error { return tx.SaveSession(ctx, SaveSessionParams(ses)) })
+	err := s.Snapshot(ctx, func(tx *Queries) error {
 		got, err := tx.GetSession(ctx, ses.ID)
 		if err != nil || string(got.BotID) != a.ID || got.TaskID != "tsk_1" || got.Ref.SessionRef == nil || got.Ref.NativeID != "abc" {
 			t.Fatalf("For = %+v, %v", got, err)
@@ -199,10 +202,10 @@ func TestSessions(t *testing.T) {
 }
 
 func TestTaskNumberIndex(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := t.Context()
-	o, a, _ := seed(t)
-	atomic_(t, func(tx *Queries) error {
+	o, a, _ := seed(t, s)
+	atomic_(t, s, func(tx *Queries) error {
 		for n, id := range []string{"tsk_a", "tsk_b"} {
 			if err := tx.SaveTask(ctx, SaveTaskParams{
 				ID: id, OwnerID: o.ID, TargetKind: protocol.TargetBot, BotID: OptionalID(a.ID),
@@ -216,17 +219,17 @@ func TestTaskNumberIndex(t *testing.T) {
 		return nil
 	})
 	for n, id := range []string{"tsk_a", "tsk_b"} {
-		task, err := Read.GetTaskByNumber(ctx, o.ID, n+1)
+		task, err := s.Read.GetTaskByNumber(ctx, o.ID, n+1)
 		if err != nil || task.ID != id {
 			t.Fatalf("task %d = %+v, %v", n+1, task, err)
 		}
 	}
-	if next, err := Read.NextTaskNumber(ctx, o.ID); err != nil || next != 3 {
+	if next, err := s.Read.NextTaskNumber(ctx, o.ID); err != nil || next != 3 {
 		t.Fatalf("next task number = %d, %v", next, err)
 	}
 	var id, parent, unused int
 	var detail string
-	if err := readDB.QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+nextTaskNumber, o.ID).Scan(&id, &parent, &unused, &detail); err != nil {
+	if err := s.readDB.QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+nextTaskNumber, o.ID).Scan(&id, &parent, &unused, &detail); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(detail, "idx_tasks_owner_number") {
@@ -235,10 +238,10 @@ func TestTaskNumberIndex(t *testing.T) {
 }
 
 func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
-	open(t)
+	s := open(t)
 	ctx := context.Background()
 	boom := errors.New("boom")
-	err := Atomic(ctx, func(tx *Queries) error {
+	err := s.Atomic(ctx, func(tx *Queries) error {
 		if err := tx.CreateOwner(ctx, "own_x", t0); err != nil {
 			return err
 		}
@@ -247,7 +250,7 @@ func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("Atomic = %v", err)
 	}
-	err = Snapshot(ctx, func(tx *Queries) error {
+	err = s.Snapshot(ctx, func(tx *Queries) error {
 		if owners, err := tx.ListOwners(ctx); err != nil || len(owners) != 0 {
 			t.Fatalf("rolled back owner exists: %+v, %v", owners, err)
 		}
@@ -259,34 +262,34 @@ func TestAtomicRollsBackAndSnapshotIsReadOnly(t *testing.T) {
 }
 
 func TestNotesWaitForAWakingInput(t *testing.T) {
-	open(t)
-	o, a, _ := seed(t)
+	s := open(t)
+	o, a, _ := seed(t, s)
 	ctx := context.Background()
 	add := func(id string, mode protocol.InputMode, at time.Time) {
-		atomic_(t, func(tx *Queries) error {
+		atomic_(t, s, func(tx *Queries) error {
 			return tx.AddInput(ctx, AddInputParams{ID: id, SessionID: "ses_1", Mode: mode, Text: id, CreatedAt: at})
 		})
 	}
 	add("inp_1", protocol.ModeNote, t0)
-	if ids, err := Read.ListPendingSessions(ctx); err != nil || len(ids) != 0 {
+	if ids, err := s.Read.ListPendingSessions(ctx); err != nil || len(ids) != 0 {
 		t.Fatalf("pending with only a note = %v, %v; want none", ids, err)
 	}
 	add("inp_2", protocol.ModeFollowUp, t0.Add(time.Second))
-	ids, err := Read.ListPendingSessions(ctx)
+	ids, err := s.Read.ListPendingSessions(ctx)
 	if err != nil || len(ids) != 1 || ids[0] != "ses_1" {
 		t.Fatalf("pending = %v, %v; want ses_1", ids, err)
 	}
-	ins, err := Read.ListPendingInputs(ctx, "ses_1")
+	ins, err := s.Read.ListPendingInputs(ctx, "ses_1")
 	if err != nil || len(ins) != 2 || ins[0].Mode != protocol.ModeNote || ins[1].Mode != protocol.ModeFollowUp {
 		t.Fatalf("inputs = %+v, %v", ins, err)
 	}
 
 	j := Task{ID: "tsk_1", OwnerID: o.ID, TargetKind: protocol.TargetBot, BotID: OptionalID(a.ID), MachineID: a.MachineID, Runtime: a.Runtime, SessionID: "ses_1", RequestedBy: AuthorDelegate, TurnBy: AuthorDelegate,
 		State: TaskQueued, CreatedAt: t0, UpdatedAt: t0}
-	atomic_(t, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
+	atomic_(t, s, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
 	j.TurnBy = AuthorHuman
-	atomic_(t, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
-	got, err := Read.GetTask(ctx, "tsk_1")
+	atomic_(t, s, func(tx *Queries) error { return tx.SaveTask(ctx, SaveTaskParams(j)) })
+	got, err := s.Read.GetTask(ctx, "tsk_1")
 	if err != nil || got.RequestedBy != AuthorDelegate || got.TurnBy != AuthorHuman {
 		t.Fatalf("task = %+v, %v; want requested by delegate, turn by human", got, err)
 	}

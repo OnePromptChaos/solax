@@ -10,8 +10,6 @@ import (
 	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -89,7 +87,7 @@ func TestDesktopProjectSessions(t *testing.T) {
 		if spec.Dir != project.Path {
 			t.Fatalf("session %s opened %q, want %q", spec.SessionID, spec.Dir, project.Path)
 		}
-		claims, err := auth.Verify(ctx, spec.Env["SOLAX_TOKEN"])
+		claims, err := r.app.Auth.Verify(ctx, spec.Env["SOLAX_TOKEN"])
 		if err != nil || !claims.Delegate || claims.Subject != ag.ID || claims.SessionID != spec.SessionID ||
 			claims.Task == "" || claims.Task != spec.Env["SOLAX_TASK"] {
 			t.Fatalf("invalid project session permissions: %+v, %v", claims, err)
@@ -159,7 +157,7 @@ func TestDesktopProjectSessionSharesBotLimitWithChild(t *testing.T) {
 		if spec.Dir != p.Path {
 			t.Fatalf("start %d: got %q, want %q", i, spec.Dir, p.Path)
 		}
-		claims, err := auth.Verify(ctx, spec.Env["SOLAX_TOKEN"])
+		claims, err := r.app.Auth.Verify(ctx, spec.Env["SOLAX_TOKEN"])
 		if err != nil || claims.Delegate != (i != 1) {
 			t.Fatalf("unexpected credentials at start %d: %+v, %v", i, claims, err)
 		}
@@ -274,16 +272,16 @@ func TestDirectProjectSession(t *testing.T) {
 		start.Model != "small" || start.Effort != "high" || start.Instructions != "" || len(start.Options) != 0 {
 		t.Fatalf("invalid start for %s: kind %q, slot %q, runtime %q, model %q, effort %q", j.ID, start.TargetKind, start.SlotKey, start.Runtime, start.Model, start.Effort)
 	}
-	claims, err := auth.Verify(ctx, start.AgentToken)
+	claims, err := r.app.Auth.Verify(ctx, start.AgentToken)
 	if err != nil || !claims.Delegate || claims.Subject != "direct:"+p.MachineID+":claude" {
 		t.Fatalf("claims = %+v, %v", claims, err)
 	}
-	if parent, err := service.DelegationParent(ctx, model.Read, claims.Actor()); err != nil || parent != string(id) {
+	if parent, err := r.app.Service.DelegationParent(ctx, claims.Actor()); err != nil || parent != string(id) {
 		t.Fatalf("delegation parent = %q, %v", parent, err)
 	}
 	bad := claims.Actor()
 	bad.ID = "direct:" + p.MachineID + ":pi"
-	if _, err := service.DelegationParent(ctx, model.Read, bad); !errors.Is(err, errs.ErrForbidden) {
+	if _, err := r.app.Service.DelegationParent(ctx, bad); !errors.Is(err, errs.ErrForbidden) {
 		t.Fatalf("other runtime subject: %v", err)
 	}
 	checkModel("small")
@@ -331,7 +329,7 @@ func TestDirectProjectSession(t *testing.T) {
 	if got, err := r.client.Task(ctx, j.ID); err != nil || got.State != protocol.TaskCancelled {
 		t.Fatalf("closed task = %+v, %v", got, err)
 	}
-	if _, err := service.DelegationParent(ctx, model.Read, claims.Actor()); !errors.Is(err, errs.ErrForbidden) {
+	if _, err := r.app.Service.DelegationParent(ctx, claims.Actor()); !errors.Is(err, errs.ErrForbidden) {
 		t.Fatalf("closed session delegate: %v", err)
 	}
 }

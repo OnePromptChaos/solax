@@ -18,23 +18,25 @@ import (
 
 func TestStoppedRunWritesNoLog(t *testing.T) {
 	ctx := context.Background()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { model.Close() })
-	owner, err := service.InitOwner(ctx)
+	t.Cleanup(func() { store.Close() })
+	svc := service.New(store, nil, nil)
+	owner, err := svc.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
 	w := model.Workflow{ID: model.NewIDAt(model.PrefixWorkflow, now), OwnerID: owner.ID, RequestedBy: model.AuthorHuman,
 		Source: "x", State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now}
-	if err := model.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
+	if err := store.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 		t.Fatal(err)
 	}
-	r := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := New(svc, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(r.Close)
-	w, err = service.BeginExecution(ctx, w.ID, 0)
+	w, err = svc.BeginExecution(ctx, w.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +62,7 @@ func TestStoppedRunWritesNoLog(t *testing.T) {
 	stop(errStopped)
 	line(2, "parallel item 0 failed: workflow: stopped")
 	line(3, "updated 2 packages")
-	got, err := model.Read.GetWorkflow(ctx, w.ID)
+	got, err := store.Read.GetWorkflow(ctx, w.ID)
 	if err != nil || got.Logs != "phase: Code" || got.LogSeq != 1 {
 		t.Fatalf("logs = %q (seq %d), %v; want only the line from before the stop", got.Logs, got.LogSeq, err)
 	}

@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
@@ -15,14 +13,14 @@ import (
 func TestRetiredChatCreation(t *testing.T) {
 	e := newEnv(t)
 	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}} {
-		_, err := service.NewACPSession(t.Context(), e.human, setup)
+		_, err := e.svc.NewACPSession(t.Context(), e.human, setup)
 		is(t, err, errs.ErrInvalid)
 	}
 }
 
 func botIDs(t *testing.T, e *env) map[string]string {
 	t.Helper()
-	ags, err := service.Bots(context.Background(), e.human)
+	ags, err := e.svc.Bots(context.Background(), e.human)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +44,13 @@ func TestQueuedAndSteeredPromptsKeepConversationOrder(t *testing.T) {
 		*seq++
 		ev := protocol.NewEvent("turn", u)
 		ev.SessionID, ev.Seq, ev.At = acp.SessionID(sesID), *seq, e.clock.now()
-		if err := service.SessionEvent(ctx, m.ID, ev); err != nil {
+		if err := e.svc.SessionEvent(ctx, m.ID, ev); err != nil {
 			t.Fatalf("SessionEvent(%d, %T): %v", *seq, u, err)
 		}
 	}
 	transcriptTexts := func(publicID string) []string {
 		t.Helper()
-		rows, err := model.Read.ListPublicEvents(ctx, e.owner.ID, publicID, 0)
+		rows, err := e.store.Read.ListPublicEvents(ctx, e.owner.ID, publicID, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,30 +71,30 @@ func TestQueuedAndSteeredPromptsKeepConversationOrder(t *testing.T) {
 	}
 
 	t.Run("project steer jumps ahead of follow-up and batched follow-ups stay in order", func(t *testing.T) {
-		c, err := dispatchTask(ctx, e.human, "router", "", "Q1")
+		c, err := e.dispatchTask(ctx, e.human, "router", "", "Q1")
 		if err != nil {
 			t.Fatal(err)
 		}
 		taskID := protocol.PublicSessionID("task", c.ID)
 		var seq uint64
 
-		ins, err := model.Read.ListPendingInputs(ctx, c.SessionID)
+		ins, err := e.store.Read.ListPendingInputs(ctx, c.SessionID)
 		if err != nil || len(ins) != 1 {
 			t.Fatalf("pending = %+v, %v", ins, err)
 		}
 		emit(c.SessionID, &seq, protocol.UserMessage(ins[0].ID, "Q1"))
 		emit(c.SessionID, &seq, protocol.Running(protocol.CauseInput))
 
-		if _, err := promptTask(ctx, e.human, c.ID, "Q2", protocol.ModeFollowUp); err != nil {
+		if _, err := e.promptTask(ctx, e.human, c.ID, "Q2", protocol.ModeFollowUp); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := promptTask(ctx, e.human, c.ID, "Q3 steer", protocol.ModeSteer); err != nil {
+		if _, err := e.promptTask(ctx, e.human, c.ID, "Q3 steer", protocol.ModeSteer); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := promptTask(ctx, e.human, c.ID, "Q4", protocol.ModeFollowUp); err != nil {
+		if _, err := e.promptTask(ctx, e.human, c.ID, "Q4", protocol.ModeFollowUp); err != nil {
 			t.Fatal(err)
 		}
-		pending, err := model.Read.ListPendingInputs(ctx, c.SessionID)
+		pending, err := e.store.Read.ListPendingInputs(ctx, c.SessionID)
 		if err != nil || len(pending) != 4 {
 			t.Fatalf("pending = %+v, %v", pending, err)
 		}
@@ -107,7 +105,7 @@ func TestQueuedAndSteeredPromptsKeepConversationOrder(t *testing.T) {
 		emit(c.SessionID, &seq, protocol.AgentMessage("a3", "A3"))
 		emit(c.SessionID, &seq, protocol.EndTurn("A3", nil))
 
-		if n, err := model.Write.ClaimInputs(ctx, in2.ID, []string{in2.ID, in4.ID}); err != nil || n != 2 {
+		if n, err := e.store.Write.ClaimInputs(ctx, in2.ID, []string{in2.ID, in4.ID}); err != nil || n != 2 {
 			t.Fatalf("claim batch = %d, %v", n, err)
 		}
 		emit(c.SessionID, &seq, protocol.Running(protocol.CauseInput))
@@ -122,24 +120,24 @@ func TestQueuedAndSteeredPromptsKeepConversationOrder(t *testing.T) {
 	})
 
 	t.Run("task follow-up moves after prior turn reply", func(t *testing.T) {
-		j, err := dispatchTask(ctx, e.human, "coder", "", "T1")
+		j, err := e.dispatchTask(ctx, e.human, "coder", "", "T1")
 		if err != nil {
 			t.Fatal(err)
 		}
 		taskID := protocol.PublicSessionID("task", j.ID)
 		var seq uint64
 
-		ins, err := model.Read.ListPendingInputs(ctx, j.SessionID)
+		ins, err := e.store.Read.ListPendingInputs(ctx, j.SessionID)
 		if err != nil || len(ins) != 1 {
 			t.Fatalf("pending = %+v, %v", ins, err)
 		}
 		emit(j.SessionID, &seq, protocol.UserMessage(ins[0].ID, "T1"))
 		emit(j.SessionID, &seq, protocol.Running(protocol.CauseInput))
 
-		if _, err := promptTask(ctx, e.human, j.ID, "T2", protocol.ModeFollowUp); err != nil {
+		if _, err := e.promptTask(ctx, e.human, j.ID, "T2", protocol.ModeFollowUp); err != nil {
 			t.Fatal(err)
 		}
-		pending, err := model.Read.ListPendingInputs(ctx, j.SessionID)
+		pending, err := e.store.Read.ListPendingInputs(ctx, j.SessionID)
 		if err != nil || len(pending) != 2 {
 			t.Fatalf("pending = %+v, %v", pending, err)
 		}

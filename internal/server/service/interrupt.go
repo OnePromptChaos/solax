@@ -6,7 +6,7 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 )
 
-func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Task, error) {
+func (s *Service) InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Task, error) {
 	if err := requireManager(a); err != nil {
 		return model.Task{}, err
 	}
@@ -14,7 +14,7 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Tas
 		j   model.Task
 		ses model.Session
 	)
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
+	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
 		var err error
 		if j, err = ownedTask(ctx, tx, a, taskID); err != nil || j.State != model.TaskRunning {
 			return err
@@ -22,8 +22,8 @@ func InterruptTask(ctx context.Context, a model.Actor, taskID string) (model.Tas
 		ses, err = tx.GetSession(ctx, j.SessionID)
 		return err
 	})
-	if err != nil || j.State != model.TaskRunning || !ses.Live || !Online(ses.MachineID) {
+	if err != nil || j.State != model.TaskRunning || !ses.Live || !s.online(ses.MachineID) {
 		return j, err
 	}
-	return j, SendInterrupt(ctx, ses.MachineID, ses.ID)
+	return j, s.sendInterrupt(ctx, ses.MachineID, ses.ID)
 }
