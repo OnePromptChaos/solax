@@ -66,7 +66,7 @@ func (cn *connector) connected(p profile.Profile, token string, err error) {
 		cn.store.SetProfile("", "")
 		cn.inb.Reload()
 		cn.sh.SwitchProfile()
-		cn.sh.Replace(route.Settings)
+		cn.sh.OpenSettings("")
 		cn.reset()
 		return
 	}
@@ -75,7 +75,7 @@ func (cn *connector) connected(p profile.Profile, token string, err error) {
 	}
 	if err != nil {
 		cn.rem.Disconnect()
-		cn.sh.Replace(route.Settings)
+		cn.sh.OpenSettings("")
 		cn.sh.ReportError(shell.ErrorText(err))
 		return
 	}
@@ -103,7 +103,11 @@ func (cn *connector) reset() {
 
 func (cn *connector) checkLocal() (profile.Local, error) {
 	l, err := cn.readLocal()
-	cn.update(func() { cn.settings.SetLocal(l, err) })
+	cn.update(func() {
+		if cn.settings != nil {
+			cn.settings.SetLocal(l, err)
+		}
+	})
 	return l, err
 }
 

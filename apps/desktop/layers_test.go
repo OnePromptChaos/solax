@@ -28,12 +28,16 @@ var layerAllow = map[string][]string{
 	"main":         {"mygo", "locales", "pkg/*", "data/*", "kit/*", "shell", "feature/*", "actions", "route"},
 }
 
+var kitForbiddenStd = []string{"os/exec", "reflect"}
+
 func layerViolation(pkg, imp string) string {
 	from, to := importGroup(pkg), importGroup(imp)
 	allow, ok := layerRule(from)
 	switch {
 	case !ok:
 		return from + " is not in a known layer"
+	case strings.HasPrefix(from, "kit/") && slices.Contains(kitForbiddenStd, imp):
+		return from + " must not import " + imp
 	case to == "std" || to == from || allows(allow, to):
 		return ""
 	case len(allow) == 0:
@@ -186,6 +190,8 @@ func TestLayerRules(t *testing.T) {
 		{app + "internal/kit/widget", app + "internal/data/remote", "kit/widget must not import data/remote"},
 		{app + "internal/kit/widget", app + "internal/shell", "kit/widget must not import shell"},
 		{app + "internal/kit/widget", app + "internal/feature/chat", "kit/widget must not import feature/chat"},
+		{app + "internal/kit/transcript", "os/exec", "kit/transcript must not import os/exec"},
+		{app + "internal/kit/transcript", "reflect", "kit/transcript must not import reflect"},
 
 		{app + "internal/shell", mygo + "/ui", ""},
 		{app + "internal/shell", pkg + "protocol", ""},

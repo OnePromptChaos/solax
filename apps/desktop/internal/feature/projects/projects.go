@@ -101,11 +101,7 @@ func (d *draft) revert() {
 	}
 }
 
-func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stores ...*local.Store) *Page {
-	var store *local.Store
-	if len(stores) > 0 {
-		store = stores[0]
-	}
+func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), store *local.Store) *Page {
 	p := &Page{
 		rem: rem, store: store, confirm: confirm, open: open, resetSeq: ui.NewSignal(0), draft: newDraft(),
 		openSession:       func(id string) { open(route.Task(id)) },

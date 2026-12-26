@@ -226,24 +226,11 @@ func (sh *Shell) SetSettingsHandler(open func(section string), toggle, closeFn f
 	sh.toggleSettings = toggle
 	sh.closeSettings = closeFn
 	sh.settingsOpen = isOpen
-	if open != nil {
-		sh.stripSettingsTabs()
-	}
 }
 
-func (sh *Shell) stripSettingsTabs() {
-	tabs := slices.DeleteFunc(slices.Clone(sh.tabs.Peek()), func(loc string) bool {
-		return pathOf(loc) == route.Settings
-	})
-	if !slices.Equal(tabs, sh.tabs.Peek()) {
-		sh.tabs.Set(tabs)
-	}
-	if rt := sh.main.Peek(); rt != nil && pathOf(ui.Untrack(rt.Location)) == route.Settings {
-		next := route.Home
-		if len(tabs) > 0 {
-			next = tabs[len(tabs)-1]
-		}
-		rt.Replace(next)
+func (sh *Shell) OpenSettings(section string) {
+	if sh.openSettings != nil {
+		sh.openSettings(section)
 	}
 }
 

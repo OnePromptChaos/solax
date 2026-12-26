@@ -308,11 +308,11 @@ func TestSingleDeduplicatedSettingsTab(t *testing.T) {
 	}
 }
 
-func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
+func TestSettingsModalHandler(t *testing.T) {
 	store := profileStore()
 	store.WriteProfile(placeSection, place{
-		Location: route.Settings,
-		Tabs:     []string{route.Settings, route.Projects},
+		Location: route.Projects,
+		Tabs:     []string{route.Projects},
 	})
 	sh := newShell(store)
 
@@ -324,10 +324,6 @@ func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
 		func() { openSig.Set(false) },
 		openSig.Get,
 	)
-
-	if sh.Location() != route.Projects || !slices.Equal(sh.Tabs(), []string{route.Projects}) {
-		t.Fatalf("legacy settings tab not stripped: loc=%q tabs=%q", sh.Location(), sh.Tabs())
-	}
 
 	tt := ui.NewTester(sh.View, 1300, 700)
 	defer tt.Close()

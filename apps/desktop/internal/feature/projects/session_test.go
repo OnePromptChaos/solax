@@ -125,7 +125,7 @@ func TestProjectSessionSubmitDirectRuntime(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	h := &harness{}
-	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) })
+	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) }, nil)
 	var finish func(protocol.Task, error)
 	h.tt = ui.NewTester(func() {
 		h.p.renderNewSession(func() string { return "prj_1" }, nil, func(pr string, target remote.SessionTarget, body string, done func(protocol.Task, error)) {
@@ -176,7 +176,7 @@ func TestProjectSessionCodeQuotes(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	h := &harness{}
-	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) })
+	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) }, nil)
 	var openedTabs []string
 	h.p.SetOpenTab(func(loc string) { openedTabs = append(openedTabs, loc) })
 
@@ -288,7 +288,7 @@ func TestProjectSessionModelAndEffortSelection(t *testing.T) {
 	rem := remote.New(func(fn func()) { fn() })
 	rem.Seed(snap)
 	h := &harness{}
-	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) })
+	h.p = New(rem, &widget.Confirm{}, func(loc string) { h.opened = append(h.opened, loc) }, nil)
 
 	var submitted []remote.SessionTarget
 	queryProj := ui.NewSignal("prj_1")

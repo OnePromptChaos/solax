@@ -13,6 +13,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/locales"
@@ -140,26 +141,7 @@ func mapBrowserError(err error) browserStatus {
 	return browserOffline
 }
 
-func browserPath(machine protocol.Machine, path string) string {
-	_ = machine
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "~"
-	}
-	if path == "~/" {
-		return "~"
-	}
-	if path != "/" {
-		path = strings.TrimRight(path, "/")
-	}
-	return path
-}
-
-func browserVisiblePath(machine protocol.Machine, path string) string {
-	_ = machine
-	path = browserPath(machine, path)
-	return path
-}
+func browserPath(path string) string { return remotepath.Clean(path) }
 
 type folderBrowser struct {
 	rem   *remote.State
@@ -253,7 +235,7 @@ func (b *folderBrowser) openTarget(machineID, path string) {
 		b.touch()
 		return
 	}
-	path = browserPath(machine, path)
+	path = browserPath(path)
 	b.machine.Set(machine.ID)
 	b.cwd.Set(path)
 	b.selected.Set("")
@@ -293,7 +275,7 @@ func (b *folderBrowser) notifyChange() {
 }
 
 func (b *folderBrowser) remember(machineID, path string) {
-	visible := browserVisiblePath(protocol.Machine{ID: machineID}, path)
+	visible := browserPath(path)
 	rememberRecentFolder(&b.recent, machineID, visible)
 	writeRecentFolders(b.store, b.recent)
 }
@@ -431,8 +413,7 @@ func (b *folderBrowser) setHidden(show bool) {
 }
 
 func (b *folderBrowser) navigate(path string) {
-	machine := b.machineValue()
-	path = browserPath(machine, path)
+	path = browserPath(path)
 	if path == b.cwd.Peek() {
 		if b.selected.Peek() != "" {
 			b.selected.Set("")
@@ -538,7 +519,7 @@ func (b *folderBrowser) use() {
 	if path == "" {
 		path = b.cwd.Peek()
 	}
-	visible := browserVisiblePath(machine, path)
+	visible := browserPath(path)
 	rememberRecentFolder(&b.recent, machine.ID, visible)
 	writeRecentFolders(b.store, b.recent)
 	b.open.Set(false)
@@ -547,12 +528,7 @@ func (b *folderBrowser) use() {
 	}
 }
 
-func joinRemotePath(parent, name string) string {
-	if parent == "/" {
-		return "/" + name
-	}
-	return strings.TrimRight(parent, "/") + "/" + name
-}
+func joinRemotePath(parent, name string) string { return remotepath.Join(parent, name) }
 
 func (b *folderBrowser) place(path string) {
 	b.navigate(path)
@@ -646,7 +622,7 @@ func (b *folderBrowser) renderBody(rev *ui.Signal[uint64], opts browserBodyOpts)
 		up.Disabled(b.cwd.Peek() == "/" || b.cwd.Peek() == "~")
 		ui.Icon(icon.Folder).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted))
 		ui.Row().Style(s.Gap(2), s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Ellipsis("…")).Children(func() {
-			for _, segment := range browserSegments(browserVisiblePath(b.machineValue(), b.cwd.Get())) {
+			for _, segment := range browserSegments(browserPath(b.cwd.Get())) {
 				segment := segment
 				if segment.label == "…" {
 					ui.Text(segment.label).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.TextFaint), s.NoShrink(true))
@@ -786,7 +762,7 @@ func (b *folderBrowser) View() {
 					if path == "" {
 						path = b.cwd.Get()
 					}
-					return browserVisiblePath(b.machineValue(), path)
+					return browserPath(path)
 				}).Style(s.Font("monospace"), theme.FontSize(12), s.TextColor(theme.Text), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			})
 			ui.Row().Style(s.Padding(8, 16, 14, 16), s.Gap(8), s.Justify(s.End)).Children(func() {
@@ -827,24 +803,10 @@ type browserSegment struct {
 }
 
 func browserSegments(path string) []browserSegment {
-	path = browserPath(protocol.Machine{}, path)
-	if path == "/" || path == "~" {
-		return []browserSegment{{label: path, path: path}}
-	}
-	base := "/"
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	if strings.HasPrefix(path, "~/") {
-		base = "~"
-		parts = strings.Split(strings.TrimPrefix(path, "~/"), "/")
-	}
-	out := []browserSegment{{label: base, path: base}}
-	current := base
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-		current = joinRemotePath(current, part)
-		out = append(out, browserSegment{label: part, path: current})
+	crumbs := remotepath.Crumbs(path)
+	out := make([]browserSegment, len(crumbs))
+	for i, c := range crumbs {
+		out[i] = browserSegment{label: c.Label, path: c.Path}
 	}
 	if len(out) > 5 {
 		return append(append([]browserSegment{}, out[:1]...), append([]browserSegment{{label: "…"}}, out[len(out)-3:]...)...)

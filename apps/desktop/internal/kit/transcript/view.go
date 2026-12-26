@@ -1,12 +1,10 @@
 package transcript
 
 import (
+	"bytes"
 	"cmp"
 	"net/url"
-	"os/exec"
 	"path/filepath"
-	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -43,10 +41,11 @@ type fold struct {
 }
 
 type Viewer struct {
-	Task     func(id string) (protocol.Task, bool)
-	Run      func(id string) (protocol.Workflow, bool)
-	Open     func(loc string)
-	ReadOnly bool
+	Task       func(id string) (protocol.Task, bool)
+	Run        func(id string) (protocol.Workflow, bool)
+	Open       func(loc string)
+	RevealFile func(path string)
+	ReadOnly   bool
 
 	folds map[string]*fold
 }
@@ -139,7 +138,7 @@ func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
 	case blockReply:
 		ui.Column().Selectable().Children(func() {
 			ui.DynamicOn(theme.BaseFontSize, func(size int) {
-				opts := markdown.Options{Theme: &markdown.Theme{FontSize: float32(size)}, LinkMenu: localFileMenu}
+				opts := markdown.Options{Theme: &markdown.Theme{FontSize: float32(size)}, LinkMenu: v.localFileMenu}
 				body := func() string { return blk.Get().text }
 				if blk.Peek().live {
 					markdown.Stream(body, func() bool { return !blk.Get().live }, &opts)
@@ -661,7 +660,45 @@ func blockEqual(a, b Block) bool {
 	return slices.EqualFunc(a.steps, b.steps, stepEqual)
 }
 
-func stepEqual(a, b step) bool { return reflect.DeepEqual(a, b) }
+func stepEqual(a, b step) bool {
+	if a.id != b.id || a.kind != b.kind || a.text != b.text || a.status != b.status ||
+		a.took != b.took || a.placeholder != b.placeholder || !toolMetaEqual(a.meta, b.meta) {
+		return false
+	}
+	return toolCallEqual(a.call, b.call)
+}
+
+func toolMetaEqual(a, b protocol.ToolMeta) bool {
+	if a.Class != b.Class || a.Declined != b.Declined || a.Parent != b.Parent {
+		return false
+	}
+	if (a.ExitCode == nil) != (b.ExitCode == nil) {
+		return false
+	}
+	return a.ExitCode == nil || *a.ExitCode == *b.ExitCode
+}
+
+func toolCallEqual(a, b acp.SessionUpdateToolCallUpdate) bool {
+	if a.ToolCallID != b.ToolCallID || a.Name != b.Name || a.Title != b.Title || a.Kind != b.Kind || a.Status != b.Status {
+		return false
+	}
+	if !bytes.Equal(a.RawInput, b.RawInput) || !bytes.Equal(a.RawOutput, b.RawOutput) {
+		return false
+	}
+	if toolOutput(a) != toolOutput(b) {
+		return false
+	}
+	return slices.EqualFunc(fileChanges(a), fileChanges(b), diffChangeEqual)
+}
+
+func diffChangeEqual(a, b acp.DiffChange) bool {
+	if a.Tag() != b.Tag() || changedPath(a) != changedPath(b) {
+		return false
+	}
+	am, aOK := a.(acp.DiffChangeMove)
+	bm, bOK := b.(acp.DiffChangeMove)
+	return !aOK || !bOK || am.OldPath == bm.OldPath
+}
 
 func failed(st step) bool {
 	return st.status == acp.ToolCallStatusFailed || st.meta.Declined || (st.meta.ExitCode != nil && *st.meta.ExitCode != 0)
@@ -691,7 +728,7 @@ func localLinkPath(dest string) (string, bool) {
 	return filepath.Clean(u.Path), true
 }
 
-func localFileMenu(m *ui.Menu, dest string) {
+func (v *Viewer) localFileMenu(m *ui.Menu, dest string) {
 	path, ok := localLinkPath(dest)
 	if !ok {
 		return
@@ -699,9 +736,7 @@ func localFileMenu(m *ui.Menu, dest string) {
 	c := ui.Current()
 	m.EditItems()
 	m.Item(locales.CopyLocalPath()).OnClick(func() { c.WriteClipboard(path) })
-	if runtime.GOOS == "darwin" {
-		m.Item(locales.RevealLocalFile()).OnClick(func() {
-			go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
-		})
+	if v.RevealFile != nil {
+		m.Item(locales.RevealLocalFile()).OnClick(func() { v.RevealFile(path) })
 	}
 }

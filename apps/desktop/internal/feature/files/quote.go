@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -121,8 +122,8 @@ func quoteRelativePath(projectRoot, filePath string) string {
 	if rel, ok := relativeRemotePath(cleanRoot, cleanFile); ok && rel != "" {
 		return rel
 	}
-	fileRel, fileHome := stripRemoteHome(cleanFile)
-	rootRel, rootHome := stripRemoteHome(cleanRoot)
+	fileRel, fileHome := remotepath.StripHome(cleanFile)
+	rootRel, rootHome := remotepath.StripHome(cleanRoot)
 	if fileHome && rootHome {
 		if rootRel == "" && fileRel != "" {
 			return fileRel
@@ -132,33 +133,6 @@ func quoteRelativePath(projectRoot, filePath string) string {
 		}
 	}
 	return cleanFile
-}
-
-func stripRemoteHome(p string) (string, bool) {
-	if p == "~" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		return rest, true
-	}
-	for _, base := range []string{"/Users/", "/home/"} {
-		if rest, ok := strings.CutPrefix(p, base); ok {
-			if rest == "" {
-				return "", false
-			}
-			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
-				return rest[slash+1:], true
-			}
-			return "", true
-		}
-	}
-	if p == "/root" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "/root/"); ok {
-		return rest, true
-	}
-	return "", false
 }
 
 func codeFenceLanguage(filePath string) string {

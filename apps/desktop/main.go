@@ -4,11 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"log"
-	"maps"
 	"net/url"
+	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/work"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/activity"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/bots"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
@@ -27,6 +27,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/workflows"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/internal/shell"
@@ -57,6 +58,12 @@ func main() {
 	}
 }
 
+func revealLocalFile(path string) {
+	if runtime.GOOS == "darwin" {
+		go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
+	}
+}
+
 func build(profiles *profile.Store, store *local.Store, readLocal func() (profile.Local, error)) *connector {
 	cn := newConnector(profiles, store, readLocal)
 	sh, rem, inb := cn.sh, cn.rem, cn.inb
@@ -71,16 +78,20 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 		}
 	}
 	confirm := &widget.Confirm{}
-	recent := newSuperchatTracker(rem, store)
-	cn.onSwitch(recent.reload)
-	sh.OnRoute(recent.recordLocation)
+	recent := work.NewRecentSessions(rem, store)
+	cn.onSwitch(recent.Reload)
+	sh.OnRoute(func(loc string) {
+		if id := taskIDFromLocation(loc); id != "" {
+			recent.RecordTask(id)
+		}
+	})
 	rem.OnSynced = func(first bool) {
 		sh.TasksSynced(first)
-		recent.hydrate(sh.Tabs(), sh.Location())
+		recent.Hydrate(taskIDsFromLocations(sh.Tabs(), sh.Location()))
 	}
 
 	openSession := func(taskID string) {
-		recent.recordTask(taskID)
+		recent.RecordTask(taskID)
 		sh.OpenSession(taskID)
 	}
 
@@ -129,7 +140,10 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 	tasksPage := tasks.New(rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
-	tasksPage.SetOnOpenTask(recent.recordTask)
+	tasksPage.SetOnOpenTask(recent.RecordTask)
+	if runtime.GOOS == "darwin" {
+		tasksPage.SetRevealFile(revealLocalFile)
+	}
 	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
 	sh.Add(shell.Main, route.Sessions, func(r *ui.Route) {
 		tasks.History(r, rem, openSession, newSession)
@@ -239,7 +253,7 @@ func build(profiles *profile.Store, store *local.Store, readLocal func() (profil
 
 func makeCodeQuoteHost(
 	rem *remote.State,
-	recent *superchatTracker,
+	recent *work.RecentSessions,
 	tasksPage *tasks.Page,
 	projectsPage *projects.Page,
 	sh *shell.Shell,
@@ -247,14 +261,14 @@ func makeCodeQuoteHost(
 ) files.CodeQuoteHost {
 	return files.CodeQuoteHost{
 		ProjectForFile: func(machineID, filePath string) (protocol.Project, bool) {
-			matches := projectsForMachinePath(rem.Projects(), machineID, filePath)
+			matches := remotepath.MatchProjects(rem.Projects(), machineID, filePath)
 			if len(matches) == 0 {
 				return protocol.Project{}, false
 			}
 			return matches[0], true
 		},
 		ProjectsForFile: func(machineID, filePath string) []protocol.Project {
-			return projectsForMachinePath(rem.Projects(), machineID, filePath)
+			return remotepath.MatchProjects(rem.Projects(), machineID, filePath)
 		},
 		ActiveChat: func() (files.ActiveChatTarget, bool) {
 			loc := sh.LocationTracked()
@@ -281,7 +295,7 @@ func makeCodeQuoteHost(
 			}
 			return files.ActiveChatTarget{}, false
 		},
-		RecentSuperchat: recent.recent,
+		RecentSuperchat: recent.Recent,
 		AttachToTask: func(taskID string, quote widget.CodeQuote, openChat bool) {
 			tasksPage.AttachQuote(taskID, quote)
 			if openChat {
@@ -297,84 +311,6 @@ func makeCodeQuoteHost(
 	}
 }
 
-const recentSuperchatsSection = "recent_superchats"
-
-type persistedRecentSuperchats struct {
-	ByProject map[string]string `json:"byProject,omitempty"`
-	Global    string            `json:"global,omitempty"`
-}
-
-type superchatTracker struct {
-	rem     *remote.State
-	store   *local.Store
-	byProj  map[string]string
-	global  string
-	pending []string
-}
-
-func newSuperchatTracker(rem *remote.State, store *local.Store) *superchatTracker {
-	t := &superchatTracker{rem: rem, store: store, byProj: map[string]string{}}
-	t.reload()
-	return t
-}
-
-func (t *superchatTracker) reload() {
-	clear(t.byProj)
-	t.global = ""
-	t.pending = nil
-	if t.store == nil {
-		return
-	}
-	var saved persistedRecentSuperchats
-	t.store.ReadProfile(recentSuperchatsSection, &saved)
-	for pid, tid := range saved.ByProject {
-		if pid != "" && tid != "" {
-			t.byProj[pid] = tid
-		}
-	}
-	t.global = saved.Global
-}
-
-func (t *superchatTracker) reset() {
-	clear(t.byProj)
-	t.global = ""
-	t.pending = nil
-	t.persist()
-}
-
-func (t *superchatTracker) persist() {
-	if t.store == nil {
-		return
-	}
-	var byProj map[string]string
-	if len(t.byProj) > 0 {
-		byProj = maps.Clone(t.byProj)
-	}
-	t.store.WriteProfile(recentSuperchatsSection, persistedRecentSuperchats{
-		ByProject: byProj,
-		Global:    t.global,
-	})
-}
-
-func (t *superchatTracker) bufferPending(id string) {
-	if id == "" {
-		return
-	}
-	if i := slices.Index(t.pending, id); i >= 0 {
-		t.pending = slices.Delete(t.pending, i, i+1)
-	}
-	t.pending = append(t.pending, id)
-	if len(t.pending) > 32 {
-		t.pending = t.pending[len(t.pending)-32:]
-	}
-}
-
-func (t *superchatTracker) recordLocation(loc string) {
-	if id := taskIDFromLocation(loc); id != "" {
-		t.recordTask(id)
-	}
-}
-
 func taskIDFromLocation(loc string) string {
 	u, err := url.Parse(loc)
 	if err != nil {
@@ -387,128 +323,21 @@ func taskIDFromLocation(loc string) string {
 	return id
 }
 
-func (t *superchatTracker) recordTask(id string) {
-	if id == "" {
-		return
-	}
-	root, status := t.resolveRoot(id)
-	if status == rootMissing {
-		t.bufferPending(id)
-		return
-	}
-	if status != rootReady {
-		return
-	}
-	if t.setRecent(root, false) {
-		t.persist()
-	}
-}
-
-func (t *superchatTracker) hydrate(tabs []string, activeLoc string) {
-	changed := false
-	if len(t.pending) > 0 {
-		pending := t.pending
-		t.pending = nil
-		for _, id := range pending {
-			if root, status := t.resolveRoot(id); status == rootReady {
-				if t.setRecent(root, false) {
-					changed = true
-				}
-			}
-		}
-	}
-
-	locs := make([]string, 0, len(tabs)+1)
+func taskIDsFromLocations(tabs []string, activeLoc string) []string {
+	ids := make([]string, 0, len(tabs)+1)
 	for _, tab := range tabs {
 		if tab != "" && tab != activeLoc {
-			locs = append(locs, tab)
+			if id := taskIDFromLocation(tab); id != "" {
+				ids = append(ids, id)
+			}
 		}
 	}
 	if activeLoc != "" {
-		locs = append(locs, activeLoc)
-	}
-	for i := len(locs) - 1; i >= 0; i-- {
-		id := taskIDFromLocation(locs[i])
-		if id == "" {
-			continue
-		}
-		if root, status := t.resolveRoot(id); status == rootReady {
-			if t.setRecent(root, true) {
-				changed = true
-			}
+		if id := taskIDFromLocation(activeLoc); id != "" {
+			ids = append(ids, id)
 		}
 	}
-	if changed {
-		t.persist()
-	}
-}
-
-type rootResolveStatus uint8
-
-const (
-	rootInvalid rootResolveStatus = iota
-	rootMissing
-	rootReady
-)
-
-func (t *superchatTracker) resolveRoot(id string) (protocol.Task, rootResolveStatus) {
-	cur, ok := t.rem.Task(id)
-	if !ok {
-		return protocol.Task{}, rootMissing
-	}
-	seen := map[string]bool{cur.ID: true}
-	for cur.ParentSessionID != "" {
-		parent, ok := t.rem.ParentTask(cur)
-		if !ok {
-			return protocol.Task{}, rootMissing
-		}
-		if seen[parent.ID] {
-			return protocol.Task{}, rootInvalid
-		}
-		seen[parent.ID] = true
-		cur = parent
-	}
-	if !t.promptableRoot(cur) {
-		return protocol.Task{}, rootInvalid
-	}
-	return cur, rootReady
-}
-
-func (t *superchatTracker) setRecent(root protocol.Task, fillOnly bool) bool {
-	changed := false
-	if root.ProjectID != "" {
-		if !fillOnly || t.recent(root.ProjectID) == "" {
-			if t.byProj[root.ProjectID] != root.ID {
-				t.byProj[root.ProjectID] = root.ID
-				changed = true
-			}
-		}
-	}
-	if !fillOnly || t.recent("") == "" {
-		if t.global != root.ID {
-			t.global = root.ID
-			changed = true
-		}
-	}
-	return changed
-}
-
-func (t *superchatTracker) promptableRoot(j protocol.Task) bool {
-	return j.ID != "" && j.ParentSessionID == "" && t.rem.TaskAccess(j).CanPrompt && j.State != protocol.TaskCancelled
-}
-
-func (t *superchatTracker) recent(projectID string) string {
-	id := t.global
-	if projectID != "" {
-		id = t.byProj[projectID]
-	}
-	if id == "" {
-		return ""
-	}
-	if j, ok := t.rem.Task(id); ok && t.promptableRoot(j) {
-		return id
-	}
-	return ""
+	return ids
 }
 
 func projectIDForLocation(loc string, projects []protocol.Project, taskByID func(string) (protocol.Task, bool)) string {
@@ -523,129 +352,23 @@ func projectIDForLocation(loc string, projects []protocol.Project, taskByID func
 			return task.ProjectID
 		}
 	}
+	matchFirst := func(machine, target string) string {
+		if matches := remotepath.MatchProjects(projects, machine, target); len(matches) > 0 {
+			return matches[0].ID
+		}
+		return ""
+	}
 	if machine, fp, ok := route.ParseFileTab(loc); ok && machine != "" && fp != "" {
-		return projectForMachinePath(projects, machine, fp)
+		return matchFirst(machine, fp)
 	}
 	if machine, root, _, _, ok := route.ParseDiffTab(loc); ok && machine != "" && root != "" {
-		return projectForMachinePath(projects, machine, root)
+		return matchFirst(machine, root)
 	}
 	if machine, root, ok := route.ParseFiles(loc); ok && machine != "" && root != "" {
-		return projectForMachinePath(projects, machine, root)
+		return matchFirst(machine, root)
 	}
 	if machine, root, ok := route.ParseChanges(loc); ok && machine != "" && root != "" {
-		return projectForMachinePath(projects, machine, root)
+		return matchFirst(machine, root)
 	}
 	return ""
-}
-
-func projectForMachinePath(projects []protocol.Project, machineID, targetPath string) string {
-	matches := projectsForMachinePath(projects, machineID, targetPath)
-	if len(matches) == 0 {
-		return ""
-	}
-	return matches[0].ID
-}
-
-func projectsForMachinePath(projects []protocol.Project, machineID, targetPath string) []protocol.Project {
-	target := normalizeProjectPath(targetPath)
-	if target == "" {
-		return nil
-	}
-	targetRel, targetHasHome := stripHomePrefix(target)
-	type scoredProject struct {
-		proj  protocol.Project
-		score int
-	}
-	var scored []scoredProject
-	for _, pr := range projects {
-		if pr.MachineID != machineID {
-			continue
-		}
-		root := normalizeProjectPath(pr.Path)
-		if root == "" {
-			continue
-		}
-		exact := pathWithinRoot(target, root)
-		rootRel, rootHasHome := stripHomePrefix(root)
-		relMatch := targetHasHome && rootHasHome && pathWithinRelative(targetRel, rootRel)
-		if !exact && !relMatch {
-			continue
-		}
-		depth := len(root)
-		if root == "/" {
-			depth = 0
-		} else if rootHasHome {
-			depth = len(rootRel) + 10
-		}
-		score := depth * 2
-		if exact {
-			score++
-		}
-		scored = append(scored, scoredProject{proj: pr, score: score})
-	}
-	if len(scored) == 0 {
-		return nil
-	}
-	slices.SortStableFunc(scored, func(a, b scoredProject) int {
-		return b.score - a.score
-	})
-	out := make([]protocol.Project, len(scored))
-	for i, sp := range scored {
-		out[i] = sp.proj
-	}
-	return out
-}
-
-func pathWithinRoot(target, root string) bool {
-	return target == root ||
-		(root == "/" && strings.HasPrefix(target, "/")) ||
-		strings.HasPrefix(target, root+"/")
-}
-
-func pathWithinRelative(targetRel, rootRel string) bool {
-	if rootRel == "" {
-		return true
-	}
-	return targetRel == rootRel || strings.HasPrefix(targetRel, rootRel+"/")
-}
-
-func stripHomePrefix(p string) (string, bool) {
-	if p == "~" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		return rest, true
-	}
-	for _, base := range []string{"/Users/", "/home/"} {
-		if rest, ok := strings.CutPrefix(p, base); ok {
-			if rest == "" {
-				return "", false
-			}
-			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
-				return rest[slash+1:], true
-			}
-			return "", true
-		}
-	}
-	if p == "/root" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "/root/"); ok {
-		return rest, true
-	}
-	return "", false
-}
-
-func normalizeProjectPath(p string) string {
-	p = strings.TrimSpace(p)
-	if p == "" {
-		return ""
-	}
-	if p == "~/" {
-		return "~"
-	}
-	if p != "/" {
-		p = strings.TrimRight(p, "/")
-	}
-	return p
 }

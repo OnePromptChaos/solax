@@ -26,9 +26,11 @@ type Page struct {
 	open       func(loc string)
 	openTab    func(loc string)
 	onOpenTask func(taskID string)
+	revealFile func(path string)
 	sendTask   func(j protocol.Task, body string, done func(error))
 
 	drafts   map[string]*composerState
+	viewers  map[string]*transcript.Viewer
 	quoteSeq uint64
 	stopping map[string]bool
 	stopSeq  *ui.Signal[int]
@@ -45,8 +47,10 @@ func New(rem *remote.State, errText func(error) string, open func(loc string)) *
 	return &Page{
 		rem: rem, errText: errText, open: open,
 		sendTask: rem.SendTask,
-		drafts:   make(map[string]*composerState), stopping: make(map[string]bool),
-		stopSeq: ui.NewSignal(0),
+		drafts:   make(map[string]*composerState),
+		viewers:  make(map[string]*transcript.Viewer),
+		stopping: make(map[string]bool),
+		stopSeq:  ui.NewSignal(0),
 	}
 }
 
@@ -58,6 +62,7 @@ func (p *Page) Reset() {
 		}
 	}
 	clear(p.drafts)
+	clear(p.viewers)
 	p.stopping = make(map[string]bool)
 	p.stopSeq.Update(func(n int) int { return n + 1 })
 }
@@ -68,6 +73,27 @@ func (p *Page) SetOpenTab(fn func(loc string)) {
 
 func (p *Page) SetOnOpenTask(fn func(taskID string)) {
 	p.onOpenTask = fn
+}
+
+func (p *Page) SetRevealFile(fn func(path string)) {
+	p.revealFile = fn
+	for _, v := range p.viewers {
+		v.RevealFile = fn
+	}
+}
+
+func (p *Page) viewerFor(id string) *transcript.Viewer {
+	v := p.viewers[id]
+	if v == nil {
+		v = &transcript.Viewer{
+			Task:       p.rem.Task,
+			Run:        p.rem.Run,
+			Open:       p.open,
+			RevealFile: p.revealFile,
+		}
+		p.viewers[id] = v
+	}
+	return v
 }
 
 func (p *Page) ensureDraft(taskID string) *composerState {
@@ -183,8 +209,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 			}
 			p.lineageBar(id, rev, task)
 
-			viewer := transcript.Viewer{Task: p.rem.Task, Run: p.rem.Run, Open: p.open}
-			viewer.View(func() []transcript.Block {
+			p.viewerFor(id).View(func() []transcript.Block {
 				j := task()
 				ses := p.rem.TaskSession(j)
 				return transcript.TaskBlocks(j, ses.Events, ses.Live, ses.Inputs...)

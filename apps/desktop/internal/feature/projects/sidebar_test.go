@@ -411,7 +411,7 @@ func TestSidebarDirectMachineAddProjectAndEmptyMachine(t *testing.T) {
 	rem.Seed(snap)
 	confirm := &widget.Confirm{}
 	var opened []string
-	p := New(rem, confirm, func(loc string) { opened = append(opened, loc) })
+	p := New(rem, confirm, func(loc string) { opened = append(opened, loc) }, nil)
 
 	side := &harness{tt: ui.NewTester(func() {
 		theme.SyncDark(ui.Current())

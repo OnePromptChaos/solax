@@ -21,6 +21,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/profile"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote/remotetest"
+	"github.com/austiecodes/solax/apps/desktop/internal/data/work"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/files"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/projects"
 	"github.com/austiecodes/solax/apps/desktop/internal/feature/tasks"
@@ -414,123 +415,6 @@ func TestProjectIDForLocationMatchesNestedAndTildePaths(t *testing.T) {
 	}
 }
 
-func TestSuperchatTracker(t *testing.T) {
-	now := time.Now()
-	rem := remote.New(func(fn func()) { fn() })
-	rootA := protocol.Task{ID: "tsk_a", ProjectID: "prj_1", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, RequestedBy: "human", State: protocol.TaskDone, CreatedAt: now}
-	childA := protocol.Task{ID: "tsk_a_child", ProjectID: "prj_1", ParentSessionID: "task/tsk_a", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, RequestedBy: "delegate", State: protocol.TaskRunning, CreatedAt: now}
-	rootB := protocol.Task{ID: "tsk_b", ProjectID: "prj_2", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, RequestedBy: "human", State: protocol.TaskRunning, CreatedAt: now}
-	cancelled := protocol.Task{ID: "tsk_cancel", ProjectID: "prj_1", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, RequestedBy: "human", State: protocol.TaskCancelled, CreatedAt: now}
-	workflowTask := protocol.Task{ID: "tsk_wf", ProjectID: "prj_1", WorkflowID: "wfl_1", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, State: protocol.TaskRunning, CreatedAt: now}
-	rem.Seed(remote.Snapshot{Tasks: []protocol.Task{rootA, childA, rootB, cancelled, workflowTask}})
-
-	store := local.New("", nil)
-	store.SetProfile("home", "http://home")
-	tr := newSuperchatTracker(rem, store)
-
-	tr.recordLocation(route.TaskInfo(childA.ID))
-	if got := tr.recent("prj_1"); got != "tsk_a" {
-		t.Fatalf("recent(prj_1) from child = %q, want tsk_a", got)
-	}
-	if got := tr.recent(""); got != "tsk_a" {
-		t.Fatalf("recent(global) = %q, want tsk_a", got)
-	}
-
-	restarted := newSuperchatTracker(rem, store)
-	if got := restarted.recent("prj_1"); got != "tsk_a" || restarted.recent("") != "tsk_a" {
-		t.Fatalf("restarted tracker lost persisted state: prj_1=%q global=%q", got, restarted.recent(""))
-	}
-
-	store.SetProfile("work", "http://work")
-	tr.reload()
-	if got := tr.recent("prj_1"); got != "" || tr.recent("") != "" {
-		t.Fatalf("work profile leaked home state: prj_1=%q global=%q", got, tr.recent(""))
-	}
-	store.SetProfile("home", "http://home")
-	tr.reload()
-	if got := tr.recent("prj_1"); got != "tsk_a" {
-		t.Fatalf("home profile did not reload persisted state: got %q, want tsk_a", got)
-	}
-
-	tr.recordTask(cancelled.ID)
-	tr.recordTask(workflowTask.ID)
-	if got := tr.recent("prj_1"); got != "tsk_a" {
-		t.Fatalf("cancelled/workflow overwrote recent(prj_1) = %q", got)
-	}
-
-	tr.recordLocation(route.Task(rootB.ID))
-	if got := tr.recent("prj_2"); got != "tsk_b" {
-		t.Fatalf("recent(prj_2) = %q, want tsk_b", got)
-	}
-	if got := tr.recent("prj_1"); got != "tsk_a" {
-		t.Fatalf("recent(prj_1) changed to %q, want tsk_a", got)
-	}
-	if got := tr.recent(""); got != "tsk_b" {
-		t.Fatalf("recent(global) = %q, want tsk_b", got)
-	}
-
-	rootB.State = protocol.TaskCancelled
-	rem.UpsertTask(rootB)
-	if got := tr.recent("prj_2"); got != "" {
-		t.Fatalf("cancelled task still returned as recent: %q", got)
-	}
-
-	tr.reset()
-	if got := tr.recent("prj_1"); got != "" || tr.recent("") != "" {
-		t.Fatalf("reset did not clear recent tracker: prj_1=%q global=%q", got, tr.recent(""))
-	}
-}
-
-func TestSuperchatTrackerPreSyncBufferAndTabHydration(t *testing.T) {
-	now := time.Now()
-	rem := remote.New(func(fn func()) { fn() })
-	store := local.New("", nil)
-	store.SetProfile("home", "http://home")
-
-	tr := newSuperchatTracker(rem, store)
-	tr.recordTask("tsk_worker_20")
-
-	rootCodes := protocol.Task{ID: "tsk_17", ProjectID: "prj_codes", TargetKind: protocol.TargetDirect, Runtime: protocol.KindPi, RequestedBy: "human", State: protocol.TaskDone, Title: "hello!", CreatedAt: now}
-	childWorker := protocol.Task{ID: "tsk_worker_20", ProjectID: "prj_codes", ParentSessionID: "task/tsk_17", TargetKind: protocol.TargetDirect, Runtime: protocol.KindClaude, RequestedBy: "delegate", State: protocol.TaskDone, CreatedAt: now}
-	rootOther := protocol.Task{ID: "tsk_other", ProjectID: "prj_other", TargetKind: protocol.TargetDirect, Runtime: protocol.KindCodex, RequestedBy: "human", State: protocol.TaskRunning, CreatedAt: now}
-	rem.Seed(remote.Snapshot{Tasks: []protocol.Task{rootCodes, childWorker, rootOther}})
-
-	tr.hydrate([]string{route.Task("tsk_other"), route.FileTab("m1", "~/codes/solax/AGENTS.md")}, route.FileTab("m1", "~/codes/solax/AGENTS.md"))
-	if got := tr.recent("prj_codes"); got != "tsk_17" {
-		t.Fatalf("hydrated recent(prj_codes) = %q, want tsk_17", got)
-	}
-	if got := tr.recent("prj_other"); got != "tsk_other" {
-		t.Fatalf("hydrated recent(prj_other) = %q, want tsk_other", got)
-	}
-	if got := tr.recent(""); got != "tsk_17" {
-		t.Fatalf("hydrated global recent = %q, want tsk_17 (pending takes precedence)", got)
-	}
-
-	store2 := local.New("", nil)
-	store2.SetProfile("home", "http://home")
-	tr2 := newSuperchatTracker(rem, store2)
-	tr2.hydrate([]string{route.Task("tsk_other"), route.Task("tsk_worker_20")}, route.Task("tsk_worker_20"))
-	if got := tr2.recent("prj_codes"); got != "tsk_17" {
-		t.Fatalf("tab-hydrated recent(prj_codes) = %q, want tsk_17", got)
-	}
-	if got := tr2.recent(""); got != "tsk_17" {
-		t.Fatalf("tab-hydrated global recent = %q, want tsk_17 (active tab wins)", got)
-	}
-}
-
-func TestProjectsForMachinePathDeepestFirst(t *testing.T) {
-	projs := []protocol.Project{
-		{ID: "prj_home", Name: "home", MachineID: "m1", Path: "~"},
-		{ID: "prj_codes", Name: "codes", MachineID: "m1", Path: "/Users/austie/codes"},
-		{ID: "prj_solax", Name: "solax", MachineID: "m1", Path: "~/codes/OnePromptChaos/solax"},
-		{ID: "prj_other_machine", Name: "solax-remote", MachineID: "m2", Path: "~/codes/OnePromptChaos/solax"},
-	}
-	got := projectsForMachinePath(projs, "m1", "/Users/austie/codes/OnePromptChaos/solax/.dockerignore")
-	if len(got) != 3 || got[0].ID != "prj_solax" || got[1].ID != "prj_codes" || got[2].ID != "prj_home" {
-		t.Fatalf("projectsForMachinePath = %+v, want [prj_solax, prj_codes, prj_home]", got)
-	}
-}
-
 func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 	cn := testConnector(t)
 	now := time.Now()
@@ -552,19 +436,23 @@ func TestCodeQuoteHostWiringEndToEnd(t *testing.T) {
 
 	store := local.New("", nil)
 	sh := shell.New(cn.rem, cn.inb, store)
-	recent := newSuperchatTracker(cn.rem, store)
-	sh.OnRoute(recent.recordLocation)
+	recent := work.NewRecentSessions(cn.rem, store)
+	sh.OnRoute(func(loc string) {
+		if id := taskIDFromLocation(loc); id != "" {
+			recent.RecordTask(id)
+		}
+	})
 	openSession := func(id string) {
-		recent.recordTask(id)
+		recent.RecordTask(id)
 		sh.OpenSession(id)
 	}
 	confirm := &widget.Confirm{}
-	projectsPage := projects.New(cn.rem, confirm, sh.Open)
+	projectsPage := projects.New(cn.rem, confirm, sh.Open, nil)
 	projectsPage.SetOpenSession(openSession)
 	projectsPage.SetOpenTab(sh.OpenInTab)
 	tasksPage := tasks.New(cn.rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
-	tasksPage.SetOnOpenTask(recent.recordTask)
+	tasksPage.SetOnOpenTask(recent.RecordTask)
 
 	sh.Add(shell.Main, route.Home, func(*ui.Route) {})
 	sh.Add(shell.Main, route.NewSession, projectsPage.NewSessionView)
@@ -733,10 +621,14 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 	store := local.New("", nil)
 	store.SetProfile("local", srv.URL)
 	sh := shell.New(rem, inbox.New(store), store)
-	recent := newSuperchatTracker(rem, store)
-	sh.OnRoute(recent.recordLocation)
+	recent := work.NewRecentSessions(rem, store)
+	sh.OnRoute(func(loc string) {
+		if id := taskIDFromLocation(loc); id != "" {
+			recent.RecordTask(id)
+		}
+	})
 	openSession := func(id string) {
-		recent.recordTask(id)
+		recent.RecordTask(id)
 		sh.OpenSession(id)
 	}
 	confirm := &widget.Confirm{}
@@ -745,7 +637,7 @@ func TestSplitWorkbenchDirectQuoteAttachAndVisual(t *testing.T) {
 	projectsPage.SetOpenTab(sh.OpenInTab)
 	tasksPage := tasks.New(rem, shell.ErrorText, sh.Open)
 	tasksPage.SetOpenTab(sh.OpenInTab)
-	tasksPage.SetOnOpenTask(recent.recordTask)
+	tasksPage.SetOnOpenTask(recent.RecordTask)
 	filesPage := files.New(rem, sh.Open, sh.OpenInTab, func() (protocol.Project, bool) {
 		return protocol.Project{ID: "prj_1", Name: "solax", MachineID: "mch_1", Path: "/Users/austie/codes/OnePromptChaos/solax", Online: true}, true
 	})
