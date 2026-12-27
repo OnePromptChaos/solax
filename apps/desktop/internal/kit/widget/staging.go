@@ -54,13 +54,24 @@ func PendingTray(spec PendingSpec) {
 	})
 }
 
+func pendingPreview(in protocol.PendingInput) (preview, tooltip, imageBadge string) {
+	preview = strings.Join(strings.Fields(in.Text), " ")
+	if preview == "" {
+		label := protocol.ImagePromptLabel(in.Text, in.ImageCount)
+		return label, label, ""
+	}
+	tooltip = in.Text
+	if in.ImageCount > 0 {
+		imageBadge = protocol.ImagePromptLabel("", in.ImageCount)
+		tooltip = in.Text + "\n" + imageBadge
+	}
+	return preview, tooltip, imageBadge
+}
+
 func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec) {
 	steering := in.State == protocol.InputSteering || in.Mode == protocol.ModeSteer
 	queued := in.State == protocol.InputQueued
-	preview := strings.Join(strings.Fields(in.Text), " ")
-	if preview == "" {
-		preview = in.Text
-	}
+	preview, tooltip, imageBadge := pendingPreview(in)
 	ui.Row().Key(in.ID).Style(
 		s.Padding(8, 10, 8, 12), s.Gap(8), s.Align(s.Center), s.MinHeight(36),
 	).Children(func() {
@@ -74,7 +85,10 @@ func pendingRow(in protocol.PendingInput, canSteer func() bool, spec PendingSpec
 		if spec.ShowFrom && in.Author == "delegate" {
 			Chip(locales.ParentSession(), MarkQuiet)
 		}
-		ui.Text(preview).Tooltip(in.Text).Style(
+		if imageBadge != "" {
+			Chip(imageBadge, MarkQuiet)
+		}
+		ui.Text(preview).Tooltip(tooltip).Style(
 			theme.FontSize(13), s.TextColor(theme.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 		)
 		if queued && spec.Steer != nil && in.Mode != protocol.ModeSteer {

@@ -7,6 +7,7 @@ const (
 	GetRuntimeConfigs                      = "_solax/get_runtime_configs"
 	UpdateRuntimeConfig                    = "_solax/update_runtime_config"
 	ListDirectories                        = "_solax/list_directories"
+	ListWorkspaceFiles                     = "_solax/list_workspace_files"
 	ReadFile                               = "_solax/read_file"
 	GitStatus                              = "_solax/git_status"
 	GitDiff                                = "_solax/git_diff"

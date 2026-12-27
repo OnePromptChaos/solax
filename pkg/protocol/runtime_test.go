@@ -29,4 +29,9 @@ func TestRuntimeAndEnvValidation(t *testing.T) {
 	if ValidEnvValue("a\x00b") {
 		t.Error("ValidEnvValue accepted NUL byte")
 	}
+	for _, lv := range KindAgy.EffortLevels() {
+		if lv == "minimal" {
+			t.Fatalf("KindAgy.EffortLevels() = %v, must not include minimal", KindAgy.EffortLevels())
+		}
+	}
 }

@@ -1,7 +1,12 @@
 package transcript
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json/jsontext"
+	"image"
+	"image/color"
+	"image/png"
 	"slices"
 	"strings"
 	"testing"
@@ -534,6 +539,21 @@ func TestToolVerbs(t *testing.T) {
 	}
 }
 
+func testPNGData(t *testing.T, w, h int, c color.NRGBA) string {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
 func TestUserImageBlocks(t *testing.T) {
 	at := time.Unix(1000, 0)
 	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
@@ -542,8 +562,144 @@ func TestUserImageBlocks(t *testing.T) {
 		event(2, at, protocol.UserMessageBlocks("u2", []acp.ContentBlock{acp.ContentBlockText{Text: "look"}, img, img})),
 	}
 	bs := ChatBlocks(evs, nil, false)
-	if len(bs) != 2 || bs[0].text != "[image]" || bs[1].text != "look\n[2 images]" {
+	if len(bs) != 2 {
 		t.Fatalf("blocks = %+v", bs)
+	}
+	if bs[0].text != "" || len(bs[0].images) != 1 || bs[0].images[0].Data != "YWJj" {
+		t.Fatalf("image-only block = %+v", bs[0])
+	}
+	if bs[1].text != "look" || len(bs[1].images) != 2 {
+		t.Fatalf("text+image block = %+v", bs[1])
+	}
+
+	b1 := Block{kind: blockUser, key: "u1", text: "hi", images: []acp.ContentBlockImage{img}}
+	b2 := Block{kind: blockUser, key: "u1", text: "hi", images: []acp.ContentBlockImage{img}}
+	b3 := Block{kind: blockUser, key: "u1", text: "hi", images: []acp.ContentBlockImage{{MIMEType: "image/png", Data: "ZGVm"}}}
+	if !blockEqual(b1, b2) {
+		t.Fatalf("identical image blocks compared unequal")
+	}
+	if blockEqual(b1, b3) {
+		t.Fatalf("different image blocks compared equal")
+	}
+}
+
+func TestImageThumbCacheEviction(t *testing.T) {
+	cache := newImageThumbCache(2)
+	i1 := acp.ContentBlockImage{MIMEType: "image/png", Data: testPNGData(t, 20, 20, color.NRGBA{R: 255, A: 255})}
+	i2 := acp.ContentBlockImage{MIMEType: "image/png", Data: testPNGData(t, 20, 20, color.NRGBA{G: 255, A: 255})}
+	i3 := acp.ContentBlockImage{MIMEType: "image/png", Data: testPNGData(t, 20, 20, color.NRGBA{B: 255, A: 255})}
+
+	c1 := cache.get(i1)
+	if c1.thumb == nil || c1.sizeBytes == 0 {
+		t.Fatalf("expected decoded thumb for i1: %+v", c1)
+	}
+	_ = cache.get(i2)
+	if hit := cache.get(i1); hit.thumb != c1.thumb {
+		t.Fatalf("expected cache hit returning same bitmap")
+	}
+	_ = cache.get(i3)
+	if len(cache.entries) != 2 {
+		t.Fatalf("cache len = %d, want 2", len(cache.entries))
+	}
+	if _, ok := cache.entries[imageCacheKey(i2)]; ok {
+		t.Fatalf("expected LRU entry i2 to be evicted")
+	}
+}
+
+func TestViewerRendersUserImagesAndPreview(t *testing.T) {
+	at := time.Unix(1000, 0)
+	pngImg := acp.ContentBlockImage{MIMEType: "image/png", Data: testPNGData(t, 80, 60, color.NRGBA{R: 40, G: 120, B: 220, A: 255})}
+	webpImg := acp.ContentBlockImage{MIMEType: "image/webp", Data: base64.StdEncoding.EncodeToString([]byte("RIFF\x18\x00\x00\x00WEBPVP8 "))}
+	evs := []protocol.Event{
+		event(1, at, protocol.UserMessageBlocks("u1", []acp.ContentBlock{pngImg})),
+		event(2, at, protocol.UserMessageBlocks("u2", []acp.ContentBlock{acp.ContentBlockText{Text: "check both"}, pngImg, webpImg})),
+	}
+
+	var v Viewer
+	tt := ui.NewTester(func() {
+		v.View(func() []Block {
+			return ChatBlocks(evs, nil, false)
+		}, nil)
+	}, 900, 600)
+
+	if !tt.HasText("check both") {
+		t.Fatalf("missing user text: %q", tt.Texts())
+	}
+	if tt.HasText("[image]") || tt.HasText("[2 images]") {
+		t.Fatalf("redundant literal image tag rendered: %q", tt.Texts())
+	}
+	if !tt.HasText("WEBP · 16 B") {
+		t.Fatalf("missing WebP fallback badge: %q", tt.Texts())
+	}
+
+	label := imageTileLabel(0, pngImg)
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click thumbnail %q: %v", label, err)
+	}
+	tt.Frame()
+	if !tt.HasText("80×60") {
+		t.Fatalf("preview dialog did not open with image metadata: %q", tt.Texts())
+	}
+	if err := tt.Click(locales.Close()); err != nil {
+		t.Fatalf("close preview dialog: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("80×60") {
+		t.Fatalf("preview dialog did not close: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestImagePreviewDialogResponsiveAndClearsOnClose(t *testing.T) {
+	if mw, mh := previewImageBoxBounds(ui.Size{Width: 360, Height: 280}); mw != 280 || mh != 152 {
+		t.Fatalf("narrow previewImageBoxBounds = (%v, %v), want (280, 152)", mw, mh)
+	}
+	if mw, mh := previewImageBoxBounds(ui.Size{Width: 1400, Height: 900}); mw != 860 || mh != 600 {
+		t.Fatalf("wide previewImageBoxBounds = (%v, %v), want (860, 600)", mw, mh)
+	}
+
+	largeImg := acp.ContentBlockImage{MIMEType: "image/png", Data: testPNGData(t, 1200, 800, color.NRGBA{R: 20, G: 180, B: 90, A: 255})}
+	open := ui.NewSignal(false)
+	current := ui.NewSignalFunc(acp.ContentBlockImage{}, imageBlockEqual)
+
+	tt := ui.NewTester(func() {
+		imagePreviewDialog(open, current)
+	}, 360, 280)
+
+	current.Set(largeImg)
+	open.Set(true)
+	tt.Frame()
+	if !tt.HasText("1200×800") {
+		t.Fatalf("preview dialog did not open: %q", tt.Texts())
+	}
+	if a, ok := tt.AccessNamed(locales.FilesPreview()); !ok || a.Bounds.W > 360 || a.Bounds.H > 280 {
+		t.Fatalf("preview dialog overflowed narrow 360x280 window: ok=%v bounds=%+v", ok, a.Bounds)
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if open.Peek() {
+		t.Fatalf("Escape did not close preview dialog")
+	}
+	if current.Peek().Data != "" {
+		t.Fatalf("previewImg was not cleared on close")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
 	}
 }
 

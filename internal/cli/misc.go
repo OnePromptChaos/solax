@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func machineCmd(g *globals) *cobra.Command {
@@ -66,8 +68,114 @@ func machineCmd(g *globals) *cobra.Command {
 				tw.Flush()
 			})
 		},
-	})
+	}, machineModelsCmd(g))
 	return cmd
+}
+
+type machineRuntimeModels struct {
+	MachineID string               `json:"machine_id"`
+	Machine   string               `json:"machine"`
+	Runtime   protocol.Kind        `json:"runtime"`
+	Models    []protocol.ModelInfo `json:"models"`
+}
+
+func machineModelsCmd(g *globals) *cobra.Command {
+	var runtimeFilter string
+	cmd := &cobra.Command{
+		Use:   "models [machine]",
+		Short: T("List models discovered on machines"),
+		Example: `  solax machine models
+  solax machine models mac --runtime agy`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			runtimeFilter = strings.TrimSpace(runtimeFilter)
+			if cmd.Flags().Changed("runtime") && runtimeFilter == "" {
+				return errors.New(T("--runtime requires a runtime name"))
+			}
+			c, err := g.client()
+			if err != nil {
+				return err
+			}
+			ms, err := c.Machines(cmd.Context())
+			if err != nil {
+				return err
+			}
+			var machineRef string
+			if len(args) == 1 {
+				machineRef = strings.TrimSpace(args[0])
+			}
+			if machineRef != "" {
+				filtered := make([]protocol.Machine, 0, len(ms))
+				for _, m := range ms {
+					if m.ID == machineRef || m.Name == machineRef {
+						filtered = append(filtered, m)
+					}
+				}
+				if len(filtered) == 0 {
+					return fmt.Errorf(T("machine %q was not found"), machineRef)
+				}
+				ms = filtered
+			}
+			entries := make([]machineRuntimeModels, 0)
+			for _, m := range ms {
+				for _, rt := range m.Runtimes {
+					if runtimeFilter != "" && rt.Kind != protocol.Kind(runtimeFilter) {
+						continue
+					}
+					if len(rt.Models) == 0 {
+						continue
+					}
+					entries = append(entries, machineRuntimeModels{
+						MachineID: m.ID,
+						Machine:   m.Name,
+						Runtime:   rt.Kind,
+						Models:    rt.Models,
+					})
+				}
+			}
+			return g.print(cmd.OutOrStdout(), entries, func(w io.Writer) {
+				tw := table(w)
+				fmt.Fprintln(tw, T("MACHINE\tRUNTIME\tMODEL\tNAME\tEFFORTS\tDEFAULT"))
+				for _, e := range entries {
+					machineLabel := cmp.Or(e.Machine, e.MachineID)
+					for _, mi := range e.Models {
+						defMark := ""
+						if mi.Default {
+							defMark = "*"
+						}
+						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+							machineLabel, e.Runtime, mi.ID, orDash(mi.Name), formatModelEfforts(e.Runtime, mi), defMark)
+					}
+				}
+				tw.Flush()
+			})
+		},
+	}
+	cmd.Flags().StringVar(&runtimeFilter, "runtime", "", T("filter by runtime name"))
+	return cmd
+}
+
+func formatModelEfforts(kind protocol.Kind, m protocol.ModelInfo) string {
+	if m.NoEffort {
+		return "-"
+	}
+	levels := protocol.OrderEfforts(m.Efforts)
+	if len(levels) == 0 {
+		levels = kind.EffortLevels()
+	}
+	if len(levels) == 0 {
+		return "-"
+	}
+	def := strings.TrimSpace(m.DefaultEffort)
+	out := make([]string, len(levels))
+	for i, lv := range levels {
+		if def != "" && lv == def {
+			out[i] = lv + "*"
+		} else {
+			out[i] = lv
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func recallCmd(g *globals) *cobra.Command {

@@ -59,7 +59,8 @@ func WirePendingInput(in Input) protocol.PendingInput {
 	}
 	return protocol.PendingInput{
 		ID: in.ID, SessionID: in.SessionID, Mode: in.Mode, State: state,
-		Author: string(in.Author), MessageID: cmp.Or(in.MessageID, in.ID), Text: in.Text, CreatedAt: in.CreatedAt,
+		Author: string(in.Author), MessageID: cmp.Or(in.MessageID, in.ID), Text: in.Text,
+		ImageCount: len(protocol.Images(in.BlocksJSON)), CreatedAt: in.CreatedAt,
 	}
 }
 

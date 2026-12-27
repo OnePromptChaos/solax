@@ -81,14 +81,15 @@ func (s *Service) planDelivery(ctx context.Context, db *model.Queries, sid strin
 	if !ok {
 		return Delivery{}, false, nil
 	}
+	effModel, effEffort := deliveryConfig(ses, t)
 	d := Delivery{
 		MachineID:  m.ID,
 		SlotKey:    t.deliverySlotKey(),
 		SessionID:  sid,
-		Model:      cmp.Or(ses.Model, t.defaultModel()),
-		Effort:     cmp.Or(ses.Effort, t.defaultEffort()),
+		Model:      effModel,
+		Effort:     effEffort,
 		SyncModel:  ses.Model != "" || ses.ModelSeq > 0 || t.defaultModel() != "",
-		SyncEffort: ses.Effort != "" || ses.EffortSeq > 0 || t.defaultEffort() != "",
+		SyncEffort: ses.Effort != "" || ses.EffortSeq > 0 || effEffort != "",
 		InputIDs:   used,
 	}
 	in.SetRef(used[0])
@@ -153,6 +154,12 @@ func (s *Service) Held(ctx context.Context, d Delivery) (bool, error) {
 	return n > 0 && n == int64(len(d.InputIDs)), model.DBError(err)
 }
 
+func deliveryConfig(ses model.Session, t resolvedTarget) (string, string) {
+	effModel := cmp.Or(ses.Model, t.defaultModel())
+	effEffort, _ := protocol.ReconcileEffort(runtimeModels(t.Machine, t.Runtime), effModel, cmp.Or(ses.Effort, t.defaultEffort()))
+	return effModel, effEffort
+}
+
 func (s *Service) ensureFor(ctx context.Context, db *model.Queries, ses model.Session, t resolvedTarget) (protocol.SessionStart, error) {
 	role := protocol.RoleWorker
 	j, err := db.GetTask(ctx, ses.TaskID)
@@ -166,12 +173,13 @@ func (s *Service) ensureFor(ctx context.Context, db *model.Queries, ses model.Se
 	if err != nil {
 		return protocol.SessionStart{}, err
 	}
+	effModel, effEffort := deliveryConfig(ses, t)
 	ens := protocol.SessionStart{
 		SessionID: ses.ID, TargetKind: t.Kind, Bot: t.Bot.Name, BotID: t.Bot.ID, SlotKey: t.slotKey(),
 		Role: role, Task: ses.TaskID,
 		Runtime: t.Runtime, Workspace: ws,
-		Model:         cmp.Or(ses.Model, t.defaultModel()),
-		Effort:        cmp.Or(ses.Effort, t.defaultEffort()),
+		Model:         effModel,
+		Effort:        effEffort,
 		Options:       t.options(),
 		Resume:        ses.Ref.SessionRef,
 		Instructions:  t.instructions(),

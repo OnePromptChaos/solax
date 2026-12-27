@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/hub"
@@ -342,6 +343,16 @@ func (s *Service) MachineDirectories(ctx context.Context, a model.Actor, machine
 	}
 	req.Path = path
 	return s.hub.ListDirectories(ctx, id, req)
+}
+
+func (s *Service) ListWorkspaceFiles(ctx context.Context, a model.Actor, machineID string, req protocol.WorkspaceFilesRequest) (protocol.WorkspaceFilesResult, error) {
+	valid := len(req.Query) <= 1024 && strings.IndexFunc(req.Query, unicode.IsControl) < 0 && req.Limit >= 0
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, valid)
+	if err != nil {
+		return protocol.WorkspaceFilesResult{}, err
+	}
+	req.Path = path
+	return s.hub.ListWorkspaceFiles(ctx, id, req)
 }
 
 func (s *Service) MachineFile(ctx context.Context, a model.Actor, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {

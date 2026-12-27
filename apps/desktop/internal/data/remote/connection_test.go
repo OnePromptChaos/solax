@@ -43,7 +43,7 @@ func TestReadOnlyRootReplaysReadOnlyChildren(t *testing.T) {
 	}
 	var replies []error
 	done := func(err error) { replies = append(replies, err) }
-	s.SendTask(j, "add a test", done)
+	s.SendTask(j, "add a test", nil, done)
 	s.InterruptTask(j, done)
 	s.CloseSession("task", "original")
 	l.idle()
@@ -92,9 +92,9 @@ func TestChildFollowsProjectSession(t *testing.T) {
 	}
 	var replies []error
 	done := func(err error) { replies = append(replies, err) }
-	s.SendTask(j, "run tests", done)
+	s.SendTask(j, "run tests", nil, done)
 	l.until("child prompt", func() bool { return len(replies) == 1 })
-	s.SendTask(parent, "summarize", done)
+	s.SendTask(parent, "summarize", nil, done)
 	l.until("root prompt", func() bool { return len(replies) == 2 })
 	if len(r.errs) != 0 || replies[0] != nil || replies[1] != nil {
 		t.Fatalf("errors %v, replies %v", r.errs, replies)
@@ -159,7 +159,7 @@ func TestPromptRetryAfterReconnect(t *testing.T) {
 	l.until("first replay", func() bool { return s.TaskSession(j).MessageCount() == 1 })
 	s.update(inSession("task/c", ev(0, protocol.MessageChunk("a", "streaming"))))
 	var replies []error
-	send := func() { s.SendTask(j, "retry", func(err error) { replies = append(replies, err) }) }
+	send := func() { s.SendTask(j, "retry", nil, func(err error) { replies = append(replies, err) }) }
 	send()
 	l.until("connection loss", func() bool { return s.Conn().State == Disconnected && len(replies) == 1 })
 	if replies[0] == nil || len(s.TaskSession(j).Live) > 0 {
@@ -445,7 +445,7 @@ func TestTaskCloseAndResume(t *testing.T) {
 		}
 	})
 	var done bool
-	s.SendTask(j, "continue", func(err error) {
+	s.SendTask(j, "continue", nil, func(err error) {
 		done = true
 		if err != nil {
 			t.Error(err)

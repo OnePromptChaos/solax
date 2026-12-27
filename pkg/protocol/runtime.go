@@ -39,7 +39,7 @@ func (k Kind) EffortLevels() []string {
 	case KindCodex:
 		return []string{"minimal", "low", "medium", "high", "xhigh", "max"}
 	case KindAgy:
-		return []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+		return []string{"none", "low", "medium", "high", "xhigh", "max"}
 	default:
 		return []string{"low", "medium", "high", "xhigh", "max"}
 	}

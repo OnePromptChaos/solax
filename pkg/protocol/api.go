@@ -61,6 +61,24 @@ type DirectoryList struct {
 	HasMore bool             `json:"has_more"`
 }
 
+type WorkspaceFilesRequest struct {
+	Path        string `json:"path"`
+	Query       string `json:"query,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+	IncludeDirs bool   `json:"include_dirs,omitempty"`
+}
+
+type WorkspaceFileEntry struct {
+	Path        string `json:"path"`
+	IsDirectory bool   `json:"is_directory,omitempty"`
+}
+
+type WorkspaceFilesResult struct {
+	Root      string               `json:"root"`
+	Entries   []WorkspaceFileEntry `json:"entries"`
+	Truncated bool                 `json:"truncated,omitempty"`
+}
+
 type FileReadRequest struct {
 	Machine string `json:"machine"`
 	Path    string `json:"path"`
@@ -302,14 +320,15 @@ const (
 )
 
 type PendingInput struct {
-	ID        string            `json:"id"`
-	SessionID string            `json:"session_id"`
-	Mode      InputMode         `json:"mode"`
-	State     PendingInputState `json:"state"`
-	Author    string            `json:"author,omitempty"`
-	MessageID string            `json:"message_id,omitempty"`
-	Text      string            `json:"text"`
-	CreatedAt time.Time         `json:"created_at"`
+	ID         string            `json:"id"`
+	SessionID  string            `json:"session_id"`
+	Mode       InputMode         `json:"mode"`
+	State      PendingInputState `json:"state"`
+	Author     string            `json:"author,omitempty"`
+	MessageID  string            `json:"message_id,omitempty"`
+	Text       string            `json:"text"`
+	ImageCount int               `json:"image_count,omitempty"`
+	CreatedAt  time.Time         `json:"created_at"`
 }
 
 type SessionInputsNote struct {

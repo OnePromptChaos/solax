@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -72,9 +73,11 @@ type Config struct {
 }
 
 type Runtime struct {
-	cfg     Config
-	catMu   sync.RWMutex
-	catalog agyModelCatalog
+	cfg           Config
+	catMu         sync.RWMutex
+	catalog       agyModelCatalog
+	catalogKey    [32]byte
+	hasCatalogKey bool
 }
 
 func New(cfg Config) *Runtime {
@@ -86,19 +89,40 @@ func New(cfg Config) *Runtime {
 
 func (d *Runtime) Kind() protocol.Kind { return protocol.KindAgy }
 
-func (d *Runtime) Fingerprint() string { return proc.Fingerprint(d.cfg.Binary) }
+func (d *Runtime) Fingerprint() string {
+	return proc.Fingerprint(d.cfg.Binary) + "|" + proc.FileFingerprint(geminiFingerprintPaths(d.cfg.Env)...)
+}
 
 func (d *Runtime) Probe(ctx context.Context) (agent.Probe, error) {
 	cmds := command.Merge(builtinCommands, terminalCommands)
-	v, err := d.cfg.Env.Version(ctx, d.cfg.Binary)
+	env := agyEnv(d.cfg.Env)
+	v, err := env.Version(ctx, d.cfg.Binary)
 	if err != nil {
+		d.catMu.Lock()
+		d.catalog = agyModelCatalog{}
+		d.hasCatalogKey = false
+		d.catMu.Unlock()
 		return agent.Probe{Problem: err.Error(), Caps: Caps, Commands: cmds}, nil
 	}
-	cat := discoverModelCatalog(ctx, d.cfg.Binary, d.cfg.Env)
+	key := catalogCacheKey(d.cfg.Binary, d.Fingerprint(), v, env)
+	cat := discoverModelCatalog(ctx, d.cfg.Binary, env)
 	d.catMu.Lock()
-	d.catalog = cat
+	var models []protocol.ModelInfo
+	switch {
+	case len(cat.models) > 0:
+		d.catalog = cat
+		d.catalogKey = key
+		d.hasCatalogKey = true
+		models = slices.Clone(cat.models)
+	case d.hasCatalogKey && d.catalogKey == key && len(d.catalog.models) > 0:
+		models = slices.Clone(d.catalog.models)
+	default:
+		d.catalog = agyModelCatalog{}
+		d.catalogKey = key
+		d.hasCatalogKey = true
+	}
 	d.catMu.Unlock()
-	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: cat.models}, nil
+	return agent.Probe{Version: v, OK: true, Caps: Caps, Commands: cmds, Models: models}, nil
 }
 
 func (d *Runtime) modelCatalog() agyModelCatalog {
@@ -135,9 +159,10 @@ func (d *Runtime) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 	}
 
 	cat := d.modelCatalog()
+	spec.Effort = cat.reconcileEffort(spec.Model, spec.Effort)
 	s := &session{
 		binary:           d.cfg.Binary,
-		baseEnv:          d.cfg.Env,
+		baseEnv:          agyEnv(d.cfg.Env),
 		spec:             spec,
 		catalog:          cat,
 		roleDir:          roleDir,
@@ -179,6 +204,7 @@ type session struct {
 	catalog          agyModelCatalog
 	roleDir          string
 	tempDir          string
+	tempOnce         sync.Once
 	em               *agent.Emitter
 	log              io.WriteCloser
 	logOnce          sync.Once
@@ -282,9 +308,6 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 	if s.closing {
 		return agent.Accepted{}, fmt.Errorf("agy: session is closed: %w", errs.ErrUnavailable)
 	}
-	if len(in.Images()) > 0 {
-		return agent.Accepted{}, fmt.Errorf("agy: image input is not supported: %w", errs.ErrInvalid)
-	}
 	if in.Ref() != "" && s.seen[in.Ref()] {
 		return agent.Accepted{Duplicate: true}, nil
 	}
@@ -306,6 +329,10 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 	default:
 		return agent.Accepted{}, fmt.Errorf("agy: mode %q: %w", in.Mode, errs.ErrInvalid)
 	}
+	decoded, err := decodeImages(in.Images())
+	if err != nil {
+		return agent.Accepted{}, err
+	}
 	if s.needsRespawn && !s.dec.Busy() && s.p != nil {
 		s.recycleLocked(ctx)
 	}
@@ -315,15 +342,20 @@ func (s *session) Send(ctx context.Context, in protocol.Input) (agent.Accepted, 
 		}
 	}
 	id := s.nextIDLocked(in.Ref())
-	if err := s.sendLocked(id, in); err != nil {
+	if err := s.sendDecodedLocked(id, in, decoded); err != nil {
 		return agent.Accepted{}, err
 	}
 	s.markSeenLocked(in.Ref())
 	return agent.Accepted{}, nil
 }
 
-func (s *session) sendLocked(id string, in protocol.Input) error {
-	if err := s.w.Write(userMessage(in)); err != nil {
+func (s *session) sendDecodedLocked(id string, in protocol.Input, images []decodedImage) error {
+	paths, err := s.stageImagesLocked(id, images)
+	if err != nil {
+		return err
+	}
+	if err := s.w.Write(userMessage(in, paths)); err != nil {
+		removeFiles(paths)
 		return err
 	}
 	if s.interruptSent && !s.dec.Busy() {
@@ -355,6 +387,11 @@ func (s *session) slash() slash.Router {
 			"clear": s.resetLocked,
 		},
 		Fallback: func(ctx context.Context, call slash.Call) (agent.Accepted, error) {
+			msgIn := protocol.Input{Reminders: call.Input.Reminders, PromptRequest: protocol.Prompt(strings.TrimSpace(call.Input.Text()), "", call.Input.Images()...)}
+			decoded, err := decodeImages(msgIn.Images())
+			if err != nil {
+				return agent.Accepted{}, err
+			}
 			if s.needsRespawn && !s.dec.Busy() && s.p != nil {
 				s.recycleLocked(ctx)
 			}
@@ -363,8 +400,7 @@ func (s *session) slash() slash.Router {
 					return agent.Accepted{}, err
 				}
 			}
-			msgIn := protocol.Input{Reminders: call.Input.Reminders, PromptRequest: protocol.Prompt(strings.TrimSpace(call.Input.Text()), "")}
-			return agent.Accepted{}, s.sendLocked(call.ID, msgIn)
+			return agent.Accepted{}, s.sendDecodedLocked(call.ID, msgIn, decoded)
 		},
 	}
 }
@@ -384,6 +420,9 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 		s.titleCancel = nil
 	}
 	s.ref = protocol.SessionRef{Kind: protocol.KindAgy}
+	if s.roleDir != "" {
+		_ = os.RemoveAll(filepath.Join(s.roleDir, "attachments"))
+	}
 	if old != nil {
 		go func() { _ = old.Stop(context.WithoutCancel(ctx), 2*time.Second) }()
 	}
@@ -396,18 +435,147 @@ func (s *session) resetLocked(ctx context.Context, call slash.Call) (agent.Accep
 	return agent.Accepted{Handled: true}, nil
 }
 
-func userMessage(in protocol.Input) map[string]any {
-	blocks := make([]map[string]any, 0, len(in.Reminders)+1)
+func userMessage(in protocol.Input, imagePaths []string) map[string]any {
+	blocks := make([]map[string]any, 0, len(in.Reminders)+2)
 	for _, r := range in.Reminders {
 		blocks = append(blocks, map[string]any{"type": "text", "text": agent.Reminder(r)})
 	}
-	if in.Text() != "" || len(blocks) == 0 {
+	if in.Text() != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": in.Text()})
+	}
+	if len(imagePaths) > 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": imageAttachmentNote(imagePaths)})
+	}
+	if len(blocks) == 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": ""})
 	}
 	return map[string]any{
 		"event":   "user",
 		"message": map[string]any{"content": blocks},
 	}
+}
+
+func imageAttachmentNote(paths []string) string {
+	if len(paths) == 1 {
+		return "The user attached an image file. Inspect it with your file-reading tool:\n- " + paths[0]
+	}
+	return "The user attached image files. Inspect them with your file-reading tool:\n- " + strings.Join(paths, "\n- ")
+}
+
+type decodedImage struct {
+	raw []byte
+	ext string
+}
+
+func decodeImages(images []acp.ContentBlockImage) ([]decodedImage, error) {
+	if len(images) == 0 {
+		return nil, nil
+	}
+	out := make([]decodedImage, 0, len(images))
+	for _, img := range images {
+		raw, err := protocol.DecodedImageBytes(img)
+		if err != nil {
+			return nil, fmt.Errorf("agy: %w: %v", errs.ErrInvalid, err)
+		}
+		ext := protocol.ImageExt(string(img.MIMEType))
+		if ext == "" {
+			return nil, fmt.Errorf("agy: %w: unsupported image MIME type %q", errs.ErrInvalid, img.MIMEType)
+		}
+		out = append(out, decodedImage{raw: raw, ext: ext})
+	}
+	return out, nil
+}
+
+func (s *session) stageImagesLocked(id string, images []decodedImage) ([]string, error) {
+	if len(images) == 0 {
+		return nil, nil
+	}
+	if s.roleDir == "" {
+		return nil, fmt.Errorf("agy: missing session attachment directory: %w", errs.ErrUnavailable)
+	}
+	attachDir := filepath.Join(s.roleDir, "attachments")
+	if err := os.MkdirAll(attachDir, 0o700); err != nil {
+		return nil, fmt.Errorf("agy: create attachments dir: %w", err)
+	}
+	safeID := sanitizeAttachmentID(id)
+	prefix := fmt.Sprintf("image-%d", s.n)
+	if safeID != "" {
+		prefix = fmt.Sprintf("image-%d-%s", s.n, safeID)
+	}
+	paths := make([]string, 0, len(images))
+	for i, img := range images {
+		name := fmt.Sprintf("%s-%d%s", prefix, i+1, img.ext)
+		dst := filepath.Join(attachDir, name)
+		if err := writeFileAtomic(dst, img.raw, 0o600); err != nil {
+			removeFiles(paths)
+			return nil, fmt.Errorf("agy: write attachment: %w", err)
+		}
+		paths = append(paths, canonicalPath(dst))
+	}
+	return paths, nil
+}
+
+func sanitizeAttachmentID(id string) string {
+	var b strings.Builder
+	b.Grow(min(len(id), 64))
+	prevUnderscore := false
+	for i := 0; i < len(id) && b.Len() < 64; i++ {
+		c := id[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' {
+			b.WriteByte(c)
+			prevUnderscore = false
+		} else if !prevUnderscore && b.Len() > 0 {
+			b.WriteByte('_')
+			prevUnderscore = true
+		}
+	}
+	return strings.Trim(b.String(), "_-")
+}
+
+func writeFileAtomic(dst string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func removeFiles(paths []string) {
+	for _, p := range paths {
+		_ = os.Remove(p)
+	}
+}
+
+func canonicalPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	return p
 }
 
 func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.SessionConfig, error) {
@@ -420,8 +588,9 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 	switch configID {
 	case string(protocol.ConfigModel):
 		s.spec.Model = value
+		s.spec.Effort = s.catalog.reconcileEffort(s.spec.Model, s.spec.Effort)
 	case string(protocol.ConfigEffort):
-		s.spec.Effort = value
+		s.spec.Effort = s.catalog.reconcileEffort(s.spec.Model, value)
 	default:
 		return agent.SessionConfig{}, fmt.Errorf("agy: %w: unsupported config option %q", errs.ErrInvalid, configID)
 	}
@@ -433,10 +602,16 @@ func (s *session) SetConfig(ctx context.Context, configID, value string) (agent.
 		}
 	}
 	cfg := agent.SessionConfig{Model: s.spec.Model, Effort: s.spec.Effort}
-	if cfg.Model != "" || cfg.Effort != "" {
-		s.em.Emit(protocol.NewEvent("", protocol.ConfigOptionUpdate(cfg.Model, cfg.Effort)))
-	}
+	s.em.Emit(protocol.NewEvent("", configOptionUpdate(cfg.Model, cfg.Effort)))
 	return cfg, nil
+}
+
+func configOptionUpdate(model, effort string) acp.SessionUpdate {
+	opts := protocol.ConfigOptions(model, effort)
+	if opts == nil {
+		opts = []acp.SessionConfigOption{}
+	}
+	return acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}
 }
 
 func (s *session) recycleLocked(ctx context.Context) {
@@ -487,9 +662,11 @@ func (s *session) closeLog() {
 }
 
 func (s *session) cleanupTemp() {
-	if s.tempDir != "" {
-		_ = os.RemoveAll(s.tempDir)
-	}
+	s.tempOnce.Do(func() {
+		if s.tempDir != "" {
+			_ = os.RemoveAll(s.tempDir)
+		}
+	})
 }
 
 func (s *session) pump(gen int, p *proc.Proc) {
@@ -578,6 +755,7 @@ func (s *session) pump(gen int, p *proc.Proc) {
 		titleCancel()
 	}
 	s.bgWG.Wait()
+	s.cleanupTemp()
 	s.em.Emit(append(tail, agent.SessionExited(ref, code, reason))...)
 	s.em.Close()
 	s.closeLog()
@@ -585,9 +763,6 @@ func (s *session) pump(gen int, p *proc.Proc) {
 
 func prepareRoleDir(sessionPath, instructions, plugin string) (roleDir, tempDir string, err error) {
 	instr := strings.TrimSpace(instructions + agent.PluginSkills(plugin))
-	if instr == "" && plugin == "" {
-		return "", "", nil
-	}
 	if sessionPath != "" {
 		roleDir = filepath.Join(sessionPath, "overlay")
 	} else {
@@ -602,6 +777,10 @@ func prepareRoleDir(sessionPath, instructions, plugin string) (roleDir, tempDir 
 			_ = os.RemoveAll(tempDir)
 		}
 		return "", "", err
+	}
+	roleDir = canonicalPath(roleDir)
+	if tempDir != "" {
+		tempDir = roleDir
 	}
 	if plugin != "" {
 		srcSkills := filepath.Join(plugin, "skills")

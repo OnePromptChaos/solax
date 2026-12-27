@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"path"
@@ -130,6 +129,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		}
 		in.TargetID, in.Mode, in.Args, in.Preview = target.SessionID, target.Mode, target.Args, target.Preview
 		var text strings.Builder
+		totalImageBytes := 0
 		for _, block := range req.Prompt {
 			switch b := block.(type) {
 			case acp.ContentBlockText:
@@ -137,9 +137,18 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 			case acp.ContentBlockResourceLink:
 				text.WriteString("[" + b.Name + "](" + b.URI + ")")
 			case acp.ContentBlockImage:
-				if !validImageBlock(b) {
+				if len(in.Images) >= protocol.MaxPromptImages {
+					return nil, invalid("Too many image content blocks")
+				}
+				raw, err := protocol.DecodedImageBytes(b)
+				if err != nil {
 					return nil, invalid("Invalid image content block")
 				}
+				totalImageBytes += len(raw)
+				if totalImageBytes > protocol.MaxPromptImageBytes {
+					return nil, invalid("Image content exceeds size limit")
+				}
+				b.MIMEType = acp.MediaType(strings.ToLower(strings.TrimSpace(string(b.MIMEType))))
 				in.Images = append(in.Images, b)
 			default:
 				return nil, invalid("Expected text, resource_link, or image")
@@ -213,18 +222,6 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 
 func invalid(msg string) *acprpc.Error {
 	return &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: msg}
-}
-
-func validImageBlock(img acp.ContentBlockImage) bool {
-	mime := string(img.MIMEType)
-	if !strings.HasPrefix(mime, "image/") || len(mime) <= len("image/") || strings.ContainsAny(mime, " \t\r\n") {
-		return false
-	}
-	if img.Data == "" {
-		return false
-	}
-	raw, err := base64.StdEncoding.DecodeString(img.Data)
-	return err == nil && len(raw) > 0
 }
 
 func rpcError(id string, err error) *acprpc.Error {

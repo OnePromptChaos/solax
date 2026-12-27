@@ -137,3 +137,46 @@ func TestHandleRPCLSPValidationAndErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleRPCListWorkspaceFiles(t *testing.T) {
+	ctx := context.Background()
+	d := &Daemon{}
+	root := t.TempDir()
+	if err := os.WriteFile(root+"/alpha.go", []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, rpcErr := d.HandleRPC(ctx, acprpc.Message{
+		ID:     jsontext.Value("10"),
+		Method: daemonrpc.ListWorkspaceFiles,
+		Params: mustRPCParams(t, protocol.WorkspaceFilesRequest{Path: root, Query: "alp"}),
+	}, nil)
+	if rpcErr != nil {
+		t.Fatalf("unexpected rpcErr: %+v", rpcErr)
+	}
+	got, ok := res.(protocol.WorkspaceFilesResult)
+	if !ok || len(got.Entries) != 1 || got.Entries[0].Path != "alpha.go" {
+		t.Fatalf("result = %#v", res)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		params jsontext.Value
+		code   acp.ErrorCode
+	}{
+		{name: "bad json", params: jsontext.Value(`{"limit":"bad"}`), code: acp.ErrorCodeInvalidParams},
+		{name: "relative path", params: mustRPCParams(t, protocol.WorkspaceFilesRequest{Path: "relative"}), code: acp.ErrorCodeInvalidParams},
+		{name: "missing path", params: mustRPCParams(t, protocol.WorkspaceFilesRequest{Path: root + "/does-not-exist"}), code: acp.ErrorCodeResourceNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, rpcErr := d.HandleRPC(ctx, acprpc.Message{
+				ID:     jsontext.Value("11"),
+				Method: daemonrpc.ListWorkspaceFiles,
+				Params: tc.params,
+			}, nil)
+			if rpcErr == nil || rpcErr.Code != tc.code {
+				t.Fatalf("rpcErr = %+v, want code %v", rpcErr, tc.code)
+			}
+		})
+	}
+}

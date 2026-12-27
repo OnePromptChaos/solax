@@ -1,8 +1,12 @@
 package bots
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +16,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
+	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -341,5 +346,302 @@ func TestRuntimes(t *testing.T) {
 	}
 	if got := approved(machines); !slices.Equal(got, []string{"mac_1", "mac_3"}) {
 		t.Fatalf("approved = %q", got)
+	}
+}
+
+func agyModelsSample() remote.Snapshot {
+	return remote.Snapshot{
+		Machines: []protocol.Machine{
+			{
+				ID: "mac_1", Name: "mbp", State: protocol.MachineApproved, Online: true,
+				Runtimes: []protocol.RuntimeProbe{
+					{
+						Kind: protocol.KindAgy, OK: true, Version: "1.6.4",
+						Models: []protocol.ModelInfo{
+							{ID: "gemini-4-neon", Name: "Gemini Neon", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", Default: true},
+							{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Efforts: []string{"low", "medium", "high"}},
+							{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+						},
+					},
+				},
+			},
+		},
+		Bots: []protocol.Bot{
+			{ID: "b1", Name: "architect", Runtime: protocol.KindAgy, Online: true, Machine: "mbp", MachineID: "mac_1", Model: "gemini-4-neon", Effort: "xhigh", MaxConcurrent: 4},
+			{ID: "b2", Name: "router", Runtime: protocol.KindAgy, Online: true, Machine: "mbp", MachineID: "mac_1", Model: "gemini-pro-orchestrator-neon", Effort: "high", MaxConcurrent: 4},
+		},
+	}
+}
+
+func TestListShowsModelDisplayNameAndHidesNoEffort(t *testing.T) {
+	h := open(t, agyModelsSample(), route.Bots)
+	if !h.tt.HasText("Gemini Neon") || !h.tt.HasText("Orchestrator (Neon)") || !h.tt.HasText("· xhigh") {
+		t.Fatalf("bot list missing display names: %q", h.tt.Texts())
+	}
+	if h.tt.HasText("· high") {
+		t.Fatalf("bot list showed stale effort for NoEffort model: %q", h.tt.Texts())
+	}
+}
+
+func TestNewFormReconcilesEffortOnModelSwitch(t *testing.T) {
+	h := open(t, agyModelsSample(), route.NewBot)
+	p, tt := h.p, h.tt
+	if !tt.HasText(locales.SessionConfigDefaultOf("Gemini Neon")) || !tt.HasText(locales.SessionConfigDefaultOf("high")) {
+		t.Fatalf("new bot form missing runtime default model/effort labels: %q", tt.Texts())
+	}
+
+	p.form.effort.Set("xhigh")
+	tt.Frame()
+	p.form.model.Set("claude-opus-5-5")
+	tt.Frame()
+	tt.Frame()
+	if p.form.effort.Peek() != "high" {
+		t.Fatalf("effort after narrower model = %q, want high", p.form.effort.Peek())
+	}
+	if !tt.HasText(locales.FieldEffort()) || !tt.HasText("high") {
+		t.Fatalf("effort row missing after narrower model: %q", tt.Texts())
+	}
+
+	p.form.model.Set("gemini-pro-orchestrator-neon")
+	tt.Frame()
+	tt.Frame()
+	if p.form.effort.Peek() != "" {
+		t.Fatalf("effort after NoEffort model = %q, want empty", p.form.effort.Peek())
+	}
+	if tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("effort row stayed visible for NoEffort model: %q", tt.Texts())
+	}
+
+	p.form.model.Set("gemini-4-neon")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("effort row did not reappear for thinking model: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func TestBotDetailReconcilesAndSavesEffortWithModelChange(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []protocol.UpdateBotRequest
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/bots/b1":
+			var req protocol.UpdateBotRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			requests = append(requests, req)
+			mu.Unlock()
+			out := protocol.Bot{ID: "b1", Name: "architect", Runtime: protocol.KindAgy, Online: true, Machine: "mbp", MachineID: "mac_1", MaxConcurrent: 4}
+			if req.Model != nil {
+				out.Model = *req.Model
+			}
+			if req.Effort != nil {
+				out.Effort = *req.Effort
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode([]any{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	var (
+		muPost sync.Mutex
+		pend   []func()
+	)
+	post := func(fn func()) {
+		muPost.Lock()
+		pend = append(pend, fn)
+		muPost.Unlock()
+	}
+	snap := agyModelsSample()
+	snap.Client = client.New(srv.URL, "sxc_test")
+	rem := remote.New(post)
+	rem.Seed(snap)
+	t.Cleanup(rem.Disconnect)
+
+	confirm := &widget.Confirm{}
+	rt := ui.NewRouter(route.Bot("b1"))
+	rt.Transition = ui.PageNone
+	p := New(rem, confirm, func(loc string) { rt.Push(loc) })
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
+			if r.Match(route.Bots) {
+				p.View(r)
+				return
+			}
+			ui.Text("page " + r.Path())
+		})
+		confirm.View()
+	}, 1240, 1600)
+	drain := func() {
+		for range 30 {
+			time.Sleep(10 * time.Millisecond)
+			muPost.Lock()
+			fns := pend
+			pend = nil
+			muPost.Unlock()
+			for _, fn := range fns {
+				fn()
+			}
+			tt.Frame()
+			tt.Frame()
+		}
+	}
+
+	p.draft.model.Set("claude-opus-5-5")
+	tt.Frame()
+	tt.Frame()
+	if p.effort.value.Peek() != "high" {
+		t.Fatalf("draft model switch effort = %q, want high", p.effort.value.Peek())
+	}
+
+	if err := tt.Click(locales.Cancel()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if p.draft.model.Peek() != "gemini-4-neon" || p.effort.value.Peek() != "xhigh" {
+		t.Fatalf("Cancel did not restore model/effort: model=%q effort=%q", p.draft.model.Peek(), p.effort.value.Peek())
+	}
+
+	p.draft.model.Set("gemini-pro-orchestrator-neon")
+	tt.Frame()
+	tt.Frame()
+	if p.effort.value.Peek() != "" || tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("NoEffort model did not hide/clear effort: value=%q texts=%q", p.effort.value.Peek(), tt.Texts())
+	}
+
+	if err := tt.Click(locales.Save()); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+
+	mu.Lock()
+	gotReqs := slices.Clone(requests)
+	mu.Unlock()
+	if len(gotReqs) != 1 || gotReqs[0].Model == nil || *gotReqs[0].Model != "gemini-pro-orchestrator-neon" || gotReqs[0].Effort == nil || *gotReqs[0].Effort != "" {
+		t.Fatalf("UpdateBot request = %+v, want model=gemini-pro-orchestrator-neon effort=\"\"", gotReqs)
+	}
+	if p.effort.base.Peek() != "" || p.effort.value.Peek() != "" {
+		t.Fatalf("saved effort not cleared: base=%q value=%q", p.effort.base.Peek(), p.effort.value.Peek())
+	}
+}
+
+func TestBotDetailShowsAndFixesStalePersistedEffort(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []protocol.UpdateBotRequest
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/bots/b_stale":
+			var req protocol.UpdateBotRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			requests = append(requests, req)
+			mu.Unlock()
+			out := protocol.Bot{ID: "b_stale", Name: "legacy", Runtime: protocol.KindAgy, Online: true, Machine: "mbp", MachineID: "mac_1", Model: "claude-opus-5-5", MaxConcurrent: 4}
+			if req.Effort != nil {
+				out.Effort = *req.Effort
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	var (
+		muPost sync.Mutex
+		pend   []func()
+	)
+	post := func(fn func()) {
+		muPost.Lock()
+		pend = append(pend, fn)
+		muPost.Unlock()
+	}
+	snap := agyModelsSample()
+	snap.Bots = append(snap.Bots, protocol.Bot{
+		ID: "b_stale", Name: "legacy", Runtime: protocol.KindAgy, Online: true,
+		Machine: "mbp", MachineID: "mac_1", Model: "claude-opus-5-5", Effort: "xhigh", MaxConcurrent: 4,
+	})
+	snap.Client = client.New(srv.URL, "sxc_test")
+	rem := remote.New(post)
+	rem.Seed(snap)
+	t.Cleanup(rem.Disconnect)
+
+	confirm := &widget.Confirm{}
+	rt := ui.NewRouter(route.Bot("b_stale"))
+	rt.Transition = ui.PageNone
+	p := New(rem, confirm, func(loc string) { rt.Push(loc) })
+	widget.SetChrome(widget.Chrome{Main: rt})
+	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
+	tt := ui.NewTester(func() {
+		rt.View(func(r *ui.Route) {
+			if r.Match(route.Bots) {
+				p.View(r)
+				return
+			}
+			ui.Text("page " + r.Path())
+		})
+		confirm.View()
+	}, 1240, 1600)
+	drain := func() {
+		for range 30 {
+			time.Sleep(10 * time.Millisecond)
+			muPost.Lock()
+			fns := pend
+			pend = nil
+			muPost.Unlock()
+			for _, fn := range fns {
+				fn()
+			}
+			tt.Frame()
+			tt.Frame()
+		}
+	}
+
+	if p.effort.value.Peek() != "xhigh" || !tt.HasText("xhigh") {
+		t.Fatalf("stale persisted effort was masked: value=%q texts=%q", p.effort.value.Peek(), tt.Texts())
+	}
+	if err := tt.Click("xhigh"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("high"); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+
+	mu.Lock()
+	gotReqs := slices.Clone(requests)
+	mu.Unlock()
+	if len(gotReqs) != 1 || gotReqs[0].Effort == nil || *gotReqs[0].Effort != "high" {
+		t.Fatalf("fixing stale effort sent = %+v, want effort=high", gotReqs)
+	}
+	if p.effort.base.Peek() != "high" || p.effort.value.Peek() != "high" {
+		t.Fatalf("effort after fix: base=%q value=%q", p.effort.base.Peek(), p.effort.value.Peek())
 	}
 }

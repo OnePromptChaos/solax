@@ -427,7 +427,10 @@ func (p *Page) botItem(b protocol.Bot) {
 		widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemRow)
 		widget.Lines(b.Name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort})
+			widget.ModelTextFor(
+				protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort},
+				p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime),
+			)
 		})
 	})
 }

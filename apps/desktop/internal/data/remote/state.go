@@ -43,6 +43,17 @@ func (l liveTopic) Subscribe(fn func()) func() {
 	return l.s.liveSubs.Subscribe(fn)
 }
 
+type filesTopic struct {
+	s *State
+}
+
+func (f filesTopic) Subscribe(fn func()) func() {
+	if f.s == nil {
+		return func() {}
+	}
+	return f.s.filesSubs.Subscribe(fn)
+}
+
 type State struct {
 	Version      string
 	OnTaskEnded  func(j protocol.Task, notify bool)
@@ -62,6 +73,7 @@ type State struct {
 	data        data
 	subs        local.Subs
 	liveSubs    local.Subs
+	filesSubs   local.Subs
 	liveTimer   *time.Timer
 	livePending bool
 	lastLive    time.Time
@@ -73,32 +85,36 @@ type data struct {
 	syncing bool
 	held    []func()
 
-	objects      map[string]protocol.ACPObject
-	ids          map[objectKey]string
-	cwds         map[string]acp.AbsolutePath
-	tasks        []protocol.Task
-	projectRoots map[string]protocol.Task
-	extra        map[string]*entry[protocol.Task]
-	bots         []protocol.Bot
-	projects     []protocol.Project
-	machines     []protocol.Machine
-	workflows    protocol.WorkflowList
-	items        map[string]*entry[protocol.WorkflowItem]
-	sessions     map[string]*session
-	drafts       map[string]*submission
-	tick         uint64
+	objects              map[string]protocol.ACPObject
+	ids                  map[objectKey]string
+	cwds                 map[string]acp.AbsolutePath
+	tasks                []protocol.Task
+	projectRoots         map[string]protocol.Task
+	extra                map[string]*entry[protocol.Task]
+	bots                 []protocol.Bot
+	projects             []protocol.Project
+	machines             []protocol.Machine
+	workflows            protocol.WorkflowList
+	items                map[string]*entry[protocol.WorkflowItem]
+	sessions             map[string]*session
+	drafts               map[string]*submission
+	workspaceFileRoots   map[workspaceRootKey]*workspaceRootCache
+	workspaceFileQueries map[workspaceQueryKey]*workspaceQueryCache
+	tick                 uint64
 }
 
 func newData() data {
 	return data{
-		objects:      map[string]protocol.ACPObject{},
-		cwds:         map[string]acp.AbsolutePath{},
-		drafts:       map[string]*submission{},
-		ids:          map[objectKey]string{},
-		extra:        map[string]*entry[protocol.Task]{},
-		projectRoots: map[string]protocol.Task{},
-		items:        map[string]*entry[protocol.WorkflowItem]{},
-		sessions:     map[string]*session{},
+		objects:              map[string]protocol.ACPObject{},
+		cwds:                 map[string]acp.AbsolutePath{},
+		drafts:               map[string]*submission{},
+		ids:                  map[objectKey]string{},
+		extra:                map[string]*entry[protocol.Task]{},
+		projectRoots:         map[string]protocol.Task{},
+		items:                map[string]*entry[protocol.WorkflowItem]{},
+		sessions:             map[string]*session{},
+		workspaceFileRoots:   map[workspaceRootKey]*workspaceRootCache{},
+		workspaceFileQueries: map[workspaceQueryKey]*workspaceQueryCache{},
 	}
 }
 
@@ -109,6 +125,10 @@ func New(post func(func())) *State {
 func (s *State) Subscribe(fn func()) func() { return s.subs.Subscribe(fn) }
 
 func (s *State) Live() liveTopic { return liveTopic{s: s} }
+
+func (s *State) Files() filesTopic { return filesTopic{s: s} }
+
+func (s *State) notifyFiles() { s.filesSubs.Notify() }
 
 const liveNotifyInterval = 24 * time.Millisecond
 
@@ -179,6 +199,7 @@ func (s *State) reset(c Conn) {
 	}
 	s.unlink()
 	s.client, s.ctx, s.cancel, s.drop = nil, nil, nil, nil
+	s.data.stopWorkspaceFileTimers()
 	c.ID = s.conn.ID + 1
 	s.conn = c
 	s.data = newData()

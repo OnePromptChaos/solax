@@ -205,3 +205,28 @@ func TestStateMark(t *testing.T) {
 		}
 	}
 }
+
+func TestMachineDisplaysDiscoveredModelCountAndBotModelName(t *testing.T) {
+	snap := sample()
+	snap.Machines[0].Runtimes = []protocol.RuntimeProbe{
+		{
+			Kind: protocol.KindAgy, Version: "1.6.4", OK: true,
+			Models: []protocol.ModelInfo{
+				{ID: "gemini-4-neon", Name: "Gemini Neon", Default: true},
+				{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+			},
+		},
+	}
+	snap.Bots[0].Runtime = protocol.KindAgy
+	snap.Bots[0].Model = "gemini-4-neon"
+	snap.Bots[0].Effort = "high"
+
+	h := open(t, snap, route.Machine("mac_1"))
+	if !h.tt.HasText(locales.RuntimeModelCount(2)) || !h.tt.HasText("Gemini Neon") {
+		t.Fatalf("machine page missing model count or bot display name: %q", h.tt.Texts())
+	}
+	wantTip := "Gemini Neon (" + locales.SessionConfigDefault() + ")\nOrchestrator (Neon)"
+	if got := runtimeModelsTip(snap.Machines[0].Runtimes[0].Models); got != wantTip {
+		t.Fatalf("runtimeModelsTip = %q, want %q", got, wantTip)
+	}
+}

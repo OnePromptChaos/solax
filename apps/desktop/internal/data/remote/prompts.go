@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"strings"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
@@ -16,9 +17,16 @@ type submission struct {
 	key     acp.IdempotencyKey
 	root    string
 	body    string
+	images  []acp.ContentBlockImage
 	target  protocol.ACPTarget
 	setup   protocol.ACPSetup
 	sending bool
+}
+
+func sameImages(a, b []acp.ContentBlockImage) bool {
+	return slices.EqualFunc(a, b, func(x, y acp.ContentBlockImage) bool {
+		return x.MIMEType == y.MIMEType && x.Data == y.Data
+	})
 }
 
 func (s *State) withRoot(root string, done func(error), run func()) {
@@ -45,12 +53,13 @@ func (s *State) register(out acp.NewSessionResponse) {
 }
 
 func (s *State) draft(id string, next submission) *submission {
-	if d := s.data.drafts[id]; d != nil && d.body == next.body && d.setup == next.setup &&
+	if d := s.data.drafts[id]; d != nil && d.body == next.body && sameImages(d.images, next.images) && d.setup == next.setup &&
 		(next.root == "" || d.root == next.root) && d.target.SessionID == next.target.SessionID &&
 		d.target.Mode == next.target.Mode && bytes.Equal(d.target.Args, next.target.Args) {
 		return d
 	}
 	next.key = acp.IdempotencyKey(rand.Text())
+	next.images = slices.Clone(next.images)
 	next.target.Args = bytes.Clone(next.target.Args)
 	s.data.drafts[id] = &next
 	return &next
@@ -59,11 +68,9 @@ func (s *State) draft(id string, next submission) *submission {
 func (s *State) prompt(id string, d *submission, created func(protocol.ACPResult), done func(error)) {
 	s.withRoot(d.root, done, func() {
 		obj := s.data.objects[d.root]
-		req := acp.PromptRequest{
-			SessionID:      acp.SessionID(d.root),
-			IdempotencyKey: &d.key,
-			Prompt:         []acp.ContentBlock{acp.ContentBlockText{Text: d.body}},
-		}
+		req := protocol.Prompt(d.body, "", d.images...)
+		req.SessionID = acp.SessionID(d.root)
+		req.IdempotencyKey = &d.key
 		s.rpc(func(ctx context.Context, wire *client.ACP) (func(), error) {
 			if err := req.Meta.Set(protocol.ACPTargetKey, d.target); err != nil {
 				return nil, err
@@ -111,7 +118,7 @@ func (s *State) prompt(id string, d *submission, created func(protocol.ACPResult
 	})
 }
 
-func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
+func (s *State) SendTask(j protocol.Task, body string, images []acp.ContentBlockImage, done func(error)) {
 	access := s.TaskAccess(j)
 	if !access.CanPrompt {
 		err := errors.New("this task does not accept user input")
@@ -119,13 +126,16 @@ func (s *State) SendTask(j protocol.Task, body string, done func(error)) {
 		done(err)
 		return
 	}
+	if strings.TrimSpace(body) == "" && len(images) > 0 {
+		body = ""
+	}
 	id := s.publicID("task", j.ID)
 	target := protocol.ACPTarget{}
 	root := s.taskRoot(j)
 	if root != id {
 		target.SessionID = id
 	}
-	s.prompt(id, s.draft(id, submission{root: root, body: body, target: target}), nil, done)
+	s.prompt(id, s.draft(id, submission{root: root, body: body, images: images, target: target}), nil, done)
 }
 
 type SessionTarget struct {
@@ -135,18 +145,22 @@ type SessionTarget struct {
 	Effort  string
 }
 
-func (s *State) StartProjectSession(projectID string, target SessionTarget, body string, done func(protocol.Task, error)) {
+func (s *State) StartProjectSession(projectID string, target SessionTarget, body string, images []acp.ContentBlockImage, done func(protocol.Task, error)) {
 	projectID = strings.TrimSpace(projectID)
 	target.BotID = strings.TrimSpace(target.BotID)
 	target.Runtime = protocol.Kind(strings.TrimSpace(string(target.Runtime)))
 	target.Model = strings.TrimSpace(target.Model)
 	target.Effort = strings.TrimSpace(target.Effort)
 	hasBot, hasRuntime := target.BotID != "", target.Runtime != ""
-	if projectID == "" || hasBot == hasRuntime || strings.TrimSpace(body) == "" {
+	hasBody := strings.TrimSpace(body) != ""
+	if projectID == "" || hasBot == hasRuntime || (!hasBody && len(images) == 0) {
 		err := errors.New("select a project and a runtime or bot and enter a message")
 		s.fail(err)
 		done(protocol.Task{}, err)
 		return
+	}
+	if !hasBody && len(images) > 0 {
+		body = ""
 	}
 	targetKey := "runtime:" + string(target.Runtime)
 	if hasBot {
@@ -165,7 +179,7 @@ func (s *State) StartProjectSession(projectID string, target SessionTarget, body
 		Model:   target.Model,
 		Effort:  target.Effort,
 	}
-	d := s.draft(id, submission{body: body, setup: setup})
+	d := s.draft(id, submission{body: body, images: images, setup: setup})
 	d.sending = true
 	var task protocol.Task
 	s.start(id, d, func(result protocol.ACPResult) {

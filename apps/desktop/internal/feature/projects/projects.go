@@ -32,6 +32,7 @@ type Page struct {
 	sideLimits        map[string]*ui.Signal[int]
 	childExpanded     map[string]*ui.Signal[bool]
 	quotes            *widget.QuoteStore
+	images            *widget.ImageStore
 	resetSeq          *ui.Signal[int]
 	draft             draft
 	browser           *folderBrowser
@@ -106,6 +107,7 @@ func New(rem *remote.State, confirm *widget.Confirm, open func(loc string), stor
 		sideLimits:        map[string]*ui.Signal[int]{},
 		childExpanded:     map[string]*ui.Signal[bool]{},
 		quotes:            widget.NewQuoteStore("pq"),
+		images:            widget.NewImageStore(),
 		browser:           newFolderBrowser(rem, store),
 	}
 	p.addDialog = newAddProjectDialog(rem, store, func() {
@@ -185,6 +187,7 @@ func (p *Page) Reset() {
 	clear(p.sideLimits)
 	clear(p.childExpanded)
 	p.quotes.Clear()
+	p.images.ClearAll()
 	p.resetSeq.Update(func(n int) int { return n + 1 })
 }
 

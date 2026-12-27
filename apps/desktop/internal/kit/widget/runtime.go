@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -15,11 +16,29 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
+func supportsEffortFor(m protocol.RuntimeModel, models []protocol.ModelInfo) bool {
+	return m.Runtime != "" && protocol.ModelSupportsEffort(m.Runtime, models, m.Model)
+}
+
 func modelName(m protocol.RuntimeModel) string {
+	return modelNameFor(m, nil)
+}
+
+func modelNameFor(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
 	if m.Model != "" {
+		if info, ok := protocol.FindModel(models, m.Model); ok && info.Name != "" {
+			return info.Name
+		}
 		return m.Model
 	}
 	return string(m.Runtime)
+}
+
+func DefaultModelLabel(models []protocol.ModelInfo) string {
+	if def, ok := protocol.DefaultModel(models); ok {
+		return locales.SessionConfigDefaultOf(cmp.Or(def.Name, def.ID))
+	}
+	return locales.ModelDefault()
 }
 
 func displayModel(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
@@ -40,15 +59,33 @@ func displayEffort(m protocol.RuntimeModel) string {
 }
 
 func RuntimeModelTip(m protocol.RuntimeModel) string {
+	return RuntimeModelTipFor(m, nil)
+}
+
+func RuntimeModelTipFor(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
 	if m.Runtime == "" {
 		return ""
 	}
-	model, effort := m.Model, m.Effort
-	if model == "" {
+	model := m.Model
+	if model != "" {
+		if info, ok := protocol.FindModel(models, model); ok && info.Name != "" {
+			model = info.Name
+		}
+	} else if def, ok := protocol.DefaultModel(models); ok {
+		model = locales.SessionConfigDefaultOf(cmp.Or(def.Name, def.ID))
+	} else {
 		model = locales.ModelDefault()
 	}
+	if !supportsEffortFor(m, models) {
+		return locales.RuntimeModelOnlyTip(string(m.Runtime), model)
+	}
+	effort := m.Effort
 	if effort == "" {
-		effort = locales.EffortDefault()
+		if def := protocol.ModelDefaultEffort(models, m.Model); def != "" {
+			effort = locales.SessionConfigDefaultOf(def)
+		} else {
+			effort = locales.EffortDefault()
+		}
 	}
 	return locales.RuntimeModelTip(string(m.Runtime), model, effort)
 }
@@ -92,12 +129,20 @@ type modelLabel struct {
 }
 
 func modelLabelOf(m protocol.RuntimeModel) modelLabel {
-	return modelLabel{name: modelName(m), effort: m.Effort, showEffort: m.Effort != ""}
+	return modelLabelFor(m, nil)
 }
 
-func modelChip(m *ui.Memo[protocol.RuntimeModel], label func() modelLabel) {
+func modelLabelFor(m protocol.RuntimeModel, models []protocol.ModelInfo) modelLabel {
+	effort := m.Effort
+	if !supportsEffortFor(m, models) {
+		effort = ""
+	}
+	return modelLabel{name: modelNameFor(m, models), effort: effort, showEffort: effort != ""}
+}
+
+func modelChip(m *ui.Memo[protocol.RuntimeModel], modelsOf func() []protocol.ModelInfo, label func() modelLabel) {
 	ui.Show(func() bool { return m.Get() != (protocol.RuntimeModel{}) }, func() {
-		ui.Row().Key("runtime-model").Tooltip(func() string { return RuntimeModelTip(m.Get()) }).Style(
+		ui.Row().Key("runtime-model").Tooltip(func() string { return RuntimeModelTipFor(m.Get(), modelsOf()) }).Style(
 			s.Gap(chipGap), s.Align(s.Center), s.Shrink(1), s.MinWidth(0), s.MaxWidth(240),
 		).Children(func() {
 			ui.Icon(func() *ui.SVG { return icon.Runtime(m.Get().Runtime) }).Style(
@@ -138,18 +183,25 @@ func SessionConfigChip(spec SessionConfigSpec) {
 		}
 		return spec.Models()
 	}
+	supportsEffort := ui.NewMemo(func() bool {
+		return supportsEffortFor(m.Get(), modelsOf())
+	})
 	label := spec.label
 	if label == nil {
 		label = func() modelLabel {
 			cur := m.Get()
+			models := modelsOf()
 			if spec.canEdit(cur) {
+				if !supportsEffort.Get() {
+					return modelLabel{name: displayModel(cur, models)}
+				}
 				return modelLabel{
-					name:       displayModel(cur, modelsOf()),
+					name:       displayModel(cur, models),
 					effort:     displayEffort(cur),
 					showEffort: true,
 				}
 			}
-			return modelLabelOf(cur)
+			return modelLabelFor(cur, models)
 		}
 	}
 	editable := ui.NewMemo(func() bool {
@@ -170,6 +222,11 @@ func SessionConfigChip(spec SessionConfigSpec) {
 			if effortOpen.Peek() {
 				effortOpen.Set(false)
 			}
+		}
+	})
+	ui.Watch(supportsEffort.Get, func(ok, _ bool) {
+		if !ok && effortOpen.Peek() {
+			effortOpen.Set(false)
 		}
 	})
 
@@ -239,7 +296,7 @@ func SessionConfigChip(spec SessionConfigSpec) {
 				modelTrigger := ui.ButtonBase().Key("model-config").Label(func() string {
 					return displayModel(m.Get(), modelsOf())
 				}).Tooltip(func() string {
-					tip := RuntimeModelTip(m.Get())
+					tip := RuntimeModelTipFor(m.Get(), modelsOf())
 					if tip == "" {
 						return locales.SessionModelTip()
 					}
@@ -365,120 +422,123 @@ func SessionConfigChip(spec SessionConfigSpec) {
 					}
 				}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 
-				effortTrigger := ui.ButtonBase().Key("effort-config").Label(func() string {
-					return displayEffort(m.Get())
-				}).Tooltip(func() string {
-					tip := RuntimeModelTip(m.Get())
-					if tip == "" {
-						return locales.SessionEffortTip()
-					}
-					return tip + "\n" + locales.SessionEffortTip()
-				}).Style(
-					s.Height(24), s.Padding(0, modelPadding), s.Radius(6), s.Gap(chipGap), s.Align(s.Center),
-					s.NoShrink(true), s.MaxWidth(120), s.Cursor(s.CursorPointer),
-					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond}, Colors: true}),
-					s.Dynamic(func() s.Attr {
-						pal := theme.For()
-						if effortOpen.Get() {
-							return s.Background(pal.RowSelected)
+				ui.Show(supportsEffort, func() {
+					effortTrigger := ui.ButtonBase().Key("effort-config").Label(func() string {
+						return displayEffort(m.Get())
+					}).Tooltip(func() string {
+						tip := RuntimeModelTipFor(m.Get(), modelsOf())
+						if tip == "" {
+							return locales.SessionEffortTip()
 						}
-						return s.Of(s.Hover(s.Background(pal.RowHover)), s.Pressed(s.Background(pal.RowSelected)))
-					}),
-				).OnClick(func() {
-					next := !effortOpen.Peek()
-					if next {
-						modelOpen.Set(false)
-						effortErr.Set("")
-					}
-					effortOpen.Set(next)
-				})
-				effortTrigger.Children(func() {
-					ui.Icon(icon.Thought).Style(
-						s.Width(modelIcon), s.Height(modelIcon), s.NoShrink(true),
+						return tip + "\n" + locales.SessionEffortTip()
+					}).Style(
+						s.Height(24), s.Padding(0, modelPadding), s.Radius(6), s.Gap(chipGap), s.Align(s.Center),
+						s.NoShrink(true), s.MaxWidth(120), s.Cursor(s.CursorPointer),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond}, Colors: true}),
 						s.Dynamic(func() s.Attr {
 							pal := theme.For()
-							if m.Get().EffortOverride {
-								return s.TextColor(pal.Text)
+							if effortOpen.Get() {
+								return s.Background(pal.RowSelected)
 							}
-							return s.TextColor(pal.TextMuted)
+							return s.Of(s.Hover(s.Background(pal.RowHover)), s.Pressed(s.Background(pal.RowSelected)))
 						}),
-					)
-					ui.Show(func() bool { return label().showEffort && label().effort != "" }, func() {
-						ui.Text(func() string { return label().effort }).Style(
-							theme.FontSize(metaFont), s.SingleLine(true), s.NoShrink(true),
+					).OnClick(func() {
+						next := !effortOpen.Peek()
+						if next {
+							modelOpen.Set(false)
+							effortErr.Set("")
+						}
+						effortOpen.Set(next)
+					})
+					effortTrigger.Children(func() {
+						ui.Icon(icon.Thought).Style(
+							s.Width(modelIcon), s.Height(modelIcon), s.NoShrink(true),
 							s.Dynamic(func() s.Attr {
 								pal := theme.For()
 								if m.Get().EffortOverride {
-									return s.Of(s.TextColor(pal.Text), s.FontWeight(500))
+									return s.TextColor(pal.Text)
 								}
 								return s.TextColor(pal.TextMuted)
 							}),
 						)
-					})
-					ui.Show(func() bool { return m.Get().EffortOverride }, func() {
-						ui.Box().Key("effort-override-dot").Style(
-							s.Width(overrideDot), s.Height(overrideDot), s.Radius(3), s.Background(theme.Accent), s.NoShrink(true),
-						)
-					})
-					ui.Icon(icon.Chevron).Style(
-						s.Width(modelChevron), s.Height(modelChevron), s.TextColor(theme.TextFaint), s.NoShrink(true),
-						s.Dynamic(func() s.Attr {
-							if effortOpen.Get() {
-								return s.Rotate(90)
-							}
-							return s.Rotate(-90)
-						}),
-					)
-				})
-
-				ui.PopoverBase(effortTrigger, effortOpen, func(panel ui.Element) {
-					panel.Key("effort-config-popover").Label(locales.FieldEffort()).Style(
-						s.Width(212), s.Padding(10), s.Gap(6), s.Radius(14),
-						s.Background(theme.Popover), theme.Floating(),
-					)
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4, 2, 4)).Children(func() {
-						ui.Text(locales.FieldEffort()).Style(
-							theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true),
-						)
-						ui.Spacer()
-						ui.Show(func() bool { return m.Get().EffortOverride }, func() {
-							resetLink("reset-effort", saving.Get, func() { applyEffort("") })
-						}, func() {
-							ui.Text(locales.SessionConfigDefault()).Style(
-								theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true),
+						ui.Show(func() bool { return label().showEffort && label().effort != "" }, func() {
+							ui.Text(func() string { return label().effort }).Style(
+								theme.FontSize(metaFont), s.SingleLine(true), s.NoShrink(true),
+								s.Dynamic(func() s.Attr {
+									pal := theme.For()
+									if m.Get().EffortOverride {
+										return s.Of(s.TextColor(pal.Text), s.FontWeight(500))
+									}
+									return s.TextColor(pal.TextMuted)
+								}),
 							)
 						})
-					})
-
-					ui.Dynamic(func() {
-						cur := m.Get()
-						levels := effortOptions(cur, modelsOf())
-						ui.Column().Style(s.Gap(1)).Children(func() {
-							effortOptionRow("default", defaultEffortLabel(cur), !cur.EffortOverride, saving.Get, func() {
-								applyEffort("")
-							})
-							for _, lv := range levels {
-								val := lv
-								effortOptionRow(val, val, cur.EffortOverride && cur.Effort == val, saving.Get, func() {
-									applyEffort(val)
-								})
-							}
+						ui.Show(func() bool { return m.Get().EffortOverride }, func() {
+							ui.Box().Key("effort-override-dot").Style(
+								s.Width(overrideDot), s.Height(overrideDot), s.Radius(3), s.Background(theme.Accent), s.NoShrink(true),
+							)
 						})
-					})
-
-					ui.Show(func() bool { return effortErr.Get() != "" }, func() {
-						ui.Text(effortErr.Get).Style(theme.FontSize(12), s.TextColor(theme.Danger), s.LineHeight(1.35))
-					})
-
-					if !spec.HideNote {
-						ui.Text(locales.SessionConfigNote()).Style(
-							theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.LineHeight(1.35), s.Padding(2, 4, 0, 4),
+						ui.Icon(icon.Chevron).Style(
+							s.Width(modelChevron), s.Height(modelChevron), s.TextColor(theme.TextFaint), s.NoShrink(true),
+							s.Dynamic(func() s.Attr {
+								if effortOpen.Get() {
+									return s.Rotate(90)
+								}
+								return s.Rotate(-90)
+							}),
 						)
-					}
-				}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
+					})
+
+					ui.PopoverBase(effortTrigger, effortOpen, func(panel ui.Element) {
+						panel.Key("effort-config-popover").Label(locales.FieldEffort()).Style(
+							s.Width(212), s.Padding(10), s.Gap(6), s.Radius(14),
+							s.Background(theme.Popover), theme.Floating(),
+						)
+						ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4, 2, 4)).Children(func() {
+							ui.Text(locales.FieldEffort()).Style(
+								theme.FontSize(13), s.FontWeight(600), s.TextColor(theme.Text), s.SingleLine(true),
+							)
+							ui.Spacer()
+							ui.Show(func() bool { return m.Get().EffortOverride }, func() {
+								resetLink("reset-effort", saving.Get, func() { applyEffort("") })
+							}, func() {
+								ui.Text(locales.SessionConfigDefault()).Style(
+									theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.SingleLine(true),
+								)
+							})
+						})
+
+						ui.Dynamic(func() {
+							cur := m.Get()
+							models := modelsOf()
+							levels := effortOptions(cur, models)
+							ui.Column().Style(s.Gap(1)).Children(func() {
+								effortOptionRow("default", defaultEffortLabel(cur, models), !cur.EffortOverride, saving.Get, func() {
+									applyEffort("")
+								})
+								for _, lv := range levels {
+									val := lv
+									effortOptionRow(val, val, cur.EffortOverride && cur.Effort == val, saving.Get, func() {
+										applyEffort(val)
+									})
+								}
+							})
+						})
+
+						ui.Show(func() bool { return effortErr.Get() != "" }, func() {
+							ui.Text(effortErr.Get).Style(theme.FontSize(12), s.TextColor(theme.Danger), s.LineHeight(1.35))
+						})
+
+						if !spec.HideNote {
+							ui.Text(locales.SessionConfigNote()).Style(
+								theme.FontSize(11.5), s.TextColor(theme.TextFaint), s.LineHeight(1.35), s.Padding(2, 4, 0, 4),
+							)
+						}
+					}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
+				})
 			})
 		}, func() {
-			modelChip(m, label)
+			modelChip(m, modelsOf, label)
 		})
 	})
 }
@@ -642,10 +702,10 @@ func modelListView(spec modelListSpec) {
 			matched := filterModels(spec.Models, q)
 
 			if q == "" {
-				modelRow("default", spec.DefaultLabel(), "", isDef, isDisabled, func() { spec.OnPick("") })
+				modelRow("default", spec.DefaultLabel(), "", false, isDef, isDisabled, func() { spec.OnPick("") })
 				if cur != "" && !isDef {
 					if _, found := protocol.FindModel(spec.Models, cur); !found {
-						modelRow("custom-active", cur, "", true, isDisabled, func() { spec.OnPick(cur) })
+						modelRow("custom-active", cur, "", false, true, isDisabled, func() { spec.OnPick(cur) })
 					}
 				}
 			}
@@ -658,12 +718,12 @@ func modelListView(spec modelListSpec) {
 				id := m.ID
 				title, sub := modelRowText(m)
 				active := !isDef && modelRowActive(m, cur)
-				modelRow("m-"+id, title, sub, active, isDisabled, func() { spec.OnPick(id) })
+				modelRow("m-"+id, title, sub, m.Default, active, isDisabled, func() { spec.OnPick(id) })
 			}
 
 			if q != "" && !exact {
 				custom := q
-				modelRow("custom-input", locales.ModelUseCustom(custom), "", false, isDisabled, func() { spec.OnPick(custom) })
+				modelRow("custom-input", locales.ModelUseCustom(custom), "", false, false, isDisabled, func() { spec.OnPick(custom) })
 			}
 			if q != "" && len(matched) == 0 && exact {
 				ui.Text(locales.ModelNoMatch()).Style(theme.FontSize(12), s.TextColor(theme.TextFaint), s.Padding(6, 8))
@@ -672,8 +732,8 @@ func modelListView(spec modelListSpec) {
 	})
 }
 
-func modelRow(key, title, sub string, active bool, disabled func() bool, onClick func()) {
-	ui.ButtonBase().Key(key).Label(title).Disabled(disabled).Style(
+func modelRow(key, title, sub string, isDefault, active bool, disabled func() bool, onClick func()) {
+	btn := ui.ButtonBase().Key(key).Label(title).Disabled(disabled).Style(
 		s.Width(s.Fill), s.Padding(5, 8), s.Radius(7), s.Gap(6), s.Align(s.Center),
 		s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(0.45)),
 		s.Dynamic(func() s.Attr {
@@ -683,7 +743,11 @@ func modelRow(key, title, sub string, active bool, disabled func() bool, onClick
 			}
 			return s.Hover(s.Background(pal.RowHover))
 		}),
-	).OnClick(onClick).Children(func() {
+	).OnClick(onClick)
+	if sub != "" {
+		btn.Tooltip(sub)
+	}
+	btn.Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(title).Style(
 				theme.FontSize(12.5), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0),
@@ -702,6 +766,12 @@ func modelRow(key, title, sub string, active bool, disabled func() bool, onClick
 				)
 			}
 		})
+		if isDefault {
+			ui.Text(locales.SessionConfigDefault()).Style(
+				theme.FontSize(10.5), s.FontWeight(500), s.TextColor(theme.TextFaint),
+				s.Padding(1, 5), s.Radius(4), s.Background(theme.Chip), s.SingleLine(true), s.NoShrink(true),
+			)
+		}
 		if active {
 			ui.Text("✓").Style(theme.FontSize(12), s.FontWeight(600), s.TextColor(theme.Accent), s.NoShrink(true))
 		}
@@ -722,6 +792,14 @@ func modelRowText(m protocol.ModelInfo) (title, sub string) {
 		}
 	case title != m.ID:
 		sub = m.ID
+	}
+	desc := strings.TrimSpace(m.Description)
+	if desc != "" && !strings.EqualFold(desc, title) && !strings.EqualFold(desc, m.ID) {
+		if sub != "" {
+			sub += " · " + desc
+		} else {
+			sub = desc
+		}
 	}
 	return title, sub
 }
@@ -746,7 +824,7 @@ func filterModels(models []protocol.ModelInfo, query string) []protocol.ModelInf
 	terms := strings.Fields(strings.ToLower(query))
 	out := make([]protocol.ModelInfo, 0, len(models))
 	for _, m := range models {
-		hay := strings.ToLower(m.ID + " " + m.Name + " " + m.Provider)
+		hay := strings.ToLower(m.ID + " " + m.Name + " " + m.Provider + " " + m.Description)
 		ok := true
 		for _, term := range terms {
 			if !strings.Contains(hay, term) {
@@ -769,12 +847,15 @@ func modelPlaceholder(m protocol.RuntimeModel, models []protocol.ModelInfo) stri
 		}
 		return locales.SessionConfigDefaultOf(name)
 	}
-	return locales.ModelDefault()
+	return DefaultModelLabel(models)
 }
 
-func defaultEffortLabel(m protocol.RuntimeModel) string {
+func defaultEffortLabel(m protocol.RuntimeModel, models []protocol.ModelInfo) string {
 	if m.DefaultEffort != "" {
 		return locales.SessionConfigDefaultOf(m.DefaultEffort)
+	}
+	if def := protocol.ModelDefaultEffort(models, m.Model); def != "" {
+		return locales.SessionConfigDefaultOf(def)
 	}
 	return locales.SessionConfigDefault()
 }
@@ -788,11 +869,15 @@ func effortOptions(m protocol.RuntimeModel, models []protocol.ModelInfo) []strin
 }
 
 func ModelText(m protocol.RuntimeModel) {
-	ui.Row().Tooltip(RuntimeModelTip(m)).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
-		ui.Text(modelName(m)).Style(
+	ModelTextFor(m, nil)
+}
+
+func ModelTextFor(m protocol.RuntimeModel, models []protocol.ModelInfo) {
+	ui.Row().Tooltip(RuntimeModelTipFor(m, models)).Style(s.Gap(4), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+		ui.Text(modelNameFor(m, models)).Style(
 			theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 		)
-		if m.Effort != "" {
+		if m.Effort != "" && supportsEffortFor(m, models) {
 			ui.Text("· "+m.Effort).Style(theme.FontSize(12.5), s.TextColor(theme.TextFaint), s.SingleLine(true), s.NoShrink(true))
 		}
 	})

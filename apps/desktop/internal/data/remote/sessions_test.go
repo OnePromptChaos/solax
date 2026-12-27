@@ -502,3 +502,103 @@ func TestMessageAndChildPatches(t *testing.T) {
 		t.Fatalf("lost the current state: %+v", h)
 	}
 }
+
+func TestSetTaskConfigReflectsReconciledServerOptions(t *testing.T) {
+	models := []protocol.ModelInfo{
+		{ID: "gemini-4-neon", Name: "Gemini Neon", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", Default: true},
+		{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", Efforts: []string{"low", "medium", "high"}},
+		{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+	}
+	task := protocol.Task{
+		ID: "tsk_cfg", TargetKind: protocol.TargetBot, BotID: "b_agy", MachineID: "mac_1",
+		Runtime: protocol.KindAgy, SessionID: "ses_cfg", State: protocol.TaskRunning,
+	}
+	sv := newServer(t, func(sv *server) {
+		sv.snap.Machines = []protocol.Machine{{
+			ID: "mac_1", Name: "mbp",
+			Runtimes: []protocol.RuntimeProbe{{Kind: protocol.KindAgy, OK: true, Models: models}},
+		}}
+		sv.snap.Bots = []protocol.Bot{{
+			ID: "b_agy", Name: "architect", MachineID: "mac_1", Runtime: protocol.KindAgy,
+			Model: "gemini-4-neon", Effort: "xhigh",
+		}}
+		sv.snap.Tasks = []protocol.Task{task}
+		sv.setConfig = func(req acp.SetSessionConfigOptionRequestID) ([]acp.SessionConfigOption, error) {
+			switch string(req.Value) {
+			case "claude-opus-5-5":
+				return protocol.SessionConfigState{
+					Runtime:        protocol.KindAgy,
+					Models:         models,
+					Model:          "claude-opus-5-5",
+					Effort:         "low",
+					DefaultModel:   "gemini-4-neon",
+					DefaultEffort:  "high",
+					ModelOverride:  true,
+					EffortOverride: false,
+				}.Options(), nil
+			case "gemini-pro-orchestrator-neon":
+				return protocol.SessionConfigState{
+					Runtime:        protocol.KindAgy,
+					Models:         models,
+					Model:          "gemini-pro-orchestrator-neon",
+					Effort:         "",
+					DefaultModel:   "gemini-4-neon",
+					DefaultEffort:  "",
+					ModelOverride:  true,
+					EffortOverride: false,
+				}.Options(), nil
+			default:
+				return nil, fmt.Errorf("unexpected value %q", req.Value)
+			}
+		}
+	})
+	s, l, r := connected(t, sv)
+
+	done := 0
+	s.SetTaskConfig(task, protocol.ConfigModel, "claude-opus-5-5", func(err error) {
+		if err != nil {
+			t.Errorf("SetTaskConfig(claude-opus-5-5): %v", err)
+		}
+		done++
+	})
+	l.until("reconciled narrower effort", func() bool { return done == 1 })
+	got := s.TaskModel(task)
+	want := protocol.RuntimeModel{
+		Runtime:        protocol.KindAgy,
+		Model:          "claude-opus-5-5",
+		Effort:         "low",
+		DefaultModel:   "gemini-4-neon",
+		DefaultEffort:  "high",
+		ModelOverride:  true,
+		EffortOverride: false,
+	}
+	if got != want {
+		t.Fatalf("TaskModel after narrower model = %+v, want %+v", got, want)
+	}
+
+	s.SetTaskConfig(task, protocol.ConfigModel, "gemini-pro-orchestrator-neon", func(err error) {
+		if err != nil {
+			t.Errorf("SetTaskConfig(orchestrator): %v", err)
+		}
+		done++
+	})
+	l.until("cleared effort for NoEffort model", func() bool { return done == 2 })
+	got = s.TaskModel(task)
+	want = protocol.RuntimeModel{
+		Runtime:        protocol.KindAgy,
+		Model:          "gemini-pro-orchestrator-neon",
+		Effort:         "",
+		DefaultModel:   "gemini-4-neon",
+		DefaultEffort:  "",
+		ModelOverride:  true,
+		EffortOverride: false,
+	}
+	if got != want || len(r.errs) != 0 {
+		t.Fatalf("TaskModel after NoEffort model = %+v, want %+v, errs=%v", got, want, r.errs)
+	}
+
+	s.data.machines[0].Runtimes[0].Models = nil
+	if gotNoModels := s.TaskModel(task); gotNoModels != want {
+		t.Fatalf("TaskModel without local probe models = %+v, want %+v", gotNoModels, want)
+	}
+}

@@ -64,6 +64,7 @@ var (
 
 	Thought   = load("f7-lightbulb")
 	Doc       = load("f7-doc")
+	Image     = load("image")
 	Copy      = load("f7-doc-on-doc")
 	Pencil    = load("f7-pencil")
 	Globe     = load("f7-globe")

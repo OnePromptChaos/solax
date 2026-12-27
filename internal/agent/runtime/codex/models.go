@@ -19,6 +19,7 @@ type modelListItem struct {
 	Description               string `json:"description"`
 	Hidden                    bool   `json:"hidden"`
 	IsDefault                 bool   `json:"isDefault"`
+	DefaultReasoningEffort    string `json:"defaultReasoningEffort"`
 	SupportedReasoningEfforts []struct {
 		ReasoningEffort string `json:"reasoningEffort"`
 	} `json:"supportedReasoningEfforts"`
@@ -122,11 +123,12 @@ func buildCodexModels(raw []modelListItem) []protocol.ModelInfo {
 			}
 		}
 		out = append(out, protocol.ModelInfo{
-			ID:          id,
-			Name:        strings.TrimSpace(m.DisplayName),
-			Description: strings.TrimSpace(m.Description),
-			Efforts:     efforts,
-			Default:     m.IsDefault,
+			ID:            id,
+			Name:          strings.TrimSpace(m.DisplayName),
+			Description:   strings.TrimSpace(m.Description),
+			Efforts:       efforts,
+			DefaultEffort: strings.TrimSpace(m.DefaultReasoningEffort),
+			Default:       m.IsDefault,
 		})
 	}
 	return out

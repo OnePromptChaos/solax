@@ -28,7 +28,7 @@ import (
 
 var Version = buildinfo.Effective()
 
-const probeTimeout = 10 * time.Second
+const probeTimeout = 15 * time.Second
 
 const runtimeWatch = 30 * time.Second
 

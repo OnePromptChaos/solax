@@ -22,9 +22,9 @@ import (
 
 func tryCmd(g *globals) *cobra.Command {
 	var (
-		dir, model, instructions string
-		follow                   []string
-		raw                      bool
+		dir, model, effort, instructions string
+		follow                           []string
+		raw                              bool
 	)
 	cmd := &cobra.Command{
 		Use:   "try <pi|codex|claude|agy> <prompt>",
@@ -52,7 +52,7 @@ func tryCmd(g *globals) *cobra.Command {
 			}
 			sess, err := drv.Start(ctx, agent.SessionSpec{
 				SessionID: fmt.Sprintf("try_%d", time.Now().Unix()),
-				Dir:       dir, Model: model, Instructions: instructions,
+				Dir:       dir, Model: model, Effort: effort, Instructions: instructions,
 			})
 			if err != nil {
 				return err
@@ -92,6 +92,7 @@ func tryCmd(g *globals) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&dir, "dir", "", T("working folder of the runtime (default: current folder)"))
 	f.StringVar(&model, "model", "", T("model for the runtime"))
+	f.StringVar(&effort, "effort", "", T("reasoning effort for the runtime"))
 	f.StringVar(&instructions, "instructions", "", T("text appended to the system prompt"))
 	f.StringArrayVar(&follow, "follow-up", nil, T("another prompt, sent after the previous turn ends (repeatable)"))
 	f.BoolVar(&raw, "deltas", false, T("also print streamed deltas"))
@@ -123,8 +124,11 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 			line += fmt.Sprintf(" exit=%d %s", *l.ExitCode, l.Reason)
 		}
 	case acp.SessionUpdateConfigOptionUpdate:
-		if model, ok := protocol.ModelOf(u); ok {
+		if model, ok := protocol.ModelOf(u); ok && model != "" {
 			line += " model=" + model
+		}
+		if effort, ok := protocol.EffortOf(u); ok && effort != "" {
+			line += " effort=" + effort
 		}
 	case acp.SessionUpdateStateUpdate:
 		switch s := u.Value.(type) {

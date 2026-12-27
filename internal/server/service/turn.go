@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strings"
 
@@ -10,7 +11,10 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-const noteClip = 1000
+const (
+	noteClip          = 1000
+	maxBatchWireBytes = 7 << 20
+)
 
 func involvesDelegate(j model.Task) bool {
 	return j.RequestedBy.CanDelegate() || j.TurnBy.CanDelegate()
@@ -62,6 +66,8 @@ func inputNote(j model.Task, target string, mode protocol.InputMode, text string
 func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, used []string, ok bool) {
 	var notes, events, texts []string
 	var images []acp.ContentBlockImage
+	imageBytes := 0
+	wireBytes := 0
 	wake := false
 	hasPrompt := false
 	in.Mode = protocol.ModeSteer
@@ -75,7 +81,22 @@ func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, us
 		if hasPrompt && p.Mode != protocol.ModeNote {
 			break
 		}
+		var pImages []acp.ContentBlockImage
+		var pImageBytes int
+		if p.Mode != protocol.ModeNote && !p.System {
+			pImages = protocol.Images(p.BlocksJSON)
+			if len(pImages) > 0 {
+				pImageBytes = batchImageBytes(pImages)
+			}
+		}
+		pWireBytes := batchInputWireBytes(p, pImages)
+		if wake && (len(images)+len(pImages) > protocol.MaxPromptImages ||
+			imageBytes+pImageBytes > protocol.MaxPromptImageBytes ||
+			wireBytes+pWireBytes > maxBatchWireBytes) {
+			break
+		}
 		used = append(used, p.ID)
+		wireBytes += pWireBytes
 		if p.Mode == protocol.ModeNote {
 			notes = append(notes, "- "+strings.ReplaceAll(p.Text, "\n", "\n  "))
 			continue
@@ -93,7 +114,8 @@ func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, us
 			if p.Text != "" || len(p.BlocksJSON) == 0 {
 				texts = append(texts, p.Text)
 			}
-			images = append(images, protocol.Images(p.BlocksJSON)...)
+			images = append(images, pImages...)
+			imageBytes += pImageBytes
 		}
 	}
 	if !wake {
@@ -105,6 +127,51 @@ func batch(pending []model.Input, cmds []command.Command) (in protocol.Input, us
 	}
 	in.Reminders = append(in.Reminders, events...)
 	return in, used, true
+}
+
+func batchInputWireBytes(p model.Input, images []acp.ContentBlockImage) int {
+	total := 0
+	switch {
+	case p.Mode == protocol.ModeNote:
+		total += jsonTextBytes(p.Text) + 2*strings.Count(p.Text, "\n") + 8
+	case p.System:
+		total += jsonTextBytes(p.Text) + 8
+	default:
+		if p.Text != "" || len(p.BlocksJSON) == 0 {
+			total += jsonTextBytes(p.Text) + 16
+		}
+		for _, img := range images {
+			total += jsonTextBytes(img.Data) + len(img.MIMEType) + 64
+		}
+	}
+	return total
+}
+
+func jsonTextBytes(s string) int {
+	n := len(s) + 16
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
+			n++
+		default:
+			if s[i] < 0x20 {
+				n += 5
+			}
+		}
+	}
+	return n
+}
+
+func batchImageBytes(images []acp.ContentBlockImage) int {
+	total := 0
+	for _, img := range images {
+		if raw, err := protocol.DecodedImageBytes(img); err == nil {
+			total += len(raw)
+		} else {
+			total += base64.StdEncoding.DecodedLen(len(img.Data))
+		}
+	}
+	return total
 }
 
 func isCommand(cmds []command.Command, mode protocol.InputMode, text string) bool {

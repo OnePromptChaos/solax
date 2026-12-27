@@ -42,6 +42,7 @@ func New(authenticator *auth.Auth, svc *service.Service, daemon http.Handler, ac
 	machineAdmin.GET("/:machine/runtimes", h.machineRuntimeConfigs)
 	machineAdmin.PUT("/:machine/runtimes/:runtime", h.updateMachineRuntimeConfig)
 	machineAdmin.POST("/:machine/directories", machinePost(32<<10, svc.MachineDirectories))
+	machineAdmin.POST("/:machine/files", machinePost(32<<10, svc.ListWorkspaceFiles))
 	machineAdmin.POST("/:machine/file", machinePost(32<<10, svc.MachineFile))
 	machineAdmin.POST("/:machine/git/status", machinePost(32<<10, svc.MachineGitStatus))
 	machineAdmin.POST("/:machine/git/diff", machinePost(32<<10, svc.MachineGitDiff))

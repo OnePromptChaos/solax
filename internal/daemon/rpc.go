@@ -55,6 +55,16 @@ func (d *Daemon) HandleRPC(ctx context.Context, msg acprpc.Message, notify func(
 		default:
 			return nil, &acprpc.Error{Code: acp.ErrorCodeResourceNotFound, Message: "Cannot read the directory"}
 		}
+	case daemonrpc.ListWorkspaceFiles:
+		var req protocol.WorkspaceFilesRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return nil, invalid
+		}
+		files, err := workspace.ListWorkspaceFiles(ctx, req)
+		if err == nil {
+			return files, nil
+		}
+		return nil, readFileError(err)
 	case daemonrpc.ReadFile:
 		var req protocol.FileReadRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {

@@ -82,7 +82,7 @@ func (cm Composer) toolbar(size ui.Reader[ui.Size], open *ui.Signal[bool], warni
 	return composerToolbar{info: info, layout: layout, open: open, config: config}
 }
 
-func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeModel) {
+func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeModel, models func() []protocol.ModelInfo) {
 	info := ui.NewMemo(func() ComposerContext {
 		if context == nil {
 			return ComposerContext{}
@@ -95,6 +95,12 @@ func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeMod
 		}
 		return model()
 	})
+	modelsOf := func() []protocol.ModelInfo {
+		if models == nil {
+			return nil
+		}
+		return models()
+	}
 	open := ui.NewSignal(false)
 	ctx := ui.Current()
 	ui.Row().Key("meta-footer").Style(s.Justify(s.Center), s.Padding(8, Gutter, 14, Gutter), s.NoShrink(true)).Children(func() {
@@ -112,7 +118,7 @@ func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeMod
 			measure := func(value string) float32 {
 				return ctx.ShapeText(value, font, 0).Width
 			}
-			return fitToolbar(size.Get().Width, 0, 0, info.Get(), mod.Get(), nil, false, measure)
+			return fitToolbar(size.Get().Width, 0, 0, info.Get(), mod.Get(), modelsOf(), false, measure)
 		})
 		ui.Watch(func() bool { return layout.Get().more }, func(more, _ bool) {
 			if !more {
@@ -123,7 +129,7 @@ func MetaFooter(context func() ComposerContext, model func() protocol.RuntimeMod
 			info:   info,
 			layout: layout,
 			open:   open,
-			config: SessionConfigSpec{Model: mod.Get},
+			config: SessionConfigSpec{Model: mod.Get, Models: modelsOf},
 		}
 		row.Children(func() {
 			bar.context(nil)
@@ -149,26 +155,33 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m protocol
 
 	var label modelLabel
 	var modelWidth, effortWidth float32
+	hasEffort := m != (protocol.RuntimeModel{}) && supportsEffortFor(m, models)
 	if m != (protocol.RuntimeModel{}) {
 		if editable {
 			label = modelLabel{
 				name:       displayModel(m, models),
 				effort:     displayEffort(m),
-				showEffort: true,
+				showEffort: hasEffort,
+			}
+			if !hasEffort {
+				label.effort = ""
 			}
 			modelChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
 			if m.ModelOverride {
 				modelChrome += chipGap + overrideDot
 			}
-			effortChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
-			if m.EffortOverride {
-				effortChrome += chipGap + overrideDot
-			}
-			room -= modelChrome + configGap + effortChrome
+			room -= modelChrome
 			modelWidth = measure(label.name)
-			effortWidth = measure(label.effort)
+			if hasEffort {
+				effortChrome := float32(modelIcon + chipGap + 2*modelPadding + chipGap + modelChevron)
+				if m.EffortOverride {
+					effortChrome += chipGap + overrideDot
+				}
+				room -= configGap + effortChrome
+				effortWidth = measure(label.effort)
+			}
 		} else {
-			label = modelLabelOf(m)
+			label = modelLabelFor(m, models)
 			room -= modelIcon + chipGap
 			modelWidth = measure(label.name)
 			if label.effort != "" {
@@ -202,7 +215,7 @@ func fitToolbar(width, trailingW, padW float32, info ComposerContext, m protocol
 			label.name = label.name[strings.LastIndexByte(label.name, '/')+1:]
 			modelWidth = measure(label.name)
 		}
-		if modelWidth+effortWidth > room {
+		if hasEffort && modelWidth+effortWidth > room {
 			label.showEffort = false
 			effortWidth = 0
 		}
@@ -295,5 +308,32 @@ func contextRow(svg *ui.SVG, label string, value func() string) {
 	ui.Row().Style(s.Wrap(true), s.Gap(6), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 		MetaItem(func() *ui.SVG { return svg }, func() string { return label }, s.NoShrink(true))
 		ui.Text(value).Selectable().Style(theme.FontSize(metaFont), s.TextColor(theme.Text), s.MinWidth(0))
+	})
+}
+
+func attachImageButton(disabled func() bool, onClick func()) {
+	isDisabled := func() bool { return disabled != nil && disabled() }
+	ui.ButtonBase().Key("attach-image").KeepFocus().Label(locales.AttachImage()).Tooltip(locales.AttachImageTip()).
+		Disabled(isDisabled).Style(
+		s.Width(actionWidth), s.Height(actionWidth), s.Radius(actionWidth/2),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Dynamic(func() s.Attr {
+			pal := theme.For()
+			if isDisabled() {
+				return s.Of(s.Background(s.Transparent), s.TextColor(pal.TextFaint), s.Opacity(0.5))
+			}
+			return s.Of(
+				s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.TextColor(pal.TextMuted),
+				s.Hover(s.Background(pal.RowHover), s.TextColor(pal.Text)),
+				s.Pressed(s.Background(pal.RowSelected), s.TextColor(pal.Text)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(icon.Image).Style(s.Width(14), s.Height(14))
+	}).OnClick(func() {
+		if !isDisabled() && onClick != nil {
+			onClick()
+		}
 	})
 }

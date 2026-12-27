@@ -26,11 +26,12 @@ type Page struct {
 	openTab    func(loc string)
 	onOpenTask func(taskID string)
 	revealFile func(path string)
-	sendTask   func(j protocol.Task, body string, done func(error))
+	sendTask   func(j protocol.Task, body string, images []acp.ContentBlockImage, done func(error))
 
 	drafts   map[string]*composerState
 	viewers  map[string]*transcript.Viewer
 	quotes   *widget.QuoteStore
+	images   *widget.ImageStore
 	stopping map[string]bool
 	stopSeq  *ui.Signal[int]
 }
@@ -48,6 +49,7 @@ func New(rem *remote.State, errText func(error) string, open func(loc string)) *
 		drafts:   make(map[string]*composerState),
 		viewers:  make(map[string]*transcript.Viewer),
 		quotes:   widget.NewQuoteStore("tq"),
+		images:   widget.NewImageStore(),
 		stopping: make(map[string]bool),
 		stopSeq:  ui.NewSignal(0),
 	}
@@ -60,6 +62,7 @@ func (p *Page) Reset() {
 	clear(p.drafts)
 	clear(p.viewers)
 	p.quotes.Clear()
+	p.images.ClearAll()
 	p.stopping = make(map[string]bool)
 	p.stopSeq.Update(func(n int) int { return n + 1 })
 }
@@ -215,7 +218,7 @@ func (p *Page) detail(id string, rev *ui.Signal[uint64], isInfo func() bool) {
 }
 
 func (p *Page) releaseDraft(id string, d *composerState) {
-	if p.drafts[id] == d && d.views == 0 && !d.sending.Peek() && d.draft.Peek() == "" && len(p.quotes.List(id)) == 0 {
+	if p.drafts[id] == d && d.views == 0 && !d.sending.Peek() && d.draft.Peek() == "" && len(p.quotes.List(id)) == 0 && !p.images.Has(id) {
 		delete(p.drafts, id)
 	}
 }
@@ -235,6 +238,7 @@ func (p *Page) composerContext(j protocol.Task) widget.ComposerContext {
 
 func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 	draft, sending := d.draft, d.sending
+	filesRev := widget.Track(p.rem.Files())
 	canSteer := func() bool {
 		j := task()
 		return j.State == protocol.TaskRunning && p.rem.TaskCanSteer(j)
@@ -268,6 +272,24 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 		Commands: func() []command.Command {
 			return p.rem.TaskCommands(task())
 		},
+		Mentions: &widget.MentionSource{
+			Items: func(query string) ([]widget.MentionItem, bool, string) {
+				machineID, root, online := p.rem.TaskWorkspace(task())
+				if machineID == "" || root == "" {
+					return nil, false, ""
+				}
+				if !online {
+					return nil, false, locales.FilesLspOffline()
+				}
+				_ = filesRev.Get()
+				entries, loading, errText := p.rem.WorkspaceFiles(machineID, root, query)
+				return widget.MentionItemsFromWorkspace(entries), loading, errText
+			},
+		},
+		MentionsEnabled: func() bool {
+			machineID, root, _ := p.rem.TaskWorkspace(task())
+			return machineID != "" && root != ""
+		},
 		Disabled: func() bool { return task().State == protocol.TaskCancelled },
 		CanStop:  func() bool { return task().State.Active() && p.rem.TaskAccess(task()).CanStop },
 		Stopping: func() bool {
@@ -299,12 +321,21 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 			p.quotes.Remove(quoteID, id)
 			p.releaseDraft(id, d)
 		},
+		Images:   p.images,
+		ImageKey: func() string { return task().ID },
+		OnRemoveImage: func(imageID string) {
+			id := peekTask().ID
+			p.images.Remove(id, imageID)
+			p.releaseDraft(id, d)
+		},
 		Send: func(body string) {
 			before := draft.Peek()
 			j := peekTask()
 			quotes := slices.Clone(p.quotes.List(j.ID))
+			pendingImgs := p.images.List(j.ID)
+			imageBlocks := p.images.Blocks(j.ID)
 			payload := widget.FormatCodeQuotes(quotes, body)
-			if payload == "" {
+			if payload == "" && len(imageBlocks) == 0 {
 				return
 			}
 			sending.Set(true)
@@ -312,13 +343,14 @@ func (p *Page) composer(task, peekTask func() protocol.Task, d *composerState) {
 			if send == nil {
 				send = p.rem.SendTask
 			}
-			send(j, payload, func(err error) {
+			send(j, payload, imageBlocks, func(err error) {
 				sending.Set(false)
 				if err == nil {
 					if draft.Peek() == before {
 						draft.Set("")
 					}
 					p.quotes.RemoveSent(quotes, j.ID)
+					p.images.RemoveSent(j.ID, pendingImgs)
 				}
 				p.releaseDraft(j.ID, d)
 			})
@@ -357,5 +389,7 @@ func (p *Page) footer(task func() protocol.Task) {
 		return p.composerContext(task())
 	}, func() protocol.RuntimeModel {
 		return p.rem.TaskModel(task())
+	}, func() []protocol.ModelInfo {
+		return p.rem.TaskModels(task())
 	})
 }

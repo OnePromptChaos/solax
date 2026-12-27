@@ -96,6 +96,7 @@ type server struct {
 	closed     []acp.SessionID
 	stopped    []acp.SessionID
 	setup      []protocol.ACPSetup
+	setConfig  func(acp.SetSessionConfigOptionRequestID) ([]acp.SessionConfigOption, error)
 	fails      map[string]int
 	gates      map[string]chan struct{}
 	ws         chan *clienttest.Connection
@@ -520,6 +521,21 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		}
 		sv.with(func() { sv.closed = append(sv.closed, req.SessionID) })
 		return acp.CloseSessionResponse{}, nil
+	case acp.AgentMethodsSessionSetConfigOption:
+		var req acp.SetSessionConfigOptionRequestID
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		var fn func(acp.SetSessionConfigOptionRequestID) ([]acp.SessionConfigOption, error)
+		sv.with(func() { fn = sv.setConfig })
+		if fn == nil {
+			return acp.SetSessionConfigOptionResponse{}, nil
+		}
+		opts, err := fn(req)
+		if err != nil {
+			return nil, err
+		}
+		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	}
 	return nil, fmt.Errorf("unexpected method %s", method)
 }

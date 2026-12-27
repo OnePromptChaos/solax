@@ -507,6 +507,13 @@ func (h *Hub) ListDirectories(ctx context.Context, machineID string, req protoco
 	})
 }
 
+func (h *Hub) ListWorkspaceFiles(ctx context.Context, machineID string, req protocol.WorkspaceFilesRequest) (protocol.WorkspaceFilesResult, error) {
+	return callMachinePath[protocol.WorkspaceFilesResult](ctx, h, machineID, daemonrpc.ListWorkspaceFiles, 8*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
 func (h *Hub) ReadFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
 	req.Machine = machineID
 	return callMachinePath[protocol.FileReadResult](ctx, h, machineID, daemonrpc.ReadFile, 5*time.Second, req.Path, func(path string) any {

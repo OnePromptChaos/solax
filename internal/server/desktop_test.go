@@ -1,7 +1,9 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -646,21 +648,79 @@ func TestDesktopImagePrompts(t *testing.T) {
 	ctx := t.Context()
 	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
 
+	assertInvalidParams := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: accepted invalid image prompt", name)
+		}
+		var rpcErr *acprpc.Error
+		if !errors.As(err, &rpcErr) || rpcErr.Code != acp.ErrorCodeInvalidParams {
+			t.Fatalf("%s: err = %v, want InvalidParams", name, err)
+		}
+	}
+
 	session := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "task", Bot: "planner"})
 	badKey := acp.IdempotencyKey("bad-img")
-	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+	_, err := wire.Prompt(ctx, acp.PromptRequest{
 		SessionID: session, IdempotencyKey: &badKey,
 		Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: "text/plain", Data: "YWJj"}},
-	}); err == nil {
-		t.Fatal("accepted non-image mime type")
-	}
+	})
+	assertInvalidParams("non-image mime", err)
 	badB64 := acp.IdempotencyKey("bad-b64")
-	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+	_, err = wire.Prompt(ctx, acp.PromptRequest{
 		SessionID: session, IdempotencyKey: &badB64,
 		Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: "image/png", Data: "not-base64!!!"}},
-	}); err == nil {
-		t.Fatal("accepted invalid base64")
+	})
+	assertInvalidParams("invalid base64", err)
+
+	wrappedB64 := acp.IdempotencyKey("wrapped-b64")
+	_, err = wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session, IdempotencyKey: &wrappedB64,
+		Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: "image/png", Data: "YW\r\nJj"}},
+	})
+	assertInvalidParams("whitespace-wrapped base64", err)
+
+	for _, mime := range []acp.MediaType{"image/svg+xml", "image/tiff"} {
+		key := acp.IdempotencyKey("bad-mime-" + string(mime))
+		_, err = wire.Prompt(ctx, acp.PromptRequest{
+			SessionID: session, IdempotencyKey: &key,
+			Prompt: []acp.ContentBlock{acp.ContentBlockImage{MIMEType: mime, Data: "YWJj"}},
+		})
+		assertInvalidParams("disallowed mime "+string(mime), err)
 	}
+
+	tooMany := make([]acp.ContentBlock, protocol.MaxPromptImages+1)
+	for i := range tooMany {
+		tooMany[i] = img
+	}
+	tooManyKey := acp.IdempotencyKey("too-many-images")
+	_, err = wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session, IdempotencyKey: &tooManyKey,
+		Prompt: tooMany,
+	})
+	assertInvalidParams("too many images", err)
+
+	oversizedSingle := acp.ContentBlockImage{
+		MIMEType: "image/png",
+		Data:     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{'a'}, protocol.MaxPromptImageBytes+1)),
+	}
+	oversizedSingleKey := acp.IdempotencyKey("oversized-single")
+	_, err = wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session, IdempotencyKey: &oversizedSingleKey,
+		Prompt: []acp.ContentBlock{oversizedSingle},
+	})
+	assertInvalidParams("oversized single image", err)
+
+	halfPlusOne := acp.ContentBlockImage{
+		MIMEType: "image/jpeg",
+		Data:     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{'b'}, protocol.MaxPromptImageBytes/2+1)),
+	}
+	oversizedMultiKey := acp.IdempotencyKey("oversized-multi")
+	_, err = wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session, IdempotencyKey: &oversizedMultiKey,
+		Prompt: []acp.ContentBlock{halfPlusOne, halfPlusOne},
+	})
+	assertInvalidParams("oversized combined images", err)
 
 	wf := newDesktopSession(t, wire, protocol.ACPSetup{Kind: "workflow", Source: `export async function run() { return "ok" }`})
 	wfKey := acp.IdempotencyKey("wf-img")
@@ -725,6 +785,21 @@ func TestDesktopImagePrompts(t *testing.T) {
 	}
 	if !foundImage {
 		t.Fatalf("session replay missing image block: %+v", imageReplay)
+	}
+
+	allAllowed := make([]acp.ContentBlock, 0, protocol.MaxPromptImages)
+	for i, mime := range []acp.MediaType{"image/png", "image/jpeg", "image/gif", "image/webp", "image/png", "image/jpeg", "image/gif", "image/webp"} {
+		allAllowed = append(allAllowed, acp.ContentBlockImage{
+			MIMEType: mime,
+			Data:     base64.StdEncoding.EncodeToString([]byte{byte('a' + i)}),
+		})
+	}
+	maxAllowedKey := acp.IdempotencyKey("max-allowed-images")
+	if _, err := wire.Prompt(ctx, acp.PromptRequest{
+		SessionID: session, IdempotencyKey: &maxAllowedKey,
+		Prompt: allAllowed,
+	}); err != nil {
+		t.Fatalf("accepted %d valid images failed: %v", protocol.MaxPromptImages, err)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/errs"
+	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -299,5 +300,20 @@ func TestWireTimes(t *testing.T) {
 	got := WireTask(Task{UpdatedAt: t0}, "", "", "")
 	if !got.CreatedAt.IsZero() || got.UpdatedAt.Location() != time.UTC || !got.UpdatedAt.Equal(t0) {
 		t.Fatalf("wire times = %v, %v", got.CreatedAt, got.UpdatedAt)
+	}
+}
+
+func TestWirePendingInputImageCount(t *testing.T) {
+	img := acp.ContentBlockImage{MIMEType: "image/png", Data: "YWJj"}
+	textOnly := WirePendingInput(Input{ID: "inp_1", SessionID: "ses_1", Mode: protocol.ModeFollowUp, Text: "hi", CreatedAt: t0})
+	if textOnly.ImageCount != 0 || textOnly.State != protocol.InputQueued {
+		t.Fatalf("textOnly = %+v", textOnly)
+	}
+	withImages := WirePendingInput(Input{
+		ID: "inp_2", SessionID: "ses_1", Mode: protocol.ModeSteer, Sent: true, CreatedAt: t0,
+		BlocksJSON: PromptBlocks{acp.ContentBlockText{Text: "look"}, img, img},
+	})
+	if withImages.ImageCount != 2 || withImages.State != protocol.InputSteering {
+		t.Fatalf("withImages = %+v", withImages)
 	}
 }

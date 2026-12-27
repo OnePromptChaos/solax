@@ -58,13 +58,17 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 	value = strings.TrimSpace(value)
 
 	var (
-		live      bool
-		idle      bool
-		machineID string
-		runtimeID string
-		effective string
+		live          bool
+		idle          bool
+		machineID     string
+		runtimeID     string
+		effective     string
+		syncEffort    bool
+		reconciledEff string
 	)
 	err := s.store.Snapshot(ctx, func(tx *model.Queries) error {
+		live, idle, machineID, runtimeID = false, false, "", ""
+		effective, syncEffort, reconciledEff = "", false, ""
 		t, ok, err := resolveSessionConfigTarget(ctx, tx, a, sessionID)
 		if err != nil {
 			return err
@@ -72,10 +76,22 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 		if err := checkConfigWritable(t, ok); err != nil {
 			return err
 		}
+		models := probedModels(ctx, tx, t.machineID, t.runtime)
 		if configID == string(protocol.ConfigModel) {
 			effective = cmp.Or(value, t.bot.Model)
+			curModel, curEff := resolveEffectiveConfig(ctx, tx, t)
+			prevEff, _ := protocol.ReconcileEffort(models, curModel, curEff)
+			nextEff, _ := protocol.ReconcileEffort(models, effective, curEff)
+			if nextEff != prevEff {
+				syncEffort = true
+				reconciledEff = nextEff
+			}
 		} else {
+			curModel, _ := resolveEffectiveConfig(ctx, tx, t)
 			effective = cmp.Or(value, t.bot.Effort)
+			if effective != "" {
+				effective, _ = protocol.ReconcileEffort(models, curModel, effective)
+			}
 		}
 		if t.hasSess {
 			live = t.session.Live
@@ -96,6 +112,28 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 		daemonOpts, err = s.setSessionConfig(ctx, machineID, runtimeID, configID, effective)
 		switch {
 		case err == nil:
+			if syncEffort {
+				effortOpts, effErr := s.setSessionConfig(ctx, machineID, runtimeID, string(protocol.ConfigEffort), reconciledEff)
+				switch {
+				case effErr == nil:
+					if len(effortOpts) > 0 {
+						if _, _, _, hasModel := protocol.ConfigOptionOf(effortOpts, acp.SessionConfigOptionCategoryModel); hasModel {
+							daemonOpts = effortOpts
+						} else {
+							daemonOpts = protocol.MergeConfigOptions(daemonOpts, effortOpts)
+						}
+					}
+				case errors.Is(effErr, errs.ErrNotFound):
+					dropLive = true
+				case errors.Is(effErr, errs.ErrUnavailable):
+				default:
+					if idle {
+						if closeErr := s.closeSession(ctx, machineID, runtimeID); closeErr == nil || errors.Is(closeErr, errs.ErrNotFound) {
+							dropLive = true
+						}
+					}
+				}
+			}
 		case errors.Is(err, errs.ErrNotFound):
 			dropLive = true
 		case errors.Is(err, errors.ErrUnsupported):
@@ -131,8 +169,19 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 			switch configID {
 			case string(protocol.ConfigModel):
 				t.draft.Model = value
+				if t.draft.Effort != "" {
+					effModel := cmp.Or(value, t.bot.Model)
+					if nextEff, changed := reconcileOverrideEffort(models, effModel, t.bot.Effort, t.draft.Effort); changed {
+						t.draft.Effort = nextEff
+					}
+				}
 			case string(protocol.ConfigEffort):
-				t.draft.Effort = value
+				stored := value
+				if stored != "" {
+					effModel := cmp.Or(t.draft.Model, t.bot.Model)
+					stored, _ = reconcileOverrideEffort(models, effModel, t.bot.Effort, stored)
+				}
+				t.draft.Effort = stored
 			}
 			if err := tx.UpdateACPDraftConfig(ctx, t.draft.Model, t.draft.Effort, a.OwnerID, sessionID); err != nil {
 				return err
@@ -145,10 +194,25 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 		}
 		switch configID {
 		case string(protocol.ConfigModel):
+			effModel := cmp.Or(value, t.bot.Model)
+			_, curEff := resolveEffectiveConfig(ctx, tx, t)
 			t.session.Model = value
 			t.session.ModelSeq = max(t.session.ModelSeq, t.session.LastSeq)
+			if t.session.Effort != "" {
+				if nextEff, changed := reconcileOverrideEffort(models, effModel, t.bot.Effort, t.session.Effort); changed {
+					t.session.Effort = nextEff
+					t.session.EffortSeq = max(t.session.EffortSeq, t.session.LastSeq)
+				}
+			} else if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed && nextEff == "" {
+				t.session.EffortSeq = max(t.session.EffortSeq, t.session.LastSeq)
+			}
 		case string(protocol.ConfigEffort):
-			t.session.Effort = value
+			effModel, _ := resolveEffectiveConfig(ctx, tx, t)
+			stored := value
+			if stored != "" {
+				stored, _ = reconcileOverrideEffort(models, effModel, t.bot.Effort, stored)
+			}
+			t.session.Effort = stored
 			t.session.EffortSeq = max(t.session.EffortSeq, t.session.LastSeq)
 		}
 		if dropLive {
@@ -166,7 +230,7 @@ func (s *Service) SetACPSessionConfig(ctx context.Context, a model.Actor, sessio
 	if err != nil {
 		return nil, err
 	}
-	if len(daemonOpts) > 0 {
+	if !dropLive && len(daemonOpts) > 0 {
 		opts = fillEmptyFromRuntime(opts, daemonOpts, runtime, models)
 	}
 	note := SessionConfigNote{
@@ -257,12 +321,8 @@ func configBot(ctx context.Context, tx *model.Queries, id string) (model.Bot, er
 	return tx.GetBot(ctx, id)
 }
 
-func probedModels(ctx context.Context, tx *model.Queries, machineID string, runtime protocol.Kind) []protocol.ModelInfo {
-	if machineID == "" || runtime == "" {
-		return nil
-	}
-	m, err := tx.GetMachine(ctx, machineID)
-	if err != nil {
+func runtimeModels(m model.Machine, runtime protocol.Kind) []protocol.ModelInfo {
+	if runtime == "" {
 		return nil
 	}
 	for _, pr := range m.Runtimes {
@@ -273,61 +333,92 @@ func probedModels(ctx context.Context, tx *model.Queries, machineID string, runt
 	return nil
 }
 
-func computeSessionConfig(ctx context.Context, tx *model.Queries, t acpConfigTarget, models []protocol.ModelInfo) []acp.SessionConfigOption {
+func probedModels(ctx context.Context, tx *model.Queries, machineID string, runtime protocol.Kind) []protocol.ModelInfo {
+	if machineID == "" || runtime == "" {
+		return nil
+	}
+	m, err := tx.GetMachine(ctx, machineID)
+	if err != nil {
+		return nil
+	}
+	return runtimeModels(m, runtime)
+}
+
+func runtimeReportedConfig(ctx context.Context, tx *model.Queries, t acpConfigTarget) (rtModel, rtEffort string) {
+	if !t.hasSess {
+		return "", ""
+	}
+	row, err := tx.LastSessionEventWithSeq(ctx, t.session.ID, "config_option_update")
+	if err != nil {
+		return "", ""
+	}
+	u, ok := row.Payload.Event.Update.(acp.SessionUpdateConfigOptionUpdate)
+	if !ok {
+		return "", ""
+	}
+	if row.Seq > t.session.ModelSeq {
+		rtModel, _ = protocol.ModelOf(u)
+	}
+	if row.Seq > t.session.EffortSeq {
+		rtEffort, _ = protocol.EffortOf(u)
+	}
+	return rtModel, rtEffort
+}
+
+func resolveEffectiveConfig(ctx context.Context, tx *model.Queries, t acpConfigTarget) (effModel, effEffort string) {
 	defModel, defEffort := t.bot.Model, t.bot.Effort
-	switch t.kind {
-	case "draft":
-		return protocol.SessionConfigState{
-			Runtime:        t.runtime,
-			Models:         models,
-			Model:          cmp.Or(t.draft.Model, defModel),
-			Effort:         cmp.Or(t.draft.Effort, defEffort),
-			DefaultModel:   defModel,
-			DefaultEffort:  defEffort,
-			ModelOverride:  t.draft.Model != "",
-			EffortOverride: t.draft.Effort != "",
-		}.Options()
+	if t.kind == "draft" {
+		return cmp.Or(t.draft.Model, defModel), cmp.Or(t.draft.Effort, defEffort)
 	}
-	var rtModel, rtEffort string
-	if t.hasSess {
-		if row, err := tx.LastSessionEventWithSeq(ctx, t.session.ID, "config_option_update"); err == nil {
-			if u, ok := row.Payload.Event.Update.(acp.SessionUpdateConfigOptionUpdate); ok {
-				if row.Seq > t.session.ModelSeq {
-					rtModel, _ = protocol.ModelOf(u)
-				}
-				if row.Seq > t.session.EffortSeq {
-					rtEffort, _ = protocol.EffortOf(u)
-				}
-			}
-		}
-	}
-	modelOv, effortOv := t.session.Model, t.session.Effort
-	var effModel, effEffort string
+	rtModel, rtEffort := runtimeReportedConfig(ctx, tx, t)
 	switch {
-	case modelOv != "":
-		effModel = modelOv
+	case t.session.Model != "":
+		effModel = t.session.Model
 	case t.hasSess && t.session.Live:
 		effModel = cmp.Or(rtModel, defModel)
 	default:
 		effModel = cmp.Or(defModel, rtModel)
 	}
 	switch {
-	case effortOv != "":
-		effEffort = effortOv
+	case t.session.Effort != "":
+		effEffort = t.session.Effort
 	case t.hasSess && t.session.Live:
 		effEffort = cmp.Or(rtEffort, defEffort)
 	default:
 		effEffort = cmp.Or(defEffort, rtEffort)
+	}
+	return effModel, effEffort
+}
+
+func reconcileOverrideEffort(models []protocol.ModelInfo, effModel, botEffort, override string) (string, bool) {
+	nextEff, changed := protocol.ReconcileEffort(models, effModel, override)
+	if !changed {
+		return override, false
+	}
+	effDef, _ := protocol.ReconcileEffort(models, effModel, botEffort)
+	if nextEff == "" || nextEff == effDef {
+		return "", true
+	}
+	return nextEff, true
+}
+
+func computeSessionConfig(ctx context.Context, tx *model.Queries, t acpConfigTarget, models []protocol.ModelInfo) []acp.SessionConfigOption {
+	effModel, effEffort := resolveEffectiveConfig(ctx, tx, t)
+	effEffort, _ = protocol.ReconcileEffort(models, effModel, effEffort)
+	effDefEffort, _ := protocol.ReconcileEffort(models, effModel, t.bot.Effort)
+	modelOv, effortOv := t.session.Model != "", t.session.Effort != ""
+	if t.kind == "draft" {
+		modelOv, effortOv = t.draft.Model != "", t.draft.Effort != ""
 	}
 	return protocol.SessionConfigState{
 		Runtime:        t.runtime,
 		Models:         models,
 		Model:          effModel,
 		Effort:         effEffort,
-		DefaultModel:   defModel,
-		DefaultEffort:  defEffort,
-		ModelOverride:  modelOv != "",
-		EffortOverride: effortOv != "",
+		DefaultModel:   t.bot.Model,
+		DefaultEffort:  effDefEffort,
+		ModelOverride:  modelOv,
+		EffortOverride: effortOv && effEffort != "",
 	}.Options()
 }
 
@@ -346,14 +437,16 @@ func fillEmptyFromRuntime(opts, rt []acp.SessionConfigOption, runtime protocol.K
 	if eVal == "" && !eMeta.Override && rtEffort != "" {
 		eVal = rtEffort
 	}
+	eVal, _ = protocol.ReconcileEffort(models, mVal, eVal)
+	defEffort, _ := protocol.ReconcileEffort(models, mVal, eMeta.Default)
 	return protocol.SessionConfigState{
 		Runtime:        runtime,
 		Models:         models,
 		Model:          mVal,
 		Effort:         eVal,
 		DefaultModel:   mMeta.Default,
-		DefaultEffort:  eMeta.Default,
+		DefaultEffort:  defEffort,
 		ModelOverride:  mMeta.Override,
-		EffortOverride: eMeta.Override,
+		EffortOverride: eMeta.Override && eVal != "",
 	}.Options()
 }
