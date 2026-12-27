@@ -23,12 +23,6 @@ ORDER BY created_at, rowid;
 -- name: HasActiveInput :one
 SELECT EXISTS (SELECT 1 FROM inputs WHERE session_id = ? AND consumed = 0 AND mode != 'note');
 
--- name: MarkInputsSent :exec
-UPDATE inputs SET sent = 1 WHERE id IN (sqlc.slice('ids'));
-
--- name: MarkInputsConsumed :exec
-UPDATE inputs SET consumed = 1 WHERE id IN (sqlc.slice('ids'));
-
 -- name: ConsumeInputsByBatch :execrows
 UPDATE inputs SET consumed = 1
 WHERE session_id = sqlc.arg(session_id) AND consumed = 0 AND (batch = sqlc.arg(ref) OR id = sqlc.arg(ref))

@@ -223,13 +223,7 @@ func hasDiagnosticAt(st *editor.State, offset int) bool {
 }
 
 func (p *Page) resolvePaneKey(key string) string {
-	if _, ok := p.paneCtx[key]; ok {
-		return key
-	}
-	if mapped, ok := p.paneSlots[key]; ok {
-		return mapped
-	}
-	return key
+	return p.editors.Resolve(key)
 }
 
 func (p *Page) paneLSPContext(paneKey string) (resolved string, ctx paneTarget, st *editor.State, ok bool) {

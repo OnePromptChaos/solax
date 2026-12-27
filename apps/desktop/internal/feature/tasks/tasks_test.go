@@ -1,7 +1,13 @@
 package tasks
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"errors"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -9,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
@@ -17,6 +24,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -48,8 +56,7 @@ type fixture struct {
 func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 	t.Helper()
 	f := &fixture{rem: remote.New(func(fn func()) { fn() })}
-	confirm := &widget.Confirm{}
-	f.p = New(f.rem, confirm, errText, func(loc string) { f.rt.Push(loc) })
+	f.p = New(f.rem, errText, func(loc string) { f.rt.Push(loc) })
 	p, rem := f.p, f.rem
 	rem.OnError = func(err error) { f.errs = append(f.errs, err) }
 	if snap != nil {
@@ -67,7 +74,6 @@ func open(t *testing.T, snap *remote.Snapshot, loc string, w, h int) *fixture {
 				ui.Text("page " + r.Path())
 			})
 		})
-		confirm.View()
 	}, float32(w), float32(h))
 	return f
 }
@@ -267,10 +273,10 @@ func TestTaskAccessByParent(t *testing.T) {
 	if _, ok := f.tt.AccessNamed(locales.TaskQueue(j.TargetLabel())); !ok {
 		t.Fatalf("delegated task missing original follow-up field: %q", f.tt.Texts())
 	}
-	j.ParentSessionID = "chat/old"
+	j.ParentSessionID = ""
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
 	if _, ok := f.tt.AccessNamed(locales.Send()); ok {
-		t.Fatal("an archived child task has a send button")
+		t.Fatal("an orphan delegated task has a send button")
 	}
 	j.WorkflowID, j.ParentSessionID = "wfl_1", "workflow/wfl_1"
 	f = open(t, &snap, route.Task(j.ID), 1240, 820)
@@ -456,7 +462,7 @@ func TestTaskCodeQuotes(t *testing.T) {
 	}
 	f.p.AttachQuote("tsk_3", q)
 	f.p.AttachQuote("tsk_3", q)
-	if got := f.p.drafts["tsk_3"].quotes.Peek(); len(got) != 1 || got[0].ID == "" {
+	if got := f.p.quotes.List("tsk_3"); len(got) != 1 || got[0].ID == "" {
 		t.Fatalf("attached quotes = %+v, want 1 deduplicated quote with ID", got)
 	}
 
@@ -488,7 +494,7 @@ func TestTaskCodeQuotes(t *testing.T) {
 
 	var sentPayloads []string
 	var nextErr error
-	f.p.sendTask = func(_ protocol.Task, body string, done func(error)) {
+	f.p.sendTask = func(_ protocol.Task, body string, _ []acp.ContentBlockImage, done func(error)) {
 		sentPayloads = append(sentPayloads, body)
 		done(nextErr)
 	}
@@ -541,6 +547,181 @@ func TestTaskCodeQuotes(t *testing.T) {
 		t.Fatalf("static effects: %v", se)
 	}
 	if ow := f.tt.OwnedWrites(); len(ow) > 0 {
+		t.Fatalf("owned writes: %v", ow)
+	}
+}
+
+func makeTaskTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 24, 24))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestTaskMentionsAndImages(t *testing.T) {
+	var fileHits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/machines/mac_1/files" {
+			http.NotFound(w, r)
+			return
+		}
+		fileHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.MarshalWrite(w, protocol.WorkspaceFilesResult{
+			Root: "~/codes/solax",
+			Entries: []protocol.WorkspaceFileEntry{
+				{Path: "apps/desktop", IsDirectory: true},
+				{Path: "apps/desktop/composer.go"},
+				{Path: "README.md"},
+			},
+		})
+	}))
+	t.Cleanup(ts.Close)
+
+	queue := make(chan func(), 32)
+	rem := remote.New(func(fn func()) { queue <- fn })
+	t.Cleanup(rem.Disconnect)
+	snap := remotetest.Snapshot(time.Now())
+	snap.Client = client.New(ts.URL, "")
+	rem.Seed(snap)
+
+	p := New(rem, errText, func(loc string) {})
+	rt := ui.NewRouter(route.Task("tsk_1"))
+	rt.Transition = ui.PageNone
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			rt.View(func(r *ui.Route) {
+				if r.Match("/tasks/{id}") {
+					p.View(r)
+					return
+				}
+				ui.Text("page " + r.Path())
+			})
+		})
+	}, 1240, 820)
+
+	drainUntil := func(cond func() bool) {
+		t.Helper()
+		deadline := time.After(3 * time.Second)
+		for !cond() {
+			select {
+			case fn := <-queue:
+				fn()
+				tt.Frame()
+			case <-deadline:
+				t.Fatalf("timed out waiting for workspace files, texts=%q", tt.Texts())
+			}
+		}
+	}
+
+	field := locales.TaskQueue("claude")
+	if err := tt.Click(field); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("@comp")
+	drainUntil(func() bool { return tt.HasText("composer.go") })
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if a, _ := tt.AccessNamed(field); a.Value != "@apps/desktop/composer.go " {
+		t.Fatalf("mention commit draft = %q", a.Value)
+	}
+
+	type sentCall struct {
+		body   string
+		images []acp.ContentBlockImage
+	}
+	var calls []sentCall
+	var nextErr error
+	p.sendTask = func(_ protocol.Task, body string, images []acp.ContentBlockImage, done func(error)) {
+		calls = append(calls, sentCall{body: body, images: images})
+		done(nextErr)
+	}
+
+	pngBytes := makeTaskTestPNG(t)
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	if !p.images.Has("tsk_1") {
+		t.Fatal("pasted image did not attach to tsk_1")
+	}
+
+	nextErr = errors.New("offline")
+	if err := tt.Click(locales.Send()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(calls) != 1 || len(calls[0].images) != 1 || !p.images.Has("tsk_1") {
+		t.Fatalf("failed send should keep attached image: calls=%d has=%v", len(calls), p.images.Has("tsk_1"))
+	}
+
+	nextErr = nil
+	if err := tt.Click(locales.Send()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(calls) != 2 || calls[1].body != "@apps/desktop/composer.go" || len(calls[1].images) != 1 || p.images.Has("tsk_1") {
+		t.Fatalf("successful send = %+v, has=%v", calls, p.images.Has("tsk_1"))
+	}
+
+	if err := tt.Click(field); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	if err := tt.Click(locales.Send()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(calls) != 3 || calls[2].body != "" || len(calls[2].images) != 1 || p.images.Has("tsk_1") {
+		t.Fatalf("image-only send = %+v, has=%v", calls[2], p.images.Has("tsk_1"))
+	}
+
+	if err := tt.Click(field); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Frame()
+	rt.Replace(route.Task("tsk_2"))
+	tt.Frame()
+	if !p.images.Has("tsk_1") || p.drafts["tsk_1"] == nil {
+		t.Fatal("pending image draft lost on navigation")
+	}
+
+	if err := tt.Click(locales.TaskFollowUp("reviewer")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	hitsBefore := fileHits.Load()
+	tt.Type("@")
+	if !tt.HasText(locales.FilesLspOffline()) || fileHits.Load() != hitsBefore {
+		t.Fatalf("offline task mention should show offline hint without RPC: hits=%d texts=%q", fileHits.Load(), tt.Texts())
+	}
+
+	if err := p.images.AddBytes("tsk_deleted", "stale.png", "image/png", pngBytes); err != nil {
+		t.Fatal(err)
+	}
+	rem.Disconnect()
+	p.Reset()
+	tt.Frame()
+	if p.images.Has("tsk_1") || p.images.Has("tsk_deleted") {
+		t.Fatal("Reset after Disconnect did not clear all pending images")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Fatalf("owned writes: %v", ow)
 	}
 }

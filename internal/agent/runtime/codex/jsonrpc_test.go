@@ -4,18 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"testing"
 	"time"
+
+	"github.com/austiecodes/solax/internal/agent/proc"
 )
 
 func TestPeerRoundTrip(t *testing.T) {
 	left, right := net.Pipe()
 	defer left.Close()
 	defer right.Close()
-	a := &session{peer: newPeer(left, left), log: io.Discard}
-	b := &session{peer: newPeer(right, right), log: io.Discard, kick: make(chan struct{}, 1)}
+	a := &session{peer: newPeer(left, left), log: proc.SessionDir{}.Log()}
+	b := &session{peer: newPeer(right, right), log: proc.SessionDir{}.Log(), kick: make(chan struct{}, 1)}
 	go a.readMessages()
 	go b.readMessages()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

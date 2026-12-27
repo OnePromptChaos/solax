@@ -536,6 +536,24 @@ func (msgs Messages) RuntimeModelTip(runtime string, model string, effort string
 	return Catalog.Format(msgs.locale, "runtimeModelTip", map[string]any{"runtime": runtime, "model": model, "effort": effort})
 }
 
+// RuntimeModelOnlyTip says "Runtime: {runtime}\nModel: {model}"
+// in the language the app shows.
+//
+// Tooltip of the runtime and model when the model does not support
+// reasoning effort.
+func RuntimeModelOnlyTip(runtime string, model string) string {
+	return Catalog.Say("runtimeModelOnlyTip", map[string]any{"runtime": runtime, "model": model})
+}
+
+// RuntimeModelOnlyTip says "Runtime: {runtime}\nModel: {model}"
+// in the language of msgs.
+//
+// Tooltip of the runtime and model when the model does not support
+// reasoning effort.
+func (msgs Messages) RuntimeModelOnlyTip(runtime string, model string) string {
+	return Catalog.Format(msgs.locale, "runtimeModelOnlyTip", map[string]any{"runtime": runtime, "model": model})
+}
+
 // TaskCancel says "Cancel task"
 // in the language the app shows.
 func TaskCancel() string {
@@ -8208,6 +8226,18 @@ func (msgs Messages) RuntimeEnvCount(n int) string {
 	return Catalog.Format(msgs.locale, "runtimeEnvCount", map[string]any{"n": n})
 }
 
+// RuntimeModelCount says "{n, plural, one {# model} other {# models}}"
+// in the language the app shows.
+func RuntimeModelCount(n int) string {
+	return Catalog.Say("runtimeModelCount", map[string]any{"n": n})
+}
+
+// RuntimeModelCount says "{n, plural, one {# model} other {# models}}"
+// in the language of msgs.
+func (msgs Messages) RuntimeModelCount(n int) string {
+	return Catalog.Format(msgs.locale, "runtimeModelCount", map[string]any{"n": n})
+}
+
 // RuntimeBinaryBadge says "custom binary"
 // in the language the app shows.
 func RuntimeBinaryBadge() string {
@@ -8266,4 +8296,52 @@ func RuntimeEnvErrKeyDuplicate(name string) string {
 // in the language of msgs.
 func (msgs Messages) RuntimeEnvErrKeyDuplicate(name string) string {
 	return Catalog.Format(msgs.locale, "runtimeEnvErrKeyDuplicate", map[string]any{"name": name})
+}
+
+// AttachImage says "Attach image"
+// in the language the app shows.
+//
+// Composer button that opens a file picker to attach images.
+func AttachImage() string {
+	return Catalog.Say("attachImage", nil)
+}
+
+// AttachImage says "Attach image"
+// in the language of msgs.
+//
+// Composer button that opens a file picker to attach images.
+func (msgs Messages) AttachImage() string {
+	return Catalog.Format(msgs.locale, "attachImage", nil)
+}
+
+// AttachImageTip says "Attach image (paste or drop PNG, JPEG, GIF, WebP)"
+// in the language the app shows.
+//
+// Tooltip for the composer attach image button.
+func AttachImageTip() string {
+	return Catalog.Say("attachImageTip", nil)
+}
+
+// AttachImageTip says "Attach image (paste or drop PNG, JPEG, GIF, WebP)"
+// in the language of msgs.
+//
+// Tooltip for the composer attach image button.
+func (msgs Messages) AttachImageTip() string {
+	return Catalog.Format(msgs.locale, "attachImageTip", nil)
+}
+
+// AttachImageFilter says "Images"
+// in the language the app shows.
+//
+// File filter name in the image picker dialog.
+func AttachImageFilter() string {
+	return Catalog.Say("attachImageFilter", nil)
+}
+
+// AttachImageFilter says "Images"
+// in the language of msgs.
+//
+// File filter name in the image picker dialog.
+func (msgs Messages) AttachImageFilter() string {
+	return Catalog.Format(msgs.locale, "attachImageFilter", nil)
 }

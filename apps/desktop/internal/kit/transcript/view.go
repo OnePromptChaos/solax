@@ -1,14 +1,17 @@
 package transcript
 
 import (
+	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
 	"net/url"
-	"os/exec"
 	"path/filepath"
-	"reflect"
-	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -26,10 +29,13 @@ import (
 )
 
 const (
-	stepsW = 640
-	stepsH = 240
-	fadeH  = 24
-	eventW = 600
+	stepsW                = 640
+	stepsH                = 240
+	fadeH                 = 24
+	eventW                = 600
+	transcriptThumbSide   = 360
+	transcriptPreviewSide = 1600
+	maxThumbCacheEntries  = 64
 )
 
 var fadeEnds = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
@@ -43,15 +49,27 @@ type fold struct {
 }
 
 type Viewer struct {
-	Task     func(id string) (protocol.Task, bool)
-	Run      func(id string) (protocol.Workflow, bool)
-	Open     func(loc string)
-	ReadOnly bool
+	Task       func(id string) (protocol.Task, bool)
+	Run        func(id string) (protocol.Workflow, bool)
+	Open       func(loc string)
+	RevealFile func(path string)
+	ReadOnly   bool
 
-	folds map[string]*fold
+	folds  map[string]*fold
+	thumbs *imageThumbCache
 }
 
-func (v *Viewer) Reset() { v.folds = nil }
+func (v *Viewer) Reset() {
+	v.folds = nil
+	v.thumbs = nil
+}
+
+func (v *Viewer) thumbCache() *imageThumbCache {
+	if v.thumbs == nil {
+		v.thumbs = newImageThumbCache(maxThumbCacheEntries)
+	}
+	return v.thumbs
+}
 
 func (v *Viewer) open(loc string) {
 	if v.Open != nil {
@@ -90,6 +108,13 @@ func (v *Viewer) View(blocks func() []Block, empty func()) {
 		return out
 	}, slices.Equal)
 
+	previewOpen := ui.NewSignal(false)
+	previewImg := ui.NewSignalFunc(acp.ContentBlockImage{}, imageBlockEqual)
+	onPreview := func(img acp.ContentBlockImage) {
+		previewImg.Set(img)
+		previewOpen.Set(true)
+	}
+
 	ui.Column().Key("transcript").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return len(keys.Get()) == 0 && empty != nil }, func() {
 			empty()
@@ -98,7 +123,7 @@ func (v *Viewer) View(blocks func() []Block, empty func()) {
 				blk := ui.NewMemoFunc(func() Block { return byKey.Get()[k] }, blockEqual)
 				ui.Row().Style(s.Justify(s.Center)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW)).Children(func() {
-						v.blockView(k, blk)
+						v.blockView(k, blk, onPreview)
 					})
 				})
 			}).FollowEnd().FollowAnimation(ui.Smooth).Style(
@@ -124,22 +149,18 @@ func (v *Viewer) View(blocks func() []Block, empty func()) {
 				})
 			})
 		})
+		imagePreviewDialog(previewOpen, previewImg)
 	})
 }
 
-func (v *Viewer) blockView(key string, blk *ui.Memo[Block]) {
+func (v *Viewer) blockView(key string, blk *ui.Memo[Block], onPreview func(acp.ContentBlockImage)) {
 	switch blk.Peek().kind {
 	case blockUser:
-		ui.Row().Style(s.Justify(s.End), s.Padding(0, 0, 0, 96)).Children(func() {
-			ui.Text(func() string { return blk.Get().text }).Selectable().Style(
-				theme.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.Text),
-				s.Padding(8, 14), s.Radius(16), s.Background(theme.Chip), s.MinWidth(0),
-			)
-		})
+		v.userBlockView(blk, onPreview)
 	case blockReply:
 		ui.Column().Selectable().Children(func() {
 			ui.DynamicOn(theme.BaseFontSize, func(size int) {
-				opts := markdown.Options{Theme: &markdown.Theme{FontSize: float32(size)}, LinkMenu: localFileMenu}
+				opts := markdown.Options{Theme: &markdown.Theme{FontSize: float32(size)}, LinkMenu: v.localFileMenu}
 				body := func() string { return blk.Get().text }
 				if blk.Peek().live {
 					markdown.Stream(body, func() bool { return !blk.Get().live }, &opts)
@@ -193,7 +214,7 @@ func (v *Viewer) eventView(blk *ui.Memo[Block]) {
 	info := ui.NewMemo(func() eventInfo {
 		ev := blk.Get().ev
 		out := eventInfo{
-			svg:    icon.Agent,
+			svg:    icon.Bot,
 			code:   ev.code,
 			name:   ev.name,
 			state:  ev.state,
@@ -531,11 +552,11 @@ func stepIcon(st step) *ui.SVG {
 	case protocol.ToolSubagent:
 		return icon.Sparkles
 	case protocol.ToolScript:
-		return icon.Agent
+		return icon.Bot
 	}
 	switch st.call.Kind.Or(acp.ToolKindOther) {
 	case acp.ToolKindExecute:
-		return icon.Agent
+		return icon.Bot
 	case acp.ToolKindRead:
 		return icon.Doc
 	case acp.ToolKindSearch:
@@ -658,10 +679,370 @@ func blockEqual(a, b Block) bool {
 	if a.kind != b.kind || a.key != b.key || a.text != b.text || a.live != b.live || a.warn != b.warn || a.ev != b.ev {
 		return false
 	}
+	if !slices.EqualFunc(a.images, b.images, imageBlockEqual) {
+		return false
+	}
 	return slices.EqualFunc(a.steps, b.steps, stepEqual)
 }
 
-func stepEqual(a, b step) bool { return reflect.DeepEqual(a, b) }
+func imageBlockEqual(a, b acp.ContentBlockImage) bool {
+	if a.MIMEType != b.MIMEType || a.Data != b.Data {
+		return false
+	}
+	if (a.URI == nil) != (b.URI == nil) {
+		return false
+	}
+	return a.URI == nil || *a.URI == *b.URI
+}
+
+type cachedThumb struct {
+	thumb     *ui.Bitmap
+	sizeBytes int
+}
+
+type imageThumbCache struct {
+	mu      sync.Mutex
+	maxSize int
+	entries map[[32]byte]cachedThumb
+	order   [][32]byte
+}
+
+func newImageThumbCache(maxSize int) *imageThumbCache {
+	if maxSize <= 0 {
+		maxSize = maxThumbCacheEntries
+	}
+	return &imageThumbCache{
+		maxSize: maxSize,
+		entries: make(map[[32]byte]cachedThumb, maxSize),
+	}
+}
+
+func imageCacheKey(img acp.ContentBlockImage) [32]byte {
+	h := sha256.New()
+	h.Write([]byte(img.MIMEType))
+	h.Write([]byte{0})
+	h.Write([]byte(img.Data))
+	var out [32]byte
+	h.Sum(out[:0])
+	return out
+}
+
+func (c *imageThumbCache) get(img acp.ContentBlockImage) cachedThumb {
+	key := imageCacheKey(img)
+	c.mu.Lock()
+	if entry, ok := c.entries[key]; ok {
+		c.touchLocked(key)
+		c.mu.Unlock()
+		return entry
+	}
+	c.mu.Unlock()
+
+	var decoded cachedThumb
+	if raw, err := base64.StdEncoding.DecodeString(img.Data); err == nil && len(raw) > 0 {
+		decoded.sizeBytes = len(raw)
+		if bmp, derr := ui.DecodeBitmapScaled(raw, transcriptThumbSide); derr == nil {
+			decoded.thumb = bmp
+		}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if existing, ok := c.entries[key]; ok {
+		c.touchLocked(key)
+		return existing
+	}
+	if len(c.order) >= c.maxSize {
+		evict := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, evict)
+	}
+	c.entries[key] = decoded
+	c.order = append(c.order, key)
+	return decoded
+}
+
+func (c *imageThumbCache) touchLocked(key [32]byte) {
+	if n := len(c.order); n > 0 && c.order[n-1] == key {
+		return
+	}
+	if idx := slices.Index(c.order, key); idx >= 0 {
+		c.order = append(slices.Delete(c.order, idx, idx+1), key)
+	}
+}
+
+func (v *Viewer) userBlockView(blk *ui.Memo[Block], onPreview func(acp.ContentBlockImage)) {
+	hasImages := ui.NewMemo(func() bool { return len(blk.Get().images) > 0 })
+	hasText := ui.NewMemo(func() bool { return blk.Get().text != "" })
+
+	ui.Row().Style(s.Justify(s.End), s.Padding(0, 0, 0, 96)).Children(func() {
+		ui.Column().Style(s.Align(s.End), s.Gap(8), s.MinWidth(0)).Children(func() {
+			ui.Show(hasImages.Get, func() {
+				ui.Row().Key("user-images").Style(
+					s.Gap(8), s.Wrap(true), s.Justify(s.End), s.Align(s.Center),
+				).Children(func() {
+					ui.Dynamic(func() {
+						imgs := blk.Get().images
+						single := len(imgs) == 1
+						for i, img := range imgs {
+							item := img
+							idx := i
+							cached := v.thumbCache().get(item)
+							userImageTile(idx, item, cached, single, onPreview)
+						}
+					})
+				})
+			})
+			ui.Show(hasText.Get, func() {
+				ui.Text(func() string { return blk.Get().text }).Selectable().Style(
+					theme.FontSize(13), s.LineHeight(1.5), s.TextColor(theme.Text),
+					s.Padding(8, 14), s.Radius(16), s.Background(theme.Chip), s.MinWidth(0),
+				)
+			})
+		})
+	})
+}
+
+func userImageTile(idx int, img acp.ContentBlockImage, cached cachedThumb, single bool, onPreview func(acp.ContentBlockImage)) {
+	label := imageTileLabel(idx, img)
+	tip := imageMetaLabel(img, cached.thumb, cached.sizeBytes)
+	if cached.thumb != nil {
+		w, h := userThumbBoxSize(cached.thumb, single)
+		fit := ui.Cover
+		if single {
+			fit = ui.Contain
+		}
+		btn := ui.ButtonBase().Key("user-image-"+strconv.Itoa(idx)).Label(label).Tooltip(tip).Style(
+			s.Width(w), s.Height(h), s.Radius(12), s.BorderWidth(1),
+			s.BorderColor(theme.Divider), s.Background(theme.Chip),
+			s.Overflow(s.Clip), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		)
+		if onPreview != nil {
+			btn.OnClick(func() { onPreview(img) })
+		}
+		btn.Children(func() {
+			ui.Image(cached.thumb).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
+		return
+	}
+
+	badge := imageBadgeLabel(img.MIMEType)
+	if cached.sizeBytes > 0 {
+		badge += " · " + formatImageSize(cached.sizeBytes)
+	}
+	ui.Row().Key("user-image-fallback-"+strconv.Itoa(idx)).Label(label).Tooltip(tip).Style(
+		s.Padding(8, 12), s.Gap(6), s.Align(s.Center), s.Radius(12), s.BorderWidth(1),
+		s.BorderColor(theme.Divider), s.Background(theme.Chip), s.NoShrink(true),
+	).Children(func() {
+		ui.Icon(icon.Doc).Style(s.Width(14), s.Height(14), s.TextColor(theme.TextMuted), s.NoShrink(true))
+		ui.Text(badge).Style(theme.FontSize(12), s.FontWeight(550), s.TextColor(theme.TextMuted), s.SingleLine(true))
+	})
+}
+
+type previewImageState struct {
+	img    acp.ContentBlockImage
+	bmp    *ui.Bitmap
+	rawLen int
+}
+
+func previewImageBoxBounds(vp ui.Size) (maxW, maxH float32) {
+	maxW, maxH = 860, 600
+	if vp.Width > 0 {
+		maxW = min(max(vp.Width-80, 120), 860)
+	}
+	if vp.Height > 0 {
+		maxH = min(max(vp.Height-128, 120), 600)
+	}
+	return maxW, maxH
+}
+
+func imagePreviewDialog(open *ui.Signal[bool], current *ui.Signal[acp.ContentBlockImage]) {
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if !isOpen {
+			cur := current.Peek()
+			if cur.Data != "" || cur.MIMEType != "" || cur.URI != nil {
+				current.Set(acp.ContentBlockImage{})
+			}
+		}
+	})
+	decoded := ui.NewMemoFunc(func() previewImageState {
+		img := current.Get()
+		if img.Data == "" {
+			return previewImageState{}
+		}
+		bmp, rawLen := decodePreviewImage(img)
+		return previewImageState{img: img, bmp: bmp, rawLen: rawLen}
+	}, func(a, b previewImageState) bool {
+		return imageBlockEqual(a.img, b.img) && a.bmp == b.bmp && a.rawLen == b.rawLen
+	})
+
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(theme.Overlay), s.Padding(24), s.Align(s.Center), s.Justify(s.Center))
+		vp := backdrop.Size()
+		panel.Key("image-preview-dialog").Label(locales.FilesPreview()).Style(
+			s.MaxWidth(s.Percent(100)), s.MaxHeight(s.Percent(100)), s.Padding(14), s.Gap(10),
+			s.Radius(16), s.Background(theme.Popover), theme.Floating(),
+			s.Dynamic(func() s.Attr {
+				sz := vp.Get()
+				pw, ph := float32(920), float32(700)
+				if sz.Width > 0 {
+					pw = min(max(sz.Width-48, 160), 920)
+				}
+				if sz.Height > 0 {
+					ph = min(max(sz.Height-48, 160), 700)
+				}
+				return s.Of(s.MaxWidth(pw), s.MaxHeight(ph))
+			}),
+		)
+		ui.Dynamic(func() {
+			st := decoded.Get()
+			if st.img.Data == "" {
+				return
+			}
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(imageMetaLabel(st.img, st.bmp, st.rawLen)).Style(
+					theme.FontSize(12.5), s.TextColor(theme.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				)
+				widget.IconButton(icon.Close, locales.Close(), func() { open.Set(false) })
+			})
+			if st.bmp != nil {
+				bmp := st.bmp
+				ui.Image(bmp).Fit(ui.Contain).Style(
+					s.Radius(10),
+					s.Dynamic(func() s.Attr {
+						maxW, maxH := previewImageBoxBounds(vp.Get())
+						w, h := fitImageBox(bmp, maxW, maxH)
+						return s.Of(s.Width(w), s.Height(h))
+					}),
+				)
+			} else {
+				ui.Row().Style(
+					s.Padding(24, 32), s.Gap(8), s.Align(s.Center), s.Justify(s.Center),
+					s.Radius(10), s.Background(theme.Chip),
+				).Children(func() {
+					ui.Icon(icon.Doc).Style(s.Width(18), s.Height(18), s.TextColor(theme.TextMuted))
+					ui.Text(imageBadgeLabel(st.img.MIMEType)).Style(theme.FontSize(13), s.FontWeight(550), s.TextColor(theme.Text))
+				})
+			}
+		})
+	})
+}
+
+func decodePreviewImage(img acp.ContentBlockImage) (*ui.Bitmap, int) {
+	raw, err := base64.StdEncoding.DecodeString(img.Data)
+	if err != nil || len(raw) == 0 {
+		return nil, 0
+	}
+	bmp, err := ui.DecodeBitmapScaled(raw, transcriptPreviewSide)
+	if err != nil {
+		return nil, len(raw)
+	}
+	return bmp, len(raw)
+}
+
+func userThumbBoxSize(bmp *ui.Bitmap, single bool) (float32, float32) {
+	if !single {
+		return 120, 96
+	}
+	w, h := fitImageBox(bmp, 240, 180)
+	return max(w, 64), max(h, 64)
+}
+
+func fitImageBox(bmp *ui.Bitmap, maxW, maxH float32) (float32, float32) {
+	iw, ih := bmp.Size()
+	if iw <= 0 || ih <= 0 {
+		return min(maxW, 180), min(maxH, 120)
+	}
+	w, h := float32(iw), float32(ih)
+	scale := min(maxW/w, maxH/h)
+	if scale < 1 {
+		w *= scale
+		h *= scale
+	}
+	return max(w, 1), max(h, 1)
+}
+
+func imageTileLabel(idx int, img acp.ContentBlockImage) string {
+	return fmt.Sprintf("%s %d (%s)", locales.FilesPreview(), idx+1, imageBadgeLabel(img.MIMEType))
+}
+
+func imageBadgeLabel(mime acp.MediaType) string {
+	switch strings.ToLower(strings.TrimSpace(string(mime))) {
+	case "image/png":
+		return "PNG"
+	case "image/jpeg":
+		return "JPEG"
+	case "image/gif":
+		return "GIF"
+	case "image/webp":
+		return "WEBP"
+	default:
+		return "IMAGE"
+	}
+}
+
+func imageMetaLabel(img acp.ContentBlockImage, bmp *ui.Bitmap, rawLen int) string {
+	parts := []string{imageBadgeLabel(img.MIMEType)}
+	if bmp != nil {
+		if w, h := bmp.Size(); w > 0 && h > 0 {
+			parts = append(parts, fmt.Sprintf("%d×%d", w, h))
+		}
+	}
+	if rawLen > 0 {
+		parts = append(parts, formatImageSize(rawLen))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func formatImageSize(n int) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KiB", (n+512)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+func stepEqual(a, b step) bool {
+	if a.id != b.id || a.kind != b.kind || a.text != b.text || a.status != b.status ||
+		a.took != b.took || a.placeholder != b.placeholder || !toolMetaEqual(a.meta, b.meta) {
+		return false
+	}
+	return toolCallEqual(a.call, b.call)
+}
+
+func toolMetaEqual(a, b protocol.ToolMeta) bool {
+	if a.Class != b.Class || a.Declined != b.Declined || a.Parent != b.Parent {
+		return false
+	}
+	if (a.ExitCode == nil) != (b.ExitCode == nil) {
+		return false
+	}
+	return a.ExitCode == nil || *a.ExitCode == *b.ExitCode
+}
+
+func toolCallEqual(a, b acp.SessionUpdateToolCallUpdate) bool {
+	if a.ToolCallID != b.ToolCallID || a.Name != b.Name || a.Title != b.Title || a.Kind != b.Kind || a.Status != b.Status {
+		return false
+	}
+	if !bytes.Equal(a.RawInput, b.RawInput) || !bytes.Equal(a.RawOutput, b.RawOutput) {
+		return false
+	}
+	if toolOutput(a) != toolOutput(b) {
+		return false
+	}
+	return slices.EqualFunc(fileChanges(a), fileChanges(b), diffChangeEqual)
+}
+
+func diffChangeEqual(a, b acp.DiffChange) bool {
+	if a.Tag() != b.Tag() || changedPath(a) != changedPath(b) {
+		return false
+	}
+	am, aOK := a.(acp.DiffChangeMove)
+	bm, bOK := b.(acp.DiffChangeMove)
+	return !aOK || !bOK || am.OldPath == bm.OldPath
+}
 
 func failed(st step) bool {
 	return st.status == acp.ToolCallStatusFailed || st.meta.Declined || (st.meta.ExitCode != nil && *st.meta.ExitCode != 0)
@@ -691,7 +1072,7 @@ func localLinkPath(dest string) (string, bool) {
 	return filepath.Clean(u.Path), true
 }
 
-func localFileMenu(m *ui.Menu, dest string) {
+func (v *Viewer) localFileMenu(m *ui.Menu, dest string) {
 	path, ok := localLinkPath(dest)
 	if !ok {
 		return
@@ -699,9 +1080,7 @@ func localFileMenu(m *ui.Menu, dest string) {
 	c := ui.Current()
 	m.EditItems()
 	m.Item(locales.CopyLocalPath()).OnClick(func() { c.WriteClipboard(path) })
-	if runtime.GOOS == "darwin" {
-		m.Item(locales.RevealLocalFile()).OnClick(func() {
-			go func() { _ = exec.Command("/usr/bin/open", "-R", path).Run() }()
-		})
+	if v.RevealFile != nil {
+		m.Item(locales.RevealLocalFile()).OnClick(func() { v.RevealFile(path) })
 	}
 }

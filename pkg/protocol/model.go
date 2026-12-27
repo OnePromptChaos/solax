@@ -69,6 +69,16 @@ func (s SessionStart) ConfigOptions() []acp.SessionConfigOption {
 	return ConfigOptions(s.Model, s.Effort)
 }
 
+type RuntimeModel struct {
+	Runtime        Kind
+	Model          string
+	Effort         string
+	DefaultModel   string
+	DefaultEffort  string
+	ModelOverride  bool
+	EffortOverride bool
+}
+
 type SessionConfigState struct {
 	Runtime        Kind
 	Model          string
@@ -124,6 +134,22 @@ func (c SessionConfigState) Options() []acp.SessionConfigOption {
 		selectOptionChoices(ConfigModel, "Model", acp.SessionConfigOptionCategoryModel, c.Model, modelChoices, configMeta(c.ModelOverride, c.DefaultModel)),
 		selectOptionChoices(ConfigEffort, "Effort", acp.SessionConfigOptionCategoryThoughtLevel, c.Effort, effortChoices, configMeta(c.EffortOverride, c.DefaultEffort)),
 	}
+}
+
+func DefaultModel(models []ModelInfo) (ModelInfo, bool) {
+	for _, m := range models {
+		if m.Default && m.ID != "" {
+			return m, true
+		}
+	}
+	return ModelInfo{}, false
+}
+
+func ResolveModel(models []ModelInfo, id string) (ModelInfo, bool) {
+	if strings.TrimSpace(id) == "" {
+		return DefaultModel(models)
+	}
+	return FindModel(models, id)
 }
 
 func FindModel(models []ModelInfo, id string) (ModelInfo, bool) {
@@ -196,10 +222,26 @@ func OrderEfforts(levels []string) []string {
 }
 
 func ModelEfforts(kind Kind, models []ModelInfo, modelID string) []string {
-	if m, ok := FindModel(models, modelID); ok && len(m.Efforts) > 0 {
-		return OrderEfforts(m.Efforts)
+	if m, ok := ResolveModel(models, modelID); ok {
+		if m.NoEffort {
+			return nil
+		}
+		if len(m.Efforts) > 0 {
+			return OrderEfforts(m.Efforts)
+		}
 	}
 	return kind.EffortLevels()
+}
+
+func ModelSupportsEffort(kind Kind, models []ModelInfo, modelID string) bool {
+	return len(ModelEfforts(kind, models, modelID)) > 0
+}
+
+func ModelDefaultEffort(models []ModelInfo, modelID string) string {
+	if m, ok := ResolveModel(models, modelID); ok && !m.NoEffort {
+		return strings.TrimSpace(m.DefaultEffort)
+	}
+	return ""
 }
 
 func ReconcileEffort(models []ModelInfo, modelID, effort string) (string, bool) {
@@ -207,8 +249,14 @@ func ReconcileEffort(models []ModelInfo, modelID, effort string) (string, bool) 
 	if effort == "" {
 		return "", false
 	}
-	m, ok := FindModel(models, modelID)
-	if !ok || len(m.Efforts) == 0 {
+	m, ok := ResolveModel(models, modelID)
+	if !ok {
+		return effort, false
+	}
+	if m.NoEffort {
+		return "", true
+	}
+	if len(m.Efforts) == 0 {
 		return effort, false
 	}
 	ordered := OrderEfforts(m.Efforts)

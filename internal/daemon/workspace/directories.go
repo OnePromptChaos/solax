@@ -24,7 +24,7 @@ func ListDirectories(ctx context.Context, req protocol.DirectoryRequest) (protoc
 	if err := ctx.Err(); err != nil {
 		return list, err
 	}
-	if !filepath.IsAbs(req.Path) || strings.IndexFunc(req.Path, unicode.IsControl) >= 0 || strings.Contains(req.Filter, "/") || req.Offset < 0 || req.Limit < 0 {
+	if !validAbsPath(req.Path) || strings.Contains(req.Filter, "/") || req.Offset < 0 || req.Limit < 0 {
 		return list, errs.ErrInvalid
 	}
 	limit := req.Limit
@@ -75,13 +75,6 @@ func ListDirectories(ctx context.Context, req protocol.DirectoryRequest) (protoc
 	start := min(req.Offset, len(all))
 	end := min(start+limit, len(all))
 	list.Entries = append([]protocol.DirectoryEntry{}, all[start:end]...)
-	list.Names = make([]string, 0, len(list.Entries))
-	for _, entry := range list.Entries {
-		if entry.IsDirectory {
-			list.Names = append(list.Names, entry.Name)
-		}
-	}
 	list.HasMore = end < len(all)
-	list.Truncated = list.HasMore
 	return list, nil
 }

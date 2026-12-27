@@ -7,12 +7,12 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -64,7 +64,7 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	if replay {
 		after = map[string]uint64{}
 	}
-	nodes, err := readSessionTree(ctx, c.actor.OwnerID, c.parent, id, after)
+	nodes, err := readSessionTree(ctx, c.svc, c.actor.OwnerID, c.parent, id, after)
 	if errors.Is(err, errs.ErrNotFound) {
 		var n sessionNode
 		n, err = c.draft(ctx, id)
@@ -95,17 +95,15 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 	resume := acp.ResumeSessionResponse{Meta: meta}
 	settings := nodes[0].Events
 	if !fresh && !replay && nodes[0].RuntimeID != "" {
-		for _, kind := range []string{"config_option_update", "available_commands_update"} {
-			if e, err := model.Read.LastSessionEvent(ctx, nodes[0].RuntimeID, kind); err == nil {
-				settings = append(settings, e.Event)
-			}
+		if evs, err := c.svc.SessionSettingsEvents(ctx, nodes[0].RuntimeID); err == nil {
+			settings = append(settings, evs...)
 		}
 	}
 	commands, options := currentSettings(settings)
 	if commands != nil {
 		resume.AvailableCommands = commands.AvailableCommands
 	}
-	if opts, ok, err := service.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
+	if opts, ok, err := c.svc.ACPSessionConfig(ctx, c.actor, id); err == nil && ok {
 		resume.ConfigOptions = opts
 	} else if options != nil {
 		resume.ConfigOptions = options.ConfigOptions
@@ -129,15 +127,16 @@ func (c *connection) open(ctx context.Context, id string, replay, fresh bool) (a
 }
 
 func (c *connection) draft(ctx context.Context, id string) (sessionNode, error) {
-	d, err := model.Read.GetACPDraft(ctx, c.actor.OwnerID, id)
+	row, err := c.svc.ACPDraftView(ctx, c.actor, id)
 	if err != nil {
-		return sessionNode{}, model.DBError(err)
+		return sessionNode{}, err
 	}
-	if d.ActorKind != c.actor.Kind || d.ActorSessionID != c.actor.SessionID {
-		return sessionNode{}, errs.ErrNotFound
+	d := row.AcpDraft
+	obj := protocol.ACPObject{
+		TargetKind: d.TargetKind, BotID: d.BotID, Bot: row.BotName,
+		MachineID: d.MachineID, Machine: row.MachineName, Runtime: d.Runtime, RequestedBy: string(d.ActorKind),
 	}
-	obj := protocol.ACPObject{TargetKind: d.TargetKind, BotID: d.BotID, MachineID: d.MachineID, Runtime: d.Runtime, RequestedBy: string(d.ActorKind)}
-	return project(ctx, model.Read, model.PublicSession{
+	return projectSession(model.PublicSession{
 		ID: id, RootID: id, OwnerID: d.OwnerID, Kind: d.Kind, ObjectID: d.Object,
 		ProjectID: d.ProjectID, Cwd: "/", CreatedAt: d.CreatedAt, UpdatedAt: d.CreatedAt, State: "idle",
 	}, nil, obj)
@@ -199,7 +198,7 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 				if replay {
 					continue
 				}
-				if opts, ok, err := service.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
+				if opts, ok, err := c.svc.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
 					e.Update = acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}
 				}
 			case acp.SessionUpdateUsageUpdate, acp.SessionUpdateAvailableCommandsUpdate,
@@ -243,7 +242,7 @@ func (c *connection) deliver(t *tree, nodes []sessionNode, replay bool) error {
 					return err
 				}
 			}
-			if opts, ok, err := service.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
+			if opts, ok, err := c.svc.ACPSessionConfig(c.ctx, c.actor, n.ID); err == nil && ok {
 				if err := c.update(n.ID, acp.SessionUpdateConfigOptionUpdate{ConfigOptions: opts}); err != nil {
 					return err
 				}
@@ -350,7 +349,7 @@ func (c *connection) refresh(t *tree) error {
 	for id, n := range t.nodes {
 		after[id] = n.High
 	}
-	nodes, err := loadSessionTree(c.ctx, c.actor.OwnerID, c.parent, t.id, after, t.nodes)
+	nodes, err := readSessionTree(c.ctx, c.svc, c.actor.OwnerID, c.parent, t.id, after)
 	if err != nil {
 		return err
 	}
@@ -374,7 +373,7 @@ func (c *connection) publish(ch change) error {
 	if !open {
 		return nil
 	}
-	if note, ok := ch.value.(service.SessionConfigNote); ok {
+	if note := ch.event.SessionConfig; note != nil {
 		t := c.root(note.RootID)
 		if t == nil {
 			return nil
@@ -388,27 +387,27 @@ func (c *connection) publish(ch change) error {
 		return c.update(note.SessionID, acp.SessionUpdateConfigOptionUpdate{ConfigOptions: note.ConfigOptions})
 	}
 	var id string
-	switch v := ch.value.(type) {
-	case protocol.Task:
-		id = protocol.PublicSessionID("task", v.ID)
-	case protocol.Workflow:
-		id = protocol.PublicSessionID("workflow", v.ID)
-	case service.RuntimeEvent:
+	switch {
+	case ch.event.Task != nil:
+		id = protocol.PublicSessionID("task", ch.event.Task.ID)
+	case ch.event.Workflow != nil:
+		id = protocol.PublicSessionID("workflow", ch.event.Workflow.ID)
+	case ch.event.Runtime != nil:
 		c.mu.RLock()
-		r := c.runtimes[v.SessionID]
+		r := c.runtimes[ch.event.Runtime.SessionID]
 		c.mu.RUnlock()
 		if r.root != nil {
 			return c.forward(r.root, r.id, ch)
 		}
-		id = protocol.PublicSessionID("task", v.TaskID)
+		id = protocol.PublicSessionID("task", ch.event.Runtime.TaskID)
 	default:
 		return nil
 	}
 	t := c.root(id)
 	if t == nil {
-		row, err := model.Read.GetPublicSession(c.ctx, c.actor.OwnerID, id)
+		row, err := c.svc.PublicSession(c.ctx, c.actor.OwnerID, id)
 		if err != nil {
-			if errors.Is(model.DBError(err), errs.ErrNotFound) {
+			if errors.Is(err, errs.ErrNotFound) {
 				return nil
 			}
 			return err
@@ -446,14 +445,14 @@ func (c *connection) watchRoot(root, id string, ch change, after map[string]uint
 	}
 	c.roots[root] = t
 	c.mu.Unlock()
-	nodes, err := readSessionTree(c.ctx, c.actor.OwnerID, c.parent, root, after)
+	nodes, err := readSessionTree(c.ctx, c.svc, c.actor.OwnerID, c.parent, root, after)
 	if err != nil {
 		return err
 	}
 	if err := c.deliver(t, nodes, false); err != nil {
 		return err
 	}
-	if note, ok := ch.value.(service.RuntimeEvent); ok {
+	if note := ch.event.Runtime; note != nil {
 		if e, ok := liveEvent(t.nodes[id], note.Event); ok {
 			return c.peer.NotifyAsync(acp.ClientMethodsSessionUpdate, e)
 		}
@@ -464,7 +463,7 @@ func (c *connection) watchRoot(root, id string, ch change, after map[string]uint
 func (c *connection) forward(t *tree, id string, ch change) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if note, ok := ch.value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) == protocol.ChannelLive {
+	if note := ch.event.Runtime; note != nil && protocol.ChannelOf(note.Event.Update) == protocol.ChannelLive {
 		if t.nodes[id].RuntimeID != note.SessionID {
 			if err := c.refresh(t); err != nil {
 				return err

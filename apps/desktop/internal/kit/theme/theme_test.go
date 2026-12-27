@@ -61,3 +61,20 @@ func TestVSCodeDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestFileExtColorThemeSafe(t *testing.T) {
+	dark := ForDark(true)
+	light := ForDark(false)
+	for _, fp := range []string{"/repo/main.go", "/repo/README.md", "/repo/config.json", "/repo/ci.yaml", "/repo/app.ts", "/repo/index.js"} {
+		fn := FileExtColor(fp)
+		if fn == nil {
+			t.Fatalf("expected icon color for %q", fp)
+		}
+		if fn(dark).A == 0 || fn(light).A == 0 {
+			t.Fatalf("transparent icon color for %q", fp)
+		}
+	}
+	if fn := FileExtColor("/repo/Makefile"); fn != nil {
+		t.Fatalf("expected nil tint for plain Makefile")
+	}
+}

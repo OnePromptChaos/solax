@@ -74,7 +74,6 @@ func Snapshot(now time.Time) remote.Snapshot {
 			"wfl_5":          startedRun(now),
 			"fix-until-pass": {Saved: &saved, Runs: list.Runs[:1]},
 		},
-		Chats: []protocol.Chat{{ID: "cht_main", SessionID: "ses_s"}},
 		Sessions: map[string]remote.Session{
 			"ses_s": {Events: []protocol.Event{
 				Event(1, now, protocol.UserMessage("m1", "hello")),

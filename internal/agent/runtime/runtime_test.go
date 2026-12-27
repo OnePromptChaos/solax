@@ -11,8 +11,8 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func TestAllClaudeCompatible(t *testing.T) {
-	ds, err := All("", "mycc", "/opt/tools/other-cc")
+func TestBuildClaudeCompatible(t *testing.T) {
+	ds, err := Build(Options{Runtimes: localconfig.Runtimes{ClaudeCompatible: []string{"mycc", "/opt/tools/other-cc"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,27 +29,10 @@ func TestAllClaudeCompatible(t *testing.T) {
 			t.Fatalf("kinds = %v, want %v", kinds, want)
 		}
 	}
-	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"/x/agy"}, {"mycc", "/y/mycc"}} {
-		if _, err := All("", bad...); err == nil {
-			t.Errorf("All(%q) has no error", bad)
+	for _, bad := range [][]string{{"My CC"}, {"/x/codex"}, {"pi"}, {"/x/agy"}, {"claude"}, {"/opt/real/claude"}, {"mycc", "/y/mycc"}} {
+		if _, err := Build(Options{Runtimes: localconfig.Runtimes{ClaudeCompatible: bad}}); err == nil {
+			t.Errorf("Build(%q) has no error", bad)
 		}
-	}
-}
-
-func TestAllBuiltinBinary(t *testing.T) {
-	ds, err := All("", "/opt/real/claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := len(ds); n != len(protocol.BuiltinKinds) {
-		t.Fatalf("%d runtimes, want the %d built-ins", n, len(protocol.BuiltinKinds))
-	}
-	d, err := agent.Find(ds, protocol.KindClaude)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fp := d.(interface{ Fingerprint() string }).Fingerprint(); !strings.HasPrefix(fp, "/opt/real/claude:") {
-		t.Fatalf("claude fingerprint = %q, want the configured path", fp)
 	}
 }
 
@@ -74,7 +57,7 @@ func TestBuildRuntimeOverrides(t *testing.T) {
 	ds, err := Build(Options{
 		Bypass: []string{"10.0.1.5"},
 		Runtimes: localconfig.Runtimes{
-			Config: map[string]localconfig.RuntimeConfig{
+			Config: map[string]protocol.RuntimeConfig{
 				"agy": {
 					Binary: agyBin,
 					Env: map[string]string{
@@ -123,8 +106,43 @@ func TestBuildRuntimeOverrides(t *testing.T) {
 	}
 
 	if _, err := Build(Options{Runtimes: localconfig.Runtimes{
-		Config: map[string]localconfig.RuntimeConfig{"unknown-rt": {Binary: "/bin/x"}},
+		Config: map[string]protocol.RuntimeConfig{"unknown-rt": {Binary: "/bin/x"}},
 	}}); err == nil || !strings.Contains(err.Error(), "unknown runtime") {
 		t.Fatalf("Build(unknown runtime) = %v, want unknown runtime error", err)
+	}
+}
+
+func TestBuildForkUsesClaudePlugin(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	forkBin := filepath.Join(dir, "mycc")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"" + argsFile + "\"\n"
+	if err := os.WriteFile(forkBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ds, err := Build(Options{
+		Runtimes: localconfig.Runtimes{ClaudeCompatible: []string{forkBin}},
+		Plugin:   func(k protocol.Kind) string { return "/plugins/" + string(k) },
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	fork, err := agent.Find(ds, "mycc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := fork.Start(t.Context(), agent.SessionSpec{SessionID: "ses_1", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range sess.Events() {
+	}
+	b, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "--plugin-dir /plugins/claude") {
+		t.Fatalf("fork args = %q, want --plugin-dir /plugins/claude", string(b))
 	}
 }

@@ -2,9 +2,8 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -97,6 +96,7 @@ type server struct {
 	closed     []acp.SessionID
 	stopped    []acp.SessionID
 	setup      []protocol.ACPSetup
+	setConfig  func(acp.SetSessionConfigOptionRequestID) ([]acp.SessionConfigOption, error)
 	fails      map[string]int
 	gates      map[string]chan struct{}
 	ws         chan *clienttest.Connection
@@ -182,7 +182,7 @@ func (sv *server) one(get func(r *http.Request) (any, bool)) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(v)
+		_ = json.MarshalWrite(w, v)
 	}
 }
 
@@ -364,8 +364,8 @@ func TestConnect(t *testing.T) {
 	if got := r.take(); !slices.Equal(got, []string{"ended t2 false", "synced true"}) {
 		t.Fatalf("hooks = %q", got)
 	}
-	if len(s.Chats()) != 0 || sv.count(acp.AgentMethodsSessionNew) != 0 {
-		t.Fatalf("connect created a chat: %+v", s.Chats())
+	if sv.count(acp.AgentMethodsSessionNew) != 0 {
+		t.Fatalf("connect created a session")
 	}
 
 	conn := sv.conn(t)
@@ -430,23 +430,12 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return acp.InitializeResponse{ProtocolVersion: 2}, nil
 	case acp.AgentMethodsSessionList:
 		var req acp.ListSessionsRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		var page acp.ListSessionsResponse
 		sv.with(func() {
 			page.Sessions = slices.Clone(sv.snap.roots)
-			if len(page.Sessions) == 0 {
-				for i, ch := range sv.snap.Chats {
-					id := protocol.PublicSessionID("chat", ch.ID)
-					at := ch.UpdatedAt.Format(time.RFC3339Nano)
-					info := acp.SessionInfo{SessionID: acp.SessionID(id), Cwd: "/", Title: &ch.Title, UpdatedAt: &at}
-					_ = info.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
-						Kind: "chat", ID: ch.ID, RootID: id, RuntimeID: ch.SessionID, Busy: ch.Busy, Queued: ch.Queued, Default: i == 0,
-					})
-					page.Sessions = append(page.Sessions, info)
-				}
-			}
 			if len(page.Sessions) > 1 {
 				if req.Cursor == nil {
 					cursor := acp.SessionListCursor("second")
@@ -460,7 +449,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return page, nil
 	case acp.AgentMethodsSessionNew:
 		var req acp.NewSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		setup, _, err := req.Meta.Get[protocol.ACPSetup](protocol.ACPSetupKey)
@@ -468,29 +457,19 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 			return nil, err
 		}
 		sv.with(func() { sv.setup = append(sv.setup, setup) })
-		out := acp.NewSessionResponse{SessionID: "chat/c_new"}
-		if setup.Kind == "workflow" {
-			out.SessionID = "workflow/w_new"
-		} else if setup.Kind == "task" {
+		out := acp.NewSessionResponse{SessionID: "workflow/w_new"}
+		if setup.Kind == "task" {
 			sv.with(func() {
 				out.SessionID = acp.SessionID("root-" + sv.taskReply.ID)
 				_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{
 					Kind: "task", ID: sv.taskReply.ID, RootID: string(out.SessionID), ProjectID: setup.Project,
 				})
 			})
-		} else {
-			ch := protocol.Chat{ID: "c_new", SessionID: "ses_new"}
-			if setup.Default {
-				ch = protocol.Chat{ID: "c_default", SessionID: "ses_s"}
-				out.SessionID = "chat/c_default"
-			}
-			_ = out.Meta.Set(protocol.ACPObjectKey, protocol.ACPObject{Kind: "chat", ID: ch.ID, RootID: string(out.SessionID), RuntimeID: ch.SessionID, Default: setup.Default})
-			_ = out.Meta.Set(protocol.ACPResultKey, protocol.ACPResult{Chat: &ch})
 		}
 		return out, nil
 	case acp.AgentMethodsSessionResume:
 		var req acp.ResumeSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		if req.ReplayFrom == nil || req.ReplayFrom.Tag() != "start" {
@@ -513,7 +492,7 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return acp.ResumeSessionResponse{}, nil
 	case acp.AgentMethodsSessionPrompt:
 		var req acp.PromptRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		var drop bool
@@ -537,11 +516,26 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 		return out, nil
 	case acp.AgentMethodsSessionClose:
 		var req acp.CloseSessionRequest
-		if err := jsonv2.Unmarshal(raw, &req); err != nil {
+		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
 		sv.with(func() { sv.closed = append(sv.closed, req.SessionID) })
 		return acp.CloseSessionResponse{}, nil
+	case acp.AgentMethodsSessionSetConfigOption:
+		var req acp.SetSessionConfigOptionRequestID
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		var fn func(acp.SetSessionConfigOptionRequestID) ([]acp.SessionConfigOption, error)
+		sv.with(func() { fn = sv.setConfig })
+		if fn == nil {
+			return acp.SetSessionConfigOptionResponse{}, nil
+		}
+		opts, err := fn(req)
+		if err != nil {
+			return nil, err
+		}
+		return acp.SetSessionConfigOptionResponse{ConfigOptions: opts}, nil
 	}
 	return nil, fmt.Errorf("unexpected method %s", method)
 }
@@ -549,10 +543,28 @@ func (sv *server) call(ctx context.Context, conn *clienttest.Connection, method 
 func (sv *server) note(method string, raw jsontext.Value) error {
 	if method == acp.AgentMethodsSessionCancel {
 		var note acp.CancelSessionNotification
-		if err := jsonv2.Unmarshal(raw, &note); err != nil {
+		if err := json.Unmarshal(raw, &note); err != nil {
 			return err
 		}
 		sv.with(func() { sv.stopped = append(sv.stopped, note.SessionID) })
 	}
 	return nil
+}
+
+func TestLiveTopicDoesNotWakeStructuralSubscribers(t *testing.T) {
+	s := New(func(fn func()) { fn() })
+	var structural, live int
+	unsubStruct := s.Subscribe(func() { structural++ })
+	defer unsubStruct()
+	unsubLive := s.Live().Subscribe(func() { live++ })
+	defer unsubLive()
+
+	s.notifyLive()
+	if structural != 0 || live != 1 {
+		t.Fatalf("after notifyLive: structural=%d live=%d, want 0 and 1", structural, live)
+	}
+	s.notify()
+	if structural != 1 || live != 2 {
+		t.Fatalf("after notify: structural=%d live=%d, want 1 and 2", structural, live)
+	}
 }

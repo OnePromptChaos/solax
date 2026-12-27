@@ -65,8 +65,6 @@ func Compile(ctx context.Context, name, src string, lim Limits) (*Module, error)
 	return &Module{mod: m}, nil
 }
 
-func (m *Module) Exports() []string { return m.mod.Exports() }
-
 func Link(entry *Module, deps map[string]*Module) (*Module, error) {
 	m, err := moejs.Link(entry.mod, func(ref moejs.Referrer, spec string) (*moejs.Module, error) {
 		if ref != moejs.Referrer(entry.mod) {

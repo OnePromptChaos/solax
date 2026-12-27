@@ -16,7 +16,7 @@ func TestAction(t *testing.T) {
 }
 
 func TestRuntime(t *testing.T) {
-	if Runtime(protocol.KindClaude) != Claude || Runtime(protocol.KindCodex) != Codex || Runtime(protocol.KindPi) != Pi || Runtime(protocol.KindAgy) != Agy || Agy == Agent {
+	if Runtime(protocol.KindClaude) != Claude || Runtime(protocol.KindCodex) != Codex || Runtime(protocol.KindPi) != Pi || Runtime(protocol.KindAgy) != Agy || Agy == Bot {
 		t.Fatal("a builtin runtime has the wrong icon")
 	}
 	if Runtime("claude-fork") != Bot {

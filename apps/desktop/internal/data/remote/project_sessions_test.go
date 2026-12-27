@@ -107,22 +107,22 @@ func TestProjectSessionsExcludeChildrenAndArchives(t *testing.T) {
 		{ID: "c", RequestedBy: "human", ProjectID: "other", UpdatedAt: now.Add(time.Minute)},
 		{ID: "d", RequestedBy: "delegate", ParentSessionID: "task/a", ProjectID: "p"},
 		{ID: "e", RequestedBy: "workflow", WorkflowID: "w", ProjectID: "p"},
-		{ID: "f", RequestedBy: "super", ChatID: "chat", ProjectID: "p"},
+		{ID: "f", RequestedBy: "delegate", ProjectID: "p"},
 		{ID: "g", RequestedBy: "workflow", WorkflowID: "old", ProjectID: "p"},
 		{ID: "h", RequestedBy: "human", ProjectID: "p"},
 		{ID: "i", RequestedBy: "human", ProjectID: "p"},
 		{ID: "j", RequestedBy: "human"},
-		{ID: "k", RequestedBy: "super", ParentSessionID: "task/a", ProjectID: "p"},
-		{ID: "l", RequestedBy: "super", ParentSessionID: "chat/c", ProjectID: "p"},
+		{ID: "k", RequestedBy: "delegate", ParentSessionID: "task/a", ProjectID: "p"},
 	}
 	archived := listedSession(t, tasks[7], "archive")
 	archived.Archived = new(true)
 	s.Seed(Snapshot{
 		Tasks: tasks, Projects: []protocol.Project{{ID: "p", Name: "app"}},
-		Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{{ID: "w"}, {ID: "old", ChatID: "chat"}}},
+		Workflows: protocol.WorkflowList{Runs: []protocol.Workflow{{ID: "w"}, {ID: "old"}}},
 		roots:     []acp.SessionInfo{archived},
 	})
 	s.data.bind("read-only", protocol.ACPObject{ID: "i", Kind: "task", RootID: "read-only", ReadOnly: true})
+	s.data.bind("workflow/old", protocol.ACPObject{ID: "old", Kind: "workflow", RootID: "workflow/old", ReadOnly: true})
 	for projectID, want := range map[string][]string{"": {"c", "b", "a"}, "p": {"b", "a"}, "other": {"c"}, "missing": nil} {
 		var ids []string
 		for _, j := range s.ProjectSessions(projectID) {

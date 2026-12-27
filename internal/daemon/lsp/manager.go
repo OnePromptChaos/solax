@@ -52,7 +52,7 @@ type pendingClient struct {
 }
 
 type Manager struct {
-	cfg             Config
+	cfg             config
 	diagWaitTimeout time.Duration
 	log             *slog.Logger
 	lookPath        func(string) (string, error)
@@ -106,7 +106,7 @@ func NewManager(opts Options) *Manager {
 	return m
 }
 
-func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+func (m *Manager) locations(ctx context.Context, req protocol.LSPPositionRequest, call func(*client) ([]protocol.LSPLocation, error)) (protocol.LSPLocationsResult, error) {
 	if err := validatePositionRequest(req); err != nil {
 		return protocol.LSPLocationsResult{}, err
 	}
@@ -114,7 +114,7 @@ func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionReques
 	err := m.withResolvedClient(ctx, req.Path,
 		func(lang string) { out = protocol.LSPLocationsResult{Available: false, Language: lang} },
 		func(c *client, lang, server string) error {
-			locs, err := c.Definition(ctx, req.Path, req.Line, req.Character)
+			locs, err := call(c)
 			if err != nil {
 				return err
 			}
@@ -129,56 +129,24 @@ func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionReques
 		},
 	)
 	return out, err
+}
+
+func (m *Manager) Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return m.locations(ctx, req, func(c *client) ([]protocol.LSPLocation, error) {
+		return c.Definition(ctx, req.Path, req.Line, req.Character)
+	})
 }
 
 func (m *Manager) References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	if err := validatePositionRequest(req); err != nil {
-		return protocol.LSPLocationsResult{}, err
-	}
-	var out protocol.LSPLocationsResult
-	err := m.withResolvedClient(ctx, req.Path,
-		func(lang string) { out = protocol.LSPLocationsResult{Available: false, Language: lang} },
-		func(c *client, lang, server string) error {
-			locs, err := c.References(ctx, req.Path, req.Line, req.Character, req.IncludeDeclaration)
-			if err != nil {
-				return err
-			}
-			populateLocationPreviews(locs)
-			out = protocol.LSPLocationsResult{
-				Available: true,
-				Language:  lang,
-				Server:    server,
-				Locations: locs,
-			}
-			return nil
-		},
-	)
-	return out, err
+	return m.locations(ctx, req, func(c *client) ([]protocol.LSPLocation, error) {
+		return c.References(ctx, req.Path, req.Line, req.Character, req.IncludeDeclaration)
+	})
 }
 
 func (m *Manager) Implementation(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	if err := validatePositionRequest(req); err != nil {
-		return protocol.LSPLocationsResult{}, err
-	}
-	var out protocol.LSPLocationsResult
-	err := m.withResolvedClient(ctx, req.Path,
-		func(lang string) { out = protocol.LSPLocationsResult{Available: false, Language: lang} },
-		func(c *client, lang, server string) error {
-			locs, err := c.Implementation(ctx, req.Path, req.Line, req.Character)
-			if err != nil {
-				return err
-			}
-			populateLocationPreviews(locs)
-			out = protocol.LSPLocationsResult{
-				Available: true,
-				Language:  lang,
-				Server:    server,
-				Locations: locs,
-			}
-			return nil
-		},
-	)
-	return out, err
+	return m.locations(ctx, req, func(c *client) ([]protocol.LSPLocation, error) {
+		return c.Implementation(ctx, req.Path, req.Line, req.Character)
+	})
 }
 
 func (m *Manager) Hover(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
@@ -254,7 +222,7 @@ func (m *Manager) Diagnostics(ctx context.Context, req protocol.LSPDocumentReque
 	return out, err
 }
 
-func (m *Manager) ActiveCount() int {
+func (m *Manager) activeCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.clients)
@@ -313,12 +281,12 @@ func (m *Manager) withResolvedClient(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	srvCfg, ok := m.cfg.ServerForPath(path)
+	srvCfg, ok := m.cfg.serverForPath(path)
 	if !ok {
 		onUnavailable("")
 		return nil
 	}
-	binPath, args, serverName, ok := srvCfg.ResolveCommand(m.lookPath)
+	binPath, args, serverName, ok := srvCfg.resolveCommand(m.lookPath)
 	if !ok {
 		onUnavailable(srvCfg.Language)
 		return nil

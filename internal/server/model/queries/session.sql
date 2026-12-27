@@ -19,9 +19,6 @@ SELECT * FROM sessions WHERE machine_id = ? ORDER BY id;
 INSERT INTO session_events (session_id, seq, type, payload) VALUES (?, ?, ?, ?)
 ON CONFLICT (session_id, seq) DO NOTHING;
 
--- name: ListSessionEvents :many
-SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?;
-
 -- name: LastSessionEvent :one
 SELECT payload FROM session_events WHERE session_id = ? AND type = ? ORDER BY seq DESC LIMIT 1;
 

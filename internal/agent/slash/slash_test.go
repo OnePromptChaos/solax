@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
@@ -21,7 +20,7 @@ func TestDispatchAliasFallbackAndUnsupported(t *testing.T) {
 	}
 	var gotCall Call
 	var seen []string
-	em := proc.NewEmitter("ses_1")
+	em := agent.NewEmitter("ses_1")
 	defer em.Close()
 
 	rt := Router{

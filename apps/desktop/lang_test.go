@@ -107,7 +107,6 @@ func TestPopulatedPagesInChinese(t *testing.T) {
 		want  []string
 	}{
 		{"home", func(cn *connector) { cn.sh.Replace(route.Home) }, "", []string{"Solax", "新建会话", "添加项目", "前往设置审批"}},
-		{"archive", func(cn *connector) { cn.sh.Replace(route.ChatPath("cht_main")) }, "", []string{"已归档 · 只读", "新建会话"}},
 		{"task", func(cn *connector) { cn.sh.Replace(route.Task("tsk_1")) }, "", []string{"停止", "需要你处理", "等你回答", "详情", text.Tip("关闭面板", "panel.toggle"), "加宽面板"}},
 		{"bots", func(cn *connector) { cn.sh.Replace(route.Bots) }, "", []string{"新建 Bot", "模型", "运行中", "reviewer"}},
 		{"bot", func(cn *connector) { cn.sh.Replace(route.Bot("b1")) }, "", []string{"在线", "当前", "并发上限", "运行时默认值", "描述", "指令", "删除 coder"}},

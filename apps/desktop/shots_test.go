@@ -45,8 +45,7 @@ func TestShots(t *testing.T) {
 			"settings-workflows": func(cn *connector) {
 				cn.sh.Open(route.SettingsSection(route.SettingsWorkflows))
 			},
-			"settings-archive": func(cn *connector) { cn.sh.Open(route.SettingsSection(route.SettingsArchive)) },
-			"settings-search":  func(cn *connector) { cn.sh.Open(route.Settings) },
+			"settings-search": func(cn *connector) { cn.sh.Open(route.Settings) },
 			"workbench-tabs": func(cn *connector) {
 				cn.sh.OpenSession("tsk_3")
 				cn.sh.Open(route.SettingsSection(route.SettingsMachines))

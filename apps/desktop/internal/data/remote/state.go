@@ -3,9 +3,9 @@ package remote
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
+	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -32,9 +32,26 @@ type Conn struct {
 	Err    error
 }
 
-type subscription struct {
-	id uint64
-	fn func()
+type liveTopic struct {
+	s *State
+}
+
+func (l liveTopic) Subscribe(fn func()) func() {
+	if l.s == nil {
+		return func() {}
+	}
+	return l.s.liveSubs.Subscribe(fn)
+}
+
+type filesTopic struct {
+	s *State
+}
+
+func (f filesTopic) Subscribe(fn func()) func() {
+	if f.s == nil {
+		return func() {}
+	}
+	return f.s.filesSubs.Subscribe(fn)
 }
 
 type State struct {
@@ -54,8 +71,9 @@ type State struct {
 	drop        context.CancelFunc
 	conn        Conn
 	data        data
-	nextSub     uint64
-	subs        []subscription
+	subs        local.Subs
+	liveSubs    local.Subs
+	filesSubs   local.Subs
 	liveTimer   *time.Timer
 	livePending bool
 	lastLive    time.Time
@@ -67,33 +85,36 @@ type data struct {
 	syncing bool
 	held    []func()
 
-	objects      map[string]protocol.ACPObject
-	ids          map[objectKey]string
-	cwds         map[string]acp.AbsolutePath
-	chats        []protocol.Chat
-	tasks        []protocol.Task
-	projectRoots map[string]protocol.Task
-	extra        map[string]*entry[protocol.Task]
-	bots         []protocol.Bot
-	projects     []protocol.Project
-	machines     []protocol.Machine
-	workflows    protocol.WorkflowList
-	items        map[string]*entry[protocol.WorkflowItem]
-	sessions     map[string]*session
-	drafts       map[string]*submission
-	tick         uint64
+	objects              map[string]protocol.ACPObject
+	ids                  map[objectKey]string
+	cwds                 map[string]acp.AbsolutePath
+	tasks                []protocol.Task
+	projectRoots         map[string]protocol.Task
+	extra                map[string]*entry[protocol.Task]
+	bots                 []protocol.Bot
+	projects             []protocol.Project
+	machines             []protocol.Machine
+	workflows            protocol.WorkflowList
+	items                map[string]*entry[protocol.WorkflowItem]
+	sessions             map[string]*session
+	drafts               map[string]*submission
+	workspaceFileRoots   map[workspaceRootKey]*workspaceRootCache
+	workspaceFileQueries map[workspaceQueryKey]*workspaceQueryCache
+	tick                 uint64
 }
 
 func newData() data {
 	return data{
-		objects:      map[string]protocol.ACPObject{},
-		cwds:         map[string]acp.AbsolutePath{},
-		drafts:       map[string]*submission{},
-		ids:          map[objectKey]string{},
-		extra:        map[string]*entry[protocol.Task]{},
-		projectRoots: map[string]protocol.Task{},
-		items:        map[string]*entry[protocol.WorkflowItem]{},
-		sessions:     map[string]*session{},
+		objects:              map[string]protocol.ACPObject{},
+		cwds:                 map[string]acp.AbsolutePath{},
+		drafts:               map[string]*submission{},
+		ids:                  map[objectKey]string{},
+		extra:                map[string]*entry[protocol.Task]{},
+		projectRoots:         map[string]protocol.Task{},
+		items:                map[string]*entry[protocol.WorkflowItem]{},
+		sessions:             map[string]*session{},
+		workspaceFileRoots:   map[workspaceRootKey]*workspaceRootCache{},
+		workspaceFileQueries: map[workspaceQueryKey]*workspaceQueryCache{},
 	}
 }
 
@@ -101,17 +122,13 @@ func New(post func(func())) *State {
 	return &State{post: post, conn: Conn{State: Disconnected}, data: newData()}
 }
 
-func (s *State) Subscribe(fn func()) func() {
-	if fn == nil {
-		return func() {}
-	}
-	s.nextSub++
-	id := s.nextSub
-	s.subs = append(s.subs, subscription{id: id, fn: fn})
-	return func() {
-		s.subs = slices.DeleteFunc(s.subs, func(sub subscription) bool { return sub.id == id })
-	}
-}
+func (s *State) Subscribe(fn func()) func() { return s.subs.Subscribe(fn) }
+
+func (s *State) Live() liveTopic { return liveTopic{s: s} }
+
+func (s *State) Files() filesTopic { return filesTopic{s: s} }
+
+func (s *State) notifyFiles() { s.filesSubs.Notify() }
 
 const liveNotifyInterval = 24 * time.Millisecond
 
@@ -121,23 +138,18 @@ func (s *State) notify() {
 		s.liveTimer = nil
 	}
 	s.livePending = false
-	if len(s.subs) == 0 {
-		return
-	}
-	subs := slices.Clone(s.subs)
-	for _, sub := range subs {
-		sub.fn()
-	}
+	s.subs.Notify()
+	s.liveSubs.Notify()
 }
 
 func (s *State) notifyLive() {
-	if len(s.subs) == 0 {
+	if !s.liveSubs.Has() {
 		return
 	}
 	now := time.Now()
 	if !s.livePending && now.Sub(s.lastLive) >= liveNotifyInterval {
 		s.lastLive = now
-		s.notify()
+		s.liveSubs.Notify()
 		return
 	}
 	if s.livePending {
@@ -151,8 +163,10 @@ func (s *State) notifyLive() {
 			if !s.livePending {
 				return
 			}
+			s.livePending = false
+			s.liveTimer = nil
 			s.lastLive = time.Now()
-			s.notify()
+			s.liveSubs.Notify()
 		})
 	})
 }
@@ -185,6 +199,7 @@ func (s *State) reset(c Conn) {
 	}
 	s.unlink()
 	s.client, s.ctx, s.cancel, s.drop = nil, nil, nil, nil
+	s.data.stopWorkspaceFileTimers()
 	c.ID = s.conn.ID + 1
 	s.conn = c
 	s.data = newData()
@@ -250,7 +265,7 @@ func (s *State) doWithError(link *connection, reportError bool, work func(contex
 			if done != nil {
 				done(err)
 			}
-			if !stale {
+			if !stale && reportError {
 				s.notify()
 			}
 		})

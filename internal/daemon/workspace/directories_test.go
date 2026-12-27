@@ -30,12 +30,19 @@ func TestListDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	names := func(entries []protocol.DirectoryEntry) []string {
+		out := make([]string, len(entries))
+		for i, e := range entries {
+			out[i] = e.Name
+		}
+		return out
+	}
 	list, err := ListDirectories(context.Background(), protocol.DirectoryRequest{Path: root, Filter: "ALP"})
-	if err != nil || list.Truncated || list.HasMore || !slices.Equal(list.Names, []string{"alpha", "alphabet"}) || len(list.Entries) != 2 || !list.Entries[0].IsDirectory {
+	if err != nil || list.HasMore || !slices.Equal(names(list.Entries), []string{"alpha", "alphabet"}) || !list.Entries[0].IsDirectory {
 		t.Fatalf("list = %+v, err %v", list, err)
 	}
 	list, err = ListDirectories(context.Background(), protocol.DirectoryRequest{Path: root})
-	if err != nil || !slices.Equal(list.Names, []string{"Beta", "alpha", "alphabet", "linked"}) || len(list.Entries) != 4 {
+	if err != nil || !slices.Equal(names(list.Entries), []string{"Beta", "alpha", "alphabet", "linked"}) {
 		t.Fatalf("all = %+v, err %v", list, err)
 	}
 	list, err = ListDirectories(context.Background(), protocol.DirectoryRequest{Path: root, IncludeFiles: true, Limit: 2, Offset: 1})
@@ -73,8 +80,8 @@ func TestListDirectoriesDefaultLimit(t *testing.T) {
 		}
 	}
 	list, err := ListDirectories(context.Background(), protocol.DirectoryRequest{Path: root})
-	if err != nil || len(list.Entries) != 500 || !list.HasMore || !list.Truncated {
-		t.Fatalf("first page = entries %d, has_more %v, truncated %v, err %v", len(list.Entries), list.HasMore, list.Truncated, err)
+	if err != nil || len(list.Entries) != 500 || !list.HasMore {
+		t.Fatalf("first page = entries %d, has_more %v, err %v", len(list.Entries), list.HasMore, err)
 	}
 	list, err = ListDirectories(context.Background(), protocol.DirectoryRequest{Path: root, Offset: 500})
 	if err != nil || len(list.Entries) != 1 || list.HasMore {

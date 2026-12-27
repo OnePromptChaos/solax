@@ -46,7 +46,6 @@ var (
 	Tasks       = load("f7-list-bullet-indent")
 	Workflow    = load("f7-flowchart")
 	Bot         = load("meteor-terminal")
-	Agent       = Bot
 	Machine     = load("f7-desktopcomputer")
 	Plus        = load("f7-plus")
 	Minus       = load("f7-minus")
@@ -65,6 +64,7 @@ var (
 
 	Thought   = load("f7-lightbulb")
 	Doc       = load("f7-doc")
+	Image     = load("image")
 	Copy      = load("f7-doc-on-doc")
 	Pencil    = load("f7-pencil")
 	Globe     = load("f7-globe")
@@ -105,5 +105,5 @@ func Runtime(k protocol.Kind) *ui.SVG {
 	if svg, ok := byRuntime[k]; ok {
 		return svg
 	}
-	return Agent
+	return Bot
 }

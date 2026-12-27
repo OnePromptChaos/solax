@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"strings"
-	"time"
 
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
@@ -223,24 +221,6 @@ func (s *State) update(e protocol.Event) {
 		}
 		if obj.Kind == "task" {
 			d.updateProjectTask(obj, u)
-		}
-		if obj.Kind == "chat" {
-			for i := range d.chats {
-				ch := &d.chats[i]
-				if ch.ID != obj.ID {
-					continue
-				}
-				if !u.Title.IsZero() {
-					if title := strings.TrimSpace(u.Title.Or("")); title != "" {
-						ch.Title = title
-					}
-				}
-				if !u.UpdatedAt.IsZero() {
-					ch.UpdatedAt, _ = time.Parse(time.RFC3339Nano, u.UpdatedAt.Or(""))
-				}
-				s.normalizeChats()
-				break
-			}
 		}
 	}
 	if a.replay == nil {

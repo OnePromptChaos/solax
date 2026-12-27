@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -128,7 +129,7 @@ type TaskAccess struct {
 }
 
 func userTaskRoot(j protocol.Task) bool {
-	return j.ParentSessionID == "" && j.ChatID == "" && j.WorkflowID == "" &&
+	return j.ParentSessionID == "" && j.WorkflowID == "" &&
 		(j.RequestedBy == "human" || j.RequestedBy == "")
 }
 
@@ -146,8 +147,8 @@ func (s *State) taskRoot(j protocol.Task) string {
 		}
 		return ""
 	}
-	if parent := s.parentSession(j.ParentSessionID, j.ChatID); parent != "" {
-		return parent
+	if j.ParentSessionID != "" {
+		return j.ParentSessionID
 	}
 	return id
 }
@@ -165,10 +166,7 @@ func (s *State) TaskAccess(j protocol.Task) TaskAccess {
 		}
 		return TaskAccess{CanPrompt: true, CanStop: true, CanClose: true}
 	}
-	parent := obj.ParentID
-	if parent == "" {
-		parent = s.parentSession(j.ParentSessionID, j.ChatID)
-	}
+	parent := cmp.Or(obj.ParentID, j.ParentSessionID)
 	if parent != root || s.readOnlySession(root) {
 		return TaskAccess{}
 	}

@@ -10,6 +10,7 @@ import (
 
 type Runtime interface {
 	Kind() protocol.Kind
+	Fingerprint() string
 	Probe(ctx context.Context) (Probe, error)
 	Start(ctx context.Context, spec SessionSpec) (Session, error)
 }
@@ -18,6 +19,7 @@ type Session interface {
 	Ref() protocol.SessionRef
 	Caps() protocol.Caps
 	Send(ctx context.Context, in protocol.Input) (Accepted, error)
+	SetConfig(ctx context.Context, configID, value string) (SessionConfig, error)
 	Events() <-chan protocol.Event
 	Emitted() uint64
 	Close(ctx context.Context) error
@@ -28,10 +30,6 @@ type SessionConfig struct {
 	Effort string
 }
 
-type Configurable interface {
-	SetConfig(ctx context.Context, configID, value string) (SessionConfig, error)
-}
-
 type SessionSpec struct {
 	SessionID    string
 	Resume       *protocol.SessionRef
@@ -40,15 +38,7 @@ type SessionSpec struct {
 	Effort       string
 	Instructions string
 	Env          map[string]string
-	Tools        ToolPolicy
-	Extensions   []string
-	Plugin       string
 	Options      map[string]any
-}
-
-type ToolPolicy struct {
-	Allow []string
-	Deny  []string
 }
 
 type Probe struct {
@@ -61,7 +51,6 @@ type Probe struct {
 }
 
 type Accepted struct {
-	Emulated  bool
 	Duplicate bool
 	Handled   bool
 }
@@ -80,11 +69,4 @@ func (s SessionSpec) Option(key, def string) string {
 		return v
 	}
 	return def
-}
-
-func (s SessionSpec) EffortValue() string {
-	if s.Effort != "" {
-		return s.Effort
-	}
-	return s.Option("effort", "")
 }

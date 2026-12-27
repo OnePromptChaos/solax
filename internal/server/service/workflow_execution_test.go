@@ -16,18 +16,18 @@ func TestWorkflowActorCannotBypassStepClaims(t *testing.T) {
 	e := newEnv(t)
 	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 	generation := e.workflow(t, "run")
-	w, err := model.Read.GetWorkflow(ctx, "run")
+	w, err := e.store.Read.GetWorkflow(ctx, "run")
 	is(t, err, nil)
 	actor := service.WorkflowActor(w)
-	_, err = dispatchTask(ctx, actor, "coder", "", "Run tests")
+	_, err = e.dispatchTask(ctx, actor, "coder", "", "Run tests")
 	is(t, err, errs.ErrForbidden)
 	st := model.WorkflowStep{WorkflowID: w.ID, Key: "task", Seq: 1, Kind: "task"}
-	is(t, service.StartTaskStep(ctx, generation, st, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), nil)
-	st, err = model.Read.GetStep(ctx, w.ID, st.Key)
+	is(t, e.svc.StartTaskStep(ctx, generation, st, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), nil)
+	st, err = e.store.Read.GetStep(ctx, w.ID, st.Key)
 	is(t, err, nil)
-	_, err = promptTask(ctx, actor, st.TargetID, "again", protocol.ModeFollowUp)
+	_, err = e.promptTask(ctx, actor, st.TargetID, "again", protocol.ModeFollowUp)
 	is(t, err, errs.ErrForbidden)
-	err = service.CloseACPRuntime(ctx, actor, protocol.PublicSessionID("task", st.TargetID))
+	err = e.svc.CloseACPRuntime(ctx, actor, protocol.PublicSessionID("task", st.TargetID))
 	is(t, err, errs.ErrForbidden)
 }
 
@@ -45,15 +45,15 @@ func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 		WorkflowID: "run", Key: "read", Kind: "bots", Seq: 3,
 		State: model.StepDone, OutputJSON: "[]",
 	}
-	is(t, service.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Proceed?"}), nil)
-	is(t, service.RecordStep(ctx, old, timer), nil)
-	is(t, service.RecordStep(ctx, old, read), nil)
-	is(t, service.WorkflowLog(ctx, old, "run", 1, "first"), nil)
+	is(t, e.svc.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Proceed?"}), nil)
+	is(t, e.svc.RecordStep(ctx, old, timer), nil)
+	is(t, e.svc.RecordStep(ctx, old, read), nil)
+	is(t, e.svc.WorkflowLog(ctx, old, "run", 1, "first"), nil)
 
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			_, err := service.BeginExecution(ctx, "run", old)
+			_, err := e.svc.BeginExecution(ctx, "run", old)
 			results <- err
 		}()
 	}
@@ -66,21 +66,21 @@ func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 	current := old + 1
 
 	task := model.WorkflowStep{WorkflowID: "run", Key: "task", Kind: "task", Seq: 4}
-	is(t, service.StartTaskStep(ctx, old, task, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), service.ErrStaleExecution)
+	is(t, e.svc.StartTaskStep(ctx, old, task, service.TaskCall{Target: service.TaskTarget{Bot: "coder"}, Text: "Run tests"}), service.ErrStaleExecution)
 	q.Key, q.Seq = "other", 5
-	is(t, service.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Another?"}), service.ErrStaleExecution)
+	is(t, e.svc.StepAsk(ctx, old, q, protocol.WorkflowQuestion{Prompt: "Another?"}), service.ErrStaleExecution)
 	read.Key, read.Seq = "new", 6
-	is(t, service.RecordStep(ctx, old, read), service.ErrStaleExecution)
-	is(t, service.CompleteSleep(ctx, old, timer), service.ErrStaleExecution)
-	_, err := service.ReleaseStep(ctx, old, "run", "read")
+	is(t, e.svc.RecordStep(ctx, old, read), service.ErrStaleExecution)
+	is(t, e.svc.CompleteSleep(ctx, old, timer), service.ErrStaleExecution)
+	_, err := e.svc.ReleaseStep(ctx, old, "run", "read")
 	is(t, err, service.ErrStaleExecution)
-	is(t, service.WorkflowLog(ctx, old, "run", 2, "late"), service.ErrStaleExecution)
-	is(t, service.FinishWorkflow(ctx, old, "run", json.RawMessage("false"), nil), service.ErrStaleExecution)
+	is(t, e.svc.WorkflowLog(ctx, old, "run", 2, "late"), service.ErrStaleExecution)
+	is(t, e.svc.FinishWorkflow(ctx, old, "run", json.RawMessage("false"), nil), service.ErrStaleExecution)
 
-	if tasks, err := model.Read.ListWorkflowTasks(ctx, "run"); err != nil || len(tasks) != 0 {
+	if tasks, err := e.store.Read.ListWorkflowTasks(ctx, "run"); err != nil || len(tasks) != 0 {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	w, steps, err := service.WorkflowRun(ctx, e.human, "run")
+	w, steps, err := e.svc.WorkflowRun(ctx, e.human, "run")
 	if err != nil || w.State != model.WorkflowWaiting || w.Generation != current || w.Logs != "first" || w.LogSeq != 1 || w.Result != "" {
 		t.Fatalf("replacement = %+v, %v", w, err)
 	}
@@ -88,16 +88,16 @@ func TestWorkflowReplacementRejectsStaleWrites(t *testing.T) {
 		t.Fatalf("steps = %+v", steps)
 	}
 
-	_, err = service.AnswerWorkflow(ctx, e.human, "run", protocol.AnswerRequest{StepKey: "ask", Text: "yes"})
+	_, err = e.svc.AnswerWorkflow(ctx, e.human, "run", protocol.AnswerRequest{StepKey: "ask", Text: "yes"})
 	is(t, err, nil)
-	is(t, service.CompleteSleep(ctx, current, timer), nil)
-	is(t, service.WorkflowLog(ctx, current, "run", 1, "duplicate"), nil)
-	is(t, service.WorkflowLog(ctx, current, "run", 2, "second"), nil)
-	is(t, service.FinishWorkflow(ctx, current, "run", json.RawMessage("true"), nil), nil)
-	is(t, service.FinishWorkflow(ctx, current, "run", nil, service.ErrWorkflowTimeout), service.ErrStaleExecution)
-	_, err = service.BeginExecution(ctx, "run", current)
+	is(t, e.svc.CompleteSleep(ctx, current, timer), nil)
+	is(t, e.svc.WorkflowLog(ctx, current, "run", 1, "duplicate"), nil)
+	is(t, e.svc.WorkflowLog(ctx, current, "run", 2, "second"), nil)
+	is(t, e.svc.FinishWorkflow(ctx, current, "run", json.RawMessage("true"), nil), nil)
+	is(t, e.svc.FinishWorkflow(ctx, current, "run", nil, service.ErrWorkflowTimeout), service.ErrStaleExecution)
+	_, err = e.svc.BeginExecution(ctx, "run", current)
 	is(t, err, service.ErrStaleExecution)
-	w, err = model.Read.GetWorkflow(ctx, "run")
+	w, err = e.store.Read.GetWorkflow(ctx, "run")
 	if err != nil || w.State != model.WorkflowDone || w.Result != "true" || w.Logs != "first\nsecond" {
 		t.Fatalf("final workflow = %+v, %v", w, err)
 	}
@@ -112,21 +112,21 @@ func TestWorkflowReplacementKeepsDeadline(t *testing.T) {
 		WorkflowID: "run", Key: "timer", Seq: 1, Kind: "sleep", State: model.StepPending,
 		WakeAt: sql.NullTime{Time: start.Add(service.WorkflowTimeout), Valid: true},
 	}
-	is(t, service.RecordStep(ctx, old, timer), nil)
+	is(t, e.svc.RecordStep(ctx, old, timer), nil)
 	timer.WakeAt.Time = start
-	is(t, service.CompleteSleep(ctx, old, timer), errs.ErrInvalid)
+	is(t, e.svc.CompleteSleep(ctx, old, timer), errs.ErrInvalid)
 	e.clock.add(service.WorkflowTimeout)
-	w, err := service.BeginExecution(ctx, "run", old)
+	w, err := e.svc.BeginExecution(ctx, "run", old)
 	if err != nil || w.CreatedAt != start || w.Generation != old+1 {
 		t.Fatalf("expired workflow = %+v, %v", w, err)
 	}
-	is(t, service.CompleteSleep(ctx, w.Generation, timer), service.ErrWorkflowTimeout)
-	is(t, service.WorkflowLog(ctx, w.Generation, w.ID, 1, "late"), service.ErrWorkflowTimeout)
-	is(t, service.RecordStep(ctx, w.Generation, timer), service.ErrWorkflowTimeout)
-	_, err = service.ReleaseStep(ctx, w.Generation, w.ID, timer.Key)
+	is(t, e.svc.CompleteSleep(ctx, w.Generation, timer), service.ErrWorkflowTimeout)
+	is(t, e.svc.WorkflowLog(ctx, w.Generation, w.ID, 1, "late"), service.ErrWorkflowTimeout)
+	is(t, e.svc.RecordStep(ctx, w.Generation, timer), service.ErrWorkflowTimeout)
+	_, err = e.svc.ReleaseStep(ctx, w.Generation, w.ID, timer.Key)
 	is(t, err, service.ErrWorkflowTimeout)
-	is(t, service.FinishWorkflow(ctx, w.Generation, w.ID, json.RawMessage("true"), nil), nil)
-	w, steps, err := service.WorkflowRun(ctx, e.human, "run")
+	is(t, e.svc.FinishWorkflow(ctx, w.Generation, w.ID, json.RawMessage("true"), nil), nil)
+	w, steps, err := e.svc.WorkflowRun(ctx, e.human, "run")
 	if err != nil || w.State != model.WorkflowFailed || w.Error != service.ErrWorkflowTimeout.Error() ||
 		w.Result != "" || w.Logs != "" || len(steps) != 1 || steps[0].State != model.StepFailed {
 		t.Fatalf("late result = %+v, steps = %+v, %v", w, steps, err)
@@ -144,11 +144,11 @@ func TestWorkflowReleaseOrder(t *testing.T) {
 		{WorkflowID: "run", Key: "d", Seq: 4, Kind: "sleep", State: model.StepPending},
 	}
 	for _, st := range steps {
-		is(t, service.RecordStep(ctx, generation, st), nil)
+		is(t, e.svc.RecordStep(ctx, generation, st), nil)
 	}
-	_, err := service.ReleaseStep(ctx, generation, "run", "d")
+	_, err := e.svc.ReleaseStep(ctx, generation, "run", "d")
 	is(t, err, errs.ErrConflict)
-	if n, err := service.ReleaseStep(ctx, generation, "run", "b"); err != nil || n != 1 {
+	if n, err := e.svc.ReleaseStep(ctx, generation, "run", "b"); err != nil || n != 1 {
 		t.Fatalf("first release = %d, %v", n, err)
 	}
 
@@ -161,7 +161,7 @@ func TestWorkflowReleaseOrder(t *testing.T) {
 	for range 2 {
 		for _, key := range []string{"a", "b", "c"} {
 			go func() {
-				n, err := service.ReleaseStep(ctx, generation, "run", key)
+				n, err := e.svc.ReleaseStep(ctx, generation, "run", key)
 				results <- release{key, n, err}
 			}()
 		}
@@ -178,34 +178,34 @@ func TestWorkflowReleaseOrder(t *testing.T) {
 		t.Fatalf("orders = %v", orders)
 	}
 
-	w, err := service.BeginExecution(ctx, "run", generation)
+	w, err := e.svc.BeginExecution(ctx, "run", generation)
 	is(t, err, nil)
 	for _, st := range steps[:3] {
 		conflict := st
 		conflict.OutputJSON = "null"
-		is(t, service.RecordStep(ctx, w.Generation, conflict), errs.ErrConflict)
-		n, err := service.ReleaseStep(ctx, w.Generation, "run", st.Key)
+		is(t, e.svc.RecordStep(ctx, w.Generation, conflict), errs.ErrConflict)
+		n, err := e.svc.ReleaseStep(ctx, w.Generation, "run", st.Key)
 		if err != nil || n != orders[st.Key] {
 			t.Fatalf("replay %s = %d, %v", st.Key, n, err)
 		}
-		got, err := model.Read.GetStep(ctx, "run", st.Key)
+		got, err := e.store.Read.GetStep(ctx, "run", st.Key)
 		if err != nil || got.OutputJSON != st.OutputJSON || got.State != st.State || got.ReleaseOrder != n {
 			t.Fatalf("saved step = %+v, %v", got, err)
 		}
 	}
 
 	next := e.workflow(t, "resume")
-	reused, err := model.Read.GetStep(ctx, "run", "c")
+	reused, err := e.store.Read.GetStep(ctx, "run", "c")
 	is(t, err, nil)
 	reused.WorkflowID = "resume"
-	is(t, service.RecordStep(ctx, next, reused), nil)
-	if n, err := service.ReleaseStep(ctx, next, "resume", reused.Key); err != nil || n != 1 {
+	is(t, e.svc.RecordStep(ctx, next, reused), nil)
+	if n, err := e.svc.ReleaseStep(ctx, next, "resume", reused.Key); err != nil || n != 1 {
 		t.Fatalf("resumed release = %d, %v", n, err)
 	}
-	_, err = service.CancelWorkflow(ctx, e.human, "run")
+	_, err = e.svc.CancelWorkflow(ctx, e.human, "run")
 	is(t, err, nil)
-	_, err = service.ReleaseStep(ctx, w.Generation, "run", "a")
+	_, err = e.svc.ReleaseStep(ctx, w.Generation, "run", "a")
 	is(t, err, service.ErrStaleExecution)
-	_, err = service.BeginExecution(ctx, "run", w.Generation)
+	_, err = e.svc.BeginExecution(ctx, "run", w.Generation)
 	is(t, err, service.ErrStaleExecution)
 }

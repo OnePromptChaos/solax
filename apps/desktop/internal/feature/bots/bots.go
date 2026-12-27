@@ -328,7 +328,7 @@ func (p *Page) watchSync(rev *ui.Signal[uint64], getID func() string, onMissing 
 			return
 		}
 		p.draft.sync(b)
-		p.effort.sync(b.ID, remote.Effort(b))
+		p.effort.sync(b.ID, b.Effort)
 		p.limit.sync(b.ID, limitOf(b))
 	})
 }
@@ -343,14 +343,6 @@ type botNav struct {
 	leaveNew    func()
 }
 
-func renderPage(embedded bool, spec widget.PageSpec, body func()) {
-	if embedded {
-		widget.EmbeddedPage(spec, body)
-		return
-	}
-	widget.ShowPage(spec, body)
-}
-
 func limitOf(b protocol.Bot) int { return max(b.MaxConcurrent, 1) }
 
 const (
@@ -361,7 +353,7 @@ const (
 
 func (p *Page) listView(rev *ui.Signal[uint64], nav botNav) {
 	narrow := ui.NewMemo(widget.Narrow)
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, Title: locales.NavBots(), Sub: locales.RosterHelp(),
 		Count: func() string { _ = rev.Get(); return text.Count(len(p.rem.Bots())) },
 		Actions: func() {
@@ -426,7 +418,10 @@ func (p *Page) item(b protocol.Bot, load map[string]work, wide bool, nav botNav)
 		}
 		widget.Lines(name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
+			widget.ModelTextFor(
+				protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort},
+				p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime),
+			)
 		})
 		if wide {
 			widget.Cell(machineW, false, func() {
@@ -454,7 +449,38 @@ func (p *Page) botView(rev *ui.Signal[uint64], id string, nav botNav) {
 	}
 	label := func() string { return p.rem.BotLabel(bot()) }
 
-	renderPage(nav.embedded, widget.PageSpec{
+	type botEffortKey struct {
+		rev        uint64
+		model      string
+		baseModel  string
+		baseEffort string
+	}
+	ui.Watch(func() botEffortKey {
+		return botEffortKey{
+			rev:        rev.Get(),
+			model:      strings.TrimSpace(p.draft.model.Get()),
+			baseModel:  strings.TrimSpace(p.draft.baseModel.Get()),
+			baseEffort: p.effort.base.Get(),
+		}
+	}, func(k, _ botEffortKey) {
+		if p.effort.busy.Peek() {
+			return
+		}
+		b, ok := p.rem.BotByID(id)
+		if !ok {
+			return
+		}
+		next := k.baseEffort
+		if k.model != k.baseModel {
+			models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
+			next = reconcileBotEffort(b.Runtime, models, k.model, k.baseEffort)
+		}
+		if p.effort.value.Peek() != next {
+			p.effort.value.Set(next)
+		}
+	})
+
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, TitleFunc: label, Parent: locales.NavBots(), ToParent: nav.toList,
 		Lead: func() {
 			ui.Dynamic(func() {
@@ -491,20 +517,33 @@ func (p *Page) botView(rev *ui.Signal[uint64], id string, nav botNav) {
 					ui.Dynamic(func() {
 						b := bot()
 						models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
-						widget.ModelField(p.draft.model, models, locales.ModelDefault())
+						widget.ModelField(p.draft.model, models, widget.DefaultModelLabel(models))
 					})
 				})
 			})
-			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.Dynamic(func() {
-					b := bot()
-					models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
-					curModel := strings.TrimSpace(p.draft.model.Get())
-					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(p.effort.value, effortChoices(b.Runtime, models, curModel, p.effort.base.Peek()), effortLabel, func(next string) {
-							if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
-								p.saveEffort(bot())
-							}
+			ui.Show(func() bool {
+				b := bot()
+				if b.Runtime == "" {
+					return false
+				}
+				models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
+				return protocol.ModelSupportsEffort(b.Runtime, models, strings.TrimSpace(p.draft.model.Get()))
+			}, func() {
+				widget.Row("effort", locales.FieldEffort(), "", func() {
+					ui.Dynamic(func() {
+						b := bot()
+						models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
+						curModel := strings.TrimSpace(p.draft.model.Get())
+						keepCur := ""
+						if curModel == strings.TrimSpace(p.draft.baseModel.Get()) {
+							keepCur = p.effort.base.Get()
+						}
+						ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+							widget.Choose(p.effort.value, effortChoices(b.Runtime, models, curModel, keepCur), effortLabelFor(models, curModel), func(next string) {
+								if next != p.effort.base.Peek() && !p.effort.busy.Peek() {
+									p.saveEffort(bot())
+								}
+							})
 						})
 					})
 				})
@@ -666,6 +705,11 @@ func (p *Page) saveDraft(b protocol.Bot) {
 	var req protocol.UpdateBotRequest
 	if ed.model.Peek() != ed.baseModel.Peek() {
 		req.Model = &model
+		models := p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime)
+		eff := reconcileBotEffort(b.Runtime, models, model, p.effort.base.Peek())
+		if eff != p.effort.base.Peek() {
+			req.Effort = &eff
+		}
 	}
 	if ed.desc.Peek() != ed.baseDesc.Peek() {
 		req.Description = &desc
@@ -686,20 +730,24 @@ func (p *Page) saveDraft(b protocol.Bot) {
 				p.draft.baseInstr.Set(updated.Instructions)
 				p.draft.instr.Set(updated.Instructions)
 			}
+			if p.effort.bot == id && req.Effort != nil {
+				p.effort.base.Set(updated.Effort)
+				p.effort.value.Set(updated.Effort)
+			}
 			p.rem.ReloadSetup()
 		}, err
 	}, func(error) { p.draft.busy.Set(false) })
 }
 
 type formKey struct {
-	rev              uint64
-	machine, runtime string
+	rev                     uint64
+	machine, runtime, model string
 }
 
 func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 	f := &p.form
 	ui.Watch(func() formKey {
-		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get()}
+		return formKey{rev: rev.Get(), machine: f.machine.Get(), runtime: f.runtime.Get(), model: f.model.Get()}
 	}, func(fk, _ formKey) {
 		machines := approved(p.rem.Machines())
 		machine := fk.machine
@@ -708,12 +756,14 @@ func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 			f.machine.Set(machine)
 		}
 		runtimes := readyRuntimes(probesOf(p.rem.Machines(), machine))
-		if !slices.Contains(runtimes, protocol.Kind(fk.runtime)) && len(runtimes) > 0 {
-			f.runtime.Set(string(runtimes[0]))
+		rt := protocol.Kind(fk.runtime)
+		if !slices.Contains(runtimes, rt) && len(runtimes) > 0 {
+			rt = runtimes[0]
+			f.runtime.Set(string(rt))
 		}
-		models := p.rem.RuntimeModels(machine, "", protocol.Kind(f.runtime.Peek()))
-		if !slices.Contains(effortChoices(protocol.Kind(f.runtime.Peek()), models, f.model.Peek(), ""), f.effort.Peek()) {
-			f.effort.Set("")
+		models := p.rem.RuntimeModels(machine, "", rt)
+		if next := reconcileBotEffort(rt, models, fk.model, f.effort.Peek()); next != f.effort.Peek() {
+			f.effort.Set(next)
 		}
 	})
 	ready := func() bool {
@@ -726,7 +776,7 @@ func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 		}
 	}
 
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Bot, Title: locales.NewBot(), Sub: locales.NewBotHelp(),
 		Parent: locales.NavBots(), ToParent: nav.toList,
 	}, func() {
@@ -779,18 +829,28 @@ func (p *Page) newView(rev *ui.Signal[uint64], nav botNav) {
 					ui.Dynamic(func() {
 						_ = rev.Get()
 						models := p.rem.RuntimeModels(f.machine.Get(), "", protocol.Kind(f.runtime.Get()))
-						widget.ModelField(f.model, models, locales.ModelDefault())
+						widget.ModelField(f.model, models, widget.DefaultModelLabel(models))
 					})
 				})
 			})
-			widget.Row("effort", locales.FieldEffort(), "", func() {
-				ui.Dynamic(func() {
-					_ = rev.Get()
-					k := protocol.Kind(f.runtime.Get())
-					models := p.rem.RuntimeModels(f.machine.Get(), "", k)
-					curModel := strings.TrimSpace(f.model.Get())
-					ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
-						widget.Choose(f.effort, effortChoices(k, models, curModel, ""), effortLabel)
+			ui.Show(func() bool {
+				_ = rev.Get()
+				k := protocol.Kind(f.runtime.Get())
+				if k == "" {
+					return false
+				}
+				models := p.rem.RuntimeModels(f.machine.Get(), "", k)
+				return protocol.ModelSupportsEffort(k, models, strings.TrimSpace(f.model.Get()))
+			}, func() {
+				widget.Row("effort", locales.FieldEffort(), "", func() {
+					ui.Dynamic(func() {
+						_ = rev.Get()
+						k := protocol.Kind(f.runtime.Get())
+						models := p.rem.RuntimeModels(f.machine.Get(), "", k)
+						curModel := strings.TrimSpace(f.model.Get())
+						ui.Row().Style(s.Width(widget.FieldW)).Children(func() {
+							widget.Choose(f.effort, effortChoices(k, models, curModel, ""), effortLabelFor(models, curModel))
+						})
 					})
 				})
 			})
@@ -839,9 +899,13 @@ func runtimeTile(value *ui.Signal[string], pr protocol.RuntimeProbe) {
 
 func (p *Page) add(nav botNav) {
 	f := &p.form
+	rt := protocol.Kind(f.runtime.Peek())
+	model := strings.TrimSpace(f.model.Peek())
+	models := p.rem.RuntimeModels(f.machine.Peek(), "", rt)
+	effort := reconcileBotEffort(rt, models, model, f.effort.Peek())
 	req := protocol.CreateBotRequest{
-		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: protocol.Kind(f.runtime.Peek()),
-		Model: strings.TrimSpace(f.model.Peek()), Effort: strings.TrimSpace(f.effort.Peek()),
+		Machine: f.machine.Peek(), Name: strings.TrimSpace(f.name.Peek()), Runtime: rt,
+		Model: model, Effort: effort,
 		Description: strings.TrimSpace(f.desc.Peek()), MaxConcurrent: f.limit.Peek(),
 		Instructions: strings.TrimSpace(f.instructions.Peek()),
 	}
@@ -864,6 +928,23 @@ const (
 	maxLimit     = 8
 )
 
+func reconcileBotEffort(rt protocol.Kind, models []protocol.ModelInfo, model, effort string) string {
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return ""
+	}
+	if !protocol.ModelSupportsEffort(rt, models, model) {
+		return ""
+	}
+	if next, changed := protocol.ReconcileEffort(models, model, effort); changed {
+		effort = next
+	}
+	if effort != "" && !slices.Contains(protocol.ModelEfforts(rt, models, model), effort) {
+		return ""
+	}
+	return effort
+}
+
 func effortChoices(runtime protocol.Kind, models []protocol.ModelInfo, model, cur string) []string {
 	out := append([]string{""}, protocol.ModelEfforts(runtime, models, model)...)
 	if cur != "" && !slices.Contains(out, cur) {
@@ -872,11 +953,17 @@ func effortChoices(runtime protocol.Kind, models []protocol.ModelInfo, model, cu
 	return out
 }
 
-func effortLabel(v string) string {
-	if v == "" {
-		return locales.EffortDefault()
+func effortLabelFor(models []protocol.ModelInfo, model string) func(string) string {
+	def := protocol.ModelDefaultEffort(models, model)
+	return func(v string) string {
+		if v == "" {
+			if def != "" {
+				return locales.SessionConfigDefaultOf(def)
+			}
+			return locales.EffortDefault()
+		}
+		return v
 	}
-	return v
 }
 
 func approved(machines []protocol.Machine) []string {

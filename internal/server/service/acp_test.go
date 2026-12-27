@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"path/filepath"
+	jsonv2 "encoding/json/v2"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,55 +15,46 @@ import (
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func TestACPTaskDraftAndPromptSurviveRestart(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "solax.db")
-	is(t, model.Open(ctx, path), nil)
-	t.Cleanup(func() { model.Close() })
-	restart := func() {
-		t.Helper()
-		is(t, model.Close(), nil)
-		is(t, model.Open(ctx, path), nil)
-	}
-	o, err := service.InitOwner(ctx)
-	is(t, err, nil)
-	e := &env{owner: o, human: model.Actor{Kind: model.AuthorHuman, OwnerID: o.ID, ID: "client"}}
+	e := newEnv(t)
 	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
-	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
+	p, err := e.svc.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
 	is(t, err, nil)
-	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: p.Name})
+	id, err := e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "task", Bot: "coder", Project: p.Name})
 	is(t, err, nil)
-	restart()
-	d, err := model.Read.GetACPDraft(ctx, o.ID, id)
+	e.restart(t)
+	d, err := e.store.Read.GetACPDraft(ctx, e.owner.ID, id)
 	if err != nil || d.ProjectID != p.ID || d.BotID == "" || id != protocol.PublicSessionID("task", d.Object) {
 		t.Fatalf("draft = %+v, %v", d, err)
 	}
-	if all, err := service.Tasks(ctx, e.human, 10); err != nil || len(all) > 0 {
+	if all, err := e.svc.Tasks(ctx, e.human, 10); err != nil || len(all) > 0 {
 		t.Fatalf("tasks before the first prompt = %+v, %v", all, err)
 	}
 	prompt := service.ACPPrompt{SessionID: id, Text: "run tests", IdempotencyKey: "first"}
 	other := model.Actor{Kind: model.AuthorHuman, OwnerID: "another"}
-	_, err = service.PromptACP(ctx, other, prompt)
+	_, err = e.svc.PromptACP(ctx, other, prompt)
 	is(t, err, errs.ErrNotFound)
-	is(t, service.DiscardACPDraft(ctx, other, id), nil)
-	_, err = service.UpdateProject(ctx, e.human, p.ID, service.ProjectPatch{Name: new("renamed")})
+	is(t, e.svc.DiscardACPDraft(ctx, other, id), nil)
+	_, err = e.svc.UpdateProject(ctx, e.human, p.ID, service.ProjectPatch{Name: new("renamed")})
 	is(t, err, nil)
 
 	var wakes atomic.Int32
-	stub(t, &service.Wake, func() { wakes.Add(1) })
-	db, err := sql.Open("sqlite", path)
+	e.withHooks(t, func(h *service.Hooks) { h.Wake = func() { wakes.Add(1) } })
+	db, err := sql.Open("sqlite", e.path)
 	is(t, err, nil)
 	defer db.Close()
 	_, err = db.ExecContext(ctx, "CREATE TRIGGER reject_prompt BEFORE INSERT ON acp_prompts BEGIN SELECT raise(ABORT, 'reject prompt'); END")
 	is(t, err, nil)
-	_, err = service.PromptACP(ctx, e.human, prompt)
+	_, err = e.svc.PromptACP(ctx, e.human, prompt)
 	is(t, err, errs.ErrConflict)
-	_, err = model.Read.GetACPDraft(ctx, o.ID, id)
+	_, err = e.store.Read.GetACPDraft(ctx, e.owner.ID, id)
 	is(t, err, nil)
-	_, err = model.Read.GetTask(ctx, d.Object)
+	_, err = e.store.Read.GetTask(ctx, d.Object)
 	is(t, err, sql.ErrNoRows)
 	if wakes.Load() != 0 {
 		t.Fatal("a rolled-back prompt woke the delivery loop")
@@ -78,7 +69,7 @@ func TestACPTaskDraftAndPromptSurviveRestart(t *testing.T) {
 	replies := make(chan result, 6)
 	for range cap(replies) {
 		go func() {
-			msg, err := service.PromptACP(ctx, e.human, prompt)
+			msg, err := e.svc.PromptACP(ctx, e.human, prompt)
 			replies <- result{msg, err}
 		}()
 	}
@@ -90,24 +81,24 @@ func TestACPTaskDraftAndPromptSurviveRestart(t *testing.T) {
 		}
 		msg = got.id
 	}
-	restart()
-	_, err = model.Read.GetACPDraft(ctx, o.ID, id)
+	e.restart(t)
+	_, err = e.store.Read.GetACPDraft(ctx, e.owner.ID, id)
 	is(t, err, sql.ErrNoRows)
-	j, err := model.Read.GetTask(ctx, d.Object)
+	j, err := e.store.Read.GetTask(ctx, d.Object)
 	if err != nil || j.ProjectID != p.ID || string(j.BotID) != d.BotID || j.Prompt != prompt.Text {
 		t.Fatalf("task = %+v, %v", j, err)
 	}
-	retry, err := service.PromptACP(ctx, e.human, prompt)
+	retry, err := e.svc.PromptACP(ctx, e.human, prompt)
 	if err != nil || retry != msg || wakes.Load() != 1 {
 		t.Fatalf("retry = %q, %v, wakes = %d", retry, err, wakes.Load())
 	}
 	prompt.Text = "also write a test"
-	_, err = service.PromptACP(ctx, e.human, prompt)
+	_, err = e.svc.PromptACP(ctx, e.human, prompt)
 	is(t, err, errs.ErrConflict)
 	prompt.IdempotencyKey = "second"
-	follow, err := service.PromptACP(ctx, e.human, prompt)
+	follow, err := e.svc.PromptACP(ctx, e.human, prompt)
 	is(t, err, nil)
-	inputs, err := model.Read.ListPendingInputs(ctx, j.SessionID)
+	inputs, err := e.store.Read.ListPendingInputs(ctx, j.SessionID)
 	if err != nil || len(inputs) != 2 || inputs[0].ID != msg || inputs[1].ID != follow || inputs[1].Text != prompt.Text || wakes.Load() != 2 {
 		t.Fatalf("inputs = %+v, %v, wakes = %d", inputs, err, wakes.Load())
 	}
@@ -118,69 +109,71 @@ func TestACPWorkflowChecksBeforeCommitAndRunsOnce(t *testing.T) {
 	e := newEnv(t)
 	save := func(source string) {
 		t.Helper()
-		is(t, model.Write.SaveSavedWorkflow(ctx, model.SaveSavedWorkflowParams{
+		is(t, e.store.Write.SaveSavedWorkflow(ctx, model.SaveSavedWorkflowParams{
 			OwnerID: e.owner.ID, Name: "build", Source: source, CreatedAt: e.clock.now(), UpdatedAt: e.clock.now(),
 		}), nil)
 	}
 	save("first script")
-	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "workflow", WorkflowName: "build"})
+	id, err := e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "workflow", WorkflowName: "build"})
 	is(t, err, nil)
 	save("edited script")
-	d, err := model.Read.GetACPDraft(ctx, e.owner.ID, id)
+	d, err := e.store.Read.GetACPDraft(ctx, e.owner.ID, id)
 	is(t, err, nil)
 	p := service.ACPPrompt{SessionID: id, Text: "start build", IdempotencyKey: "start", Args: json.RawMessage(`{"branch":"main","id":9007199254740993}`)}
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrUnavailable)
-	_, err = model.Read.GetACPDraft(ctx, e.owner.ID, id)
+	_, err = e.store.Read.GetACPDraft(ctx, e.owner.ID, id)
 	is(t, err, nil)
-	_, err = model.Read.GetWorkflow(ctx, d.Object)
+	_, err = e.store.Read.GetWorkflow(ctx, d.Object)
 	is(t, err, sql.ErrNoRows)
 	var checks, runs int
-	stub(t, &service.CheckWorkflow, func(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
-		checks++
-		if source != "first script" {
-			t.Errorf("script = %q", source)
+	e.withHooks(t, func(h *service.Hooks) {
+		h.CheckWorkflow = func(ctx context.Context, source string) (protocol.WorkflowMeta, error) {
+			checks++
+			if source != "first script" {
+				t.Errorf("script = %q", source)
+			}
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			is(t, e.store.Write.DeleteACPDraft(ctx, e.owner.ID, "unused"), nil)
+			return protocol.WorkflowMeta{Name: "build"}, nil
 		}
-		ctx, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		is(t, model.Write.DeleteACPDraft(ctx, e.owner.ID, "unused"), nil)
-		return protocol.WorkflowMeta{Name: "build"}, nil
+		h.RunWorkflow = func(run string) {
+			runs++
+			session := protocol.PublicSessionID("workflow", run)
+			_, err := e.store.Read.GetACPDraft(ctx, e.owner.ID, session)
+			is(t, err, sql.ErrNoRows)
+			_, err = e.store.Read.GetACPPrompt(ctx, e.owner.ID, session, "start")
+			is(t, err, nil)
+		}
 	})
-	stub(t, &service.RunWorkflow, func(run string) {
-		runs++
-		session := protocol.PublicSessionID("workflow", run)
-		_, err := model.Read.GetACPDraft(ctx, e.owner.ID, session)
-		is(t, err, sql.ErrNoRows)
-		_, err = model.Read.GetACPPrompt(ctx, e.owner.ID, session, "start")
-		is(t, err, nil)
-	})
-	msg, err := service.PromptACP(ctx, e.human, p)
+	msg, err := e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, nil)
 	reordered := p
 	reordered.Args = json.RawMessage(`{"id":9007199254740993,"branch":"main"}`)
-	retry, err := service.PromptACP(ctx, e.human, reordered)
+	retry, err := e.svc.PromptACP(ctx, e.human, reordered)
 	if err != nil || msg == "" || msg != retry || runs != 1 || checks != 1 {
 		t.Fatalf("IDs = %q %q, error = %v, runs = %d, checks = %d", msg, retry, err, runs, checks)
 	}
-	w, err := model.Read.GetWorkflow(ctx, d.Object)
+	w, err := e.store.Read.GetWorkflow(ctx, d.Object)
 	if err != nil || w.ArgsJSON != string(p.Args) || w.Source != d.Source || w.Name != "build" {
 		t.Fatalf("run = %+v, %v", w, err)
 	}
 	p.Args = json.RawMessage(`{"id":9007199254740992,"branch":"main"}`)
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrConflict)
 	p.Args = nil
 	p.IdempotencyKey = "another"
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrConflict)
-	p.SessionID, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "workflow", Resume: w.ID})
+	p.SessionID, err = e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{Kind: "workflow", Resume: w.ID})
 	is(t, err, nil)
 	p.IdempotencyKey = "start"
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, nil)
-	s, err := model.Read.GetPublicSession(ctx, e.owner.ID, p.SessionID)
+	s, err := e.store.Read.GetPublicSession(ctx, e.owner.ID, p.SessionID)
 	is(t, err, nil)
-	resumed, err := model.Read.GetWorkflow(ctx, s.ObjectID)
+	resumed, err := e.store.Read.GetWorkflow(ctx, s.ObjectID)
 	if err != nil || resumed.ResumeFrom != w.ID || resumed.ArgsJSON != w.ArgsJSON || runs != 2 {
 		t.Fatalf("resumed = %+v, %v, runs = %d", resumed, err, runs)
 	}
@@ -194,9 +187,9 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 		botDef{Name: "router", Runtime: protocol.KindClaude})
 	newRoot := func() model.PublicSession {
 		t.Helper()
-		j, err := dispatchTask(ctx, e.human, "router", "", "start")
+		j, err := e.dispatchTask(ctx, e.human, "router", "", "start")
 		is(t, err, nil)
-		s, err := model.Read.GetPublicSession(ctx, e.owner.ID, protocol.PublicSessionID("task", j.ID))
+		s, err := e.store.Read.GetPublicSession(ctx, e.owner.ID, protocol.PublicSessionID("task", j.ID))
 		is(t, err, nil)
 		return s
 	}
@@ -204,50 +197,50 @@ func TestACPChildPromptUsesOnlyItsParent(t *testing.T) {
 	delegate := model.Actor{Kind: model.AuthorDelegate, OwnerID: e.owner.ID, SessionID: parent.RuntimeID, TaskID: parent.ObjectID, ID: botIDs(t, e)["router"]}
 	stale := delegate
 	stale.SessionID = "old"
-	_, err := dispatchTask(ctx, stale, "coder", "", "wrong parent")
+	_, err := e.dispatchTask(ctx, stale, "coder", "", "wrong parent")
 	is(t, err, errs.ErrNotFound)
-	j, err := dispatchTask(ctx, delegate, "coder", "", "fix auth")
+	j, err := e.dispatchTask(ctx, delegate, "coder", "", "fix auth")
 	is(t, err, nil)
 	child := protocol.PublicSessionID("task", j.ID)
 	p := service.ACPPrompt{SessionID: child, Text: "add tests", IdempotencyKey: "test"}
 	p.Blocks = []acp.ContentBlock{acp.ContentBlockText{Text: p.Text}}
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrForbidden)
 	p.SessionID, p.TargetID = other.ID, child
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrForbidden)
 	p.SessionID = parent.ID
-	_, err = service.PromptACP(ctx, delegate, p)
+	_, err = e.svc.PromptACP(ctx, delegate, p)
 	is(t, err, errs.ErrForbidden)
-	msg, err := service.PromptACP(ctx, e.human, p)
+	msg, err := e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, nil)
-	retry, err := service.PromptACP(ctx, e.human, p)
+	retry, err := e.svc.PromptACP(ctx, e.human, p)
 	if err != nil || retry != msg {
 		t.Fatalf("retry = %q, %v, want %q", retry, err, msg)
 	}
 	changed := p
 	changed.Blocks = []acp.ContentBlock{acp.ContentBlockText{Text: "add "}, acp.ContentBlockText{Text: "tests"}}
-	_, err = service.PromptACP(ctx, e.human, changed)
+	_, err = e.svc.PromptACP(ctx, e.human, changed)
 	is(t, err, errs.ErrConflict)
 	p.TargetID = ""
-	_, err = service.PromptACP(ctx, e.human, p)
+	_, err = e.svc.PromptACP(ctx, e.human, p)
 	is(t, err, errs.ErrConflict)
-	input, err := model.Read.GetInput(ctx, msg)
+	input, err := e.store.Read.GetInput(ctx, msg)
 	if err != nil || input.SessionID != j.SessionID || input.Text != p.Text || input.Author != model.AuthorHuman {
 		t.Fatalf("worker input = %+v, %v", input, err)
 	}
-	pending, err := model.Read.ListPendingInputs(ctx, parent.RuntimeID)
+	pending, err := e.store.Read.ListPendingInputs(ctx, parent.RuntimeID)
 	if err != nil || len(pending) != 2 || !pending[1].System || !strings.Contains(pending[1].Text, j.ID) {
 		t.Fatalf("Parent input = %+v, %v", pending, err)
 	}
-	if worker, err := model.Read.ListPendingInputs(ctx, j.SessionID); err != nil || len(worker) != 2 || worker[0].Text != j.Prompt || worker[1].Text != p.Text {
+	if worker, err := e.store.Read.ListPendingInputs(ctx, j.SessionID); err != nil || len(worker) != 2 || worker[0].Text != j.Prompt || worker[1].Text != p.Text {
 		t.Fatalf("worker inputs = %+v, %v", worker, err)
 	}
 	wrong := delegate
 	wrong.SessionID = other.RuntimeID
-	_, err = promptTask(ctx, wrong, j.ID, "bypass", protocol.ModeSteer)
+	_, err = e.promptTask(ctx, wrong, j.ID, "bypass", protocol.ModeSteer)
 	is(t, err, errs.ErrForbidden)
-	_, err = promptTask(ctx, delegate, j.ID, "parent reply", protocol.ModeFollowUp)
+	_, err = e.promptTask(ctx, delegate, j.ID, "parent reply", protocol.ModeFollowUp)
 	is(t, err, nil)
 }
 
@@ -256,22 +249,22 @@ func TestACPDraftBoundToParentSession(t *testing.T) {
 	e := newEnv(t)
 	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude}, botDef{Name: "router", Runtime: protocol.KindClaude})
 	parent := func() model.Actor {
-		root, err := dispatchTask(ctx, e.human, "router", "", "start")
+		root, err := e.dispatchTask(ctx, e.human, "router", "", "start")
 		is(t, err, nil)
 		return model.Actor{Kind: model.AuthorDelegate, OwnerID: e.owner.ID, SessionID: root.SessionID, TaskID: root.ID, ID: string(root.BotID)}
 	}
 	a, b := parent(), parent()
-	id, err := service.NewACPSession(ctx, a, protocol.ACPSetup{Kind: "task", Bot: "coder"})
+	id, err := e.svc.NewACPSession(ctx, a, protocol.ACPSetup{Kind: "task", Bot: "coder"})
 	is(t, err, nil)
 	p := service.ACPPrompt{SessionID: id, Text: "work", IdempotencyKey: "one"}
 	for _, other := range []model.Actor{b, e.human} {
-		is(t, service.DiscardACPDraft(ctx, other, id), errs.ErrForbidden)
-		_, err := service.PromptACP(ctx, other, p)
+		is(t, e.svc.DiscardACPDraft(ctx, other, id), errs.ErrForbidden)
+		_, err := e.svc.PromptACP(ctx, other, p)
 		is(t, err, errs.ErrForbidden)
 	}
-	receipt, err := service.PromptACP(ctx, a, p)
+	receipt, err := e.svc.PromptACP(ctx, a, p)
 	is(t, err, nil)
-	retry, err := service.PromptACP(ctx, a, p)
+	retry, err := e.svc.PromptACP(ctx, a, p)
 	if err != nil || receipt != retry {
 		t.Fatalf("retry = %q, %v", retry, err)
 	}
@@ -285,58 +278,52 @@ func TestACPCloseRetiresInputsAndPreservesHistory(t *testing.T) {
 		botDef{Name: "router", Runtime: protocol.KindClaude})
 	live := func(id string) {
 		t.Helper()
-		s, err := model.Read.GetSession(ctx, id)
+		s, err := e.store.Read.GetSession(ctx, id)
 		is(t, err, nil)
 		s.Live, s.State = true, protocol.SessionBusy
-		is(t, model.Write.SaveSession(ctx, model.SaveSessionParams(s)), nil)
+		is(t, e.store.Write.SaveSession(ctx, model.SaveSessionParams(s)), nil)
 	}
-	stub(t, &service.Online, func(machine string) bool { return machine == m.ID })
+	var mu sync.Mutex
 	closed := map[string]int{}
-	stub(t, &service.CloseSession, func(ctx context.Context, machine, id string) error {
-		closed[id]++
-		pending, err := model.Read.ListPendingInputs(ctx, id)
-		if err != nil || len(pending) != 0 {
-			t.Errorf("pending after close = %+v, %v", pending, err)
+	e.connect(t, m, protocol.MachineInfo{}, func(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+		if msg.Method == acp.AgentMethodsSessionClose {
+			var req acp.CloseSessionRequest
+			if err := jsonv2.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			id := string(req.SessionID)
+			mu.Lock()
+			closed[id]++
+			mu.Unlock()
+			pending, err := e.store.Read.ListPendingInputs(ctx, id)
+			if err != nil || len(pending) != 0 {
+				t.Errorf("pending after close = %+v, %v", pending, err)
+			}
+			return acp.CloseSessionResponse{}, nil
 		}
-		return nil
+		return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
 	})
 	for _, state := range []model.TaskState{model.TaskDone, model.TaskFailed, model.TaskCancelled, model.TaskQueued, model.TaskRunning} {
-		j, err := dispatchTask(ctx, e.human, "coder", "", "work")
+		j, err := e.dispatchTask(ctx, e.human, "coder", "", "work")
 		is(t, err, nil)
 		live(j.SessionID)
 		j.State = state
-		is(t, model.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
+		is(t, e.store.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
 		id := protocol.PublicSessionID("task", j.ID)
-		is(t, service.CloseACPRuntime(ctx, e.human, id), nil)
-		is(t, service.CloseACPRuntime(ctx, e.human, id), nil)
+		is(t, e.svc.CloseACPRuntime(ctx, e.human, id), nil)
+		is(t, e.svc.CloseACPRuntime(ctx, e.human, id), nil)
 		want := state
 		if !state.Terminal() {
 			want = model.TaskCancelled
 		}
-		got, err := model.Read.GetTask(ctx, j.ID)
-		if err != nil || got.State != want || closed[j.SessionID] != 1 {
-			t.Fatalf("state before close = %s, task = %+v, %v, closes = %d", state, got, err, closed[j.SessionID])
+		got, err := e.store.Read.GetTask(ctx, j.ID)
+		mu.Lock()
+		n := closed[j.SessionID]
+		mu.Unlock()
+		if err != nil || got.State != want || n != 1 {
+			t.Fatalf("state before close = %s, task = %+v, %v, closes = %d", state, got, err, n)
 		}
 	}
-}
-
-func dispatchTask(ctx context.Context, actor model.Actor, bot, project, prompt string) (model.Task, error) {
-	id, err := service.NewACPSession(ctx, actor, protocol.ACPSetup{Kind: "task", Bot: bot, Project: project})
-	if err != nil {
-		return model.Task{}, err
-	}
-	if _, err := service.PromptACP(ctx, actor, service.ACPPrompt{SessionID: id, Text: prompt}); err != nil {
-		return model.Task{}, err
-	}
-	s, err := model.Read.GetPublicSession(ctx, actor.OwnerID, id)
-	if err != nil {
-		return model.Task{}, err
-	}
-	return service.Task(ctx, actor, s.ObjectID)
-}
-
-func promptTask(ctx context.Context, actor model.Actor, id, text string, mode protocol.InputMode) (string, error) {
-	return service.PromptACP(ctx, actor, service.ACPPrompt{SessionID: protocol.PublicSessionID("task", id), Text: text, Mode: mode})
 }
 
 func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
@@ -346,17 +333,17 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		botDef{Name: "solax", Runtime: protocol.KindPi},
 		botDef{Name: "coder", Runtime: protocol.KindCodex},
 	)
-	root, err := dispatchTask(ctx, e.human, "solax", "", "configure")
+	root, err := e.dispatchTask(ctx, e.human, "solax", "", "configure")
 	is(t, err, nil)
 	pubID := protocol.PublicSessionID("task", root.ID)
 
 	ev := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
 	ev.SessionID, ev.Seq = acp.SessionID(root.SessionID), 2
-	is(t, service.SessionEvent(ctx, m.ID, ev), nil)
+	is(t, e.svc.SessionEvent(ctx, m.ID, ev), nil)
 
-	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "opus")
+	_, err = e.svc.SetACPSessionConfig(ctx, e.human, pubID, "model", "opus")
 	is(t, err, nil)
-	opts, err := service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
+	opts, err := e.svc.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
 	is(t, err, nil)
 	if mv, mMeta, _, ok := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); !ok || mv != "" || mMeta.Override {
 		t.Fatalf("after model reset: model=%q meta=%+v ok=%v", mv, mMeta, ok)
@@ -367,8 +354,8 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 
 	ev2 := protocol.NewEvent("", protocol.ConfigOptionUpdate("zai/glm-5.4", "max"))
 	ev2.SessionID, ev2.Seq = acp.SessionID(root.SessionID), 3
-	is(t, service.SessionEvent(ctx, m.ID, ev2), nil)
-	opts, ok, err := service.ACPSessionConfig(ctx, e.human, pubID)
+	is(t, e.svc.SessionEvent(ctx, m.ID, ev2), nil)
+	opts, ok, err := e.svc.ACPSessionConfig(ctx, e.human, pubID)
 	is(t, err, nil)
 	if !ok {
 		t.Fatal("ACPSessionConfig ok = false")
@@ -377,33 +364,55 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("after fresh runtime event: model=%q, want zai/glm-5.4", mv)
 	}
 
-	ses, err := model.Read.GetSession(ctx, root.SessionID)
+	var mu sync.Mutex
+	var gotKey, gotVal string
+	var setConfigFn func(req acp.SetSessionConfigOptionRequestID) (acp.SetSessionConfigOptionResponse, *acprpc.Error)
+	e.connect(t, m, protocol.MachineInfo{}, func(_ context.Context, msg acprpc.Message, _ func(acp.UpdateSessionNotification) error) (any, *acprpc.Error) {
+		switch msg.Method {
+		case acp.AgentMethodsSessionClose:
+			return acp.CloseSessionResponse{}, nil
+		case acp.AgentMethodsSessionSetConfigOption:
+			var req acp.SetSessionConfigOptionRequestID
+			if err := jsonv2.Unmarshal(msg.Params, &req); err != nil {
+				return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: err.Error()}
+			}
+			mu.Lock()
+			gotKey, gotVal = string(req.ConfigID), string(req.Value)
+			fn := setConfigFn
+			mu.Unlock()
+			return fn(req)
+		default:
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+		}
+	})
+
+	ses, err := e.store.Read.GetSession(ctx, root.SessionID)
 	is(t, err, nil)
 	ses.Live = true
-	is(t, model.Write.SaveSession(ctx, model.SaveSessionParams(ses)), nil)
-	stub(t, &service.Online, func(id string) bool { return id == m.ID })
+	is(t, e.store.Write.SaveSession(ctx, model.SaveSessionParams(ses)), nil)
 
-	var gotKey, gotVal string
-	stub(t, &service.SetSessionConfig, func(_ context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
-		gotKey, gotVal = configID, value
-		return nil, errs.ErrInvalid
-	})
-	_, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "bad/model")
+	mu.Lock()
+	setConfigFn = func(acp.SetSessionConfigOptionRequestID) (acp.SetSessionConfigOptionResponse, *acprpc.Error) {
+		return acp.SetSessionConfigOptionResponse{}, &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: "bad model"}
+	}
+	mu.Unlock()
+	_, err = e.svc.SetACPSessionConfig(ctx, e.human, pubID, "model", "bad/model")
 	is(t, err, errs.ErrInvalid)
 	if gotKey != "model" || gotVal != "bad/model" {
 		t.Fatalf("daemon hook got (%q, %q)", gotKey, gotVal)
 	}
-	ses, err = model.Read.GetSession(ctx, root.SessionID)
+	ses, err = e.store.Read.GetSession(ctx, root.SessionID)
 	is(t, err, nil)
 	if ses.Model != "" {
 		t.Fatalf("invalid daemon change still wrote ses.Model = %q", ses.Model)
 	}
 
-	stub(t, &service.SetSessionConfig, func(_ context.Context, machineID, sessionID, configID, value string) ([]acp.SessionConfigOption, error) {
-		gotKey, gotVal = configID, value
-		return nil, errors.ErrUnsupported
-	})
-	opts, err = service.SetACPSessionConfig(ctx, e.human, pubID, "effort", "high")
+	mu.Lock()
+	setConfigFn = func(acp.SetSessionConfigOptionRequestID) (acp.SetSessionConfigOptionResponse, *acprpc.Error) {
+		return acp.SetSessionConfigOptionResponse{}, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "unsupported"}
+	}
+	mu.Unlock()
+	opts, err = e.svc.SetACPSessionConfig(ctx, e.human, pubID, "effort", "high")
 	is(t, err, nil)
 	if gotKey != "effort" || gotVal != "high" {
 		t.Fatalf("daemon hook got (%q, %q)", gotKey, gotVal)
@@ -412,22 +421,31 @@ func TestACPSessionConfigSeqInvalidationAndLiveHook(t *testing.T) {
 		t.Fatalf("unsupported live fallback: effort=%q meta=%+v", ef, eMeta)
 	}
 
-	stub(t, &service.SetSessionConfig, func(context.Context, string, string, string, string) ([]acp.SessionConfigOption, error) {
+	ses, err = e.store.Read.GetSession(ctx, root.SessionID)
+	is(t, err, nil)
+	ses.Live = true
+	is(t, e.store.Write.SaveSession(ctx, model.SaveSessionParams(ses)), nil)
+	mu.Lock()
+	setConfigFn = func(acp.SetSessionConfigOptionRequestID) (acp.SetSessionConfigOptionResponse, *acprpc.Error) {
 		late := protocol.NewEvent("", protocol.ConfigOptionUpdate("previous-model", "high"))
 		late.SessionID, late.Seq = acp.SessionID(root.SessionID), 4
-		return nil, service.SessionEvent(ctx, m.ID, late)
-	})
-	opts, err = service.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
+		if err := e.svc.SessionEvent(ctx, m.ID, late); err != nil {
+			return acp.SetSessionConfigOptionResponse{}, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
+		}
+		return acp.SetSessionConfigOptionResponse{}, nil
+	}
+	mu.Unlock()
+	opts, err = e.svc.SetACPSessionConfig(ctx, e.human, pubID, "model", "")
 	is(t, err, nil)
 	if mv, _, _, _ := protocol.ConfigOptionOf(opts, acp.SessionConfigOptionCategoryModel); mv != "" {
 		t.Fatalf("an update during reset restored the previous model %q", mv)
 	}
 
-	j, err := dispatchTask(ctx, e.human, "coder", "", "work")
+	j, err := e.dispatchTask(ctx, e.human, "coder", "", "work")
 	is(t, err, nil)
 	j.State = model.TaskCancelled
-	is(t, model.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
-	_, err = service.SetACPSessionConfig(ctx, e.human, protocol.PublicSessionID("task", j.ID), "model", "gpt-5.4")
+	is(t, e.store.Write.SaveTask(ctx, model.SaveTaskParams(j)), nil)
+	_, err = e.svc.SetACPSessionConfig(ctx, e.human, protocol.PublicSessionID("task", j.ID), "model", "gpt-5.4")
 	is(t, err, errs.ErrConflict)
 }
 
@@ -435,21 +453,21 @@ func TestACPSetupInitialModelAndEffort(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t)
 	m := e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindAgy})
-	p, err := service.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
+	p, err := e.svc.CreateProject(ctx, e.human, service.ProjectSpec{Name: "app", Machine: m.ID, Path: "/src"})
 	is(t, err, nil)
 
-	_, err = service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+	_, err = e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{
 		Kind: "workflow", Source: "export async function run() {}", Model: "gemini-4-neon",
 	})
 	is(t, err, errs.ErrInvalid)
 
-	id, err := service.NewACPSession(ctx, e.human, protocol.ACPSetup{
+	id, err := e.svc.NewACPSession(ctx, e.human, protocol.ACPSetup{
 		Kind: "task", Runtime: protocol.KindAgy, Project: p.ID,
 		Model: " gemini-4-neon ", Effort: " xhigh ",
 	})
 	is(t, err, nil)
 
-	opts, ok, err := service.ACPSessionConfig(ctx, e.human, id)
+	opts, ok, err := e.svc.ACPSessionConfig(ctx, e.human, id)
 	is(t, err, nil)
 	if !ok {
 		t.Fatal("ACPSessionConfig ok = false")
@@ -461,11 +479,11 @@ func TestACPSetupInitialModelAndEffort(t *testing.T) {
 		t.Fatalf("draft effort = %q meta=%+v, want override xhigh", ev, eMeta)
 	}
 
-	_, err = service.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: id, Text: "start"})
+	_, err = e.svc.PromptACP(ctx, e.human, service.ACPPrompt{SessionID: id, Text: "start"})
 	is(t, err, nil)
-	pub, err := model.Read.GetPublicSession(ctx, e.owner.ID, id)
+	pub, err := e.store.Read.GetPublicSession(ctx, e.owner.ID, id)
 	is(t, err, nil)
-	ses, err := model.Read.GetSession(ctx, pub.RuntimeID)
+	ses, err := e.store.Read.GetSession(ctx, pub.RuntimeID)
 	is(t, err, nil)
 	if ses.Model != "gemini-4-neon" || ses.Effort != "xhigh" {
 		t.Fatalf("session overrides = (%q, %q), want (gemini-4-neon, xhigh)", ses.Model, ses.Effort)

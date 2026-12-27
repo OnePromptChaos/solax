@@ -80,7 +80,7 @@ func T(msg string) string {
 	return msg
 }
 
-func Has(msg string) bool {
+func has(msg string) bool {
 	_, ok := zhHans[msg]
 	return ok
 }

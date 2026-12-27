@@ -16,14 +16,14 @@ import (
 
 const defaultIdleTimeout = 15 * time.Minute
 
-type Config struct {
+type config struct {
 	IdleTimeout time.Duration
-	Servers     map[string]ServerConfig
+	Servers     map[string]serverConfig
 
 	extIndex map[string]string
 }
 
-type ServerConfig struct {
+type serverConfig struct {
 	Language              string
 	Candidates            [][]string
 	Extensions            []string
@@ -49,10 +49,10 @@ type fileServerConfig struct {
 	Disabled              *bool             `json:"disabled,omitempty"`
 }
 
-func DefaultConfig() Config {
-	cfg := Config{
+func defaultConfig() config {
+	cfg := config{
 		IdleTimeout: defaultIdleTimeout,
-		Servers: map[string]ServerConfig{
+		Servers: map[string]serverConfig{
 			"go": {
 				Language:    "go",
 				Candidates:  [][]string{{"gopls"}},
@@ -96,15 +96,11 @@ func DefaultConfig() Config {
 	return cfg
 }
 
-func LoadConfig(path string, log *slog.Logger) Config {
-	return loadConfig(path, defaultIdleTimeout, log)
-}
-
-func loadConfig(path string, fallbackIdle time.Duration, log *slog.Logger) Config {
+func loadConfig(path string, fallbackIdle time.Duration, log *slog.Logger) config {
 	if log == nil {
 		log = slog.Default()
 	}
-	cfg := DefaultConfig()
+	cfg := defaultConfig()
 	if fallbackIdle > 0 {
 		cfg.IdleTimeout = fallbackIdle
 	}
@@ -144,7 +140,7 @@ func loadConfig(path string, fallbackIdle time.Duration, log *slog.Logger) Confi
 		userDefined[lang] = true
 		entry, exists := cfg.Servers[lang]
 		if !exists {
-			entry = ServerConfig{Language: lang}
+			entry = serverConfig{Language: lang}
 		} else {
 			entry = cloneServerConfig(entry)
 		}
@@ -180,23 +176,23 @@ func loadConfig(path string, fallbackIdle time.Duration, log *slog.Logger) Confi
 	return cfg
 }
 
-func (c Config) ServerForPath(path string) (ServerConfig, bool) {
+func (c config) serverForPath(path string) (serverConfig, bool) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext == "" {
-		return ServerConfig{}, false
+		return serverConfig{}, false
 	}
 	lang, ok := c.extIndex[ext]
 	if !ok {
-		return ServerConfig{}, false
+		return serverConfig{}, false
 	}
 	srv, ok := c.Servers[lang]
 	if !ok || srv.Disabled {
-		return ServerConfig{}, false
+		return serverConfig{}, false
 	}
 	return srv, true
 }
 
-func (s ServerConfig) ResolveCommand(lookPath func(string) (string, error)) (binPath string, args []string, serverName string, ok bool) {
+func (s serverConfig) resolveCommand(lookPath func(string) (string, error)) (binPath string, args []string, serverName string, ok bool) {
 	if s.Disabled {
 		return "", nil, "", false
 	}
@@ -286,7 +282,7 @@ func isExistingDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func LanguageIDForPath(serverLang, path string) string {
+func languageIDForPath(serverLang, path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":
 		return "go"
@@ -311,7 +307,7 @@ func LanguageIDForPath(serverLang, path string) string {
 	}
 }
 
-func (c *Config) rebuildIndex(userDefined map[string]bool) {
+func (c *config) rebuildIndex(userDefined map[string]bool) {
 	c.extIndex = make(map[string]string)
 
 	langs := make([]string, 0, len(c.Servers))
@@ -346,7 +342,7 @@ func (c *Config) rebuildIndex(userDefined map[string]bool) {
 	}
 }
 
-func cloneServerConfig(s ServerConfig) ServerConfig {
+func cloneServerConfig(s serverConfig) serverConfig {
 	out := s
 	if len(s.Candidates) > 0 {
 		out.Candidates = make([][]string, len(s.Candidates))

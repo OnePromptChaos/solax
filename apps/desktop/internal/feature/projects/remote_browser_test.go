@@ -61,9 +61,8 @@ func TestDirectoryPaginationOffset(t *testing.T) {
 }
 
 func TestBrowserPathNormalizesHomeAndTrailingSlash(t *testing.T) {
-	machine := protocol.Machine{ID: "mac"}
 	for input, want := range map[string]string{"": "~", "~/": "~", "~/codes/": "~/codes", "/": "/", "/tmp/": "/tmp"} {
-		if got := browserPath(machine, input); got != want {
+		if got := browserPath(input); got != want {
 			t.Errorf("browserPath(%q) = %q, want %q", input, got, want)
 		}
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -22,9 +22,9 @@ import (
 
 func tryCmd(g *globals) *cobra.Command {
 	var (
-		dir, model, instructions string
-		follow                   []string
-		raw                      bool
+		dir, model, effort, instructions string
+		follow                           []string
+		raw                              bool
 	)
 	cmd := &cobra.Command{
 		Use:   "try <pi|codex|claude|agy> <prompt>",
@@ -41,7 +41,7 @@ func tryCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			drv, err := agent.Find(ds, normalizeRuntime(args[0]))
+			drv, err := agent.Find(ds, protocol.Kind(strings.TrimSpace(args[0])))
 			if err != nil {
 				return err
 			}
@@ -52,7 +52,7 @@ func tryCmd(g *globals) *cobra.Command {
 			}
 			sess, err := drv.Start(ctx, agent.SessionSpec{
 				SessionID: fmt.Sprintf("try_%d", time.Now().Unix()),
-				Dir:       dir, Model: model, Instructions: instructions,
+				Dir:       dir, Model: model, Effort: effort, Instructions: instructions,
 			})
 			if err != nil {
 				return err
@@ -92,6 +92,7 @@ func tryCmd(g *globals) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&dir, "dir", "", T("working folder of the runtime (default: current folder)"))
 	f.StringVar(&model, "model", "", T("model for the runtime"))
+	f.StringVar(&effort, "effort", "", T("reasoning effort for the runtime"))
 	f.StringVar(&instructions, "instructions", "", T("text appended to the system prompt"))
 	f.StringArrayVar(&follow, "follow-up", nil, T("another prompt, sent after the previous turn ends (repeatable)"))
 	f.BoolVar(&raw, "deltas", false, T("also print streamed deltas"))
@@ -123,8 +124,11 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 			line += fmt.Sprintf(" exit=%d %s", *l.ExitCode, l.Reason)
 		}
 	case acp.SessionUpdateConfigOptionUpdate:
-		if model, ok := protocol.ModelOf(u); ok {
+		if model, ok := protocol.ModelOf(u); ok && model != "" {
 			line += " model=" + model
+		}
+		if effort, ok := protocol.EffortOf(u); ok && effort != "" {
+			line += " effort=" + effort
 		}
 	case acp.SessionUpdateStateUpdate:
 		switch s := u.Value.(type) {
@@ -198,7 +202,7 @@ func printEvent(w io.Writer, e protocol.Event, asJSON, deltas bool) {
 
 func childSummary(u acp.SessionUpdateSubagentUpdate) string {
 	obj, _, _ := u.Meta.Or(nil).Get[protocol.ACPObject](protocol.ACPObjectKey)
-	parts := []string{first(obj.Code, string(u.SessionID))}
+	parts := []string{cmp.Or(obj.Code, string(u.SessionID))}
 	if state, ok := u.State.Get(); ok {
 		name := state.Tag()
 		switch s := state.(type) {
@@ -250,12 +254,8 @@ func tryRuntimes() ([]agent.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	var bypass []string
-	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
-		bypass = []string{h}
-	}
 	return runtime.Build(runtime.Options{
-		Runtimes: cfg.Runtimes,
-		Bypass:   bypass,
+		Runtimes:   cfg.Runtimes,
+		BackendURL: cfg.Backend.URL,
 	})
 }

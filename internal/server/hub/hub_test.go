@@ -13,15 +13,15 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 )
 
 func TestConcurrentCalls(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	h := New(nil)
+	h := New(nil, nil)
 	ready := make(chan *conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, acceptOptions)
@@ -30,7 +30,6 @@ func TestConcurrentCalls(t *testing.T) {
 		}
 		defer ws.CloseNow()
 		c := newConn("mch_test", ws)
-		c.deadline.Store(int64(readTimeout))
 		c.ready = true
 		defer close(c.done)
 		ready <- c

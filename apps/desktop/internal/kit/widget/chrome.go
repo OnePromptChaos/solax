@@ -3,20 +3,10 @@ package widget
 import "github.com/egoist/mygo/ui"
 
 type Chrome struct {
-	HasTopBar     bool
-	PanelHasBar   bool
-	SidebarShown  func() float32
-	ToggleSidebar func()
-	MainWidth     func() float32
-
-	Main         *ui.Router
-	Panel        *ui.Router
-	PanelShown   func() bool
-	PanelWide    func() bool
-	ShowPanel    func()
-	PromotePanel func()
-	WidenPanel   func()
-	ClosePanel   func()
+	MainWidth  func() float32
+	Main       *ui.Router
+	Panel      *ui.Router
+	PanelShown func() bool
 }
 
 var (
@@ -25,8 +15,6 @@ var (
 )
 
 func SetChrome(ch Chrome) { chrome.Set(ch) }
-
-func currentChrome() Chrome { return chrome.Get() }
 
 func WithPanel(fn func()) {
 	WithPanelIf(true, fn)
@@ -40,10 +28,6 @@ func WithPanelIf(on bool, fn func()) {
 }
 
 func InPanel() bool { return inPanelScope }
-
-func HasTopBar() bool { return chrome.Peek().HasTopBar }
-
-func PanelHasBar() bool { return chrome.Peek().PanelHasBar }
 
 func Router() *ui.Router {
 	ch := chrome.Peek()

@@ -9,9 +9,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -27,13 +27,15 @@ var acceptOptions = &websocket.AcceptOptions{
 }
 
 type Server struct {
+	svc *service.Service
+
 	mu    sync.RWMutex
 	conns map[*connection]struct{}
 	wg    sync.WaitGroup
 }
 
-func New() *Server {
-	return &Server{conns: make(map[*connection]struct{})}
+func New(svc *service.Service) *Server {
+	return &Server{svc: svc, conns: make(map[*connection]struct{})}
 }
 
 func (s *Server) Close() {
@@ -48,27 +50,33 @@ func (s *Server) Close() {
 
 type change struct {
 	protocol.Push
-	value any
+	event service.Event
 }
 
-func (s *Server) Publish(_ context.Context, owner, event string, value any) {
+func (s *Server) Publish(_ context.Context, owner string, ev service.Event) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.conns) == 0 {
 		return
 	}
-	ch := change{Push: protocol.Push{Event: event}, value: value}
-	if value != nil && event != service.RuntimeUpdate && event != service.SessionConfigUpdate {
-		b, err := json.Marshal(value)
+	ch := change{Push: protocol.Push{Event: ev.Name}, event: ev}
+	var payload any
+	switch {
+	case ev.Task != nil:
+		payload = *ev.Task
+	case ev.Workflow != nil:
+		payload = *ev.Workflow
+	case ev.SessionInputs != nil:
+		payload = *ev.SessionInputs
+	}
+	if payload != nil {
+		b, err := json.Marshal(payload)
 		if err != nil {
 			return
 		}
 		ch.Payload = b
 	}
-	isLiveChunk := false
-	if note, ok := value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) == protocol.ChannelLive {
-		isLiveChunk = true
-	}
+	isLiveChunk := ev.Runtime != nil && protocol.ChannelOf(ev.Runtime.Event.Update) == protocol.ChannelLive
 	for c := range s.conns {
 		if c.actor.OwnerID != owner {
 			continue
@@ -87,7 +95,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 	var parent string
 	if actor.Kind.CanDelegate() {
 		var err error
-		parent, err = service.DelegationParent(r.Context(), model.Read, actor)
+		parent, err = s.svc.DelegationParent(r.Context(), actor)
 		if err != nil {
 			http.Error(w, "Invalid parent session", http.StatusForbidden)
 			return
@@ -101,6 +109,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	c := &connection{
+		svc: s.svc,
 		ctx: ctx, stop: stop, actor: actor, parent: parent, peer: acprpc.NewWebSocket(ws),
 		updates: make(chan change, desktopUpdateQueue), roots: make(map[string]*tree), runtimes: make(map[string]route),
 	}
@@ -156,7 +165,7 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 					}
 				}
 				if c.actor.Kind == model.AuthorDelegate {
-					if _, err := service.DelegationParent(ctx, model.Read, c.actor); err != nil {
+					if _, err := c.svc.DelegationParent(ctx, c.actor); err != nil {
 						return
 					}
 				}
@@ -174,10 +183,10 @@ func (s *Server) Serve(w http.ResponseWriter, r *http.Request, actor model.Actor
 func (c *connection) publishBatch(batch []change) error {
 	for i := 0; i < len(batch); i++ {
 		ch := batch[i]
-		if note, ok := ch.value.(service.RuntimeEvent); ok && protocol.ChannelOf(note.Event.Update) != protocol.ChannelLive {
+		if note := ch.event.Runtime; note != nil && protocol.ChannelOf(note.Event.Update) != protocol.ChannelLive {
 			for i+1 < len(batch) {
-				next, ok := batch[i+1].value.(service.RuntimeEvent)
-				if !ok || protocol.ChannelOf(next.Event.Update) == protocol.ChannelLive || next.SessionID != note.SessionID {
+				next := batch[i+1].event.Runtime
+				if next == nil || protocol.ChannelOf(next.Event.Update) == protocol.ChannelLive || next.SessionID != note.SessionID {
 					break
 				}
 				i++

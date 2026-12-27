@@ -21,7 +21,7 @@ Call `wf.task(target, prompt, opts)` to start a new session and wait for its fir
 
 The result is a `TaskOutcome`. It includes `id`, `sessionId`, `project`, `state`, and `result`. The optional fields `targetKind` (`"direct"` or `"bot"`), `bot`, and `runtime` identify the target. Read `data` for validated JSON and `error` for a failure. Use `wf.reply(outcome.id, text)` after a turn ends to continue the same session.
 
-Use `wf.recall(type, id)` for an object summary and related IDs. The allowed values of `RecalledObject.type` are `"bot" | "machine" | "project" | "message"`.
+Use `wf.recall(type, id)` for an object summary and related IDs. The allowed values of `RecalledObject.type` are `"bot" | "machine" | "project"`.
 
 ## Propose a run
 

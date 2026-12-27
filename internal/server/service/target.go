@@ -33,7 +33,7 @@ func (t resolvedTarget) label() string {
 }
 
 func (t resolvedTarget) defaultModel() string    { return t.Bot.Model }
-func (t resolvedTarget) defaultEffort() string   { return botDefaultEffort(t.Bot) }
+func (t resolvedTarget) defaultEffort() string   { return t.Bot.Effort }
 func (t resolvedTarget) instructions() string    { return t.Bot.Instructions }
 func (t resolvedTarget) options() map[string]any { return t.Bot.Options }
 
@@ -72,7 +72,7 @@ func resolveTaskTarget(ctx context.Context, tx *model.Queries, a model.Actor, ta
 		if target.Runtime == "" {
 			return t, p, fmt.Errorf("%w: specify a bot or a runtime", errs.ErrInvalid)
 		}
-		if !runtimeName.MatchString(string(target.Runtime)) {
+		if !protocol.ValidRuntimeName(string(target.Runtime)) {
 			return t, p, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, target.Runtime)
 		}
 		t.Kind, t.Runtime = protocol.TargetDirect, target.Runtime

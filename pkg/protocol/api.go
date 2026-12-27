@@ -57,10 +57,26 @@ type DirectoryEntry struct {
 }
 
 type DirectoryList struct {
-	Names     []string         `json:"names"`
-	Entries   []DirectoryEntry `json:"entries"`
-	HasMore   bool             `json:"has_more"`
-	Truncated bool             `json:"truncated"`
+	Entries []DirectoryEntry `json:"entries"`
+	HasMore bool             `json:"has_more"`
+}
+
+type WorkspaceFilesRequest struct {
+	Path        string `json:"path"`
+	Query       string `json:"query,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+	IncludeDirs bool   `json:"include_dirs,omitempty"`
+}
+
+type WorkspaceFileEntry struct {
+	Path        string `json:"path"`
+	IsDirectory bool   `json:"is_directory,omitempty"`
+}
+
+type WorkspaceFilesResult struct {
+	Root      string               `json:"root"`
+	Entries   []WorkspaceFileEntry `json:"entries"`
+	Truncated bool                 `json:"truncated,omitempty"`
 }
 
 type FileReadRequest struct {
@@ -198,7 +214,6 @@ type Task struct {
 	RequestedBy     string     `json:"requested_by"`
 	TurnBy          string     `json:"turn_by"`
 	WorkflowID      string     `json:"workflow_id,omitempty"`
-	ChatID          string     `json:"chat_id,omitempty"`
 	ParentSessionID string     `json:"parent_session_id,omitempty"`
 	Title           string     `json:"title"`
 	Prompt          string     `json:"prompt"`
@@ -305,36 +320,26 @@ const (
 )
 
 type PendingInput struct {
-	ID        string            `json:"id"`
-	SessionID string            `json:"session_id"`
-	Mode      InputMode         `json:"mode"`
-	State     PendingInputState `json:"state"`
-	Author    string            `json:"author,omitempty"`
-	MessageID string            `json:"message_id,omitempty"`
-	Text      string            `json:"text"`
-	CreatedAt time.Time         `json:"created_at"`
+	ID         string            `json:"id"`
+	SessionID  string            `json:"session_id"`
+	Mode       InputMode         `json:"mode"`
+	State      PendingInputState `json:"state"`
+	Author     string            `json:"author,omitempty"`
+	MessageID  string            `json:"message_id,omitempty"`
+	Text       string            `json:"text"`
+	ImageCount int               `json:"image_count,omitempty"`
+	CreatedAt  time.Time         `json:"created_at"`
 }
 
 type SessionInputsNote struct {
 	SessionID string         `json:"session_id"`
 	TaskID    string         `json:"task_id,omitempty"`
-	Super     bool           `json:"super,omitempty"`
 	Inputs    []PendingInput `json:"inputs"`
 }
 
 type Push struct {
 	Event   string          `json:"event"`
 	Payload json.RawMessage `json:"payload,omitempty"`
-}
-
-type Chat struct {
-	ID        string    `json:"id"`
-	SessionID string    `json:"session_id"`
-	Title     string    `json:"title"`
-	Busy      bool      `json:"busy"`
-	Queued    bool      `json:"queued,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type Object struct {
@@ -378,7 +383,6 @@ func (s WorkflowState) Terminal() bool {
 
 type Workflow struct {
 	ID              string          `json:"id"`
-	ChatID          string          `json:"chat_id,omitempty"`
 	ParentSessionID string          `json:"parent_session_id,omitempty"`
 	Name            string          `json:"name,omitempty"`
 	Title           string          `json:"title"`

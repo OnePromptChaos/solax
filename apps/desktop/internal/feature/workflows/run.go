@@ -173,7 +173,7 @@ func (p *Page) outputView(w protocol.Workflow) {
 }
 
 func (p *Page) codeView(lang, code string) {
-	fence := strings.Repeat("`", max(3, longestRun(code, '`')+1))
+	fence := text.BacktickFence(code)
 	ui.Column().Style(s.Padding(4, 2)).Children(func() {
 		ui.DynamicOn(theme.BaseFontSize, func(size int) {
 			markdown.View(fence+lang+"\n"+code+"\n"+fence, &markdown.Options{
@@ -182,19 +182,6 @@ func (p *Page) codeView(lang, code string) {
 			})
 		})
 	})
-}
-
-func longestRun(str string, r rune) int {
-	most, n := 0, 0
-	for _, x := range str {
-		if x == r {
-			n++
-			most = max(most, n)
-		} else {
-			n = 0
-		}
-	}
-	return most
 }
 
 func logView(log string) {

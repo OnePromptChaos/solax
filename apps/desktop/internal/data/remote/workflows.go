@@ -142,8 +142,8 @@ func (s *State) workflowRoot(w protocol.Workflow) string {
 	if obj := s.data.objects[id]; obj.RootID != "" {
 		return obj.RootID
 	}
-	if parent := s.parentSession(w.ParentSessionID, w.ChatID); parent != "" {
-		return parent
+	if w.ParentSessionID != "" {
+		return w.ParentSessionID
 	}
 	return id
 }
@@ -154,7 +154,7 @@ func (s *State) openWorkflow(w protocol.Workflow) {
 
 func (s *State) WorkflowReadOnly(w protocol.Workflow) bool {
 	id := s.publicID("workflow", w.ID)
-	return s.readOnlySession(id) || s.readOnlySession(s.workflowRoot(w)) || w.RequestedBy == "super" && w.ParentSessionID == ""
+	return s.readOnlySession(id) || s.readOnlySession(s.workflowRoot(w))
 }
 
 func (s *State) CanCancelWorkflow(w protocol.Workflow) bool {

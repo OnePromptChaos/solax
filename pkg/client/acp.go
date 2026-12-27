@@ -12,9 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
-	"github.com/austiecodes/solax/internal/buildinfo"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -110,7 +109,7 @@ func (c *Client) DialACP(ctx context.Context, h ACPHandlers) (*ACP, error) {
 	defer cancel()
 	req := acp.InitializeRequest{
 		ProtocolVersion: acp.CurrentProtocolVersion,
-		Info:            acp.Implementation{Name: cmp.Or(h.Name, "solax-desktop"), Version: cmp.Or(h.Version, buildinfo.Effective())},
+		Info:            acp.Implementation{Name: cmp.Or(h.Name, "solax-desktop"), Version: cmp.Or(h.Version, "dev")},
 		Capabilities:    caps,
 	}
 	if err := a.peer.Call(setup, acp.AgentMethodsInitialize, req, &a.Agent); err != nil {
@@ -213,12 +212,6 @@ func (a *ACP) Resume(ctx context.Context, req acp.ResumeSessionRequest) (acp.Res
 func (a *ACP) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptResponse, error) {
 	var out acp.PromptResponse
 	err := a.peer.Call(ctx, acp.AgentMethodsSessionPrompt, req, &out)
-	return out, err
-}
-
-func (a *ACP) SetTitle(ctx context.Context, id acp.SessionID, title string) (acp.SetSessionTitleResponse, error) {
-	var out acp.SetSessionTitleResponse
-	err := a.peer.Call(ctx, acp.AgentMethodsSessionSetTitle, acp.SetSessionTitleRequest{SessionID: id, Title: title}, &out)
 	return out, err
 }
 

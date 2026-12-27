@@ -36,6 +36,7 @@
   "offline": "离线",
   "chatWorking": "工作中…",
   "runtimeModelTip": "运行时：{runtime}\n模型：{model}\n推理强度：{effort}",
+  "runtimeModelOnlyTip": "运行时：{runtime}\n模型：{model}",
   "taskCancel": "取消任务",
   "taskCancelQuestion": "取消这个任务？",
   "taskCancelDetail": "{agent} 将停止“{title}”的工作，且无法恢复。",
@@ -659,9 +660,13 @@
   "runtimeConfigLoadFailed": "无法加载运行时配置：{detail}",
   "runtimeRetryLoad": "重试",
   "runtimeEnvCount": "{n, plural, other {# 个变量}}",
+  "runtimeModelCount": "{n, plural, other {# 个模型}}",
   "runtimeBinaryBadge": "自定义路径",
   "runtimeUnsavedBadge": "未保存",
   "runtimeEnvErrKeyEmpty": "请为每一行填写变量名。",
   "runtimeEnvErrKeyInvalid": "变量名“{name}”不能包含空格或“=”。",
-  "runtimeEnvErrKeyDuplicate": "变量名“{name}”重复。"
+  "runtimeEnvErrKeyDuplicate": "变量名“{name}”重复。",
+  "attachImage": "添加图片",
+  "attachImageTip": "添加图片（支持粘贴或拖放 PNG、JPEG、GIF、WebP）",
+  "attachImageFilter": "图片"
 }

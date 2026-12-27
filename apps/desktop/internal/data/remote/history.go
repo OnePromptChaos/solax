@@ -12,26 +12,27 @@ import (
 )
 
 type history struct {
-	events         []protocol.Event
-	replay         []protocol.Event
-	messages       map[messageKey]int
-	live           map[messageKey]string
-	children       map[acp.SessionID]int
-	cmds           []command.Command
-	model          string
-	effort         string
-	hasModel       bool
-	hasEffort      bool
-	modelMeta      bool
-	effortMeta     bool
-	modelOverride  bool
-	effortOverride bool
-	modelDefault   string
-	effortDefault  string
-	kind           protocol.Kind
-	loaded         bool
-	upTo           uint64
-	liveFrom       uint64
+	events          []protocol.Event
+	replay          []protocol.Event
+	messages        map[messageKey]int
+	live            map[messageKey]string
+	children        map[acp.SessionID]int
+	cmds            []command.Command
+	model           string
+	effort          string
+	hasModel        bool
+	hasEffort       bool
+	modelMeta       bool
+	effortMeta      bool
+	modelOverride   bool
+	effortOverride  bool
+	modelDefault    string
+	effortDefault   string
+	effortNoChoices bool
+	kind            protocol.Kind
+	loaded          bool
+	upTo            uint64
+	liveFrom        uint64
 }
 
 func (h *history) stageReplay(e protocol.Event) bool {
@@ -291,8 +292,30 @@ func (h *history) applyConfigOptions(opts []acp.SessionConfigOption) {
 		h.effort, h.hasEffort, h.effortMeta = v, true, hasMeta
 		if hasMeta {
 			h.effortOverride, h.effortDefault = meta.Override, meta.Default
+			h.effortNoChoices = hasNoEffortChoices(opts)
+		} else {
+			h.effortNoChoices = false
 		}
 	}
+}
+
+func hasNoEffortChoices(opts []acp.SessionConfigOption) bool {
+	for _, o := range opts {
+		sel, ok := o.(acp.SessionConfigOptionSelect)
+		if !ok || sel.Category == nil || *sel.Category != acp.SessionConfigOptionCategoryThoughtLevel {
+			continue
+		}
+		if choices, err := sel.Options.As[[]acp.SessionConfigSelectOption](); err == nil {
+			for _, ch := range choices {
+				if ch.Value != "" {
+					return false
+				}
+			}
+			return len(choices) > 0
+		}
+		return false
+	}
+	return false
 }
 
 func busyAfter(u acp.SessionUpdate) (busy, ok bool) {

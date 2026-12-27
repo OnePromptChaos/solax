@@ -27,13 +27,17 @@ func (d SessionDir) WriteFile(name, content string) (path string, ok bool, err e
 	return path, true, os.WriteFile(path, []byte(content), 0o600)
 }
 
-func (d SessionDir) Log() io.Writer {
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
+func (d SessionDir) Log() io.WriteCloser {
 	if d.Path == "" {
-		return io.Discard
+		return nopWriteCloser{io.Discard}
 	}
 	f, err := os.OpenFile(filepath.Join(d.Path, "stderr.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return io.Discard
+		return nopWriteCloser{io.Discard}
 	}
 	return f
 }

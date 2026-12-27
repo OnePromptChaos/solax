@@ -1,5 +1,7 @@
 package locale
 
+import "strings"
+
 func Width(s string) int {
 	n := 0
 	for _, r := range s {
@@ -12,8 +14,8 @@ func Width(s string) int {
 }
 
 func Pad(s string, w int) string {
-	for n := Width(s); n < w; n++ {
-		s += " "
+	if n := w - Width(s); n > 0 {
+		return s + strings.Repeat(" ", n)
 	}
 	return s
 }

@@ -67,14 +67,6 @@ type machineNav struct {
 	toMachine func(id string)
 }
 
-func renderPage(embedded bool, spec widget.PageSpec, body func()) {
-	if embedded {
-		widget.EmbeddedPage(spec, body)
-		return
-	}
-	widget.ShowPage(spec, body)
-}
-
 func (p *Page) View(r *ui.Route) {
 	r.Title(locales.NavMachines())
 	rev := widget.Track(p.rem)
@@ -157,7 +149,7 @@ func (p *Page) listView(rev *ui.Signal[uint64], nav machineNav) {
 		_ = rev.Get()
 		return inState(p.rem.Machines(), protocol.MachinePending)
 	}
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Machine, Title: locales.NavMachines(), Sub: locales.MachinesHelp(),
 		Count: func() string {
 			_ = rev.Get()
@@ -339,7 +331,7 @@ func (p *Page) machineView(rev *ui.Signal[uint64], id string, nav machineNav) {
 		p.syncRuntimeConfigs(machine())
 	})
 	narrow := ui.NewMemo(widget.Narrow)
-	renderPage(nav.embedded, widget.PageSpec{
+	widget.RenderPage(nav.embedded, widget.PageSpec{
 		Icon: icon.Machine, TitleFunc: func() string { return machine().Name },
 		Parent: locales.NavMachines(), ToParent: nav.toList,
 		Lead: func() {
@@ -435,7 +427,10 @@ func (p *Page) botItem(b protocol.Bot) {
 		widget.Emblem(icon.Runtime(b.Runtime), b.Online, widget.EmblemRow)
 		widget.Lines(b.Name, nil, b.Description, locales.NoDescription())
 		widget.Cell(modelW, false, func() {
-			widget.ModelText(widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)})
+			widget.ModelTextFor(
+				protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort},
+				p.rem.RuntimeModels(b.MachineID, b.Machine, b.Runtime),
+			)
 		})
 	})
 }

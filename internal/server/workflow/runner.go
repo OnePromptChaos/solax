@@ -22,6 +22,7 @@ const (
 var errStopped = errors.New("workflow: stopped")
 
 type Runner struct {
+	svc    *service.Service
 	ctx    context.Context
 	cancel context.CancelFunc
 	log    *slog.Logger
@@ -33,10 +34,10 @@ type Runner struct {
 	runs map[string]*run
 }
 
-func New(log *slog.Logger) *Runner {
+func New(svc *service.Service, log *slog.Logger) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Runner{
-		ctx: ctx, cancel: cancel, log: log, runs: make(map[string]*run),
+		svc: svc, ctx: ctx, cancel: cancel, log: log, runs: make(map[string]*run),
 		slots: make(chan struct{}, maxRuns), checks: make(chan struct{}, maxChecks),
 	}
 }
@@ -111,7 +112,7 @@ func (r *Runner) Wake(id string) {
 }
 
 func (r *Runner) Resume(ctx context.Context) error {
-	ws, err := service.ActiveWorkflows(ctx)
+	ws, err := r.svc.ActiveWorkflows(ctx)
 	if err != nil {
 		return err
 	}

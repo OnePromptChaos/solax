@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"path"
@@ -10,16 +9,17 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/buildinfo"
 	"github.com/austiecodes/solax/internal/errs"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type connection struct {
+	svc     *service.Service
 	ctx     context.Context
 	stop    context.CancelFunc
 	actor   model.Actor
@@ -46,7 +46,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
 	}
 	if c.actor.Kind == model.AuthorDelegate {
-		parent, err := service.DelegationParent(ctx, model.Read, c.actor)
+		parent, err := c.svc.DelegationParent(ctx, c.actor)
 		if err != nil || parent != c.parent {
 			return nil, rpcError("", errs.ErrForbidden)
 		}
@@ -60,7 +60,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if err != nil {
 			return nil, invalid("Invalid session/list parameters")
 		}
-		res, err := listSessionRoots(ctx, c.actor.OwnerID, c.parent, req)
+		res, err := listSessionRoots(ctx, c.svc, c.actor.OwnerID, c.parent, req)
 		return res, rpcError("", err)
 	case acp.AgentMethodsSessionNew:
 		req, err := acp.Decode[acp.NewSessionRequest](m.Params)
@@ -71,7 +71,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		if !extension(req.Meta, protocol.ACPSetupKey, &setup) {
 			return nil, invalid("Invalid session setup")
 		}
-		id, err := service.NewACPSession(ctx, c.actor, setup)
+		id, err := c.svc.NewACPSession(ctx, c.actor, setup)
 		if err != nil {
 			return nil, rpcError("", err)
 		}
@@ -129,6 +129,7 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 		}
 		in.TargetID, in.Mode, in.Args, in.Preview = target.SessionID, target.Mode, target.Args, target.Preview
 		var text strings.Builder
+		totalImageBytes := 0
 		for _, block := range req.Prompt {
 			switch b := block.(type) {
 			case acp.ContentBlockText:
@@ -136,9 +137,18 @@ func (c *connection) handle(ctx context.Context, m acprpc.Message) (any, *acprpc
 			case acp.ContentBlockResourceLink:
 				text.WriteString("[" + b.Name + "](" + b.URI + ")")
 			case acp.ContentBlockImage:
-				if !validImageBlock(b) {
+				if len(in.Images) >= protocol.MaxPromptImages {
+					return nil, invalid("Too many image content blocks")
+				}
+				raw, err := protocol.DecodedImageBytes(b)
+				if err != nil {
 					return nil, invalid("Invalid image content block")
 				}
+				totalImageBytes += len(raw)
+				if totalImageBytes > protocol.MaxPromptImageBytes {
+					return nil, invalid("Image content exceeds size limit")
+				}
+				b.MIMEType = acp.MediaType(strings.ToLower(strings.TrimSpace(string(b.MIMEType))))
 				in.Images = append(in.Images, b)
 			default:
 				return nil, invalid("Expected text, resource_link, or image")
@@ -198,14 +208,11 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 			if c.parent != "" {
 				return nil, invalid("Watch requires a client token")
 			}
-			rows, err := model.Read.SnapshotPublicWatermarks(c.ctx, c.actor.OwnerID)
+			watch, err := c.svc.PublicWatermarks(c.ctx, c.actor.OwnerID)
 			if err != nil {
 				return nil, rpcError("", err)
 			}
-			c.watch = make(map[string]uint64, len(rows))
-			for _, row := range rows {
-				c.watch[row.SessionID] = uint64(row.High)
-			}
+			c.watch = watch
 		}
 	}
 	_ = res.Capabilities.Meta.Set(protocol.ACPDesktopKey, protocol.ACPDesktop{Version: protocol.ACPDesktopVersion, Watch: c.watch != nil})
@@ -215,18 +222,6 @@ func (c *connection) initialize(m acprpc.Message) (any, *acprpc.Error) {
 
 func invalid(msg string) *acprpc.Error {
 	return &acprpc.Error{Code: acp.ErrorCodeInvalidParams, Message: msg}
-}
-
-func validImageBlock(img acp.ContentBlockImage) bool {
-	mime := string(img.MIMEType)
-	if !strings.HasPrefix(mime, "image/") || len(mime) <= len("image/") || strings.ContainsAny(mime, " \t\r\n") {
-		return false
-	}
-	if img.Data == "" {
-		return false
-	}
-	raw, err := base64.StdEncoding.DecodeString(img.Data)
-	return err == nil && len(raw) > 0
 }
 
 func rpcError(id string, err error) *acprpc.Error {

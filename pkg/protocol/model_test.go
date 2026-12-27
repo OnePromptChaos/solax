@@ -100,3 +100,46 @@ func TestFindModelAndModelEfforts(t *testing.T) {
 		t.Fatalf("effort select options = %+v (err=%v), want default + 3 efforts", effortChoices, err)
 	}
 }
+
+func TestDefaultAndNoEffortModels(t *testing.T) {
+	models := []ModelInfo{
+		{ID: "gemini-4-neon", Name: "Gemini Neon", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", Default: true},
+		{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+	}
+
+	def, ok := DefaultModel(models)
+	if !ok || def.ID != "gemini-4-neon" {
+		t.Fatalf("DefaultModel = %+v (%v)", def, ok)
+	}
+	if got := ModelEfforts(KindAgy, models, ""); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+		t.Fatalf("ModelEfforts(default) = %v", got)
+	}
+	if got := ModelDefaultEffort(models, ""); got != "high" {
+		t.Fatalf("ModelDefaultEffort(default) = %q, want high", got)
+	}
+	if got := ModelEfforts(KindAgy, models, "gemini-pro-orchestrator-neon"); len(got) != 0 {
+		t.Fatalf("ModelEfforts(no_effort) = %v, want empty", got)
+	}
+	if ModelSupportsEffort(KindAgy, models, "gemini-pro-orchestrator-neon") {
+		t.Fatal("ModelSupportsEffort(no_effort) = true, want false")
+	}
+	if got := ModelDefaultEffort(models, "gemini-pro-orchestrator-neon"); got != "" {
+		t.Fatalf("ModelDefaultEffort(no_effort) = %q, want empty", got)
+	}
+	if got, changed := ReconcileEffort(models, "gemini-pro-orchestrator-neon", "high"); !changed || got != "" {
+		t.Fatalf("ReconcileEffort(no_effort) = (%q, %v), want (\"\", true)", got, changed)
+	}
+	if got, changed := ReconcileEffort(models, "", "max"); !changed || got != "xhigh" {
+		t.Fatalf("ReconcileEffort(default, max) = (%q, %v), want (xhigh, true)", got, changed)
+	}
+	opts := SessionConfigState{
+		Runtime: KindAgy,
+		Model:   "gemini-pro-orchestrator-neon",
+		Models:  models,
+	}.Options()
+	effortOpt := opts[1].(acp.SessionConfigOptionSelect)
+	effortChoices, err := effortOpt.Options.As[[]acp.SessionConfigSelectOption]()
+	if err != nil || len(effortChoices) != 1 || effortChoices[0].Value != "" {
+		t.Fatalf("no_effort choices = %+v (err=%v), want only Default", effortChoices, err)
+	}
+}

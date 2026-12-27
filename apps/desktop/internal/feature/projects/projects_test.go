@@ -63,7 +63,7 @@ func open(t *testing.T, snap remote.Snapshot, loc string) *harness {
 			return
 		}
 		h.rt.Push(loc)
-	})
+	}, nil)
 	widget.SetChrome(widget.Chrome{Main: h.rt})
 	t.Cleanup(func() { widget.SetChrome(widget.Chrome{}) })
 	h.tt = ui.NewTester(func() {

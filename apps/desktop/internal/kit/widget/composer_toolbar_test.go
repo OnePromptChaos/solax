@@ -17,8 +17,8 @@ func TestComposerContextResize(t *testing.T) {
 	t.Cleanup(func() { theme.SetFontSize(theme.DefaultFontSize) })
 	const initial = "Check the draft"
 	draft := ui.NewSignal(initial)
-	info := ComposerContext{AgentIcon: icon.Agent, Agent: "coder", Project: "codes", Machine: "build-machine-01.example.org"}
-	model := ui.NewSignal(RuntimeModel{Runtime: protocol.KindPi, Model: "zai/glm-5.4"})
+	info := ComposerContext{AgentIcon: icon.Bot, Agent: "coder", Project: "codes", Machine: "build-machine-01.example.org"}
+	model := ui.NewSignal(protocol.RuntimeModel{Runtime: protocol.KindPi, Model: "zai/glm-5.4"})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
 			Composer{
@@ -80,7 +80,7 @@ func TestComposerContextResize(t *testing.T) {
 	check(true, true, false)
 	tt.Resize(300, 520)
 	check(false, false, true)
-	model.Set(RuntimeModel{Runtime: protocol.KindPi, Model: "anthropic/claude-sonnet-4-5", Effort: "high", ModelOverride: true})
+	model.Set(protocol.RuntimeModel{Runtime: protocol.KindPi, Model: "anthropic/claude-sonnet-4-5", Effort: "high", ModelOverride: true})
 	theme.SetFontSize(theme.MaxFontSize)
 	check(false, false, true)
 	click(model.Peek().Model)
@@ -101,14 +101,14 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 		Project:   "solax",
 		Machine:   "AustiedeMacBook-Pro.local",
 	}
-	model := RuntimeModel{
+	model := protocol.RuntimeModel{
 		Runtime: protocol.KindClaude,
 		Model:   "remote-magpie/baidu-qianfan/glm-5.4",
 		Effort:  "high",
 	}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
-			MetaFooter(func() ComposerContext { return info }, func() RuntimeModel { return model })
+			MetaFooter(func() ComposerContext { return info }, func() protocol.RuntimeModel { return model }, nil)
 		})
 	}, 320, 400)
 	settle := func() {
@@ -147,6 +147,108 @@ func TestMetaFooterNarrowLongModelNoOverlap(t *testing.T) {
 	}
 	if _, ok := tt.AccessNamed(locales.TaskDetailsSection()); ok {
 		t.Fatalf("wide footer unexpectedly showed details toggle: %q", tt.Texts())
+	}
+	checkClean(t, tt)
+}
+
+func TestComposerToolbarHidesEffortForNoEffortModel(t *testing.T) {
+	draft := ui.NewSignal("")
+	models := []protocol.ModelInfo{
+		{ID: "gemini-4-neon", Name: "Gemini Neon", Efforts: []string{"low", "high"}},
+		{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+	}
+	model := ui.NewSignal(protocol.RuntimeModel{Runtime: protocol.KindAgy, Model: "gemini-pro-orchestrator-neon", Effort: "high"})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+			Composer{
+				Key: "c", Placeholder: "Write", Draft: draft,
+				Config: SessionConfigSpec{
+					Model:    model.Get,
+					Models:   func() []protocol.ModelInfo { return models },
+					Editable: func() bool { return true },
+					Apply:    func(acp.SessionConfigID, string, func(error)) {},
+				},
+			}.View()
+		})
+	}, 420, 260)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Orchestrator (Neon)") || tt.HasText("high") || tt.HasText(locales.FieldEffort()) {
+		t.Fatalf("NoEffort model showed effort in composer toolbar: %q", tt.Texts())
+	}
+	model.Set(protocol.RuntimeModel{Runtime: protocol.KindAgy, Model: "gemini-4-neon", Effort: "high"})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Gemini Neon") || !tt.HasText("high") {
+		t.Fatalf("thinking model missing effort in composer toolbar: %q", tt.Texts())
+	}
+	checkClean(t, tt)
+}
+
+func TestMetaFooterUsesModelDisplayNameAndOmitsNoEffort(t *testing.T) {
+	info := ComposerContext{AgentIcon: icon.Agy, Agent: "agy", Project: "solax", Machine: "mbp"}
+	models := []protocol.ModelInfo{
+		{ID: "gemini-pro-orchestrator-neon", Name: "Orchestrator (Neon)", NoEffort: true},
+	}
+	model := protocol.RuntimeModel{Runtime: protocol.KindAgy, Model: "gemini-pro-orchestrator-neon", Effort: "high"}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+			MetaFooter(
+				func() ComposerContext { return info },
+				func() protocol.RuntimeModel { return model },
+				func() []protocol.ModelInfo { return models },
+			)
+		})
+	}, 760, 260)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Orchestrator (Neon)") || tt.HasText("gemini-pro-orchestrator-neon") || tt.HasText("high") {
+		t.Fatalf("MetaFooter did not display model name or omit NoEffort: %q", tt.Texts())
+	}
+	checkClean(t, tt)
+}
+
+func TestComposerToolbarWithAttachImage(t *testing.T) {
+	draft := ui.NewSignal("")
+	store := NewImageStore()
+	info := ComposerContext{AgentIcon: icon.Claude, Agent: "coder", Project: "solax", Machine: "mbp.local"}
+	model := protocol.RuntimeModel{Runtime: protocol.KindClaude, Model: "claude-sonnet-4-5", Effort: "high"}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+			Composer{
+				Key:         "follow-up",
+				Placeholder: "Write",
+				Draft:       draft,
+				Images:      store,
+				Context:     func() ComposerContext { return info },
+				Config: SessionConfigSpec{
+					Model:    func() protocol.RuntimeModel { return model },
+					Editable: func() bool { return true },
+					Apply:    func(acp.SessionConfigID, string, func(error)) {},
+				},
+			}.View()
+		})
+	}, 300, 320)
+	tt.Frame()
+	tt.Frame()
+
+	attachR, ok1 := tt.Find(locales.AttachImage())
+	sendR, ok2 := tt.Find(locales.Send())
+	agentR, ok3 := tt.Find("coder")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("missing toolbar items: attach=%v send=%v agent=%v texts=%q", ok1, ok2, ok3, tt.Texts())
+	}
+	if attachR.X+attachR.W > sendR.X {
+		t.Fatalf("attach button overlaps send button: attach=%+v send=%+v", attachR, sendR)
+	}
+	if agentR.X+agentR.W > attachR.X {
+		t.Fatalf("agent overlaps attach button: agent=%+v attach=%+v", agentR, attachR)
+	}
+	tt.Resize(760, 320)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("solax") || !tt.HasText("mbp.local") {
+		t.Fatalf("wide toolbar with attach button missing metadata: %q", tt.Texts())
 	}
 	checkClean(t, tt)
 }

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/slash"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
@@ -42,6 +41,8 @@ type FakeRuntime struct {
 }
 
 func (d *FakeRuntime) Kind() protocol.Kind { return d.KindV }
+
+func (d *FakeRuntime) Fingerprint() string { return "" }
 
 func (d *FakeRuntime) Probe(context.Context) (agent.Probe, error) {
 	return agent.Probe{OK: true, Version: "fake", Caps: d.Caps(), Commands: append([]command.Command(nil), d.Commands...)}, nil
@@ -85,7 +86,7 @@ func (d *FakeRuntime) Start(ctx context.Context, spec agent.SessionSpec) (agent.
 	d.mu.Lock()
 	d.starts = append(d.starts, spec)
 	d.mu.Unlock()
-	s := &fakeSession{d: d, spec: spec, em: proc.NewEmitter(spec.SessionID), ref: protocol.SessionRef{Kind: d.KindV, NativeID: "native-" + spec.SessionID}}
+	s := &fakeSession{d: d, spec: spec, em: agent.NewEmitter(spec.SessionID), ref: protocol.SessionRef{Kind: d.KindV, NativeID: "native-" + spec.SessionID}}
 	s.em.Emit(agent.SessionStarted(s.ref, spec.Model, d.Commands)...)
 	return s, nil
 }
@@ -93,7 +94,7 @@ func (d *FakeRuntime) Start(ctx context.Context, spec agent.SessionSpec) (agent.
 type fakeSession struct {
 	d    *FakeRuntime
 	spec agent.SessionSpec
-	em   *proc.Emitter
+	em   *agent.Emitter
 
 	mu         sync.Mutex
 	ref        protocol.SessionRef

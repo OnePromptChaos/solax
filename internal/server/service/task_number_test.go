@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
@@ -14,11 +13,11 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 	ctx := context.Background()
 	e.machine(t, "mac", 'a', botDef{Name: "coder", Runtime: protocol.KindClaude})
 
-	j1, err := dispatchTask(ctx, e.human, "coder", "", "first task")
+	j1, err := e.dispatchTask(ctx, e.human, "coder", "", "first task")
 	if err != nil {
 		t.Fatal(err)
 	}
-	j2, err := dispatchTask(ctx, e.human, "coder", "", "second task")
+	j2, err := e.dispatchTask(ctx, e.human, "coder", "", "second task")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +29,7 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 	}
 
 	for _, ref := range []string{"T-1", "t-1", "#1", "1", j1.ID} {
-		got, err := service.Task(ctx, e.human, ref)
+		got, err := e.svc.Task(ctx, e.human, ref)
 		if err != nil {
 			t.Fatalf("Task(%q): %v", ref, err)
 		}
@@ -39,14 +38,14 @@ func TestTaskNumberDispatchAndLookup(t *testing.T) {
 		}
 	}
 
-	target, err := service.Task(ctx, e.human, "T-2")
+	target, err := e.svc.Task(ctx, e.human, "T-2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.CloseACPRuntime(ctx, e.human, protocol.PublicSessionID("task", target.ID)); err != nil {
+	if err := e.svc.CloseACPRuntime(ctx, e.human, protocol.PublicSessionID("task", target.ID)); err != nil {
 		t.Fatal(err)
 	}
-	cancelled, err := service.Task(ctx, e.human, "T-2")
+	cancelled, err := e.svc.Task(ctx, e.human, "T-2")
 	if err != nil {
 		t.Fatalf("CancelTask(T-2): %v", err)
 	}

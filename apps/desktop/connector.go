@@ -66,7 +66,7 @@ func (cn *connector) connected(p profile.Profile, token string, err error) {
 		cn.store.SetProfile("", "")
 		cn.inb.Reload()
 		cn.sh.SwitchProfile()
-		cn.sh.Replace(route.Settings)
+		cn.sh.OpenSettings("")
 		cn.reset()
 		return
 	}
@@ -75,8 +75,8 @@ func (cn *connector) connected(p profile.Profile, token string, err error) {
 	}
 	if err != nil {
 		cn.rem.Disconnect()
-		cn.sh.Replace(route.Settings)
-		cn.sh.ReportError(shell.ErrorText(err))
+		cn.sh.OpenSettings("")
+		cn.sh.ReportError(errorText(err))
 		return
 	}
 	cn.rem.Connect(p.Server, token)
@@ -103,7 +103,11 @@ func (cn *connector) reset() {
 
 func (cn *connector) checkLocal() (profile.Local, error) {
 	l, err := cn.readLocal()
-	cn.update(func() { cn.settings.SetLocal(l, err) })
+	cn.update(func() {
+		if cn.settings != nil {
+			cn.settings.SetLocal(l, err)
+		}
+	})
 	return l, err
 }
 
@@ -122,7 +126,7 @@ func (cn *connector) changeProfile(edit func() error) {
 		err := edit()
 		cn.update(func() {
 			if err != nil {
-				cn.sh.ReportError(locales.SettingsError(shell.ErrorText(err)))
+				cn.sh.ReportError(locales.SettingsError(errorText(err)))
 				return
 			}
 			cn.sh.Open(route.Projects)
@@ -138,4 +142,11 @@ func (cn *connector) quit() {
 	if err := cn.store.Flush(); err != nil {
 		log.Printf("solax: save app.json: %v", err)
 	}
+}
+
+func errorText(err error) string {
+	if errors.Is(err, profile.ErrNoProfile) {
+		return locales.ErrNoProfile()
+	}
+	return shell.ErrorText(err)
 }

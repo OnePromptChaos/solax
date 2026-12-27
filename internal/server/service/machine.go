@@ -8,14 +8,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/localconfig"
+	"github.com/austiecodes/solax/internal/server/hub"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string) (model.Machine, error) {
+func (s *Service) RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Machine{}, err
 	}
@@ -23,7 +24,7 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 		return model.Machine{}, err
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		existing, err := tx.GetMachineByTokenHash(ctx, tokenHash)
 		switch {
 		case err == nil:
@@ -34,7 +35,7 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 			existing.Name = name
 			m = existing
 		case errors.Is(err, sql.ErrNoRows):
-			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, clock()), OwnerID: a.OwnerID, Name: name,
+			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, s.clock()), OwnerID: a.OwnerID, Name: name,
 				State: model.MachineApproved, TokenHash: tokenHash}
 		default:
 			return err
@@ -44,12 +45,12 @@ func RegisterMachine(ctx context.Context, a model.Actor, name, tokenHash string)
 	return m, err
 }
 
-func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, error) {
+func (s *Service) EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, error) {
 	if err := validMachine(name, tokenHash); err != nil {
 		return model.Machine{}, err
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		owners, err := tx.ListOwners(ctx)
 		if err != nil {
 			return err
@@ -64,15 +65,15 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 				m = existing
 				return nil
 			}
-			if clock().Before(existing.PairUntil) {
+			if s.clock().Before(existing.PairUntil) {
 				m = existing
 				return nil
 			}
-			existing.PairCode, existing.PairUntil = newPairCode(), clock().Add(model.PairTTL)
+			existing.PairCode, existing.PairUntil = newPairCode(), s.clock().Add(model.PairTTL)
 			m = existing
 		case errors.Is(err, sql.ErrNoRows):
-			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, clock()), OwnerID: owners[0].ID, Name: name,
-				State: model.MachinePending, TokenHash: tokenHash, PairCode: newPairCode(), PairUntil: clock().Add(model.PairTTL)}
+			m = model.Machine{ID: model.NewIDAt(model.PrefixMachine, s.clock()), OwnerID: owners[0].ID, Name: name,
+				State: model.MachinePending, TokenHash: tokenHash, PairCode: newPairCode(), PairUntil: s.clock().Add(model.PairTTL)}
 		default:
 			return err
 		}
@@ -81,7 +82,7 @@ func EnrollMachine(ctx context.Context, name, tokenHash string) (model.Machine, 
 	return m, err
 }
 
-func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Machine, error) {
+func (s *Service) ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Machine{}, err
 	}
@@ -90,7 +91,7 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 		return model.Machine{}, fmt.Errorf("%w: empty pairing code", errs.ErrInvalid)
 	}
 	var m model.Machine
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		m, err = tx.GetMachineByPairCode(ctx, code)
 		if err != nil {
@@ -99,7 +100,7 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 		if err := owned(a, m.OwnerID); err != nil {
 			return err
 		}
-		if m.State != model.MachinePending || !clock().Before(m.PairUntil) {
+		if m.State != model.MachinePending || !s.clock().Before(m.PairUntil) {
 			return fmt.Errorf("%w: pairing code expired", errs.ErrNotFound)
 		}
 		m.State, m.PairCode, m.PairUntil = model.MachineApproved, "", time.Time{}
@@ -108,11 +109,11 @@ func ApproveMachine(ctx context.Context, a model.Actor, code string) (model.Mach
 	return m, err
 }
 
-func RevokeMachine(ctx context.Context, a model.Actor, machineID string) error {
+func (s *Service) RevokeMachine(ctx context.Context, a model.Actor, machineID string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
@@ -126,7 +127,7 @@ func RevokeMachine(ctx context.Context, a model.Actor, machineID string) error {
 	if err != nil {
 		return err
 	}
-	Disconnect(machineID)
+	s.disconnect(machineID)
 	return nil
 }
 
@@ -163,9 +164,9 @@ func normPairCode(code string) string {
 	return c[:4] + "-" + c[4:]
 }
 
-func MachineConnected(ctx context.Context, machineID string, h protocol.MachineInfo) error {
+func (s *Service) MachineConnected(ctx context.Context, machineID string, h protocol.MachineInfo) error {
 	var owner string
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
@@ -173,7 +174,7 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.MachineI
 		if m.State != model.MachineApproved {
 			return errs.ErrForbidden
 		}
-		m.Online, m.LastSeen, m.Runtimes = true, clock(), h.Runtimes
+		m.Online, m.LastSeen, m.Runtimes = true, s.clock(), h.Runtimes
 		owner = m.OwnerID
 		if err := tx.SaveMachine(ctx, model.SaveMachineParams(m)); err != nil {
 			return err
@@ -187,7 +188,7 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.MachineI
 			if live == ses.Live && (!live || state == ses.State) {
 				continue
 			}
-			ses.Live, ses.UpdatedAt = live, clock()
+			ses.Live, ses.UpdatedAt = live, s.clock()
 			if live {
 				ses.State = state
 			} else {
@@ -201,360 +202,227 @@ func MachineConnected(ctx context.Context, machineID string, h protocol.MachineI
 		return nil
 	})
 	if err == nil {
-		Publish(ctx, owner, PushMachines, nil)
-		Wake()
+		s.publish(ctx, owner, Event{Name: PushMachines})
+		s.wake()
 	}
 	return err
 }
 
-func MachineDisconnected(ctx context.Context, machineID string) error {
+func (s *Service) MachineDisconnected(ctx context.Context, machineID string) error {
 	var owner string
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := tx.GetMachine(ctx, machineID)
 		if err != nil {
 			return err
 		}
 		owner = m.OwnerID
-		m.Online, m.LastSeen = false, clock()
+		m.Online, m.LastSeen = false, s.clock()
 		return tx.SaveMachine(ctx, model.SaveMachineParams(m))
 	})
 	if err == nil {
-		Publish(ctx, owner, PushMachines, nil)
+		s.publish(ctx, owner, Event{Name: PushMachines})
 	}
 	return err
 }
 
-func Heartbeat(ctx context.Context, machineID string) error {
-	return model.Write.TouchMachine(ctx, clock(), machineID)
+func (s *Service) Heartbeat(ctx context.Context, machineID string) error {
+	return s.store.Write.TouchMachine(ctx, s.clock(), machineID)
 }
 
-func RuntimesChanged(ctx context.Context, machineID string, runtimes []protocol.RuntimeProbe) error {
-	owner, err := model.Write.UpdateRuntimes(ctx, model.Runtimes(runtimes), machineID)
+func (s *Service) RuntimesChanged(ctx context.Context, machineID string, runtimes []protocol.RuntimeProbe) error {
+	owner, err := s.store.Write.UpdateRuntimes(ctx, model.Runtimes(runtimes), machineID)
 	if err != nil {
 		return model.DBError(err)
 	}
-	Publish(ctx, owner, PushMachines, nil)
-	Wake()
+	s.publish(ctx, owner, Event{Name: PushMachines})
+	s.wake()
 	return nil
 }
 
-func Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
+func (s *Service) Machines(ctx context.Context, a model.Actor) ([]model.Machine, error) {
 	if err := requireManager(a); err != nil {
 		return nil, err
 	}
-	return model.Read.ListMachines(ctx, a.OwnerID)
+	return s.store.Read.ListMachines(ctx, a.OwnerID)
 }
 
-var GetRuntimeConfigs = func(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
-	return protocol.MachineRuntimeConfigs{}, errs.ErrUnavailable
-}
-
-var UpdateRuntimeConfig = func(ctx context.Context, machineID string, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
-	return protocol.UpdateRuntimeConfigResponse{}, errs.ErrUnavailable
-}
-
-var ListDirectories = func(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-	return protocol.DirectoryList{}, errs.ErrUnavailable
-}
-
-var ReadFile = func(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
-	return protocol.FileReadResult{}, errs.ErrUnavailable
-}
-
-var GitStatus = func(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
-	return protocol.GitStatusResult{}, errs.ErrUnavailable
-}
-
-var GitDiff = func(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
-	return protocol.GitDiffResult{}, errs.ErrUnavailable
-}
-
-var LSPDefinition = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
-}
-
-var LSPReferences = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
-}
-
-var LSPImplementation = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return protocol.LSPLocationsResult{}, errs.ErrUnavailable
-}
-
-var LSPHover = func(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-	return protocol.LSPHoverResult{}, errs.ErrUnavailable
-}
-
-var LSPSymbols = func(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-	return protocol.LSPSymbolsResult{}, errs.ErrUnavailable
-}
-
-var LSPDiagnostics = func(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-	return protocol.LSPDiagnosticsResult{}, errs.ErrUnavailable
-}
-
-func MachineRuntimeConfigs(ctx context.Context, a model.Actor, machineID string) (protocol.MachineRuntimeConfigs, error) {
-	var empty protocol.MachineRuntimeConfigs
+func (s *Service) approvedMachine(ctx context.Context, a model.Actor, machineID string) (model.Machine, error) {
 	if err := requireHuman(a); err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
-	m, err := model.Read.GetMachine(ctx, machineID)
+	m, err := s.store.Read.GetMachine(ctx, machineID)
 	if err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
 	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
+		return model.Machine{}, err
 	}
 	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
+		return model.Machine{}, errs.ErrForbidden
 	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	return GetRuntimeConfigs(ctx, m.ID)
+	return m, nil
 }
 
-func UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor, machineID string, runtimeKind protocol.Kind, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
-	var empty protocol.UpdateRuntimeConfigResponse
-	if err := requireHuman(a); err != nil {
-		return empty, err
+func (s *Service) requireOnline(m model.Machine) error {
+	if !m.Online || s.hub == nil {
+		return errs.ErrUnavailable
 	}
-	m, err := model.Read.GetMachine(ctx, machineID)
-	if err != nil {
-		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	kind := strings.TrimSpace(string(runtimeKind))
-	if !localconfig.ValidRuntimeName(kind) {
-		return empty, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, runtimeKind)
-	}
-	if len(req.Binary) > 4096 {
-		return empty, fmt.Errorf("%w: binary path is too long", errs.ErrInvalid)
-	}
-	for k, v := range req.Env {
-		if !localconfig.ValidEnvKey(k) {
-			return empty, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
-		}
-		if !localconfig.ValidEnvValue(v) {
-			return empty, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
-		}
-	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	req.Runtime = protocol.Kind(kind)
-	req.Binary = strings.TrimSpace(req.Binary)
-	res, err := UpdateRuntimeConfig(ctx, m.ID, req)
-	if err != nil {
-		return empty, err
-	}
-	if err := RuntimesChanged(ctx, m.ID, res.Runtimes); err != nil {
-		return empty, err
-	}
-	return res, nil
+	return nil
 }
 
-func MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-	var empty protocol.DirectoryList
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := model.Read.GetMachine(ctx, machineID)
-	if err != nil {
-		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || len(req.Filter) > 1024 || strings.Contains(req.Filter, "/") || req.Limit < 0 || req.Offset < 0 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	return ListDirectories(ctx, m.ID, req)
-}
-
-func MachineFile(ctx context.Context, a model.Actor, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
-	var empty protocol.FileReadResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := model.Read.GetMachine(ctx, machineID)
-	if err != nil {
-		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || req.Offset < 0 || req.Length < 0 {
-		return empty, errs.ErrInvalid
-	}
-	req.Machine = m.ID
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	return ReadFile(ctx, m.ID, req)
-}
-
-func MachineGitStatus(ctx context.Context, a model.Actor, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
-	var empty protocol.GitStatusResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := model.Read.GetMachine(ctx, machineID)
-	if err != nil {
-		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	return GitStatus(ctx, m.ID, req)
-}
-
-func MachineGitDiff(ctx context.Context, a model.Actor, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
-	var empty protocol.GitDiffResult
-	if err := requireHuman(a); err != nil {
-		return empty, err
-	}
-	m, err := model.Read.GetMachine(ctx, machineID)
-	if err != nil {
-		return empty, err
-	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return empty, err
-	}
-	if m.State != model.MachineApproved {
-		return empty, errs.ErrForbidden
-	}
-	if len(req.Path) > 4096 || len(req.File) > 4096 {
-		return empty, errs.ErrInvalid
-	}
-	req.Path, err = folderPath(req.Path)
-	if err != nil {
-		return empty, err
-	}
-	if !m.Online {
-		return empty, errs.ErrUnavailable
-	}
-	return GitDiff(ctx, m.ID, req)
-}
-
-func prepareLSPMachine(ctx context.Context, a model.Actor, machineID, rawPath string, line, character int) (string, string, error) {
-	if err := requireHuman(a); err != nil {
-		return "", "", err
-	}
-	m, err := model.Read.GetMachine(ctx, machineID)
+func (s *Service) machinePath(ctx context.Context, a model.Actor, machineID, rawPath string, valid bool) (string, string, error) {
+	m, err := s.approvedMachine(ctx, a, machineID)
 	if err != nil {
 		return "", "", err
 	}
-	if err := owned(a, m.OwnerID); err != nil {
-		return "", "", err
-	}
-	if m.State != model.MachineApproved {
-		return "", "", errs.ErrForbidden
-	}
-	if len(rawPath) > 4096 || line < 0 || character < 0 {
+	if !valid || len(rawPath) > 4096 {
 		return "", "", errs.ErrInvalid
 	}
 	path, err := folderPath(rawPath)
 	if err != nil {
 		return "", "", err
 	}
-	if !m.Online {
-		return "", "", errs.ErrUnavailable
+	if err := s.requireOnline(m); err != nil {
+		return "", "", err
 	}
 	return m.ID, path, nil
 }
 
-func MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+func (s *Service) MachineRuntimeConfigs(ctx context.Context, a model.Actor, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	m, err := s.approvedMachine(ctx, a, machineID)
 	if err != nil {
-		return empty, err
+		return protocol.MachineRuntimeConfigs{}, err
 	}
-	req.Path = path
-	return LSPDefinition(ctx, id, req)
+	if err := s.requireOnline(m); err != nil {
+		return protocol.MachineRuntimeConfigs{}, err
+	}
+	return s.hub.GetRuntimeConfigs(ctx, m.ID)
 }
 
-func MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+func (s *Service) UpdateMachineRuntimeConfig(ctx context.Context, a model.Actor, machineID string, runtimeKind protocol.Kind, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	var empty protocol.UpdateRuntimeConfigResponse
+	m, err := s.approvedMachine(ctx, a, machineID)
 	if err != nil {
 		return empty, err
 	}
-	req.Path = path
-	return LSPReferences(ctx, id, req)
+	kind := strings.TrimSpace(string(runtimeKind))
+	if !protocol.ValidRuntimeName(kind) {
+		return empty, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, runtimeKind)
+	}
+	if len(req.Binary) > 4096 {
+		return empty, fmt.Errorf("%w: binary path is too long", errs.ErrInvalid)
+	}
+	for k, v := range req.Env {
+		if !protocol.ValidEnvKey(k) {
+			return empty, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
+		}
+		if !protocol.ValidEnvValue(v) {
+			return empty, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
+		}
+	}
+	if err := s.requireOnline(m); err != nil {
+		return empty, err
+	}
+	req.Runtime = protocol.Kind(kind)
+	req.Binary = strings.TrimSpace(req.Binary)
+	res, err := s.hub.UpdateRuntimeConfig(ctx, m.ID, req)
+	if err != nil {
+		return empty, err
+	}
+	if err := s.RuntimesChanged(ctx, m.ID, res.Runtimes); err != nil {
+		return empty, err
+	}
+	return res, nil
 }
 
-func MachineLSPImplementation(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	var empty protocol.LSPLocationsResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+func (s *Service) MachineDirectories(ctx context.Context, a model.Actor, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	valid := len(req.Filter) <= 1024 && !strings.Contains(req.Filter, "/") && req.Limit >= 0 && req.Offset >= 0
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, valid)
 	if err != nil {
-		return empty, err
+		return protocol.DirectoryList{}, err
 	}
 	req.Path = path
-	return LSPImplementation(ctx, id, req)
+	return s.hub.ListDirectories(ctx, id, req)
 }
 
-func MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-	var empty protocol.LSPHoverResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, req.Line, req.Character)
+func (s *Service) ListWorkspaceFiles(ctx context.Context, a model.Actor, machineID string, req protocol.WorkspaceFilesRequest) (protocol.WorkspaceFilesResult, error) {
+	valid := len(req.Query) <= 1024 && strings.IndexFunc(req.Query, unicode.IsControl) < 0 && req.Limit >= 0
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, valid)
 	if err != nil {
-		return empty, err
+		return protocol.WorkspaceFilesResult{}, err
 	}
 	req.Path = path
-	return LSPHover(ctx, id, req)
+	return s.hub.ListWorkspaceFiles(ctx, id, req)
 }
 
-func MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-	var empty protocol.LSPSymbolsResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
+func (s *Service) MachineFile(ctx context.Context, a model.Actor, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, req.Offset >= 0 && req.Length >= 0)
 	if err != nil {
-		return empty, err
+		return protocol.FileReadResult{}, err
 	}
+	req.Machine = id
 	req.Path = path
-	return LSPSymbols(ctx, id, req)
+	return s.hub.ReadFile(ctx, id, req)
 }
 
-func MachineLSPDiagnostics(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-	var empty protocol.LSPDiagnosticsResult
-	id, path, err := prepareLSPMachine(ctx, a, machineID, req.Path, 0, 0)
+func (s *Service) MachineGitStatus(ctx context.Context, a model.Actor, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, true)
+	if err != nil {
+		return protocol.GitStatusResult{}, err
+	}
+	req.Path = path
+	return s.hub.GitStatus(ctx, id, req)
+}
+
+func (s *Service) MachineGitDiff(ctx context.Context, a model.Actor, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, len(req.File) <= 4096)
+	if err != nil {
+		return protocol.GitDiffResult{}, err
+	}
+	req.Path = path
+	return s.hub.GitDiff(ctx, id, req)
+}
+
+func callLSPPosition[Resp any](ctx context.Context, s *Service, a model.Actor, machineID string, req protocol.LSPPositionRequest, fn func(*hub.Hub, context.Context, string, protocol.LSPPositionRequest) (Resp, error)) (Resp, error) {
+	var empty Resp
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, req.Line >= 0 && req.Character >= 0)
 	if err != nil {
 		return empty, err
 	}
 	req.Path = path
-	return LSPDiagnostics(ctx, id, req)
+	return fn(s.hub, ctx, id, req)
+}
+
+func callLSPDocument[Resp any](ctx context.Context, s *Service, a model.Actor, machineID string, req protocol.LSPDocumentRequest, fn func(*hub.Hub, context.Context, string, protocol.LSPDocumentRequest) (Resp, error)) (Resp, error) {
+	var empty Resp
+	id, path, err := s.machinePath(ctx, a, machineID, req.Path, true)
+	if err != nil {
+		return empty, err
+	}
+	req.Path = path
+	return fn(s.hub, ctx, id, req)
+}
+
+func (s *Service) MachineLSPDefinition(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPDefinition)
+}
+
+func (s *Service) MachineLSPReferences(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPReferences)
+}
+
+func (s *Service) MachineLSPImplementation(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPImplementation)
+}
+
+func (s *Service) MachineLSPHover(ctx context.Context, a model.Actor, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
+	return callLSPPosition(ctx, s, a, machineID, req, (*hub.Hub).LSPHover)
+}
+
+func (s *Service) MachineLSPSymbols(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
+	return callLSPDocument(ctx, s, a, machineID, req, (*hub.Hub).LSPSymbols)
+}
+
+func (s *Service) MachineLSPDiagnostics(ctx context.Context, a model.Actor, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
+	return callLSPDocument(ctx, s, a, machineID, req, (*hub.Hub).LSPDiagnostics)
 }

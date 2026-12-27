@@ -574,55 +574,7 @@ func buildSyntaxTheme(name string, pal *theme.Palette) *editor.Theme {
 		Border:     pal.Divider,
 		Selection:  pal.Accent.Alpha(0.25),
 	})
-	if name != theme.VSCode {
-		return ct
-	}
-	tok := func(k syntax.TokenKind, hex string) { ct.Tokens[k].Color = s.Hex(hex) }
-	if pal.Dark {
-		tok(syntax.TokenKeyword, "#569cd6")
-		tok(syntax.TokenOperator, "#d4d4d4")
-		tok(syntax.TokenType, "#4ec9b0")
-		tok(syntax.TokenFunction, "#dcdcaa")
-		tok(syntax.TokenVariable, "#9cdcfe")
-		tok(syntax.TokenProperty, "#9cdcfe")
-		tok(syntax.TokenConstant, "#4fc1ff")
-		tok(syntax.TokenNumber, "#b5cea8")
-		tok(syntax.TokenString, "#ce9178")
-		tok(syntax.TokenEscape, "#d7ba7d")
-		tok(syntax.TokenRegexp, "#d16969")
-		tok(syntax.TokenComment, "#6a9955")
-		tok(syntax.TokenMeta, "#c586c0")
-		tok(syntax.TokenTag, "#569cd6")
-		tok(syntax.TokenAttribute, "#9cdcfe")
-		tok(syntax.TokenHeading, "#569cd6")
-		tok(syntax.TokenLink, "#ce9178")
-		tok(syntax.TokenCode, "#ce9178")
-		tok(syntax.TokenInserted, "#b5cea8")
-		tok(syntax.TokenDeleted, "#ce9178")
-		tok(syntax.TokenInvalid, "#f44747")
-	} else {
-		tok(syntax.TokenKeyword, "#0000ff")
-		tok(syntax.TokenOperator, "#000000")
-		tok(syntax.TokenType, "#267f99")
-		tok(syntax.TokenFunction, "#795e26")
-		tok(syntax.TokenVariable, "#001080")
-		tok(syntax.TokenProperty, "#001080")
-		tok(syntax.TokenConstant, "#0070c1")
-		tok(syntax.TokenNumber, "#098658")
-		tok(syntax.TokenString, "#a31515")
-		tok(syntax.TokenEscape, "#ee0000")
-		tok(syntax.TokenRegexp, "#811f3f")
-		tok(syntax.TokenComment, "#008000")
-		tok(syntax.TokenMeta, "#af00db")
-		tok(syntax.TokenTag, "#800000")
-		tok(syntax.TokenAttribute, "#e50000")
-		tok(syntax.TokenHeading, "#800000")
-		tok(syntax.TokenLink, "#a31515")
-		tok(syntax.TokenCode, "#a31515")
-		tok(syntax.TokenInserted, "#098658")
-		tok(syntax.TokenDeleted, "#a31515")
-		tok(syntax.TokenInvalid, "#cd3131")
-	}
+	theme.ApplyEditorTokens(ct, name, pal.Dark)
 	return ct
 }
 

@@ -6,11 +6,11 @@ import (
 	"encoding/json/jsontext"
 	"sync"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/js"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/acp/v2/optional"
+	"github.com/austiecodes/solax/pkg/acprpc"
 )
 
 type session struct {
@@ -64,18 +64,6 @@ func (s *session) update(update acp.SessionUpdate) {
 func (s *session) setState(state acp.StateUpdate) {
 	s.state = state
 	s.update(acp.SessionUpdateStateUpdate{Value: state})
-}
-
-func (s *session) resume(replay bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if replay {
-		if s.message.MessageID != "" {
-			s.update(s.message)
-		}
-		s.update(acp.SessionUpdateReplayComplete{})
-	}
-	s.update(acp.SessionUpdateStateUpdate{Value: s.state})
 }
 
 func (s *session) close() {

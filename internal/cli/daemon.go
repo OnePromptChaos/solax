@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,13 +97,16 @@ func startDaemon(cmd *cobra.Command, g *globals, p localconfig.Paths) (pid int, 
 	if err != nil {
 		return 0, err
 	}
-	if s := first(g.server, os.Getenv(EnvServer)); s != "" {
+	if s := cmp.Or(g.server, os.Getenv(EnvServer)); s != "" {
 		cfg.Backend.URL = strings.TrimRight(s, "/")
 		if _, err := saveBackend(p, cfg.Backend.URL, "", false); err != nil {
 			return 0, err
 		}
 	}
 	if err := cfg.Validate(); err != nil {
+		if errors.Is(err, localconfig.ErrNoBackend) {
+			return 0, errors.New(T(`no backend: run "solax set backend --url URL"`))
+		}
 		return 0, err
 	}
 	creds, err := p.LoadCredentials()

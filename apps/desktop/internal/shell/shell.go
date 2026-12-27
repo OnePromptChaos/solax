@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
-	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 )
 
@@ -23,43 +22,15 @@ const (
 	Detail
 )
 
-type RailGroup int
-
-const (
-	RailWork RailGroup = iota
-	RailSetup
-)
-
-type Badge struct {
-	Count int
-	Dot   bool
-	Mark  widget.Mark
-}
-
 type SidebarView struct {
-	ID       string
-	Group    RailGroup
 	Action   string
 	Path     string
-	Icon     *ui.SVG
-	Badge    func() Badge
 	Subtitle func() string
 	Actions  func()
 	View     func(shown func(loc string) bool)
-	Dock     func(shown func(loc string) bool)
-	OnSelect func()
 }
 
 type Page func(r *ui.Route)
-
-type Section func(shown func(loc string) bool)
-
-type NavItem struct {
-	Path   string
-	Action string
-	Icon   *ui.SVG
-	Status func()
-}
 
 type page struct {
 	pane    Pane
@@ -110,14 +81,12 @@ type Shell struct {
 	sidebarHidden *ui.Signal[bool]
 	panelWidthSig *ui.Signal[float32]
 	editorRatio   *ui.Signal[float32]
-	activeView    *ui.Signal[string]
 	lang          string
 	langSig       *ui.Signal[string]
 
 	pages    []page
-	views    []SidebarView
-	nav      []NavItem
-	sections []Section
+	tabMetas []tabMetaEntry
+	sidebar  *SidebarView
 	overlays []func()
 	handlers map[string]func()
 	edges    []func(loc string)
@@ -151,7 +120,6 @@ func New(rem *remote.State, inb *inbox.State, store *local.Store) *Shell {
 		sidebarHidden: ui.NewSignal(l.SidebarHidden),
 		panelWidthSig: ui.NewSignal(l.PanelWidth),
 		editorRatio:   ui.NewSignal(l.EditorRatio),
-		activeView:    ui.NewSignal(l.ActiveView),
 		langSig:       ui.NewSignal(""),
 		handlers:      map[string]func(){},
 		sendNote:      func(string, string, string) {},
@@ -212,42 +180,27 @@ func (sh *Shell) Add(pane Pane, pattern string, view Page) {
 	sh.pages = append(sh.pages, page{pane: pane, pattern: pattern, view: view})
 }
 
-func (sh *Shell) AddSidebarView(v SidebarView) {
-	sh.views = append(sh.views, v)
-	if sh.activeView.Peek() == "" {
-		sh.activeView.Set(v.ID)
+func (sh *Shell) SetTabMeta(pattern string, fn TabMetaFunc) {
+	for i := range sh.tabMetas {
+		if sh.tabMetas[i].pattern == pattern {
+			sh.tabMetas[i].fn = fn
+			return
+		}
 	}
+	sh.tabMetas = append(sh.tabMetas, tabMetaEntry{pattern: pattern, fn: fn})
+}
+
+func (sh *Shell) SetSidebar(v SidebarView) {
+	sh.sidebar = &v
 	if v.Action != "" {
-		id, path := v.ID, v.Path
+		path := v.Path
 		sh.Handle(v.Action, func() {
-			sh.ShowView(id)
+			sh.look.SidebarHidden = false
+			sh.saveLook()
 			if path != "" {
 				sh.Open(path)
 			}
 		})
-	}
-}
-
-func (sh *Shell) SetDefaultView(id string) {
-	if sh.look.ActiveView == "" {
-		sh.activeView.Set(id)
-	}
-}
-
-func (sh *Shell) ActiveView() string { return sh.activeView.Peek() }
-
-func (sh *Shell) ShowView(id string) {
-	v, ok := sh.lookupView(id)
-	if !ok {
-		return
-	}
-	changed := sh.activeView.Peek() != id
-	sh.look.ActiveView = id
-	sh.look.SidebarHidden = false
-	sh.activeView.Set(id)
-	sh.saveLook()
-	if changed && v.OnSelect != nil {
-		v.OnSelect()
 	}
 }
 
@@ -284,24 +237,11 @@ func (sh *Shell) SetSettingsHandler(open func(section string), toggle, closeFn f
 	sh.toggleSettings = toggle
 	sh.closeSettings = closeFn
 	sh.settingsOpen = isOpen
-	if open != nil {
-		sh.stripSettingsTabs()
-	}
 }
 
-func (sh *Shell) stripSettingsTabs() {
-	tabs := slices.DeleteFunc(slices.Clone(sh.tabs.Peek()), func(loc string) bool {
-		return pathOf(loc) == route.Settings
-	})
-	if !slices.Equal(tabs, sh.tabs.Peek()) {
-		sh.tabs.Set(tabs)
-	}
-	if rt := sh.main.Peek(); rt != nil && pathOf(ui.Untrack(rt.Location)) == route.Settings {
-		next := route.Home
-		if len(tabs) > 0 {
-			next = tabs[len(tabs)-1]
-		}
-		rt.Replace(next)
+func (sh *Shell) OpenSettings(section string) {
+	if sh.openSettings != nil {
+		sh.openSettings(section)
 	}
 }
 
@@ -312,32 +252,6 @@ func (sh *Shell) TogglePanelRoute(loc string) {
 	}
 	sh.panel.open(loc)
 }
-
-func (sh *Shell) lookupView(id string) (SidebarView, bool) {
-	for _, v := range sh.views {
-		if v.ID == id {
-			return v, true
-		}
-	}
-	return SidebarView{}, false
-}
-
-func (sh *Shell) findView(id string) (SidebarView, bool) {
-	if v, ok := sh.lookupView(id); ok {
-		return v, true
-	}
-	if len(sh.views) > 0 {
-		return sh.views[0], true
-	}
-	return SidebarView{}, false
-}
-
-func (sh *Shell) AddNav(n NavItem) {
-	sh.nav = append(sh.nav, n)
-	sh.Handle(n.Action, func() { sh.Open(n.Path) })
-}
-
-func (sh *Shell) AddSection(sec Section) { sh.sections = append(sh.sections, sec) }
 
 func (sh *Shell) AddOverlay(view func()) { sh.overlays = append(sh.overlays, view) }
 
@@ -472,7 +386,7 @@ func (sh *Shell) restore() {
 	}
 	addMain := func(loc string) {
 		path := pathOf(loc)
-		if path == "" || path == route.Chat || path == route.Home || (sh.openSettings != nil && path == route.Settings) {
+		if path == "" || path == route.Home || isEditorRoute(loc) || (sh.openSettings != nil && path == route.Settings) {
 			return
 		}
 		if idx := slices.IndexFunc(mainTabs, func(t string) bool { return sameTab(t, loc) }); idx >= 0 {
@@ -483,39 +397,22 @@ func (sh *Shell) restore() {
 	}
 
 	for _, loc := range p.Tabs {
-		if isEditorRoute(loc) {
-			addEditor(loc)
-		} else {
-			addMain(loc)
-		}
+		addMain(loc)
 	}
 	for _, loc := range p.EditorTabs {
 		addEditor(loc)
 	}
 
-	editorLoc := ""
-	if isEditorRoute(p.EditorLocation) {
-		editorLoc = p.EditorLocation
-	}
 	mainLoc := p.Location
-	if isEditorRoute(mainLoc) {
-		addEditor(mainLoc)
-		if editorLoc == "" {
-			editorLoc = mainLoc
-		}
-		if len(mainTabs) > 0 {
-			mainLoc = mainTabs[len(mainTabs)-1]
-		} else {
-			mainLoc = route.Home
-		}
-	}
-	if mainLoc == "" || pathOf(mainLoc) == route.Chat || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
+	if mainLoc == "" || isEditorRoute(mainLoc) || (sh.openSettings != nil && pathOf(mainLoc) == route.Settings) {
 		mainLoc = route.Home
 	}
 	if pathOf(mainLoc) != route.Home {
 		addMain(mainLoc)
 	}
-	if editorLoc != "" {
+	editorLoc := ""
+	if isEditorRoute(p.EditorLocation) {
+		editorLoc = p.EditorLocation
 		addEditor(editorLoc)
 	} else if len(editorTabs) > 0 {
 		editorLoc = editorTabs[len(editorTabs)-1]

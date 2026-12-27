@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -121,8 +122,8 @@ func quoteRelativePath(projectRoot, filePath string) string {
 	if rel, ok := relativeRemotePath(cleanRoot, cleanFile); ok && rel != "" {
 		return rel
 	}
-	fileRel, fileHome := stripRemoteHome(cleanFile)
-	rootRel, rootHome := stripRemoteHome(cleanRoot)
+	fileRel, fileHome := remotepath.StripHome(cleanFile)
+	rootRel, rootHome := remotepath.StripHome(cleanRoot)
 	if fileHome && rootHome {
 		if rootRel == "" && fileRel != "" {
 			return fileRel
@@ -132,33 +133,6 @@ func quoteRelativePath(projectRoot, filePath string) string {
 		}
 	}
 	return cleanFile
-}
-
-func stripRemoteHome(p string) (string, bool) {
-	if p == "~" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		return rest, true
-	}
-	for _, base := range []string{"/Users/", "/home/"} {
-		if rest, ok := strings.CutPrefix(p, base); ok {
-			if rest == "" {
-				return "", false
-			}
-			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
-				return rest[slash+1:], true
-			}
-			return "", true
-		}
-	}
-	if p == "/root" {
-		return "", true
-	}
-	if rest, ok := strings.CutPrefix(p, "/root/"); ok {
-		return rest, true
-	}
-	return "", false
 }
 
 func codeFenceLanguage(filePath string) string {
@@ -595,22 +569,13 @@ func (p *Page) codeQuoteOverlay(paneKey string) {
 			attachTarget(list[idx], openChat)
 		}
 
-		move := func(delta int) {
-			list := targets.Peek()
-			if len(list) == 0 {
-				return
-			}
-			idx := min(max(p.quotePickerIndex.Peek()+delta, 0), len(list)-1)
-			p.quotePickerIndex.Set(idx)
-			p.quotePickerReveal.Update(func(n uint64) uint64 { return n + 1 })
-		}
-
-		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
-		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
-		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
-		ui.Shortcut(0, ui.KeyEnter, func() { submitCurrent(true) })
-		ui.Shortcut(ui.Shift, ui.KeyEnter, func() { submitCurrent(false) })
+		widget.BindPickerNav(widget.PickerNavSpec[codeQuoteTarget]{
+			Items:      targets.Peek,
+			Index:      p.quotePickerIndex,
+			Reveal:     p.quotePickerReveal,
+			OnEnter:    func(t codeQuoteTarget) { attachTarget(t, true) },
+			OnShiftEnt: func(t codeQuoteTarget) { attachTarget(t, false) },
+		})
 
 		backdrop.Style(s.Background(theme.Overlay), s.Justify(s.Start), s.Padding(64, 16, 24, 16))
 		panel.Key("code-quote-panel").Label(locales.FilesQuoteAddToChat()).Style(
@@ -944,34 +909,4 @@ func codeQuoteTargetRow(tgt codeQuoteTarget, selected func() bool) {
 	})
 }
 
-func quoteFileIconColor(fp string) func(*theme.Palette) s.Color {
-	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
-	case ".go":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#4ec9e1")
-			}
-			return s.Hex("#007d9c")
-		}
-	case ".md", ".markdown":
-		return func(pal *theme.Palette) s.Color { return pal.Accent }
-	case ".json", ".yaml", ".yml", ".toml":
-		return func(pal *theme.Palette) s.Color { return pal.Attention }
-	case ".ts", ".tsx":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#60a5fa")
-			}
-			return s.Hex("#2563eb")
-		}
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#e5c07b")
-			}
-			return s.Hex("#a16207")
-		}
-	default:
-		return nil
-	}
-}
+func quoteFileIconColor(fp string) func(*theme.Palette) s.Color { return theme.FileExtColor(fp) }

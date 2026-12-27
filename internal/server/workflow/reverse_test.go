@@ -10,37 +10,41 @@ import (
 	"testing"
 	"time"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/server/service"
 	"github.com/austiecodes/solax/internal/workflowrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-func reverseRun(t *testing.T) (*run, model.Actor) {
+func reverseRun(t *testing.T) (*run, *model.Store, model.Actor) {
 	t.Helper()
 	ctx := t.Context()
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { model.Close() })
-	owner, err := service.InitOwner(ctx)
+	t.Cleanup(func() { store.Close() })
+	svc := service.New(store, nil, nil)
+	owner, err := svc.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
 	w := model.Workflow{ID: "run", OwnerID: owner.ID, RequestedBy: model.AuthorHuman, State: model.WorkflowRunning, CreatedAt: now, UpdatedAt: now}
-	if err := model.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
+	if err := store.Write.SaveWorkflow(ctx, model.SaveWorkflowParams(w)); err != nil {
 		t.Fatal(err)
 	}
-	w, err = service.BeginExecution(ctx, w.ID, 0)
+	w, err = svc.BeginExecution(ctx, w.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := New(svc, nil)
+	t.Cleanup(r.Close)
 	_, cancel := context.WithCancelCause(ctx)
 	t.Cleanup(func() { cancel(nil) })
-	return &run{id: w.ID, w: w, child: &childProcess{session: "runner"}, wake: make(chan struct{}), cancel: cancel}, model.Actor{Kind: model.AuthorHuman, OwnerID: owner.ID}
+	return &run{id: w.ID, r: r, w: w, child: &childProcess{session: "runner"}, wake: make(chan struct{}), cancel: cancel}, store, model.Actor{Kind: model.AuthorHuman, OwnerID: owner.ID}
 }
 
 func reverseCall(t *testing.T, rn *run, method string, params any) any {
@@ -59,7 +63,7 @@ func reverseCall(t *testing.T, rn *run, method string, params any) any {
 }
 
 func TestReverseRejectsInvalidRequests(t *testing.T) {
-	rn, _ := reverseRun(t)
+	rn, store, _ := reverseRun(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	for _, tc := range []struct {
@@ -92,20 +96,20 @@ func TestReverseRejectsInvalidRequests(t *testing.T) {
 			}
 		}
 	}
-	if steps, err := model.Read.ListSteps(t.Context(), rn.id); err != nil || len(steps) != 0 {
+	if steps, err := store.Read.ListSteps(t.Context(), rn.id); err != nil || len(steps) != 0 {
 		t.Fatalf("steps = %+v, %v", steps, err)
 	}
 }
 
 func TestReverseReadSnapshotAndOwnership(t *testing.T) {
-	rn, actor := reverseRun(t)
+	rn, store, actor := reverseRun(t)
 	ctx := t.Context()
-	m, err := service.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
+	m, err := rn.r.svc.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"coder", "planner"} {
-		if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: name, Runtime: protocol.KindClaude}); err != nil {
+		if _, err := rn.r.svc.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: name, Runtime: protocol.KindClaude}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +120,7 @@ func TestReverseReadSnapshotAndOwnership(t *testing.T) {
 	if a := list(); len(a) != 2 || a[0].Name != "coder" || a[1].Name != "planner" || a[0].ID == "" || a[0].MachineID != m.ID {
 		t.Fatalf("bots = %+v", a)
 	}
-	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := rn.r.svc.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "reviewer", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	p.Label = "new label"
@@ -127,11 +131,11 @@ func TestReverseReadSnapshotAndOwnership(t *testing.T) {
 	if a := list(); len(a) != 3 {
 		t.Fatalf("new bots = %+v", a)
 	}
-	if err := model.Write.CreateOwner(ctx, "other", time.Now().UTC()); err != nil {
+	if err := store.Write.CreateOwner(ctx, "other", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	actor.OwnerID = "other"
-	other, err := service.RegisterMachine(ctx, actor, "private", strings.Repeat("b", 64))
+	other, err := rn.r.svc.RegisterMachine(ctx, actor, "private", strings.Repeat("b", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,16 +151,16 @@ func TestReverseReadSnapshotAndOwnership(t *testing.T) {
 }
 
 func TestReverseTaskSlotsAndReplay(t *testing.T) {
-	rn, a := reverseRun(t)
+	rn, store, a := reverseRun(t)
 	ctx := t.Context()
 	replay, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	rn.cancel = cancel
-	m, err := service.RegisterMachine(ctx, a, "mac", strings.Repeat("a", 64))
+	m, err := rn.r.svc.RegisterMachine(ctx, a, "mac", strings.Repeat("a", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CreateBot(ctx, a, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := rn.r.svc.CreateBot(ctx, a, service.BotSpec{Machine: m.ID, Name: "coder", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
 	p := workflowrpc.DispatchRequest{SessionID: "runner", Bot: "coder", Prompt: "work"}
@@ -195,10 +199,10 @@ func TestReverseTaskSlotsAndReplay(t *testing.T) {
 			t.Fatalf("%s: expected a cancelled wait, got %+v", method, failure)
 		}
 	}
-	if tasks, err := model.Read.ListWorkflowTasks(ctx, rn.id); err != nil || len(tasks) != workflowrpc.MaxTasks {
+	if tasks, err := store.Read.ListWorkflowTasks(ctx, rn.id); err != nil || len(tasks) != workflowrpc.MaxTasks {
 		t.Fatalf("tasks = %d, %v", len(tasks), err)
 	}
-	if err := service.CloseACPRuntime(ctx, a, protocol.PublicSessionID("task", receipt.TaskID)); err != nil {
+	if err := rn.r.svc.CloseACPRuntime(ctx, a, protocol.PublicSessionID("task", receipt.TaskID)); err != nil {
 		t.Fatal(err)
 	}
 	got := reverseCall(t, rn, workflowrpc.Await, await).(workflowrpc.AwaitResult).Outcome
@@ -217,9 +221,9 @@ func TestReverseTaskSlotsAndReplay(t *testing.T) {
 }
 
 func TestReverseRestoredBudget(t *testing.T) {
-	rn, _ := reverseRun(t)
+	rn, store, _ := reverseRun(t)
 	ctx := t.Context()
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := store.Atomic(ctx, func(tx *model.Queries) error {
 		for i := 1; i <= workflowrpc.MaxSteps; i++ {
 			_, err := tx.ClaimStep(ctx, model.ClaimStepParams{
 				WorkflowID: rn.id, Key: fmt.Sprint(i), Kind: "bots", Seq: i, State: model.StepDone,
@@ -247,14 +251,14 @@ func TestReverseRestoredBudget(t *testing.T) {
 }
 
 func TestReverseAwaitReadsOnlyTheRequestedStep(t *testing.T) {
-	rn, _ := reverseRun(t)
+	rn, _, _ := reverseRun(t)
 	ctx := t.Context()
 	for i, kind := range []string{"task", "reply"} {
 		st := model.WorkflowStep{
 			WorkflowID: rn.id, Key: kind, Seq: i + 1, Kind: kind, TargetID: "tsk", State: model.StepDone,
 			OutputJSON: fmt.Sprintf(`{"id":"tsk","sessionId":"ses_legacy","state":"done","result":"result %d"}`, i+1),
 		}
-		if err := service.RecordStep(ctx, rn.w.Generation, st); err != nil {
+		if err := rn.r.svc.RecordStep(ctx, rn.w.Generation, st); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -265,11 +269,11 @@ func TestReverseAwaitReadsOnlyTheRequestedStep(t *testing.T) {
 	}
 }
 
-func TestReverseLegacyTaskWithoutInput(t *testing.T) {
-	rn, _ := reverseRun(t)
+func TestReversePendingTaskWithoutInput(t *testing.T) {
+	rn, _, _ := reverseRun(t)
 	ctx := t.Context()
 	st := model.WorkflowStep{WorkflowID: rn.id, Key: "old", Seq: 1, Kind: "task", State: model.StepPending, TargetID: "tsk"}
-	if err := service.RecordStep(ctx, rn.w.Generation, st); err != nil {
+	if err := rn.r.svc.RecordStep(ctx, rn.w.Generation, st); err != nil {
 		t.Fatal(err)
 	}
 	call, err := acprpc.Request(1, workflowrpc.Await, workflowrpc.AwaitRequest{SessionID: "runner", StepKey: st.Key})
@@ -277,39 +281,39 @@ func TestReverseLegacyTaskWithoutInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, e := rn.reverse(ctx, call); e == nil || e.Code != acp.ErrorCodeInvalidParams || !strings.Contains(e.Message, "original task input") {
-		t.Fatalf("legacy task = %v", e)
+		t.Fatalf("pending task without input = %v", e)
 	}
 }
 
 func TestReverseSleepKeepsWakeTime(t *testing.T) {
-	rn, _ := reverseRun(t)
+	rn, store, _ := reverseRun(t)
 	ctx := t.Context()
 	wake := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Minute)
 	st := model.WorkflowStep{
 		WorkflowID: rn.id, Key: "wait", Kind: "sleep", Seq: 1, State: model.StepPending,
 		WakeAt: sql.NullTime{Time: wake, Valid: true}, Fingerprint: workflowrpc.Fingerprint("sleep", "[60000]"),
 	}
-	if err := service.RecordStep(ctx, rn.w.Generation, st); err != nil {
+	if err := rn.r.svc.RecordStep(ctx, rn.w.Generation, st); err != nil {
 		t.Fatal(err)
 	}
 	p := workflowrpc.SleepRequest{SessionID: "runner", Step: workflowrpc.Step{Key: st.Key, Seq: st.Seq}, MS: 60000}
 	reverseCall(t, rn, workflowrpc.Sleep, p)
-	got, err := model.Read.GetStep(ctx, rn.id, st.Key)
+	got, err := store.Read.GetStep(ctx, rn.id, st.Key)
 	if err != nil || got.State != model.StepDone || !got.WakeAt.Time.Equal(wake) {
 		t.Fatalf("timer = %+v, %v", got, err)
 	}
 }
 
 func TestReverseReattachQuestion(t *testing.T) {
-	rn, actor := reverseRun(t)
+	rn, _, actor := reverseRun(t)
 	ctx := t.Context()
 	prompt := "Publish café <v2> & run tests?"
 	fingerprint := workflowrpc.Fingerprint("ask", `["Publish café <v2> & run tests?",[]]`)
 	st := model.WorkflowStep{WorkflowID: rn.id, Key: "ask", Kind: "ask", Seq: 1, Fingerprint: fingerprint}
-	if err := service.StepAsk(ctx, rn.w.Generation, st, protocol.WorkflowQuestion{Prompt: prompt}); err != nil {
+	if err := rn.r.svc.StepAsk(ctx, rn.w.Generation, st, protocol.WorkflowQuestion{Prompt: prompt}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.AnswerWorkflow(ctx, actor, rn.id, protocol.AnswerRequest{StepKey: st.Key, Text: "okay"}); err != nil {
+	if _, err := rn.r.svc.AnswerWorkflow(ctx, actor, rn.id, protocol.AnswerRequest{StepKey: st.Key, Text: "okay"}); err != nil {
 		t.Fatal(err)
 	}
 	req := acp.CreateElicitationRequestFormSession{
@@ -335,9 +339,9 @@ func TestReverseReattachQuestion(t *testing.T) {
 }
 
 func TestReverseRecordedFailureKeepsOrder(t *testing.T) {
-	rn, actor := reverseRun(t)
+	rn, store, actor := reverseRun(t)
 	ctx := t.Context()
-	m, err := service.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
+	m, err := rn.r.svc.RegisterMachine(ctx, actor, "mac", strings.Repeat("a", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,15 +359,15 @@ func TestReverseRecordedFailureKeepsOrder(t *testing.T) {
 		}
 	}
 	check()
-	if _, err := service.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "missing", Runtime: protocol.KindClaude}); err != nil {
+	if _, err := rn.r.svc.CreateBot(ctx, actor, service.BotSpec{Machine: m.ID, Name: "missing", Runtime: protocol.KindClaude}); err != nil {
 		t.Fatal(err)
 	}
-	rn.w, err = service.BeginExecution(ctx, rn.id, rn.w.Generation)
+	rn.w, err = rn.r.svc.BeginExecution(ctx, rn.id, rn.w.Generation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check()
-	if tasks, err := model.Read.ListWorkflowTasks(ctx, rn.id); err != nil || len(tasks) != 0 {
+	if tasks, err := store.Read.ListWorkflowTasks(ctx, rn.id); err != nil || len(tasks) != 0 {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
 	res := reverseCall(t, rn, workflowrpc.Bots, workflowrpc.BotsRequest{SessionID: "runner", Step: workflowrpc.Step{Key: "workers", Seq: 2}}).(workflowrpc.BotsResult)

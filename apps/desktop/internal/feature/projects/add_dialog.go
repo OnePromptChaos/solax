@@ -442,7 +442,7 @@ func (d *addProjectDialog) View() {
 							if cur == "" {
 								cur = d.browser.cwd.Get()
 							}
-							return browserPath(protocol.Machine{}, p) != cur
+							return browserPath(p) != cur
 						}, func() {
 							widget.IconButton(icon.Return, locales.ProjectBrowseGo(), func() {
 								p := strings.TrimSpace(d.path.Peek())

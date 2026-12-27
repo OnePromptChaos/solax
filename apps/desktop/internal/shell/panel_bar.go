@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -95,7 +96,7 @@ func (sh *Shell) panelModePills(remRev *ui.Signal[uint64]) {
 			taskActive := isTask && curID == taskID && !isInfo
 			infoActive := isTask && curID == taskID && isInfo
 			id := taskID
-			sh.modePill("task", icon.Agent, taskLabel, taskActive, 120, func() {
+			sh.modePill("task", icon.Bot, taskLabel, taskActive, 120, func() {
 				sh.Open(route.Task(id))
 			})
 			sh.modePill("info", icon.Tasks, locales.PanelInfo(), infoActive, 90, func() {
@@ -128,7 +129,7 @@ func (sh *Shell) quickFileTarget(detailLoc string) (string, string) {
 	if !ok {
 		return "", ""
 	}
-	label := fileBaseName(fp)
+	label := remotepath.FileName(fp)
 	if label == "" {
 		label = locales.PanelFiles()
 	}

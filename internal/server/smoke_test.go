@@ -21,13 +21,13 @@ import (
 	"github.com/austiecodes/solax/internal/daemon/workspace"
 	"github.com/austiecodes/solax/internal/server"
 	"github.com/austiecodes/solax/internal/server/model"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 type rig struct {
+	app    *server.App
 	url    string
 	client *client.Client
 	fake   *agenttest.FakeRuntime
@@ -47,11 +47,12 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	t.Cleanup(cancel)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	if err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db")); err != nil {
+	store, err := model.Open(ctx, filepath.Join(t.TempDir(), "solax.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { model.Close() })
-	app := server.New([]byte("test-secret"), log)
+	t.Cleanup(func() { store.Close() })
+	app := server.New(store, []byte("test-secret"), log)
 	srv := httptest.NewServer(app.Handler)
 	t.Cleanup(func() {
 		srv.Close()
@@ -59,15 +60,15 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 	})
 	app.Start(ctx, make(chan error, 4))
 
-	owner, err := service.InitOwner(ctx)
+	owner, err := app.Service.InitOwner(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, owner.ID, "test")
+	token, _, err := app.Auth.CreateClient(ctx, owner.ID, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{url: srv.URL, client: client.New(srv.URL, token), home: t.TempDir()}
+	r := &rig{app: app, url: srv.URL, client: client.New(srv.URL, token), home: t.TempDir()}
 
 	mtoken, _ := auth.NewToken(auth.PrefixMachine)
 	if _, err := r.client.RegisterMachine(ctx, protocol.MachineEnrollment{Name: "mac", TokenHash: auth.Hash(mtoken)}); err != nil {
@@ -104,7 +105,7 @@ func newRig(t *testing.T, reply func(r *rig, spec agent.SessionSpec, text string
 		}.Prepare,
 		Send: cn.Send, Log: log,
 	})
-	go cn.Run(ctx, sup)
+	go cn.Run(ctx, sup.Handle)
 	r.wire = desktopClient(t, r, client.ACPHandlers{})
 
 	waitFor(t, "daemon online", func() bool { return cn.Connected() })
@@ -284,7 +285,7 @@ func TestProjectBotRoutesAsync(t *testing.T) {
 func TestDesktopRejectsRetiredChatSetup(t *testing.T) {
 	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "unexpected" })
 	r.addBot(t, "coder")
-	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}, {Kind: "chat", Default: true}, {Kind: "task", Bot: "coder", Default: true}} {
+	for _, setup := range []protocol.ACPSetup{{}, {Kind: "chat"}} {
 		req := acp.NewSessionRequest{Cwd: "/"}
 		if err := req.Meta.Set(protocol.ACPSetupKey, setup); err != nil {
 			t.Fatal(err)
@@ -799,93 +800,6 @@ func TestProjectSessionsQueueEvictAndResume(t *testing.T) {
 	}
 }
 
-func TestArchivedChatsAreReadOnly(t *testing.T) {
-	r := newRig(t, func(*rig, agent.SessionSpec, string) string { return "unexpected" })
-	ctx := t.Context()
-	owner, err := model.Read.GetDefaultOwner(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := model.NewID(model.PrefixChat)
-	run := model.NewID(model.PrefixWorkflow)
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	if err := model.Atomic(ctx, func(tx *model.Queries) error {
-		for i := range 101 {
-			stamp := now.Add(time.Duration(i) * time.Millisecond)
-			id := first
-			if i != 0 {
-				id = model.NewIDAt(model.PrefixChat, stamp)
-			}
-			if err := tx.CreateChat(ctx, model.CreateChatParams{
-				ID: id, OwnerID: owner, Title: "Archive", CreatedAt: stamp, UpdatedAt: stamp,
-			}); err != nil {
-				return err
-			}
-		}
-		if err := tx.SaveWorkflow(ctx, model.SaveWorkflowParams{
-			ID: run, OwnerID: owner, RequestedBy: model.AuthorSuper, ChatID: first, ParentSessionID: protocol.PublicSessionID("chat", first),
-			State: model.WorkflowPending, Source: `export async function run(){return "archived"}`, ArgsJSON: "null", MetaJSON: "{}",
-			CreatedAt: now, UpdatedAt: now,
-		}); err != nil {
-			return err
-		}
-		_, err := tx.AppendMessage(ctx, model.Message{
-			ID: model.NewID(model.PrefixMessage), OwnerID: owner, ChatID: first, AuthorKind: model.AuthorHuman,
-			Kind: model.MessageChat, Text: "A saved message", CreatedAt: now,
-		})
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	page, err := r.wire.List(ctx, acp.ListSessionsRequest{})
-	if err != nil || len(page.Sessions) != 100 || page.NextCursor == nil {
-		t.Fatalf("recent chats = %d, %v", len(page.Sessions), err)
-	}
-	last, err := r.wire.List(ctx, acp.ListSessionsRequest{Cursor: page.NextCursor})
-	id := acp.SessionID(protocol.PublicSessionID("chat", first))
-	if err != nil || len(last.Sessions) != 1 || last.Sessions[0].SessionID != id || last.NextCursor != nil {
-		t.Fatalf("last page = %+v, %v", last, err)
-	}
-	obj, ok, err := last.Sessions[0].Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-	if err != nil || !ok || !obj.ReadOnly || obj.Default {
-		t.Fatalf("archive metadata = %+v, %v", obj, err)
-	}
-	var replay desktopLog
-	wire := desktopClient(t, r, client.ACPHandlers{Update: replay.add})
-	if _, err := wire.Resume(ctx, acp.ResumeSessionRequest{SessionID: id, Cwd: "/", ReplayFrom: acp.ReplayFromStart{}}); err != nil {
-		t.Fatal(err)
-	}
-	child, err := wire.Status(ctx, acp.SessionID(protocol.PublicSessionID("workflow", run)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	link, ok, err := child.Meta.Get[protocol.ACPObject](protocol.ACPObjectKey)
-	if err != nil || !ok || !link.ReadOnly || link.ParentID != string(id) {
-		t.Fatalf("archived workflow metadata = %+v, %v", link, err)
-	}
-	if _, err := wire.Prompt(ctx, desktopPrompt(id, "continue", "write")); err == nil {
-		t.Fatal("accepted a prompt on an archived chat")
-	}
-	if _, err := wire.SetTitle(ctx, id, "Renamed"); err == nil {
-		t.Fatal("renamed an archived chat")
-	}
-	if _, err := wire.SetConfigOption(ctx, acp.SetSessionConfigOptionRequestID{SessionID: id, ConfigID: "model", Value: "other"}); err == nil {
-		t.Fatal("configured an archived chat")
-	}
-	if _, err := r.client.ApproveWorkflow(ctx, run, protocol.ApproveWorkflowRequest{}); err == nil {
-		t.Fatal("approved an archived workflow")
-	}
-	if len(r.fake.Starts()) != 0 {
-		t.Fatal("opened a runtime for an archived chat")
-	}
-	for _, e := range replay.snapshot() {
-		if m, ok := e.Update.(acp.SessionUpdateUserMessage); ok && e.SessionID == id && protocol.Text(m.Content.Or(nil)) == "A saved message" {
-			return
-		}
-	}
-	t.Fatal("archive replay did not contain the stored message")
-}
-
 func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 	r := newRig(t, func(_ *rig, _ agent.SessionSpec, text string) string { return text })
 	r.addBot(t, "coder")
@@ -907,13 +821,13 @@ func TestDaemonReconnectKeepsOpenSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.Disconnect(id)
-	waitFor(t, "daemon disconnected", func() bool { return !service.Online(id) })
+	r.app.Hub.Disconnect(id)
+	waitFor(t, "daemon disconnected", func() bool { return !r.app.Hub.Online(id) })
 	waitFor(t, "daemon reconnected", func() bool {
-		m, err := model.Read.GetMachine(ctx, id)
-		return err == nil && m.Online && service.Online(id)
+		m, err := r.app.Store.Read.GetMachine(ctx, id)
+		return err == nil && m.Online && r.app.Hub.Online(id)
 	})
-	ses, err := model.Read.GetSession(ctx, task.SessionID)
+	ses, err := r.app.Store.Read.GetSession(ctx, task.SessionID)
 	if err != nil || !ses.Live || ses.State != protocol.SessionIdle {
 		t.Fatalf("session = %+v, %v", ses, err)
 	}

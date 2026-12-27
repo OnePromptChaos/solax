@@ -15,6 +15,7 @@ import (
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 func setCmd() *cobra.Command {
@@ -158,8 +159,8 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 
 			rawTarget := strings.TrimSpace(args[0])
-			kind := string(normalizeRuntime(rawTarget))
-			if !localconfig.ValidRuntimeName(kind) {
+			kind := rawTarget
+			if !protocol.ValidRuntimeName(kind) {
 				return fmt.Errorf(T("invalid runtime name %q"), rawTarget)
 			}
 			rc := cfg.Runtimes.Config[kind]
@@ -170,10 +171,10 @@ Run "solax daemon reload" after changing runtime settings.`),
 			}
 			for _, item := range envs {
 				k, v, ok := strings.Cut(item, "=")
-				if !ok || !localconfig.ValidEnvKey(k) {
+				if !ok || !protocol.ValidEnvKey(k) {
 					return fmt.Errorf(T("--env %q: want KEY=VALUE"), item)
 				}
-				if !localconfig.ValidEnvValue(v) {
+				if !protocol.ValidEnvValue(v) {
 					return fmt.Errorf(T("--env %q: invalid value"), k)
 				}
 				if rc.Env == nil {
@@ -196,7 +197,7 @@ Run "solax daemon reload" after changing runtime settings.`),
 				}
 			} else {
 				if cfg.Runtimes.Config == nil {
-					cfg.Runtimes.Config = map[string]localconfig.RuntimeConfig{}
+					cfg.Runtimes.Config = map[string]protocol.RuntimeConfig{}
 				}
 				cfg.Runtimes.Config[kind] = rc
 			}
@@ -305,7 +306,7 @@ func redactConfig(cfg localconfig.Config) localconfig.Config {
 	if len(cfg.Runtimes.Config) == 0 {
 		return cfg
 	}
-	redacted := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config))
+	redacted := make(map[string]protocol.RuntimeConfig, len(cfg.Runtimes.Config))
 	for name, rc := range cfg.Runtimes.Config {
 		if len(rc.Env) > 0 {
 			env := make(map[string]string, len(rc.Env))

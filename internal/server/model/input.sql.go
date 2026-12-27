@@ -341,44 +341,6 @@ func (q *Queries) MarkClaimSent(ctx context.Context, batch string, ids []string)
 	return result.RowsAffected()
 }
 
-const markInputsConsumed = `-- name: MarkInputsConsumed :exec
-UPDATE inputs SET consumed = 1 WHERE id IN (/*SLICE:ids*/?)
-`
-
-func (q *Queries) MarkInputsConsumed(ctx context.Context, ids []string) error {
-	query := markInputsConsumed
-	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
-	return err
-}
-
-const markInputsSent = `-- name: MarkInputsSent :exec
-UPDATE inputs SET sent = 1 WHERE id IN (/*SLICE:ids*/?)
-`
-
-func (q *Queries) MarkInputsSent(ctx context.Context, ids []string) error {
-	query := markInputsSent
-	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
-	return err
-}
-
 const promotePendingInput = `-- name: PromotePendingInput :execrows
 UPDATE inputs SET mode = ? WHERE id = ? AND session_id = ? AND sent = 0 AND batch = ''
 `

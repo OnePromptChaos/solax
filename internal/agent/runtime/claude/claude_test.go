@@ -340,9 +340,8 @@ func TestKindDefaults(t *testing.T) {
 
 func TestPluginDir(t *testing.T) {
 	bin, argsFile := fakeCLI(t)
-	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir()})
+	d := New(Config{Kind: "fakecc", Binary: bin, StateDir: t.TempDir(), Plugin: "/assets/plugins/claudecode"})
 	spec := testSpec(t.TempDir())
-	spec.Plugin = "/assets/plugins/claudecode"
 	if args := startArgs(t, d, spec, argsFile); !strings.Contains(args, "--plugin-dir /assets/plugins/claudecode") {
 		t.Fatalf("args %q have no --plugin-dir", args)
 	}
@@ -446,14 +445,20 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 		"model=claude-opus-5-5\n"+
 		"while IFS= read -r line; do\n"+
 		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
-		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  rid=${line#*'\"request_id\":\"'}; rid=${rid%%'\"'*}\n"+
 		"  case \"$line\" in\n"+
 		"    *'\"subtype\":\"get_settings\"'*)\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
-		"      next=$(printf '%s' \"$line\" | sed -n 's/.*\"effortLevel\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
-		"      if [ -n \"$next\" ]; then effort=\"$next\"; else effort=medium; fi\n"+
+		"      case \"$line\" in\n"+
+		"        *'\"effortLevel\":\"'*)\n"+
+		"          next=${line#*'\"effortLevel\":\"'}; effort=${next%%'\"'*}\n"+
+		"          ;;\n"+
+		"        *)\n"+
+		"          effort=medium\n"+
+		"          ;;\n"+
+		"      esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"set_model\"'*)\n"+
@@ -482,34 +487,30 @@ func TestSetConfigLiveModelAndEffort(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	cfg, ok := s.(agent.Configurable)
-	if !ok {
-		t.Fatal("claude session does not implement agent.Configurable")
-	}
-	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "banana"); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := s.SetConfig(ctx, string(protocol.ConfigEffort), "banana"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
 	}
-	got, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low")
+	got, err := s.SetConfig(ctx, string(protocol.ConfigEffort), "low")
 	if err != nil || got.Effort != "low" {
 		t.Fatalf("set effort low = (%+v, %v)", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "max")
+	got, err = s.SetConfig(ctx, string(protocol.ConfigEffort), "max")
 	if err != nil || got.Effort != "max" {
 		t.Fatalf("set effort max = (%+v, %v)", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	got, err = s.SetConfig(ctx, string(protocol.ConfigEffort), "")
 	if err != nil || got.Effort != "xhigh" {
 		t.Fatalf("reset effort = (%+v, %v), want xhigh", got, err)
 	}
 
-	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "bad-model"); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := s.SetConfig(ctx, string(protocol.ConfigModel), "bad-model"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("bad model err = %v, want ErrInvalid", err)
 	}
-	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "sonnet")
+	got, err = s.SetConfig(ctx, string(protocol.ConfigModel), "sonnet")
 	if err != nil || got.Model != "claude-sonnet-5-5" || got.Effort != "xhigh" {
 		t.Fatalf("set model sonnet = (%+v, %v)", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	got, err = s.SetConfig(ctx, string(protocol.ConfigModel), "")
 	if err != nil || got.Model != "claude-opus-5-5" {
 		t.Fatalf("reset model = (%+v, %v), want claude-opus-5-5", got, err)
 	}
@@ -530,17 +531,17 @@ func TestSetConfigResetAfterExplicitStartClearsOverride(t *testing.T) {
 		"model=claude-sonnet-5-5\n"+
 		"while IFS= read -r line; do\n"+
 		"  printf '%s\\n' \"$line\" >> "+reqFile+"\n"+
-		"  rid=$(printf '%s' \"$line\" | sed -n 's/.*\"request_id\":\"\\([^\"]*\\)\".*/\\1/p')\n"+
+		"  rid=${line#*'\"request_id\":\"'}; rid=${rid%%'\"'*}\n"+
 		"  case \"$line\" in\n"+
 		"    *'\"subtype\":\"get_settings\"'*)\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"applied\":{\"model\":\"%s\",\"effort\":\"%s\"}}}}\\n' \"$rid\" \"$model\" \"$effort\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"apply_flag_settings\"'*)\n"+
-		"      if printf '%s' \"$line\" | grep -q '\"effortLevel\":null'; then effort=medium; fi\n"+
+		"      case \"$line\" in *'\"effortLevel\":null'*) effort=medium ;; esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}\\n' \"$rid\"\n"+
 		"      ;;\n"+
 		"    *'\"subtype\":\"set_model\"'*)\n"+
-		"      if printf '%s' \"$line\" | grep -q '\"model\":\"default\"'; then model=claude-opus-5-5; fi\n"+
+		"      case \"$line\" in *'\"model\":\"default\"'*) model=claude-opus-5-5 ;; esac\n"+
 		"      printf '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}\\n' \"$rid\" \"$model\"\n"+
 		"      ;;\n"+
 		"  esac\n"+
@@ -554,12 +555,11 @@ func TestSetConfigResetAfterExplicitStartClearsOverride(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	cfg := s.(agent.Configurable)
-	got, err := cfg.SetConfig(ctx, string(protocol.ConfigModel), "")
+	got, err := s.SetConfig(ctx, string(protocol.ConfigModel), "")
 	if err != nil || got.Model != "claude-opus-5-5" {
 		t.Fatalf("reset model after explicit start = (%+v, %v), want claude-opus-5-5", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, string(protocol.ConfigEffort), "")
+	got, err = s.SetConfig(ctx, string(protocol.ConfigEffort), "")
 	if err != nil || got.Effort != "medium" {
 		t.Fatalf("reset effort after explicit start = (%+v, %v), want medium", got, err)
 	}
@@ -592,13 +592,12 @@ func TestSetConfigUnsupportedAndExited(t *testing.T) {
 	}
 	defer s.Close(ctx)
 
-	cfg := s.(agent.Configurable)
-	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "high"); !errors.Is(err, errors.ErrUnsupported) {
+	if _, err := s.SetConfig(ctx, string(protocol.ConfigEffort), "high"); !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("unsupported apply_flag_settings err = %v, want ErrUnsupported", err)
 	}
 	for range s.Events() {
 	}
-	if _, err := cfg.SetConfig(ctx, string(protocol.ConfigEffort), "low"); !errors.Is(err, errs.ErrUnavailable) {
+	if _, err := s.SetConfig(ctx, string(protocol.ConfigEffort), "low"); !errors.Is(err, errs.ErrUnavailable) {
 		t.Fatalf("after exit err = %v, want ErrUnavailable", err)
 	}
 }

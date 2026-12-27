@@ -59,15 +59,6 @@ type Bot struct {
 	Effort        string
 }
 
-type Chat struct {
-	ID        string
-	OwnerID   string
-	SessionID string
-	Title     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
 type ClientToken struct {
 	ID        string
 	OwnerID   string
@@ -106,22 +97,8 @@ type Machine struct {
 	Runtimes  Runtimes
 }
 
-type Message struct {
-	ID         string
-	OwnerID    string
-	Seq        int64
-	AuthorKind AuthorKind
-	AuthorID   string
-	Kind       MessageKind
-	Text       string
-	CreatedAt  time.Time
-	ChatID     string
-	Payload    MessagePayload
-}
-
 type Owner struct {
 	ID        string
-	SuperSeq  int64
 	CreatedAt time.Time
 }
 
@@ -155,9 +132,6 @@ type PublicSession struct {
 	Cwd       string
 	Number    int64
 	Awaited   bool
-	IsDefault bool
-	Busy      bool
-	Queued    bool
 }
 
 type SavedWorkflow struct {
@@ -209,7 +183,6 @@ type Task struct {
 	TurnBy          AuthorKind
 	WorkflowID      string
 	ProjectID       string
-	ChatID          string
 	Number          int
 	ParentSessionID string
 }
@@ -231,7 +204,6 @@ type Workflow struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	MetaJSON        string
-	ChatID          string
 	Generation      int64
 	ParentSessionID string
 }

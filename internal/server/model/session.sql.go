@@ -86,33 +86,6 @@ func (q *Queries) LastSessionEventWithSeq(ctx context.Context, sessionID string,
 	return i, err
 }
 
-const listSessionEvents = `-- name: ListSessionEvents :many
-SELECT payload FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?
-`
-
-func (q *Queries) ListSessionEvents(ctx context.Context, sessionID string, seq int64, limit int64) ([]EventPayload, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionEvents, sessionID, seq, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EventPayload
-	for rows.Next() {
-		var payload EventPayload
-		if err := rows.Scan(&payload); err != nil {
-			return nil, err
-		}
-		items = append(items, payload)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSessionsOnMachine = `-- name: ListSessionsOnMachine :many
 SELECT id, target_kind, bot_id, machine_id, runtime, task_id, state, ref, live, last_seq, updated_at, model, effort, model_seq, effort_seq, closed, token_epoch FROM sessions WHERE machine_id = ? ORDER BY id
 `

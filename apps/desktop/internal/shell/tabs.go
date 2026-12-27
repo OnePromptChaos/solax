@@ -3,10 +3,8 @@ package shell
 import (
 	"math"
 	"net/url"
-	"path"
 	"slices"
 	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
 	"github.com/austiecodes/solax/apps/desktop/internal/route"
 	"github.com/austiecodes/solax/apps/desktop/locales"
-	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
@@ -107,11 +104,18 @@ func computeTabRows(barW float32, tabs []string, widths []float32, hasAction boo
 	}
 }
 
-type tabInfo struct {
-	title     string
-	svg       *ui.SVG
-	iconColor func(*theme.Palette) s.Color
-	state     string
+type TabInfo struct {
+	Title     string
+	SVG       *ui.SVG
+	IconColor func(*theme.Palette) s.Color
+	State     string
+}
+
+type TabMetaFunc func(loc string, q url.Values) TabInfo
+
+type tabMetaEntry struct {
+	pattern string
+	fn      TabMetaFunc
 }
 
 func isSingletonTab(p string) bool {
@@ -137,7 +141,7 @@ func sameTab(a, b string) bool {
 
 func (sh *Shell) syncTab(loc string) {
 	p := pathOf(loc)
-	if loc == "" || p == route.Chat || p == route.Home || isEditorRoute(loc) || (p == route.Settings && sh.openSettings != nil) {
+	if loc == "" || p == route.Home || isEditorRoute(loc) || (p == route.Settings && sh.openSettings != nil) {
 		return
 	}
 	tabs := slices.Clone(sh.tabs.Peek())
@@ -327,7 +331,7 @@ func (sh *Shell) renderTabBar(
 				}
 				widths := make([]float32, len(list))
 				for i, loc := range list {
-					widths[i] = estimateTabWidth(sh.tabMeta(loc).title, measure)
+					widths[i] = estimateTabWidth(sh.tabMeta(loc).Title, measure)
 				}
 				return computeTabRows(size.Get().Width, list, widths, trailing != nil)
 			}, tabBarRowsEqual)
@@ -459,7 +463,7 @@ func (sh *Shell) tabPill(barKey, loc string, active bool, onSelect, onClose func
 		if canClose {
 			padRight = 3
 		}
-		ui.ButtonBase().Key(barKey+"-sel-"+loc).Label(info.title).Role(ui.RoleTab).Selected(active).Style(
+		ui.ButtonBase().Key(barKey+"-sel-"+loc).Label(info.Title).Role(ui.RoleTab).Selected(active).Style(
 			s.Height(tabHeight), s.Padding(0, padRight, 0, 8), s.Gap(6), s.Radius(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
 			s.Dynamic(func() s.Attr {
 				pal := theme.For()
@@ -478,23 +482,23 @@ func (sh *Shell) tabPill(barKey, loc string, active bool, onSelect, onClose func
 			selIn = in
 			syncHover()
 		}).Children(func() {
-			if info.state != "" {
-				widget.StatusIcon(info.state, false, 11)
-			} else if info.svg != nil {
-				if info.iconColor != nil {
-					colorFn := info.iconColor
-					ui.Icon(info.svg).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(func() s.Color {
+			if info.State != "" {
+				widget.StatusIcon(info.State, false, 11)
+			} else if info.SVG != nil {
+				if info.IconColor != nil {
+					colorFn := info.IconColor
+					ui.Icon(info.SVG).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(func() s.Color {
 						return colorFn(theme.For())
 					}))
 				} else {
-					ui.Icon(info.svg).Style(s.Width(13), s.Height(13), s.NoShrink(true))
+					ui.Icon(info.SVG).Style(s.Width(13), s.Height(13), s.NoShrink(true))
 				}
 			}
 			weight := s.FontWeight(400)
 			if active {
 				weight = s.FontWeight(500)
 			}
-			ui.Text(info.title).Style(
+			ui.Text(info.Title).Style(
 				theme.FontSize(tabLabelFont), weight, s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 			)
 		}).OnClick(func() {
@@ -526,159 +530,22 @@ func (sh *Shell) tabPill(barKey, loc string, active bool, onSelect, onClose func
 	})
 }
 
-func (sh *Shell) tabMeta(loc string) tabInfo {
-	u, err := url.Parse(loc)
+func (sh *Shell) tabMeta(loc string) TabInfo {
 	p := pathOf(loc)
 	var q url.Values
-	if err == nil {
+	if u, err := url.Parse(loc); err == nil {
 		q = u.Query()
 	}
-	switch {
-	case strings.HasPrefix(p, "/chat/"):
-		id, _ := url.PathUnescape(strings.TrimPrefix(p, "/chat/"))
-		if ch, ok := sh.rem.Chat(id); ok {
-			return chatTabInfo(ch)
+	for _, entry := range sh.tabMetas {
+		if match(entry.pattern, p) {
+			return entry.fn(loc, q)
 		}
-		return tabInfo{title: locales.ArchivedChats(), svg: icon.Chat}
-	case strings.HasPrefix(p, "/tasks/"):
-		if id, ok := route.TaskID(p); ok {
-			if j, ok := sh.rem.Task(id); ok {
-				state := ""
-				if j.State.Active() || j.State == protocol.TaskFailed {
-					state = string(j.State)
-				}
-				return tabInfo{title: j.Label(j.Title), svg: icon.Runtime(sh.rem.TaskRuntime(j)), state: state}
-			}
-			return tabInfo{title: id, svg: icon.Bot}
-		}
-	case strings.HasPrefix(p, "/workflows/"):
-		if ref, ok := route.WorkflowRef(p); ok {
-			if it, ok := sh.rem.Workflow(ref); ok {
-				if it.Run != nil {
-					state := ""
-					if it.Run.State.Active() || it.Run.State == protocol.WorkflowWaiting || it.Run.State == protocol.WorkflowFailed {
-						state = string(it.Run.State)
-					}
-					return tabInfo{title: it.Run.Title, svg: icon.Workflow, state: state}
-				}
-				if it.Saved != nil {
-					return tabInfo{title: it.Saved.Name, svg: icon.Workflow}
-				}
-			}
-			return tabInfo{title: ref, svg: icon.Workflow}
-		}
-	case p == route.Home:
-		return tabInfo{title: locales.NavHome(), svg: icon.Brand}
-	case p == route.NewSession:
-		return tabInfo{title: locales.ProjectNewSession(), svg: icon.Plus}
-	case p == route.Sessions:
-		return tabInfo{title: locales.NavChats(), svg: icon.NavChat}
-	case p == route.Workflows:
-		return tabInfo{title: locales.NavWorkflows(), svg: icon.Workflow}
-	case p == route.Bots:
-		if q.Get("new") != "" {
-			return tabInfo{title: locales.NewBot(), svg: icon.Bot}
-		}
-		if b, ok := sh.rem.BotByID(q.Get("id")); ok {
-			return tabInfo{title: sh.rem.BotLabel(b), svg: icon.Bot}
-		}
-		return tabInfo{title: locales.NavBots(), svg: icon.Bot}
-	case p == route.Projects:
-		if id := q.Get("id"); id != "" {
-			for _, pr := range sh.rem.Projects() {
-				if pr.ID == id {
-					return tabInfo{title: sh.rem.ProjectLabel(pr), svg: icon.Folder}
-				}
-			}
-		}
-		return tabInfo{title: locales.NavProjects(), svg: icon.Folder}
-	case p == route.Machines:
-		if id := q.Get("id"); id != "" {
-			for _, m := range sh.rem.Machines() {
-				if m.ID == id {
-					return tabInfo{title: m.Name, svg: icon.Machine}
-				}
-			}
-		}
-		return tabInfo{title: locales.NavMachines(), svg: icon.Machine}
-	case p == route.Settings:
-		return tabInfo{title: locales.Settings(), svg: icon.Gear}
-	case p == route.File:
-		fp := q.Get("path")
-		title := fileBaseName(fp)
-		if title == "" {
-			title = locales.PanelFiles()
-		}
-		return tabInfo{title: title, svg: icon.Doc, iconColor: fileExtIconColor(fp)}
-	case p == route.Diff:
-		fp := strings.TrimRight(q.Get("file"), "/")
-		title := locales.GitAllChanges()
-		if fp != "" {
-			if at := strings.LastIndexByte(fp, '/'); at >= 0 && at+1 < len(fp) {
-				title = fp[at+1:] + " · Diff"
-			} else {
-				title = fp + " · Diff"
-			}
-		}
-		return tabInfo{title: title, svg: icon.GitBranch}
 	}
-	return tabInfo{title: p, svg: icon.Doc}
-}
-
-func fileBaseName(fp string) string {
-	fp = strings.TrimSpace(fp)
-	if fp == "" {
-		return ""
+	switch p {
+	case route.Home:
+		return TabInfo{Title: locales.NavHome(), SVG: icon.Brand}
+	case route.Settings:
+		return TabInfo{Title: locales.Settings(), SVG: icon.Gear}
 	}
-	if fp == "/" {
-		return "/"
-	}
-	fp = strings.TrimRight(fp, "/")
-	if fp == "" {
-		return "/"
-	}
-	if at := strings.LastIndexByte(fp, '/'); at >= 0 && at+1 < len(fp) {
-		return fp[at+1:]
-	}
-	return fp
-}
-
-func chatTabInfo(ch protocol.Chat) tabInfo {
-	title := ch.Title
-	if title == "" {
-		title = locales.ChatUntitled()
-	}
-	return tabInfo{title: title, svg: icon.Chat}
-}
-
-func fileExtIconColor(fp string) func(*theme.Palette) s.Color {
-	switch strings.ToLower(path.Ext(strings.TrimSpace(fp))) {
-	case ".go":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#4ec9e1")
-			}
-			return s.Hex("#007d9c")
-		}
-	case ".md", ".markdown":
-		return func(pal *theme.Palette) s.Color { return pal.Accent }
-	case ".json", ".yaml", ".yml", ".toml":
-		return func(pal *theme.Palette) s.Color { return pal.Attention }
-	case ".ts", ".tsx":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#60a5fa")
-			}
-			return s.Hex("#2563eb")
-		}
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return func(pal *theme.Palette) s.Color {
-			if pal.Dark {
-				return s.Hex("#e5c07b")
-			}
-			return s.Hex("#a16207")
-		}
-	default:
-		return nil
-	}
+	return TabInfo{Title: p, SVG: icon.Doc}
 }

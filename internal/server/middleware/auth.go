@@ -15,14 +15,14 @@ import (
 
 const claimsKey = "solax.claims"
 
-func Authenticate() gin.HandlerFunc {
+func Authenticate(authenticator *auth.Auth, svc *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		if !ok || token == "" {
 			Abort(c, errs.ErrUnauthorized)
 			return
 		}
-		cl, err := auth.Verify(c.Request.Context(), token)
+		cl, err := authenticator.Verify(c.Request.Context(), token)
 		if err != nil {
 			Abort(c, err)
 			return
@@ -35,7 +35,7 @@ func Authenticate() gin.HandlerFunc {
 			ctx, cancel := context.WithDeadline(c.Request.Context(), cl.Expires)
 			defer cancel()
 			c.Request = c.Request.WithContext(ctx)
-			if _, err := service.DelegationParent(c.Request.Context(), model.Read, cl.Actor()); err != nil {
+			if _, err := svc.DelegationParent(c.Request.Context(), cl.Actor()); err != nil {
 				Abort(c, errs.ErrForbidden)
 				return
 			}

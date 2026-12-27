@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/session"
 	"github.com/austiecodes/solax/internal/errs"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/command"
@@ -29,33 +28,15 @@ const (
 	defaultAwaitLimit  = 5 * time.Minute
 )
 
-type LSPProvider interface {
-	Definition(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
-	References(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
-	Implementation(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error)
-	Hover(ctx context.Context, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error)
-	DocumentSymbols(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error)
-	Diagnostics(ctx context.Context, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error)
-}
-
-type RuntimeConfigProvider interface {
-	GetRuntimeConfigs(ctx context.Context) (protocol.MachineRuntimeConfigs, error)
-	UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error)
-}
-
 type Config struct {
-	Runtimes       []agent.Runtime
-	LookupRuntimes func() []agent.Runtime
-	Prompt         func(role protocol.SessionRole) (string, error)
-	Plugin         func(kind protocol.Kind) string
-	Env            func(e protocol.SessionStart) map[string]string
-	Workspace      func(ctx context.Context, w protocol.Workspace) (string, error)
-	LSP            LSPProvider
-	RuntimeConfigs RuntimeConfigProvider
-	SendTimeout    time.Duration
-	AwaitLimit     time.Duration
-	Send           func(ctx context.Context, event protocol.Event) error
-	Log            *slog.Logger
+	Runtimes    []agent.Runtime
+	Prompt      func(role protocol.SessionRole) (string, error)
+	Env         func(e protocol.SessionStart) map[string]string
+	Workspace   func(ctx context.Context, w protocol.Workspace) (string, error)
+	SendTimeout time.Duration
+	AwaitLimit  time.Duration
+	Send        func(ctx context.Context, event protocol.Event) error
+	Log         *slog.Logger
 }
 
 type pendingStart struct {
@@ -67,10 +48,11 @@ type Supervisor struct {
 	cfg  Config
 	base context.Context
 
-	mu       sync.Mutex
-	sessions map[string]*running
-	starting map[string]pendingStart
-	seqs     map[string]uint64
+	mu           sync.Mutex
+	runtimesList []agent.Runtime
+	sessions     map[string]*running
+	starting     map[string]pendingStart
+	seqs         map[string]uint64
 }
 
 type awaiting uint8
@@ -91,8 +73,8 @@ type running struct {
 
 	emit      sync.Mutex
 	mu        sync.Mutex
-	state     *session.Machine
-	queue     *session.Queue
+	state     *stateMachine
+	queue     *inputQueue
 	cmds      []command.Command
 	available []acp.AvailableCommand
 	await     awaiting
@@ -117,7 +99,20 @@ func New(base context.Context, cfg Config) *Supervisor {
 	if cfg.AwaitLimit <= 0 {
 		cfg.AwaitLimit = defaultAwaitLimit
 	}
-	return &Supervisor{cfg: cfg, base: base, sessions: map[string]*running{}, starting: map[string]pendingStart{}, seqs: map[string]uint64{}}
+	return &Supervisor{
+		cfg:          cfg,
+		base:         base,
+		runtimesList: cfg.Runtimes,
+		sessions:     map[string]*running{},
+		starting:     map[string]pendingStart{},
+		seqs:         map[string]uint64{},
+	}
+}
+
+func (s *Supervisor) SetRuntimes(ds []agent.Runtime) {
+	s.mu.Lock()
+	s.runtimesList = ds
+	s.mu.Unlock()
 }
 
 func (s *Supervisor) States() map[string]protocol.SessionState {
@@ -148,10 +143,9 @@ func (s *Supervisor) Shutdown(ctx context.Context) error {
 }
 
 func (s *Supervisor) runtimes() []agent.Runtime {
-	if s.cfg.LookupRuntimes != nil {
-		return s.cfg.LookupRuntimes()
-	}
-	return s.cfg.Runtimes
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runtimesList
 }
 
 func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error {
@@ -223,13 +217,6 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 	if s.cfg.Env != nil {
 		spec.Env = s.cfg.Env(e)
 	}
-	if s.cfg.Plugin != nil {
-		kind := drv.Kind()
-		if p, ok := drv.(interface{ PluginKind() protocol.Kind }); ok {
-			kind = p.PluginKind()
-		}
-		spec.Plugin = s.cfg.Plugin(kind)
-	}
 	sess, err := drv.Start(ctx, spec)
 	if err != nil && e.Resume != nil {
 		s.cfg.Log.Warn("resume failed; starting a new session", "session", e.SessionID, "err", err)
@@ -240,7 +227,7 @@ func (s *Supervisor) ensure(ctx context.Context, e protocol.SessionStart) error 
 		return err
 	}
 	r := &running{id: e.SessionID, cwd: dir, options: e.ConfigOptions(), slot: slot, sess: sess, caps: sess.Caps(),
-		state: session.NewMachine(), queue: session.NewQueue(), active: time.Now(), done: make(chan struct{})}
+		state: newStateMachine(), queue: newInputQueue(), active: time.Now(), done: make(chan struct{})}
 	s.mu.Lock()
 	s.sessions[e.SessionID] = r
 	s.mu.Unlock()

@@ -7,14 +7,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/austiecodes/solax/internal/locale"
+	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+var ErrNoBackend = errors.New(`no backend: run "solax set backend --url URL"`)
 
 const EnvHome = "SOLAX_HOME"
 
@@ -56,34 +57,13 @@ type Config struct {
 }
 
 type Runtimes struct {
-	ClaudeCompatible []string                 `toml:"claude_compatible,omitempty" json:"claude_compatible,omitempty"`
-	Config           map[string]RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
+	ClaudeCompatible []string                          `toml:"claude_compatible,omitempty" json:"claude_compatible,omitempty"`
+	Config           map[string]protocol.RuntimeConfig `toml:"config,omitempty" json:"config,omitempty"`
 }
 
-type RuntimeConfig struct {
-	Binary string            `toml:"binary,omitempty" json:"binary,omitempty"`
-	Env    map[string]string `toml:"env,omitempty" json:"env,omitempty"`
-}
-
-var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
-
-func ValidEnvKey(key string) bool {
-	return key != "" && !strings.ContainsAny(key, "=\x00 \t\r\n")
-}
-
-func ValidEnvValue(value string) bool {
-	return !strings.ContainsRune(value, '\x00')
-}
-
-func (c RuntimeConfig) IsZero() bool {
-	return strings.TrimSpace(c.Binary) == "" && len(c.Env) == 0
-}
-
-func (r Runtimes) Resolve(kind string) RuntimeConfig {
+func (r Runtimes) Resolve(kind string) protocol.RuntimeConfig {
 	rc := r.Config[kind]
-	out := RuntimeConfig{
+	out := protocol.RuntimeConfig{
 		Binary: strings.TrimSpace(rc.Binary),
 	}
 	if len(rc.Env) > 0 {
@@ -94,15 +74,15 @@ func (r Runtimes) Resolve(kind string) RuntimeConfig {
 
 func (r Runtimes) Validate() error {
 	for _, name := range slices.Sorted(maps.Keys(r.Config)) {
-		if !ValidRuntimeName(name) {
-			return fmt.Errorf("runtimes.config.%s: runtime name must match %s", name, runtimeNameRE)
+		if !protocol.ValidRuntimeName(name) {
+			return fmt.Errorf("runtimes.config.%s: invalid runtime name", name)
 		}
 		rc := r.Config[name]
 		for _, k := range slices.Sorted(maps.Keys(rc.Env)) {
-			if !ValidEnvKey(k) {
+			if !protocol.ValidEnvKey(k) {
 				return fmt.Errorf("runtimes.config.%s.env: invalid variable name %q", name, k)
 			}
-			if !ValidEnvValue(rc.Env[k]) {
+			if !protocol.ValidEnvValue(rc.Env[k]) {
 				return fmt.Errorf("runtimes.config.%s.env.%s: invalid value", name, k)
 			}
 		}
@@ -177,7 +157,7 @@ func ExpandHome(p string) string {
 
 func (c Config) Validate() error {
 	if c.Backend.URL == "" {
-		return errors.New(locale.T(`no backend: run "solax set backend --url URL"`))
+		return ErrNoBackend
 	}
 	return c.Runtimes.Validate()
 }

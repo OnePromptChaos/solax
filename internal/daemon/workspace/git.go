@@ -133,7 +133,7 @@ func GitDiff(ctx context.Context, req protocol.GitDiffRequest) (protocol.GitDiff
 }
 
 func validateGitDir(path string) (string, error) {
-	if !filepath.IsAbs(path) || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+	if !validAbsPath(path) {
 		return "", errs.ErrInvalid
 	}
 	info, err := os.Stat(path)
@@ -179,9 +179,13 @@ func gitTopLevel(ctx context.Context, dir string) (string, bool, error) {
 	return root, true, nil
 }
 
-func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	full := append([]string{"--no-optional-locks", "-C", dir, "-c", "core.quotepath=false"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	return exec.CommandContext(ctx, "git", full...)
+}
+
+func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := gitCommand(ctx, dir, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -195,8 +199,7 @@ func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
 }
 
 func runGitCapped(ctx context.Context, dir string, capBytes int, args ...string) ([]byte, bool, error) {
-	full := append([]string{"--no-optional-locks", "-C", dir, "-c", "core.quotepath=false"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := gitCommand(ctx, dir, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, false, err

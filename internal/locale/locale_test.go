@@ -46,7 +46,7 @@ func TestTranslationsKeepVerbs(t *testing.T) {
 }
 
 func TestCLIMessagesTranslated(t *testing.T) {
-	dirs := []string{"../cli", "../localconfig"}
+	dirs := []string{"../cli"}
 	tmpl := regexp.MustCompile(`\{\{Tf? "((?:[^"\\]|\\.)*)"`)
 	n := 0
 	for _, dir := range dirs {
@@ -64,7 +64,7 @@ func TestCLIMessagesTranslated(t *testing.T) {
 			}
 			check := func(msg string) {
 				n++
-				if !Has(msg) {
+				if !has(msg) {
 					t.Errorf("%s: no translation of %q", filepath.Base(f), msg)
 				}
 			}

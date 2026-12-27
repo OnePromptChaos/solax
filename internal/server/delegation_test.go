@@ -10,7 +10,6 @@ import (
 	"github.com/austiecodes/solax/internal/agent"
 	"github.com/austiecodes/solax/internal/agent/agenttest"
 	"github.com/austiecodes/solax/internal/auth"
-	"github.com/austiecodes/solax/internal/server/model"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
 	"github.com/austiecodes/solax/pkg/client"
 	"github.com/austiecodes/solax/pkg/protocol"
@@ -168,7 +167,7 @@ func TestDelegationTaskRouting(t *testing.T) {
 		t.Fatal("sibling task was visible through ACP")
 	}
 	token := taskToken(t, r, x.task)
-	if claims, err := auth.Verify(ctx, token); err != nil || claims.Delegate {
+	if claims, err := r.app.Auth.Verify(ctx, token); err != nil || claims.Delegate {
 		t.Fatalf("unexpected child claims = %+v, %v", claims, err)
 	}
 	if _, err := client.New(r.url, token).Dispatch(ctx, protocol.DispatchRequest{Bot: "coder", Prompt: "recurse"}); err == nil {
@@ -257,10 +256,10 @@ func TestDelegationWorkflowScope(t *testing.T) {
 func TestDelegationRejectsForeignOwner(t *testing.T) {
 	ctx := t.Context()
 	r, a, _ := newDelegates(t)
-	if err := model.Write.CreateOwner(ctx, "other-owner", time.Now().UTC()); err != nil {
+	if err := r.app.Store.Write.CreateOwner(ctx, "other-owner", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := auth.CreateClient(ctx, "other-owner", "other-client")
+	token, _, err := r.app.Auth.CreateClient(ctx, "other-owner", "other-client")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -63,9 +63,8 @@ func botAddCmd(g *globals) *cobra.Command {
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
-		Use:     "add <name>",
-		Aliases: []string{"create"},
-		Short:   T("Set up a bot on a machine"),
+		Use:   "add <name>",
+		Short: T("Set up a bot on a machine"),
 		Example: `  solax bot add reviewer --machine mac --runtime claude \
       --desc "Reviews Go code and finds bugs" --instructions-file review.md
   solax bot add planner --machine mac --runtime pi
@@ -75,7 +74,7 @@ func botAddCmd(g *globals) *cobra.Command {
 			if r.MaxConcurrent <= 0 {
 				return errors.New(T("--max-concurrent must be a positive number"))
 			}
-			r.Name, r.Runtime = args[0], normalizeRuntime(runtime)
+			r.Name, r.Runtime = args[0], protocol.Kind(strings.TrimSpace(runtime))
 			if r.Runtime == "" {
 				return errors.New(T("--runtime requires a runtime name"))
 			}
@@ -121,9 +120,8 @@ func botEditCmd(g *globals) *cobra.Command {
 	var instr instructionsFlags
 	var opts optionsFlags
 	cmd := &cobra.Command{
-		Use:     "edit <bot>",
-		Aliases: []string{"update"},
-		Short:   T("Change the settings of a bot"),
+		Use:   "edit <bot>",
+		Short: T("Change the settings of a bot"),
 		Example: `  solax bot edit reviewer --instructions-file review.md
   solax bot edit reviewer --instructions ""   # remove the instructions`,
 		Args: cobra.ExactArgs(1),
@@ -269,12 +267,4 @@ func expandDir(d string) string {
 		return filepath.Join(wd, d)
 	}
 	return d
-}
-
-func normalizeRuntime(raw string) protocol.Kind {
-	s := strings.TrimSpace(raw)
-	if strings.EqualFold(s, "antigravity") {
-		return protocol.KindAgy
-	}
-	return protocol.Kind(s)
 }

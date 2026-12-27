@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/austiecodes/solax/internal/agent"
-	"github.com/austiecodes/solax/internal/agent/proc"
 	"github.com/austiecodes/solax/internal/agent/runtime"
 	"github.com/austiecodes/solax/internal/assets"
 	"github.com/austiecodes/solax/internal/buildinfo"
@@ -29,7 +28,7 @@ import (
 
 var Version = buildinfo.Effective()
 
-const probeTimeout = 10 * time.Second
+const probeTimeout = 15 * time.Second
 
 const runtimeWatch = 30 * time.Second
 
@@ -48,6 +47,7 @@ type Daemon struct {
 	fpMu sync.Mutex
 	fp   string
 	sup  *supervisor.Supervisor
+	lsp  *lsp.Manager
 	conn *conn.Conn
 	stop context.CancelFunc
 }
@@ -80,7 +80,7 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 	if exe, err := os.Executable(); err == nil {
 		bin = filepath.Dir(exe)
 	}
-	ds, err := buildRuntimes(cfg)
+	ds, err := buildRuntimes(cfg, assetsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -89,15 +89,16 @@ func New(paths localconfig.Paths, log *slog.Logger) (*Daemon, error) {
 	return d, nil
 }
 
-func buildRuntimes(cfg localconfig.Config) ([]agent.Runtime, error) {
-	var bypass []string
-	if h := proc.BypassHost(cfg.Backend.URL); h != "" {
-		bypass = []string{h}
+func buildRuntimes(cfg localconfig.Config, assetsDir string) ([]agent.Runtime, error) {
+	var plugin func(protocol.Kind) string
+	if assetsDir != "" {
+		plugin = func(kind protocol.Kind) string { return assets.Plugin(assetsDir, kind) }
 	}
 	return runtime.Build(runtime.Options{
-		StateDir: cfg.Machine.StateDir,
-		Runtimes: cfg.Runtimes,
-		Bypass:   bypass,
+		StateDir:   cfg.Machine.StateDir,
+		Runtimes:   cfg.Runtimes,
+		BackendURL: cfg.Backend.URL,
+		Plugin:     plugin,
 	})
 }
 
@@ -116,28 +117,25 @@ func (d *Daemon) currentRuntimes() []agent.Runtime {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, d.stop = context.WithCancel(ctx)
 	defer d.stop()
-	lspMgr := lsp.NewManager(lsp.Options{
+	d.lsp = lsp.NewManager(lsp.Options{
 		ConfigPath: filepath.Join(d.paths.Dir, "lsp.json"),
 		Log:        d.log,
 	})
 	d.sup = supervisor.New(ctx, supervisor.Config{
-		LookupRuntimes: d.currentRuntimes,
-		Prompt:         func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
-		Plugin:         func(kind protocol.Kind) string { return assets.Plugin(d.assets, kind) },
-		Env:            d.sessionEnv,
+		Runtimes: d.currentRuntimes(),
+		Prompt:   func(role protocol.SessionRole) (string, error) { return assets.Prompt(d.assets, role) },
+		Env:      d.sessionEnv,
 		Workspace: workspace.Sources{
 			protocol.WorkspaceLocal:   workspace.Local{Expand: localconfig.ExpandHome},
 			protocol.WorkspaceManaged: workspace.Managed{Root: d.paths.Projects()},
 		}.Prepare,
-		LSP:            lspMgr,
-		RuntimeConfigs: d,
-		Send:           d.conn.Send,
-		Log:            d.log,
+		Send: d.conn.Send,
+		Log:  d.log,
 	})
 
 	errc := make(chan error, 2)
 	go func() { errc <- d.serveControl(ctx) }()
-	go func() { errc <- d.conn.Run(ctx, d.sup) }()
+	go func() { errc <- d.conn.Run(ctx, d.HandleRPC) }()
 	go d.watchRuntimes(ctx, runtimeWatch)
 
 	var err error
@@ -145,7 +143,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
-	return errors.Join(err, d.sup.Shutdown(context.WithoutCancel(ctx)), lspMgr.Close())
+	return errors.Join(err, d.sup.Shutdown(context.WithoutCancel(ctx)), d.lsp.Close())
 }
 
 func (d *Daemon) sessionEnv(e protocol.SessionStart) map[string]string {
@@ -198,7 +196,7 @@ func (d *Daemon) reload(ctx context.Context) error {
 	if d.config().Backend.URL != cfg.Backend.URL {
 		return errors.New(`config: backend.url changed: run "solax daemon restart"`)
 	}
-	ds, err := buildRuntimes(cfg)
+	ds, err := buildRuntimes(cfg, d.assets)
 	if err != nil {
 		return err
 	}
@@ -206,6 +204,9 @@ func (d *Daemon) reload(ctx context.Context) error {
 	d.cfg = cfg
 	d.runtimes = ds
 	d.mu.Unlock()
+	if d.sup != nil {
+		d.sup.SetRuntimes(ds)
+	}
 	return d.conn.Refresh(ctx)
 }
 
@@ -243,17 +244,17 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	defer d.cfgOpMu.Unlock()
 
 	kind := strings.TrimSpace(string(req.Runtime))
-	if !localconfig.ValidRuntimeName(kind) {
+	if !protocol.ValidRuntimeName(kind) {
 		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid runtime name %q", errs.ErrInvalid, req.Runtime)
 	}
-	rc := localconfig.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
+	rc := protocol.RuntimeConfig{Binary: strings.TrimSpace(req.Binary)}
 	if len(req.Env) > 0 {
 		rc.Env = make(map[string]string, len(req.Env))
 		for k, v := range req.Env {
-			if !localconfig.ValidEnvKey(k) {
+			if !protocol.ValidEnvKey(k) {
 				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable name %q", errs.ErrInvalid, k)
 			}
-			if !localconfig.ValidEnvValue(v) {
+			if !protocol.ValidEnvValue(v) {
 				return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: invalid environment variable value for %q", errs.ErrInvalid, k)
 			}
 			rc.Env[k] = v
@@ -267,7 +268,7 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	if err != nil {
 		return protocol.UpdateRuntimeConfigResponse{}, err
 	}
-	nextConfig := make(map[string]localconfig.RuntimeConfig, len(cfg.Runtimes.Config)+1)
+	nextConfig := make(map[string]protocol.RuntimeConfig, len(cfg.Runtimes.Config)+1)
 	maps.Copy(nextConfig, cfg.Runtimes.Config)
 	if rc.IsZero() {
 		delete(nextConfig, kind)
@@ -298,7 +299,7 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 		eff.Machine.StateDir = d.paths.State()
 	}
 
-	ds, err := buildRuntimes(eff)
+	ds, err := buildRuntimes(eff, d.assets)
 	if err != nil {
 		return protocol.UpdateRuntimeConfigResponse{}, fmt.Errorf("%w: %v", errs.ErrInvalid, err)
 	}
@@ -309,6 +310,9 @@ func (d *Daemon) UpdateRuntimeConfig(ctx context.Context, req protocol.UpdateRun
 	d.cfg = eff
 	d.runtimes = ds
 	d.mu.Unlock()
+	if d.sup != nil {
+		d.sup.SetRuntimes(ds)
+	}
 
 	hello := d.hello(ctx)
 	if d.conn != nil {
@@ -385,10 +389,6 @@ func (d *Daemon) watchRuntimes(ctx context.Context, every time.Duration) {
 	}
 }
 
-type fingerprinter interface {
-	Fingerprint() string
-}
-
 func (d *Daemon) fingerprints() string {
 	return fingerprintsOf(d.currentRuntimes())
 }
@@ -396,8 +396,8 @@ func (d *Daemon) fingerprints() string {
 func fingerprintsOf(runtimes []agent.Runtime) string {
 	var b strings.Builder
 	for _, drv := range runtimes {
-		if f, ok := drv.(fingerprinter); ok {
-			b.WriteString(f.Fingerprint())
+		if fp := drv.Fingerprint(); fp != "" {
+			b.WriteString(fp)
 			b.WriteByte('\n')
 		}
 	}

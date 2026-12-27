@@ -759,15 +759,11 @@ done
 	}
 	defer s.Close(ctx)
 
-	cfg, ok := s.(agent.Configurable)
-	if !ok {
-		t.Fatal("codex session does not implement agent.Configurable")
-	}
-	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4-mini")
+	got, err := s.SetConfig(ctx, "model", "gpt-5.4-mini")
 	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "medium" {
 		t.Fatalf("SetConfig(model) = %+v, %v", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, "effort", "xhigh")
+	got, err = s.SetConfig(ctx, "effort", "xhigh")
 	if err != nil || got.Model != "gpt-5.4-mini" || got.Effort != "xhigh" {
 		t.Fatalf("SetConfig(effort) = %+v, %v", got, err)
 	}
@@ -782,7 +778,7 @@ done
 		}
 	}
 
-	got, err = cfg.SetConfig(ctx, "model", "")
+	got, err = s.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "xhigh" {
 		t.Fatalf("reset model = %+v, %v", got, err)
 	}
@@ -927,11 +923,10 @@ done
 	}
 	defer s.Close(ctx)
 
-	cfg := s.(agent.Configurable)
-	if got, err := cfg.SetConfig(ctx, "model", "override-model"); err != nil || got.Model != "override-model" {
+	if got, err := s.SetConfig(ctx, "model", "override-model"); err != nil || got.Model != "override-model" {
 		t.Fatalf("SetConfig(model, override) = (%+v, %v)", got, err)
 	}
-	if got, err := cfg.SetConfig(ctx, "effort", "xhigh"); err != nil || got.Effort != "xhigh" {
+	if got, err := s.SetConfig(ctx, "effort", "xhigh"); err != nil || got.Effort != "xhigh" {
 		t.Fatalf("SetConfig(effort, xhigh) = (%+v, %v)", got, err)
 	}
 	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t1", "in_1")}); err != nil {
@@ -940,10 +935,10 @@ done
 	for !agenttest.TurnEnded(<-s.Events()) {
 	}
 
-	if got, err := cfg.SetConfig(ctx, "model", ""); err != nil || got.Model != "default-model" {
+	if got, err := s.SetConfig(ctx, "model", ""); err != nil || got.Model != "default-model" {
 		t.Fatalf("reset model = (%+v, %v), want default-model", got, err)
 	}
-	if got, err := cfg.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "medium" {
+	if got, err := s.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "medium" {
 		t.Fatalf("reset effort = (%+v, %v), want medium", got, err)
 	}
 	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t2", "in_2")}); err != nil {
@@ -1018,8 +1013,7 @@ done
 	}
 	defer s.Close(ctx)
 
-	cfg := s.(agent.Configurable)
-	if _, err := cfg.SetConfig(ctx, "effort", "xhigh"); err != nil {
+	if _, err := s.SetConfig(ctx, "effort", "xhigh"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Send(ctx, protocol.Input{Mode: protocol.ModePrompt, PromptRequest: protocol.Prompt("t1", "in_1")}); err != nil {
@@ -1028,7 +1022,7 @@ done
 	for !agenttest.TurnEnded(<-s.Events()) {
 	}
 
-	if got, err := cfg.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "" {
+	if got, err := s.SetConfig(ctx, "effort", ""); err != nil || got.Effort != "" {
 		t.Fatalf("reset effort = (%+v, %v), want empty effort", got, err)
 	}
 	if s.Ref().NativeID != "th_2" {
@@ -1138,8 +1132,7 @@ done
 	if err := os.WriteFile(providerFile, []byte("other"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := s.(agent.Configurable)
-	if _, err := cfg.SetConfig(ctx, "model", "other/model-x"); err != nil {
+	if _, err := s.SetConfig(ctx, "model", "other/model-x"); err != nil {
 		t.Fatal(err)
 	}
 	if s.Ref().NativeID != "th_fork_2" {

@@ -77,12 +77,6 @@ func TestACPTransport(t *testing.T) {
 					return nil, errors.New("invalid prompt")
 				}
 				return acp.PromptResponse{MessageID: "m"}, nil
-			case acp.AgentMethodsSessionSetTitle:
-				var req acp.SetSessionTitleRequest
-				if err := json.Unmarshal(raw, &req); err != nil {
-					return nil, err
-				}
-				return acp.SetSessionTitleResponse{Title: req.Title}, nil
 			case acp.AgentMethodsSessionStatus:
 				return acp.SessionStatusResponse{State: acp.StateUpdateRunning{}}, nil
 			case acp.AgentMethodsSessionClose:
@@ -156,9 +150,6 @@ func TestACPTransport(t *testing.T) {
 	key := acp.IdempotencyKey("retry")
 	if result, err := a.Prompt(ctx, acp.PromptRequest{SessionID: "s", Prompt: []acp.ContentBlock{acp.ContentBlockText{Text: "Hi"}}, IdempotencyKey: &key}); err != nil || result.MessageID != "m" {
 		t.Fatalf("prompt %v, %v", result, err)
-	}
-	if title, err := a.SetTitle(ctx, "s", "New title"); err != nil || title.Title != "New title" {
-		t.Fatalf("set title %v, %v", title, err)
 	}
 	if status, err := a.Status(ctx, "s"); err != nil || status.State == nil || status.State.Tag() != "running" {
 		t.Fatalf("status %v, %v", status, err)

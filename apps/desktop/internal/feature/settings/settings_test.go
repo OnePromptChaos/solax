@@ -56,15 +56,12 @@ func open(t *testing.T, st *profile.Store, loc ...string) (*Page, *calls, *ui.Te
 		UseLocal:      func() { k.useLocal++ },
 		CheckLocal:    func() { k.checked++ },
 	})
-	startLoc := route.SettingsSection(route.SettingsServer)
+	section := route.SettingsServer
 	if len(loc) > 0 && loc[0] != "" {
-		startLoc = loc[0]
+		section = route.SettingsSectionOf(loc[0])
 	}
-	rt := ui.NewRouter(startLoc)
-	rt.Transition = ui.PageNone
-	tt := ui.NewTester(func() {
-		rt.View(func(r *ui.Route) { p.View(r) })
-	}, 1240, 1400)
+	p.Open(section)
+	tt := ui.NewTester(p.ModalView, 1240, 1400)
 	return p, k, tt
 }
 

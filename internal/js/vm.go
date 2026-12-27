@@ -83,22 +83,6 @@ func (vm *VM) Close() {
 	vm.loop.Terminate()
 }
 
-func (vm *VM) Export(ctx context.Context, name string, v any) (bool, error) {
-	val, ok := vm.rt.Export(name)
-	if !ok {
-		return false, nil
-	}
-	var b []byte
-	err := vm.run(ctx, func(rt *moejs.Runtime) (err error) {
-		b, err = vm.json(val)
-		return err
-	})
-	if err != nil {
-		return true, fmt.Errorf("js: export %s: %w", name, err)
-	}
-	return true, json.Unmarshal(b, v)
-}
-
 func (vm *VM) Call(ctx context.Context, export string, args ...any) (json.RawMessage, error) {
 	h, err := vm.mod.Hook(export)
 	if err != nil {

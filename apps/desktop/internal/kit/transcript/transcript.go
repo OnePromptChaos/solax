@@ -27,13 +27,14 @@ const (
 )
 
 type Block struct {
-	kind  blockKind
-	key   string
-	text  string
-	steps []step
-	live  bool
-	warn  bool
-	ev    chatEvent
+	kind   blockKind
+	key    string
+	text   string
+	images []acp.ContentBlockImage
+	steps  []step
+	live   bool
+	warn   bool
+	ev     chatEvent
 }
 
 type stepKind int
@@ -93,10 +94,12 @@ func eventBlocks(evs []protocol.Event, live map[int]string, busy bool, pending .
 		switch u := e.Update.(type) {
 		case acp.SessionUpdateUserMessage:
 			reported = false
-			body := userBody(u.Content.Or(nil), chunk)
-			if !staged[u.MessageID] && body != "" {
+			content := u.Content.Or(nil)
+			body := strings.TrimSpace(protocol.Text(content) + chunk)
+			imgs := protocol.Images(content)
+			if !staged[u.MessageID] && (body != "" || len(imgs) > 0) {
 				key := "user/" + string(u.MessageID)
-				t.blocks = append(t.blocks, Block{kind: blockUser, key: key, text: body})
+				t.blocks = append(t.blocks, Block{kind: blockUser, key: key, text: body, images: imgs})
 				blockAt[key] = e.At
 			}
 		case acp.SessionUpdateAgentMessage:
@@ -377,22 +380,6 @@ func took(from, to time.Time) time.Duration {
 
 func ChatBlocks(evs []protocol.Event, live map[int]string, busy bool, pending ...protocol.PendingInput) []Block {
 	return eventBlocks(evs, live, busy, pending...)
-}
-
-func userBody(content []acp.ContentBlock, chunk string) string {
-	body := strings.TrimSpace(protocol.Text(content) + chunk)
-	n := len(protocol.Images(content))
-	if n == 0 {
-		return body
-	}
-	tag := "[image]"
-	if n > 1 {
-		tag = "[" + strconv.Itoa(n) + " images]"
-	}
-	if body == "" {
-		return tag
-	}
-	return body + "\n" + tag
 }
 
 func TaskBlocks(j protocol.Task, evs []protocol.Event, live map[int]string, pending ...protocol.PendingInput) []Block {

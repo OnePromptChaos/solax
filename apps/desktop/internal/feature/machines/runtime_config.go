@@ -1,6 +1,7 @@
 package machines
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -444,6 +445,9 @@ func (p *Page) cliRow(m protocol.Machine, pr protocol.RuntimeProbe) {
 			} else {
 				ui.Text(pr.Problem).Selectable().Style(note...)
 			}
+			if pr.OK && len(pr.Models) > 0 {
+				widget.Chip(locales.RuntimeModelCount(len(pr.Models)), widget.MarkQuiet).Tooltip(runtimeModelsTip(pr.Models))
+			}
 			if editable {
 				ui.Dynamic(func() {
 					_ = p.rtCfg.rev.Get()
@@ -636,6 +640,26 @@ func (p *Page) runtimeDraftForm(machineID string, kind protocol.Kind, d *runtime
 			p.saveRuntimeConfig(machineID, kind, d)
 		}).Key("rt-save-" + string(kind))
 	})
+}
+
+func runtimeModelsTip(models []protocol.ModelInfo) string {
+	if len(models) == 0 {
+		return ""
+	}
+	const maxShown = 16
+	limit := min(len(models), maxShown)
+	lines := make([]string, 0, limit+1)
+	for _, m := range models[:limit] {
+		name := cmp.Or(m.Name, m.ID)
+		if m.Default {
+			name += " (" + locales.SessionConfigDefault() + ")"
+		}
+		lines = append(lines, name)
+	}
+	if len(models) > maxShown {
+		lines = append(lines, fmt.Sprintf("+%d", len(models)-maxShown))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func cloneEnv(src map[string]string) map[string]string {

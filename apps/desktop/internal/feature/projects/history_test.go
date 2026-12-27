@@ -26,7 +26,7 @@ func historySample() remote.Snapshot {
 	}
 	snap.Tasks = append(snap.Tasks,
 		protocol.Task{ID: "child", ProjectID: "prj_1", RequestedBy: "delegate", ParentSessionID: "task/tsk_0", Title: "Report on tests", TargetKind: protocol.TargetBot, Bot: "Reviewer", State: protocol.TaskRunning, CreatedAt: now},
-		protocol.Task{ID: "archive", ProjectID: "prj_1", RequestedBy: "super", ChatID: "old", Title: "Archived work", State: protocol.TaskDone, CreatedAt: now},
+		protocol.Task{ID: "orphan", ProjectID: "prj_1", RequestedBy: "delegate", Title: "Archived work", State: protocol.TaskDone, CreatedAt: now},
 	)
 	return snap
 }

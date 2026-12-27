@@ -7,6 +7,17 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetACPDraft :one
 SELECT * FROM acp_drafts WHERE owner_id = ? AND session_id = ?;
 
+-- name: GetACPDraftView :one
+SELECT sqlc.embed(d),
+       CAST(coalesce(m.id, '') AS TEXT) AS machine_found,
+       CAST(coalesce(m.name, '') AS TEXT) AS machine_name,
+       CAST(coalesce(b.id, '') AS TEXT) AS bot_found,
+       CAST(coalesce(b.name, '') AS TEXT) AS bot_name
+FROM acp_drafts d
+LEFT JOIN machines m ON m.id = d.machine_id AND m.owner_id = d.owner_id
+LEFT JOIN bots b ON b.id = d.bot_id AND b.machine_id = d.machine_id
+WHERE d.owner_id = ? AND d.session_id = ?;
+
 -- name: UpdateACPDraftConfig :exec
 UPDATE acp_drafts SET model = ?, effort = ? WHERE owner_id = ? AND session_id = ?;
 

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -39,9 +38,7 @@ type BotPatch struct {
 	MaxConcurrent *int
 }
 
-var runtimeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, error) {
+func (s *Service) CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Bot{}, err
 	}
@@ -52,7 +49,7 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 	if !utf8.ValidString(spec.Name) || strings.IndexFunc(spec.Name, unicode.IsControl) >= 0 {
 		return model.Bot{}, fmt.Errorf("%w: bot name must be valid UTF-8 without control characters", errs.ErrInvalid)
 	}
-	if !runtimeName.MatchString(string(spec.Runtime)) {
+	if !protocol.ValidRuntimeName(string(spec.Runtime)) {
 		return model.Bot{}, fmt.Errorf("%w: runtime must be one of %s, or one that the machine reports", errs.ErrInvalid, kindList())
 	}
 	switch {
@@ -62,7 +59,7 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		return model.Bot{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var bot model.Bot
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		m, err := resolveMachine(ctx, tx, a, spec.Machine)
 		if err != nil {
 			return err
@@ -75,7 +72,7 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		now := clock()
+		now := s.clock()
 		bot = model.Bot{
 			ID: model.NewIDAt(model.PrefixBot, now), MachineID: m.ID, Name: spec.Name, Description: strings.TrimSpace(spec.Description),
 			Instructions: strings.TrimSpace(spec.Instructions), Runtime: spec.Runtime, Model: strings.TrimSpace(spec.Model),
@@ -85,12 +82,12 @@ func CreateBot(ctx context.Context, a model.Actor, spec BotSpec) (model.Bot, err
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return bot, err
 }
 
-func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (model.Bot, error) {
+func (s *Service) UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (model.Bot, error) {
 	if err := requireHuman(a); err != nil {
 		return model.Bot{}, err
 	}
@@ -98,7 +95,7 @@ func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (mode
 		return model.Bot{}, fmt.Errorf("%w: max_concurrent must be at least 1", errs.ErrInvalid)
 	}
 	var bot model.Bot
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		var err error
 		if bot, err = resolveBotRef(ctx, tx, a, ref); err != nil {
 			return err
@@ -124,16 +121,16 @@ func UpdateBot(ctx context.Context, a model.Actor, ref string, p BotPatch) (mode
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return bot, err
 }
 
-func DeleteBot(ctx context.Context, a model.Actor, ref string) error {
+func (s *Service) DeleteBot(ctx context.Context, a model.Actor, ref string) error {
 	if err := requireHuman(a); err != nil {
 		return err
 	}
-	err := model.Atomic(ctx, func(tx *model.Queries) error {
+	err := s.store.Atomic(ctx, func(tx *model.Queries) error {
 		bot, err := resolveBotRef(ctx, tx, a, ref)
 		if err != nil {
 			return err
@@ -142,7 +139,7 @@ func DeleteBot(ctx context.Context, a model.Actor, ref string) error {
 		return tx.SaveBot(ctx, model.SaveBotParams(bot))
 	})
 	if err == nil {
-		Publish(ctx, a.OwnerID, PushBots, nil)
+		s.publish(ctx, a.OwnerID, Event{Name: PushBots})
 	}
 	return err
 }
@@ -203,32 +200,35 @@ type BotView struct {
 	Online      bool
 }
 
-func Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
-	var out []BotView
-	err := model.Snapshot(ctx, func(tx *model.Queries) error {
-		machines, err := tx.ListMachines(ctx, a.OwnerID)
-		if err != nil {
-			return err
-		}
-		byID := map[string]model.Machine{}
-		for _, m := range machines {
-			byID[m.ID] = m
-		}
-		all, err := tx.ListBots(ctx)
-		if err != nil {
-			return err
-		}
-		for _, bot := range all {
-			m, ok := byID[bot.MachineID]
-			if !ok {
-				continue
-			}
-			v := BotView{Bot: bot, MachineName: m.Name, Online: m.Online && m.HasRuntime(bot.Runtime)}
-			out = append(out, v)
-		}
-		return nil
-	})
-	return out, err
+func botView(bot model.Bot, machineName string, online bool, runtimes model.Runtimes) BotView {
+	m := model.Machine{Online: online, Runtimes: runtimes}
+	return BotView{Bot: bot, MachineName: machineName, Online: m.Online && m.HasRuntime(bot.Runtime)}
+}
+
+func (s *Service) Bots(ctx context.Context, a model.Actor) ([]BotView, error) {
+	if err := requireActor(a); err != nil {
+		return nil, err
+	}
+	rows, err := s.store.Read.ListBotsByOwner(ctx, a.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BotView, len(rows))
+	for i, row := range rows {
+		out[i] = botView(row.Bot, row.MachineName, row.MachineOnline, row.MachineRuntimes)
+	}
+	return out, nil
+}
+
+func (s *Service) BotView(ctx context.Context, a model.Actor, id string) (BotView, error) {
+	if err := requireActor(a); err != nil {
+		return BotView{}, err
+	}
+	row, err := s.store.Read.GetBotView(ctx, a.OwnerID, id)
+	if err != nil {
+		return BotView{}, err
+	}
+	return botView(row.Bot, row.MachineName, row.MachineOnline, row.MachineRuntimes), nil
 }
 
 func validateRuntime(m model.Machine, runtime protocol.Kind) error {
@@ -236,17 +236,4 @@ func validateRuntime(m model.Machine, runtime protocol.Kind) error {
 		return fmt.Errorf("%w: machine %s does not report runtime %q. The built-in runtimes are %s", errs.ErrInvalid, m.Name, runtime, kindList())
 	}
 	return nil
-}
-
-func botDefaultEffort(bot model.Bot) string {
-	if bot.Effort != "" {
-		return bot.Effort
-	}
-	if v, ok := bot.Options["effort"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := bot.Options["thinking"].(string); ok && v != "" {
-		return v
-	}
-	return ""
 }

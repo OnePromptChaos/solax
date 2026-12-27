@@ -84,9 +84,6 @@ func (sh *Shell) topbar(tb ui.Reader[ui.TitleBar], winSize ui.Reader[ui.Size], m
 				if sh.panel.router.Get() != nil {
 					return true
 				}
-				if len(sh.views) == 0 {
-					return false
-				}
 				_ = remRev.Get()
 				return sh.defaultPanelTarget() != ""
 			})

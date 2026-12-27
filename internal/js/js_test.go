@@ -91,33 +91,6 @@ export async function run(host: any, args: Args): Promise<string[]> {
 	}
 }
 
-func TestExport(t *testing.T) {
-	vm := mustVM(t, `export const meta = { name: "x", phases: [{ title: "A" }] };
-export async function run() { return null; }`, DefaultLimits)
-	var meta struct {
-		Name   string
-		Phases []struct{ Title string }
-	}
-	ok, err := vm.Export(context.Background(), "meta", &meta)
-	if err != nil || !ok {
-		t.Fatalf("Export = %v, %v", ok, err)
-	}
-	if meta.Name != "x" || len(meta.Phases) != 1 || meta.Phases[0].Title != "A" {
-		t.Fatalf("meta = %+v", meta)
-	}
-	if ok, err := vm.Export(context.Background(), "nope", &meta); ok || err != nil {
-		t.Fatalf("missing export = %v, %v", ok, err)
-	}
-}
-
-func TestExportNotJSON(t *testing.T) {
-	vm := mustVM(t, `export const meta = { name: "x", f: () => 1 };`, DefaultLimits)
-	var v any
-	if _, err := vm.Export(context.Background(), "meta", &v); err == nil {
-		t.Fatal("Export of a function member: want an error")
-	}
-}
-
 func TestGuards(t *testing.T) {
 	cases := map[string]string{
 		"Date.now":      "Date.now()",

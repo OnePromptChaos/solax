@@ -36,19 +36,3 @@ func TestTrackCoalescesNotificationsWhileHidden(t *testing.T) {
 	}
 	checkClean(t, tt)
 }
-
-func TestHeaderKeepsTitleAndSubtitleDraggable(t *testing.T) {
-	tt := ui.NewTester(func() { Header(PageSpec{Title: "Task title", Sub: "Task subtitle"}) }, 800, 200)
-	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 78})
-	tt.Frame()
-	for _, label := range []string{"Task title", "Task subtitle"} {
-		area, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("missing %q", label)
-		}
-		at := area.Center()
-		if !tt.DragRegionAt(at) {
-			t.Fatalf("%q intercepts the window drag", label)
-		}
-	}
-}

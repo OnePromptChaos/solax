@@ -1,1 +1,0 @@
-ALTER TABLE agents ADD COLUMN instructions TEXT NOT NULL DEFAULT '';

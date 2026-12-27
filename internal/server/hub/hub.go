@@ -16,19 +16,18 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/auth"
 	"github.com/austiecodes/solax/internal/buildinfo"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	"github.com/austiecodes/solax/internal/errs"
-	"github.com/austiecodes/solax/internal/server/service"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
 const (
 	initializeTimeout = 30 * time.Second
 	writeTimeout      = 15 * time.Second
-	readTimeout       = 60 * time.Second
 	pingInterval      = 15 * time.Second
 	lspTimeout        = 15 * time.Second
 	maxEarly          = 20000
@@ -39,13 +38,23 @@ var acceptOptions = &websocket.AcceptOptions{
 	CompressionMode:    websocket.CompressionContextTakeover,
 }
 
-type Hub struct {
-	log *slog.Logger
+type Callbacks struct {
+	Connected       func(ctx context.Context, machineID string, info protocol.MachineInfo) error
+	Disconnected    func(ctx context.Context, machineID string) error
+	Heartbeat       func(ctx context.Context, machineID string) error
+	SessionEvent    func(ctx context.Context, machineID string, ev protocol.Event) error
+	RuntimesChanged func(ctx context.Context, machineID string, runtimes []protocol.RuntimeProbe) error
+}
 
-	mu     sync.RWMutex
-	conns  map[string]*conn
-	live   map[*conn]struct{}
-	closed bool
+type Hub struct {
+	auth *auth.Auth
+	log  *slog.Logger
+
+	mu        sync.RWMutex
+	callbacks Callbacks
+	conns     map[string]*conn
+	live      map[*conn]struct{}
+	closed    bool
 
 	handlers sync.WaitGroup
 }
@@ -61,7 +70,6 @@ type conn struct {
 	machineID string
 	ws        *websocket.Conn
 	peer      *acprpc.Peer
-	deadline  atomic.Int64
 	done      chan struct{}
 	closeMu   sync.Mutex
 
@@ -83,7 +91,6 @@ func newConn(machineID string, ws *websocket.Conn) *conn {
 		done:      make(chan struct{}),
 		configs:   map[string]appliedConfig{},
 	}
-	c.deadline.Store(int64(initializeTimeout))
 	c.peer = acprpc.NewWebSocket(ws)
 	return c
 }
@@ -124,16 +131,33 @@ func (c *conn) clearApplied(sessionID string) {
 	c.cfgMu.Unlock()
 }
 
-func New(log *slog.Logger) *Hub {
+func New(authenticator *auth.Auth, log *slog.Logger) *Hub {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hub{log: log, conns: map[string]*conn{}, live: map[*conn]struct{}{}}
+	return &Hub{auth: authenticator, log: log, conns: map[string]*conn{}, live: map[*conn]struct{}{}}
+}
+
+func (h *Hub) SetCallbacks(cb Callbacks) {
+	h.mu.Lock()
+	h.callbacks = cb
+	h.mu.Unlock()
+}
+
+func (h *Hub) getCallbacks() Callbacks {
+	h.mu.RLock()
+	cb := h.callbacks
+	h.mu.RUnlock()
+	return cb
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.auth == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	claims, err := auth.Verify(r.Context(), token)
+	claims, err := h.auth.Verify(r.Context(), token)
 	switch {
 	case err == nil && claims.Kind == auth.KindMachine:
 	case errors.Is(err, errs.ErrForbidden):
@@ -180,7 +204,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	<-pingDone
 	h.log.Info("daemon disconnected", "machine", c.machineID, "err", err)
 	if h.drop(c) {
-		_ = service.MachineDisconnected(context.WithoutCancel(ctx), c.machineID)
+		if cb := h.getCallbacks().Disconnected; cb != nil {
+			_ = cb(context.WithoutCancel(ctx), c.machineID)
+		}
 	}
 	_ = ws.CloseNow()
 }
@@ -200,7 +226,9 @@ func (h *Hub) pingLoop(ctx context.Context, cancel context.CancelFunc, c *conn) 
 				cancel()
 				return
 			}
-			_ = service.Heartbeat(ctx, c.machineID)
+			if cb := h.getCallbacks().Heartbeat; cb != nil {
+				_ = cb(ctx, c.machineID)
+			}
 		}
 	}
 }
@@ -270,7 +298,7 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 		return errors.New("daemon does not support ACP v2 session status")
 	}
 	c.initialized.Store(true)
-	hello, ok, err := init.Meta.Get[protocol.MachineInfo](acprpc.MachineKey)
+	hello, ok, err := init.Meta.Get[protocol.MachineInfo](daemonrpc.MachineKey)
 	if err != nil || !ok || hello.MachineID != "" && hello.MachineID != c.machineID {
 		return errors.New("invalid daemon identity")
 	}
@@ -315,11 +343,12 @@ func (h *Hub) handshake(ctx context.Context, c *conn) error {
 	if old != nil {
 		old.close(websocket.StatusGoingAway, "replaced by a new connection")
 	}
-	if err := service.MachineConnected(ctx, c.machineID, hello); err != nil {
-		h.drop(c)
-		return err
+	if cb := h.getCallbacks().Connected; cb != nil {
+		if err := cb(ctx, c.machineID, hello); err != nil {
+			h.drop(c)
+			return err
+		}
 	}
-	c.deadline.Store(0)
 	c.notifyMu.Lock()
 	early := c.early
 	c.early = nil
@@ -359,13 +388,17 @@ func (h *Hub) report(ctx context.Context, c *conn, msg acprpc.Message) {
 				if l, ok := protocol.LifecycleOf(ev.Update); ok && l.Kind == protocol.LifecycleExited {
 					c.clearApplied(string(ev.SessionID))
 				}
-				err = service.SessionEvent(ctx, c.machineID, ev)
+				if cb := h.getCallbacks().SessionEvent; cb != nil {
+					err = cb(ctx, c.machineID, ev)
+				}
 			}
 		}
-	case acprpc.RuntimesChanged:
+	case daemonrpc.RuntimesChanged:
 		var hello protocol.MachineInfo
 		if err = json.Unmarshal(msg.Params, &hello); err == nil {
-			err = service.RuntimesChanged(ctx, c.machineID, hello.Runtimes)
+			if cb := h.getCallbacks().RuntimesChanged; cb != nil {
+				err = cb(ctx, c.machineID, hello.Runtimes)
+			}
 		}
 	}
 	if err != nil {
@@ -397,241 +430,149 @@ func (c *conn) call(ctx context.Context, method string, params, result any) erro
 	return fmt.Errorf("machine %s: %w: %v", c.machineID, errs.ErrUnavailable, err)
 }
 
-func (h *Hub) GetRuntimeConfigs(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
-	var out protocol.MachineRuntimeConfigs
-	c, err := h.connection(machineID)
-	if err != nil {
-		return out, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.GetRuntimeConfigs, struct{}{}, &out)
-	if err == nil {
-		if out.Runtimes == nil {
-			out.Runtimes = map[protocol.Kind]protocol.RuntimeConfig{}
-		}
-		return out, nil
-	}
+func mapRuntimeConfigError(err error) error {
 	if e, ok := errors.AsType[*acprpc.Error](err); ok {
 		switch e.Code {
 		case acp.ErrorCodeMethodNotFound:
-			return out, errors.ErrUnsupported
+			return errors.ErrUnsupported
 		case acp.ErrorCodeInvalidParams:
-			return out, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
+			return fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
 		}
 	}
-	return out, errs.ErrUnavailable
+	return errs.ErrUnavailable
 }
 
-func (h *Hub) UpdateRuntimeConfig(ctx context.Context, machineID string, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
-	var out protocol.UpdateRuntimeConfigResponse
-	c, err := h.connection(machineID)
-	if err != nil {
-		return out, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.UpdateRuntimeConfig, req, &out)
-	if err == nil {
-		return out, nil
-	}
+func mapMachineError(err error) error {
 	if e, ok := errors.AsType[*acprpc.Error](err); ok {
 		switch e.Code {
-		case acp.ErrorCodeMethodNotFound:
-			return out, errors.ErrUnsupported
-		case acp.ErrorCodeInvalidParams:
-			return out, fmt.Errorf("%w: %s", errs.ErrInvalid, e.Message)
-		}
-	}
-	return out, errs.ErrUnavailable
-}
-
-func (h *Hub) ListDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
-	var list protocol.DirectoryList
-	c, err := h.connection(machineID)
-	if err != nil {
-		return list, err
-	}
-	req.Path = acprpc.MachinePath(c.machine, req.Path)
-	if req.Path == "" {
-		return list, errs.ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.ListDirectories, req, &list)
-	if err == nil {
-		return list, nil
-	}
-	if e, ok := errors.AsType[*acprpc.Error](err); ok {
-		switch e.Code {
-		case acp.ErrorCodeInvalidParams:
-			return list, errs.ErrInvalid
-		case acp.ErrorCodeResourceNotFound:
-			return list, errs.ErrNotFound
-		case acprpc.ReadFilePermissionDenied:
-			return list, errs.ErrForbidden
-		}
-	}
-	return list, errs.ErrUnavailable
-}
-
-func (h *Hub) ReadFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
-	var file protocol.FileReadResult
-	c, err := h.connection(machineID)
-	if err != nil {
-		return file, err
-	}
-	req.Machine = machineID
-	req.Path = acprpc.MachinePath(c.machine, req.Path)
-	if req.Path == "" {
-		return file, errs.ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.ReadFile, req, &file)
-	if err == nil {
-		return file, nil
-	}
-	if e, ok := errors.AsType[*acprpc.Error](err); ok {
-		switch e.Code {
-		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
-			return file, errs.ErrInvalid
-		case acp.ErrorCodeResourceNotFound:
-			return file, errs.ErrNotFound
-		case acprpc.ReadFilePermissionDenied:
-			return file, errs.ErrForbidden
-		}
-	}
-	return file, errs.ErrUnavailable
-}
-
-func (h *Hub) GitStatus(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
-	var status protocol.GitStatusResult
-	c, err := h.connection(machineID)
-	if err != nil {
-		return status, err
-	}
-	req.Path = acprpc.MachinePath(c.machine, req.Path)
-	if req.Path == "" {
-		return status, errs.ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.GitStatus, req, &status)
-	if err == nil {
-		return status, nil
-	}
-	if e, ok := errors.AsType[*acprpc.Error](err); ok {
-		switch e.Code {
-		case acp.ErrorCodeInvalidParams:
-			return status, errs.ErrInvalid
-		case acp.ErrorCodeResourceNotFound:
-			return status, errs.ErrNotFound
-		case acprpc.ReadFilePermissionDenied:
-			return status, errs.ErrForbidden
-		}
-	}
-	return status, errs.ErrUnavailable
-}
-
-func (h *Hub) GitDiff(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
-	var diff protocol.GitDiffResult
-	c, err := h.connection(machineID)
-	if err != nil {
-		return diff, err
-	}
-	req.Path = acprpc.MachinePath(c.machine, req.Path)
-	if req.Path == "" {
-		return diff, errs.ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	err = c.call(ctx, acprpc.GitDiff, req, &diff)
-	if err == nil {
-		return diff, nil
-	}
-	if e, ok := errors.AsType[*acprpc.Error](err); ok {
-		switch e.Code {
-		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
-			return diff, errs.ErrInvalid
-		case acp.ErrorCodeResourceNotFound:
-			return diff, errs.ErrNotFound
-		case acprpc.ReadFilePermissionDenied:
-			return diff, errs.ErrForbidden
-		}
-	}
-	return diff, errs.ErrUnavailable
-}
-
-func mapLSPError(err error) error {
-	if e, ok := errors.AsType[*acprpc.Error](err); ok {
-		switch e.Code {
-		case acp.ErrorCodeInvalidParams, acprpc.ReadFileDirectory:
+		case acp.ErrorCodeInvalidParams, daemonrpc.ReadFileDirectory:
 			return errs.ErrInvalid
 		case acp.ErrorCodeResourceNotFound:
 			return errs.ErrNotFound
-		case acprpc.ReadFilePermissionDenied:
+		case daemonrpc.ReadFilePermissionDenied:
 			return errs.ErrForbidden
 		}
 	}
 	return errs.ErrUnavailable
 }
 
-func callLSP[T any](ctx context.Context, h *Hub, machineID, method, rawPath string, build func(path string) any) (T, error) {
-	var out T
+func callMachine[Resp any](ctx context.Context, h *Hub, machineID, method string, timeout time.Duration, params any, mapErr func(error) error) (Resp, error) {
+	var out Resp
 	c, err := h.connection(machineID)
 	if err != nil {
 		return out, err
 	}
-	expanded := acprpc.MachinePath(c.machine, rawPath)
-	if expanded == "" {
-		return out, errs.ErrUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, lspTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := c.call(ctx, method, build(expanded), &out); err != nil {
-		return out, mapLSPError(err)
+	if err := c.call(ctx, method, params, &out); err != nil {
+		return out, mapErr(err)
 	}
 	return out, nil
 }
 
+func callMachinePath[Resp any](ctx context.Context, h *Hub, machineID, method string, timeout time.Duration, rawPath string, build func(path string) any) (Resp, error) {
+	var out Resp
+	c, err := h.connection(machineID)
+	if err != nil {
+		return out, err
+	}
+	expanded := daemonrpc.MachinePath(c.machine, rawPath)
+	if expanded == "" {
+		return out, errs.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := c.call(ctx, method, build(expanded), &out); err != nil {
+		return out, mapMachineError(err)
+	}
+	return out, nil
+}
+
+func (h *Hub) GetRuntimeConfigs(ctx context.Context, machineID string) (protocol.MachineRuntimeConfigs, error) {
+	out, err := callMachine[protocol.MachineRuntimeConfigs](ctx, h, machineID, daemonrpc.GetRuntimeConfigs, 5*time.Second, struct{}{}, mapRuntimeConfigError)
+	if err == nil && out.Runtimes == nil {
+		out.Runtimes = map[protocol.Kind]protocol.RuntimeConfig{}
+	}
+	return out, err
+}
+
+func (h *Hub) UpdateRuntimeConfig(ctx context.Context, machineID string, req protocol.UpdateRuntimeConfigRequest) (protocol.UpdateRuntimeConfigResponse, error) {
+	return callMachine[protocol.UpdateRuntimeConfigResponse](ctx, h, machineID, daemonrpc.UpdateRuntimeConfig, 20*time.Second, req, mapRuntimeConfigError)
+}
+
+func (h *Hub) ListDirectories(ctx context.Context, machineID string, req protocol.DirectoryRequest) (protocol.DirectoryList, error) {
+	return callMachinePath[protocol.DirectoryList](ctx, h, machineID, daemonrpc.ListDirectories, 5*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+func (h *Hub) ListWorkspaceFiles(ctx context.Context, machineID string, req protocol.WorkspaceFilesRequest) (protocol.WorkspaceFilesResult, error) {
+	return callMachinePath[protocol.WorkspaceFilesResult](ctx, h, machineID, daemonrpc.ListWorkspaceFiles, 8*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+func (h *Hub) ReadFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
+	req.Machine = machineID
+	return callMachinePath[protocol.FileReadResult](ctx, h, machineID, daemonrpc.ReadFile, 5*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+func (h *Hub) GitStatus(ctx context.Context, machineID string, req protocol.GitStatusRequest) (protocol.GitStatusResult, error) {
+	return callMachinePath[protocol.GitStatusResult](ctx, h, machineID, daemonrpc.GitStatus, 8*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
+func (h *Hub) GitDiff(ctx context.Context, machineID string, req protocol.GitDiffRequest) (protocol.GitDiffResult, error) {
+	return callMachinePath[protocol.GitDiffResult](ctx, h, machineID, daemonrpc.GitDiff, 10*time.Second, req.Path, func(path string) any {
+		req.Path = path
+		return req
+	})
+}
+
 func (h *Hub) LSPDefinition(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPDefinition, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPLocationsResult](ctx, h, machineID, daemonrpc.LSPDefinition, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
 }
 
 func (h *Hub) LSPReferences(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPReferences, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPLocationsResult](ctx, h, machineID, daemonrpc.LSPReferences, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
 }
 
 func (h *Hub) LSPImplementation(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPLocationsResult, error) {
-	return callLSP[protocol.LSPLocationsResult](ctx, h, machineID, acprpc.LSPImplementation, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPLocationsResult](ctx, h, machineID, daemonrpc.LSPImplementation, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
 }
 
 func (h *Hub) LSPHover(ctx context.Context, machineID string, req protocol.LSPPositionRequest) (protocol.LSPHoverResult, error) {
-	return callLSP[protocol.LSPHoverResult](ctx, h, machineID, acprpc.LSPHover, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPHoverResult](ctx, h, machineID, daemonrpc.LSPHover, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
 }
 
 func (h *Hub) LSPSymbols(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPSymbolsResult, error) {
-	return callLSP[protocol.LSPSymbolsResult](ctx, h, machineID, acprpc.LSPDocumentSymbols, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPSymbolsResult](ctx, h, machineID, daemonrpc.LSPDocumentSymbols, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
 }
 
 func (h *Hub) LSPDiagnostics(ctx context.Context, machineID string, req protocol.LSPDocumentRequest) (protocol.LSPDiagnosticsResult, error) {
-	return callLSP[protocol.LSPDiagnosticsResult](ctx, h, machineID, acprpc.LSPDiagnostics, req.Path, func(path string) any {
+	return callMachinePath[protocol.LSPDiagnosticsResult](ctx, h, machineID, daemonrpc.LSPDiagnostics, lspTimeout, req.Path, func(path string) any {
 		req.Path = path
 		return req
 	})
@@ -642,7 +583,7 @@ func (h *Hub) Start(ctx context.Context, machineID string, start protocol.Sessio
 	if err != nil {
 		return err
 	}
-	method, params, err := acprpc.StartRequest(c.machine, start)
+	method, params, err := daemonrpc.StartRequest(c.machine, start)
 	if err != nil {
 		return err
 	}

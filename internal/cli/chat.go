@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -34,7 +35,7 @@ func chatCmd(g *globals) *cobra.Command {
 			session = strings.TrimSpace(session)
 			setup := protocol.ACPSetup{
 				Kind: "task", Project: strings.TrimSpace(project),
-				Bot: strings.TrimSpace(bot), Runtime: normalizeRuntime(runtime),
+				Bot: strings.TrimSpace(bot), Runtime: protocol.Kind(strings.TrimSpace(runtime)),
 				Model: strings.TrimSpace(modelName), Effort: strings.TrimSpace(effort),
 			}
 			switch {
@@ -65,7 +66,7 @@ func chatCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if j.ID == "" || j.RequestedBy != "human" || j.ParentSessionID != "" || j.WorkflowID != "" || j.ChatID != "" || j.State == protocol.TaskCancelled {
+				if j.ID == "" || j.RequestedBy != "human" || j.ParentSessionID != "" || j.WorkflowID != "" || j.State == protocol.TaskCancelled {
 					return errors.New(T("only a project session that you started can be resumed"))
 				}
 				view.root, view.label = acp.SessionID(protocol.PublicSessionID("task", j.ID)), j.TargetLabel()
@@ -76,7 +77,7 @@ func chatCmd(g *globals) *cobra.Command {
 						return err
 					}
 				}
-				view.label = first(setup.Bot, string(setup.Runtime))
+				view.label = cmp.Or(setup.Bot, string(setup.Runtime))
 			}
 			h := client.ACPHandlers{Name: "solax-cli", Update: view.update}
 			var lines <-chan chatLine

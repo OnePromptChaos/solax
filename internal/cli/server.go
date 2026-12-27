@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -240,7 +239,7 @@ func serverInitCmd(f *serverFlags) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "admin", T("name of the first client token"))
-	cmd.Flags().BoolVar(&recoverOwner, "recover", false, "issue a replacement bootstrap token if the owner already exists")
+	cmd.Flags().BoolVar(&recoverOwner, "recover", false, T("issue a replacement bootstrap token if the owner already exists"))
 	return cmd
 }
 
@@ -252,11 +251,12 @@ func serverTokenCmd(f *serverFlags) *cobra.Command {
 		Use:   "create",
 		Short: T("Create a client token for one CLI or desktop app"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := f.openDB(cmd.Context()); err != nil {
+			store, err := f.openDB(cmd.Context())
+			if err != nil {
 				return err
 			}
-			defer model.Close()
-			token, _, err := auth.CreateClient(cmd.Context(), "", name)
+			defer store.Close()
+			token, _, err := auth.New(store, f.cfg.Secret).CreateClient(cmd.Context(), "", name)
 			if err != nil {
 				return err
 			}
@@ -271,11 +271,12 @@ func serverTokenCmd(f *serverFlags) *cobra.Command {
 		Use:   "list",
 		Short: T("List client tokens"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := f.openDB(cmd.Context()); err != nil {
+			store, err := f.openDB(cmd.Context())
+			if err != nil {
 				return err
 			}
-			defer model.Close()
-			ts, err := auth.ListClients(cmd.Context(), "")
+			defer store.Close()
+			ts, err := auth.New(store, f.cfg.Secret).ListClients(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
@@ -297,11 +298,12 @@ func serverTokenCmd(f *serverFlags) *cobra.Command {
 		Short: T("Revoke a client token"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := f.openDB(cmd.Context()); err != nil {
+			store, err := f.openDB(cmd.Context())
+			if err != nil {
 				return err
 			}
-			defer model.Close()
-			return auth.RevokeClient(cmd.Context(), args[0])
+			defer store.Close()
+			return auth.New(store, f.cfg.Secret).RevokeClient(cmd.Context(), args[0])
 		},
 	}
 
@@ -315,11 +317,9 @@ func printToken(cmd *cobra.Command, token string) {
 	fmt.Fprintln(cmd.ErrOrStderr(), T("  solax set backend --url URL --token-stdin"))
 }
 
-func (f *serverFlags) openDB(ctx context.Context) error {
+func (f *serverFlags) openDB(ctx context.Context) (*model.Store, error) {
 	if err := f.open(); err != nil {
-		return err
+		return nil, err
 	}
 	return model.Open(ctx, f.cfg.DBPath)
 }
-
-var errSilent = errors.New("")

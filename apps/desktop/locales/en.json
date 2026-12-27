@@ -87,6 +87,10 @@
   "@runtimeModelTip": {
     "description": "Tooltip of the runtime, model and reasoning effort of an agent, next to the send button."
   },
+  "runtimeModelOnlyTip": "Runtime: {runtime}\nModel: {model}",
+  "@runtimeModelOnlyTip": {
+    "description": "Tooltip of the runtime and model when the model does not support reasoning effort."
+  },
   "taskCancel": "Cancel task",
   "taskCancelQuestion": "Cancel this task?",
   "taskCancelDetail": "{agent} stops work on \"{title}\". You cannot resume it.",
@@ -1227,11 +1231,24 @@
   "runtimeConfigLoadFailed": "Could not load runtime settings: {detail}",
   "runtimeRetryLoad": "Retry",
   "runtimeEnvCount": "{n, plural, one {# env} other {# env}}",
+  "runtimeModelCount": "{n, plural, one {# model} other {# models}}",
   "runtimeBinaryBadge": "custom binary",
   "runtimeUnsavedBadge": "edited",
   "runtimeEnvErrKeyEmpty": "Enter a variable name for every non-empty row.",
   "runtimeEnvErrKeyInvalid": "Variable name “{name}” cannot contain spaces or “=”.",
   "runtimeEnvErrKeyDuplicate": "Duplicate variable name “{name}”.",
+  "attachImage": "Attach image",
+  "@attachImage": {
+    "description": "Composer button that opens a file picker to attach images."
+  },
+  "attachImageTip": "Attach image (paste or drop PNG, JPEG, GIF, WebP)",
+  "@attachImageTip": {
+    "description": "Tooltip for the composer attach image button."
+  },
+  "attachImageFilter": "Images",
+  "@attachImageFilter": {
+    "description": "File filter name in the image picker dialog."
+  },
   "@sessionCount": {
     "placeholders": {
       "n": {

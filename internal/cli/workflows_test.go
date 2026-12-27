@@ -38,7 +38,7 @@ func waitForRun(t *testing.T, c *client.Client, id string, state protocol.Workfl
 }
 
 func TestAnswerWorkflowByStep(t *testing.T) {
-	c := cliServer(t)
+	c, _ := cliServer(t)
 	file := filepath.Join(t.TempDir(), "ship.ts")
 	const src = `export async function run(wf, args) {
   const result = await wf.ask(args.prompt, ["yes", "no"]);

@@ -1,0 +1,56 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/austiecodes/solax/internal/server/middleware"
+	"github.com/austiecodes/solax/internal/server/model"
+	"github.com/austiecodes/solax/internal/server/service"
+	"github.com/austiecodes/solax/pkg/protocol"
+)
+
+func (h *handler) listProjects(c *gin.Context) {
+	ps, err := h.svc.Projects(c.Request.Context(), middleware.Actor(c))
+	reply(c, http.StatusOK, mapAll(ps, wireProject), err)
+}
+
+func (h *handler) createProject(c *gin.Context) {
+	var r protocol.CreateProjectRequest
+	if !bind(c, &r) {
+		return
+	}
+	p, err := h.svc.CreateProject(c.Request.Context(), middleware.Actor(c), service.ProjectSpec{
+		Name: r.Name, Description: r.Description, Kind: model.SourceKind(r.Kind), Machine: r.Machine, Path: r.Path,
+	})
+	h.replyProject(c, http.StatusCreated, p, err)
+}
+
+func (h *handler) updateProject(c *gin.Context) {
+	var r protocol.UpdateProjectRequest
+	if !bind(c, &r) {
+		return
+	}
+	p, err := h.svc.UpdateProject(c.Request.Context(), middleware.Actor(c), c.Param("project"), service.ProjectPatch{
+		Name: r.Name, Description: r.Description, Path: r.Path,
+	})
+	h.replyProject(c, http.StatusOK, p, err)
+}
+
+func (h *handler) deleteProject(c *gin.Context) {
+	reply(c, http.StatusNoContent, nil, h.svc.DeleteProject(c.Request.Context(), middleware.Actor(c), c.Param("project")))
+}
+
+func (h *handler) replyProject(c *gin.Context, code int, p model.Project, err error) {
+	if err != nil {
+		middleware.Abort(c, err)
+		return
+	}
+	v, err := h.svc.ProjectView(c.Request.Context(), middleware.Actor(c), p.ID)
+	if err != nil {
+		reply(c, code, wireProject(service.ProjectView{Project: p}), nil)
+		return
+	}
+	reply(c, code, wireProject(v), nil)
+}

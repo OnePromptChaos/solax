@@ -14,7 +14,6 @@ import (
 	"github.com/austiecodes/solax/internal/localconfig"
 	"github.com/austiecodes/solax/internal/locale"
 	"github.com/austiecodes/solax/internal/server"
-	"github.com/austiecodes/solax/internal/server/model"
 	"github.com/austiecodes/solax/internal/svc"
 	"github.com/austiecodes/solax/pkg/client"
 )
@@ -164,11 +163,12 @@ func localToken(ctx context.Context, p localconfig.Paths, f *serverFlags, url st
 			return "", fmt.Errorf(T("check the saved client token: %w"), err)
 		}
 	}
-	if err := f.openDB(ctx); err != nil {
+	store, err := f.openDB(ctx)
+	if err != nil {
 		return "", err
 	}
-	defer model.Close()
-	token, _, err := auth.CreateClient(ctx, "", localClientName)
+	defer store.Close()
+	token, _, err := auth.New(store, f.cfg.Secret).CreateClient(ctx, "", localClientName)
 	return token, err
 }
 

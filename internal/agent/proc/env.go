@@ -18,7 +18,7 @@ type Env struct {
 	Vars   map[string]string
 }
 
-func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
+func (e Env) Build(base []string, extra map[string]string) []string {
 	out := dedupEnv(base)
 
 	var bypass []string
@@ -65,7 +65,7 @@ func (e Env) Build(base []string, extra map[string]string) ([]string, error) {
 		}
 		out = setEnvVar(out, k, extra[k])
 	}
-	return out, nil
+	return out
 }
 
 func BypassHost(rawURL string) string {
@@ -132,10 +132,7 @@ func (e Env) command(ctx context.Context, binary string, args ...string) (*exec.
 	if err != nil {
 		return nil, err
 	}
-	env, err := e.Build(os.Environ(), nil)
-	if err != nil {
-		return nil, err
-	}
+	env := e.Build(os.Environ(), nil)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = childEnv(env, bin)
 	return cmd, nil

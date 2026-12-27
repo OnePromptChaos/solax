@@ -110,32 +110,83 @@ func (q *Queries) GetBotByName(ctx context.Context, machineID string, name strin
 	return i, err
 }
 
-const listBots = `-- name: ListBots :many
-SELECT id, machine_id, name, runtime, model, description, options, deleted, created_at, instructions, max_concurrent, effort FROM bots WHERE deleted = 0 ORDER BY name, machine_id
+const getBotView = `-- name: GetBotView :one
+SELECT b.id, b.machine_id, b.name, b.runtime, b.model, b.description, b.options, b.deleted, b.created_at, b.instructions, b.max_concurrent, b.effort, m.name AS machine_name, m.online AS machine_online, m.runtimes AS machine_runtimes
+FROM bots b
+JOIN machines m ON m.id = b.machine_id
+WHERE m.owner_id = ? AND b.id = ?
 `
 
-func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
-	rows, err := q.db.QueryContext(ctx, listBots)
+type GetBotViewRow struct {
+	Bot             Bot
+	MachineName     string
+	MachineOnline   bool
+	MachineRuntimes Runtimes
+}
+
+func (q *Queries) GetBotView(ctx context.Context, ownerID string, iD string) (GetBotViewRow, error) {
+	row := q.db.QueryRowContext(ctx, getBotView, ownerID, iD)
+	var i GetBotViewRow
+	err := row.Scan(
+		&i.Bot.ID,
+		&i.Bot.MachineID,
+		&i.Bot.Name,
+		&i.Bot.Runtime,
+		&i.Bot.Model,
+		&i.Bot.Description,
+		&i.Bot.Options,
+		&i.Bot.Deleted,
+		&i.Bot.CreatedAt,
+		&i.Bot.Instructions,
+		&i.Bot.MaxConcurrent,
+		&i.Bot.Effort,
+		&i.MachineName,
+		&i.MachineOnline,
+		&i.MachineRuntimes,
+	)
+	return i, err
+}
+
+const listBotsByOwner = `-- name: ListBotsByOwner :many
+SELECT b.id, b.machine_id, b.name, b.runtime, b.model, b.description, b.options, b.deleted, b.created_at, b.instructions, b.max_concurrent, b.effort, m.name AS machine_name, m.online AS machine_online, m.runtimes AS machine_runtimes
+FROM bots b
+JOIN machines m ON m.id = b.machine_id
+WHERE m.owner_id = ? AND b.deleted = 0
+ORDER BY b.name, b.machine_id
+`
+
+type ListBotsByOwnerRow struct {
+	Bot             Bot
+	MachineName     string
+	MachineOnline   bool
+	MachineRuntimes Runtimes
+}
+
+func (q *Queries) ListBotsByOwner(ctx context.Context, ownerID string) ([]ListBotsByOwnerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotsByOwner, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Bot
+	var items []ListBotsByOwnerRow
 	for rows.Next() {
-		var i Bot
+		var i ListBotsByOwnerRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.MachineID,
-			&i.Name,
-			&i.Runtime,
-			&i.Model,
-			&i.Description,
-			&i.Options,
-			&i.Deleted,
-			&i.CreatedAt,
-			&i.Instructions,
-			&i.MaxConcurrent,
-			&i.Effort,
+			&i.Bot.ID,
+			&i.Bot.MachineID,
+			&i.Bot.Name,
+			&i.Bot.Runtime,
+			&i.Bot.Model,
+			&i.Bot.Description,
+			&i.Bot.Options,
+			&i.Bot.Deleted,
+			&i.Bot.CreatedAt,
+			&i.Bot.Instructions,
+			&i.Bot.MaxConcurrent,
+			&i.Bot.Effort,
+			&i.MachineName,
+			&i.MachineOnline,
+			&i.MachineRuntimes,
 		); err != nil {
 			return nil, err
 		}

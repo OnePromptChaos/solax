@@ -125,7 +125,7 @@ func (s *State) ProjectSessions(projectID string) []protocol.Task {
 }
 
 func (s *State) IsProjectChild(j protocol.Task) bool {
-	if userTaskRoot(j) || j.ChatID != "" {
+	if userTaskRoot(j) {
 		return false
 	}
 	id := s.publicID("task", j.ID)

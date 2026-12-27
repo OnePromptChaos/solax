@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,7 +25,7 @@ type sessionOption struct {
 	isBot    bool
 	online   bool
 	target   remote.SessionTarget
-	defaults widget.RuntimeModel
+	defaults protocol.RuntimeModel
 }
 
 func (o sessionOption) label() string {
@@ -57,12 +56,17 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 	if pr.MachineID == "" {
 		return nil
 	}
-	var out []sessionOption
+	var (
+		out      []sessionOption
+		runtimes map[protocol.Kind][]protocol.ModelInfo
+	)
 	for _, m := range machines {
 		if m.ID != pr.MachineID {
 			continue
 		}
+		runtimes = make(map[protocol.Kind][]protocol.ModelInfo, len(m.Runtimes))
 		for _, rt := range m.Runtimes {
+			runtimes[rt.Kind] = rt.Models
 			if !rt.OK {
 				continue
 			}
@@ -72,7 +76,7 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 				detail:   rt.Version,
 				online:   m.Online && m.State == protocol.MachineApproved,
 				target:   remote.SessionTarget{Runtime: rt.Kind},
-				defaults: widget.RuntimeModel{Runtime: rt.Kind},
+				defaults: protocol.RuntimeModel{Runtime: rt.Kind},
 			})
 		}
 		break
@@ -83,10 +87,14 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 		}
 		detail := string(b.Runtime)
 		if b.Model != "" {
+			modelLabel := b.Model
+			if info, ok := protocol.FindModel(runtimes[b.Runtime], b.Model); ok && info.Name != "" {
+				modelLabel = info.Name
+			}
 			if detail != "" {
-				detail += " · " + b.Model
+				detail += " · " + modelLabel
 			} else {
-				detail = b.Model
+				detail = modelLabel
 			}
 		}
 		out = append(out, sessionOption{
@@ -96,13 +104,13 @@ func sessionOptions(pr protocol.Project, machines []protocol.Machine, bots []pro
 			isBot:    true,
 			online:   b.Online,
 			target:   remote.SessionTarget{BotID: b.ID},
-			defaults: widget.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: remote.Effort(b)},
+			defaults: protocol.RuntimeModel{Runtime: b.Runtime, Model: b.Model, Effort: b.Effort},
 		})
 	}
 	return out
 }
 
-type startSession func(projectID string, target remote.SessionTarget, body string, done func(protocol.Task, error))
+type startSession func(projectID string, target remote.SessionTarget, body string, images []acp.ContentBlockImage, done func(protocol.Task, error))
 
 type sessionProject struct {
 	protocol.Project
@@ -125,6 +133,11 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 	active := true
 	ui.OnCleanup(func() { active = false })
 	rev := widget.Track(p.rem)
+	filesRev := widget.Track(p.rem.Files())
+	images := p.images
+	if images == nil {
+		images = widget.NewImageStore()
+	}
 
 	projSig := ui.NewSignal(ui.Untrack(queryProject))
 	chosenKey := ui.NewSignal("")
@@ -149,6 +162,7 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		effortOverride.Set("")
 		targetMenuOpen.Set(false)
 		projectMenuOpen.Set(false)
+		images.ClearAll()
 	})
 	type targetSelection struct {
 		project, key string
@@ -239,19 +253,22 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 	})
 
 	quotes := ui.NewMemoFunc(func() []widget.CodeQuote {
-		_ = p.quoteRev.Get()
+		_ = p.quotes.Rev()
 		return p.quotesForProject(targetProj.Get().ID)
 	}, slices.Equal)
-
-	canSend := ui.NewMemo(func() bool {
-		pr := targetProj.Get()
-		hasContent := strings.TrimSpace(body.Get()) != "" || len(quotes.Get()) > 0
-		return !busy.Get() && pr.connected && pr.ID != "" && pr.Online && selected.Get().online && hasContent
+	hasImages := ui.NewMemo(func() bool {
+		_ = images.Rev()
+		return images.Has(targetProj.Get().ID)
 	})
-	inputBlocked := func() bool {
+
+	targetReady := func() bool {
 		pr := targetProj.Get()
-		return busy.Get() || !pr.connected || pr.ID == "" || !pr.Online || !selected.Get().online
+		return pr.connected && pr.ID != "" && pr.Online && selected.Get().online
 	}
+	canSend := ui.NewMemo(func() bool {
+		hasContent := strings.TrimSpace(body.Get()) != "" || len(quotes.Get()) > 0 || hasImages.Get()
+		return !busy.Get() && targetReady() && hasContent
+	})
 
 	submit := func() {
 		if !ui.Untrack(canSend.Get) {
@@ -260,18 +277,33 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 		projectID := targetProj.Peek().ID
 		before := body.Peek()
 		attached := slices.Clone(ui.Untrack(quotes.Get))
+		pendingImgs := images.List(projectID)
+		imageBlocks := images.Blocks(projectID)
 		payload := widget.FormatCodeQuotes(attached, before)
-		if payload == "" {
+		if payload == "" && len(imageBlocks) == 0 {
 			return
 		}
 		busy.Set(true)
 		failed.Set(false)
 		targetMenuOpen.Set(false)
 		projectMenuOpen.Set(false)
-		target := selected.Peek().target
+		sel := selected.Peek()
+		target := sel.target
 		target.Model = modelOverride.Peek()
 		target.Effort = effortOverride.Peek()
-		start(projectID, target, payload, func(j protocol.Task, err error) {
+		if sel.defaults.Runtime != "" && target.Effort != "" {
+			pr := targetProj.Peek()
+			models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+			effModel := cmp.Or(target.Model, sel.defaults.Model)
+			if nextEff, changed := protocol.ReconcileEffort(models, effModel, target.Effort); changed {
+				target.Effort = nextEff
+			}
+		}
+		start(projectID, target, payload, imageBlocks, func(j protocol.Task, err error) {
+			if err == nil && j.ID != "" {
+				p.clearSubmittedQuotes(projectID, attached)
+				images.RemoveSent(projectID, pendingImgs)
+			}
 			if !active {
 				return
 			}
@@ -283,7 +315,6 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 			if body.Peek() == before {
 				body.Set("")
 			}
-			p.clearSubmittedQuotes(projectID, attached)
 			p.openSession(j.ID)
 		})
 	}
@@ -368,135 +399,136 @@ func (p *Page) renderNewSession(queryProject func() string, rt *ui.Router, start
 			})
 		})
 
-		ui.Row().Key("new-session-composer").Style(
-			s.Justify(s.Center), s.Padding(0, widget.Gutter, 16, widget.Gutter), s.NoShrink(true),
-		).Children(func() {
-			box := ui.Column().Style(
-				s.Grow(1), s.MinWidth(0), s.MaxWidth(widget.ReadW), s.Radius(20), s.Cursor(s.CursorText),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Shadow: true}),
-				s.Dynamic(func() s.Attr {
-					pal := theme.For()
-					base := []s.BoxShadow{{Spread: 1, Color: pal.Text.Alpha(0.1), Inset: true}}
-					focused := []s.BoxShadow{{Spread: 1, Color: pal.Text.Alpha(0.18), Inset: true}}
-					if !pal.Dark {
-						outer := []s.BoxShadow{
-							{Y: 4, Blur: 16, Color: s.RGBA(0, 0, 0, 0.05)},
-							{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.03)},
-						}
-						base = append(base, outer...)
-						focused = append(focused, outer...)
+		widget.Composer{
+			Key:         "new-session-composer",
+			Placeholder: locales.ProjectSessionPrompt(),
+			SendLabel:   locales.ProjectSessionStart(),
+			Draft:       body,
+			Mentions: &widget.MentionSource{
+				Items: func(query string) ([]widget.MentionItem, bool, string) {
+					pr := targetProj.Get()
+					if !pr.connected || pr.ID == "" || pr.MachineID == "" || pr.Path == "" {
+						return nil, false, ""
 					}
-					return s.Of(
-						s.Background(pal.Composer),
-						s.Shadow(base),
-						s.FocusWithin(s.Shadow(focused)),
-					)
-				}),
-			)
-			size := box.Size()
-			showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 560 })
-			box.Children(func() {
-				widget.CodeQuoteStrip(quotes.Get, func(q widget.CodeQuote) {
-					loc := route.FileTabAt(q.MachineID, q.FilePath, q.StartLine, 1)
-					if p.openTab != nil {
-						p.openTab(loc)
-						return
+					if !pr.Online {
+						return nil, false, locales.FilesLspOffline()
 					}
-					if p.open != nil {
-						p.open(loc)
-					}
-				}, func(quoteID string) {
-					p.removeQuote(targetProj.Peek().ID, quoteID)
+					_ = filesRev.Get()
+					entries, loading, errText := p.rem.WorkspaceFiles(pr.MachineID, pr.Path, query)
+					return widget.MentionItemsFromWorkspace(entries), loading, errText
+				},
+			},
+			MentionsEnabled: func() bool {
+				pr := targetProj.Get()
+				return pr.connected && pr.ID != "" && pr.MachineID != "" && pr.Path != ""
+			},
+			ReadOnly:      busy.Get,
+			Busy:          busy.Get,
+			Ready:         targetReady,
+			Focus:         true,
+			AllowCmdEnter: true,
+			Quotes:        quotes.Get,
+			OnOpenQuote: func(q widget.CodeQuote) {
+				widget.OpenCodeQuote(q, p.openTab, p.open)
+			},
+			OnRemoveQuote: func(quoteID string) {
+				p.removeQuote(targetProj.Peek().ID, quoteID)
+			},
+			Images:   images,
+			ImageKey: func() string { return targetProj.Get().ID },
+			Leading: func(size ui.Reader[ui.Size]) {
+				showMachine := ui.NewMemo(func() bool { return size.Get().Width >= 560 })
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
+					p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
+					p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
+					ui.Show(func() bool { return showMachine.Get() && targetProj.Get().Machine != "" }, func() {
+						widget.MetaItem(
+							func() *ui.SVG { return icon.Machine },
+							func() string { return targetProj.Get().Machine },
+							s.MaxWidth(180),
+						)
+					})
 				})
-				in := ui.TextAreaBase(body).Lines(1, 9).Placeholder(locales.ProjectSessionPrompt()).ReadOnly(busy.Get).
-					OnTextKey(func(k ui.TextKey) bool {
-						if k.Key == ui.KeyEnter && (k.Mods == 0 || k.Mods == ui.Cmd) {
-							if !ui.Untrack(inputBlocked) {
-								submit()
-							}
-							return true
-						}
-						return false
-					})
-				in.Key("in").Label(locales.ProjectSessionPrompt()).Style(
-					s.Padding(14, 16, 6, 16), theme.FontSize(13), s.LineHeight(1.5),
-				)
-				in.AutoFocus()
-
-				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 8, 8, 12)).Children(func() {
-					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
-						p.targetPill(options, selected, chosenKey, targetMenuOpen, busy)
-						p.projectPill(allProjects, targetProj, projectMenuOpen, busy, selectProject)
-						ui.Show(func() bool { return showMachine.Get() && targetProj.Get().Machine != "" }, func() {
-							widget.MetaItem(
-								func() *ui.SVG { return icon.Machine },
-								func() string { return targetProj.Get().Machine },
-								s.MaxWidth(180),
-							)
-						})
-					})
-
-					ui.Spacer()
-
-					widget.SessionConfigChip(widget.SessionConfigSpec{
-						Model: func() widget.RuntimeModel {
-							sel := selected.Get()
-							def := sel.defaults
-							if def.Runtime == "" {
-								return widget.RuntimeModel{}
-							}
-							modOv := modelOverride.Get()
-							effOv := effortOverride.Get()
-							return widget.RuntimeModel{
-								Runtime:        def.Runtime,
-								Model:          cmp.Or(modOv, def.Model),
-								Effort:         cmp.Or(effOv, def.Effort),
-								DefaultModel:   def.Model,
-								DefaultEffort:  def.Effort,
-								ModelOverride:  modOv != "",
-								EffortOverride: effOv != "",
-							}
-						},
-						Models: func() []protocol.ModelInfo {
-							_ = rev.Get()
-							pr := targetProj.Get()
-							sel := selected.Get()
-							if pr.ID == "" || sel.defaults.Runtime == "" {
-								return nil
-							}
-							return p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
-						},
-						Editable: func() bool {
-							pr := targetProj.Get()
-							sel := selected.Get()
-							return !busy.Get() && pr.connected && pr.ID != "" && sel.defaults.Runtime.SupportsSessionConfig()
-						},
-						Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
-							switch configID {
-							case protocol.ConfigModel:
-								modelOverride.Set(value)
-								if curEff := effortOverride.Peek(); curEff != "" {
-									pr := targetProj.Peek()
-									sel := selected.Peek()
-									models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
-									effModel := cmp.Or(value, sel.defaults.Model)
-									if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed {
-										effortOverride.Set(nextEff)
-									}
+			},
+			Config: widget.SessionConfigSpec{
+				Model: func() protocol.RuntimeModel {
+					_ = rev.Get()
+					sel := selected.Get()
+					def := sel.defaults
+					if def.Runtime == "" {
+						return protocol.RuntimeModel{}
+					}
+					pr := targetProj.Get()
+					var models []protocol.ModelInfo
+					if pr.ID != "" {
+						models = p.rem.RuntimeModels(pr.MachineID, pr.Machine, def.Runtime)
+					}
+					modOv := modelOverride.Get()
+					effOv := effortOverride.Get()
+					effModel := cmp.Or(modOv, def.Model)
+					effEffort := cmp.Or(effOv, def.Effort)
+					defEffort := def.Effort
+					if nextEff, changed := protocol.ReconcileEffort(models, effModel, effEffort); changed {
+						effEffort = nextEff
+					}
+					if nextDef, changed := protocol.ReconcileEffort(models, effModel, defEffort); changed {
+						defEffort = nextDef
+					}
+					return protocol.RuntimeModel{
+						Runtime:        def.Runtime,
+						Model:          effModel,
+						Effort:         effEffort,
+						DefaultModel:   def.Model,
+						DefaultEffort:  defEffort,
+						ModelOverride:  modOv != "",
+						EffortOverride: effOv != "" && effEffort != "",
+					}
+				},
+				Models: func() []protocol.ModelInfo {
+					_ = rev.Get()
+					pr := targetProj.Get()
+					sel := selected.Get()
+					if pr.ID == "" || sel.defaults.Runtime == "" {
+						return nil
+					}
+					return p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+				},
+				Editable: func() bool {
+					pr := targetProj.Get()
+					sel := selected.Get()
+					return !busy.Get() && pr.connected && pr.ID != "" && sel.defaults.Runtime.SupportsSessionConfig()
+				},
+				Apply: func(configID acp.SessionConfigID, value string, done func(error)) {
+					switch configID {
+					case protocol.ConfigModel:
+						modelOverride.Set(value)
+						if curEff := effortOverride.Peek(); curEff != "" {
+							pr := targetProj.Peek()
+							sel := selected.Peek()
+							models := p.rem.RuntimeModels(pr.MachineID, pr.Machine, sel.defaults.Runtime)
+							effModel := cmp.Or(value, sel.defaults.Model)
+							if !protocol.ModelSupportsEffort(sel.defaults.Runtime, models, effModel) {
+								effortOverride.Set("")
+							} else if nextEff, changed := protocol.ReconcileEffort(models, effModel, curEff); changed {
+								effDef, _ := protocol.ReconcileEffort(models, effModel, sel.defaults.Effort)
+								if nextEff == "" || nextEff == effDef {
+									effortOverride.Set("")
+								} else {
+									effortOverride.Set(nextEff)
 								}
-							case protocol.ConfigEffort:
-								effortOverride.Set(value)
 							}
-							if done != nil {
-								done(nil)
-							}
-						},
-						HideNote: true,
-					})
-					newSessionSendButton(canSend.Get, busy.Get, submit)
-				})
-			})
-		})
+						}
+					case protocol.ConfigEffort:
+						effortOverride.Set(value)
+					}
+					if done != nil {
+						done(nil)
+					}
+				},
+				HideNote: true,
+			},
+			Send: func(string) { submit() },
+		}.View()
 	})
 }
 
@@ -718,35 +750,6 @@ func popoverOptionRow(key, label string, svg *ui.SVG, name, detail string, onlin
 		}
 		if selected {
 			widget.Dot(widget.MarkAccent)
-		}
-	})
-}
-
-func newSessionSendButton(ready, busy func() bool, send func()) {
-	b := ui.ButtonBase().Key("send").Label(locales.ProjectSessionStart()).Tooltip(locales.SendTip()).
-		Disabled(func() bool { return !ready() }).Style(
-		s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Colors: true}),
-		s.Dynamic(func() s.Attr {
-			pal := theme.For()
-			if ready() {
-				return s.Of(
-					s.Background(pal.Primary), s.TextColor(pal.OnPrimary),
-					s.Hover(s.Background(pal.Primary.Mix(pal.Card, 0.15))),
-				)
-			}
-			return s.Of(s.Background(pal.Chip), s.TextColor(pal.TextFaint))
-		}),
-	).Children(func() {
-		ui.Show(busy, func() {
-			widget.StatusIcon("running", false, 13)
-		}, func() {
-			ui.Icon(icon.Send).Style(s.Width(13), s.Height(13))
-		})
-	})
-	b.OnClick(func() {
-		if ready() {
-			send()
 		}
 	})
 }

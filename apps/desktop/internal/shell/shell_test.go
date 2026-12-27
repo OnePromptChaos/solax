@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/austiecodes/solax/apps/desktop/internal/data/local"
 	"github.com/austiecodes/solax/apps/desktop/internal/data/remote"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/icon"
+	"github.com/austiecodes/solax/apps/desktop/internal/kit/remotepath"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/text"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/theme"
 	"github.com/austiecodes/solax/apps/desktop/internal/kit/widget"
@@ -65,13 +67,12 @@ func newShell(store *local.Store) *Shell {
 	s.Add(Main, route.Home, sample("Home"))
 	s.Add(Main, route.NewSession, sample("New session"))
 	s.Add(Main, "/projects", sample("Projects"))
-	s.Add(Main, "/chat/{id}", sample("Archived chat"))
-	s.AddNav(NavItem{Path: route.Projects, Action: "nav.projects", Icon: icon.Folder})
 	s.Add(Main, "/workflows", sample("Workflows"))
-	s.AddNav(NavItem{Path: route.Workflows, Action: "nav.workflows", Icon: icon.Workflow})
 	s.Add(Detail, "/workflows/{ref}", sample("Run"))
 	s.Add(Detail, "/tasks/{id}", sample("Task"))
 	s.Add(Main, "/settings", sample("Settings"))
+	s.Handle("nav.projects", func() { s.Open(route.Projects) })
+	s.Handle("nav.workflows", func() { s.Open(route.Workflows) })
 	return s
 }
 
@@ -274,20 +275,20 @@ func TestUnmatchedPath(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestRestoreHomeAndArchive(t *testing.T) {
+func TestRestoreHomeAndTabs(t *testing.T) {
 	store := profileStore()
-	archive := route.ChatPath("cht_old")
-	store.WriteProfile(placeSection, place{Location: route.Chat, Tabs: []string{route.Chat, archive, route.Projects}})
+	task := route.Task("tsk_1")
+	store.WriteProfile(placeSection, place{Location: route.Home, Tabs: []string{route.Home, task, route.Projects}})
 	sh := newShell(store)
-	if sh.Location() != route.Home || !slices.Equal(sh.Tabs(), []string{archive, route.Projects}) {
+	if sh.Location() != route.Home || !slices.Equal(sh.Tabs(), []string{task, route.Projects}) {
 		t.Fatalf("restored location %q and tabs %q", sh.Location(), sh.Tabs())
 	}
 	sh.CloseTab(route.Projects)
-	if !slices.Equal(sh.Tabs(), []string{archive}) {
-		t.Fatalf("archive was not kept: %q", sh.Tabs())
+	if !slices.Equal(sh.Tabs(), []string{task}) {
+		t.Fatalf("task tab was not kept: %q", sh.Tabs())
 	}
-	sh.Open(archive)
-	sh.CloseTab(archive)
+	sh.Open(task)
+	sh.CloseTab(task)
 	if sh.Location() != route.Home || len(sh.Tabs()) != 0 {
 		t.Fatalf("closing the last tab opened %q with tabs %q", sh.Location(), sh.Tabs())
 	}
@@ -310,11 +311,11 @@ func TestSingleDeduplicatedSettingsTab(t *testing.T) {
 	}
 }
 
-func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
+func TestSettingsModalHandler(t *testing.T) {
 	store := profileStore()
 	store.WriteProfile(placeSection, place{
-		Location: route.Settings,
-		Tabs:     []string{route.Settings, route.Projects},
+		Location: route.Projects,
+		Tabs:     []string{route.Projects},
 	})
 	sh := newShell(store)
 
@@ -326,10 +327,6 @@ func TestSettingsModalHandlerAndLegacyTabStrip(t *testing.T) {
 		func() { openSig.Set(false) },
 		openSig.Get,
 	)
-
-	if sh.Location() != route.Projects || !slices.Equal(sh.Tabs(), []string{route.Projects}) {
-		t.Fatalf("legacy settings tab not stripped: loc=%q tabs=%q", sh.Location(), sh.Tabs())
-	}
 
 	tt := ui.NewTester(sh.View, 1300, 700)
 	defer tt.Close()
@@ -404,25 +401,27 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-func TestSections(t *testing.T) {
+func TestSidebarShownCallback(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSection(func(shown func(string) bool) {
-		ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
-		ui.Text(func() string { return fmt.Sprintf("chat %v", shown(route.Home)) })
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View: func(shown func(string) bool) {
+			ui.Text(func() string { return fmt.Sprintf("task %v", shown(route.Task("tsk_1"))) })
+			ui.Text(func() string { return fmt.Sprintf("home %v", shown(route.Home)) })
+		},
 	})
-	sh.AddSection(func(_ func(string) bool) { ui.Text("two") })
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("task false") || !tt.HasText("chat true") || !tt.HasText("two") {
-		t.Fatalf("sections: %q", tt.Texts())
+	if !tt.HasText("task false") || !tt.HasText("home true") {
+		t.Fatalf("sidebar: %q", tt.Texts())
 	}
 	sh.Open(route.Task("tsk_1"))
 	settle(tt)
-	if !tt.HasText("task true") || !tt.HasText("chat true") {
-		t.Fatalf("the section does not see the panel and the main page: %q", tt.Texts())
+	if !tt.HasText("task true") || !tt.HasText("home true") {
+		t.Fatalf("the sidebar does not see the panel and the main page: %q", tt.Texts())
 	}
 	sh.Run("panel.toggle")
 	settle(tt)
-	if !tt.HasText("task false") || !tt.HasText("chat true") {
+	if !tt.HasText("task false") || !tt.HasText("home true") {
 		t.Fatalf("a hidden panel still counts: %q", tt.Texts())
 	}
 	checkClean(t, tt)
@@ -463,9 +462,10 @@ func TestBackForward(t *testing.T) {
 		t.Fatal("Run reports the wrong handlers")
 	}
 	tt.Frame()
-	if err := tt.Click(locales.NavProjects()); err != nil {
-		t.Fatal(err)
+	if !s.Run("nav.projects") {
+		t.Fatal("nav.projects handler missing")
 	}
+	tt.Frame()
 	for _, step := range []struct {
 		do   func()
 		want string
@@ -692,58 +692,28 @@ func TestLookRoundTrip(t *testing.T) {
 	}
 }
 
-func TestActivityBarViews(t *testing.T) {
+func TestSidebarToggle(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	var selected int
-	sh.AddSidebarView(SidebarView{
-		ID:     "chats",
-		Group:  RailWork,
-		Action: "nav.chat",
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
 		Path:   route.Projects,
-		Icon:   icon.Chat,
-		Badge:  func() Badge { return Badge{Count: 2, Mark: widget.MarkWarn} },
-		View:   func(func(string) bool) { ui.Text("chats body") },
+		View:   func(func(string) bool) { ui.Text("projects body") },
 	})
-	sh.AddSidebarView(SidebarView{
-		ID:       "workflows",
-		Group:    RailWork,
-		Action:   "nav.workflows",
-		Path:     route.Workflows,
-		Icon:     icon.Workflow,
-		OnSelect: func() { selected++ },
-		View:     func(func(string) bool) { ui.Text("workflows body") },
-	})
-	sh.AddSidebarView(SidebarView{
-		ID:     "bots",
-		Group:  RailSetup,
-		Action: "nav.bots",
-		Path:   route.Bots,
-		Icon:   icon.Bot,
-		View:   func(func(string) bool) { ui.Text("bots body") },
-	})
-	sh.SetDefaultView("chats")
 
 	tt := ui.NewTester(sh.View, 1300, 700)
-	if !tt.HasText("chats body") || !tt.HasText("2") {
-		t.Fatalf("default chats view missing: %q", tt.Texts())
-	}
-	if err := tt.Click(locales.NavWorkflows()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if sh.ActiveView() != "workflows" || selected != 1 || !tt.HasText("workflows body") {
-		t.Fatalf("switching top icon view failed: active=%q selected=%d texts=%q", sh.ActiveView(), selected, tt.Texts())
+	if !tt.HasText("projects body") {
+		t.Fatalf("sidebar view missing: %q", tt.Texts())
 	}
 	sh.Run("sidebar.toggle")
 	settle(tt)
-	if !sh.sidebarHidden.Peek() || tt.HasText("workflows body") {
+	if !sh.sidebarHidden.Peek() || tt.HasText("projects body") {
 		t.Fatalf("sidebar.toggle did not collapse sidebar: %q", tt.Texts())
 	}
 	sh.Run("sidebar.toggle")
 	settle(tt)
-	if sh.sidebarHidden.Peek() || sh.ActiveView() != "workflows" || !tt.HasText("workflows body") {
-		t.Fatalf("reopening sidebar failed: hidden=%v active=%q", sh.sidebarHidden.Peek(), sh.ActiveView())
+	if sh.sidebarHidden.Peek() || !tt.HasText("projects body") {
+		t.Fatalf("reopening sidebar failed: hidden=%v", sh.sidebarHidden.Peek())
 	}
 	checkClean(t, tt)
 }
@@ -751,9 +721,9 @@ func TestActivityBarViews(t *testing.T) {
 func TestEditorTabsAndPromote(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	sh.AddSidebarView(SidebarView{
-		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
-		View: func(func(string) bool) { ui.Text("chats") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects") },
 	})
 	sh.rem.Seed(remote.Snapshot{
 		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", State: "running"}},
@@ -794,9 +764,9 @@ func TestEditorTabsAndPromote(t *testing.T) {
 func TestRightSidebarTaskInfoAndToggle(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
-	sh.AddSidebarView(SidebarView{
-		ID: "chats", Group: RailWork, Action: "nav.chat", Icon: icon.Chat,
-		View: func(func(string) bool) { ui.Text("chats") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects") },
 	})
 	sh.rem.Seed(remote.Snapshot{
 		Tasks: []protocol.Task{{ID: "tsk_1", Number: 21, Title: "Add README", TargetKind: protocol.TargetBot, Bot: "coder", State: "running"}},
@@ -1036,9 +1006,9 @@ func TestPanelResizeDrag(t *testing.T) {
 
 func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Detail, route.Files, sample("Files"))
 	sh.Add(Detail, route.Changes, sample("Changes"))
@@ -1108,9 +1078,9 @@ func TestFileInRightPanelAlongsideDiffAndPromote(t *testing.T) {
 
 func TestFileTabReusesSlotAcrossLineJumps(t *testing.T) {
 	sh := newShell(profileStore())
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.File, sample("File"))
 
@@ -1190,31 +1160,38 @@ func TestComputeTabRowsPacking(t *testing.T) {
 	}
 }
 
-func TestFileExtIconColorThemeSafe(t *testing.T) {
-	dark := theme.ForDark(true)
-	light := theme.ForDark(false)
-	for _, fp := range []string{"/repo/main.go", "/repo/README.md", "/repo/config.json", "/repo/ci.yaml", "/repo/app.ts", "/repo/index.js"} {
-		fn := fileExtIconColor(fp)
-		if fn == nil {
-			t.Fatalf("expected icon color for %q", fp)
-		}
-		if fn(dark).A == 0 || fn(light).A == 0 {
-			t.Fatalf("transparent icon color for %q", fp)
-		}
+func TestSetTabMeta(t *testing.T) {
+	sh := newShell(profileStore())
+	sh.SetTabMeta(route.File, func(_ string, q url.Values) TabInfo {
+		return TabInfo{Title: remotepath.FileName(q.Get("path")), SVG: icon.Doc, IconColor: theme.FileExtColor(q.Get("path"))}
+	})
+	info := sh.tabMeta(route.FileTab("m1", "/repo/main.go"))
+	if info.Title != "main.go" || info.IconColor == nil {
+		t.Fatalf("tabMeta(file) = %+v", info)
 	}
-	if fn := fileExtIconColor("/repo/Makefile"); fn != nil {
-		t.Fatalf("expected nil tint for plain Makefile")
+	sh.SetTabMeta(route.File, func(_ string, _ url.Values) TabInfo {
+		return TabInfo{Title: "override", SVG: icon.Doc}
+	})
+	if got := sh.tabMeta(route.FileTab("m1", "/repo/main.go")).Title; got != "override" {
+		t.Fatalf("overridden tabMeta = %q, want override", got)
+	}
+	if got := sh.tabMeta(route.Home).Title; got != locales.NavHome() {
+		t.Fatalf("built-in Home tabMeta = %q", got)
 	}
 }
 
 func TestVSCodeWrappedTabsHoverCloseAndDividers(t *testing.T) {
 	sh := newShell(profileStore())
 	sh.sidebarHidden.Set(true)
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.File, sample("File"))
+	sh.SetTabMeta(route.File, func(_ string, q url.Values) TabInfo {
+		fp := q.Get("path")
+		return TabInfo{Title: remotepath.FileName(fp), SVG: icon.Doc, IconColor: theme.FileExtColor(fp)}
+	})
 	sh.Add(Main, route.Projects, sample("Projects"))
 	newTabClicks := 0
 	sh.OnNewTab(func() { newTabClicks++ })
@@ -1351,9 +1328,9 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	store := profileStore()
 	sh := newShell(store)
 	sh.sidebarHidden.Set(true)
-	sh.AddSidebarView(SidebarView{
-		ID: "projects", Group: RailWork, Action: "nav.projects", Icon: icon.Folder,
-		View: func(func(string) bool) { ui.Text("projects sidebar") },
+	sh.SetSidebar(SidebarView{
+		Action: "nav.projects",
+		View:   func(func(string) bool) { ui.Text("projects sidebar") },
 	})
 	sh.Add(Main, route.Projects, sample("Projects"))
 	sh.Add(Main, route.Workflows, sample("Workflows"))
@@ -1469,7 +1446,7 @@ func TestSplitCenterWorkbenchLifecycleAndActiveGroup(t *testing.T) {
 	checkClean(t, tt)
 }
 
-func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
+func TestSplitCenterRestoreAndEditorRatio(t *testing.T) {
 	if got := clampEditorRatio(0); got != defaultEditorRatio {
 		t.Fatalf("clampEditorRatio(0) = %v, want %v", got, defaultEditorRatio)
 	}
@@ -1494,25 +1471,27 @@ func TestSplitCenterLegacyMigrationAndEditorRatio(t *testing.T) {
 	taskLoc := route.Task("tsk_7")
 	store := profileStore()
 	store.WriteProfile(placeSection, place{
-		Location: fileLoc,
-		Tabs:     []string{taskLoc, fileLoc, diffLoc},
+		Location:       taskLoc,
+		Tabs:           []string{taskLoc},
+		EditorLocation: fileLoc,
+		EditorTabs:     []string{fileLoc, diffLoc},
 	})
 	sh := newShell(store)
 	if sh.Location() != taskLoc || !slices.Equal(sh.Tabs(), []string{taskLoc}) {
-		t.Fatalf("migrated main = %q tabs = %q, want %q", sh.Location(), sh.Tabs(), taskLoc)
+		t.Fatalf("restored main = %q tabs = %q, want %q", sh.Location(), sh.Tabs(), taskLoc)
 	}
 	if sh.EditorLocation() != fileLoc || !slices.Equal(sh.EditorTabs(), []string{fileLoc, diffLoc}) {
-		t.Fatalf("migrated editor = %q tabs = %q, want %q / [%q %q]", sh.EditorLocation(), sh.EditorTabs(), fileLoc, fileLoc, diffLoc)
+		t.Fatalf("restored editor = %q tabs = %q, want %q / [%q %q]", sh.EditorLocation(), sh.EditorTabs(), fileLoc, fileLoc, diffLoc)
 	}
 
 	onlyEditorStore := profileStore()
 	onlyEditorStore.WriteProfile(placeSection, place{
-		Location: fileLoc,
-		Tabs:     []string{fileLoc},
+		EditorLocation: fileLoc,
+		EditorTabs:     []string{fileLoc},
 	})
 	shOnly := newShell(onlyEditorStore)
 	if shOnly.Location() != route.Home || len(shOnly.Tabs()) != 0 || shOnly.EditorLocation() != fileLoc {
-		t.Fatalf("only-editor migration: main=%q tabs=%q editor=%q", shOnly.Location(), shOnly.Tabs(), shOnly.EditorLocation())
+		t.Fatalf("only-editor restore: main=%q tabs=%q editor=%q", shOnly.Location(), shOnly.Tabs(), shOnly.EditorLocation())
 	}
 
 	sh.toggleSidebar()

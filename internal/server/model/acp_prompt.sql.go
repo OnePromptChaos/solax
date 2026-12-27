@@ -133,6 +133,56 @@ func (q *Queries) GetACPDraft(ctx context.Context, ownerID string, sessionID str
 	return i, err
 }
 
+const getACPDraftView = `-- name: GetACPDraftView :one
+SELECT d.owner_id, d.session_id, d.kind, d.object_id, d.target_kind, d.bot_id, d.machine_id, d.runtime, d.project_id, d.workflow_name, d.source, d.resume_from, d.args_json, d.created_at, d.actor_kind, d.actor_session_id, d.model, d.effort,
+       CAST(coalesce(m.id, '') AS TEXT) AS machine_found,
+       CAST(coalesce(m.name, '') AS TEXT) AS machine_name,
+       CAST(coalesce(b.id, '') AS TEXT) AS bot_found,
+       CAST(coalesce(b.name, '') AS TEXT) AS bot_name
+FROM acp_drafts d
+LEFT JOIN machines m ON m.id = d.machine_id AND m.owner_id = d.owner_id
+LEFT JOIN bots b ON b.id = d.bot_id AND b.machine_id = d.machine_id
+WHERE d.owner_id = ? AND d.session_id = ?
+`
+
+type GetACPDraftViewRow struct {
+	AcpDraft     AcpDraft
+	MachineFound string
+	MachineName  string
+	BotFound     string
+	BotName      string
+}
+
+func (q *Queries) GetACPDraftView(ctx context.Context, ownerID string, sessionID string) (GetACPDraftViewRow, error) {
+	row := q.db.QueryRowContext(ctx, getACPDraftView, ownerID, sessionID)
+	var i GetACPDraftViewRow
+	err := row.Scan(
+		&i.AcpDraft.OwnerID,
+		&i.AcpDraft.SessionID,
+		&i.AcpDraft.Kind,
+		&i.AcpDraft.Object,
+		&i.AcpDraft.TargetKind,
+		&i.AcpDraft.BotID,
+		&i.AcpDraft.MachineID,
+		&i.AcpDraft.Runtime,
+		&i.AcpDraft.ProjectID,
+		&i.AcpDraft.WorkflowName,
+		&i.AcpDraft.Source,
+		&i.AcpDraft.ResumeFrom,
+		&i.AcpDraft.ArgsJSON,
+		&i.AcpDraft.CreatedAt,
+		&i.AcpDraft.ActorKind,
+		&i.AcpDraft.ActorSessionID,
+		&i.AcpDraft.Model,
+		&i.AcpDraft.Effort,
+		&i.MachineFound,
+		&i.MachineName,
+		&i.BotFound,
+		&i.BotName,
+	)
+	return i, err
+}
+
 const getACPPrompt = `-- name: GetACPPrompt :one
 SELECT owner_id, session_id, idempotency_key, digest, message_id, text, target_id, created_at, content_json FROM acp_prompts WHERE owner_id = ? AND session_id = ? AND idempotency_key = ?
 `

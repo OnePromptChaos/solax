@@ -1,5 +1,22 @@
 package protocol
 
+import (
+	"regexp"
+	"strings"
+)
+
+var runtimeNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+func ValidRuntimeName(name string) bool { return runtimeNameRE.MatchString(name) }
+
+func ValidEnvKey(key string) bool {
+	return key != "" && !strings.ContainsAny(key, "=\x00 \t\r\n")
+}
+
+func ValidEnvValue(value string) bool {
+	return !strings.ContainsRune(value, '\x00')
+}
+
 type Kind string
 
 const (
@@ -12,12 +29,7 @@ const (
 var BuiltinKinds = []Kind{KindPi, KindCodex, KindClaude, KindAgy}
 
 func (k Kind) SupportsSessionConfig() bool {
-	switch k {
-	case KindPi, KindCodex, KindAgy, KindClaude:
-		return true
-	default:
-		return false
-	}
+	return k != ""
 }
 
 func (k Kind) EffortLevels() []string {
@@ -64,8 +76,12 @@ type Caps struct {
 }
 
 type RuntimeConfig struct {
-	Binary string            `json:"binary,omitempty"`
-	Env    map[string]string `json:"env,omitempty"`
+	Binary string            `toml:"binary,omitempty" json:"binary,omitempty"`
+	Env    map[string]string `toml:"env,omitempty" json:"env,omitempty"`
+}
+
+func (c RuntimeConfig) IsZero() bool {
+	return strings.TrimSpace(c.Binary) == "" && len(c.Env) == 0
 }
 
 type MachineRuntimeConfigs struct {

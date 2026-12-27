@@ -6,23 +6,82 @@ import (
 	"github.com/austiecodes/solax/pkg/protocol"
 )
 
-type RuntimeModel struct {
-	Runtime        protocol.Kind
-	Model          string
-	Effort         string
-	DefaultModel   string
-	DefaultEffort  string
-	ModelOverride  bool
-	EffortOverride bool
+func (s *State) TaskWorkspace(j protocol.Task) (machineID, root string, online bool) {
+	if j.ID == "" && j.ProjectID == "" && j.Project == "" {
+		return "", "", false
+	}
+	machine, hasMachine := s.TaskMachine(j)
+	machineOnline := func(id string, fallback bool) bool {
+		if id != "" {
+			for _, m := range s.data.machines {
+				if m.ID == id {
+					return m.Online && (m.State == "" || m.State == protocol.MachineApproved)
+				}
+			}
+		}
+		if hasMachine && (id == "" || machine.ID == id) {
+			return machine.Online && (machine.State == "" || machine.State == protocol.MachineApproved)
+		}
+		return fallback
+	}
+	if j.ProjectID != "" {
+		for _, pr := range s.data.projects {
+			if pr.ID == j.ProjectID {
+				mid := cmp.Or(pr.MachineID, j.MachineID, machine.ID)
+				if pr.Path != "" {
+					return mid, pr.Path, pr.Online
+				}
+				machineID = mid
+				online = pr.Online
+				break
+			}
+		}
+	}
+	if root == "" && j.Project != "" {
+		hintMachine := cmp.Or(machineID, j.MachineID, machine.ID)
+		var matched protocol.Project
+		matches := 0
+		for _, pr := range s.data.projects {
+			if pr.Name != j.Project {
+				continue
+			}
+			if hintMachine != "" && pr.MachineID != "" && pr.MachineID != hintMachine {
+				continue
+			}
+			if hintMachine == "" && j.Machine != "" && pr.Machine != "" && pr.Machine != j.Machine {
+				continue
+			}
+			matched = pr
+			matches++
+		}
+		if matches == 1 || (matches > 1 && hintMachine != "") {
+			mid := cmp.Or(matched.MachineID, hintMachine)
+			if matched.Path != "" {
+				return mid, matched.Path, matched.Online
+			}
+			machineID = cmp.Or(machineID, mid)
+			online = matched.Online
+		}
+	}
+	if j.ID != "" {
+		publicID := s.publicID("task", j.ID)
+		rootID := s.taskRoot(j)
+		cwd := cmp.Or(string(s.data.cwds[publicID]), string(s.data.cwds[rootID]))
+		if cwd != "" {
+			mid := cmp.Or(machineID, j.MachineID, machine.ID)
+			return mid, cwd, machineOnline(mid, online)
+		}
+	}
+	return "", "", false
 }
 
-func (s *State) TaskModel(j protocol.Task) RuntimeModel {
+func (s *State) TaskModel(j protocol.Task) protocol.RuntimeModel {
 	rt := s.TaskRuntime(j)
 	var defModel, defEffort string
 	if b, ok := s.TaskBot(j); ok {
-		defModel, defEffort = b.Model, Effort(b)
+		defModel, defEffort = b.Model, b.Effort
 	}
-	return s.modelFor(rt, defModel, defEffort, s.key("task", j.ID, j.SessionID))
+	return s.modelFor(rt, defModel, defEffort, s.key("task", j.ID, j.SessionID), s.TaskModels(j))
 }
 
 func (s *State) TaskModels(j protocol.Task) []protocol.ModelInfo {
@@ -76,15 +135,15 @@ func (s *State) CanConfigureTask(j protocol.Task) bool {
 	return s.TaskAccess(j).CanPrompt
 }
 
-func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string) RuntimeModel {
-	m := RuntimeModel{
-		Runtime:       runtime,
-		Model:         defModel,
-		Effort:        defEffort,
-		DefaultModel:  defModel,
-		DefaultEffort: defEffort,
+func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID string, models []protocol.ModelInfo) protocol.RuntimeModel {
+	m := protocol.RuntimeModel{
+		Runtime:      runtime,
+		Model:        defModel,
+		DefaultModel: defModel,
 	}
-	if ses := s.data.sessions[sessionID]; ses != nil && (m.Runtime == "" || ses.kind == "" || ses.kind == m.Runtime) {
+	ses := s.data.sessions[sessionID]
+	hasSes := ses != nil && (m.Runtime == "" || ses.kind == "" || ses.kind == m.Runtime)
+	if hasSes {
 		m.Runtime = cmp.Or(m.Runtime, ses.kind)
 		switch {
 		case ses.modelOverride:
@@ -98,31 +157,35 @@ func (s *State) modelFor(runtime protocol.Kind, defModel, defEffort, sessionID s
 				m.Model = ses.model
 			}
 		}
+	}
+	reconciledDef, _ := protocol.ReconcileEffort(models, m.Model, defEffort)
+	m.Effort = reconciledDef
+	m.DefaultEffort = reconciledDef
+	if hasSes {
 		switch {
+		case ses.effortNoChoices:
+			m.Effort, m.DefaultEffort, m.EffortOverride = "", "", false
 		case ses.effortOverride:
 			m.Effort, m.EffortOverride = ses.effort, true
 		case ses.hasEffort:
-			if !ses.effortMeta || ses.effortDefault == defEffort {
-				m.Effort = cmp.Or(ses.effort, defEffort)
-			} else if defEffort != "" {
-				m.Effort = defEffort
+			if !ses.effortMeta {
+				m.Effort = cmp.Or(ses.effort, reconciledDef)
+			} else if ses.effortDefault == reconciledDef || ses.effortDefault == defEffort {
+				m.Effort = ses.effort
+			} else if reconciledDef != "" {
+				m.Effort = reconciledDef
 			} else {
 				m.Effort = ses.effort
 			}
 		}
 	}
+	if len(models) > 0 {
+		if eff, changed := protocol.ReconcileEffort(models, m.Model, m.Effort); changed {
+			m.Effort = eff
+			if eff == "" {
+				m.EffortOverride = false
+			}
+		}
+	}
 	return m
-}
-
-func Effort(b protocol.Bot) string {
-	if b.Effort != "" {
-		return b.Effort
-	}
-	if v, ok := b.Options["effort"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := b.Options["thinking"].(string); ok && v != "" {
-		return v
-	}
-	return ""
 }

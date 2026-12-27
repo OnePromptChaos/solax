@@ -100,6 +100,43 @@ func (q *Queries) GetProjectByName(ctx context.Context, ownerID string, machineI
 	return i, err
 }
 
+const getProjectView = `-- name: GetProjectView :one
+SELECT p.id, p.owner_id, p.name, p.description, p.kind, p.machine_id, p.path, p.deleted, p.created_at,
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(m.online, 0) AS INTEGER) AS machine_online,
+       CAST(COALESCE(m.state, '') AS TEXT) AS machine_state
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = ? AND p.id = ?
+`
+
+type GetProjectViewRow struct {
+	Project       Project
+	MachineName   string
+	MachineOnline int64
+	MachineState  string
+}
+
+func (q *Queries) GetProjectView(ctx context.Context, ownerID string, iD string) (GetProjectViewRow, error) {
+	row := q.db.QueryRowContext(ctx, getProjectView, ownerID, iD)
+	var i GetProjectViewRow
+	err := row.Scan(
+		&i.Project.ID,
+		&i.Project.OwnerID,
+		&i.Project.Name,
+		&i.Project.Description,
+		&i.Project.Kind,
+		&i.Project.MachineID,
+		&i.Project.Path,
+		&i.Project.Deleted,
+		&i.Project.CreatedAt,
+		&i.MachineName,
+		&i.MachineOnline,
+		&i.MachineState,
+	)
+	return i, err
+}
+
 const listAllProjects = `-- name: ListAllProjects :many
 SELECT id, owner_id, name, description, kind, machine_id, path, deleted, created_at FROM projects WHERE owner_id = ? ORDER BY name, id
 `
@@ -137,29 +174,46 @@ func (q *Queries) ListAllProjects(ctx context.Context, ownerID string) ([]Projec
 	return items, nil
 }
 
-const listProjects = `-- name: ListProjects :many
-SELECT id, owner_id, name, description, kind, machine_id, path, deleted, created_at FROM projects WHERE owner_id = ? AND deleted = 0 ORDER BY name, id
+const listProjectsByOwner = `-- name: ListProjectsByOwner :many
+SELECT p.id, p.owner_id, p.name, p.description, p.kind, p.machine_id, p.path, p.deleted, p.created_at,
+       CAST(COALESCE(m.name, '') AS TEXT) AS machine_name,
+       CAST(COALESCE(m.online, 0) AS INTEGER) AS machine_online,
+       CAST(COALESCE(m.state, '') AS TEXT) AS machine_state
+FROM projects p
+LEFT JOIN machines m ON m.id = p.machine_id
+WHERE p.owner_id = ? AND p.deleted = 0
+ORDER BY p.name, p.id
 `
 
-func (q *Queries) ListProjects(ctx context.Context, ownerID string) ([]Project, error) {
-	rows, err := q.db.QueryContext(ctx, listProjects, ownerID)
+type ListProjectsByOwnerRow struct {
+	Project       Project
+	MachineName   string
+	MachineOnline int64
+	MachineState  string
+}
+
+func (q *Queries) ListProjectsByOwner(ctx context.Context, ownerID string) ([]ListProjectsByOwnerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectsByOwner, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Project
+	var items []ListProjectsByOwnerRow
 	for rows.Next() {
-		var i Project
+		var i ListProjectsByOwnerRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.Name,
-			&i.Description,
-			&i.Kind,
-			&i.MachineID,
-			&i.Path,
-			&i.Deleted,
-			&i.CreatedAt,
+			&i.Project.ID,
+			&i.Project.OwnerID,
+			&i.Project.Name,
+			&i.Project.Description,
+			&i.Project.Kind,
+			&i.Project.MachineID,
+			&i.Project.Path,
+			&i.Project.Deleted,
+			&i.Project.CreatedAt,
+			&i.MachineName,
+			&i.MachineOnline,
+			&i.MachineState,
 		); err != nil {
 			return nil, err
 		}

@@ -261,11 +261,12 @@ func TestResumeKeepsSessionDir(t *testing.T) {
 	state := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	const plugin = "/assets/plugins/pi"
 	spec := agent.SessionSpec{
-		SessionID: "ses_1", Dir: t.TempDir(), Effort: "high", Plugin: "/assets/plugins/pi",
+		SessionID: "ses_1", Dir: t.TempDir(), Effort: "high",
 		Resume: &protocol.SessionRef{Kind: protocol.KindPi, Path: "/old/s.jsonl"},
 	}
-	s, err := New(Config{Binary: bin, StateDir: state}).Start(ctx, spec)
+	s, err := New(Config{Binary: bin, StateDir: state, Plugin: plugin}).Start(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ func TestResumeKeepsSessionDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.TrimSpace(string(b))
-	for _, want := range []string{"--session-dir " + state, "--session /old/s.jsonl", "--thinking high", "-e " + spec.Plugin} {
+	for _, want := range []string{"--session-dir " + state, "--session /old/s.jsonl", "--thinking high", "-e " + plugin} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args %q have no %q", args, want)
 		}
@@ -558,30 +559,25 @@ done
 	defer s.Close(ctx)
 	started(t, s)
 
-	cfg, ok := s.(agent.Configurable)
-	if !ok {
-		t.Fatal("pi session does not implement agent.Configurable")
-	}
-
-	got, err := cfg.SetConfig(ctx, "model", "gpt-5.4")
+	got, err := s.SetConfig(ctx, "model", "gpt-5.4")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "max" {
 		t.Fatalf("SetConfig(model, gpt-5.4) = %+v, %v", got, err)
 	}
-	if _, err := cfg.SetConfig(ctx, "model", "nonexistent-model"); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := s.SetConfig(ctx, "model", "nonexistent-model"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("unknown model err = %v, want ErrInvalid", err)
 	}
-	got, err = cfg.SetConfig(ctx, "effort", "low")
+	got, err = s.SetConfig(ctx, "effort", "low")
 	if err != nil || got.Model != "gpt-5.4" || got.Effort != "low" {
 		t.Fatalf("SetConfig(effort, low) = %+v, %v", got, err)
 	}
-	if _, err := cfg.SetConfig(ctx, "effort", "bogus"); !errors.Is(err, errs.ErrInvalid) {
+	if _, err := s.SetConfig(ctx, "effort", "bogus"); !errors.Is(err, errs.ErrInvalid) {
 		t.Fatalf("invalid effort err = %v, want ErrInvalid", err)
 	}
-	got, err = cfg.SetConfig(ctx, "model", "")
+	got, err = s.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "zai/glm-5.4" {
 		t.Fatalf("reset model = %+v, %v", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, "effort", "")
+	got, err = s.SetConfig(ctx, "effort", "")
 	if err != nil || got.Effort != "max" {
 		t.Fatalf("reset effort = %+v, %v", got, err)
 	}
@@ -641,12 +637,11 @@ done
 	defer s.Close(ctx)
 	started(t, s)
 
-	cfg := s.(agent.Configurable)
-	got, err := cfg.SetConfig(ctx, "model", "")
+	got, err := s.SetConfig(ctx, "model", "")
 	if err != nil || got.Model != "zai/glm-5.4" {
 		t.Fatalf("reset model after explicit start = (%+v, %v), want zai/glm-5.4", got, err)
 	}
-	got, err = cfg.SetConfig(ctx, "effort", "")
+	got, err = s.SetConfig(ctx, "effort", "")
 	if err != nil || got.Effort != "high" {
 		t.Fatalf("reset effort after explicit start = (%+v, %v), want high", got, err)
 	}

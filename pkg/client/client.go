@@ -104,6 +104,11 @@ func (c *Client) MachineDirectories(ctx context.Context, machineID string, req p
 	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machineID)+"/directories", nil, req, &out)
 }
 
+func (c *Client) MachineWorkspaceFiles(ctx context.Context, machine string, req protocol.WorkspaceFilesRequest) (protocol.WorkspaceFilesResult, error) {
+	var out protocol.WorkspaceFilesResult
+	return out, c.do(ctx, http.MethodPost, "/v1/machines/"+esc(machine)+"/files", nil, req, &out)
+}
+
 func (c *Client) MachineFile(ctx context.Context, machineID string, req protocol.FileReadRequest) (protocol.FileReadResult, error) {
 	var out protocol.FileReadResult
 	req.Machine = machineID

@@ -15,12 +15,14 @@ type MachineInfo struct {
 }
 
 type ModelInfo struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name,omitempty"`
-	Provider    string   `json:"provider,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Efforts     []string `json:"efforts,omitempty"`
-	Default     bool     `json:"default,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Efforts       []string `json:"efforts,omitempty"`
+	DefaultEffort string   `json:"default_effort,omitempty"`
+	NoEffort      bool     `json:"no_effort,omitempty"`
+	Default       bool     `json:"default,omitempty"`
 }
 
 type RuntimeProbe struct {

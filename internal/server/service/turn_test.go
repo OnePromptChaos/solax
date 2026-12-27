@@ -1,8 +1,12 @@
 package service
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/austiecodes/solax/internal/server/model"
@@ -262,5 +266,131 @@ func TestBatchImages(t *testing.T) {
 	got, used, ok = batch(imageOnly, nil)
 	if !ok || !slices.Equal(used, []string{"i2"}) || got.Text() != "" || !reflect.DeepEqual(got.Images(), []acp.ContentBlockImage{img}) {
 		t.Fatalf("batch image-only = %+v, used=%v, ok=%v", got, used, ok)
+	}
+}
+
+func TestBatchImageLimits(t *testing.T) {
+	makeImg := func(size int, fill byte) acp.ContentBlockImage {
+		return acp.ContentBlockImage{
+			MIMEType: "image/png",
+			Data:     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, size)),
+		}
+	}
+
+	twoMiB := makeImg(2<<20, 'a')
+	pending := []model.Input{
+		{ID: "i1", Mode: protocol.ModeFollowUp, Text: "one", BlocksJSON: model.PromptBlocks{twoMiB}},
+		{ID: "i2", Mode: protocol.ModeFollowUp, Text: "two", BlocksJSON: model.PromptBlocks{twoMiB}},
+		{ID: "i3", Mode: protocol.ModeFollowUp, Text: "three", BlocksJSON: model.PromptBlocks{twoMiB}},
+	}
+	first, used, ok := batch(pending, nil)
+	if !ok || !slices.Equal(used, []string{"i1", "i2"}) || len(first.Images()) != 2 {
+		t.Fatalf("first byte-limited batch = used %v images=%d ok=%v", used, len(first.Images()), ok)
+	}
+	wire, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wire) >= 8<<20 {
+		t.Fatalf("first batch wire size = %d, want < %d", len(wire), 8<<20)
+	}
+	second, used, ok := batch(pending[2:], nil)
+	if !ok || !slices.Equal(used, []string{"i3"}) || len(second.Images()) != 1 || second.Text() != "three" {
+		t.Fatalf("second byte-limited batch = %+v used=%v ok=%v", second, used, ok)
+	}
+
+	exactHalf := makeImg(protocol.MaxPromptImageBytes/2, 'b')
+	exact := []model.Input{
+		{ID: "e1", Mode: protocol.ModeFollowUp, BlocksJSON: model.PromptBlocks{exactHalf}},
+		{ID: "e2", Mode: protocol.ModeFollowUp, BlocksJSON: model.PromptBlocks{exactHalf}},
+	}
+	got, used, ok := batch(exact, nil)
+	if !ok || !slices.Equal(used, []string{"e1", "e2"}) || len(got.Images()) != 2 {
+		t.Fatalf("exact byte boundary batch = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+	exactPlusOne := append(exact, model.Input{ID: "e3", Mode: protocol.ModeFollowUp, BlocksJSON: model.PromptBlocks{makeImg(1, 'c')}})
+	got, used, ok = batch(exactPlusOne, nil)
+	if !ok || !slices.Equal(used, []string{"e1", "e2"}) || len(got.Images()) != 2 {
+		t.Fatalf("exact+1 byte batch = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+
+	small := makeImg(16, 'd')
+	five := model.PromptBlocks{small, small, small, small, small}
+	three := model.PromptBlocks{small, small, small}
+	four := model.PromptBlocks{small, small, small, small}
+	got, used, ok = batch([]model.Input{
+		{ID: "c1", Mode: protocol.ModeFollowUp, BlocksJSON: five},
+		{ID: "c2", Mode: protocol.ModeFollowUp, BlocksJSON: three},
+	}, nil)
+	if !ok || !slices.Equal(used, []string{"c1", "c2"}) || len(got.Images()) != protocol.MaxPromptImages {
+		t.Fatalf("exact count batch = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+	countSplit := []model.Input{
+		{ID: "c1", Mode: protocol.ModeFollowUp, BlocksJSON: five},
+		{ID: "c2", Mode: protocol.ModeFollowUp, BlocksJSON: four},
+	}
+	got, used, ok = batch(countSplit, nil)
+	if !ok || !slices.Equal(used, []string{"c1"}) || len(got.Images()) != 5 {
+		t.Fatalf("count split first = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+	got, used, ok = batch(countSplit[1:], nil)
+	if !ok || !slices.Equal(used, []string{"c2"}) || len(got.Images()) != 4 {
+		t.Fatalf("count split second = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+
+	oversized := makeImg(protocol.MaxPromptImageBytes+1, 'e')
+	got, used, ok = batch([]model.Input{
+		{ID: "n1", Mode: protocol.ModeNote, Text: "context note"},
+		{ID: "o1", Mode: protocol.ModeFollowUp, Text: "first waking", BlocksJSON: model.PromptBlocks{oversized}},
+		{ID: "o2", Mode: protocol.ModeFollowUp, Text: "next", BlocksJSON: model.PromptBlocks{small}},
+	}, nil)
+	if !ok || !slices.Equal(used, []string{"n1", "o1"}) || len(got.Images()) != 1 || got.Text() != "first waking" {
+		t.Fatalf("first waking input must not stall = %+v used=%v ok=%v", got, used, ok)
+	}
+
+	fiveMiB := makeImg(protocol.MaxPromptImageBytes, 'f')
+	largeText := strings.Repeat("x", 1500<<10)
+	mixed := []model.Input{
+		{ID: "m1", Mode: protocol.ModeFollowUp, Text: "img", BlocksJSON: model.PromptBlocks{fiveMiB}},
+		{ID: "m2", Mode: protocol.ModeFollowUp, Text: largeText},
+	}
+	got, used, ok = batch(mixed, nil)
+	if !ok || !slices.Equal(used, []string{"m1"}) || len(got.Images()) != 1 {
+		t.Fatalf("mixed image+large text split first = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+	wire, err = json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wire) >= 8<<20 {
+		t.Fatalf("mixed first batch wire size = %d, want < %d", len(wire), 8<<20)
+	}
+	got, used, ok = batch(mixed[1:], nil)
+	if !ok || !slices.Equal(used, []string{"m2"}) || len(got.Images()) != 0 || got.Text() != largeText {
+		t.Fatalf("mixed image+large text split second = used %v images=%d ok=%v", used, len(got.Images()), ok)
+	}
+
+	largeNote := strings.Repeat("n", 600<<10)
+	withNote := []model.Input{
+		{ID: "mn1", Mode: protocol.ModeFollowUp, BlocksJSON: model.PromptBlocks{fiveMiB}},
+		{ID: "mn2", Mode: protocol.ModeNote, Text: largeNote},
+	}
+	got, used, ok = batch(withNote, nil)
+	if !ok || !slices.Equal(used, []string{"mn1"}) || len(got.Reminders) != 0 {
+		t.Fatalf("image+large note split = used %v reminders=%d ok=%v", used, len(got.Reminders), ok)
+	}
+
+	fourMiBText := strings.Repeat("t", 4<<20)
+	textPair := []model.Input{
+		{ID: "t1", Mode: protocol.ModeFollowUp, Text: fourMiBText},
+		{ID: "t2", Mode: protocol.ModeFollowUp, Text: fourMiBText},
+	}
+	got, used, ok = batch(textPair, nil)
+	if !ok || !slices.Equal(used, []string{"t1"}) {
+		t.Fatalf("large text pair split first = used %v ok=%v", used, ok)
+	}
+	got, used, ok = batch(textPair[1:], nil)
+	if !ok || !slices.Equal(used, []string{"t2"}) {
+		t.Fatalf("large text pair split second = used %v ok=%v", used, ok)
 	}
 }

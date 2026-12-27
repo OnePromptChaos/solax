@@ -14,12 +14,14 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/austiecodes/solax/internal/acprpc"
 	"github.com/austiecodes/solax/internal/buildinfo"
-	"github.com/austiecodes/solax/internal/daemon/supervisor"
+	"github.com/austiecodes/solax/internal/daemonrpc"
 	acp "github.com/austiecodes/solax/pkg/acp/v2"
+	"github.com/austiecodes/solax/pkg/acprpc"
 	"github.com/austiecodes/solax/pkg/protocol"
 )
+
+type Handler func(ctx context.Context, msg acprpc.Message, notify func(acp.UpdateSessionNotification) error) (any, *acprpc.Error)
 
 var (
 	heartbeatEvery = 15 * time.Second
@@ -59,11 +61,11 @@ func New(server, token string, hello func(ctx context.Context) protocol.MachineI
 	return &Conn{server: server, token: token, hello: hello, log: log, wake: make(chan struct{}, 1)}
 }
 
-func (c *Conn) Run(ctx context.Context, sup *supervisor.Supervisor) error {
+func (c *Conn) Run(ctx context.Context, dispatch Handler) error {
 	backoff := time.Second
 	for {
 		start := time.Now()
-		err := c.session(ctx, sup)
+		err := c.session(ctx, dispatch)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -91,7 +93,7 @@ func URL(server string) string {
 	return u + protocol.DaemonPath
 }
 
-func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
+func (c *Conn) session(ctx context.Context, dispatch Handler) error {
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	ws, resp, err := websocket.Dial(dialCtx, URL(c.server), &websocket.DialOptions{
 		HTTPHeader:      http.Header{"Authorization": {"Bearer " + c.token}},
@@ -144,17 +146,20 @@ func (c *Conn) session(ctx context.Context, sup *supervisor.Supervisor) error {
 		if !initialized.Load() {
 			return nil, &acprpc.Error{Code: acp.ErrorCodeInvalidRequest, Message: "Expected initialize"}
 		}
-		return sup.Handle(reqCtx, msg, notify)
+		if dispatch == nil {
+			return nil, &acprpc.Error{Code: acp.ErrorCodeMethodNotFound, Message: "Unknown method"}
+		}
+		return dispatch(reqCtx, msg, notify)
 	}
 
 	onNotify := func(msg acprpc.Message) error {
-		if !initialized.Load() {
+		if !initialized.Load() || dispatch == nil {
 			return nil
 		}
 		if msg.Method != acp.AgentMethodsSessionCancel {
 			return nil
 		}
-		if _, failure := sup.Handle(sessCtx, msg, notify); failure != nil {
+		if _, failure := dispatch(sessCtx, msg, notify); failure != nil {
 			c.log.Warn("daemon notification failed", "method", msg.Method, "err", failure)
 		}
 		return nil
@@ -213,10 +218,9 @@ func (c *Conn) initializeResult(ctx context.Context, msg acprpc.Message) (acp.In
 			Prompt:       &acp.PromptCapabilities{Image: &acp.PromptImageCapabilities{}},
 			Status:       &acp.SessionStatusCapabilities{},
 			SystemPrompt: &acp.SessionSystemPromptCapabilities{},
-			Options:      &acp.SessionOptionsCapabilities{},
 		}},
 	}
-	if err := result.Meta.Set(acprpc.MachineKey, hello); err != nil {
+	if err := result.Meta.Set(daemonrpc.MachineKey, hello); err != nil {
 		return acp.InitializeResponse{}, &acprpc.Error{Code: acp.ErrorCodeInternalError, Message: err.Error()}
 	}
 	return result, nil
@@ -328,41 +332,45 @@ func mergeLiveEvent(prev *protocol.Event, next protocol.Event) (protocol.Event, 
 	if prev == nil || prev.SessionID != next.SessionID || prev.TurnID != next.TurnID {
 		return protocol.Event{}, false
 	}
+	merged := *prev
 	switch a := prev.Update.(type) {
 	case acp.SessionUpdateAgentMessageChunk:
 		b, ok := next.Update.(acp.SessionUpdateAgentMessageChunk)
 		if !ok || a.MessageID != b.MessageID {
 			return protocol.Event{}, false
 		}
-		ta, okA := a.Content.(acp.ContentBlockText)
-		tb, okB := b.Content.(acp.ContentBlockText)
-		if !okA || !okB {
+		text, ok := mergeChunkText(a.Content, b.Content)
+		if !ok {
 			return protocol.Event{}, false
 		}
-		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
-		merged := *prev
+		a.Content = text
 		merged.Update = a
-		merged.Seq = next.Seq
-		merged.At = next.At
-		return merged, true
 	case acp.SessionUpdateAgentThoughtChunk:
 		b, ok := next.Update.(acp.SessionUpdateAgentThoughtChunk)
 		if !ok || a.MessageID != b.MessageID {
 			return protocol.Event{}, false
 		}
-		ta, okA := a.Content.(acp.ContentBlockText)
-		tb, okB := b.Content.(acp.ContentBlockText)
-		if !okA || !okB {
+		text, ok := mergeChunkText(a.Content, b.Content)
+		if !ok {
 			return protocol.Event{}, false
 		}
-		a.Content = acp.ContentBlockText{Text: ta.Text + tb.Text}
-		merged := *prev
+		a.Content = text
 		merged.Update = a
-		merged.Seq = next.Seq
-		merged.At = next.At
-		return merged, true
+	default:
+		return protocol.Event{}, false
 	}
-	return protocol.Event{}, false
+	merged.Seq = next.Seq
+	merged.At = next.At
+	return merged, true
+}
+
+func mergeChunkText(a, b acp.ContentBlock) (acp.ContentBlockText, bool) {
+	ta, okA := a.(acp.ContentBlockText)
+	tb, okB := b.(acp.ContentBlockText)
+	if !okA || !okB {
+		return acp.ContentBlockText{}, false
+	}
+	return acp.ContentBlockText{Text: ta.Text + tb.Text}, true
 }
 
 func (c *Conn) Refresh(ctx context.Context) error {
@@ -370,7 +378,7 @@ func (c *Conn) Refresh(ctx context.Context) error {
 }
 
 func (c *Conn) RefreshRuntimes(runtimes []protocol.RuntimeProbe) error {
-	return c.enqueueRaw(acprpc.RuntimesChanged, protocol.MachineInfo{Runtimes: runtimes})
+	return c.enqueueRaw(daemonrpc.RuntimesChanged, protocol.MachineInfo{Runtimes: runtimes})
 }
 
 func (c *Conn) enqueueRaw(method string, params any) error {

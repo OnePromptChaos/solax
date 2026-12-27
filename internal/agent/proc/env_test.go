@@ -38,10 +38,7 @@ func TestEnvBuildPrecedenceAndNoProxyBypass(t *testing.T) {
 		"SOLAX_SESSION": "ses_1",
 		"FOO":           "session",
 	}
-	got, err := e.Build(base, extra)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
+	got := e.Build(base, extra)
 	m := envMap(got)
 	if m["HTTP_PROXY"] != "http://127.0.0.1:7890" || m["HTTPS_PROXY"] != "http://127.0.0.1:7890" {
 		t.Errorf("proxy vars = (%q, %q)", m["HTTP_PROXY"], m["HTTPS_PROXY"])
@@ -65,10 +62,7 @@ func TestEnvBuildEmptyVarOverridesInherited(t *testing.T) {
 		"HOME=/home/work",
 		"HTTPS_PROXY=http://inherited:8080",
 	}
-	got, err := (Env{Vars: map[string]string{"HTTPS_PROXY": ""}}).Build(base, nil)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
+	got := (Env{Vars: map[string]string{"HTTPS_PROXY": ""}}).Build(base, nil)
 	m := envMap(got)
 	if m["HTTPS_PROXY"] != "" {
 		t.Errorf("HTTPS_PROXY = %q, want empty override", m["HTTPS_PROXY"])
